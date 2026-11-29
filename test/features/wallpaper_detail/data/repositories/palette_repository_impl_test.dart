@@ -27,8 +27,8 @@ void main() {
 
     expect(result.isSuccess, isTrue, reason: result.failure?.message);
     expect(result.data?.imageUrl, image.path);
-    expect(result.data?.dominantColorValue, 0xfff80000);
-    expect(result.data?.paletteColorValues, contains(0xfff80000));
+    expect(result.data?.dominantColorValue, 0xffff0000);
+    expect(result.data?.paletteColorValues, contains(0xffff0000));
   });
 
   test('a deleted downloaded image returns a failure instead of throwing', () async {

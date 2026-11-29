@@ -64,9 +64,9 @@ dependencies:
   json_annotation: ^4.9.0
   liquid_glass_renderer: ^0.2.0-dev.4
   lottie: ^3.3.0
+  material_color_utilities: ^0.13.0
   mixpanel_flutter: ^2.14.0
   package_info_plus: ^10.2.1
-  palette_generator: ^0.3.0
   path: ^1.8.3
   path_provider: ^2.1.6
   photo_view: ^0.15.0
