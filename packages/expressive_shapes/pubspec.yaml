@@ -10,7 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  material_ui: ^1.9.0
-  cupertino_ui: ^1.1.5
+  material_ui: ^1.2.0
+  cupertino_ui: ^1.0.2
   meta: ^1.15.0
   vector_math: ^2.1.4

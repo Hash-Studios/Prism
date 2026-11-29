@@ -189,6 +189,15 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('preparing keeps the four-pixel progress row', (tester) async {
+    when(() => autoRotateBloc.state).thenReturn(_proState().copyWith(starting: true));
+    await pumpScreen(tester);
+
+    expect(find.byType(PrismProgressBar), findsOneWidget);
+    expect(tester.getSize(find.byType(PrismProgressBar)).height, 4);
+    expect(tester.widget<PrismProgressBar>(find.byType(PrismProgressBar)).value, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('the Folder source opens a picker with each folder and its count, and sends the pick', (tester) async {
     await pumpScreen(tester);
     // The folder sheet lists folders only for a signed-in user, so sign in after the screen starts.

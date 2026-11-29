@@ -760,7 +760,7 @@ class _ProgressRow extends StatelessWidget {
         children: <Widget>[
           Text(label, style: PrismTextStyles.caption(context)),
           const SizedBox(height: PrismSpace.xs),
-          PrismProgressBar(value: value),
+          PrismProgressBar(value: value, height: 4),
         ],
       ),
     );

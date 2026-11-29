@@ -141,12 +141,14 @@ void main() {
     expect(find.text('Next milestone: +100 XP'), findsOneWidget);
     expect(find.textContaining('7 new members favourited'), findsOneWidget);
     expect(find.textContaining('99 new qualifying'), findsNothing);
-    await tester.tap(find.text('What counts & history'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(
-      find.text(AppLocalizationsEn().economyCreatorTrackingSince(creatorDate(DateTime.utc(2026, 10, 2), 'en'))),
-      findsOneWidget,
+    final Finder trackingSince = find.text(
+      AppLocalizationsEn().economyCreatorTrackingSince(creatorDate(DateTime.utc(2026, 10, 2), 'en')),
     );
+    expect(trackingSince, findsNothing);
+    await tester.tap(find.text('What counts & history'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(trackingSince.hitTestable(), findsOneWidget);
     expect(find.text(creatorWeekDates(DateTime.utc(2026, 10, 11), AppLocalizationsEn(), 'en')), findsOneWidget);
     expect(find.textContaining('Older uploads may be ineligible'), findsOneWidget);
     expect(find.textContaining('at least seven days old'), findsOneWidget);

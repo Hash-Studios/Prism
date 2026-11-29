@@ -167,7 +167,7 @@ class DayNightScreen extends StatelessWidget {
             children: <Widget>[
               Text(l10n.dayNightPreparing, style: PrismTextStyles.caption(context)),
               const SizedBox(height: PrismSpace.xs),
-              const LinearProgressIndicator(),
+              const PrismProgressBar(height: 4),
             ],
           ),
         ),

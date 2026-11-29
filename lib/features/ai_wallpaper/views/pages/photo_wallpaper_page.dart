@@ -708,7 +708,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     const SizedBox(height: PrismSpace.xxs),
     Text(l10n.photoWallWorkingDetail, style: PrismTextStyles.body(context), textAlign: TextAlign.center),
     const SizedBox(height: PrismSpace.md),
-    const LinearProgressIndicator(),
+    const PrismProgressBar(height: 4),
   ];
 
   List<Widget> _done(AppLocalizations l10n, PhotoSource? source, PhotoJobSucceeded done) {
