@@ -149,7 +149,7 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
         message: intro,
         child: const Padding(
           padding: EdgeInsets.symmetric(vertical: PrismSpace.sm),
-          child: Center(child: CircularProgressIndicator.adaptive()),
+          child: Center(child: PrismSpinner()),
         ),
       ),
       _LoadFailed() => _body(
@@ -329,7 +329,7 @@ class _PackRow extends StatelessWidget {
                 ),
                 const SizedBox(width: PrismSpace.sm),
                 if (busy)
-                  const SizedBox.square(dimension: 20, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
+                  const PrismSpinner(size: 20)
                 else
                   Flexible(
                     child: Text(pack.priceString, textAlign: TextAlign.end, style: PrismTextStyles.rowTitle(context)),

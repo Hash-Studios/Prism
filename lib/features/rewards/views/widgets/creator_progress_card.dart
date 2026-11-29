@@ -158,15 +158,7 @@ class _Milestone extends StatelessWidget {
             Semantics(
               label: context.l10n.economyCreatorMilestoneSemantics(label),
               value: context.l10n.economyCreatorProgressSemantics(progress.countFor(metric), next.target),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(PrismRadius.pill),
-                child: LinearProgressIndicator(
-                  value: (progress.countFor(metric) / next.target).clamp(0, 1),
-                  minHeight: 6,
-                  color: Theme.of(context).colorScheme.primary,
-                  backgroundColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
-                ),
-              ),
+              child: PrismProgressBar(value: (progress.countFor(metric) / next.target).clamp(0, 1)),
             ),
           ],
         ],

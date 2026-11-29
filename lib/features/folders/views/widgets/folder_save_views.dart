@@ -346,7 +346,6 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final ColorScheme cs = Theme.of(context).colorScheme;
     final double value = run.total == 0 ? 0 : run.done / run.total;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.xs),
@@ -366,15 +365,7 @@ class _Progress extends StatelessWidget {
                     style: PrismTextStyles.rowTitle(context),
                   ),
                   const SizedBox(height: PrismSpace.xs),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(PrismRadius.pill),
-                    child: LinearProgressIndicator(
-                      value: value,
-                      minHeight: 4,
-                      color: cs.primary,
-                      backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-                    ),
-                  ),
+                  PrismProgressBar(value: value, height: 4),
                 ],
               ),
             ),

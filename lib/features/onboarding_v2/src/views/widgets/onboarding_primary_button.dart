@@ -1,6 +1,7 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:flutter/material.dart';
 
@@ -49,13 +50,9 @@ class OnboardingPrimaryButton extends StatelessWidget {
                 child: AnimatedSwitcher(
                   duration: context.motion(OnboardingMotion.short),
                   child: loading
-                      ? const SizedBox(
-                          width: OnboardingLayout.loadingIndicatorSize,
-                          height: OnboardingLayout.loadingIndicatorSize,
-                          child: CircularProgressIndicator(
-                            strokeWidth: OnboardingLayout.loadingIndicatorStroke,
-                            color: OnboardingColors.buttonText,
-                          ),
+                      ? const PrismSpinner(
+                          size: OnboardingLayout.loadingIndicatorSize,
+                          color: OnboardingColors.buttonText,
                         )
                       : ExcludeSemantics(
                           child: Padding(

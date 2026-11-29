@@ -1432,7 +1432,7 @@ void main() {
 
     expect(find.byType(LoadingCards), findsOneWidget);
     expect(find.byType(PrismSkeleton), findsOneWidget, reason: 'a card-shaped block holds the carousel place');
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   });
 
   testWidgets('a feed with no items explains how to shape it and opens the tune sheet', (tester) async {
@@ -1482,7 +1482,7 @@ void main() {
     await tester.scrollUntilVisible(find.byType(FeedLoadingMore), 300, scrollable: find.byType(Scrollable).first);
 
     expect(find.byType(FeedLoadingMore), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   });
 
   testWidgets('For you load-more retry emits one tap haptic and requests another page', (tester) async {

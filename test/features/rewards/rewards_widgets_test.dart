@@ -32,6 +32,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_wavy_progress_indicator/material_wavy_progress_indicator.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/favourite_test_scope.dart';
@@ -573,7 +574,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('760 XP to Gold'), findsOneWidget);
-      final LinearProgressIndicator bar = tester.widget(find.byType(LinearProgressIndicator));
+      final WavyLinearProgressIndicator bar = tester.widget(find.byType(WavyLinearProgressIndicator));
       expect(bar.value, closeTo((1240 - 500) / (2000 - 500), 0.001));
       expect(find.bySemanticsLabel('Silver rank progress'), findsOneWidget);
     });
@@ -583,7 +584,7 @@ void main() {
       await _pump(tester, theme, const RankProgressCard());
       expect(find.text('Prism'), findsOneWidget);
       expect(find.textContaining('Highest rank reached'), findsOneWidget);
-      final LinearProgressIndicator bar = tester.widget(find.byType(LinearProgressIndicator));
+      final WavyLinearProgressIndicator bar = tester.widget(find.byType(WavyLinearProgressIndicator));
       expect(bar.value, 1);
     });
 

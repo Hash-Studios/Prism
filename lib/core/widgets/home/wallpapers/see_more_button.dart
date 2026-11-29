@@ -1,6 +1,7 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
@@ -40,7 +41,7 @@ class SeeMoreButton extends StatelessWidget {
                   ? SizedBox.square(
                       key: const ValueKey<String>('loading'),
                       dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: cs.onSurface),
+                      child: PrismSpinner(color: cs.onSurface),
                     )
                   : Column(
                       key: ValueKey<String>(failed ? 'retry' : 'label'),

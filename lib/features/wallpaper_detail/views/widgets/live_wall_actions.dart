@@ -174,13 +174,7 @@ class LiveSetButtonState extends State<LiveSetButton> {
       label: _busy ? l10n.liveWallPreparing : l10n.liveWallSetLive,
       size: PrismButtonSize.compact,
       trailing: _busy
-          ? SizedBox.square(
-              dimension: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            )
+          ? PrismSpinner(size: 16, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5))
           : null,
       onPressed: _busy ? null : _run,
     );

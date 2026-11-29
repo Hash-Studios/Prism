@@ -1,4 +1,5 @@
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/accent_contrast.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
@@ -63,12 +64,7 @@ class PrimaryActionPill extends StatelessWidget {
               ),
               if (isLoading)
                 Positioned.fill(
-                  child: Center(
-                    child: SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
-                    ),
-                  ),
+                  child: Center(child: PrismSpinner(size: 16, color: foreground)),
                 ),
             ],
           ),

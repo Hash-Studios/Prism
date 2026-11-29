@@ -9,6 +9,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/share_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/pexels_feed/data/dtos/pexels_dtos.dart';
 import 'package:Prism/features/pexels_feed/data/mappers/pexels_dto_mapper.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
@@ -810,7 +811,7 @@ void main() {
     expect(draft, isNotNull, reason: 'the sheet must not wait for the short link');
     expect(draft!.link, startsWith('https://prismwalls.com/share?'));
     expect(draft!.palette, palette);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
 
     link.complete('https://prismwalls.com/l/short123');
     await tester.pump();

@@ -155,7 +155,7 @@ class _ShareInSheetState extends State<ShareInSheet> {
         title: l10n.shareInLooking,
         child: const Padding(
           padding: EdgeInsets.symmetric(vertical: PrismSpace.xl),
-          child: Center(child: CircularProgressIndicator.adaptive()),
+          child: Center(child: PrismSpinner()),
         ),
       ),
       _Failed() => PrismSheetBody(

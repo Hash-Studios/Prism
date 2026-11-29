@@ -142,7 +142,7 @@ void main() {
     expect(find.textContaining('7 new members favourited'), findsOneWidget);
     expect(find.textContaining('99 new qualifying'), findsNothing);
     await tester.tap(find.text('What counts & history'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
     expect(
       find.text(AppLocalizationsEn().economyCreatorTrackingSince(creatorDate(DateTime.utc(2026, 10, 2), 'en'))),
       findsOneWidget,
