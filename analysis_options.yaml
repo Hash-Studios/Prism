@@ -24,6 +24,9 @@ analyzer:
     - '**/*.gr.dart'
     - '**/*.config.dart'
     - build/**
+    - packages/expressive_shapes/**
+    - packages/material_wavy_progress_indicator/**
+    - packages/expressive_loading_indicator/**
     - android/**
     - ios/**
     - web/**

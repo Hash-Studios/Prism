@@ -31,6 +31,8 @@ dependencies:
   crypto: ^3.0.6
   device_info_plus: ^13.2.0
   equatable: ^2.0.7
+  expressive_loading_indicator:
+    path: packages/expressive_loading_indicator
   extended_image: ^10.0.1
   firebase_analytics: ^12.6.0
   firebase_auth: ^6.7.0
@@ -64,6 +66,8 @@ dependencies:
   json_annotation: ^4.9.0
   liquid_glass_renderer: ^0.2.0-dev.4
   lottie: ^3.3.0
+  material_wavy_progress_indicator:
+    path: packages/material_wavy_progress_indicator
   mixpanel_flutter: ^2.14.0
   package_info_plus: ^10.2.1
   palette_generator: ^0.3.0
