@@ -74,8 +74,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(scale(), lessThan(1));
     await g.up();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     expect(scale(), 1);
     expect(taps, 1);
   });
@@ -96,13 +95,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(scale(), lessThan(1), reason: 'a held press without movement stays shrunk');
     await held.moveBy(const Offset(0, 40));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     expect(scale(), 1);
     await held.up();
   });
 
-  testWidgets('presses down at once and lets go at once, with no slow start either way', (tester) async {
+  testWidgets('presses down at once and springs back past rest after release', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -121,9 +119,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await finger.up();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.widget<Transform>(transform).transform.storage[0], greaterThan(0.985));
+    double peak = 0;
+    for (int i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final double now = tester.widget<Transform>(transform).transform.storage[0];
+      if (now > peak) peak = now;
+    }
+    expect(peak, greaterThan(1), reason: 'the expressive spring overshoots rest a little');
+    expect(peak, lessThan(1.03));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Transform>(transform).transform.storage[0], 1);
+  });
+
+  testWidgets('a new press mid-spring starts from the current scale, not from rest', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: PressScale(child: SizedBox(width: 100, height: 100))),
+      ),
+    );
+    final Finder transform = find.descendant(of: find.byType(PressScale), matching: find.byType(Transform));
+    double scale() => tester.widget<Transform>(transform).transform.storage[0];
+
+    final TestGesture first = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await first.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    final double mid = scale();
+    expect(mid, lessThan(1));
+    expect(mid, greaterThan(0.96));
+
+    final TestGesture second = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scale(), lessThan(mid));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(scale(), closeTo(0.96, 0.001), reason: 'the second press is not reset to 1 by the first spring');
+    await second.up();
+    await tester.pumpAndSettle();
+    expect(scale(), 1);
+  });
+
+  testWidgets('does not scale at all with reduce motion', (tester) async {
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: PressScale(child: SizedBox(width: 100, height: 100))),
+        ),
+      ),
+    );
+    final Finder transform = find.descendant(of: find.byType(PressScale), matching: find.byType(Transform));
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
     await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.widget<Transform>(transform).transform.storage[0], 1);
+    await finger.up();
+    await tester.pumpAndSettle();
     expect(tester.widget<Transform>(transform).transform.storage[0], 1);
   });
 

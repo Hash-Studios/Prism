@@ -1,5 +1,6 @@
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/widgets.dart';
 
 /// Scales [child] down while a pointer is down on it. Uses a [Listener], so the child still gets its own taps.
@@ -19,34 +20,19 @@ class PressScale extends StatefulWidget {
 }
 
 class _PressScaleState extends State<PressScale> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scale;
+  late final AnimationController _controller = AnimationController.unbounded(vsync: this, value: 1);
   Offset? _down;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: PrismDurations.press,
-      reverseDuration: const Duration(milliseconds: 140),
-    );
-    _scale = Tween<double>(
-      begin: 1,
-      end: widget.scale,
-    ).animate(CurvedAnimation(parent: _controller, curve: PrismCurves.enter, reverseCurve: PrismCurves.enter.flipped));
-  }
 
   @override
   void didUpdateWidget(PressScale oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && _controller.value != 0) _controller.value = 0;
+    if (!widget.enabled && _controller.value != 1) _controller.value = 1;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (context.reduceMotion) _controller.value = 0;
+    if (context.reduceMotion) _controller.value = 1;
   }
 
   @override
@@ -57,7 +43,19 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
 
   void _setPressed(bool pressed) {
     if (!mounted || !widget.enabled || context.reduceMotion) return;
-    pressed ? _controller.forward() : _controller.reverse();
+    if (pressed) {
+      _controller.animateTo(widget.scale, duration: PrismDurations.press, curve: PrismCurves.enter);
+      return;
+    }
+    final SpringSimulation spring = SpringSimulation(
+      PrismSprings.expressiveSpatialFast,
+      _controller.value,
+      1,
+      _controller.velocity,
+    );
+    _controller.animateWith(spring).whenComplete(() {
+      if (mounted && !_controller.isAnimating) _controller.value = 1;
+    });
   }
 
   @override
@@ -84,8 +82,8 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
         _setPressed(false);
       },
       child: AnimatedBuilder(
-        animation: _scale,
-        builder: (context, child) => Transform.scale(scale: _scale.value, child: child),
+        animation: _controller,
+        builder: (context, child) => Transform.scale(scale: _controller.value, child: child),
         child: widget.child,
       ),
     );
