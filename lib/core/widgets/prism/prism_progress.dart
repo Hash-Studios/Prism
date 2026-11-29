@@ -52,10 +52,12 @@ class PrismProgressBar extends StatelessWidget {
   }
 }
 
-/// Shape-morphing spinner for short waits. Pass [size] for a spinner inside a button or row. Under reduce motion it
-/// falls back to the plain ring.
+/// Spinner for short waits. At 24 px and up it is the shape-morphing Expressive loader. Smaller, inside a button or
+/// row, the loader reads as a dot, so it stays the plain ring. Under reduce motion it holds a still ring.
 class PrismSpinner extends StatelessWidget {
   const PrismSpinner({super.key, this.size, this.color, this.semanticsLabel, this.semanticsValue});
+
+  static const double _minExpressiveSize = 24;
 
   final double? size;
   final Color? color;
@@ -66,14 +68,25 @@ class PrismSpinner extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Color tint = color ?? cs.primary;
-    final Widget spinner = MediaQuery.disableAnimationsOf(context)
-        ? ExcludeSemantics(child: CircularProgressIndicator(value: 0.75, strokeWidth: 2, color: tint))
-        : LoadingIndicator(activeIndicatorColor: tint);
+    final bool still = MediaQuery.disableAnimationsOf(context);
     return RepaintBoundary(
       child: Semantics(
         label: semanticsLabel,
         value: semanticsValue,
-        child: SizedBox.square(dimension: size ?? 36, child: spinner),
+        child: SizedBox.square(
+          dimension: size ?? 36,
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              if (still) {
+                return ExcludeSemantics(child: CircularProgressIndicator(value: 0.75, strokeWidth: 2, color: tint));
+              }
+              if (box.biggest.shortestSide < _minExpressiveSize) {
+                return ExcludeSemantics(child: CircularProgressIndicator(strokeWidth: 2, color: tint));
+              }
+              return LoadingIndicator(activeIndicatorColor: tint);
+            },
+          ),
+        ),
       ),
     );
   }

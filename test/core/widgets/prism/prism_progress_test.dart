@@ -32,17 +32,24 @@ void main() {
     expect(tester.getSize(find.byType(PrismProgressBar)).height, 6);
   });
 
-  testWidgets('PrismSpinner morphs by default and falls back to the ring under reduce motion', (
+  testWidgets('PrismSpinner morphs at 24 px and up and falls back to the ring under reduce motion', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(_host(const PrismSpinner(size: 20)));
+    await tester.pumpWidget(_host(const PrismSpinner(size: 24)));
     expect(find.byType(LoadingIndicator), findsOneWidget);
-    expect(tester.getSize(find.byType(PrismSpinner)), const Size.square(20));
+    expect(tester.getSize(find.byType(PrismSpinner)), const Size.square(24));
 
-    await tester.pumpWidget(_host(const PrismSpinner(size: 20), reduceMotion: true));
+    await tester.pumpWidget(_host(const PrismSpinner(size: 24), reduceMotion: true));
     expect(find.byType(LoadingIndicator), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
+
+  testWidgets('a spinner squeezed below 24 px by its parent stays the spinning ring', (WidgetTester tester) async {
+    await tester.pumpWidget(_host(const SizedBox.square(dimension: 18, child: PrismSpinner())));
+    expect(find.byType(LoadingIndicator), findsNothing);
+    expect(tester.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).value, isNull);
+  });
+
   testWidgets('reduce motion stops both indeterminate indicators', (WidgetTester tester) async {
     await tester.pumpWidget(
       _host(const Column(children: [PrismProgressBar(), PrismSpinner(size: 20)]), reduceMotion: true),
@@ -52,7 +59,7 @@ void main() {
   });
 
   testWidgets('each animated indicator isolates its repaints', (WidgetTester tester) async {
-    await tester.pumpWidget(_host(const Column(children: [PrismProgressBar(value: 0.5), PrismSpinner(size: 20)])));
+    await tester.pumpWidget(_host(const Column(children: [PrismProgressBar(value: 0.5), PrismSpinner()])));
     for (final type in [WavyLinearProgressIndicator, LoadingIndicator]) {
       expect(find.ancestor(of: find.byType(type), matching: find.byType(RepaintBoundary)).first, findsOneWidget);
     }
@@ -162,7 +169,7 @@ void main() {
         _host(
           Theme(
             data: theme,
-            child: const Column(children: [PrismProgressBar(value: 0.4), PrismSpinner(size: 20)]),
+            child: const Column(children: [PrismProgressBar(value: 0.4), PrismSpinner()]),
           ),
         ),
       );
