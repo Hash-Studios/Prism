@@ -26,13 +26,21 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
   @override
   void didUpdateWidget(PressScale oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && _controller.value != 1) _controller.value = 1;
+    if (!widget.enabled) {
+      _down = null;
+      _controller.value = 1;
+    } else if (oldWidget.scale != widget.scale && _down != null) {
+      _setPressed(true);
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (context.reduceMotion) _controller.value = 1;
+    if (context.reduceMotion) {
+      _down = null;
+      _controller.value = 1;
+    }
   }
 
   @override
@@ -63,6 +71,7 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
+        if (!widget.enabled || context.reduceMotion) return;
         _down = e.position;
         _setPressed(true);
       },

@@ -23,6 +23,179 @@ class _Stripes extends CustomPainter {
 }
 
 void main() {
+  Widget host({bool enabled = true, bool reduce = false, double scale = 0.96}) => MediaQuery(
+    data: MediaQueryData(disableAnimations: reduce),
+    child: Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: PressScale(enabled: enabled, scale: scale, child: const SizedBox(width: 100, height: 100)),
+      ),
+    ),
+  );
+
+  double scaleOf(WidgetTester tester) => tester
+      .widget<Transform>(find.descendant(of: find.byType(PressScale), matching: find.byType(Transform)))
+      .transform
+      .storage[0];
+
+  testWidgets('disabling before the first press frame cancels the shrink', (tester) async {
+    await tester.pumpWidget(host());
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pumpWidget(host(enabled: false));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(scaleOf(tester), 1);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await finger.up();
+  });
+
+  for (final bool reduce in <bool>[false, true]) {
+    testWidgets('a ${reduce ? 'reduced-motion' : 'disabled'} press is not revived by a scale update', (tester) async {
+      await tester.pumpWidget(host(enabled: reduce, reduce: reduce));
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pumpWidget(host(scale: 0.9));
+      await tester.pumpAndSettle();
+      expect(scaleOf(tester), 1);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(scaleOf(tester), 1);
+    });
+
+    testWidgets('resetting a held press clears it before a later scale update (${reduce ? 'reduce' : 'disable'})', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host());
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(host(enabled: reduce, reduce: reduce));
+      expect(scaleOf(tester), 1);
+      await tester.pumpWidget(host(scale: 0.9));
+      await tester.pumpAndSettle();
+      expect(scaleOf(tester), 1);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(scaleOf(tester), 1);
+    });
+  }
+
+  testWidgets('a held press follows an updated scale', (tester) async {
+    await tester.pumpWidget(host());
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 0.96);
+    await tester.pumpWidget(host(scale: 0.9));
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 0.9);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
+  });
+
+  testWidgets('an updated scale retargets a press that is still easing down', (tester) async {
+    await tester.pumpWidget(host());
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(host(scale: 0.9));
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 0.9);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
+  });
+
+  testWidgets('changing scale during release does not shrink again', (tester) async {
+    await tester.pumpWidget(host());
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pumpAndSettle();
+    await finger.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(host(scale: 0.9));
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
+  });
+
+  for (final bool spring in <bool>[false, true]) {
+    testWidgets('reduce motion stops an active ${spring ? 'spring' : 'press ease'}', (tester) async {
+      await tester.pumpWidget(host());
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pump();
+      await tester.pump(Duration(milliseconds: spring ? 100 : 16));
+      if (spring) {
+        await finger.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(scaleOf(tester), lessThan(1));
+      await tester.pumpWidget(host(reduce: true));
+      expect(scaleOf(tester), 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(scaleOf(tester), 1);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      if (!spring) await finger.up();
+    });
+
+    testWidgets('disabling stops an active ${spring ? 'spring' : 'press ease'}', (tester) async {
+      await tester.pumpWidget(host());
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pump();
+      await tester.pump(Duration(milliseconds: spring ? 100 : 16));
+      if (spring) {
+        await finger.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpWidget(host(enabled: false));
+      expect(scaleOf(tester), 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(scaleOf(tester), 1);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      if (!spring) await finger.up();
+    });
+
+    testWidgets('disposing during ${spring ? 'spring' : 'press ease'} cancels the ticker', (tester) async {
+      await tester.pumpWidget(host());
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      if (spring) await finger.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      if (!spring) await finger.up();
+    });
+  }
+
+  testWidgets('release during press ease and rapid taps settle exactly at rest', (tester) async {
+    await tester.pumpWidget(host());
+    final Offset centre = tester.getCenter(find.byType(PressScale));
+    for (int i = 0; i < 3; i++) {
+      final TestGesture finger = await tester.startGesture(centre);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scaleOf(tester), lessThan(1));
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pointer cancellation springs exactly back to rest', (tester) async {
+    await tester.pumpWidget(host());
+    final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scaleOf(tester), lessThan(1));
+    await finger.cancel();
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('settles a held press when reduce motion changes', (tester) async {
     Widget host(bool reduce) => MediaQuery(
       data: MediaQueryData(disableAnimations: reduce),
@@ -229,5 +402,11 @@ void main() {
 
     expect(await stripeContrast(), lessThan(60), reason: 'it still blurs them while pressed');
     await finger.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(scaleOf(tester), greaterThan(1));
+    expect(await stripeContrast(), lessThan(60), reason: 'the overshoot keeps the backdrop blurred');
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester), 1);
   });
 }
