@@ -1,12 +1,18 @@
+import 'package:Prism/core/utils/image_colors.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:palette_generator/palette_generator.dart';
 
 /// Brightness of the dominant colour of the image at [url], or null when it cannot be read.
 Future<Brightness?> wallpaperBrightness(String url) async {
   try {
-    final palette = await PaletteGenerator.fromImageProvider(CachedNetworkImageProvider(url), maximumColorCount: 8);
-    return ThemeData.estimateBrightnessForColor(palette.dominantColor?.color ?? Colors.black);
+    final image = await decodeImageProvider(CachedNetworkImageProvider(url), side: 64);
+    final List<Color> colors;
+    try {
+      colors = await imageColors(image, maxColors: 8);
+    } finally {
+      image.dispose();
+    }
+    return ThemeData.estimateBrightnessForColor(colors.firstOrNull ?? Colors.black);
   } catch (_) {
     return null;
   }
