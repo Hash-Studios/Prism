@@ -274,7 +274,6 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     final String percent = NumberFormat.percentPattern(l10n.localeName).format(state.progress);
     final String status = state.cancelling
         ? l10n.livePhotoCancelling
@@ -292,15 +291,7 @@ class _Progress extends StatelessWidget {
           children: <Widget>[
             Text(status, textAlign: TextAlign.center, style: PrismTextStyles.rowTitle(context)),
             const SizedBox(height: PrismSpace.xs),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              child: LinearProgressIndicator(
-                minHeight: 6,
-                value: state.progress >= 1 || state.cancelling ? null : state.progress,
-                color: scheme.primary,
-                backgroundColor: scheme.onSurface.withValues(alpha: 0.08),
-              ),
-            ),
+            PrismProgressBar(value: state.progress >= 1 || state.cancelling ? null : state.progress),
             const SizedBox(height: PrismSpace.xxs),
             Text(
               l10n.livePhotoProgress(percent),

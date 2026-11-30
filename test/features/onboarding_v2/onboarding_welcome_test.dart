@@ -1,3 +1,4 @@
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f0_auth_page.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_terms_row.dart';
@@ -167,8 +168,8 @@ void main() {
   testWidgets('a running sign-in puts a spinner in the button and blocks a second tap', (tester) async {
     await pumpWelcome(tester, accepted: true, loading: true);
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.tap(find.byType(CircularProgressIndicator));
+    expect(find.byType(PrismSpinner), findsOneWidget);
+    await tester.tap(find.byType(PrismSpinner));
     expect(google, 0);
   });
 }

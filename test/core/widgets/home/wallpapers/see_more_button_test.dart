@@ -1,4 +1,5 @@
 import 'package:Prism/core/widgets/home/wallpapers/see_more_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
@@ -77,7 +78,7 @@ void main() {
     await pumpButton(tester, () {}, loading: true);
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(PrismSpinner), findsOneWidget);
     expect(find.text('See more'), findsNothing);
   });
 

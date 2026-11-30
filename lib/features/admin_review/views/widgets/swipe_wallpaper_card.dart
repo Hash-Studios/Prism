@@ -44,7 +44,7 @@ class LiveReviewPill extends StatelessWidget {
     final bool failed = state == LiveReviewState.failed;
     final Widget leading = failed
         ? Icon(Icons.error_outline_rounded, color: cs.error, size: 14)
-        : const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2));
+        : const PrismSpinner(size: 14);
     final Widget pill = DecoratedBox(
       decoration: BoxDecoration(
         color: cs.surface.withValues(alpha: 0.9),

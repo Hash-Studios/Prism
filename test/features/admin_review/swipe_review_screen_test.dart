@@ -75,7 +75,7 @@ void main() {
     verify(() => bloc.add(any(that: isA<ReviewBatchLoadRequested>()))).called(1);
     expect(find.text('Swipe review'), findsOneWidget);
     expect(find.byType(PrismSkeleton), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   });
 
   testWidgets('an empty queue shows Glint with a refresh that reloads', (tester) async {

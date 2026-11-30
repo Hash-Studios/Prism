@@ -1,3 +1,4 @@
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_loading_more.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -23,7 +24,7 @@ void main() {
     expect(tester.widget<PrismLoader>(loader).progress, isNull);
     expect(tester.getCenter(loader).dx, 300);
     expect(tester.getSize(loader), const Size.square(28));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
     expect(tester.hasRunningAnimations, isTrue);
   });
 }

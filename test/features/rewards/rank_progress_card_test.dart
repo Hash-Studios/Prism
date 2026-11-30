@@ -11,6 +11,7 @@ import 'package:Prism/theme/theme.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_wavy_progress_indicator/material_wavy_progress_indicator.dart';
 
 class _MockShopBloc extends MockBloc<ShopEvent, ShopState> implements ShopBloc {}
 
@@ -129,7 +130,9 @@ void main() {
       ),
     );
     await tester.tap(find.text('Use Gold frame'));
-    await tester.pumpAndSettle();
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
     expect(find.byType(ShopItemSheet), findsOneWidget);
     expect(tester.widget<ShopItemSheet>(find.byType(ShopItemSheet)).item.id, 'frame_gold');
     expect(find.text('Equip'), findsOneWidget);
@@ -149,7 +152,7 @@ void main() {
     expect(find.text(AppLocalizationsEn().economyRankUnknown), findsOneWidget);
     expect(find.textContaining('Highest rank reached'), findsOneWidget);
     expect(find.textContaining('Prism'), findsNothing);
-    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 1);
+    expect(tester.widget<WavyLinearProgressIndicator>(find.byType(WavyLinearProgressIndicator)).value, 1);
   });
 
   testWidgets('a config refresh recomputes the live rank and keeps next rank distinct from reward', (tester) async {

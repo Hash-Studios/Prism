@@ -1,4 +1,5 @@
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/interest_category_tile.dart';
@@ -47,12 +48,7 @@ class F1InterestsPage extends StatelessWidget {
                   height: OnboardingLayout.tilesHeight * sy,
                   child: available.isEmpty
                       ? (state.loadStatus == LoadStatus.loading || state.loadStatus == LoadStatus.initial)
-                            ? const Center(
-                                child: SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                ),
-                              )
+                            ? const Center(child: PrismSpinner(size: 18, color: Colors.white))
                             : OnboardingLoadFailure(
                                 message: context.l10n.onboardingLoadCategoriesFailed,
                                 onRetry: () =>

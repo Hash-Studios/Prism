@@ -15,6 +15,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/pair_picker_sheet.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
@@ -249,7 +250,7 @@ void main() {
     await pumpButton(tester, source: WallpaperSource.prism, wallpaperId: 'protected-wall', url: '');
     await openSetScreen(tester);
     expect(setScreen, findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
     await tester.tap(find.byTooltip(l10n.setScreenClose));
     await tester.pumpAndSettle();
     expect(callableCount, 0);

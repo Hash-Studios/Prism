@@ -4,6 +4,7 @@ import 'package:Prism/features/profile_completeness/views/widgets/profile_comple
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_wavy_progress_indicator/material_wavy_progress_indicator.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 Widget _wrap(Widget child) {
@@ -38,7 +39,7 @@ void main() {
     await tester.pumpWidget(_wrap(ProfileCompletenessCard(status: status, onCompleteNow: () async {})));
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 0.75);
+    expect(tester.widget<WavyLinearProgressIndicator>(find.byType(WavyLinearProgressIndicator)).value, 0.75);
   });
 
   testWidgets('card CTA invokes edit action callback', (tester) async {

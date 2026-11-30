@@ -199,7 +199,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(PrismSkeleton), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
     expect(find.text('Walls'), findsOneWidget);
     expect(find.text('Admin moderation'), findsOneWidget);
   });
@@ -680,7 +680,7 @@ void main() {
       of: wallBCard,
       matching: find.byWidgetPredicate((Widget w) => w is PrismButton && w.label == 'Approve'),
     );
-    expect(find.descendant(of: approve, matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+    expect(find.descendant(of: approve, matching: find.byType(PrismSpinner)), findsOneWidget);
     expect(tester.widget<PrismButton>(approve).loading, isTrue);
     await tester.tap(approve, warnIfMissed: false);
     await tester.pump();

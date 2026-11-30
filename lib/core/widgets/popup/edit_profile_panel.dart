@@ -362,7 +362,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
               ? SizedBox.square(
                   key: const ValueKey('checking'),
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: cs.onSurfaceVariant),
+                  child: PrismSpinner(color: cs.onSurfaceVariant),
                 )
               : available == null
               ? const SizedBox.shrink(key: ValueKey('none'))

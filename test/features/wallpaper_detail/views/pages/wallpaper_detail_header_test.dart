@@ -10,6 +10,7 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/menu_button/fav_wallpaper_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_glass.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -243,7 +244,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PrismSpinner), findsNothing);
       expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
       expect(find.textContaining('views'), findsNothing);
     });
@@ -363,7 +364,7 @@ void main() {
 
       expect(find.text('Set 12 times'), findsOneWidget);
       expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PrismSpinner), findsNothing);
     });
 
     testWidgets('shows the title the creator gave, not the id', (tester) async {

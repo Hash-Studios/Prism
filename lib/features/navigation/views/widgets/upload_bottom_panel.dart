@@ -117,7 +117,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
           showCloseButton: false,
           child: const Padding(
             padding: EdgeInsets.symmetric(vertical: PrismSpace.lg),
-            child: Center(child: CircularProgressIndicator()),
+            child: Center(child: PrismSpinner()),
           ),
         ),
       ),

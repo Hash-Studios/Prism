@@ -78,13 +78,7 @@ class _ProfileCompletenessCardState extends State<ProfileCompletenessCard> {
             tween: Tween<double>(end: status.progress),
             duration: context.motion(PrismDurations.slow),
             curve: PrismCurves.enter,
-            builder: (BuildContext context, double value, Widget? child) => LinearProgressIndicator(
-              value: value,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              color: cs.primary,
-              backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-            ),
+            builder: (BuildContext context, double value, Widget? child) => PrismProgressBar(value: value),
           ),
           const SizedBox(height: PrismSpace.xs),
           for (final ProfileCompletenessStep step in status.missingSteps)

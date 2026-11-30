@@ -753,7 +753,6 @@ class _ProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.xs, PrismSpace.sm, PrismSpace.xs, 0),
       child: Column(
@@ -761,12 +760,7 @@ class _ProgressRow extends StatelessWidget {
         children: <Widget>[
           Text(label, style: PrismTextStyles.caption(context)),
           const SizedBox(height: PrismSpace.xs),
-          LinearProgressIndicator(
-            value: value,
-            color: cs.primary,
-            backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(PrismRadius.pill),
-          ),
+          PrismProgressBar(value: value, height: 4),
         ],
       ),
     );
