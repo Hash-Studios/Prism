@@ -129,6 +129,8 @@ flutter_icons:
 # The following section is specific to Flutter.
 flutter:
   generate: true
+  licenses:
+    - packages/BUNPOD_LICENSE
   config:
     enable-swift-package-manager: false
   # The following line ensures that the Material Icons font is
