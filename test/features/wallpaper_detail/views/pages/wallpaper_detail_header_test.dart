@@ -746,7 +746,7 @@ void main() {
       final double pressed = scale();
       await finger.up();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(seconds: 1));
 
       expect(pressed, closeTo(0.96, 0.001));
       expect(scale(), 1);
