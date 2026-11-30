@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 /// Brightness of the dominant colour of the image at [url], or null when it cannot be read.
 Future<Brightness?> wallpaperBrightness(String url) async {
   try {
-    final image = await decodeImageProvider(CachedNetworkImageProvider(url));
+    final image = await decodeImageProvider(CachedNetworkImageProvider(url), side: 64);
     final List<Color> colors;
     try {
       colors = await imageColors(image, maxColors: 8);
