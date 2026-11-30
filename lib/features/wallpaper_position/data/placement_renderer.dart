@@ -2,13 +2,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/utils/image_colors.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
 import 'package:Prism/features/wallpaper_position/domain/placement_geometry.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/painting.dart';
-import 'package:palette_generator/palette_generator.dart';
 
 /// Size of the picture the palette is read from.
 const int _paletteSide = 64;
@@ -102,8 +102,7 @@ Future<ui.Color> dominantColorOf(ui.Image source, {ui.Color fallback = const ui.
   );
   final ui.Image small = await rasterizePicture(recorder.endRecording(), _paletteSide, _paletteSide);
   try {
-    final PaletteGenerator palette = await PaletteGenerator.fromImage(small);
-    return palette.dominantColor?.color ?? fallback;
+    return (await imageColors(small)).firstOrNull ?? fallback;
   } finally {
     small.dispose();
   }

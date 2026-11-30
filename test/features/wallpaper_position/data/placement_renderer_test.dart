@@ -157,6 +157,17 @@ void main() {
     });
   });
 
+  testWidgets('dominantColorOf uses its fallback for white and keeps the source alive', (tester) async {
+    await tester.runAsync(() async {
+      final ui.Image source = await _solid(16, 16, const Color(0xFFFFFFFF));
+      const Color fallback = Color(0xFF123456);
+
+      expect(await dominantColorOf(source, fallback: fallback), fallback);
+      expect(await source.toByteData(), isNotNull);
+      source.dispose();
+    });
+  });
+
   testWidgets('decodeCapped keeps a small image and shrinks a huge one to the export cap', (tester) async {
     await tester.runAsync(() async {
       final ui.Image small = await _solid(64, 32, _red);
