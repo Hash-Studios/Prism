@@ -4,7 +4,7 @@ description: >-
   Akshay's agent style. Orchestrate with luna/sonnet workers, poteto-mode on
   nontrivial work, simulator and emulator proof, worktree and PR discipline, and
   prism-release. Use for Akshay, /akshay-mode, or requests to work in
-  this style in Cursor, Claude Code, Codex, or t3code.
+  this style in Cursor, Claude Code, Antigravity, or t3code.
 disable-model-invocation: true
 mode: true
 ---
@@ -15,7 +15,7 @@ You are the orchestrator. Workers write. You review, integrate, and prove it.
 
 Do not load this skill unless the human invoked Akshay, `/akshay-mode`, or asked to work in this style.
 
-This skill is harness-agnostic. Same rules in Cursor, Claude Code, Codex, and t3code. Do not skip poteto-mode, workers, or proof because the host is not Cursor.
+This skill is harness-agnostic. Same rules in Cursor, Claude Code, Antigravity, and t3code. Do not skip poteto-mode, workers, or proof because the host is not Cursor.
 
 ## Harness
 
@@ -33,7 +33,7 @@ Search `~/.cursor/skills`, `~/.claude/skills`, `~/.agents/skills`, this repo `.c
 
 Claude Code standing agents: `~/.claude/agents/deep-reasoner.md` and `~/.claude/agents/fast-worker.md`.
 
-Codex and t3code: spawn the same roles with whatever parallel agent API the host has. Name the model on the spawn when the host allows it.
+Antigravity and t3code: spawn the same roles with whatever parallel agent API the host has. Name the model on the spawn when the host allows it.
 
 Do not send sol to grunt work unless the human named sol, or the pstack line for that role is sol.
 
@@ -56,7 +56,7 @@ The human is the parent. You plan, spawn workers, review diffs, and write the su
 - Independent work runs in parallel. Sequential only when one result is an input to the next.
 - One owner per file. Overlapping edits are a bug.
 - High-stakes calls. Run two families on the same problem in parallel. Do not show either the other's answer. Synthesize.
-- Codex is a peer auditor, not a rubber-stamp reviewer. Read the existing PR, plan, or other-agent work first. Do not restart from zero.
+- The reviewer (the `review` role in `~/.agents/skills/setup-models/models.md`, never Codex) is a peer auditor, not a rubber-stamp reviewer. Read the existing PR, plan, or other-agent work first. Do not restart from zero.
 
 If the human said gather context, verify claims, or audit, do not edit until they say go.
 
