@@ -26,13 +26,13 @@ final RegExp _partRe = RegExp(r"""^part\s+['"]([^'"]+)['"]""", multiLine: true);
 
 /// Matches top-level type declarations (class, mixin, enum, extension, typedef).
 final RegExp _typeDeclRe = RegExp(
-  r"""^\s*(?:(?:abstract|sealed|final|base|interface)\s+)*(?:mixin\s+class|class|mixin|enum|extension(?:\s+type)?|typedef)\s+([A-Za-z_][a-zA-Z0-9_]*)""",
+  r'''^\s*(?:(?:abstract|sealed|final|base|interface)\s+)*(?:mixin\s+class|class|mixin|enum|extension(?:\s+type)?|typedef)\s+([A-Za-z_][a-zA-Z0-9_]*)''',
   multiLine: true,
 );
 
 /// Matches top-level function/getter declarations with common return types.
 final RegExp _funcDeclRe = RegExp(
-  r"""^(?:Future|Stream|List|Map|Set|String|int|double|bool|void|Object|dynamic|num|Uint8List|Widget|Color|ThemeData)[<\w,\s>?\[\]]*\s+(?:get\s+)?([a-z_][a-zA-Z0-9_]*)\s*(?:\(|=>|\{)""",
+  r'''^(?:Future|Stream|List|Map|Set|String|int|double|bool|void|Object|dynamic|num|Uint8List|Widget|Color|ThemeData)[<\w,\s>?\[\]]*\s+(?:get\s+)?([a-z_][a-zA-Z0-9_]*)\s*(?:\(|=>|\{)''',
   multiLine: true,
 );
 

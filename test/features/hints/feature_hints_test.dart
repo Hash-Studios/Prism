@@ -386,4 +386,8 @@ void main() {
     hints.dismiss(HintId.variantDots, HintDismissMethod.interrupted, userId: owner);
     expect(hints.active, HintId.variantDots);
   });
+
+  test('every HintId has a kHints row', () {
+    expect(kHints.keys.toSet(), HintId.values.toSet());
+  });
 }

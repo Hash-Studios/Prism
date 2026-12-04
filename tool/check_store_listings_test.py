@@ -45,6 +45,23 @@ class CheckStoreListingsTest(unittest.TestCase):
     def test_valid_listing_passes_and_only_the_latest_version_is_checked(self):
         self.assertEqual(run(), (0, ''))
 
+    def test_readme_locale_row_needs_its_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'README.md').write_text('| Market | App Store | Play | Captions |\n|---|---|---|---|\n'
+                                            '| Mexico | `es-MX` | `es-419` | `es-MX` |\n')
+            errors = []
+            check_store_listings.check_readme_locales(root, errors)
+            self.assertEqual(len(errors), 3)
+            (root / 'app-store/app-info').mkdir(parents=True)
+            (root / 'app-store/app-info/es-MX.json').write_text('{}')
+            (root / 'play/es-419').mkdir(parents=True)
+            (root / 'screenshot-captions').mkdir()
+            (root / 'screenshot-captions/es-MX.json').write_text('{}')
+            errors = []
+            check_store_listings.check_readme_locales(root, errors)
+            self.assertEqual(errors, [])
+
     def test_over_limit_fields_fail(self):
         code, err = run(info={'subtitle': 'x' * 31}, play={'short_description': 'y' * 81})
         self.assertEqual(code, 1)
