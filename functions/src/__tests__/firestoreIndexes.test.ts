@@ -259,7 +259,7 @@ test("the three search kind indexes keep the protected fields before review, the
     assert.ok(config.indexes.some((i) => i.collectionGroup === "walls" &&
       JSON.stringify(i.fields.slice(0, 6).map((f) => f.fieldPath)) === JSON.stringify(PROTECTED) &&
       i.fields[6]?.fieldPath === "review" && i.fields[7]?.fieldPath === kindField &&
-      i.fields[8]?.fieldPath === "createdAt"), kindField);
+      i.fields[8]?.fieldPath === "createdAt" && i.fields[8]?.order === "DESCENDING"), kindField);
   }
 });
 

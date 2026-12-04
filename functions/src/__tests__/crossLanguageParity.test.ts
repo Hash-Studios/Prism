@@ -78,8 +78,10 @@ test("Dart live video limits match LIVE_VIDEO_LIMITS", () => {
 });
 
 test("the iOS widget reloads at the second the Wall of the Day cron fires", () => {
-  const cron = /schedule:\s*"(\d+) (\d+) \* \* \*"/.exec(read("functions/src/wallOfTheDay.ts"));
-  assert.ok(cron, "wallOfTheDay.ts has no daily cron");
+  const cron = /schedule:\s*"(\d+) (\d+) \* \* \*",[^\n]*\n\s*timeZone:\s*"([^"]+)"/.exec(read("functions/src/wallOfTheDay.ts"));
+  assert.ok(cron, "wallOfTheDay.ts has no daily cron with a timeZone");
+  // The widget counts seconds from the UTC day start, so the cron must fire in UTC.
+  assert.equal(cron[3], "UTC");
   const swift = /rotationSecondOfDay: TimeInterval = (\d+) \* 3_600 \+ (\d+) \* 60/.exec(read("ios/Runner/Shortcuts/Core/PrismWidgetCore.swift"));
   assert.ok(swift, "PrismWidgetCore.swift has no rotationSecondOfDay");
   assert.deepStrictEqual([Number(swift[1]), Number(swift[2])], [Number(cron[2]), Number(cron[1])]);

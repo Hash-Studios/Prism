@@ -166,7 +166,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.check_store_listings_test
+	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test

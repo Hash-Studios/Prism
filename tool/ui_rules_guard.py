@@ -20,15 +20,19 @@ BANNED = {
     'ListTile': 'PrismRow',
     'RefreshIndicator': 'PrismRefresh',
 }
-# rule -> (regex, fix, globs). A rule matches line by line, comments are skipped.
+# rule -> (regex, fix, dirs). A rule matches line by line; comments and string literals are skipped.
 LINE_RULES = {
-    **{f'banned-{name}': (rf'\b{name}\(', f'use {fix}', ('lib/features',)) for name, fix in BANNED.items()},
+    # A call, with or without type arguments: showDialog(, showModalBottomSheet<void>(.
+    **{f'banned-{name}': (rf'\b{name}\s*(?:<[^()]*>)?\s*\(', f'use {fix}', ('lib/features',))
+       for name, fix in BANNED.items()},
     'curves-ease-in': (r'\bCurves\.easeIn\b(?!\w)', 'use a PrismMotion curve (never Curves.easeIn)', ('lib',)),
     'font-weight-thin': (r'\bFontWeight\.w[1-4]00\b', 'use w500 or heavier (w500 is regular)', ('lib/features',)),
     'raw-colour': (r'\bColors\.(?!transparent\b)[A-Za-z]\w*|\bColor\(0x', 'use Theme.of(context).colorScheme',
                    ('lib/features',)),
 }
 ICON_BUTTON_DIRS = ('lib/features', 'lib/core/widgets')
+# A string literal, so `//` inside 'https://...' is not read as a comment.
+STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
 
 
 def dart_files(root, dirs):
@@ -62,11 +66,11 @@ def scan(root):
         regex = re.compile(pattern)
         for path in dart_files(root, dirs):
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if not line.lstrip().startswith('//') and regex.search(line.split('//')[0]):
+                if regex.search(STRING.sub("''", line).split('//')[0]):
                     add(rule, path, number)
     for path in dart_files(root, ICON_BUTTON_DIRS):
         text = path.read_text(encoding='utf-8')
-        for match in re.finditer(r'(?<![\w.])IconButton\(', text):
+        for match in re.finditer(r'(?<![\w.])IconButton(?:\.(?:filled|filledTonal|outlined))?\(', text):
             if not re.search(r'\btooltip\s*:', call_args(text, match.end() - 1)):
                 add('icon-button-tooltip', path, text.count('\n', 0, match.start()) + 1)
     return hits
@@ -81,6 +85,13 @@ def fix_for(rule):
 def main(argv):
     root = Path(argv[argv.index('--root') + 1]) if '--root' in argv else Path(__file__).resolve().parents[1]
     baseline_path = root / 'tool/ui_rules_baseline.json'
+    # A moved or renamed directory would make every rule pass with nothing scanned.
+    scanned = {d for _, _, dirs in LINE_RULES.values() for d in dirs} | set(ICON_BUTTON_DIRS)
+    absent = sorted(d for d in scanned if not (root / d).is_dir())
+    if absent:
+        print(f'UI rules guard scans nothing in {", ".join(absent)}; update the globs in tool/ui_rules_guard.py.',
+              file=sys.stderr)
+        return 1
     hits = scan(root)
     counts = {rule: {f: len(lines) for f, lines in files.items()} for rule, files in sorted(hits.items())}
     if '--update-baseline' in argv:

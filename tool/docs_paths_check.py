@@ -32,13 +32,22 @@ def missing(root):
                 if not (root / path).exists():
                     found.append((doc.relative_to(root).as_posix(), number, path))
     # A path that git ignores (a local secret file, build output) is absent from a clean checkout. That is fine.
-    ignored = set(subprocess.run(['git', 'check-ignore', '--stdin'], cwd=root, capture_output=True, text=True,
-                                 input='\n'.join(sorted({p for _, _, p in found}))).stdout.split())
+    # One path at a time: git aborts the whole batch on a path under a symlink (a worktree's linked node_modules).
+    ignored = {p for p in {p for _, _, p in found} if local_only(root, p)}
     return [f for f in found if f[2] not in ignored]
+
+
+def local_only(root, path):
+    """True when git ignores the path, or it lies under a symlink and so can never be a tracked repo path."""
+    result = subprocess.run(['git', 'check-ignore', '-q', path], cwd=root, capture_output=True, text=True)
+    return result.returncode == 0 or 'beyond a symbolic link' in result.stderr
 
 
 def main(argv):
     root = Path(argv[argv.index('--root') + 1]) if '--root' in argv else Path(__file__).resolve().parents[1]
+    if not any(doc_paths(root)):
+        print(f'No docs found under {root}; check DOCS in tool/docs_paths_check.py.', file=sys.stderr)
+        return 1
     found = missing(root)
     for doc, number, path in found:
         print(f'{doc}:{number}: missing path {path}', file=sys.stderr)

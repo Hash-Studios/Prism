@@ -15,8 +15,10 @@ def run(source, baseline=None, path='lib/features/a/views/a.dart'):
         root = Path(tmp)
         (root / 'tool').mkdir()
         (root / 'tool/ui_rules_baseline.json').write_text(json.dumps(baseline or {}))
+        for scanned in ('lib/features', 'lib/core/widgets'):
+            (root / scanned).mkdir(parents=True)
         file = root / path
-        file.parent.mkdir(parents=True)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(source)
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
@@ -55,6 +57,27 @@ class UiRulesGuardTest(unittest.TestCase):
     def test_comments_and_generated_files_are_skipped(self):
         self.assertEqual(run('// ListTile(x)\n')[0], 0)
         self.assertEqual(run('ListTile(x);\n', path='lib/features/a/a.g.dart')[0], 0)
+
+
+    def test_type_arguments_do_not_hide_a_banned_call(self):
+        self.assertEqual(run('showModalBottomSheet<void>(context: c, builder: b);\n')[0], 1)
+        self.assertEqual(run('final ok = await showDialog<bool>(context: c, builder: b);\n')[0], 1)
+        self.assertEqual(run('final w = SwitchListTile(value: v);\n')[0], 0)
+
+    def test_a_url_in_a_string_does_not_hide_the_rest_of_the_line(self):
+        self.assertEqual(run("Image.network('https://x.test/a.png', color: Colors.red);\n")[0], 1)
+        self.assertEqual(run("final s = 'Colors.red'; // Colors.blue\n")[0], 0)
+
+    def test_named_icon_button_constructors_need_a_tooltip(self):
+        self.assertEqual(run('IconButton.filled(icon: i, onPressed: f);\n')[0], 1)
+        self.assertEqual(run('IconButton.filled(icon: i, tooltip: t);\nIconButton.styleFrom(padding: p);\n')[0], 0)
+
+    def test_a_missing_scanned_directory_fails_instead_of_passing_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ui_rules_guard.main(['guard', '--root', tmp]), 1)
+            self.assertIn('scans nothing in lib, lib/core/widgets, lib/features', err.getvalue())
 
 
 if __name__ == '__main__':
