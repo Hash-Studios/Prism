@@ -189,6 +189,21 @@ def check_captions(captions, errors):
     return len(files)
 
 
+def check_readme_locales(root, errors):
+    """Every row of the Locales table in README.md has its App Store, Play and caption files."""
+    readme = root / 'README.md'
+    if not readme.is_file():
+        return
+    for line in readme.read_text(encoding='utf-8').splitlines():
+        cells = re.findall(r'`([^`]+)`', line) if line.startswith('| ') and line.count('|') == 5 else []
+        if len(cells) == 3:
+            store, play, caption = cells
+            for path in (root / f'app-store/app-info/{store}.json', root / f'play/{play}',
+                         root / f'screenshot-captions/{caption}.json'):
+                if not path.exists():
+                    errors.append(f'{readme}: locale row {line.split("|")[1].strip()!r} needs {path}')
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else Path(__file__).resolve().parents[1] / 'metadata')
     errors = []
@@ -197,6 +212,7 @@ def main(argv):
         check_play(root / 'play', errors),
         check_captions(root / 'screenshot-captions', errors),
     )
+    check_readme_locales(root, errors)
     for error in errors:
         print(f'FAIL: {error}', file=sys.stderr)
     if errors:

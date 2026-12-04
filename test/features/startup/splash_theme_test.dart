@@ -126,7 +126,7 @@ void main() {
     final theme = prismThemeById(prismDarkThemes, 'kDOlive')!.theme;
 
     await pumpSplash(tester, ThemeMode.dark, prismLightThemes.first.theme, theme);
-    expect(find.text("Prism could not start"), findsOneWidget);
+    expect(find.text('Prism could not start'), findsOneWidget);
     await tester.tap(find.text('Try again'));
     verify(
       () => bloc.add(
@@ -141,7 +141,7 @@ void main() {
     await tester.pump();
     // The splash cross-fades between its states.
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text("Prism could not start"), findsNothing);
+    expect(find.text('Prism could not start'), findsNothing);
     expect(splashColor(tester), const Color(0xFF202113));
   });
 }
