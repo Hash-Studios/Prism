@@ -1,35 +1,25 @@
 # Telegram release announcement
 
-Use this for a public app release only. The Studio automation in
-`functions/src/studio/telegram.ts` posts a daily approved wall, with its own Firestore day claim.
-Do not call that trigger, reuse its claim record, or describe it as a release posting tool.
+Public app releases only. The Studio automation in `functions/src/studio/telegram.ts` posts a daily approved wall
+with its own Firestore day claim. Do not call that trigger, reuse its claim record, or call it a release tool.
+This repo has no release announcement command: do not invent one.
 
 ## Draft and review
 
-Draft from the release diff and confirmed store listings. State only features in the shipped
-build, platforms where that version is publicly available, and verified store links. Get links
-from `lib/core/constants/app_constants.dart`, then open each link and confirm the listing and
-version. In particular, do not copy the outdated iOS link from `web/lib/site-config.ts` without
-verification.
-
-Reuse feature screenshots captured during the `verify-prism` release smoke test. Check the
-original PNGs at full size for account details, notifications, device identifiers, or other
-private data. Prefer the original image. If Telegram needs a JPG or a crop, create a separate
-publish copy and preserve the verification evidence. Keep a manifest with version/build, commit
-SHA, platform, feature, original path, and publish-copy path when applicable. Do not post if no
-relevant, reviewed screenshot is available; this blocks only the announcement, not the store
-workflow.
-
-Show the human the exact final text, destination channel, ordered images, store links, and
-screenshot manifest. Ask for feedback on the draft first. Before sending, obtain explicit approval
-of that exact copy, image set/order, and channel. Approval of a draft or of a release step alone
-does not authorize posting. If the human already approved the exact same final package, do not ask
-again. A change to copy, images, or destination needs new approval.
-
-Use the following copy style, approved by the user. Lead with the version and a concrete benefit,
-then short user-facing bullets, verified availability and links, and an invitation for feedback.
-This example uses the v3.9.0 changelog. Rewrite its facts for each release; copy feedback does not
-authorize a live post.
+- Draft from the release diff and confirmed store listings. State only features in the shipped build, platforms
+  where that version is public, and verified links. Get links from `lib/core/constants/app_constants.dart`, open
+  each one, and confirm the listing and version. Do not copy the outdated iOS link from `web/lib/site-config.ts`.
+- Reuse screenshots from the `verify-prism` smoke test. Check originals at full size for account details,
+  notifications, device identifiers or other private data. Prefer the original. If Telegram needs a JPG or a
+  crop, make a separate publish copy and keep the evidence. Keep a manifest: version/build, commit SHA, platform,
+  feature, original path, publish-copy path. No relevant reviewed screenshot means no post (the store workflow is
+  not blocked).
+- Show the human the exact text, channel, ordered images, store links and manifest. Ask for feedback first. Before
+  sending, get explicit approval of that exact copy, image set and order, and channel. Approval of a draft or of
+  a release step does not authorize posting. If the human already approved the exact same package, do not ask
+  again. Any change to copy, images or destination needs new approval.
+- Copy style (approved by the user): lead with the version and a concrete benefit, then short user-facing bullets,
+  verified availability and links, and an invitation for feedback. Rewrite the facts for each release.
 
 ```text
 Prism 3.9.0
@@ -47,54 +37,29 @@ Plus fixes for profiles, notifications and account security.
 Have feedback? Tell us what needs attention next.
 ```
 
-Pair this example with existing QA screenshots of Weekly Drops, a creator profile, and the Android
-widget, if available and suitable. This image plan is review context, not part of the caption.
-
 ## Send after approval
 
-Wait until the release is publicly available in at least one store. TestFlight and an uploaded
-build are not public availability. Confirm availability and the version in each listed store;
-omit a platform that is not public yet. Use `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from
-Doppler `prd`. Keep the values in process memory or a protected secret input. Never print them,
-put them in command arguments, or include them in logs. Do not invent a local CLI; this repository
-has no release announcement command.
-
-Keep the caption in `caption.txt`, screenshot manifest in `images.json`, and posting receipt in
-`receipt.json` under `.claude/skills/verify-prism/artifacts/releases/<VERSION>+<N>/telegram/`.
-Save publish copies there too. This directory is gitignored. Preserve it across release sessions
-and pass its path to the next agent. If the record is unavailable on another machine, inspect the
-channel and reconcile prior delivery before sending.
-
-Before sending, check the release's saved Telegram receipt. If it is already `posted`, do not send
-again. If it is `pending` or `uncertain`, inspect the channel and reconcile with the human before
-any new send. Save a `pending` receipt with the approved text, destination, ordered image paths,
-and approval before making the request. Afterward, update it to `posted` with every returned
-`message_id`, or `uncertain` if delivery cannot be determined. Keep this receipt with the release
-record so a rerun cannot silently duplicate the announcement.
-
-Construct a direct HTTPS request to the Telegram Bot API in-process, using the existing secret
-values without logging the request URL or body. Use multipart form data:
-
-- For one image, call `sendPhoto` with multipart fields `chat_id`, `photo` (the image file), and
-  `caption`. Use plain text with no `parse_mode`; keep the caption at or below 1024 characters.
-  Telegram photo uploads must be at most 10 MB, have width plus height no greater than 10,000,
-  and have an aspect ratio no greater than 20. Make a publish copy if an image needs resizing.
-- For 2 to 10 images, call one `sendMediaGroup`. Apply the same photo limits to every image.
-  Select no more than 10 relevant images; do not split them into multiple albums. Set `chat_id`
-  to the destination and `media` to JSON describing the ordered photos. Put the caption on the
-  first photo only, keep it within 1024 characters, and
-  use matching `attach://<name>` values for each multipart image part. The media group must have
-  2 to 10 items. Keep the caption plain text with no `parse_mode`, at or below 1024 characters.
-
-If the public release uses a staged rollout, say "rolling out" and do not imply that all users can
-update now. Do not state a platform as available until its public listing has the release.
-
-Do not use `sendMessage` followed by photos: that can leave a partial announcement. Before
-sending, validate all image files, order, caption length, approval record, and receipt state. Make
-one request.
-Require both a successful HTTP response and Telegram JSON with `ok: true`. Save every returned
-`message_id` with the release version, destination, response time, and image-to-message mapping.
-Do not log the bot token, full request URL, multipart body, or private image data. If the request
-times out or the response is malformed or missing, the result may be ambiguous. Do not retry
-blindly, because Telegram may already have posted it. Check the channel and report the ambiguity
-to the human before any further send.
+- Wait until the release is public in at least one store. TestFlight and an uploaded build are not public.
+  Confirm version and availability in each listed store, and omit a platform that is not public yet. If the
+  rollout is staged, say "rolling out", not that everyone can update now.
+- Use `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from Doppler `prd`, in process memory or a protected secret
+  input. Never print them, put them in argv, or log them, nor the request URL, multipart body or private images.
+- Keep `caption.txt`, `images.json` and `receipt.json` (plus publish copies) in
+  `.claude/skills/verify-prism/artifacts/releases/<VERSION>+<N>/telegram/` (gitignored). Preserve it across
+  sessions and pass its path to the next agent. If it is missing on this machine, inspect the channel and
+  reconcile prior delivery before sending.
+- Check the receipt first. `posted`: do not send again. `pending` or `uncertain`: inspect the channel and
+  reconcile with the human before any new send. Before the request, save a `pending` receipt with the approved
+  text, destination, ordered image paths and approval. After, set it to `posted` with every `message_id` (and the
+  image-to-message mapping, version, destination, response time), or `uncertain`.
+- Send one direct HTTPS multipart request to the Bot API, plain text, no `parse_mode`, caption at most 1024
+  characters:
+  - One image: `sendPhoto` with `chat_id`, `photo`, `caption`.
+  - 2 to 10 images: one `sendMediaGroup` (never split into several albums). `media` is JSON of the ordered
+    photos with `attach://<name>` matching each multipart part. Caption on the first photo only.
+  - Every photo: at most 10 MB, width plus height at most 10,000, aspect ratio at most 20. Resize into a publish
+    copy if needed.
+- Do not send `sendMessage` then photos: it can leave a partial announcement. Validate image files, order,
+  caption length, approval record and receipt state first, then make one request.
+- Success needs an HTTP success and Telegram JSON with `ok: true`. On a timeout, a malformed response or no
+  response, delivery is ambiguous: do not retry. Check the channel and report to the human before any further send.

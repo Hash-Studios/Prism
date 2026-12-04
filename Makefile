@@ -1,4 +1,4 @@
-.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard ui-rules-guard secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
+.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard ui-rules-guard docs-paths-check secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
 
 DART_FORMAT_LINE_LENGTH ?= 120
 DART_FORMAT_PATHS ?= lib test
@@ -125,7 +125,7 @@ analyze: ensure-fvm env-guard
 	@$(FLUTTER) analyze --no-pub $(ANALYZE_FLAGS)
 
 .PHONY: l10n-gen l10n-check
-l10n-gen: ensure-fvm
+l10n-gen: get
 	@$(FLUTTER) gen-l10n
 
 l10n-check: ensure-fvm
@@ -182,6 +182,10 @@ system-ui-guard:
 # UI rules of the design system (banned widgets, raw colours, IconButton tooltips), with a per-file baseline.
 ui-rules-guard:
 	@python3 tool/ui_rules_guard.py
+
+# Every repo path that an agent doc names must exist, so a doc cannot go stale in silence.
+docs-paths-check:
+	@python3 tool/docs_paths_check.py
 
 secrets-guard:
 	@./tool/doppler_guard.sh
@@ -435,7 +439,7 @@ duo-check:
 	@node --test tool/generate_duo_reveal.test.mjs tool/generate_duo_web_copy.test.mjs
 
 .PHONY: ci-static test-shard
-ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard find-unused-ci cloudflare-worker-check
+ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
 
 # Local CI remains complete. Hosted CI runs these three parts in separate jobs.
 # Keep secrets-guard explicit for doppler_guard.sh. Make runs it only once.

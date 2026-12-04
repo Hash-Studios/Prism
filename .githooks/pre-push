@@ -28,7 +28,7 @@ changed="$(git diff --name-only "$base" HEAD)"
 if grep -qE '^(lib|test|tool)/.*\.dart$|^pubspec\.(yaml|lock)$|^analysis_options\.yaml$' <<<"$changed"; then
   echo "pre-push: Dart changed, running the static gates"
   if [ ! -f lib/firebase_options.dart ]; then
-    echo "pre-push: lib/firebase_options.dart is missing; copy it from the main checkout or stub it (see AGENTS.md)."
+    echo "pre-push: lib/firebase_options.dart is missing; copy it from the main checkout, or run 'make get' to write the stub."
     exit 1
   fi
   make format-check

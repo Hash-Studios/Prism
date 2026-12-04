@@ -3,6 +3,7 @@
   "scripts": {
     "lint": "eslint --ext .js,.ts .",
     "build": "tsc",
+    "test": "npm run build && npm run lint && node --test lib/__tests__/*.test.js",
     "build:watch": "tsc --watch",
     "export:usersv2-emails": "npm run build && node lib/scripts/exportUsersV2Emails.js --all-emails",
     "serve": "npm run build && firebase emulators:start --only functions",
