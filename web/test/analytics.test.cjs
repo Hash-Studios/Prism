@@ -60,6 +60,7 @@ test('sends campaign-aware landing, real store clicks and actual QR reveals thro
     assert.equal(request.payload.properties.token, 'public-test-token');
   }
   assert.equal(state.requests[1].payload.properties.store, 'app_store');
+  assert.equal(state.requests[2].payload.properties.store, 'download_page');
   assert.equal(state.listeners.has('focusin'), false);
   assert.equal(state.listeners.has('mouseover'), false);
   state.cleanup();
