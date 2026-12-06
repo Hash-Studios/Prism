@@ -231,8 +231,28 @@ class CheckStoreListingsTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("preview: play override is unused because 'preview' is not in play-phone", err)
 
+    def test_partial_play_override_passes(self):
+        # The renderer merges a play override onto the base caption, so one field is enough.
+        self.assertEqual(run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C'}}}), (0, ''))
+
+    def test_missing_shots_manifest_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            captions = Path(tmp) / 'screenshot-captions'
+            captions.mkdir()
+            (captions / 'en-US.json').write_text(json.dumps(CAPTIONS))
+            errors = []
+            check_store_listings.check_captions(captions, errors, shots_manifest=Path(tmp) / 'missing.json')
+            self.assertIn(f"{Path(tmp) / 'missing.json'}: shots manifest missing", errors)
+            errors = []
+            check_store_listings.check_captions(captions, errors, shots_manifest=None)
+            self.assertEqual(errors, [])
+
     def test_caption_shape_errors_fail(self):
-        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C'}}})
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {}}})
+        self.assertEqual(code, 1)
+        self.assertIn('hero: play must override headline or subline', err)
+
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'subline': None}}})
         self.assertEqual(code, 1)
         self.assertIn('hero play: subline must be a non-empty string', err)
 

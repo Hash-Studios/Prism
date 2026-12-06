@@ -169,6 +169,7 @@ def load_shots_manifest(path, errors):
         return None, None
     path = Path(path)
     if not path.is_file():
+        errors.append(f'{path}: shots manifest missing')
         return None, None
     data = read_json(path, errors)
     if data is None:
@@ -206,10 +207,14 @@ def check_shot(path, shot_id, shot, errors, play_shot_ids=None):
         if not isinstance(play, dict):
             errors.append(f'{where}: play must be an object')
             return
+        if not play:
+            errors.append(f'{where}: play must override headline or subline')
         for extra in sorted(set(play) - set(SHOT_FIELDS)):
             errors.append(f'{where} play: unknown key {extra!r}')
+        # A partial override is fine: the renderer keeps the base text for any field it leaves out.
         for field in SHOT_FIELDS:
-            check_text(f'{where} play', field, play.get(field), errors)
+            if field in play:
+                check_text(f'{where} play', field, play[field], errors)
 
 
 def check_captions(captions, errors, shots_manifest=SHOTS_MANIFEST):

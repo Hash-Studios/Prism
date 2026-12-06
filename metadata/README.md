@@ -7,7 +7,7 @@ The App Store and Google Play listing text for Prism, one file per locale. Nothi
 | `app-store/app-info/<locale>.json` | App Store | `name`, `subtitle` (app level) |
 | `app-store/version/<version>/<locale>.json` | App Store | `description`, `keywords`, `promotionalText`, `whatsNew` (one version) |
 | `play/<locale>/*.txt` | Google Play | `title`, `short_description`, `full_description` |
-| `screenshot-captions/<locale>.json` | Both | One object per shot id (`hero`, `ai`, `feed`, `preview`, `color`, `folders`, `daily`, `creators`) with `headline` and `subline`, plus `feature` with `headline` only. A shot may add `play` to override its text on Google Play. |
+| `screenshot-captions/<locale>.json` | Both | One object per shot id (`hero`, `ai`, `feed`, `preview`, `color`, `collections`, `daily`, `creators`) with `headline` and `subline`, plus `feature` with `headline` only. A shot may add `play` with `headline`, `subline` or both to override that text on Google Play. |
 
 App Store files use the `asc metadata` layout. Play files use the `gplay metadata` layout.
 

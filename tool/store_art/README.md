@@ -25,7 +25,7 @@ Shot 1 is the hero card: the wallpaper is full bleed, the device is tilted, and 
 1. Capture on an iPhone 6.9 inch simulator (1320 x 2868) and an iPad Pro 13 inch simulator (2064 x 2752). Use 9:41 and a full battery.
 2. Save each file as `captures/iphone/<shotId>.jpg` and `captures/ipad/<shotId>.jpg` (quality 90, under 1 MB for the repo asset check): `magick shot.png -quality 90 captures/iphone/hero.jpg`.
 3. Use guest browsing in dark mode. Signed-in screens need a demo account; never show a real person's private data.
-4. If the hero `bgCrop` or the feature graphic crops no longer fit the new captures, edit `feature.art` in `shots.json`. Each crop is `[x, y, width, height]` in capture pixels.
+4. If the hero background no longer fits the new captures, edit the hero shot's `bgCrop.iphone` and `bgCrop.ipad` in `shots.json`. If the feature graphic crops no longer fit, edit `feature.art`. Each crop is `[x, y, width, height]` in capture pixels.
 
 ## Captions
 
@@ -38,7 +38,7 @@ The renderer reads `metadata/screenshot-captions/<locale>.json`:
 }
 ```
 
-`play` is optional and is used only for `play-phone`. Keep a headline to 30 characters or less (40 for feature) and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
+`play` is optional and is used only for `play-phone`. It may set one field; the other comes from the base caption. Keep a headline to 30 characters or less (40 for feature) and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
 
 ## Render
 
