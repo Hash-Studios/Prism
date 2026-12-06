@@ -233,7 +233,9 @@ class CheckStoreListingsTest(unittest.TestCase):
 
     def test_partial_play_override_passes(self):
         # The renderer merges a play override onto the base caption, so one field is enough.
-        self.assertEqual(run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C'}}}), (0, ''))
+        for play in ({'headline': 'C'}, {'subline': 'C'}):
+            with self.subTest(play=play):
+                self.assertEqual(run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': play}}), (0, ''))
 
     def test_missing_shots_manifest_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,6 +253,11 @@ class CheckStoreListingsTest(unittest.TestCase):
         code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {}}})
         self.assertEqual(code, 1)
         self.assertIn('hero: play must override headline or subline', err)
+
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'extra': 'C'}}})
+        self.assertEqual(code, 1)
+        self.assertIn('hero: play must override headline or subline', err)
+        self.assertIn("hero play: unknown key 'extra'", err)
 
         code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'subline': None}}})
         self.assertEqual(code, 1)

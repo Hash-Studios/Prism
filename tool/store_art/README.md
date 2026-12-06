@@ -38,7 +38,7 @@ The renderer reads `metadata/screenshot-captions/<locale>.json`:
 }
 ```
 
-`play` is optional and is used only for `play-phone`. It may set one field; the other comes from the base caption. Keep a headline to 30 characters or less (40 for feature) and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
+`play` is optional and is used only for `play-phone`. It sets `headline`, `subline` or both, and a field it leaves out comes from the base caption. The checker rejects `play` on a shot outside `play-phone` and a `play` that sets neither field. Keep a headline to 30 characters or less (40 for feature) and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
 
 ## Render
 

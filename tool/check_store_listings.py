@@ -207,7 +207,7 @@ def check_shot(path, shot_id, shot, errors, play_shot_ids=None):
         if not isinstance(play, dict):
             errors.append(f'{where}: play must be an object')
             return
-        if not play:
+        if not set(play) & set(SHOT_FIELDS):
             errors.append(f'{where}: play must override headline or subline')
         for extra in sorted(set(play) - set(SHOT_FIELDS)):
             errors.append(f'{where} play: unknown key {extra!r}')
