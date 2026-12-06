@@ -38,7 +38,7 @@ export function QrDisclosure({ children, className }: { children: ReactNode; cla
         <QrCode className="w-5 h-5" aria-hidden="true" />
         Scan QR Code
       </button>
-      <div id={panelId} hidden={!expanded} role="region" aria-label="Scan to download Prism for Android"
+      <div id={panelId} hidden={!expanded} role="region" aria-label="Scan to download Prism"
         className="absolute bottom-full left-1/2 -translate-x-1/2 min-w-full pb-3 z-50">
         <div className="mx-auto w-max bg-white rounded-2xl shadow-xl p-2">
           {children}

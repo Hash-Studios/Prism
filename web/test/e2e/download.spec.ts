@@ -6,6 +6,7 @@ const APK_URL = "https://github.com/Hash-Studios/Prism/releases/download/v3.18.2
 const RELEASES_PAGE_URL = "https://github.com/Hash-Studios/Prism/releases";
 const LATEST_URL = "https://github.com/Hash-Studios/Prism/releases/latest";
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.hash.prism";
+const APP_STORE_URL = "https://apps.apple.com/app/id6670200846";
 
 function releases(apkVersion = "3.18.2", code = 359) {
   const tag = `v${apkVersion}+${code}`;
@@ -67,7 +68,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://api-js.mixpanel.com/**", (route) => route.fulfill({ status: 200, body: "1" }));
 });
 
-test("shows the latest release with an APK, Play first", async ({ page }) => {
+test("shows the latest release with an APK, stores first", async ({ page }) => {
   const github: GitHubMock = { calls: 0, status: 200 };
   await mockGitHub(page, github);
   await page.goto("/download");
@@ -82,11 +83,19 @@ test("shows the latest release with an APK, Play first", async ({ page }) => {
   const playLink = page.getByRole("link", { name: "Get it on Google Play" });
   await expect(playLink).toHaveAttribute("href", PLAY_URL);
 
-  const hrefs = await page.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  const appStoreLink = page.getByRole("link", { name: "Download on the App Store" });
+  await expect(appStoreLink).toHaveAttribute("href", APP_STORE_URL);
+  await expect(page.locator("h1")).toHaveText("Get Prism for iPhone and Android");
+  await expect(page.getByRole("heading", { name: "APK for Android only" })).toBeVisible();
+
+  const hrefs = await page.locator("main a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  const appStoreIndex = hrefs.indexOf(APP_STORE_URL);
   const playIndex = hrefs.indexOf(PLAY_URL);
   const apkIndex = hrefs.indexOf(APK_URL);
+  expect(appStoreIndex).toBeGreaterThanOrEqual(0);
   expect(playIndex).toBeGreaterThanOrEqual(0);
   expect(apkIndex).toBeGreaterThanOrEqual(0);
+  expect(appStoreIndex).toBeLessThan(apkIndex);
   expect(playIndex).toBeLessThan(apkIndex);
 
   expect(github.calls).toBe(1);

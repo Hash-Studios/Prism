@@ -1,11 +1,11 @@
 import { ArrowRight } from "lucide-react";
-import { PlayStoreLink } from "@/components/download/apk-release-card";
+import { AppStoreLink, PlayStoreLink } from "@/components/download/apk-release-card";
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
 import { ORIGINAL_SIZE, PREVIEW_SIZE, STUDIO_CREDIT, amoledWalls, previewPath } from "@/lib/amoled-walls";
 import { seoMetadata } from "@/lib/seo-pages";
-import { PLAY_STORE_URL } from "@/lib/site-config";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
 export const metadata = seoMetadata("amoled-wallpapers");
 
@@ -29,6 +29,7 @@ export default function AmoledWallpapersPage() {
               one subject, with clear space at the top for the clock. The full {size} files are available in Prism.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <AppStoreLink href={APP_STORE_URL} />
               <PlayStoreLink href={PLAY_STORE_URL} />
               <a
                 href="/download"
