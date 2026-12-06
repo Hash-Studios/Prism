@@ -6,6 +6,7 @@ const APK_URL = "https://github.com/Hash-Studios/Prism/releases/download/v3.18.2
 const RELEASES_PAGE_URL = "https://github.com/Hash-Studios/Prism/releases";
 const LATEST_URL = "https://github.com/Hash-Studios/Prism/releases/latest";
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.hash.prism";
+const APP_STORE_URL = "https://apps.apple.com/app/id6670200846";
 
 function releases(apkVersion = "3.18.2", code = 359) {
   const tag = `v${apkVersion}+${code}`;
@@ -81,6 +82,11 @@ test("shows the latest release with an APK, Play first", async ({ page }) => {
 
   const playLink = page.getByRole("link", { name: "Get it on Google Play" });
   await expect(playLink).toHaveAttribute("href", PLAY_URL);
+
+  const appStoreLink = page.getByRole("link", { name: "Download on the App Store" });
+  await expect(appStoreLink).toHaveAttribute("href", APP_STORE_URL);
+  await expect(page.locator("h1")).toHaveText("Get Prism for iPhone and Android");
+  await expect(page.getByRole("heading", { name: "APK for Android only" })).toBeVisible();
 
   const hrefs = await page.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
   const playIndex = hrefs.indexOf(PLAY_URL);

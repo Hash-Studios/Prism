@@ -4,7 +4,7 @@ import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
 import { seoMetadata } from "@/lib/seo-pages";
-import { GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
+import { APP_STORE_URL, GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
 export const metadata = seoMetadata("open-source-android-wallpaper-app");
 
@@ -73,6 +73,10 @@ export default function OpenSourceAppPage() {
               No Play Store?{" "}
               <a href="/download" className={link}>
                 Download the APK
+              </a>
+              . Also on iPhone:{" "}
+              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>
+                App Store
               </a>
             </p>
           </div>

@@ -3,6 +3,7 @@ import { amoledWalls, previewPath } from "../../lib/amoled-walls";
 import { topicPages } from "../../lib/seo-pages";
 
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.hash.prism";
+const APP_STORE_URL = "https://apps.apple.com/app/id6670200846";
 const GITHUB_URL = "https://github.com/Hash-Studios/Prism";
 const SITE = "https://prismwalls.com";
 const AMOLED = "/amoled-wallpapers";
@@ -98,6 +99,7 @@ test.describe("without JavaScript", () => {
     expect(sources.filter((src) => src.includes("img.prismwalls.com"))).toEqual([]);
     expect(previews.every((path) => /^\/api\/catalog\/preview\/[A-Z0-9]{10}\.jpg$/.test(path))).toBe(true);
     await expect(page.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
+    await expect(page.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(page.getByRole("link", { name: "Other ways to install" })).toHaveAttribute("href", "/download");
   });
 
@@ -107,6 +109,7 @@ test.describe("without JavaScript", () => {
     await expect(page.locator("h1")).toHaveText("An open-source wallpaper app for Android");
     const main = page.locator("main");
     await expect(main.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
+    await expect(main.getByRole("link", { name: "App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(main.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", GITHUB_URL);
     await expect(main.getByRole("link", { name: "Download the APK" })).toHaveAttribute("href", "/download");
     await expect(main.getByRole("link", { name: "BSD 3-Clause" })).toHaveAttribute(
