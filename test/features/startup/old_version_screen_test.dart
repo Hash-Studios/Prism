@@ -150,6 +150,11 @@ void main() {
 
       expect(find.text('Download the latest version'), findsNothing);
       expect(find.text('Update Prism'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Update Prism'));
+      await tester.pump();
+
+      expect(_launchedUrls, <String>['https://apps.apple.com/app/id6670200846']);
       debugDefaultTargetPlatformOverride = null;
     });
 

@@ -109,7 +109,7 @@ class _AppUpdateHostState extends State<AppUpdateHost> with WidgetsBindingObserv
     );
     _showing = false;
     if (update && mounted) {
-      unawaited(openPrismLink(context, defaultTargetPlatform == TargetPlatform.iOS ? appStoreUrl : playStoreUrl));
+      unawaited(openPrismLink(context, storeUrl));
     }
   }
 
