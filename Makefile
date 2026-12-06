@@ -421,6 +421,11 @@ store-listings-check:
 	@python3 tool/check_store_listings.py
 	@python3 -m unittest tool.check_store_listings_test
 
+# Store screenshots + Play feature graphic. Needs web/node_modules (cd web && npm ci). See tool/store_art/README.md.
+.PHONY: store-art
+store-art:
+	@node tool/store_art/render.mjs --set $(or $(SET),all) --locale $(or $(LOCALE),all) --out build/store-art
+
 .PHONY: duo-check
 duo-check:
 	@node tool/generate_duo_reveal.mjs --check

@@ -1,0 +1,95 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="card"></div>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const ANDROID_BAR = `<div class="sb"><span>12:30</span><span>
+  <svg viewBox="0 0 24 20"><path d="M12 19.5 .6 6.2a17.6 17.6 0 0 1 22.8 0z"/></svg>
+  <svg viewBox="0 0 20 20"><path d="M19 1v18H1z"/></svg>
+  <svg viewBox="0 0 12 22"><path d="M4 0h4v2h2.5A1.5 1.5 0 0 1 12 3.5v17a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 0 20.5v-17A1.5 1.5 0 0 1 1.5 2H4z"/></svg>
+</span></div><div class="hole"></div>`;
+
+const BRAND = '<div class="brand"><i class="mark"></i><span>prism</span></div>';
+
+// Shrink until the text fits in `lines` lines and no word overflows the box.
+function fit(el, lines) {
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  const min = size * 0.45;
+  const over = () => {
+    const lh = parseFloat(getComputedStyle(el).lineHeight);
+    // offsetHeight is the stack of line boxes; scrollHeight would include glyph ink.
+    return el.offsetHeight > lh * lines + 2 || el.scrollWidth > el.clientWidth + 2;
+  };
+  while (over() && size > min) {
+    size *= 0.97;
+    el.style.fontSize = size + 'px';
+  }
+  return over();
+}
+
+// Scale and offset an <img> inside its card so the crop [x, y, w, h] (source px) covers the card.
+function cropTo(img, [x, y, w, h]) {
+  const box = img.parentElement;
+  const cw = box.clientWidth, ch = box.clientHeight;
+  const s = Math.max(cw / w, ch / h);
+  Object.assign(img.style, {
+    position: 'absolute', objectFit: 'fill',
+    width: img.naturalWidth * s + 'px', height: img.naturalHeight * s + 'px',
+    left: cw / 2 - (x + w / 2) * s + 'px', top: ch / 2 - (y + h / 2) * s + 'px',
+  });
+}
+
+window.renderCard = async (c) => {
+  document.documentElement.lang = c.lang;
+  document.body.className = [c.device, c.device === 'feature' ? '' : c.bg].join(' ');
+  const card = document.getElementById('card');
+
+  if (c.device === 'feature') {
+    const n = c.art.length;
+    const fan = c.art.map((a, i) => {
+      const k = i - (n - 1) / 2;
+      const z = 10 - Math.abs(k);
+      return `<div class="card" style="transform: rotate(${k * 10}deg); z-index: ${z}"><img src="${a.src}"></div>`;
+    }).join('');
+    card.innerHTML = `<div class="bg"><img src="${c.art[Math.floor(n / 2)].src}"></div><div class="shade"></div>
+      <div class="fan">${fan}</div><div class="grain"></div>
+      <header class="copy">${BRAND}<h1>${esc(c.headline)}</h1></header>`;
+  } else {
+    const chrome = c.device === 'iphone' ? '<div class="island"></div>'
+      : c.device === 'android' ? `<div class="fill" style="background-image: url('${c.src}')"></div>${ANDROID_BAR}` : '';
+    card.innerHTML = `<div class="bg"><img src="${c.src}"></div><div class="shade"></div><div class="grain"></div>
+      <header class="copy">${c.logo ? BRAND : ''}<h1>${esc(c.headline)}</h1><p>${esc(c.subline)}</p></header>
+      <div class="device"><div class="screen"><img src="${c.src}">${chrome}</div></div>`;
+  }
+
+  await Promise.all([...card.querySelectorAll('img')].map((i) => i.decode()));
+  await Promise.all([400, 700, 800, 900].map((w) => document.fonts.load(`${w} 20px PN`)));
+  await document.fonts.ready;
+  if (c.device === 'feature') {
+    card.querySelectorAll('.fan img').forEach((img, i) => c.art[i].crop && cropTo(img, c.art[i].crop));
+  } else if (c.bgCrop) {
+    cropTo(card.querySelector('.bg img'), c.bgCrop);
+  }
+  const overflow = [];
+  const h1 = card.querySelector('h1');
+  const p = card.querySelector('.copy p');
+  if (fit(h1, 2)) overflow.push('headline');
+  if (p && fit(p, 2)) overflow.push('subline');
+  // Tall scripts can still push the block into the device: shrink both until it clears.
+  const copy = card.querySelector('.copy');
+  const last = copy.lastElementChild;
+  for (let i = 0; i < 20 && last.offsetTop + last.offsetHeight > copy.clientHeight; i++) {
+    for (const el of [h1, p]) if (el) el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.97 + 'px';
+  }
+  if (last.offsetTop + last.offsetHeight > copy.clientHeight) overflow.push('copy block');
+  return overflow;
+};
+</script>
+</body>
+</html>
