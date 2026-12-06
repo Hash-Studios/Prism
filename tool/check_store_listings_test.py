@@ -12,6 +12,8 @@ from tool import check_store_listings
 INFO = {'name': 'Prism: AI & 4K Wallpapers', 'subtitle': 'Widgets and lock screen'}
 VERSION = {'description': 'Todo en un lugar.', 'keywords': 'amoled,backgrounds,anime', 'promotionalText': 'New.',
            'whatsNew': 'Folders.'}
+CAPTIONS = {**{shot: {'headline': 'Find your vibe', 'subline': 'Walls.'} for shot in (
+    'hero', 'ai', 'feed', 'preview', 'color', 'folders', 'daily', 'creators')}, 'feature': {'headline': 'Walls.'}}
 PLAY = {'title': 'Prism: AI & 4K Wallpapers', 'short_description': 'Walls.', 'full_description': 'Walls.'}
 
 
@@ -33,8 +35,7 @@ def run(info=None, version=None, play=None, captions=None, omit=()):
             (root / f'play/en-US/{field}.txt').write_text(text + '\n')
         (root / 'screenshot-captions').mkdir()
         (root / 'screenshot-captions/en-US.json').write_text(
-            json.dumps({'play': [{'file': 'play-1', 'headline': 'Find your vibe', 'subline': 'Walls.'}],
-                        **(captions or {})}))
+            json.dumps({**CAPTIONS, **(captions or {})}))
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             code = check_store_listings.main(['check', str(root)])
@@ -97,12 +98,12 @@ class CheckStoreListingsTest(unittest.TestCase):
                 code, err = run(**kwargs)
                 self.assertEqual(code, 1)
                 self.assertIn(f'{field} is {limit + 1} characters, limit {limit}', err)
-        for field, limit in (('headline', 30), ('subline', 60)):
+        for shot, field, limit in (('hero', 'headline', 30), ('hero', 'subline', 60), ('feature', 'headline', 40)):
             for length in (limit, limit + 1):
-                with self.subTest(field=field, length=length):
-                    caption = {'file': 'iphone-1', 'headline': 'Short', 'subline': 'Short'}
+                with self.subTest(shot=shot, field=field, length=length):
+                    caption = {'headline': 'Short'} if shot == 'feature' else {'headline': 'Short', 'subline': 'Short'}
                     caption[field] = 'x' * length
-                    code, err = run(captions={'app-store': [caption]})
+                    code, err = run(captions={shot: caption})
                     if length == limit:
                         self.assertEqual((code, err), (0, ''))
                     else:
@@ -131,7 +132,7 @@ class CheckStoreListingsTest(unittest.TestCase):
 
     def test_competitor_names_and_placeholders_fail(self):
         code, err = run(version={'keywords': 'amoled,zedge'}, play={'full_description': 'Get {count} walls'},
-                        captions={'app-store': [{'file': 'iphone-1', 'headline': 'Better than Walli'}]})
+                        captions={'hero': {'headline': 'Better than Walli', 'subline': 'Walls.'}})
         self.assertEqual(code, 1)
         self.assertIn('keywords names a competitor: zedge', err)
         self.assertIn("full_description has a placeholder: '{count}'", err)
@@ -144,7 +145,7 @@ class CheckStoreListingsTest(unittest.TestCase):
         self.assertIn("supportUrl has a placeholder: '{locale}'", err)
 
     def test_long_caption_fails(self):
-        code, err = run(captions={'app-store': [{'file': 'iphone-1', 'headline': 'h' * 31, 'subline': 's'}]})
+        code, err = run(captions={'hero': {'headline': 'h' * 31, 'subline': 's'}})
         self.assertEqual(code, 1)
         self.assertIn('headline is 31 characters, limit 30', err)
 
@@ -185,7 +186,7 @@ class CheckStoreListingsTest(unittest.TestCase):
             for field, text in PLAY.items():
                 (root / f'play/en-US/{field}.txt').write_text(text)
             (root / 'screenshot-captions').mkdir()
-            (root / 'screenshot-captions/en-US.json').write_text(json.dumps({'play': [{'file': 'play-1'}]}))
+            (root / 'screenshot-captions/en-US.json').write_text(json.dumps({'hero': {}}))
             err = io.StringIO()
             with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
                 code = check_store_listings.main(['check', str(root)])
@@ -206,11 +207,24 @@ class CheckStoreListingsTest(unittest.TestCase):
             self.assertIn('no Play locales', err.getvalue())
             self.assertIn('no screenshot caption files', err.getvalue())
 
-    def test_caption_files_with_empty_store_lists_fail(self):
-        code, err = run(captions={'play': [], 'app-store': []})
+    def test_caption_shape_errors_fail(self):
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C'}}})
         self.assertEqual(code, 1)
-        self.assertIn('play captions must not be empty', err)
-        self.assertIn('app-store captions must not be empty', err)
+        self.assertIn('hero play: subline must be a non-empty string', err)
+        code, err = run(captions={'feature': {'headline': 'A', 'subline': 'B'}})
+        self.assertIn("feature: unknown key 'subline'", err)
+        long_play = {'headline': 'h' * 31, 'subline': 'B'}
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': long_play}})
+        self.assertIn('hero play: headline is 31 characters, limit 30', err)
+
+    def test_caption_files_must_share_shot_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'a.json').write_text(json.dumps(CAPTIONS))
+            (root / 'b.json').write_text(json.dumps({k: v for k, v in CAPTIONS.items() if k != 'creators'}))
+            errors = []
+            check_store_listings.check_captions(root, errors)
+            self.assertTrue(any('shot ids differ' in e and "'creators'" in e for e in errors))
 
 
 if __name__ == '__main__':

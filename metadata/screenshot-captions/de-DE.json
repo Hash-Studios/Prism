@@ -1,41 +1,37 @@
 {
-  "app-store": [
-    {
-      "file": "iphone-1-wallpaper",
-      "headline": "Bilder mit Wow-Effekt",
-      "subline": "4K und AMOLED, jeden Tag ein neues Highlight"
-    },
-    {
-      "file": "iphone-2-collections",
-      "headline": "Finde deinen Stil",
-      "subline": "Kategorien, Stimmungen und kuratierte Sammlungen"
-    },
-    {
-      "file": "iphone-3-variants",
-      "headline": "Mach es zu deinem",
-      "subline": "Probier einen Filter, bevor du speicherst"
-    },
-    {
-      "file": "iphone-4-colors",
-      "headline": "Suche nach Farbe",
-      "subline": "Farbpalette aus jedem Bild, oder wähle eine Farbe"
-    }
-  ],
-  "play": [
-    {
-      "file": "play-1",
-      "headline": "Schluss mit langweilig",
-      "subline": "4K und AMOLED, jeden Tag ein neues Highlight"
-    },
-    {
-      "file": "play-2",
-      "headline": "Wallpaper mit KI",
-      "subline": "Idee eintippen, Stil wählen, festlegen"
-    },
-    {
-      "file": "play-3",
-      "headline": "Finde deinen Stil",
-      "subline": "Kategorien, Stimmungen und kuratierte Sammlungen"
-    }
-  ]
+  "hero": {
+    "headline": "Wallpaper mit Wow-Effekt",
+    "subline": "4K- und AMOLED-Hintergründe, täglich neu gewählt"
+  },
+  "ai": {
+    "headline": "Wallpaper mit KI erstellen",
+    "subline": "Idee tippen, Stil wählen, Hintergrund bekommen"
+  },
+  "feed": {
+    "headline": "Ein Feed, der dich kennt",
+    "subline": "Ästhetisch, Anime, minimal. Er lernt, was dir gefällt"
+  },
+  "preview": {
+    "headline": "Erst ansehen, dann setzen",
+    "subline": "Vorschau auf Home- und Sperrbildschirm"
+  },
+  "color": {
+    "headline": "Suche nach Farbe",
+    "subline": "Farbpalette aus jedem Bild, oder wähle eine Farbe"
+  },
+  "collections": {
+    "headline": "Kuratierte Sammlungen",
+    "subline": "AMOLED, Weltall, Landschaften und mehr, von Hand gewählt"
+  },
+  "daily": {
+    "headline": "Jeden Morgen was Neues",
+    "subline": "Hintergrundbild des Tages, per Community-Votum gewählt"
+  },
+  "creators": {
+    "headline": "Von echten Kreativen",
+    "subline": "Folge Künstlern und sieh neue Bilder zuerst"
+  },
+  "feature": {
+    "headline": "Hintergründe mit Wow-Effekt"
+  }
 }

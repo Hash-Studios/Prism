@@ -1,41 +1,37 @@
 {
-  "app-store": [
-    {
-      "file": "iphone-1-wallpaper",
-      "headline": "Walls worth a second look",
-      "subline": "4K and AMOLED walls, with a new pick every day"
-    },
-    {
-      "file": "iphone-2-collections",
-      "headline": "Find your vibe",
-      "subline": "Browse categories, moods and curated collections"
-    },
-    {
-      "file": "iphone-3-variants",
-      "headline": "Make it yours",
-      "subline": "Try a filter on any wall before you save it"
-    },
-    {
-      "file": "iphone-4-colors",
-      "headline": "Search by color",
-      "subline": "Pull a palette from any wall, or pick a color"
-    }
-  ],
-  "play": [
-    {
-      "file": "play-1",
-      "headline": "No more boring walls",
-      "subline": "4K and AMOLED walls, with a new pick every day"
-    },
-    {
-      "file": "play-2",
-      "headline": "Make walls with AI",
-      "subline": "Type an idea, pick a style, set it"
-    },
-    {
-      "file": "play-3",
-      "headline": "Find your vibe",
-      "subline": "Browse categories, moods and curated collections"
-    }
-  ]
+  "hero": {
+    "headline": "Walls worth a second look",
+    "subline": "4K and AMOLED wallpapers, with a new pick every day"
+  },
+  "ai": {
+    "headline": "Make walls with AI",
+    "subline": "Type an idea, pick a style, get your wallpaper"
+  },
+  "feed": {
+    "headline": "A feed that gets you",
+    "subline": "Aesthetic, anime, minimal and more. It learns your taste"
+  },
+  "preview": {
+    "headline": "See it before you set it",
+    "subline": "Preview any wall on your Lock Screen and Home Screen"
+  },
+  "color": {
+    "headline": "Search by color",
+    "subline": "Pull a palette from any wall, or pick a color"
+  },
+  "collections": {
+    "headline": "Curated collections",
+    "subline": "AMOLED, space, landscapes and more, picked by hand"
+  },
+  "daily": {
+    "headline": "A new wall every morning",
+    "subline": "The Wall of the Day, chosen by community votes"
+  },
+  "creators": {
+    "headline": "Made by real creators",
+    "subline": "Follow artists you love and see their new walls first"
+  },
+  "feature": {
+    "headline": "Wallpapers worth a second look"
+  }
 }

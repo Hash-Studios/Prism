@@ -23,7 +23,9 @@ LIMITS = {
     # Prism's own rule, so a caption stays readable on a phone screenshot.
     'headline': 30,
     'subline': 60,
+    'feature': 40,
 }
+SHOT_FIELDS = ('headline', 'subline')
 PLAY_FILES = ('title', 'short_description', 'full_description')
 COMPETITORS = {
     'abstruct', 'backdrops', 'everpix', 'iscreen', 'minipaper', 'muzei', 'myscreen', 'tapet', 'themify',
@@ -55,11 +57,11 @@ def stem(word):
     return word[:-1] if len(word) > 3 and word.endswith('s') else word
 
 
-def check_text(path, field, text, errors, allow_empty=False):
+def check_text(path, field, text, errors, allow_empty=False, limit=None):
     if not isinstance(text, str):
         errors.append(f'{path}: {field} must be a non-empty string')
         return
-    limit = LIMITS.get(field)
+    limit = limit or LIMITS.get(field)
     if limit is not None and len(text) > limit:
         errors.append(f'{path}: {field} is {len(text)} characters, limit {limit}')
     if not text.strip():
@@ -160,32 +162,50 @@ def check_play(play, errors):
     return len(locales)
 
 
+def check_shot(path, shot_id, shot, errors):
+    where = f'{path} {shot_id}'
+    if not isinstance(shot, dict):
+        errors.append(f'{where}: shot must be an object')
+        return
+    fields = ('headline',) if shot_id == 'feature' else SHOT_FIELDS
+    allowed = set(fields) | ({'play'} if shot_id != 'feature' else set())
+    for extra in sorted(set(shot) - allowed):
+        errors.append(f'{where}: unknown key {extra!r}')
+    for field in fields:
+        # The feature graphic headline has its own, longer limit.
+        check_text(where, field, shot.get(field), errors, limit=LIMITS['feature'] if shot_id == 'feature' else None)
+    if 'play' in shot:
+        play = shot['play']
+        if not isinstance(play, dict):
+            errors.append(f'{where}: play must be an object')
+            return
+        for extra in sorted(set(play) - set(SHOT_FIELDS)):
+            errors.append(f'{where} play: unknown key {extra!r}')
+        for field in SHOT_FIELDS:
+            check_text(f'{where} play', field, play.get(field), errors)
+
+
 def check_captions(captions, errors):
     files = sorted(captions.glob('*.json'))
     if not files:
         errors.append(f'{captions}: no screenshot caption files')
+    reference = None
     for path in files:
         data = read_json(path, errors)
         if data is None:
             continue
-        if not data:
-            errors.append(f'{path}: no caption stores')
-        for store, shots in data.items():
-            if not isinstance(shots, list):
-                errors.append(f'{path}: {store} captions must be a list')
-                continue
-            if not shots:
-                errors.append(f'{path}: {store} captions must not be empty')
-                continue
-            for shot in shots:
-                if not isinstance(shot, dict):
-                    errors.append(f'{path}: {store} caption entries must be objects')
-                    continue
-                shot_file = shot.get('file')
-                if not isinstance(shot_file, str) or not shot_file.strip():
-                    errors.append(f'{path}: {store} caption is missing a file name')
-                for field in ('headline', 'subline'):
-                    check_text(f'{path} {store}/{shot_file or "?"}', field, shot.get(field), errors)
+        if not isinstance(data, dict) or not data:
+            errors.append(f'{path}: captions must be a non-empty object of shot ids')
+            continue
+        if 'feature' not in data:
+            errors.append(f'{path}: missing the feature shot')
+        ids = set(data)
+        if reference is None:
+            reference = (path, ids)
+        elif ids != reference[1]:
+            errors.append(f'{path}: shot ids differ from {reference[0].name}: {sorted(ids ^ reference[1])}')
+        for shot_id, shot in data.items():
+            check_shot(path, shot_id, shot, errors)
     return len(files)
 
 

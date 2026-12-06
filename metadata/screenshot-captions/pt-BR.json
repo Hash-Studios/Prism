@@ -1,41 +1,37 @@
 {
-  "app-store": [
-    {
-      "file": "iphone-1-wallpaper",
-      "headline": "De cair o queixo",
-      "subline": "4K e AMOLED, com uma escolha nova todo dia"
-    },
-    {
-      "file": "iphone-2-collections",
-      "headline": "Ache a sua vibe",
-      "subline": "Categorias, humores e coleções selecionadas"
-    },
-    {
-      "file": "iphone-3-variants",
-      "headline": "Deixe com a sua cara",
-      "subline": "Teste um filtro antes de salvar"
-    },
-    {
-      "file": "iphone-4-colors",
-      "headline": "Busque por cor",
-      "subline": "Tire a paleta de uma imagem ou escolha uma cor"
-    }
-  ],
-  "play": [
-    {
-      "file": "play-1",
-      "headline": "Chega de fundo sem graça",
-      "subline": "4K e AMOLED, com uma escolha nova todo dia"
-    },
-    {
-      "file": "play-2",
-      "headline": "Crie com IA",
-      "subline": "Digite uma ideia, escolha um estilo e pronto"
-    },
-    {
-      "file": "play-3",
-      "headline": "Ache a sua vibe",
-      "subline": "Categorias, humores e coleções selecionadas"
-    }
-  ]
+  "hero": {
+    "headline": "De cair o queixo",
+    "subline": "Papéis de parede 4K e AMOLED, com novidade todo dia"
+  },
+  "ai": {
+    "headline": "Crie papéis de parede com IA",
+    "subline": "Escreva uma ideia, escolha um estilo e pronto"
+  },
+  "feed": {
+    "headline": "Um feed que te conhece",
+    "subline": "Aesthetic, anime, minimalista e mais. Ele aprende seu gosto"
+  },
+  "preview": {
+    "headline": "Veja antes de aplicar",
+    "subline": "Veja qualquer imagem na tela inicial e de bloqueio"
+  },
+  "color": {
+    "headline": "Busque por cor",
+    "subline": "Tire a paleta de uma imagem ou escolha uma cor"
+  },
+  "collections": {
+    "headline": "Coleções selecionadas",
+    "subline": "AMOLED, espaço, paisagens e mais, escolhidos a dedo"
+  },
+  "daily": {
+    "headline": "Novo todo dia de manhã",
+    "subline": "O Papel de parede do dia, escolhido pela comunidade"
+  },
+  "creators": {
+    "headline": "Feito por criadores de verdade",
+    "subline": "Siga seus artistas e veja os novos papéis primeiro"
+  },
+  "feature": {
+    "headline": "Papéis de parede incríveis"
+  }
 }
