@@ -114,6 +114,8 @@ test.describe("without JavaScript", () => {
     await expect(main.getByRole("link", { name: "Download the APK" })).toHaveAttribute("href", "/download");
     await expect(main.getByRole("link", { name: "BSD 3-Clause" })).toHaveAttribute(
       "href", `${GITHUB_URL}/blob/master/LICENSE.txt`);
+    await expect(main).toContainText("Google Play and the App Store");
+    await expect(main).toContainText("Google Play, the App Store, or the APK");
     await expect(main).toContainText("It does not cover the wallpapers in the app.");
     await expect(main).toContainText("Prism Pro is a subscription.");
     const android = main.getByAltText("Prism's set-wallpaper sheet with Home screen, Lock screen and Both");
@@ -192,9 +194,14 @@ test("store, download and APK clicks keep the entry page and send no private dat
 
   await page.goto(`${OPEN_SOURCE}?utm_source=search_test&email=jane@example.com`);
   await expect.poll(() => sent.map((item) => item.event)).toContain("web_landing_viewed");
-  const popup = page.waitForEvent("popup");
+  const playPopup = page.waitForEvent("popup");
   await page.locator("main").getByRole("link", { name: "Get it on Google Play" }).click();
-  await (await popup).close();
+  await (await playPopup).close();
+  await expect.poll(() => sent.filter((item) => item.event === "web_store_clicked")).toHaveLength(1);
+  const appStorePopup = page.waitForEvent("popup");
+  await page.locator("main").getByRole("link", { name: "App Store" }).click();
+  await (await appStorePopup).close();
+  await expect.poll(() => sent.filter((item) => item.event === "web_store_clicked")).toHaveLength(2);
   await page.locator("main").getByRole("link", { name: "Download the APK" }).click();
   await page.waitForURL("**/download");
   await expect(page.getByRole("link", { name: /^Download APK/ })).toHaveAttribute("href", APK_URL);
@@ -203,16 +210,17 @@ test("store, download and APK clicks keep the entry page and send no private dat
 
   // next dev runs effects twice, so each page view can be sent twice. Clicks are sent once.
   const named = (event: string) => sent.filter((item) => item.event === event).map((item) => item.properties);
-  expect(named("web_store_clicked")).toHaveLength(1);
+  expect(named("web_store_clicked")).toHaveLength(2);
   expect(named("web_download_clicked")).toHaveLength(1);
   expect(named("web_apk_clicked")).toHaveLength(1);
   const landing = named("web_landing_viewed")[0];
   const downloadPage = named("web_landing_viewed").at(-1);
-  const [store] = named("web_store_clicked");
+  const [playStore, appStore] = named("web_store_clicked");
   const [download] = named("web_download_clicked");
   const [apk] = named("web_apk_clicked");
   expect(landing).toMatchObject({ path: OPEN_SOURCE, entry_path: OPEN_SOURCE, utm_source: "search_test" });
-  expect(store).toMatchObject({ path: OPEN_SOURCE, store: "google_play" });
+  expect(playStore).toMatchObject({ path: OPEN_SOURCE, store: "google_play" });
+  expect(appStore).toMatchObject({ path: OPEN_SOURCE, store: "app_store" });
   expect(download).toMatchObject({ path: OPEN_SOURCE, entry_path: OPEN_SOURCE });
   expect(downloadPage).toMatchObject({ path: "/download", entry_path: OPEN_SOURCE, utm_source: "search_test" });
   expect(apk).toMatchObject({

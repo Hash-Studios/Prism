@@ -29,8 +29,12 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const manifest = readJson(join(here, 'shots.json'));
 const sets = args.set === 'all' ? Object.keys(manifest.sets) : [args.set];
 const locales = args.locale === 'all' ? LOCALES : [args.locale];
+const captionsPath = (locale) => join(root, 'metadata/screenshot-captions', `${locale}.json`);
 for (const s of sets) if (!manifest.sets[s]) die(`unknown set "${s}"`);
 if (args.captions && locales.length !== 1) die('--captions needs a single --locale');
+if (!args.captions && args.locale !== 'all' && !existsSync(captionsPath(args.locale))) {
+  die(`unknown locale "${args.locale}" (missing metadata/screenshot-captions/${args.locale}.json)`);
+}
 
 // Each shot reads captures/<device>/<shotId>.jpg.
 function capture(shot, device) {
@@ -41,7 +45,7 @@ function capture(shot, device) {
 
 function loadCaptions(locale) {
   if (args.captions) return readJson(resolve(args.captions));
-  const file = join(root, 'metadata/screenshot-captions', `${locale}.json`);
+  const file = captionsPath(locale);
   return existsSync(file) ? readJson(file) : null;
 }
 
@@ -55,11 +59,11 @@ function cardsFor(set, caps) {
     return [{ name: '01-feature', device, headline, art }];
   }
   const shots = manifest.shots.filter((s) => !s.sets || s.sets.includes(set));
-  if (shots.length > 8) throw new Error(`${set} has ${shots.length} shots, stores allow 8`);
+  if (shots.length > 8) throw new Error(`${set} has ${shots.length} shots, limit is 8`);
   return shots.map((shot, i) => {
     const cap = caps[shot.id];
     if (!cap) throw new Error(`no caption for "${shot.id}"`);
-    const text = set === 'play-phone' && cap.play ? cap.play : cap;
+    const text = set === 'play-phone' && cap.play ? { ...cap, ...cap.play } : cap;
     return {
       name: `${String(i + 1).padStart(2, '0')}-${shot.id}`,
       device,
@@ -83,24 +87,24 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     await page.goto(pathToFileURL(join(here, 'template.html')).href);
     for (const locale of locales) {
-      const caps = loadCaptions(locale);
-      if (!caps) {
-        console.warn(`${locale}: no captions, skipped`);
-        continue;
-      }
+      const dir = resolve(root, args.out, set, locale);
+      rmSync(dir, { recursive: true, force: true });
       let cards;
       try {
+        const caps = loadCaptions(locale);
+        if (!caps) throw new Error(`missing metadata/screenshot-captions/${locale}.json`);
         cards = cardsFor(set, caps);
       } catch (e) {
         console.error(`${set}/${locale}: ${e.message}`);
         failed = true;
         continue;
       }
-      const dir = resolve(root, args.out, set, locale);
-      rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       for (const card of cards) {
-        if ([...(card.headline ?? '')].length > 30) console.warn(`${set}/${locale}/${card.name}: headline over 30 chars`);
+        const headlineLimit = card.device === 'feature' ? 40 : 30;
+        if ([...(card.headline ?? '')].length > headlineLimit) {
+          console.warn(`${set}/${locale}/${card.name}: headline over ${headlineLimit} chars`);
+        }
         if ([...(card.subline ?? '')].length > 60) console.warn(`${set}/${locale}/${card.name}: subline over 60 chars`);
         const overflow = await page.evaluate((c) => window.renderCard({ ...c, lang: c.locale }), { ...card, locale });
         if (overflow.length) {
@@ -117,4 +121,4 @@ try {
   await browser.close();
 }
 console.log(`store-art: wrote ${count} images to ${args.out}`);
-if (failed) process.exit(1);
+if (failed || count === 0) process.exit(1);

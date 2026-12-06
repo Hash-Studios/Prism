@@ -134,7 +134,7 @@ See [docs/features](docs/features/README.md) for a short page on each feature.
 
 ## Download
 
-<a href="https://apps.apple.com/app/id6670200846"><img alt="Download on the App Store" src="https://tools.applemarketingtools.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" height="80"></a>
+<a href="https://apps.apple.com/app/id6670200846"><img alt="Download on the App Store" src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="54"></a>
 <a href="https://play.google.com/store/apps/details?id=com.hash.prism"><img alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="80"></a>
 
 Get Prism for iPhone on the [App Store](https://apps.apple.com/app/id6670200846) or for Android on [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism).

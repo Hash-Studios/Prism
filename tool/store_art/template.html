@@ -62,10 +62,12 @@ window.renderCard = async (c) => {
       <header class="copy">${BRAND}<h1>${esc(c.headline)}</h1></header>`;
   } else {
     const chrome = c.device === 'iphone' ? '<div class="island"></div>'
-      : c.device === 'android' ? `<div class="fill" style="background-image: url('${c.src}')"></div>${ANDROID_BAR}` : '';
+      : c.device === 'android' ? `<div class="fill"></div>${ANDROID_BAR}` : '';
     card.innerHTML = `<div class="bg"><img src="${c.src}"></div><div class="shade"></div><div class="grain"></div>
       <header class="copy">${c.logo ? BRAND : ''}<h1>${esc(c.headline)}</h1><p>${esc(c.subline)}</p></header>
       <div class="device"><div class="screen"><img src="${c.src}">${chrome}</div></div>`;
+    const fill = card.querySelector('.fill');
+    if (fill) fill.style.backgroundImage = `url("${c.src.replace(/["\\]/g, '\\$&')}")`;
   }
 
   await Promise.all([...card.querySelectorAll('img')].map((i) => i.decode()));

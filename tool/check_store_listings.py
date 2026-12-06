@@ -27,6 +27,7 @@ LIMITS = {
 }
 SHOT_FIELDS = ('headline', 'subline')
 PLAY_FILES = ('title', 'short_description', 'full_description')
+SHOTS_MANIFEST = Path(__file__).resolve().parent / 'store_art/shots.json'
 COMPETITORS = {
     'abstruct', 'backdrops', 'everpix', 'iscreen', 'minipaper', 'muzei', 'myscreen', 'tapet', 'themify',
     'unsplash', 'vellum', 'walldrobe', 'wallcandy', 'wallcraft', 'walley', 'walli', 'wallaroo', 'wallpics',
@@ -61,7 +62,8 @@ def check_text(path, field, text, errors, allow_empty=False, limit=None):
     if not isinstance(text, str):
         errors.append(f'{path}: {field} must be a non-empty string')
         return
-    limit = limit or LIMITS.get(field)
+    if limit is None:
+        limit = LIMITS.get(field)
     if limit is not None and len(text) > limit:
         errors.append(f'{path}: {field} is {len(text)} characters, limit {limit}')
     if not text.strip():
@@ -162,7 +164,29 @@ def check_play(play, errors):
     return len(locales)
 
 
-def check_shot(path, shot_id, shot, errors):
+def load_shots_manifest(path, errors):
+    if path is None:
+        return None, None
+    path = Path(path)
+    if not path.is_file():
+        return None, None
+    data = read_json(path, errors)
+    if data is None:
+        return None, None
+    shots = data.get('shots')
+    if not isinstance(shots, list) or not all(
+        isinstance(shot, dict) and isinstance(shot.get('id'), str)
+        and ('sets' not in shot or isinstance(shot['sets'], list))
+        for shot in shots
+    ):
+        errors.append(f'{path}: shots must be a list of shot objects')
+        return None, None
+    expected_ids = {shot['id'] for shot in shots} | {'feature'}
+    play_shot_ids = {shot['id'] for shot in shots if 'sets' not in shot or 'play-phone' in shot['sets']}
+    return expected_ids, play_shot_ids
+
+
+def check_shot(path, shot_id, shot, errors, play_shot_ids=None):
     where = f'{path} {shot_id}'
     if not isinstance(shot, dict):
         errors.append(f'{where}: shot must be an object')
@@ -174,7 +198,10 @@ def check_shot(path, shot_id, shot, errors):
     for field in fields:
         # The feature graphic headline has its own, longer limit.
         check_text(where, field, shot.get(field), errors, limit=LIMITS['feature'] if shot_id == 'feature' else None)
-    if 'play' in shot:
+    if shot_id != 'feature' and 'play' in shot:
+        if play_shot_ids is not None and shot_id not in play_shot_ids:
+            errors.append(f'{where}: play override is unused because {shot_id!r} is not in play-phone')
+            return
         play = shot['play']
         if not isinstance(play, dict):
             errors.append(f'{where}: play must be an object')
@@ -185,27 +212,36 @@ def check_shot(path, shot_id, shot, errors):
             check_text(f'{where} play', field, play.get(field), errors)
 
 
-def check_captions(captions, errors):
+def check_captions(captions, errors, shots_manifest=SHOTS_MANIFEST):
     files = sorted(captions.glob('*.json'))
     if not files:
         errors.append(f'{captions}: no screenshot caption files')
+    expected_ids, play_shot_ids = load_shots_manifest(shots_manifest, errors)
     reference = None
     for path in files:
         data = read_json(path, errors)
         if data is None:
             continue
-        if not isinstance(data, dict) or not data:
+        if not data:
             errors.append(f'{path}: captions must be a non-empty object of shot ids')
             continue
-        if 'feature' not in data:
-            errors.append(f'{path}: missing the feature shot')
         ids = set(data)
-        if reference is None:
-            reference = (path, ids)
-        elif ids != reference[1]:
-            errors.append(f'{path}: shot ids differ from {reference[0].name}: {sorted(ids ^ reference[1])}')
+        if expected_ids is not None:
+            missing = sorted(expected_ids - ids)
+            unexpected = sorted(ids - expected_ids)
+            if missing:
+                errors.append(f'{path}: missing shot ids: {missing}')
+            if unexpected:
+                errors.append(f'{path}: unexpected shot ids: {unexpected}')
+        else:
+            if 'feature' not in data:
+                errors.append(f'{path}: missing the feature shot')
+            if reference is None:
+                reference = (path, ids)
+            elif ids != reference[1]:
+                errors.append(f'{path}: shot ids differ from {reference[0].name}: {sorted(ids ^ reference[1])}')
         for shot_id, shot in data.items():
-            check_shot(path, shot_id, shot, errors)
+            check_shot(path, shot_id, shot, errors, play_shot_ids=play_shot_ids)
     return len(files)
 
 

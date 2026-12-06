@@ -1,6 +1,6 @@
 {
   "hero": {
-    "headline": "Wallpaper yang bikin terpukau",
+    "headline": "Wallpaper yang memukau",
     "subline": "Wallpaper 4K dan AMOLED, pilihan baru setiap hari"
   },
   "ai": {
@@ -12,12 +12,12 @@
     "subline": "Aesthetic, anime, minimalis. Belajar dari selera Anda"
   },
   "preview": {
-    "headline": "Lihat dulu sebelum dipasang",
+    "headline": "Lihat dulu sebelum disimpan",
     "subline": "Pratinjau wallpaper di Layar Kunci dan Layar Utama"
   },
   "color": {
     "headline": "Cari berdasarkan warna",
-    "subline": "Ambil palet dari wallpaper atau pilih warna"
+    "subline": "Cocokkan palet dari foto Anda atau pilih warna"
   },
   "collections": {
     "headline": "Koleksi pilihan",
@@ -25,13 +25,13 @@
   },
   "daily": {
     "headline": "Wallpaper baru tiap pagi",
-    "subline": "Wallpaper Hari Ini, dipilih lewat suara komunitas"
+    "subline": "Wallpaper Hari Ini dan koleksi pilihan sebelumnya"
   },
   "creators": {
     "headline": "Karya kreator sungguhan",
     "subline": "Ikuti seniman favorit dan lihat karya barunya lebih dulu"
   },
   "feature": {
-    "headline": "Wallpaper yang bikin terpukau"
+    "headline": "Wallpaper yang memukau"
   }
 }

@@ -144,7 +144,6 @@ void main() {
     });
 
     testWidgets('iOS never shows the APK link', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       _mockInstaller(null);
       await _pumpOldVersion(tester);
 
@@ -155,8 +154,7 @@ void main() {
       await tester.pump();
 
       expect(_launchedUrls, <String>['https://apps.apple.com/app/id6670200846']);
-      debugDefaultTargetPlatformOverride = null;
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the APK button fits at 2x text on a narrow phone', (tester) async {
       tester.view.physicalSize = const Size(320, 640);

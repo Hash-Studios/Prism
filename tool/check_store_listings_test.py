@@ -13,11 +13,11 @@ INFO = {'name': 'Prism: AI & 4K Wallpapers', 'subtitle': 'Widgets and lock scree
 VERSION = {'description': 'Todo en un lugar.', 'keywords': 'amoled,backgrounds,anime', 'promotionalText': 'New.',
            'whatsNew': 'Folders.'}
 CAPTIONS = {**{shot: {'headline': 'Find your vibe', 'subline': 'Walls.'} for shot in (
-    'hero', 'ai', 'feed', 'preview', 'color', 'folders', 'daily', 'creators')}, 'feature': {'headline': 'Walls.'}}
+    'hero', 'ai', 'feed', 'preview', 'color', 'collections', 'daily', 'creators')}, 'feature': {'headline': 'Walls.'}}
 PLAY = {'title': 'Prism: AI & 4K Wallpapers', 'short_description': 'Walls.', 'full_description': 'Walls.'}
 
 
-def run(info=None, version=None, play=None, captions=None, omit=()):
+def run(info=None, version=None, play=None, captions=None, omit=(), raw_captions=None):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / 'app-store/app-info').mkdir(parents=True)
@@ -34,8 +34,8 @@ def run(info=None, version=None, play=None, captions=None, omit=()):
         for field, text in {**PLAY, **(play or {})}.items():
             (root / f'play/en-US/{field}.txt').write_text(text + '\n')
         (root / 'screenshot-captions').mkdir()
-        (root / 'screenshot-captions/en-US.json').write_text(
-            json.dumps({**CAPTIONS, **(captions or {})}))
+        captions_data = {**CAPTIONS, **(captions or {})} if raw_captions is None else raw_captions
+        (root / 'screenshot-captions/en-US.json').write_text(json.dumps(captions_data))
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             code = check_store_listings.main(['check', str(root)])
@@ -207,15 +207,94 @@ class CheckStoreListingsTest(unittest.TestCase):
             self.assertIn('no Play locales', err.getvalue())
             self.assertIn('no screenshot caption files', err.getvalue())
 
+    def test_zero_limit_is_not_replaced_by_default_field_limit(self):
+        errors = []
+        check_store_listings.check_text('p', 'headline', 'a', errors, limit=0)
+        self.assertEqual(errors, ['p: headline is 1 characters, limit 0'])
+
+    def test_valid_play_override_on_play_eligible_shot_passes(self):
+        hero = {
+            'headline': 'Find your vibe',
+            'subline': 'Walls.',
+            'play': {'headline': 'Play headline', 'subline': 'Play subline for Android.'},
+        }
+        self.assertEqual(run(captions={'hero': hero}), (0, ''))
+
+    def test_play_override_on_feature_or_app_store_only_shot_fails(self):
+        code, err = run(captions={'feature': {'headline': 'A', 'play': {'headline': 'B', 'subline': 'C'}}})
+        self.assertEqual(code, 1)
+        self.assertIn("feature: unknown key 'play'", err)
+        self.assertNotIn('feature play:', err)
+
+        preview = {'headline': 'See it', 'subline': 'Preview it.', 'play': {'headline': 'P', 'subline': 'S'}}
+        code, err = run(captions={'preview': preview})
+        self.assertEqual(code, 1)
+        self.assertIn("preview: play override is unused because 'preview' is not in play-phone", err)
+
     def test_caption_shape_errors_fail(self):
         code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C'}}})
         self.assertEqual(code, 1)
         self.assertIn('hero play: subline must be a non-empty string', err)
+
         code, err = run(captions={'feature': {'headline': 'A', 'subline': 'B'}})
+        self.assertEqual(code, 1)
         self.assertIn("feature: unknown key 'subline'", err)
+
         long_play = {'headline': 'h' * 31, 'subline': 'B'}
         code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': long_play}})
+        self.assertEqual(code, 1)
         self.assertIn('hero play: headline is 31 characters, limit 30', err)
+
+        code, err = run(captions={'hero': 'not an object'})
+        self.assertEqual(code, 1)
+        self.assertIn('hero: shot must be an object', err)
+
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': 'not an object'}})
+        self.assertEqual(code, 1)
+        self.assertIn('hero: play must be an object', err)
+
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'extra': 'C'}})
+        self.assertEqual(code, 1)
+        self.assertIn("hero: unknown key 'extra'", err)
+
+        play_extra = {'headline': 'A', 'subline': 'B', 'extra': 'C'}
+        code, err = run(captions={'hero': {'headline': 'A', 'subline': 'B', 'play': play_extra}})
+        self.assertEqual(code, 1)
+        self.assertIn("hero play: unknown key 'extra'", err)
+
+        play_subline_cases = (
+            ('s' * 61, 'hero play: subline is 61 characters, limit 60'),
+            ('', 'hero play: subline is empty'),
+            ('Better than Zedge', 'hero play: subline names a competitor: zedge'),
+            ('Get {count} walls', "hero play: subline has a placeholder: '{count}'"),
+        )
+        for subline, expected in play_subline_cases:
+            with self.subTest(subline=subline):
+                hero = {'headline': 'A', 'subline': 'B', 'play': {'headline': 'C', 'subline': subline}}
+                code, err = run(captions={'hero': hero})
+                self.assertEqual(code, 1)
+                self.assertIn(expected, err)
+
+    def test_caption_file_shot_ids_must_match_manifest(self):
+        code, err = run(raw_captions={'feature': {'headline': 'Hi'}})
+        self.assertEqual(code, 1)
+        self.assertIn('missing shot ids:', err)
+        self.assertIn("'hero'", err)
+
+        code, err = run(raw_captions={})
+        self.assertEqual(code, 1)
+        self.assertIn('captions must be a non-empty object of shot ids', err)
+
+        code, err = run(raw_captions={k: v for k, v in CAPTIONS.items() if k != 'feature'})
+        self.assertEqual(code, 1)
+        self.assertIn('missing shot ids:', err)
+        self.assertIn("'feature'", err)
+
+        stale = {('folders' if k == 'collections' else k): v for k, v in CAPTIONS.items()}
+        code, err = run(raw_captions=stale)
+        self.assertEqual(code, 1)
+        self.assertIn("missing shot ids: ['collections']", err)
+        self.assertIn("unexpected shot ids: ['folders']", err)
 
     def test_caption_files_must_share_shot_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -224,7 +303,11 @@ class CheckStoreListingsTest(unittest.TestCase):
             (root / 'b.json').write_text(json.dumps({k: v for k, v in CAPTIONS.items() if k != 'creators'}))
             errors = []
             check_store_listings.check_captions(root, errors)
-            self.assertTrue(any('shot ids differ' in e and "'creators'" in e for e in errors))
+            self.assertTrue(any('missing shot ids' in e and "'creators'" in e for e in errors))
+
+            fallback_errors = []
+            check_store_listings.check_captions(root, fallback_errors, shots_manifest=None)
+            self.assertTrue(any('shot ids differ' in e and "'creators'" in e for e in fallback_errors))
 
 
 if __name__ == '__main__':

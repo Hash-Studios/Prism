@@ -13,8 +13,12 @@ function mount(token, storage = new Map(), search = '?utm_source=launch&utm_camp
     constructor(link, marks = []) { this.link = link; this.marks = marks === true ? ['[data-analytics-qr]'] : marks; }
     closest(selector) { return selector === 'a' ? this.link : this.marks.includes(selector) ? this : null; }
   }
-  const site = { PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.hash.prism',
-    APP_STORE_URL: 'https://apps.apple.com/app/id6670200846' };
+  const site = {};
+  const siteSource = fs.readFileSync(require.resolve('../lib/site-config.ts'), 'utf8');
+  const siteCompiled = ts.transpileModule(siteSource, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+  } }).outputText;
+  vm.runInNewContext(siteCompiled, { exports: site });
   const source = fs.readFileSync(require.resolve('../components/analytics.tsx'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,

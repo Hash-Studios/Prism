@@ -68,7 +68,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://api-js.mixpanel.com/**", (route) => route.fulfill({ status: 200, body: "1" }));
 });
 
-test("shows the latest release with an APK, Play first", async ({ page }) => {
+test("shows the latest release with an APK, stores first", async ({ page }) => {
   const github: GitHubMock = { calls: 0, status: 200 };
   await mockGitHub(page, github);
   await page.goto("/download");
@@ -88,11 +88,14 @@ test("shows the latest release with an APK, Play first", async ({ page }) => {
   await expect(page.locator("h1")).toHaveText("Get Prism for iPhone and Android");
   await expect(page.getByRole("heading", { name: "APK for Android only" })).toBeVisible();
 
-  const hrefs = await page.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  const hrefs = await page.locator("main a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  const appStoreIndex = hrefs.indexOf(APP_STORE_URL);
   const playIndex = hrefs.indexOf(PLAY_URL);
   const apkIndex = hrefs.indexOf(APK_URL);
+  expect(appStoreIndex).toBeGreaterThanOrEqual(0);
   expect(playIndex).toBeGreaterThanOrEqual(0);
   expect(apkIndex).toBeGreaterThanOrEqual(0);
+  expect(appStoreIndex).toBeLessThan(apkIndex);
   expect(playIndex).toBeLessThan(apkIndex);
 
   expect(github.calls).toBe(1);

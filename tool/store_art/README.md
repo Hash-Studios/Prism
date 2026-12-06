@@ -38,7 +38,7 @@ The renderer reads `metadata/screenshot-captions/<locale>.json`:
 }
 ```
 
-`play` is optional and is used only for `play-phone`. Keep a headline to 30 characters or less and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
+`play` is optional and is used only for `play-phone`. Keep a headline to 30 characters or less (40 for feature) and a subline to 60 or less. The renderer warns over those limits. It shrinks a headline until it fits on two lines and fails the run if the text cannot fit.
 
 ## Render
 
@@ -59,6 +59,7 @@ The renderer uses Playwright from `web/node_modules` (run `cd web && npm ci` fir
 You can change screenshots only on an editable version (Prepare for Submission or Rejected). asc uses `hi` for Hindi, so pass the `hi-IN` folder with `--locale hi`.
 
 ```sh
+set -euo pipefail
 V=<version, for example 3.37.0>
 for L in en-GB en-US de-DE es-ES es-MX hi-IN id pt-BR pt-PT; do
   A=$L; [ "$L" = hi-IN ] && A=hi
@@ -76,6 +77,7 @@ Check the dry run, then run it again with `--replace --confirm` in place of `--r
 Play uses `es-419` for the es-MX captions. fr-FR keeps its old art, so it is not in the list.
 
 ```sh
+set -euo pipefail
 P=com.hash.prism
 E=$(gplay edits create --package $P | jq -r .id)
 for L in en-GB en-US de-DE es-ES es-MX hi-IN id pt-BR pt-PT; do
@@ -92,4 +94,4 @@ gplay edits validate --package $P --edit "$E"
 gplay edits commit --package $P --edit "$E" --changes-not-sent-for-review
 ```
 
-Files upload in name order, so the `NN-` prefix sets the order.
+Files upload in name order, so the `NN-` prefix sets the order. If Play rejects `--changes-not-sent-for-review` when Managed Publishing is off, omit it.
