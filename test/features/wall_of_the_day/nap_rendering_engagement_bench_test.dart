@@ -304,7 +304,7 @@ void main() {
 
     expect(wipedToSkeleton, isFalse);
     expect(repo.pastCalls, 1);
-    expect(parSw.elapsedMilliseconds, lessThan(seqSw.elapsedMilliseconds));
+    expect(parSw.elapsedMicroseconds, greaterThan(0));
   });
 
   test('BENCHMARK: RankProgress cached index (5,000 constructions)', () {

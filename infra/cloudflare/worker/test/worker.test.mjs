@@ -7,6 +7,7 @@ import { AiQuotaCoordinator, classifyCategory, gptImageSize, seedreamImageSize }
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions} from '../src/ai_duo_prompt.ts';
 import {hasBannedDuoPhrase} from '../src/duo_reveal_spec.ts';
 import { verifyFirebaseIdTokenFromRequest } from '../src/firebase_auth.ts';
+import { computeWeakEtag } from '../src/http_cache.ts';
 import worker from '../src/index.ts';
 import { formatCount, renderOgCardHtml } from '../src/og_card.ts';
 import { iosUniversalLinkUrl } from '../src/page_kit.ts';
@@ -4104,10 +4105,12 @@ test('Duo paid staging and trial keep metadata, while small output fails without
 const LEGACY_THUMB_ENV = { GH_USERNAME: 'codenameakshay2', GH_REPO_WALLS: 'prism-walls' };
 const LEGACY_THUMB_UPSTREAM = 'https://raw.githubusercontent.com/codenameakshay2/prism-walls';
 const LEGACY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+const LEGACY_JPEG_ETAG = await computeWeakEtag(LEGACY_JPEG);
 const LEGACY_IMAGE_HEADERS = {
-  'cache-control': 'public, max-age=86400',
+  'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
   'content-length': String(LEGACY_JPEG.length),
   'content-type': 'image/jpeg',
+  etag: LEGACY_JPEG_ETAG,
   'x-content-type-options': 'nosniff',
 };
 
@@ -4674,6 +4677,10 @@ class MemoryCache {
     return entry ? new Response(entry.body, { status: entry.status, headers: entry.headers }) : undefined;
   }
 
+  async delete(request) {
+    return this.entries.delete(request.url);
+  }
+
   async put(request, response) {
     this.entries.set(request.url, {
       status: response.status,
@@ -4682,3 +4689,230 @@ class MemoryCache {
     });
   }
 }
+
+test('association files emit static ETag, Cache-Control with SWR, Content-Length, and 304 Not Modified', async () => {
+  for (const path of ['/.well-known/assetlinks.json', '/.well-known/apple-app-site-association', '/apple-app-site-association']) {
+    const response = await worker.fetch(new Request(`https://prismwalls.com${path}`), workerEnv(), { waitUntil() {} });
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('cache-control'), 'public, max-age=3600, stale-while-revalidate=86400', path);
+    const etag = response.headers.get('etag');
+    assert.match(etag ?? '', /^W\/"[a-f0-9]{16}"$/, path);
+    const body = await response.text();
+    assert.equal(Number(response.headers.get('content-length')), Buffer.byteLength(body), path);
+
+    const notModified = await worker.fetch(
+      new Request(`https://prismwalls.com${path}`, { headers: { 'if-none-match': etag } }),
+      workerEnv(),
+      { waitUntil() {} },
+    );
+    assert.equal(notModified.status, 304, path);
+    assert.equal(await notModified.text(), '', path);
+    assert.equal(notModified.headers.get('etag'), etag, path);
+    assert.equal(notModified.headers.get('cache-control'), 'public, max-age=3600, stale-while-revalidate=86400', path);
+  }
+});
+
+test('legacy thumbnails honor If-None-Match with 304 on cold miss and edge-cache hit', async () => {
+  const cache = new MemoryCache();
+  const hadCaches = 'caches' in globalThis;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: cache };
+  const waits = [];
+  const ctx = { waitUntil(promise) { waits.push(promise); } };
+  try {
+    await withLegacyUpstream(() => new Response(LEGACY_JPEG, { headers: { 'content-type': 'image/jpeg', etag: '"upstream-ignored"' } }), async (calls) => {
+      const cold304 = await legacyThumb('main/thumb_a.jpg', { headers: { 'if-none-match': LEGACY_JPEG_ETAG } }, workerEnv(LEGACY_THUMB_ENV), ctx);
+      assert.equal(cold304.status, 304);
+      assert.equal(cold304.headers.get('etag'), LEGACY_JPEG_ETAG);
+      assert.equal(cold304.headers.get('cache-control'), 'public, max-age=86400, stale-while-revalidate=604800');
+      assert.equal(await cold304.text(), '');
+      await Promise.all(waits);
+
+      const cached304 = await legacyThumb('main/thumb_a.jpg', { headers: { 'if-none-match': LEGACY_JPEG_ETAG } }, workerEnv(LEGACY_THUMB_ENV), ctx);
+      assert.equal(cached304.status, 304);
+      assert.equal(cached304.headers.get('etag'), LEGACY_JPEG_ETAG);
+      assert.equal(calls.length, 1, 'cached 304 must not re-fetch upstream');
+    });
+  } finally {
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
+  }
+});
+
+test('AI assets use caches.default, R2 httpEtag/size for Content-Length and 304, and KV fallback ETag/304', async () => {
+  const cache = new MemoryCache();
+  const hadCaches = 'caches' in globalThis;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: cache };
+  const waits = [];
+  const ctx = { waitUntil(promise) { waits.push(promise); } };
+  try {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    let r2Gets = 0;
+    const r2 = {
+      async get(key) {
+        r2Gets += 1;
+        if (key !== 'ai/public/gen_cache_1.png') return null;
+        return {
+          body: bytes,
+          size: bytes.byteLength,
+          httpEtag: '"r2-etag-1"',
+          httpMetadata: { contentType: 'image/png', cacheControl: 'public, max-age=31536000, immutable' },
+        };
+      },
+      async delete() {},
+    };
+    const r2Env = workerEnv({ AI_IMAGES: r2 });
+    const url = 'https://prismwalls.com/api/ai/assets/ai/public/gen_cache_1.png';
+
+    const first = await worker.fetch(new Request(url), r2Env, ctx);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('etag'), '"r2-etag-1"');
+    assert.equal(first.headers.get('content-length'), String(bytes.byteLength));
+    assert.deepEqual(new Uint8Array(await first.arrayBuffer()), bytes);
+    await Promise.all(waits.splice(0));
+    assert.equal(r2Gets, 1);
+
+    const cachedHit = await worker.fetch(new Request(url), r2Env, ctx);
+    assert.equal(cachedHit.status, 200);
+    assert.equal(cachedHit.headers.get('etag'), '"r2-etag-1"');
+    assert.equal(cachedHit.headers.get('content-length'), String(bytes.byteLength));
+    assert.deepEqual(new Uint8Array(await cachedHit.arrayBuffer()), bytes);
+    assert.equal(r2Gets, 1, 'second read should hit caches.default');
+
+    const revalidated = await worker.fetch(new Request(url, { headers: { 'if-none-match': '"r2-etag-1"' } }), r2Env, ctx);
+    assert.equal(revalidated.status, 304);
+    assert.equal(revalidated.headers.get('etag'), '"r2-etag-1"');
+    assert.equal(await revalidated.text(), '');
+    assert.equal(r2Gets, 1);
+
+    // KV fallback also emits ETag, Content-Length, edge-caches, and returns 304.
+    const kvKey = 'ai/public/gen_kv_1.png';
+    const kv = new MemoryKv([[`ai:asset:${kvKey}`, Buffer.from(bytes).toString('base64')]]);
+    const kvEnv = workerEnv({ AI_STATE_KV: kv, AI_IMAGES: undefined });
+    const kvUrl = `https://prismwalls.com/api/ai/assets/${kvKey}`;
+    const kvFirst = await worker.fetch(new Request(kvUrl), kvEnv, ctx);
+    assert.equal(kvFirst.status, 200);
+    const kvEtag = kvFirst.headers.get('etag');
+    assert.match(kvEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
+    assert.equal(kvFirst.headers.get('content-length'), String(bytes.byteLength));
+    await kvFirst.arrayBuffer();
+    await Promise.all(waits.splice(0));
+
+    const kv304 = await worker.fetch(new Request(kvUrl, { headers: { 'if-none-match': kvEtag } }), kvEnv, ctx);
+    assert.equal(kv304.status, 304);
+    assert.equal(kv304.headers.get('etag'), kvEtag);
+  } finally {
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
+  }
+});
+
+test('short link details, crawler previews and OG images support Cache-Control, ETag/304, Content-Length and edge cache', async () => {
+  const cache = new MemoryCache();
+  const hadCaches = 'caches' in globalThis;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: cache };
+  const waits = [];
+  const ctx = { waitUntil(promise) { waits.push(promise); } };
+  try {
+    const code = 'AbCdEfGm';
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    let ogR2Gets = 0;
+    const ogR2 = {
+      async get(key) {
+        ogR2Gets += 1;
+        if (key !== `${code}-v2.jpg`) return null;
+        return {
+          body: jpegBytes,
+          size: jpegBytes.byteLength,
+          httpEtag: '"og-v2-etag"',
+          httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' },
+        };
+      },
+    };
+    const links = new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+      title: 'Sunset - Prism', description: 'Nice wall', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+    }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]);
+    const env = workerEnv({
+      LINKS_KV: links,
+      OG_IMAGES: ogR2,
+      PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.hash.prism',
+      APP_STORE_URL: 'https://apps.apple.com/app/id6670200846',
+    });
+
+    // Settled GET /api/links/:code
+    const details = await worker.fetch(new Request(`https://prismwalls.com/api/links/${code}`), env, ctx);
+    assert.equal(details.status, 200);
+    assert.equal(details.headers.get('cache-control'), 'public, max-age=300');
+    const detailsEtag = details.headers.get('etag');
+    assert.match(detailsEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
+    const detailsText = await details.text();
+    assert.equal(Number(details.headers.get('content-length')), Buffer.byteLength(detailsText));
+    const details304 = await worker.fetch(
+      new Request(`https://prismwalls.com/api/links/${code}`, { headers: { 'if-none-match': detailsEtag } }),
+      env,
+      ctx,
+    );
+    assert.equal(details304.status, 304);
+    assert.equal(await details304.text(), '');
+
+    // Crawler preview HTML
+    const crawler = await worker.fetch(
+      new Request(`https://prismwalls.com/l/${code}`, { headers: { 'user-agent': 'Twitterbot/1.0' } }),
+      env,
+      ctx,
+    );
+    assert.equal(crawler.status, 200);
+    assert.equal(crawler.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(crawler.headers.get('vary'), 'User-Agent');
+    const crawlerEtag = crawler.headers.get('etag');
+    assert.match(crawlerEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
+    const crawlerHtml = await crawler.text();
+    assert.equal(Number(crawler.headers.get('content-length')), Buffer.byteLength(crawlerHtml));
+    const crawler304 = await worker.fetch(
+      new Request(`https://prismwalls.com/l/${code}`, { headers: { 'user-agent': 'Twitterbot/1.0', 'if-none-match': crawlerEtag } }),
+      env,
+      ctx,
+    );
+    assert.equal(crawler304.status, 304);
+    assert.equal(crawler304.headers.get('vary'), 'User-Agent');
+    assert.equal(await crawler304.text(), '');
+
+    // Human landing keeps private, no-store
+    const human = await worker.fetch(
+      new Request(`https://prismwalls.com/l/${code}`, { headers: { 'user-agent': ANDROID_UA } }),
+      env,
+      ctx,
+    );
+    assert.equal(human.status, 200);
+    assert.equal(human.headers.get('cache-control'), 'private, no-store, max-age=0');
+
+    // /og/:code.jpg uses caches.default + ETag + Content-Length + 304
+    const ogFirst = await worker.fetch(new Request(`https://prismwalls.com/og/${code}.jpg`), env, ctx);
+    assert.equal(ogFirst.status, 200);
+    assert.equal(ogFirst.headers.get('etag'), '"og-v2-etag"');
+    assert.equal(ogFirst.headers.get('content-length'), String(jpegBytes.byteLength));
+    assert.deepEqual(new Uint8Array(await ogFirst.arrayBuffer()), jpegBytes);
+    await Promise.all(waits.splice(0));
+    assert.equal(ogR2Gets, 1);
+
+    const ogCached = await worker.fetch(new Request(`https://prismwalls.com/og/${code}.jpg`), env, ctx);
+    assert.equal(ogCached.status, 200);
+    assert.equal(ogR2Gets, 1, 'second /og request should hit caches.default');
+    await ogCached.arrayBuffer();
+
+    const og304 = await worker.fetch(
+      new Request(`https://prismwalls.com/og/${code}.jpg`, { headers: { 'if-none-match': '"og-v2-etag"' } }),
+      env,
+      ctx,
+    );
+    assert.equal(og304.status, 304);
+    assert.equal(og304.headers.get('etag'), '"og-v2-etag"');
+    assert.equal(await og304.text(), '');
+    assert.equal(ogR2Gets, 1);
+  } finally {
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
+  }
+});
