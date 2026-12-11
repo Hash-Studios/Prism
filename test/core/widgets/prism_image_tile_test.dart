@@ -10,6 +10,7 @@ import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:crypto/crypto.dart';
 import 'package:file/local.dart' as local;
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -339,5 +340,126 @@ void main() {
     await tester.pumpWidget(host(true));
     expect(find.byType(Hero), findsNothing);
     expect(find.byType(PrismImageTile), findsOneWidget);
+  });
+
+  group('synchronous fast-path', () {
+    testWidgets('uncached network URL skips FutureBuilder and LayoutBuilder on frame 1', (tester) async {
+      const String thumbnail = 'https://example.com/fast-thumb.jpg';
+      const String full = 'https://example.com/fast-full.jpg';
+      final _MockCacheManager fullDelegate = _MockCacheManager();
+      PrismFullImageCache.testOverride = IndexedFullImageCacheManager(() => fullDelegate);
+      when(
+        () => cache.getFileStream(thumbnail, withProgress: true),
+      ).thenAnswer((_) => const Stream<FileResponse>.empty());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SizedBox(
+            width: 160,
+            height: 240,
+            child: PrismImageTile(url: thumbnail, fallbackUrl: full, cachedFullUrl: full, memCacheHeight: 360),
+          ),
+        ),
+      );
+
+      expect(find.byType(FutureBuilder<File?>), findsNothing);
+      expect(find.byType(LayoutBuilder), findsNothing);
+      final CachedNetworkImage image = tester.widget<CachedNetworkImage>(find.byType(CachedNetworkImage));
+      expect(image.memCacheHeight, 360);
+      expect(image.fadeOutDuration, Duration.zero);
+      verifyNever(() => fullDelegate.getFileFromCache(any()));
+    });
+
+    testWidgets('retained offline asset renders Image.file directly on frame 1 with zero FutureBuilder', (
+      tester,
+    ) async {
+      const String thumbnail = 'https://example.com/retained-thumb.jpg';
+      const String original = 'https://example.com/retained-orig.jpg';
+      final List<int> gifBytes = base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
+      final Directory assetsDir = Directory('${directory.path}${Platform.pathSeparator}assets')
+        ..createSync(recursive: true);
+      final File saved = File('${assetsDir.path}${Platform.pathSeparator}retained.asset')..writeAsBytesSync(gifBytes);
+      final String manifestId = sha256.convert(utf8.encode(original)).toString();
+      File('${directory.path}${Platform.pathSeparator}$manifestId.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'key': original,
+          'value': <String, Object?>{'file': 'assets${Platform.pathSeparator}retained.asset', 'bytes': gifBytes.length},
+        }),
+      );
+      final OfflineAssetStore store = OfflineAssetStore(directory: directory, cacheManager: cache);
+      await tester.runAsync(() => store.localPaths());
+      expect(store.lookupSync(original)?.path, saved.path);
+      OfflineAssetStore.testOverride = store;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: PrismImageTile(url: thumbnail, fallbackUrl: original, memCacheHeight: 300),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(FutureBuilder<File?>), findsNothing);
+      expect(find.byType(LayoutBuilder), findsNothing);
+      expect(find.byType(CachedNetworkImage), findsNothing);
+      final Image image = tester.widget<Image>(find.byWidgetPredicate(_isRetainedFileImage));
+      final ResizeImage resized = image.image as ResizeImage;
+      expect((resized.imageProvider as FileImage).file.path, saved.path);
+      expect(resized.height, 300);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('sync cached full image renders Image.file directly on frame 1 without CachedNetworkImage flash', (
+      tester,
+    ) async {
+      const String thumbnail = 'https://example.com/sync-full-thumb.jpg';
+      const String full = 'https://example.com/sync-full.jpg';
+      final File fullFile = File('${directory.path}/sync-full.gif')
+        ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+      final _MockCacheManager fullDelegate = _MockCacheManager();
+      final IndexedFullImageCacheManager indexedFull = IndexedFullImageCacheManager(() => fullDelegate);
+      when(
+        () => fullDelegate.getSingleFile(full),
+      ).thenAnswer((_) async => const local.LocalFileSystem().file(fullFile.path));
+      await indexedFull.getSingleFile(full);
+      PrismFullImageCache.testOverride = indexedFull;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: PrismImageTile(url: thumbnail, cachedFullUrl: full, memCacheHeight: 320),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(FutureBuilder<File?>), findsNothing);
+      expect(find.byType(LayoutBuilder), findsNothing);
+      expect(find.byType(CachedNetworkImage), findsNothing);
+      final Image image = tester.widget<Image>(find.byWidgetPredicate(_isRetainedFileImage));
+      final ResizeImage resized = image.image as ResizeImage;
+      expect((resized.imageProvider as FileImage).file.path, fullFile.path);
+      expect(resized.height, 320);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
   });
 }

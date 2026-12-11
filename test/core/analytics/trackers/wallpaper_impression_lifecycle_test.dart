@@ -253,4 +253,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>().map((e) => e.itemId), <String>['wall', 'second']);
   });
+
+  testWidgets('dwell window runs zero active vsync tickers or scheduled frames while idle', (tester) async {
+    await tester.pumpWidget(app(tile(session: WallpaperImpressionSession(requestId: 'zero-ticker'))));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(tester.binding.transientCallbackCount, 0);
+
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(tester.binding.transientCallbackCount, 0);
+    expect(requests(), isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(requests(), <String>['zero-ticker']);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 }

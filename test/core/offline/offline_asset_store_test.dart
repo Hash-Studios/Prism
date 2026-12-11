@@ -295,4 +295,40 @@ void main() {
     expect(await secondSaved.exists(), isFalse);
     expect(await store.storedBytes, 0);
   });
+
+  test('lookupSync and mayHaveEntry stay consistent across retain, remove, clearRetained, and restart', () async {
+    const String urlA = 'https://example.test/sync-a.jpg';
+    const String urlB = 'https://example.test/sync-b.jpg';
+    final File first = File('${root.path}/sync-a.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+    final File second = File('${root.path}/sync-b.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+    final OfflineAssetStore store = OfflineAssetStore(directory: assets, cacheManager: cache);
+
+    expect(store.lookupSync(urlA), isNull);
+    expect(store.mayHaveEntry(urlA), isFalse);
+
+    final File retainedA = await store.retain(urlA, file: first);
+    final File retainedB = await store.retain(urlB, file: second);
+    expect(store.lookupSync(urlA)?.path, retainedA.path);
+    expect(store.mayHaveEntry(urlA), isTrue);
+    expect(store.lookupSync(urlB)?.path, retainedB.path);
+
+    // A restarted store populates its in-memory index lazily in the background on first sync miss.
+    final OfflineAssetStore restarted = OfflineAssetStore(directory: assets, cacheManager: cache);
+    expect(restarted.lookupSync(urlA), isNull);
+    await restarted.localPaths();
+    expect(restarted.lookupSync(urlA)?.path, retainedA.path);
+    expect(restarted.lookupSync(urlB)?.path, retainedB.path);
+    expect(restarted.lookupSync('https://example.test/never-retained.jpg'), isNull);
+    expect(restarted.mayHaveEntry('https://example.test/never-retained.jpg'), isFalse);
+
+    await store.remove(urlA);
+    expect(store.lookupSync(urlA), isNull);
+    expect(store.mayHaveEntry(urlA), isFalse);
+    expect(store.lookupSync(urlB)?.path, retainedB.path);
+
+    await store.clearRetained();
+    expect(store.lookupSync(urlB), isNull);
+    expect(store.mayHaveEntry(urlB), isFalse);
+    verifyNever(() => cache.getFileFromCache('https://example.test/never-retained.jpg'));
+  });
 }

@@ -20,15 +20,25 @@ class PressScale extends StatefulWidget {
 }
 
 class _PressScaleState extends State<PressScale> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController.unbounded(vsync: this, value: 1);
+  AnimationController? _controller;
+  final GlobalKey _childKey = GlobalKey();
   Offset? _down;
+
+  AnimationController _ensureController() {
+    final AnimationController? existing = _controller;
+    if (existing != null) return existing;
+    final AnimationController created = AnimationController.unbounded(vsync: this, value: 1);
+    _controller = created;
+    setState(() {});
+    return created;
+  }
 
   @override
   void didUpdateWidget(PressScale oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enabled) {
       _down = null;
-      _controller.value = 1;
+      _controller?.value = 1;
     } else if (oldWidget.scale != widget.scale && _down != null) {
       _setPressed(true);
     }
@@ -39,35 +49,40 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
     super.didChangeDependencies();
     if (context.reduceMotion) {
       _down = null;
-      _controller.value = 1;
+      _controller?.value = 1;
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   void _setPressed(bool pressed) {
     if (!mounted || !widget.enabled || context.reduceMotion) return;
     if (pressed) {
-      _controller.animateTo(widget.scale, duration: PrismDurations.press, curve: PrismCurves.enter);
+      final AnimationController controller = _ensureController();
+      controller.animateTo(widget.scale, duration: PrismDurations.press, curve: PrismCurves.enter);
       return;
     }
+    final AnimationController? controller = _controller;
+    if (controller == null) return;
     final SpringSimulation spring = SpringSimulation(
       PrismSprings.expressiveSpatialFast,
-      _controller.value,
+      controller.value,
       1,
-      _controller.velocity,
+      controller.velocity,
     );
-    _controller.animateWith(spring).whenComplete(() {
-      if (mounted && !_controller.isAnimating) _controller.value = 1;
+    controller.animateWith(spring).whenComplete(() {
+      if (mounted && !controller.isAnimating) controller.value = 1;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final Widget keyedChild = KeyedSubtree(key: _childKey, child: widget.child);
+    final AnimationController? controller = _controller;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
@@ -90,11 +105,13 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
         _down = null;
         _setPressed(false);
       },
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) => Transform.scale(scale: _controller.value, child: child),
-        child: widget.child,
-      ),
+      child: controller == null
+          ? keyedChild
+          : AnimatedBuilder(
+              animation: controller,
+              builder: (context, child) => Transform.scale(scale: controller.value, child: child),
+              child: keyedChild,
+            ),
     );
   }
 }

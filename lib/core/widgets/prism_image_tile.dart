@@ -72,12 +72,13 @@ class _PrismImageTileState extends State<PrismImageTile> {
   bool _loadReported = false;
   bool _localFileFailed = false;
   final Stopwatch? _loadWatch = kReleaseMode ? null : (Stopwatch()..start());
-  late Future<File?> _localFileFuture;
+  File? _syncLocalFile;
+  Future<File?>? _localFileFuture;
 
   @override
   void initState() {
     super.initState();
-    _localFileFuture = _lookupLocalFile();
+    _initLocalLookup();
   }
 
   @override
@@ -93,6 +94,40 @@ class _PrismImageTileState extends State<PrismImageTile> {
       _loadWatch
         ?..reset()
         ..start();
+      _initLocalLookup();
+    }
+  }
+
+  void _initLocalLookup() {
+    _syncLocalFile = null;
+    _localFileFuture = null;
+    final String url = _effectiveUrl;
+    if (url.isEmpty || _isLocalSource(url)) return;
+
+    final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
+    if (_isLocalSource(primary)) {
+      _localFileFuture = _lookupLocalFile();
+      return;
+    }
+
+    final OfflineAssetStore assetStore = OfflineAssetStore.instance;
+    final File? retainedSync = assetStore.lookupSync(primary);
+    if (retainedSync != null) {
+      _syncLocalFile = retainedSync;
+      return;
+    }
+
+    final String full = widget.cachedFullUrl?.trim() ?? '';
+    final bool hasValidFull = isValidNetworkUrl(full);
+    if (hasValidFull) {
+      final File? cachedFullSync = PrismFullImageCache.getCachedFileSync(full);
+      if (cachedFullSync != null) {
+        _syncLocalFile = cachedFullSync;
+        return;
+      }
+    }
+
+    if (assetStore.mayHaveEntry(primary) || (hasValidFull && !PrismFullImageCache.hasSyncIndex)) {
       _localFileFuture = _lookupLocalFile();
     }
   }
@@ -104,8 +139,10 @@ class _PrismImageTileState extends State<PrismImageTile> {
     final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
     final String source = _filePath(primary);
     try {
-      final File localFile = File(source);
-      if (await localFile.exists()) return localFile;
+      if (_isLocalSource(primary)) {
+        final File localFile = File(source);
+        if (await localFile.exists()) return localFile;
+      }
       final File? retained = await OfflineAssetStore.instance.lookup(source);
       if (retained != null) return retained;
     } catch (_) {}
@@ -149,12 +186,15 @@ class _PrismImageTileState extends State<PrismImageTile> {
       if (mounted) {
         setState(() {
           _retrying = false;
+          _localFileFailed = false;
           _attempt++;
-          _localFileFuture = _lookupLocalFile();
+          _initLocalLookup();
         });
       }
     }
   }
+
+  bool get _hasExplicitDecodeSize => widget.memCacheHeight != null || widget.memCacheWidth != null;
 
   /// Decodes at the tile's own size so a grid does not hold full wallpapers in memory. A caller's width is used alone:
   /// a width and a height together decode to exactly that box and squash the image.
@@ -164,9 +204,12 @@ class _PrismImageTileState extends State<PrismImageTile> {
           ? (constraints.maxHeight * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 4096)
           : null);
 
-  Widget _image(BuildContext context, String url, {String? fallback}) => LayoutBuilder(
-    builder: (context, constraints) => _network(context, url, _decodeHeight(context, constraints), fallback: fallback),
-  );
+  Widget _image(BuildContext context, String url, {String? fallback}) => _hasExplicitDecodeSize
+      ? _network(context, url, widget.memCacheHeight, fallback: fallback)
+      : LayoutBuilder(
+          builder: (context, constraints) =>
+              _network(context, url, _decodeHeight(context, constraints), fallback: fallback),
+        );
 
   void _reportImage(String name, {required bool success}) {
     if (kReleaseMode || _loadReported) return;
@@ -186,19 +229,17 @@ class _PrismImageTileState extends State<PrismImageTile> {
     fit: BoxFit.cover,
     fadeInDuration: context.motion(widget.placeholderColor == null ? PrismDurations.fast : _colourFade),
     fadeInCurve: PrismCurves.enter,
-    fadeOutDuration: context.motion(PrismDurations.fast),
+    fadeOutDuration: Duration.zero,
     memCacheHeight: decodeHeight,
     memCacheWidth: widget.memCacheWidth,
     imageBuilder: kReleaseMode
         ? null
         : (BuildContext context, ImageProvider imageProvider) {
             _reportImage('decoded', success: true);
-            return Image(
-              image: ResizeImage.resizeIfNeeded(widget.memCacheWidth, decodeHeight, imageProvider),
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-            );
+            final ImageProvider provider = imageProvider is ResizeImage
+                ? imageProvider
+                : ResizeImage.resizeIfNeeded(widget.memCacheWidth, decodeHeight, imageProvider);
+            return Image(image: provider, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
           },
     placeholder: (_, _) => _placeholder(),
     errorWidget: (context, _, _) {
@@ -214,11 +255,11 @@ class _PrismImageTileState extends State<PrismImageTile> {
     String? fallback,
   }) => FutureBuilder<File?>(
     key: ValueKey((url, fallback)),
-    future: _localFileFuture,
+    future: _localFileFuture ??= _lookupLocalFile(),
     builder: (context, snapshot) {
       final File? localFile = snapshot.data;
       if (localFile != null && !_localFileFailed) {
-        final String? fallbackUrl = fallback != null && fallback != url ? fallback : url;
+        final String fallbackUrl = fallback != null && fallback != url ? fallback : url;
         return _fileImage(localFile, decodeHeight, fallbackUrl: fallbackUrl);
       }
       if (snapshot.connectionState != ConnectionState.done) return _placeholder();
@@ -259,30 +300,50 @@ class _PrismImageTileState extends State<PrismImageTile> {
           ),
     errorBuilder: (context, _, _) {
       _localFileFailed = true;
+      if (_syncLocalFile != null) {
+        final String primary = widget.fallbackUrl?.trim().isNotEmpty == true
+            ? widget.fallbackUrl!.trim()
+            : _effectiveUrl;
+        OfflineAssetStore.instance.evictFromSyncIndex(primary);
+        final String full = widget.cachedFullUrl?.trim() ?? '';
+        if (full.isNotEmpty) PrismFullImageCache.evictFromSyncIndex(full);
+      }
       return fallbackUrl != null && isValidNetworkUrl(fallbackUrl)
           ? _network(context, fallbackUrl, decodeHeight)
           : ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const SizedBox.expand());
     },
   );
 
-  Widget _localImage(BuildContext context, String source) => LayoutBuilder(
-    builder: (context, constraints) => _fileImage(File(_filePath(source)), _decodeHeight(context, constraints)),
-  );
-
-  Widget _retainedOrNetworkImage(BuildContext context, String url) => FutureBuilder<File?>(
-    key: ValueKey((url, widget.fallbackUrl, widget.cachedFullUrl)),
-    future: _localFileFuture,
-    builder: (context, snapshot) {
-      final File? localFile = snapshot.data;
-      if (localFile != null && !_localFileFailed) {
-        return LayoutBuilder(
+  Widget _sizedFileImage(BuildContext context, File file, {String? fallbackUrl}) => _hasExplicitDecodeSize
+      ? _fileImage(file, widget.memCacheHeight, fallbackUrl: fallbackUrl)
+      : LayoutBuilder(
           builder: (context, constraints) =>
-              _fileImage(localFile, _decodeHeight(context, constraints), fallbackUrl: url),
+              _fileImage(file, _decodeHeight(context, constraints), fallbackUrl: fallbackUrl),
         );
-      }
+
+  Widget _localImage(BuildContext context, String source) => _sizedFileImage(context, File(_filePath(source)));
+
+  Widget _retainedOrNetworkImage(BuildContext context, String url) {
+    final File? syncFile = _syncLocalFile;
+    if (syncFile != null && !_localFileFailed) {
+      return _sizedFileImage(context, syncFile, fallbackUrl: url);
+    }
+    final Future<File?>? pendingLookup = _localFileFuture;
+    if (pendingLookup == null) {
       return _image(context, url, fallback: widget.fallbackUrl);
-    },
-  );
+    }
+    return FutureBuilder<File?>(
+      key: ValueKey((url, widget.fallbackUrl, widget.cachedFullUrl)),
+      future: pendingLookup,
+      builder: (context, snapshot) {
+        final File? localFile = snapshot.data;
+        if (localFile != null && !_localFileFailed) {
+          return _sizedFileImage(context, localFile, fallbackUrl: url);
+        }
+        return _image(context, url, fallback: widget.fallbackUrl);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

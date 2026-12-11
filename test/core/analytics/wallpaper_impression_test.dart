@@ -40,15 +40,16 @@ void main() {
     await show();
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     session = WallpaperImpressionSession(requestId: 'refreshed');
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>().last.requestId, 'refreshed');
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
   });
@@ -87,7 +88,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     vertical.dispose();
@@ -126,6 +127,7 @@ void main() {
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
