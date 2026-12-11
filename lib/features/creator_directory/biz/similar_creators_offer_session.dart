@@ -27,13 +27,4 @@ class SimilarCreatorsOfferSession {
     if (similar.isEmpty) _usedBy = null;
     return similar;
   }
-
-  /// A fresh list for the sheet. A slow or failed read keeps [offered].
-  Future<List<DirectoryCreator>> refresh(String uid, List<DirectoryCreator> offered) async {
-    try {
-      return await _repository.similarTo(uid).timeout(_wait);
-    } catch (_) {
-      return offered;
-    }
-  }
 }

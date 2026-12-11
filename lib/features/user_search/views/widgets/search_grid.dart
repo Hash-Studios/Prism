@@ -86,10 +86,38 @@ class _SearchGridState extends State<SearchGrid> {
 
   bool get _showAi =>
       !getIt.isRegistered<SettingsLocalDataSource>() || AiContentFilter.showsAi(getIt<SettingsLocalDataSource>());
-  // Drop repeated source/ID pairs, matching Home and More like this.
-  List<FeedItemEntity> get _visibleResults => distinctWalls(AiContentFilter.filterFeedItems(_results, showAi: _showAi));
-  List<FeedItemEntity> get _visiblePrismResults =>
-      AiContentFilter.filterFeedItems(widget.prismResults, showAi: _showAi);
+
+  List<FeedItemEntity>? _cachedVisibleResults;
+  List<FeedItemEntity>? _cachedVisiblePrismResults;
+  List<FeedItemEntity>? _cachedResultsSource;
+  List<FeedItemEntity>? _cachedPrismSource;
+  bool? _cachedShowAi;
+
+  void _ensureVisibleCache() {
+    final bool showAi = _showAi;
+    if (_cachedVisibleResults == null || !identical(_cachedResultsSource, _results) || _cachedShowAi != showAi) {
+      _cachedResultsSource = _results;
+      // Drop repeated source/ID pairs, matching Home and More like this.
+      _cachedVisibleResults = distinctWalls(AiContentFilter.filterFeedItems(_results, showAi: showAi));
+    }
+    if (_cachedVisiblePrismResults == null ||
+        !identical(_cachedPrismSource, widget.prismResults) ||
+        _cachedShowAi != showAi) {
+      _cachedPrismSource = widget.prismResults;
+      _cachedVisiblePrismResults = AiContentFilter.filterFeedItems(widget.prismResults, showAi: showAi);
+    }
+    _cachedShowAi = showAi;
+  }
+
+  List<FeedItemEntity> get _visibleResults {
+    _ensureVisibleCache();
+    return _cachedVisibleResults!;
+  }
+
+  List<FeedItemEntity> get _visiblePrismResults {
+    _ensureVisibleCache();
+    return _cachedVisiblePrismResults!;
+  }
 
   bool get _hasExternalResults => !widget.isLocal && widget.provider != SearchProviderValue.prism;
 

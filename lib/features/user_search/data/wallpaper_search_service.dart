@@ -140,20 +140,24 @@ class WallpaperSearchService {
 
   Future<WallpaperSearchPage> _search(String query, {SearchFilters filters = const SearchFilters()}) async {
     final BlockedCreators blocked = await _blockedUids();
-    if (filters.prismOnly) return _withoutHidden(await _prismOnlySearch(query, filters));
     final String cacheKey = _cacheKey(query, filters, blocked);
     final _CachedSearch? hit = _pageCache.remove(cacheKey);
     if (hit != null && DateTime.now().isBefore(hit.expiresAt)) {
       _pageCache[cacheKey] = hit;
-      return _withoutHidden(hit.page);
+      return _withoutHidden(hit.page, blocked: blocked);
     }
-    final WallpaperSearchPage page = await _searchNetwork(query, filters);
-    if (page.provider != SearchProviderValue.prism && !page.isLocal) {
-      _pageCache.removeWhere((_, entry) => entry.pageKey == _paginationKey(query, filters));
-      _pageCache[cacheKey] = _CachedSearch(page, _paginationKey(query, filters), DateTime.now().add(_pageCacheTtl));
+    final WallpaperSearchPage page = filters.prismOnly
+        ? await _prismOnlySearch(query, filters)
+        : await _searchNetwork(query, filters);
+    if (!page.isLocal && (filters.prismOnly || page.provider != SearchProviderValue.prism)) {
+      final String pageKey = filters.prismOnly ? cacheKey : _paginationKey(query, filters);
+      if (!filters.prismOnly) {
+        _pageCache.removeWhere((_, entry) => entry.pageKey == pageKey);
+      }
+      _pageCache[cacheKey] = _CachedSearch(page, pageKey, DateTime.now().add(_pageCacheTtl));
       if (_pageCache.length > _pageCacheSize) _pageCache.remove(_pageCache.keys.first);
     }
-    return _withoutHidden(page);
+    return _withoutHidden(page, blocked: blocked);
   }
 
   String _cacheKey(String query, SearchFilters filters, BlockedCreators blocked) => jsonEncode(<Object?>[
@@ -162,6 +166,11 @@ class WallpaperSearchService {
     filters.minResolution,
     filters.sort.name,
     filters.color?.id,
+    filters.prismOnly,
+    filters.depthOnly,
+    filters.spatialOnly,
+    filters.source.name,
+    filters.kinds.map((kind) => kind.wire).toList()..sort(),
     _settingsLocal.get<int>('WHcategories', defaultValue: 100),
     _settingsLocal.get<int>('WHpurity', defaultValue: 100),
     app_state.prismUser.id,
@@ -172,13 +181,16 @@ class WallpaperSearchService {
   ]);
 
   /// Drops walls from blocked creators, and anime or AI Prism walls when the user hides them.
-  Future<WallpaperSearchPage> _withoutHidden(WallpaperSearchPage page) async {
-    final BlockedCreators blocked = await _blockedUids();
+  Future<WallpaperSearchPage> _withoutHidden(WallpaperSearchPage page, {BlockedCreators? blocked}) async {
+    final BlockedCreators activeBlocked = blocked ?? await _blockedUids();
     final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
-    if (blocked == KnownBlockedCreators(const <String>{}) && showAnime && showAi) return page;
+    if (activeBlocked == KnownBlockedCreators(const <String>{}) && showAnime && showAi) return page;
     List<FeedItemEntity> visible(List<FeedItemEntity> items) => AiContentFilter.filterFeedItems(
-      AnimeContentFilter.filterFeedItems(BlockedCreatorsFilter.filterFeedItems(items, blocked), showAnime: showAnime),
+      AnimeContentFilter.filterFeedItems(
+        BlockedCreatorsFilter.filterFeedItems(items, activeBlocked),
+        showAnime: showAnime,
+      ),
       showAi: showAi,
     );
     return (

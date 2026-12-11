@@ -1,12 +1,47 @@
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/creator_stats/domain/creator_stats.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: CreatorStatsRepository)
 class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
+  CreatorStatsRepositoryImpl() : _call = _defaultCall, _ownerUid = _defaultOwnerUid, _now = DateTime.now;
+
+  @visibleForTesting
+  CreatorStatsRepositoryImpl.withCaller(this._call, {String Function()? ownerUid, DateTime Function()? now})
+    : _ownerUid = ownerUid ?? _defaultOwnerUid,
+      _now = now ?? DateTime.now;
+
+  static const Duration _cacheTtl = Duration(minutes: 3);
+
+  final Future<Object?> Function() _call;
+  final String Function() _ownerUid;
+  final DateTime Function() _now;
+  final Map<String, ({CreatorStats stats, DateTime expiresAt})> _cache =
+      <String, ({CreatorStats stats, DateTime expiresAt})>{};
+
+  static Future<Object?> _defaultCall() async =>
+      (await appFunctions.httpsCallable('getCreatorStats').call<Object?>(<String, Object?>{})).data;
+
+  static String _defaultOwnerUid() => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+
   @override
-  Future<CreatorStats> fetch() async =>
-      parseCreatorStats((await appFunctions.httpsCallable('getCreatorStats').call<Object?>(<String, Object?>{})).data);
+  Future<CreatorStats> fetch() async {
+    final String owner = _ownerUid();
+    if (owner.isNotEmpty) {
+      final ({CreatorStats stats, DateTime expiresAt})? hit = _cache[owner];
+      if (hit != null && _now().isBefore(hit.expiresAt)) {
+        return hit.stats;
+      }
+      _cache.remove(owner);
+    }
+    final CreatorStats stats = parseCreatorStats(await _call());
+    if (owner.isNotEmpty && _ownerUid() == owner) {
+      _cache[owner] = (stats: stats, expiresAt: _now().add(_cacheTtl));
+    }
+    return stats;
+  }
 }
 
 T _read<T>(Object? value) {

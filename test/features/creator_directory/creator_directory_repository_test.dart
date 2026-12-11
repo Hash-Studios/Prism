@@ -6,6 +6,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/creator_directory/data/creator_directory_repository_impl.dart';
 import 'package:Prism/features/creator_directory/domain/creator_directory_entities.dart';
+import 'package:Prism/features/creator_directory/views/creator_follow_changes.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -234,7 +235,7 @@ void main() {
       expect(similar.map((c) => c.uid).toList(), <String>['b', 'a']);
     });
 
-    test('followedBy revalidates people on every request after follow or block changes', () async {
+    test('followedBy caches within TTL and revalidates after a follow change', () async {
       final List<String> calledNames = <String>[];
       int calls = 0;
       Future<Object?> call(String name, Map<String, Object?> data) async {
@@ -256,13 +257,20 @@ void main() {
       );
 
       final FollowedBy first = await repo.followedBy('c1');
-      final FollowedBy second = await repo.followedBy('c1');
+      final FollowedBy cached = await repo.followedBy('c1');
 
       expect(first.count, 2);
       expect(first.people.length, 1);
       expect(first.people.single.name, 'Ann');
       expect(first.people.single.photoUrl, 'u');
-      expect(second.count, 2);
+      expect(cached.count, 2);
+      expect(calls, 1);
+      expect(calledNames, <String>['getFollowedBy']);
+
+      // A follow change invalidates the cache so the next read revalidates.
+      creatorFollowChanges.record('c1', true);
+      final FollowedBy refreshed = await repo.followedBy('c1');
+      expect(refreshed.count, 2);
       expect(calls, 2);
       expect(calledNames, <String>['getFollowedBy', 'getFollowedBy']);
     });

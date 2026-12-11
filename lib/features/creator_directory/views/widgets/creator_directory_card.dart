@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
@@ -201,6 +203,13 @@ class CreatorWallStrip extends StatelessWidget {
     final List<WallpaperFeedTile> tiles = <WallpaperFeedTile>[
       for (final (i, item) in items.indexed) (item: item, index: i, heroTag: prismHeroTag(heroScope, i, item.id)),
     ];
+    final double dpr = MediaQuery.devicePixelRatioOf(context);
+    final double approxTileWidth =
+        (math.min(MediaQuery.sizeOf(context).width * 0.82, 340.0) -
+            PrismSpace.sm * 2 -
+            PrismFeedLayout.gridSpacing * (count - 1)) /
+        count;
+    final int decodeHeight = (approxTileWidth / PrismFeedLayout.gridTileAspectRatio * dpr).round().clamp(160, 720);
     // Every card keeps [count] equal slots so cards in a row share one height; a slot with no wall stays empty
     // instead of showing a grey box.
     return Row(
@@ -215,6 +224,7 @@ class CreatorWallStrip extends StatelessWidget {
                   : PrismWallTile(
                       url: tiles[i].item.thumbnailUrl,
                       fallbackUrl: tiles[i].item.fullUrl,
+                      memCacheHeight: decodeHeight,
                       placeholderColor: placeholderColorOf(tiles[i].item, Theme.of(context).colorScheme.surface),
                       heroTag: tiles[i].heroTag,
                       semanticLabel: label,

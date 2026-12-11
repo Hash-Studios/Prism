@@ -75,6 +75,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   File? _cover;
   final picker2 = ImagePicker();
   bool _picking = false;
+  Future<void> _fieldMutationTail = Future<void>.value();
   late final Map<String, String> _linkValues = <String, String>{
     for (final ProfileLinkKind kind in profileLinkKinds) kind.name: app_state.prismUser.links[kind.name] ?? '',
   };
@@ -153,25 +154,128 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     if (ok && mounted) await remove();
   }
 
-  /// Puts back the Google account photo, or the placeholder when there is none. Later Google sign-ins keep it current.
-  /// The custom photo stays when the write fails.
-  Future<void> _removePhoto() async {
+  /// Runs a field removal optimistically at 0ms, serializes the Firestore write, and rolls back on failure.
+  Future<void> _runOptimisticRemoval({
+    required Map<String, dynamic> firestoreData,
+    required String sourceTag,
+    required VoidCallback applyOptimistic,
+    required VoidCallback rollback,
+  }) async {
+    final PrismUsersV2 user = app_state.prismUser;
+    final String ownerId = user.id;
     final AppLocalizations l10n = context.l10n;
-    final String photo = photoOrPlaceholder(signedInAccountPhoto());
+    final Future<void> previous = _fieldMutationTail;
+    final Completer<void> done = Completer<void>();
+    _fieldMutationTail = done.future;
+
+    if (mounted) {
+      setState(applyOptimistic);
+    } else {
+      applyOptimistic();
+    }
+    unawaited(app_state.persistPrismUser());
+
     try {
-      await _updateCurrentUser(<String, dynamic>{'profilePhoto': photo}, 'profile.edit.removePhoto');
+      await previous;
+      if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
+      await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, firestoreData, sourceTag: sourceTag);
     } catch (e) {
       logger.d(e.toString());
-      toasts.error(l10n.coreProfileSaveFailed);
-      return;
+      if (identical(app_state.prismUser, user) && user.id == ownerId) {
+        if (mounted) {
+          setState(rollback);
+        } else {
+          rollback();
+        }
+        unawaited(app_state.persistPrismUser());
+        toasts.error(l10n.coreProfileSaveFailed);
+      }
+    } finally {
+      done.complete();
     }
-    app_state.prismUser.profilePhoto = photo;
-    app_state.persistPrismUser();
-    if (mounted) setState(() {});
   }
 
-  Future<void> _updateCurrentUser(Map<String, dynamic> data, String sourceTag) {
-    return firestoreClient.updateDoc(FirebaseCollections.usersV2, app_state.prismUser.id, data, sourceTag: sourceTag);
+  /// Puts back the Google account photo, or the placeholder when there is none. Later Google sign-ins keep it current.
+  /// The custom photo stays when the write fails.
+  Future<void> _removePhoto() {
+    final String previousPhoto = app_state.prismUser.profilePhoto;
+    final String photo = photoOrPlaceholder(signedInAccountPhoto());
+    return _runOptimisticRemoval(
+      firestoreData: <String, dynamic>{'profilePhoto': photo},
+      sourceTag: 'profile.edit.removePhoto',
+      applyOptimistic: () => app_state.prismUser.profilePhoto = photo,
+      rollback: () => app_state.prismUser.profilePhoto = previousPhoto,
+    );
+  }
+
+  Future<void> _removeCover() {
+    final String? previousCover = app_state.prismUser.coverPhoto;
+    final File? previousFile = _cover;
+    final bool previousEdit = coverEdit;
+    return _runOptimisticRemoval(
+      firestoreData: <String, dynamic>{'coverPhoto': null},
+      sourceTag: 'profile.edit.removeCoverPhoto',
+      applyOptimistic: () {
+        _cover = null;
+        coverEdit = false;
+        app_state.prismUser.coverPhoto = null;
+      },
+      rollback: () {
+        _cover = previousFile;
+        coverEdit = previousEdit;
+        app_state.prismUser.coverPhoto = previousCover;
+      },
+    );
+  }
+
+  Future<void> _clearBio() {
+    final String previousBio = app_state.prismUser.bio;
+    final String previousText = bioController.text;
+    final bool previousEdit = bioEdit;
+    return _runOptimisticRemoval(
+      firestoreData: <String, dynamic>{'bio': ''},
+      sourceTag: 'profile.edit.clearBio',
+      applyOptimistic: () {
+        bioController.text = '';
+        bioEdit = false;
+        app_state.prismUser.bio = '';
+      },
+      rollback: () {
+        bioController.text = previousText;
+        bioEdit = previousEdit;
+        app_state.prismUser.bio = previousBio;
+      },
+    );
+  }
+
+  Future<void> _removeLink() {
+    final String linkName = _link.name;
+    final Map<String, String> previousLinks = Map<String, String>.from(app_state.prismUser.links);
+    final String previousValue = _linkValues[linkName] ?? '';
+    final String? previousInvalid = _invalidLinks[linkName];
+    final String previousText = linkController.text;
+    final bool previousEdit = linkEdit;
+    final Map<String, String> nextLinks = Map<String, String>.from(app_state.prismUser.links)..remove(linkName);
+    return _runOptimisticRemoval(
+      firestoreData: <String, dynamic>{'links': nextLinks},
+      sourceTag: 'profile.edit.removeLink',
+      applyOptimistic: () {
+        linkController.text = '';
+        _linkValues[linkName] = '';
+        _invalidLinks.remove(linkName);
+        app_state.prismUser.links = nextLinks;
+        linkEdit = _linkValues.entries.any(
+          (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
+        );
+      },
+      rollback: () {
+        app_state.prismUser.links = previousLinks;
+        _linkValues[linkName] = previousValue;
+        if (previousInvalid != null) _invalidLinks[linkName] = previousInvalid;
+        if (_link.name == linkName) linkController.text = previousText;
+        linkEdit = previousEdit;
+      },
+    );
   }
 
   Future<bool> _isUsernameAvailable(String username) {
@@ -197,10 +301,77 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       toasts.error(l10n.coreChooseUsername);
       return;
     }
+
+    final bool needsUsernameClaim = usernameEdit && usernameController.text.length >= minUsernameLength;
+    final bool needsImageUpload = (_pfp != null && pfpEdit) || (_cover != null && coverEdit);
+
+    // Text-only saves (name, bio, links) apply optimistically at 0ms, pop immediately, and sync in the background
+    // with automatic rollback on failure.
+    if (!needsUsernameClaim && !needsImageUpload) {
+      final Map<String, dynamic> updates = <String, dynamic>{};
+      if (bioEdit) {
+        updates['bio'] = bioController.text;
+      }
+      if (nameEdit && nameController.text.isNotEmpty) {
+        updates['name'] = nameController.text;
+      }
+      if (linkEdit) {
+        final Map<String, String> links = Map<String, String>.from(user.links);
+        _linkValues.forEach((name, value) {
+          if (value.isNotEmpty) {
+            links[name] = value;
+          }
+        });
+        updates['links'] = links;
+      }
+      if (updates.isEmpty) {
+        if (mounted) Navigator.pop(context);
+        return;
+      }
+
+      final String previousName = user.name;
+      final String previousBio = user.bio;
+      final Map<String, String> previousLinks = Map<String, String>.from(user.links);
+
+      if (updates['bio'] != null) user.bio = updates['bio'] as String;
+      if (updates['name'] != null) user.name = updates['name'] as String;
+      if (updates['links'] != null) user.links = Map<String, String>.from(updates['links'] as Map<String, String>);
+      unawaited(app_state.persistPrismUser());
+
+      if (mounted) {
+        Navigator.pop(context);
+        toasts.success(l10n.coreProfileUpdated);
+      }
+
+      unawaited(() async {
+        try {
+          if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
+          await firestoreClient.updateDoc(
+            FirebaseCollections.usersV2,
+            ownerId,
+            updates,
+            sourceTag: 'profile.edit.save',
+          );
+          if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
+          unawaited(CoinsService.instance.maybeAwardProfileCompletion());
+        } catch (e) {
+          logger.d(e.toString());
+          if (identical(app_state.prismUser, user) && user.id == ownerId) {
+            user.name = previousName;
+            user.bio = previousBio;
+            user.links = previousLinks;
+            unawaited(app_state.persistPrismUser());
+            toasts.error(l10n.coreProfileSaveFailed);
+          }
+        }
+      }());
+      return;
+    }
+
     setState(() => isLoading = true);
     try {
       final Map<String, dynamic> updates = <String, dynamic>{};
-      if (usernameEdit && usernameController.text.length >= minUsernameLength) {
+      if (needsUsernameClaim) {
         final String claimed = await UsernameService.instance.claim(usernameController.text);
         if (!ownsSession()) return;
         user.username = claimed;
@@ -245,7 +416,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       await app_state.persistPrismUser();
       if (!ownsSession()) return;
 
-      await CoinsService.instance.maybeAwardProfileCompletion();
+      unawaited(CoinsService.instance.maybeAwardProfileCompletion());
       if (mounted && ownsSession()) {
         Navigator.pop(context);
         toasts.success(l10n.coreProfileUpdated);
@@ -436,15 +607,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                   _cover = file;
                   coverEdit = true;
                 }),
-                onRemoveCover: () => _confirmRemove(() async {
-                  setState(() {
-                    _cover = null;
-                    coverEdit = false;
-                  });
-                  app_state.prismUser.coverPhoto = null;
-                  app_state.persistPrismUser();
-                  await _updateCurrentUser(<String, dynamic>{'coverPhoto': null}, 'profile.edit.removeCoverPhoto');
-                }, l10n.corePopupCoverPhoto),
+                onRemoveCover: () => _confirmRemove(_removeCover, l10n.corePopupCoverPhoto),
                 onChangePhoto: () => _pickImage((file) {
                   _pfp = file;
                   pfpEdit = true;
@@ -495,19 +658,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                               icon: Icons.close_rounded,
                               tooltip: l10n.coreRemoveBio,
                               iconSize: 20,
-                              onPressed: () => _confirmRemove(
-                                () async {
-                                  setState(() {
-                                    bioController.text = '';
-                                    bioEdit = false;
-                                  });
-                                  app_state.prismUser.bio = '';
-                                  app_state.persistPrismUser();
-                                  await _updateCurrentUser(<String, dynamic>{'bio': ''}, 'profile.edit.clearBio');
-                                },
-                                l10n.coreBio,
-                                title: l10n.coreEditRemoveBioTitle,
-                              ),
+                              onPressed: () =>
+                                  _confirmRemove(_clearBio, l10n.coreBio, title: l10n.coreEditRemoveBioTitle),
                             ),
                       onChanged: (value) => setState(() {
                         bioEdit = value != app_state.prismUser.bio;
@@ -520,23 +672,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                       error: _linkError,
                       onPickKind: _pickLinkKind,
                       onChanged: _onLinkChanged,
-                      onRemove: () => _confirmRemove(() async {
-                        setState(() {
-                          linkController.text = '';
-                          _linkValues[_link.name] = '';
-                          _invalidLinks.remove(_link.name);
-                          linkEdit = _linkValues.entries.any(
-                            (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
-                          );
-                        });
-                        final links = Map<String, String>.from(app_state.prismUser.links);
-                        links.remove(_link.name);
-                        app_state.prismUser.links = links;
-                        app_state.persistPrismUser();
-                        await _updateCurrentUser(<String, dynamic>{
-                          'links': app_state.prismUser.links,
-                        }, 'profile.edit.removeLink');
-                      }, l10n.coreEditProfileLink(_linkDisplayName(_link))),
+                      onRemove: () => _confirmRemove(_removeLink, l10n.coreEditProfileLink(_linkDisplayName(_link))),
                     ),
                   ],
                 ),
