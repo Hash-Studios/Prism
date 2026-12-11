@@ -1395,7 +1395,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       File? completedFile = cachedOriginal;
       if (completedFile == null &&
           nativePath != null &&
-          nativePath.startsWith('/') &&
+          (nativePath.startsWith('/') || p.isAbsolute(nativePath)) &&
           await File(nativePath).exists()) {
         completedFile = File(nativePath);
       }
