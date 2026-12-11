@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -302,6 +303,7 @@ class _NotificationPreviewCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(PrismRadius.xs),
                   child: CachedNetworkImage(
                     imageUrl: imageUrl,
+                    cacheManager: PrismImageCache.instance,
                     width: 44,
                     height: 44,
                     fit: BoxFit.cover,

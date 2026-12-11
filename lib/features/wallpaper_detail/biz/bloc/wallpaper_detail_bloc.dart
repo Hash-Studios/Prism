@@ -578,6 +578,22 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
       return;
     }
     final String wallId = entity.wallpaper.id;
+    try {
+      final FeedItemEntity? cached = await _offlineCatalog.find(WallpaperSource.wallhaven, wallId);
+      if (cached is WallhavenFeedItem) {
+        final String? cachedAuthor = cached.wallpaper.core.authorName;
+        if (cachedAuthor != null && cachedAuthor.isNotEmpty) {
+          final WallpaperDetailState latest = state;
+          if (!emit.isDone &&
+              latest is WallpaperDetailLoaded &&
+              latest.entity.id == wallId &&
+              latest.entity.source == WallpaperSource.wallhaven) {
+            emit(latest.copyWith(entity: cached));
+          }
+          return;
+        }
+      }
+    } catch (_) {}
     final result = await _wallhavenRepository.fetchById(wallId);
     result.fold(
       onFailure: (_) {},

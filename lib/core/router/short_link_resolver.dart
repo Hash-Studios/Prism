@@ -1,11 +1,14 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/monitoring/sentry_before_send.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/logger/logger.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 sealed class ShortLinkResult {
@@ -29,62 +32,65 @@ final class ShortLinkFailed extends ShortLinkResult {
 
 const Set<int> _serverUnavailableStatuses = <int>{502, 503, 504};
 
-typedef _CachedShortLink = ({ShortLinkResolved result, DateTime expiresAt});
-
 class ShortLinkResolver {
-  ShortLinkResolver({
-    http.Client? client,
-    DeepLinkParser parser = const DeepLinkParser(),
-    this.cacheTtl = const Duration(minutes: 10),
-    DateTime Function() now = DateTime.now,
-  }) : _client = client,
-       _parser = parser,
-       _now = now,
-       _cache = client == null ? _defaultCache : <String, _CachedShortLink>{},
-       _inFlight = client == null ? _defaultInFlight : <String, Future<ShortLinkResult>>{};
+  const ShortLinkResolver({http.Client? client, DeepLinkParser parser = const DeepLinkParser()})
+    : _client = client,
+      _parser = parser;
 
-  static const int _maxCacheEntries = 64;
-  static http.Client? _sharedClient;
-  static final Map<String, _CachedShortLink> _defaultCache = <String, _CachedShortLink>{};
-  static final Map<String, Future<ShortLinkResult>> _defaultInFlight = <String, Future<ShortLinkResult>>{};
+  static const int maxCacheEntries = 64;
+  static const Duration cacheTtl = Duration(minutes: 30);
 
-  static http.Client get _defaultClient => _sharedClient ??= http.Client();
+  static Expando<_ShortLinkResolveStore> _stores = Expando<_ShortLinkResolveStore>('prism_short_link_resolver');
+
+  static _ShortLinkResolveStore _storeFor(http.Client client) {
+    final _ShortLinkResolveStore? existing = _stores[client];
+    if (existing != null) return existing;
+    final _ShortLinkResolveStore created = _ShortLinkResolveStore();
+    _stores[client] = created;
+    return created;
+  }
+
+  @visibleForTesting
+  static void clearCacheForTesting() {
+    _stores = Expando<_ShortLinkResolveStore>('prism_short_link_resolver');
+  }
 
   final http.Client? _client;
   final DeepLinkParser _parser;
-  final Duration cacheTtl;
-  final DateTime Function() _now;
-  final Map<String, _CachedShortLink> _cache;
-  final Map<String, Future<ShortLinkResult>> _inFlight;
 
   Future<ShortLinkResult> resolve(String code) {
     final String shortCode = code.trim();
     if (shortCode.isEmpty) {
       return Future<ShortLinkResult>.value(const ShortLinkFailed(AnalyticsReasonValue.missingData));
     }
-    final DateTime now = _now();
-    final _CachedShortLink? cached = _cache[shortCode];
-    if (cached != null) {
-      if (now.isBefore(cached.expiresAt)) {
-        return Future<ShortLinkResult>.value(cached.result);
-      }
-      _cache.remove(shortCode);
-    }
-    final Future<ShortLinkResult>? pending = _inFlight[shortCode];
-    if (pending != null) return pending;
 
-    final Future<ShortLinkResult> work = _fetch(shortCode, rawCode: code);
-    _inFlight[shortCode] = work;
-    return work.whenComplete(() {
-      if (identical(_inFlight[shortCode], work)) _inFlight.remove(shortCode);
+    final http.Client client = _client ?? PrismHttpClient.client;
+    final _ShortLinkResolveStore store = _storeFor(client);
+    final DeepLinkActionEntity? cached = store.read(shortCode, ttl: cacheTtl);
+    if (cached != null) return Future<ShortLinkResult>.value(ShortLinkResolved(cached));
+
+    final Future<ShortLinkResult>? existing = store.inFlight[shortCode];
+    if (existing != null) return existing;
+
+    late final Future<ShortLinkResult> request;
+    request = _resolveRemote(client: client, store: store, shortCode: shortCode, rawCode: code).whenComplete(() {
+      if (identical(store.inFlight[shortCode], request)) {
+        store.inFlight.remove(shortCode);
+      }
     });
+    store.inFlight[shortCode] = request;
+    return request;
   }
 
-  Future<ShortLinkResult> _fetch(String shortCode, {required String rawCode}) async {
+  Future<ShortLinkResult> _resolveRemote({
+    required http.Client client,
+    required _ShortLinkResolveStore store,
+    required String shortCode,
+    required String rawCode,
+  }) async {
     try {
       final Uri endpoint = Uri.parse('$shortLinkApiUrl/$shortCode');
       const Map<String, String> headers = <String, String>{'Accept': 'application/json'};
-      final http.Client client = _client ?? _defaultClient;
       final http.Response response = await client.get(endpoint, headers: headers).timeout(const Duration(seconds: 6));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -107,10 +113,8 @@ class ShortLinkResolver {
       if (action is UnknownIntent || action is ShortCodeIntent) {
         return const ShortLinkFailed(AnalyticsReasonValue.missingData);
       }
-      final ShortLinkResolved resolved = ShortLinkResolved(action);
-      if (_cache.length >= _maxCacheEntries) _cache.clear();
-      _cache[shortCode] = (result: resolved, expiresAt: _now().add(cacheTtl));
-      return resolved;
+      store.write(shortCode, action, maxEntries: maxCacheEntries);
+      return ShortLinkResolved(action);
     } catch (error, stackTrace) {
       logger.w(
         'Failed to resolve short code.',
@@ -120,5 +124,37 @@ class ShortLinkResolver {
       );
       return ShortLinkFailed(AnalyticsReasonValue.error, isNetwork: isNetworkNoise(error));
     }
+  }
+}
+
+class _ResolvedShortLink {
+  const _ResolvedShortLink({required this.action, required this.cachedAt});
+
+  final DeepLinkActionEntity action;
+  final DateTime cachedAt;
+}
+
+class _ShortLinkResolveStore {
+  final LinkedHashMap<String, _ResolvedShortLink> entries = LinkedHashMap<String, _ResolvedShortLink>();
+  final Map<String, Future<ShortLinkResult>> inFlight = <String, Future<ShortLinkResult>>{};
+
+  DeepLinkActionEntity? read(String code, {required Duration ttl}) {
+    final _ResolvedShortLink? entry = entries[code];
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.cachedAt) > ttl) {
+      entries.remove(code);
+      return null;
+    }
+    entries.remove(code);
+    entries[code] = entry;
+    return entry.action;
+  }
+
+  void write(String code, DeepLinkActionEntity action, {required int maxEntries}) {
+    entries.remove(code);
+    if (entries.length >= maxEntries) {
+      entries.remove(entries.keys.first);
+    }
+    entries[code] = _ResolvedShortLink(action: action, cachedAt: DateTime.now());
   }
 }

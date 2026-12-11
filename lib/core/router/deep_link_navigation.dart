@@ -95,6 +95,13 @@ class DeepLinkNavigation {
     return ShortLinkResolver(client: client, parser: parser);
   }
 
+  /// Warms only the HTTP short-link lookup cache without triggering target side effects (e.g. referrals or toasts).
+  void prefetchShortCode(String code) {
+    unawaited(
+      _shortLinkResolver().resolve(code).catchError((Object _) => const ShortLinkFailed(AnalyticsReasonValue.error)),
+    );
+  }
+
   Future<DeepLinkRouteResolution> resolveAction(DeepLinkActionEntity action) async {
     if (action is ShortCodeIntent) {
       final result = await _shortLinkResolver().resolve(action.code);

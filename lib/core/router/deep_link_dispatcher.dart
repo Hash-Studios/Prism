@@ -190,11 +190,12 @@ class DeepLinkDispatcher {
       );
     }
     // Save a referral before sign-in can claim it, even if another target is waiting on onboarding.
-    // Start resolving short links eagerly in parallel with startup readiness so network RTT overlaps cold start.
+    // Warm the HTTP short-link cache in parallel with startup readiness without executing target side effects early.
+    if (action is ShortCodeIntent && loadAction == null) {
+      navigation.prefetchShortCode(action.code);
+    }
     final Future<DeepLinkRouteResolution>? preResolved = action is ReferLinkIntent
         ? _saveReferral(action, cancellation)
-        : action is ShortCodeIntent
-        ? _resolveShortCodeEagerly(action)
         : null;
     final Future<DeepLinkDispatchResult> result = _tail
         .then(
@@ -214,14 +215,6 @@ class DeepLinkDispatcher {
         });
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
-  }
-
-  Future<DeepLinkRouteResolution> _resolveShortCodeEagerly(ShortCodeIntent action) async {
-    try {
-      return await navigation.resolveAction(action);
-    } catch (_) {
-      return const DeepLinkRouteResolution.failure(AnalyticsReasonValue.error);
-    }
   }
 
   Future<DeepLinkRouteResolution> _saveReferral(ReferLinkIntent action, Completer<void> cancellation) async {

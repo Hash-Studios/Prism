@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -63,6 +64,7 @@ class _FullScreenImageViewState extends State<FullScreenImageView> {
                   child: CachedNetworkImage(
                     key: ValueKey<int>(_attempt),
                     imageUrl: widget.imageUrl,
+                    cacheManager: PrismFullImageCache.instance,
                     fit: BoxFit.contain,
                     placeholder: (_, _) => const Center(
                       child: AspectRatio(

@@ -8,7 +8,7 @@ export const SPATIAL_VERSION = 1;
 export type SpatialTier = "great" | "ok" | "none";
 export interface WallSpatial {
   tier: SpatialTier;
-  /** Public R2 URL of a grey 8-bit depth PNG, 512 px on the long side. Bright is near. */
+  /** Public R2 URL of a grey depth map (WebP, 256 px on the long side; older walls may keep a 512 px PNG). Bright is near. */
   map: string;
   v: number;
 }
@@ -23,7 +23,7 @@ export interface SpatialScore {
   near: number;
 }
 
-export const SPATIAL_MAP_SIZE = 512;
+export const SPATIAL_MAP_SIZE = 256;
 export const SPATIAL_MAP_PREFIX = "spatial/v1";
 
 // ponytail: first-guess thresholds from a 10-wall sample. Tune them against real iPhone Spatial Scene results.
@@ -40,8 +40,8 @@ const FAL_INPUT_SIZE = 1536;
 const WALL_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 export type SpatialFetch = (url: string, init: RequestInit) => Promise<Response>;
-/** Saves a map PNG under `object` and returns its public URL. */
-export type SpatialStore = (object: string, png: Buffer) => Promise<string>;
+/** Saves a depth map under `object` and returns its public URL. */
+export type SpatialStore = (object: string, bytes: Buffer) => Promise<string>;
 
 export interface WallSpatialDeps {
   fetch: SpatialFetch;
@@ -89,8 +89,8 @@ export function spatialTierFor(score: SpatialScore): SpatialTier {
   return match?.tier ?? "none";
 }
 
-/** The map as stored (grey PNG, long side SPATIAL_MAP_SIZE, stretched to the full range) and its pixels. */
-export async function spatialMap(depth: Buffer): Promise<{png: Buffer; pixels: Uint8Array}> {
+/** The map as stored (greyscale WebP, long side SPATIAL_MAP_SIZE, stretched to the full range) and its pixels. */
+export async function spatialMap(depth: Buffer): Promise<{bytes: Buffer; pixels: Uint8Array}> {
   const sharp = (await import("sharp")).default;
   const grey = sharp(depth, {limitInputPixels: 40_000_000})
     .resize(SPATIAL_MAP_SIZE, SPATIAL_MAP_SIZE, {fit: "inside"})
@@ -98,8 +98,8 @@ export async function spatialMap(depth: Buffer): Promise<{png: Buffer; pixels: U
     .toColourspace("b-w")
     .normalise();
   const {data} = await grey.clone().raw().toBuffer({resolveWithObject: true});
-  const png = await grey.png({compressionLevel: 9}).toBuffer();
-  return {png, pixels: data};
+  const bytes = await grey.webp({quality: 90, effort: 4}).toBuffer();
+  return {bytes, pixels: data};
 }
 
 /** The Depth Anything v2 map of an image URL or data URI. fal answers with a URL on its own CDN. */
@@ -127,11 +127,12 @@ async function falDepth(imageUrl: string, key: string, fetchImpl: SpatialFetch):
 }
 
 /** Puts the map in the public R2 preview bucket, next to the wall previews. An existing object is kept. */
-export const storeSpatialMap: SpatialStore = async (object, png) => {
+export const storeSpatialMap: SpatialStore = async (object, bytes) => {
   const base = r2Env("R2_PREVIEW_BASE_URL");
   if (!base) throw new Error("R2_PREVIEW_BASE_URL is not set");
-  await new R2Storage().put("preview", object, png,
-    {sha256: createHash("sha256").update(png).digest("hex")}, "image/png");
+  const contentType = object.endsWith(".webp") ? "image/webp" : "image/png";
+  await new R2Storage().put("preview", object, bytes,
+    {sha256: createHash("sha256").update(bytes).digest("hex")}, contentType);
   return `${base.replace(/\/$/, "")}/${object}`;
 };
 
@@ -158,12 +159,12 @@ export async function wallSpatialFor(
     } else {
       imageUrl = `data:image/jpeg;base64,${image.jpeg.toString("base64")}`;
     }
-    const {png, pixels} = await spatialMap(await falDepth(imageUrl, key, deps.fetch));
+    const {bytes, pixels} = await spatialMap(await falDepth(imageUrl, key, deps.fetch));
     const score = spatialScore(pixels);
     const tier = spatialTierFor(score);
     logger.info("wallSpatial: scored", {wallId, tier, ...score});
-    const mapHash = createHash("sha256").update(png).digest("hex");
-    const map = await deps.store(`${deps.prefix ?? SPATIAL_MAP_PREFIX}/${wallId}-${mapHash}.png`, png);
+    const mapHash = createHash("sha256").update(bytes).digest("hex");
+    const map = await deps.store(`${deps.prefix ?? SPATIAL_MAP_PREFIX}/${wallId}-${mapHash}.webp`, bytes);
     return {tier, map, v: SPATIAL_VERSION};
   } catch (error) {
     logger.warn("wallSpatial: could not check the Spatial Scene", {

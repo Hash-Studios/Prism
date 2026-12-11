@@ -1,9 +1,11 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
 import 'package:Prism/features/moods/views/mood_copy.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -222,7 +224,14 @@ class _Thumb extends StatelessWidget {
     );
     final Widget image = url.isEmpty
         ? placeholder
-        : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder);
+        : CachedNetworkImage(
+            imageUrl: url,
+            cacheManager: PrismImageCache.instance,
+            memCacheWidth: (56 * MediaQuery.devicePixelRatioOf(context)).round(),
+            fit: BoxFit.cover,
+            placeholder: (_, _) => placeholder,
+            errorWidget: (_, _, _) => placeholder,
+          );
     return Semantics(
       container: true,
       button: true,

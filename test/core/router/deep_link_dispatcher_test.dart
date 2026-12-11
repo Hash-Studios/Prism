@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -14,6 +15,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _DenyGuard extends AutoRouteGuard {
   @override
@@ -968,19 +971,27 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('short links start resolving eagerly in parallel with cold-start readiness', (tester) async {
+  testWidgets('short links prefetch HTTP eagerly without running referral side effects before bootstrap', (
+    tester,
+  ) async {
     await mount(tester);
     dispatcher.dispose();
     final Completer<bool> ready = Completer<bool>();
-    final Completer<DeepLinkRouteResolution> resolution = Completer<DeepLinkRouteResolution>();
-    int resolveCalls = 0;
+    final Completer<http.Response> httpPending = Completer<http.Response>();
+    int httpCalls = 0;
+    int referralCalls = 0;
+    final MockClient client = MockClient((_) {
+      httpCalls++;
+      return httpPending.future;
+    });
     dispatcher = create(
       whenReady: () => ready.future,
-      navigation: _ResolvingNavigation((DeepLinkActionEntity action) {
-        resolveCalls++;
-        expect(action, isA<ShortCodeIntent>());
-        return resolution.future;
-      }),
+      navigation: DeepLinkNavigation(
+        httpClient: client,
+        onReferral: (_) async {
+          referralCalls++;
+        },
+      ),
     );
 
     final Future<DeepLinkDispatchResult> pending = dispatcher.openUri(
@@ -988,20 +999,26 @@ void main() {
       source: DeepLinkSourceValue.appLinks,
     );
     await tester.pump();
-    // Network resolution started immediately even though startup readiness has not completed yet.
-    expect(resolveCalls, 1);
+    // HTTP short-code lookup started immediately during cold start, before readiness.
+    expect(httpCalls, 1);
+    expect(referralCalls, 0);
     expect(router.topRoute.name, HomeTabRoute.name);
 
-    resolution.complete(const DeepLinkRouteResolution.route(DownloadRoute()));
+    httpPending.complete(
+      http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/refer?inviterId=alice'}), 200),
+    );
     await tester.pump();
-    // Still does not navigate until startup is ready.
+    // Referral side effects MUST NOT run before startup readiness completes.
+    expect(referralCalls, 0);
     expect(router.topRoute.name, HomeTabRoute.name);
 
     ready.complete(true);
     await tester.pumpAndSettle();
 
     expect(await pending, DeepLinkDispatchResult.navigated);
-    expect(resolveCalls, 1);
-    expect(router.topRoute.name, DownloadRoute.name);
+    // Reused the prefetched short-link cache (still 1 HTTP call) and ran onReferral after readiness.
+    expect(httpCalls, 1);
+    expect(referralCalls, 1);
+    expect(router.topRoute.name, RewardsTabRoute.name);
   });
 }

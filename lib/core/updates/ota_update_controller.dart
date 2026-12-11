@@ -4,6 +4,7 @@ import 'package:Prism/core/analytics/app_analytics.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/updates/code_push_updater.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 
 typedef StoreRelease = ({String version, String build});
 
@@ -17,7 +18,8 @@ class OtaUpdateController {
     required StoreRelease Function() release,
     void Function(int patchNumber)? tagPatch,
     DateTime Function() now = DateTime.now,
-    this.cooldown = const Duration(minutes: 15),
+    bool Function()? isLowDataMode,
+    this.cooldown = const Duration(hours: 4),
     this.checkTimeout = const Duration(seconds: 30),
     this.downloadTimeout = const Duration(minutes: 5),
   }) : _updater = updater,
@@ -25,10 +27,14 @@ class OtaUpdateController {
        _analytics = analytics,
        _release = release,
        _tagPatch = tagPatch,
-       _now = now;
+       _now = now,
+       _isLowDataMode = isLowDataMode ?? _defaultIsLowDataMode;
+
+  static bool _defaultIsLowDataMode() => LowDataMode.enabled.value;
 
   static const String trackKey = 'ota.track';
   static const String bootedKey = 'ota.booted';
+  static const String lastCheckKey = 'ota.lastCheckMs';
 
   final CodePushUpdater _updater;
   final SettingsLocalDataSource _settings;
@@ -36,6 +42,7 @@ class OtaUpdateController {
   final StoreRelease Function() _release;
   final void Function(int patchNumber)? _tagPatch;
   final DateTime Function() _now;
+  final bool Function() _isLowDataMode;
   final Duration cooldown;
   final Duration checkTimeout;
   final Duration downloadTimeout;
@@ -91,15 +98,29 @@ class OtaUpdateController {
       return _waitForUpdaterCalls().then((_) => check(trigger: trigger));
     }
     final DateTime now = _now();
-    final DateTime? last = _lastCheck;
-    if (last != null && now.difference(last) < cooldown) return Future<void>.value();
+    final DateTime? last = _readLastCheck();
+    final Duration? elapsed = last == null ? null : now.difference(last);
+    if (elapsed != null && !elapsed.isNegative && elapsed < cooldown) return Future<void>.value();
     _lastCheck = now;
+    _safely(() => unawaited(_settings.set(lastCheckKey, now.millisecondsSinceEpoch).catchError((Object _) {})));
     _checkSettled = false;
     final Future<void> runningCheck = _check(trigger).whenComplete(() {
       _checkSettled = true;
       _clearRunningWhenIdle();
     });
     return _running = runningCheck;
+  }
+
+  DateTime? _readLastCheck() {
+    final DateTime? memory = _lastCheck;
+    if (memory != null) return memory;
+    int? storedMs;
+    _safely(() {
+      final Object? raw = _settings.get<Object?>(lastCheckKey);
+      if (raw is int && raw > 0) storedMs = raw;
+    });
+    if (storedMs == null) return null;
+    return _lastCheck = DateTime.fromMillisecondsSinceEpoch(storedMs!);
   }
 
   Future<void> _check(String trigger) async {
@@ -111,6 +132,7 @@ class OtaUpdateController {
       final CodePushStatus status = await _runUpdaterCall(_updater.checkForUpdate(), checkTimeout);
       if (status != CodePushStatus.outdated) return;
       _track(OtaUpdateAvailableEvent(patchNumber: current));
+      if (_isLowDataMode()) return;
       downloading = true;
       await _runUpdaterCall(_updater.downloadUpdate(), downloadTimeout);
       downloading = false;

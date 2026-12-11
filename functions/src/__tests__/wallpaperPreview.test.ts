@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
-import {loadWallpaperPreview, previewCacheObject, renderWallpaperPreview, wallpaperPreview} from "../wallpaperPreview";
+import {
+  acceptsWebp,
+  ifNoneMatchMatches,
+  loadWallpaperPreview,
+  previewCacheObject,
+  previewEtag,
+  renderWallpaperPreview,
+  snapPreviewWidth,
+  wallpaperPreview,
+} from "../wallpaperPreview";
 import {R2Storage, r2ObjectId} from "../r2Storage";
 import {installFakeDb} from "./fakeDb";
 
@@ -53,10 +62,10 @@ async function setup(t: Parameters<typeof installFakeDb>[0]) {
       incarnationNanos: 1000000, original, thumb},
     [`r2ObjectRegistry/${original.objectId}`]: {...original, status: "active", uploadId: "imported"},
   });
-  const stored = new Map<string, {bytes: Buffer; sha256: string}>();
+  const stored = new Map<string, {bytes: Buffer; sha256: string; contentType: string}>();
   let sourceBytes: Buffer = bytes;
   let originalHead = {...original, gitSha: original.sha, uploadId: "imported", size: bytes.length};
-  t.mock.method(R2Storage.prototype, "head", async (bucket: string, object: string) => {
+  const head = t.mock.method(R2Storage.prototype, "head", async (bucket: string, object: string) => {
     assert.equal(bucket, "private");
     if (object === original.object) return originalHead;
     const cached = stored.get(object);
@@ -69,14 +78,21 @@ async function setup(t: Parameters<typeof installFakeDb>[0]) {
     if (!cached) throw new Error("R2 GET failed (404)");
     return cached.bytes;
   });
+  const getWithMeta = t.mock.method(R2Storage.prototype, "getWithMeta", async (bucket: string, object: string) => {
+    assert.equal(bucket, "private");
+    const cached = stored.get(object);
+    return cached ? {bytes: cached.bytes, sha256: cached.sha256, contentType: cached.contentType} : null;
+  });
   const put = t.mock.method(R2Storage.prototype, "put",
-    async (bucket: string, object: string, body: Buffer, metadata: Record<string, string>) => {
+    async (bucket: string, object: string, body: Buffer, metadata: Record<string, string>, contentType = "image/jpeg") => {
       assert.equal(bucket, "private");
-      stored.set(object, {bytes: body, sha256: metadata.sha256});
+      stored.set(object, {bytes: body, sha256: metadata.sha256, contentType});
       return true;
     });
   const originalReads = () => get.mock.calls.filter((call) => call.arguments[1] === original.object).length;
-  return {store, url, get, put, stored, original, originalReads,
+  const cacheReads = () => getWithMeta.mock.calls.length;
+  const cacheHeads = () => head.mock.calls.filter((call) => call.arguments[1] !== original.object).length;
+  return {store, url, head, get, getWithMeta, put, stored, original, originalReads, cacheReads, cacheHeads,
     setSourceBytes: (next: Buffer) => {
       sourceBytes = next;
     },
@@ -96,40 +112,52 @@ test("an approved protected wall returns display pixels without charging or sign
   assert.deepEqual([...store.entries()], before);
 });
 
-test("the first request stores the rendered preview and later requests serve it without re-rendering",
+test("the first request stores the rendered preview and later cache hits skip reading the R2 original",
   async (t) => {
-    const {url, stored, original, originalReads, put} = await setup(t);
+    const {url, stored, original, originalReads, cacheHeads, cacheReads, put} = await setup(t);
     const first = await loadWallpaperPreview("asset", url);
     const object = previewCacheObject("asset", original.sha256);
     assert.equal(object, `display-previews/asset/${original.sha256}.jpg`);
     assert.deepEqual(stored.get(object)?.bytes, first);
     assert.equal(stored.get(object)?.sha256, digest(first));
     assert.equal(put.mock.callCount(), 1);
+    assert.equal(originalReads(), 1);
+    assert.equal(cacheReads(), 1);
+    assert.equal(cacheHeads(), 0, "storedPreview uses a single GET with metadata instead of HEAD + GET");
     const second = await loadWallpaperPreview("asset", url);
     assert.deepEqual(second, first);
-    assert.equal(originalReads(), 2);
+    assert.equal(originalReads(), 1, "cache hit must not download the private original from R2");
+    assert.equal(cacheReads(), 2);
+    assert.equal(cacheHeads(), 0);
     assert.equal(put.mock.callCount(), 1);
   });
 
 test("a stored preview that does not match its digest is rendered again from the verified original", async (t) => {
   const {url, stored, original, originalReads} = await setup(t);
-  stored.set(previewCacheObject("asset", original.sha256), {bytes: Buffer.from("tampered"), sha256: "e".repeat(64)});
+  stored.set(previewCacheObject("asset", original.sha256),
+    {bytes: Buffer.from("tampered"), sha256: "e".repeat(64), contentType: "image/jpeg"});
   const preview = await loadWallpaperPreview("asset", url);
   assert.equal((await sharp(preview).metadata()).format, "jpeg");
   assert.equal(originalReads(), 1);
 });
 
-test("a cached preview is refused when original bytes no longer match the registered SHA", async (t) => {
-  const {url, stored, original, get, setSourceBytes} = await setup(t);
+test("a cached preview is refused when original metadata no longer matches the registered SHA, and corrupt cache-miss bytes fail closed", async (t) => {
+  const {url, stored, original, cacheReads, setOriginalHead, setSourceBytes} = await setup(t);
   const cacheObject = previewCacheObject("asset", original.sha256);
   await loadWallpaperPreview("asset", url);
   const cachedBytes = stored.get(cacheObject)?.bytes;
   assert.ok(cachedBytes);
+  const cacheReadsAfterWarmup = cacheReads();
 
-  setSourceBytes(Buffer.from("tampered original"));
-  await assert.rejects(loadWallpaperPreview("asset", url), /source mismatch/);
+  setOriginalHead({sha256: "f".repeat(64)});
+  await assert.rejects(loadWallpaperPreview("asset", url), /mismatch/);
   assert.deepEqual(stored.get(cacheObject)?.bytes, cachedBytes);
-  assert.equal(get.mock.calls.filter((call) => call.arguments[1] === cacheObject).length, 1);
+  assert.equal(cacheReads(), cacheReadsAfterWarmup, "mismatched original HEAD blocks before reading cached preview");
+
+  // On a cache miss (e.g. different format), tampered original bytes are still rejected by SHA-256 verification.
+  setOriginalHead({sha256: original.sha256});
+  setSourceBytes(Buffer.from("tampered original"));
+  await assert.rejects(loadWallpaperPreview("asset", url, "phone", "", {format: "webp"}), /source mismatch/);
 });
 
 test("a failed store still returns the rendered preview", async (t) => {
@@ -142,9 +170,10 @@ test("a failed store still returns the rendered preview", async (t) => {
 });
 
 test("a withdrawn wall is refused even when its preview is stored", async (t) => {
-  const {store, url, get} = await setup(t);
+  const {store, url, get, getWithMeta} = await setup(t);
   await loadWallpaperPreview("asset", url);
   const reads = get.mock.callCount();
+  const metaReads = getWithMeta.mock.callCount();
   const wall = store.get("walls/document");
   assert.ok(wall);
   for (const patch of [{review: false}, {is_streak_exclusive: true}, {dropReserved: true}, {dropWeek: "future"}]) {
@@ -152,12 +181,12 @@ test("a withdrawn wall is refused even when its preview is stored", async (t) =>
     await assert.rejects(loadWallpaperPreview("asset", url));
   }
   assert.equal(get.mock.callCount(), reads);
+  assert.equal(getWithMeta.mock.callCount(), metaReads);
 });
 
 test("registry and original SHA checks run before a cached preview is read", async (t) => {
-  const {store, url, get, original, setOriginalHead} = await setup(t);
+  const {store, url, cacheReads, original, setOriginalHead} = await setup(t);
   await loadWallpaperPreview("asset", url);
-  const cacheReads = () => get.mock.calls.filter((call) => call.arguments[1] !== original.object).length;
   const readsAfterWarmup = cacheReads();
 
   const registryPath = `r2ObjectRegistry/${original.objectId}`;
@@ -174,9 +203,8 @@ test("registry and original SHA checks run before a cached preview is read", asy
 });
 
 test("duplicate wall identities are rejected before a cached preview is read", async (t) => {
-  const {store, url, get, original} = await setup(t);
+  const {store, url, cacheReads} = await setup(t);
   await loadWallpaperPreview("asset", url);
-  const cacheReads = () => get.mock.calls.filter((call) => call.arguments[1] !== original.object).length;
   const readsAfterWarmup = cacheReads();
   store.set("walls/duplicate", store.get("walls/document")!);
   await assert.rejects(loadWallpaperPreview("asset", url));
@@ -214,30 +242,188 @@ test("preview endpoint is available in both app regions with bounded concurrency
   assert.equal(wallpaperPreview.__endpoint.availableMemoryMb, 1024);
 });
 
-test("a served preview is not cached after its access policy can change", async (t) => {
-  const {url} = await setup(t);
+function mockHttpResponse() {
   const headers: Record<string, string> = {};
-  let body: Buffer | undefined;
+  let status = 200;
+  let contentType: string | undefined;
+  let body: Buffer | string | undefined;
   const response = {
     set(key: string, value: string) {
       headers[key] = value;
       return this;
     },
-    status() {
+    status(value: number) {
+      status = value;
       return this;
     },
-    type() {
+    type(value: string) {
+      contentType = value;
       return this;
     },
-    send(value: Buffer) {
+    send(value?: Buffer | string) {
       body = value;
       return this;
     },
   };
+  return {response, get result() {
+    return {status, headers, contentType, body};
+  }};
+}
+
+test("a served preview requires origin revalidation, emits ETag + Vary, and returns 304 on matching If-None-Match", async (t) => {
+  const {store, url, original, originalReads, cacheReads} = await setup(t);
+  const first = mockHttpResponse();
   await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url}} as unknown as
-    Parameters<typeof wallpaperPreview>[0], response as unknown as Parameters<typeof wallpaperPreview>[1]);
-  assert.equal(headers["Cache-Control"], "no-store");
-  assert.ok(body && body.length > 0);
+    Parameters<typeof wallpaperPreview>[0], first.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(first.result.status, 200);
+  assert.equal(first.result.headers["Cache-Control"], "private, no-cache, must-revalidate");
+  assert.equal(first.result.headers["Vary"], "Accept");
+  assert.equal(first.result.contentType, "image/jpeg");
+  const expectedEtag = previewEtag(previewCacheObject("asset", original.sha256));
+  assert.equal(first.result.headers["ETag"], expectedEtag);
+  assert.ok(Buffer.isBuffer(first.result.body) && first.result.body.length > 0);
+  const readsAfterFirst = originalReads();
+  const cacheReadsAfterFirst = cacheReads();
+
+  // Matching strong and weak If-None-Match return 304 with 0 body bytes and 0 R2 GET calls.
+  for (const inm of [expectedEtag, `W/${expectedEtag}`, `"other", ${expectedEtag}`]) {
+    const conditional = mockHttpResponse();
+    await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url},
+      headers: {"if-none-match": inm}} as unknown as Parameters<typeof wallpaperPreview>[0],
+    conditional.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+    assert.equal(conditional.result.status, 304);
+    assert.equal(conditional.result.headers["Cache-Control"], "private, no-cache, must-revalidate");
+    assert.equal(conditional.result.headers["ETag"], expectedEtag);
+    assert.equal(conditional.result.headers["Vary"], "Accept");
+    assert.equal(conditional.result.body, undefined);
+  }
+  assert.equal(originalReads(), readsAfterFirst);
+  assert.equal(cacheReads(), cacheReadsAfterFirst);
+
+  // Access policy change (withdrawn/priced) STILL returns 404 with no-store even when If-None-Match matches.
+  const wall = store.get("walls/document");
+  assert.ok(wall);
+  for (const patch of [{review: false}, {creatorPrice: 50}, {is_streak_exclusive: true}]) {
+    store.set("walls/document", {...wall, ...patch});
+    const denied = mockHttpResponse();
+    await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url},
+      headers: {"if-none-match": expectedEtag}} as unknown as Parameters<typeof wallpaperPreview>[0],
+    denied.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+    assert.equal(denied.result.status, 404);
+    assert.equal(denied.result.headers["Cache-Control"], "no-store");
+  }
+});
+
+test("WebP negotiation via Accept or ?fmt=webp returns smaller valid WebP while preserving JPEG default", async (t) => {
+  const {url, stored, original, setSourceBytes, setOriginalHead, store} = await setup(t);
+  // Use a realistic gradient + silhouette wallpaper so WebP vs JPEG size reduction reflects production assets.
+  const wallpaperSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="2000">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0.3" y2="1">
+        <stop offset="0%" stop-color="#0b1026"/>
+        <stop offset="45%" stop-color="#2a2d6b"/>
+        <stop offset="75%" stop-color="#b84a62"/>
+        <stop offset="100%" stop-color="#f2a65a"/>
+      </linearGradient>
+      <radialGradient id="sun" cx="62%" cy="38%" r="32%">
+        <stop offset="0%" stop-color="#fff3c4" stop-opacity="0.95"/>
+        <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.35"/>
+        <stop offset="100%" stop-color="#2a2d6b" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="1200" height="2000" fill="url(#sky)"/>
+    <circle cx="744" cy="760" r="380" fill="url(#sun)"/>
+    <path d="M0 1300 Q300 1020 620 1240 T1200 1160 L1200 2000 L0 2000 Z" fill="#1b1c3a"/>
+    <path d="M0 1540 Q360 1320 760 1510 T1200 1430 L1200 2000 L0 2000 Z" fill="#101126"/>
+    <path d="M0 1760 Q450 1630 880 1780 T1200 1700 L1200 2000 L0 2000 Z" fill="#070812"/>
+  </svg>`;
+  const textured = await sharp(Buffer.from(wallpaperSvg)).png().toBuffer();
+  const sha = digest(textured);
+  const nextOriginal = {...original, sha256: sha};
+  const nextObjId = r2ObjectId({uid: "owner", repo: "walls", path: "wall.png", sha: "c".repeat(40),
+    sourceKind: "owned"}, sha);
+  nextOriginal.objectId = nextObjId;
+  nextOriginal.object = `private-originals/${nextObjId}`;
+  const wallDoc = store.get("walls/document");
+  assert.ok(wallDoc);
+  store.set("walls/document", {...wallDoc, originalObjectId: nextObjId});
+  const owned = store.get("ownedAssets/asset");
+  assert.ok(owned);
+  store.set("ownedAssets/asset", {...owned, original: nextOriginal});
+  store.set(`r2ObjectRegistry/${nextObjId}`, {...nextOriginal, status: "active", uploadId: "imported"});
+  t.mock.method(R2Storage.prototype, "head", async () => ({...nextOriginal, gitSha: nextOriginal.sha,
+    uploadId: "imported", size: textured.length}));
+  setSourceBytes(textured);
+  t.mock.method(R2Storage.prototype, "get", async (_bucket: string, object: string) => {
+    if (object === nextOriginal.object) return textured;
+    throw new Error("R2 GET failed (404)");
+  });
+  setOriginalHead({sha256: sha, objectId: nextObjId, size: textured.length});
+
+  // Default (no Accept: image/webp) stays JPEG.
+  const jpegRes = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url}, headers: {accept: "image/jpeg,*/*"}} as unknown as
+    Parameters<typeof wallpaperPreview>[0], jpegRes.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(jpegRes.result.status, 200);
+  assert.equal(jpegRes.result.contentType, "image/jpeg");
+  const jpegBuf = jpegRes.result.body as Buffer;
+  assert.equal((await sharp(jpegBuf).metadata()).format, "jpeg");
+
+  // Accept: image/webp negotiates WebP and stores under .webp cache key.
+  const acceptWebpRes = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url},
+    headers: {accept: "image/avif, image/webp, image/apng, */*;q=0.8"}} as unknown as Parameters<typeof wallpaperPreview>[0],
+  acceptWebpRes.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(acceptWebpRes.result.status, 200);
+  assert.equal(acceptWebpRes.result.contentType, "image/webp");
+  assert.equal(acceptWebpRes.result.headers["Vary"], "Accept");
+  const webpBuf = acceptWebpRes.result.body as Buffer;
+  assert.equal((await sharp(webpBuf).metadata()).format, "webp");
+  assert.ok(webpBuf.length < jpegBuf.length, `expected WebP (${webpBuf.length}) < JPEG (${jpegBuf.length})`);
+  assert.ok(stored.has(previewCacheObject("asset", sha, {format: "webp"})));
+
+  // Explicit ?fmt=webp returns WebP even without Accept header.
+  const explicitWebpRes = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url, fmt: "webp"}} as unknown as
+    Parameters<typeof wallpaperPreview>[0], explicitWebpRes.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(explicitWebpRes.result.status, 200);
+  assert.equal(explicitWebpRes.result.contentType, "image/webp");
+  assert.deepEqual(explicitWebpRes.result.body, webpBuf);
+
+  // Explicit ?fmt=jpeg overrides Accept: image/webp.
+  const forcedJpegRes = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url, fmt: "jpeg"},
+    headers: {accept: "image/webp"}} as unknown as Parameters<typeof wallpaperPreview>[0],
+  forcedJpegRes.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(forcedJpegRes.result.status, 200);
+  assert.equal(forcedJpegRes.result.contentType, "image/jpeg");
+  assert.deepEqual(forcedJpegRes.result.body, jpegBuf);
+});
+
+test("width presets snap safely, bound cache keys, and preserve portrait aspect ratios", async (t) => {
+  assert.equal(snapPreviewWidth(300), 600);
+  assert.equal(snapPreviewWidth(600), 600);
+  assert.equal(snapPreviewWidth(1080), 1170);
+  assert.equal(snapPreviewWidth(1290), 1440);
+  assert.equal(snapPreviewWidth(4000), 2560);
+  assert.equal(acceptsWebp("image/webp;q=0, image/jpeg"), false);
+  assert.equal(acceptsWebp("image/webp;q=0.8"), true);
+  assert.equal(ifNoneMatchMatches("*", "\"abc\""), true);
+  assert.equal(ifNoneMatchMatches("\"xyz\"", "\"abc\""), false);
+
+  const {url, stored, original} = await setup(t);
+  const res = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url, w: "540", fmt: "webp"}} as unknown as
+    Parameters<typeof wallpaperPreview>[0], res.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(res.result.status, 200);
+  assert.equal(res.result.contentType, "image/webp");
+  const meta = await sharp(res.result.body as Buffer).metadata();
+  assert.equal(meta.format, "webp");
+  assert.equal(meta.width, 600);
+  assert.equal(meta.height, 1000);
+  const expectedKey = previewCacheObject("asset", original.sha256, {format: "webp", width: 600});
+  assert.equal(expectedKey, `display-previews/asset/${original.sha256}-w600.webp`);
+  assert.ok(stored.has(expectedKey));
 });
 
 
@@ -245,6 +431,9 @@ test("HTTP rejects unsupported methods and query shapes without cacheable errors
   for (const [method, query, expected] of [
     ["POST", {}, 405], ["GET", {}, 400], ["GET", {id: ["asset"], thumb: "url"}, 400],
     ["GET", {id: "asset", thumb: "url", url: "https://private"}, 400],
+    ["GET", {id: "asset", thumb: "url", fmt: "png"}, 400],
+    ["GET", {id: "asset", thumb: "url", w: "0"}, 400],
+    ["GET", {id: "asset", thumb: "url", w: "abc"}, 400],
     ["GET", {id: "../asset", thumb: "url"}, 404],
   ] as const) {
     let status = 200;
