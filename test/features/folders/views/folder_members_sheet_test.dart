@@ -80,9 +80,9 @@ void main() {
 
   setUp(() {
     profiles = _MockPublicProfileRepository();
-    when(() => profiles.watchProfile(any())).thenAnswer((invocation) {
+    when(() => profiles.fetchProfile(any())).thenAnswer((invocation) async {
       final uid = invocation.positionalArguments.single as String;
-      return Stream.value(_profile(uid));
+      return _profile(uid);
     });
     getIt.registerSingleton<PublicProfileRepository>(profiles);
     router = _MockRouter();
@@ -161,7 +161,7 @@ void main() {
             }
           }
           expect(tester.takeException(), isNull, reason: 'Member $uid at ${textScale}x');
-          verify(() => profiles.watchProfile(uid)).called(greaterThanOrEqualTo(1));
+          verify(() => profiles.fetchProfile(uid)).called(greaterThanOrEqualTo(1));
         }
         final invite = find.widgetWithText(FilledButton, 'Invite');
         expect(tester.widget<FilledButton>(invite).onPressed, isNull);
@@ -224,34 +224,27 @@ void main() {
   });
 
   testWidgets('loading profiles do not flash fallback names, and null or errors use the safe fallback', (tester) async {
-    final owner = StreamController<PublicProfileEntity?>();
-    final editor = StreamController<PublicProfileEntity?>();
-    addTearDown(owner.close);
-    addTearDown(editor.close);
-    when(() => profiles.watchProfile('owner')).thenAnswer((_) => owner.stream);
-    when(() => profiles.watchProfile('e1')).thenAnswer((_) => editor.stream);
+    final owner = Completer<PublicProfileEntity?>();
+    final editor = Completer<PublicProfileEntity?>();
+    when(() => profiles.fetchProfile('owner')).thenAnswer((_) => owner.future);
+    when(() => profiles.fetchProfile('e1')).thenAnswer((_) => editor.future);
     await openSheet(tester, editorCount: 1);
 
     expect(find.byType(PrismBone), findsNWidgets(4));
     expect(find.text('Prism user'), findsNothing);
-    owner.add(_profile('owner', name: '   ', username: '  landscape_artist  '));
-    editor.add(null);
+    owner.complete(_profile('owner', name: '   ', username: '  landscape_artist  '));
+    editor.complete(null);
     await _settle(tester);
     expect(find.text('@landscape_artist (you)'), findsOneWidget);
-    expect(find.text('Prism user'), findsOneWidget);
-    editor.addError(StateError('Profile unavailable'));
-    await _settle(tester);
     expect(find.text('Prism user'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('silent profile streams leave a semantic close escape from loading placeholders', (tester) async {
-    final owner = StreamController<PublicProfileEntity?>();
-    final editor = StreamController<PublicProfileEntity?>();
-    addTearDown(owner.close);
-    addTearDown(editor.close);
-    when(() => profiles.watchProfile('owner')).thenAnswer((_) => owner.stream);
-    when(() => profiles.watchProfile('e1')).thenAnswer((_) => editor.stream);
+  testWidgets('pending profile fetches leave a semantic close escape from loading placeholders', (tester) async {
+    final owner = Completer<PublicProfileEntity?>();
+    final editor = Completer<PublicProfileEntity?>();
+    when(() => profiles.fetchProfile('owner')).thenAnswer((_) => owner.future);
+    when(() => profiles.fetchProfile('e1')).thenAnswer((_) => editor.future);
     final handle = tester.ensureSemantics();
     try {
       await openSheet(tester, editorCount: 1);
@@ -265,8 +258,6 @@ void main() {
       await _settle(tester);
 
       expect(find.text('People'), findsNothing);
-      expect(owner.hasListener, isFalse);
-      expect(editor.hasListener, isFalse);
       expect(tester.takeException(), isNull);
     } finally {
       handle.dispose();

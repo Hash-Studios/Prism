@@ -633,7 +633,13 @@ void main() {
 
     test('a price change reloads the config, so a later recompute keeps the new price', () async {
       await bootstrapWith(<String, dynamic>{});
-      (getIt<FirestoreClient>() as CoinsTestFirestore).docs['economyConfig/current'] = <String, dynamic>{
+      final CoinsTestFirestore firestore = getIt<FirestoreClient>() as CoinsTestFirestore;
+      // A fresh config load (within its cache TTL) must not stop the price-change reload.
+      firestore.docs['economyConfig/current'] = <String, dynamic>{
+        'spend': <String, dynamic>{'spinWheel': 10},
+      };
+      await EconomyConfig.load(force: true);
+      firestore.docs['economyConfig/current'] = <String, dynamic>{
         'spend': <String, dynamic>{'spinWheel': 15},
       };
       reply(

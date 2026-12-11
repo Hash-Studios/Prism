@@ -428,6 +428,18 @@ if os.environ.get('FAIL_SYNC'):
             self.assertEqual(result.returncode == 0, not fail)
             self.assertNotIn('fixture-input', result.stdout + result.stderr)
 
+    def test_secrets_print_lists_names_without_downloading_values(self):
+        self.executable('doppler', """#!/bin/sh
+case " $* " in
+  *' --only-names '*) echo EXAMPLE_KEY ;;
+  *) printf 'EXAMPLE_KEY="line one\\nprivate fixture line"\\n' ;;
+esac
+""")
+        result = self.make('secrets-print')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('EXAMPLE_KEY', result.stdout)
+        self.assertNotIn('private fixture line', result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

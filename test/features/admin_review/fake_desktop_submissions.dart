@@ -31,9 +31,13 @@ class FakeDesktopSubmissionRepository implements DesktopSubmissionRepository {
 
   /// Thrown by [review] when set.
   Object? reviewError;
+  int queueStreamCalls = 0;
 
   @override
-  Stream<List<DesktopSubmission>> watchReviewQueue() => Stream<List<DesktopSubmission>>.value(submissions);
+  Stream<List<DesktopSubmission>> watchReviewQueue() {
+    queueStreamCalls++;
+    return Stream<List<DesktopSubmission>>.value(submissions);
+  }
 
   @override
   Future<void> review({required String submissionId, required bool approve, String? reason, String? reasonCode}) async {

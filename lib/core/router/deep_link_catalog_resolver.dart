@@ -312,7 +312,7 @@ Future<PageRouteInfo?> _relationRoute(
 }
 
 Future<PublicProfileEntity?> _lookupProfile(String identifier) =>
-    getIt<PublicProfileRepository>().watchProfile(identifier).first.timeout(const Duration(seconds: 15));
+    getIt<PublicProfileRepository>().fetchProfile(identifier).timeout(const Duration(seconds: 15));
 
 Future<FeedItemEntity?> _lookupWallpaper({required String wallId, required WallpaperSource source}) async {
   try {

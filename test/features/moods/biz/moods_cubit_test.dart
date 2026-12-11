@@ -7,16 +7,20 @@ import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeMoodRepository implements MoodRepository {
+  final StreamController<void> visibility = StreamController<void>.broadcast();
+
   @override
-  Stream<void> watchVisibilityChanges() => const Stream<void>.empty();
+  Stream<void> watchVisibilityChanges() => visibility.stream;
 
   List<MoodList> moods = const <MoodList>[];
   bool fail = false;
   List<Future<List<MoodList>>>? pendingReads;
   int _readIndex = 0;
+  int fetchCalls = 0;
 
   @override
   Future<List<MoodList>> fetchMoods() async {
+    fetchCalls++;
     if (fail) throw StateError('offline');
     final List<Future<List<MoodList>>>? reads = pendingReads;
     if (reads != null) return reads[_readIndex++];
@@ -112,6 +116,22 @@ void main() {
     await olderLoad;
 
     expect(_shown(cubit), <WallMood>[WallMood.minimal]);
+  });
+
+  test('does not double-load when visibility stream emits after boot', () async {
+    final MoodsCubit cubit = MoodsCubit(repository, iosMajor: () async => 26);
+    addTearDown(() async {
+      await cubit.close();
+      await repository.visibility.close();
+    });
+
+    await cubit.load();
+    expect(repository.fetchCalls, 1);
+
+    repository.visibility.add(null);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(repository.fetchCalls, 1);
   });
 
   group('rowMoodsFor', () {

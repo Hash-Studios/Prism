@@ -52,6 +52,8 @@ class _WallReview extends StatefulWidget {
 }
 
 class _WallReviewState extends State<_WallReview> {
+  static const int _reviewListLimit = 100;
+
   late Stream<List<FirestoreDocument>> _rejected = _watchRejected();
   late Stream<List<FirestoreDocument>> _pending = _watchPending();
 
@@ -63,6 +65,7 @@ class _WallReviewState extends State<_WallReview> {
         FirestoreFilter(field: 'email', op: FirestoreFilterOp.isEqualTo, value: app_state.prismUser.email),
       ],
       orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+      limit: _reviewListLimit,
       isStream: true,
     ),
     (data, docId) => FirestoreDocument(docId, data),
@@ -77,6 +80,7 @@ class _WallReviewState extends State<_WallReview> {
         const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: false),
       ],
       orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+      limit: _reviewListLimit,
       isStream: true,
     ),
     (data, docId) => FirestoreDocument(docId, data),
