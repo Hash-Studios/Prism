@@ -1,52 +1,29 @@
 # Prism verification map
 
-This directory is the maintained source for verifying user-facing behavior of the Prism app on **iOS Simulator** and **Android emulator**. Read this index before driving, then use the matching feature file as the recipe.
+Per feature: how to reach the screen fast, the preconditions, and the quirks. Labels and routes are in `lib/l10n/app_en.arb` and `lib/core/router/app_router.dart`. Confirm each label with `describe` before tapping.
 
-## Baseline preconditions
+## Baseline
 
-- Our devices only: iOS simulator `Prism QA iPhone 17 Pro`, Android AVD `Prism_QA_API36` on port 5580 (`emulator-5580`). See `SKILL.md` for how to create/boot them and why other booted devices are off-limits.
-- `axe` >= 1.7 on PATH for iOS. `adb` and `emulator` on PATH for Android.
-- App built and installed: `com.hash.prism`, built with `--dart-define=SKIP_FIREBASE_INIT=true` for UI-only proof, or with Doppler dev secrets when a feature reads real Firestore/RevenueCat/Sentry data.
-- Run `.claude/skills/verify-prism/bin/verify-prism doctor` and require a clean exit before driving.
-- Never drive a device this run did not lock (`/tmp/prism-verify-ios.lock` / `/tmp/prism-verify-android.lock`).
-
-Default cold state after `launch --fresh`: **Welcome / onboarding** (`lib/features/onboarding_v2`, route `/onboarding/v2`), because there is no stored session yet. A signed-out user hitting a `_signedInGuard` route is redirected here by `lib/core/router/route_guards.dart`.
-
-## Driving conventions
-
-- Start every recipe from the baseline unless its preconditions say otherwise.
-- Prefer accessibility labels (iOS `Semantics(label: ...)`, `tooltip:`) or view text/content-desc (Android) from live Dart source over coordinates. Confirm on device with `describe` before trusting a label from this map; source drifts.
-- Never type real credentials. Sign-in is real Google/Apple OAuth; ask the human to sign in, or stick to signed-out flows.
-- Following, blocking, or reporting a real account, or anything that pushes a notification to a real user, needs the human's go-ahead first.
-- Restore nothing global except what the feature file lists. Do not delete proof artifacts.
-
-## Proof and skip reporting
-
-- Capture the user action and the resulting state (screenshot + tree via `snapshot --tag ...`).
-- Record the feature id, platform, and entry point with every artifact.
-- An unreachable path (needs sign-in, needs Doppler data, needs an admin account) is reported with the attempted label and the unmet precondition. Do not report a skipped entry as verified through a different path.
-
-## Feature entry contract
-
-Each feature file starts with an H1 and one paragraph. It then uses exactly four H2 sections in this order:
-
-1. `Sub-features`
-2. `How to get to it (user POV)`
-3. `Driving it with the helper`
-4. `Gotchas`
+- Run `bin/verify-prism doctor` and require a clean exit. Device rules are in `SKILL.md`.
+- A cold state after `launch --fresh` is Welcome (`/onboarding/v2`). A signed-out user on a `_signedInGuard` route lands there too. Report that as the guard working.
+- Never type real credentials. Following, blocking or reporting a real account, or anything that pushes to a real user, needs the human's go-ahead.
+- Never tap a button that spends coins or money, posts content, or deletes data unless the human approves. Prefer asserting the label only.
+- Do not delete proof artifacts.
 
 ## Features
 
-- [Onboarding and sign-in](./onboarding-signin.md): `/onboarding/v2`, Google/Apple OAuth, interests, starter pack, first wallpaper.
-- [Home feed](./home-feed.md): For you/Following/Trending/Latest/Popular tabs, Tune your feed, carousel, Moods, hold menu, Collections tab.
-- [Wallpaper detail](./wallpaper-detail.md): favourite, share sheet, edit, save/download, Set screen, phone preview, details, report.
-- [Search](./search.md): wallpaper search, filters, colour filter, discovery, Find creators.
-- [Profile and edit profile](./profile.md): own profile, public profile, followers/following, edit profile.
-- [Rewards and coins](./rewards.md): Rewards tab, streak, quests, earn and spend tiles, coin history, leaderboard.
-- [AI wallpaper](./ai-wallpaper.md): `/ai` page from Create or Rewards, prompt, style, quality, result actions.
-- [Notifications inbox](./notifications.md): in-app notification list, tap-through routing.
-- [Settings](./settings.md): grouped rows, themes, toggles, storage, purchases, log out/delete account.
-- [Deep links](./deep-links.md): `prismwalls.com` and `prism://` pages, share/user/refer/short links, push routing.
-- [Library and Folders](./library-folders.md): Library tabs, Folders, Save to folder.
-- [Drops, Shop and Premium](./drops-shop-premium.md): Weekly Drop, drop preview, Shop, Premium page and paywall.
-- [Upload](./upload.md): Create sheet, photo pick, edit, upload screen, review status.
+| Feature | Reach it | Preconditions | Quirks |
+|---|---|---|---|
+| [Onboarding and sign-in](./onboarding-signin.md) | `/onboarding/v2` | `launch --fresh` | see file |
+| [Home feed](./home-feed.md) | default tab | none for browse | see file |
+| [Deep links](./deep-links.md) | `prism://...` | none | see file |
+| [Upload](./upload.md) | `Upload` FAB; `/review` | signed in | see file |
+| Wallpaper detail | tap a tile; `prismwalls.com/share/<id>` | a feed or search result | Set and Download change the QA device: assert labels only. Report and Block creator show on Prism walls only. Share, Set and preview labels differ by platform. iOS has `Save` instead of `Download`, and no `Make it live`. Android image label is `Wallpaper, Hold for favourite, share, and reset actions. Scroll for details.` Share sheet pages are swipe pages: the tree shows only the selected page and its neighbour. `Instagram` shows only when installed. |
+| Search | `/dashboard/search`; `/dashboard/search/users` | none (user search needs sign-in) | A colour chip clears only by tapping the selected chip, not its tooltip node. `Find creators` is a text node, not a button. `Depth Effect` is iOS only. Empty sections under `SKIP_FIREBASE_INIT`. |
+| Profile and edit profile | `/user/<id>`; `/edit-profile` | signed in | Edit panel has no Close: use `Back` (asks to discard). Follow, block, report, gift and save change real accounts. Never tap drawer `Log out`. Bio hint ends with a real ellipsis character. Share profile is not `/share-prism`. |
+| Rewards and coins | `/dashboard/rewards` | signed in | Never tap `Watch a video` (real ad), `Get one`, `SPIN`, a paid chest `Open`, or a draw ticket. `See all` on Activity shows only after load: wait before calling it empty. `STREAK` eyebrow is not in the tree. `/daily-chest`, `/spin-wheel`, `/leaderboard`, `/draw`, `/coin-history` are guarded. Under `SKIP_FIREBASE_INIT` there is no balance. |
+| AI wallpaper | `prism://ai` | signed in; coins for a real run | Never tap `Generate`, `Generate another` or the submit button unless approved: they spend coins or post to moderators. `Set as wallpaper` is hidden on iOS. The sheet button and icon button share the label `Submit for community review`: use `describe`. A blocked-state page is a report, not a pass. Onboarding has its own separate AI step. |
+| Notifications inbox | `/notifications` | signed in; Doppler data for push routing | `Clear inbox` and swipe delete remove items: `Undo` at once or use a disposable account. A deleted wall is not a bug. On iOS the `Wall of the Day` preference switch is announced as `1`, not by its title. An empty inbox under `SKIP_FIREBASE_INIT` is not a bug. |
+| Settings | `/settings` | works signed in or out | Never drive `Log out`, `Delete account` or the confirm of `Clear cache?`. `Clear all downloads` and `Clear favourite wallpapers` remove real data: cancel the confirm. Row presence depends on platform, sign-in and admin flag. Seasonal decorations can overlap the top right corner. |
+| Library and Folders | drawer, `Library` row; `/library?tab=folders` | signed in; a favourite | The bottom-nav `Collections` tab is not the Library. `History` is hidden on iOS. `Make public` is a real public write: stop at its confirm. Delete only a Folder this run made. Long-press the Favourite heart on detail opens `Save to folder`. `/folder/<id>` is guarded. |
+| Drops, Shop and Premium | `prism://drops`, `prism://shop`, `prism://premium` | signed in for `/shop` and unlocks; Doppler data | Never tap `Unlock ...`, `Buy for` or any plan or purchase button: real coins or money. Settings `Buy premium` shows the RevenueCat paywall, not `/premium`. With no real offerings `Plans are not available right now...` is expected. Off-season shows `No Drop right now`. |

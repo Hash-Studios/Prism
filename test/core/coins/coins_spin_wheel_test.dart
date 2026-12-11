@@ -599,7 +599,7 @@ void main() {
       expect(service.inventoryNotifier.value.owned, <String>{'frame_ring'});
     });
 
-    test("ignores the counters of another day, and a doc that has none", () async {
+    test('ignores the counters of another day, and a doc that has none', () async {
       await bootstrapWith(<String, dynamic>{
         'spinWheel': <String, Object>{'dayKey': '2020-01-01', 'paid': 5, 'freeUsed': true},
       });
