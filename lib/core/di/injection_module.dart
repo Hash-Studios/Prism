@@ -29,7 +29,7 @@ abstract class AppModule {
 
   @lazySingleton
   FirestoreClient firestoreClient(FirestoreTelemetrySink telemetrySink) =>
-      FirestoreTrackedClient.deferred(() => FirebaseFirestore.instance, telemetrySink);
+      FirestoreTrackedClient.deferred(() => configureFirestoreInstance(FirebaseFirestore.instance), telemetrySink);
 
   @lazySingleton
   FirebaseRemoteConfig get remoteConfig => FirebaseRemoteConfig.instance;

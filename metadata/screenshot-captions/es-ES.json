@@ -1,41 +1,37 @@
 {
-  "app-store": [
-    {
-      "file": "iphone-1-wallpaper",
-      "headline": "Fondos que enamoran",
-      "subline": "4K y AMOLED, con una selección nueva cada día"
-    },
-    {
-      "file": "iphone-2-collections",
-      "headline": "Encuentra tu estilo",
-      "subline": "Categorías, estados de ánimo y colecciones"
-    },
-    {
-      "file": "iphone-3-variants",
-      "headline": "Hazlo tuyo",
-      "subline": "Prueba un filtro antes de guardarlo"
-    },
-    {
-      "file": "iphone-4-colors",
-      "headline": "Busca por color",
-      "subline": "Saca la paleta de un fondo o elige un color"
-    }
-  ],
-  "play": [
-    {
-      "file": "play-1",
-      "headline": "Adiós a los fondos aburridos",
-      "subline": "4K y AMOLED, con una selección nueva cada día"
-    },
-    {
-      "file": "play-2",
-      "headline": "Crea fondos con IA",
-      "subline": "Escribe una idea, elige un estilo y listo"
-    },
-    {
-      "file": "play-3",
-      "headline": "Encuentra tu estilo",
-      "subline": "Categorías, estados de ánimo y colecciones"
-    }
-  ]
+  "hero": {
+    "headline": "Fondos que enamoran",
+    "subline": "Fondos 4K y AMOLED, con una selección nueva cada día"
+  },
+  "ai": {
+    "headline": "Crea fondos con IA",
+    "subline": "Escribe una idea, elige un estilo y listo"
+  },
+  "feed": {
+    "headline": "Un feed que te entiende",
+    "subline": "Estético, anime, minimal y más. Aprende lo que te gusta"
+  },
+  "preview": {
+    "headline": "Míralo antes de guardarlo",
+    "subline": "Mira cualquier fondo en tu pantalla de inicio y bloqueo"
+  },
+  "color": {
+    "headline": "Busca por color",
+    "subline": "Usa la paleta de una foto o elige un color"
+  },
+  "collections": {
+    "headline": "Colecciones seleccionadas",
+    "subline": "AMOLED, espacio, paisajes y más, ordenados por estilo"
+  },
+  "daily": {
+    "headline": "Un fondo nuevo cada mañana",
+    "subline": "El Fondo del día y todas las selecciones anteriores"
+  },
+  "creators": {
+    "headline": "Hecho por creadores reales",
+    "subline": "Sigue a tus artistas y ve sus fondos nuevos antes"
+  },
+  "feature": {
+    "headline": "Fondos que enamoran"
+  }
 }

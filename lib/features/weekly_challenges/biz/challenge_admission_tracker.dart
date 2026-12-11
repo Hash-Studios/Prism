@@ -10,6 +10,9 @@ class ChallengeAdmissionTracker {
   ChallengeAdmissionTracker(this._store);
   final LocalStore _store;
   final Set<String> _reporting = {};
+
+  /// Called with the challenge id after each entry submission, so cached challenge details can drop stale counts.
+  final Set<void Function(String challengeId)> submissionListeners = <void Function(String challengeId)>{};
   static String _key(String uid, String challengeId, String wallId) => 'challenge.entry.$uid.$challengeId.$wallId';
   Future<void> submitted({
     required String uid,
@@ -18,6 +21,9 @@ class ChallengeAdmissionTracker {
     required ChallengeEntrySource source,
   }) async {
     if (uid.isEmpty || challengeId.isEmpty || wallId.isEmpty) return;
+    for (final void Function(String) listener in submissionListeners.toList()) {
+      listener(challengeId);
+    }
     final key = _key(uid, challengeId, wallId);
     if (_store.get(key) == 'reported') return;
     await _store.set(key, source.name);

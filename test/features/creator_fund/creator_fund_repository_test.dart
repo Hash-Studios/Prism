@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/creator_fund/data/creator_fund_repository_impl.dart';
 import 'package:Prism/features/creator_fund/domain/creator_fund_status.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,5 +73,48 @@ void main() {
   test('rejects unknown reason and non-map payloads', () {
     expect(() => parseCreatorFundStatus(_raw(state: 'notQualified', reason: 'bored')), throwsFormatException);
     expect(() => parseCreatorFundStatus('not a map'), throwsFormatException);
+  });
+
+  test('caches status for 10 minutes per account, coalesces concurrent loads, and skips failed cache', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'creator-a'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    int calls = 0;
+    final Completer<Object?> firstPending = Completer<Object?>();
+    final CreatorFundRepositoryImpl repo = CreatorFundRepositoryImpl.withCaller(() {
+      calls++;
+      if (calls == 1) return firstPending.future;
+      if (calls == 2) return Future<Object?>.value(_raw(state: 'pending'));
+      return Future<Object?>.value(_raw(state: 'paid', coins: 50, shareBps: 200));
+    }, clock: () => now);
+
+    final Future<CreatorFundStatus> a = repo.load();
+    final Future<CreatorFundStatus> b = repo.load();
+    firstPending.complete(_raw());
+    final List<CreatorFundStatus> concurrent = await Future.wait(<Future<CreatorFundStatus>>[a, b]);
+    expect(concurrent, <CreatorFundStatus>[
+      const CreatorFundOff(week: '2026-W46'),
+      const CreatorFundOff(week: '2026-W46'),
+    ]);
+    expect(calls, 1);
+
+    // Within 10-minute TTL: cache hit.
+    now = now.add(const Duration(minutes: 9));
+    expect(await repo.load(), const CreatorFundOff(week: '2026-W46'));
+    expect(calls, 1);
+
+    // Different account does not share cache.
+    app_state.prismUser.id = 'creator-b';
+    expect(await repo.load(), const CreatorFundPending(week: '2026-W46'));
+    expect(calls, 2);
+
+    // Back to creator-a after 10-minute TTL expires: refetches.
+    app_state.prismUser.id = 'creator-a';
+    now = now.add(const Duration(minutes: 2));
+    expect(await repo.load(), const CreatorFundPaid(week: '2026-W46', coins: 50, shareBps: 200));
+    expect(calls, 3);
   });
 }

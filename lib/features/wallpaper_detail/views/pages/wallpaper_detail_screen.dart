@@ -86,6 +86,7 @@ import 'package:Prism/features/live_wallpaper/domain/repositories/live_wallpaper
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/features/public_profile/domain/creator_label.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/theme_mode/biz/bloc/theme_bloc.j.dart';
 import 'package:Prism/features/theme_mode/domain/custom_accent.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
@@ -198,10 +199,12 @@ class WallpaperDetailScreen extends StatefulWidget implements AutoRouteWrapper {
   /// Where the wall was opened from, when the router cannot tell: a link opens over any page.
   final WallOpenEntryValue? entry;
 
-  /// Warms one colour variant's pictures. Tests replace it.
+  /// Warms one colour variant's thumbnail so switching is instant without downloading full previews for every variant.
+  /// Tests replace it.
   @visibleForTesting
   static Future<void> Function(BuildContext context, WallpaperDisplaySource display) precacheVariant =
-      precacheWallpaperDisplay;
+      (BuildContext context, WallpaperDisplaySource display) =>
+          precacheWallpaperDisplay(context, display, includeFull: false);
 
   // One bloc per route: a shared bloc showed the last wallpaper while the new one loaded.
   @override
@@ -1365,7 +1368,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   String? _warmedVariants;
 
   void _warmVariants(VariantGroup group) {
-    if (_warmedVariants == group.id) return;
+    if (LowDataMode.enabled.value || _warmedVariants == group.id) return;
     _warmedVariants = group.id;
     for (final PrismWallpaper wall in group.walls) {
       unawaited(

@@ -17,6 +17,7 @@ Prism Wallpapers is an open-source wallpaper discovery and personalization app f
 - [MCP server](/mcp)
 - [OpenAPI specification](/openapi.json)
 - [Pricing](/pricing.md)
+- [Download: App Store and Google Play](/download)
 - [Authentication guide](/auth.md)
 - [Wallpaper discovery](/wallpapers)
 - [AMOLED wallpapers by Prism Studio](/amoled-wallpapers)
