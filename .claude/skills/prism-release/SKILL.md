@@ -145,7 +145,9 @@ make functions-secrets-sync FIREBASE_ACCOUNT=<email> FUNCTIONS_SECRETS="<NAME> <
 firebase functions:secrets:get <NAME> --project prism-wallpapers --account <email>
 ```
 It stops at the first name with no value in Doppler `prd`: fix Doppler, run again. Plain env settings go into
-the gitignored `functions/.env` via `make functions-env` (`make functions-deploy` runs it).
+the gitignored `functions/.env` via `make functions-env` (`make functions-deploy` runs it). For a production
+release, pass `COIN_PACKS_ALLOW_SANDBOX=false` explicitly. GNU Make treats assignments inherited through
+`MAKEFLAGS` as command-line overrides too.
 
 ### 4. Backend: rules, then indexes, then functions
 
@@ -174,7 +176,7 @@ firebase deploy --only firestore:rules --project prism-wallpapers --account <ema
 Then indexes and functions (human approval):
 ```sh
 firebase deploy --only firestore:indexes --project prism-wallpapers --account <email> --non-interactive
-make functions-deploy FIREBASE_ACCOUNT=<email>      # functions-env, npm run build, deploy functions + indexes
+make functions-deploy FIREBASE_ACCOUNT=<email> COIN_PACKS_ALLOW_SANDBOX=false
 ```
 A new index can take minutes to build. Check `firebase firestore:indexes` shows it before the functions that
 query it take traffic. `make functions-deploy` does not deploy `firestore:rules`, on purpose (step 6).
