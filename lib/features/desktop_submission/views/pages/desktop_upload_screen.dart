@@ -9,6 +9,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/desktop_submission/biz/desktop_upload_cubit.dart';
 import 'package:Prism/features/desktop_submission/data/desktop_submission_repository.dart';
+import 'package:Prism/features/desktop_submission/data/desktop_upload_preparer.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_image_check.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_submit_failure.dart';
 import 'package:Prism/features/desktop_submission/views/widgets/desktop_side_preview.dart';
@@ -24,9 +25,10 @@ const int _maxUploadBytes = 15 * 1024 * 1024;
 Future<Uint8List?> _pickFromGallery() async {
   final XFile? picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    maxWidth: 3840,
-    maxHeight: 3840,
-    imageQuality: 92,
+    maxWidth: desktopUploadMaxEdge.toDouble(),
+    maxHeight: desktopUploadMaxEdge.toDouble(),
+    imageQuality: desktopUploadJpegQuality,
+    requestFullMetadata: false,
   );
   if (picked == null) return null;
   return picked.readAsBytes();

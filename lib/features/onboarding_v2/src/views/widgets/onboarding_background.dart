@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
@@ -32,6 +33,7 @@ class OnboardingBackground extends StatelessWidget {
     Widget imageChild = (resolvedNetworkUrl != null && resolvedNetworkUrl.isNotEmpty)
         ? CachedNetworkImage(
             imageUrl: resolvedNetworkUrl,
+            cacheManager: PrismFullImageCache.instance,
             fit: BoxFit.cover,
             width: double.infinity,
             height: double.infinity,

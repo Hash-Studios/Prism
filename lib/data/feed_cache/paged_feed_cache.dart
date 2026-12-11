@@ -111,15 +111,25 @@ class PagedFeedCache {
   );
 
   /// Decodes the snapshot under [scope] with [decode]. A snapshot that decodes to nothing counts as a miss.
+  /// When [maxAge] is provided, snapshots that are stale or older than [maxAge] return null.
   /// A hit also restores the cursor saved with it, so paging continues from the cached page.
   Future<List<T>?> read<T>(
     String key, {
     required String scope,
     required List<T> Function(Map<String, dynamic> payload) decode,
+    Duration? maxAge,
+    DateTime Function()? clock,
   }) async {
     if (!durable) return null;
     final FeedSnapshot? snapshot = await _local.read(source: source, scope: scope);
-    final Map<String, dynamic> map = toJsonMap(snapshot?.payload);
+    if (snapshot == null) return null;
+    if (maxAge != null) {
+      final DateTime now = (clock?.call() ?? DateTime.now()).toUtc();
+      if (snapshot.isStale || now.difference(snapshot.cachedAtUtc) > maxAge) {
+        return null;
+      }
+    }
+    final Map<String, dynamic> map = toJsonMap(snapshot.payload);
     final Object? rawPages = map['pages'];
     final Map<String, dynamic> legacyPayload = toJsonMap(map['payload']);
     final List<Map<String, dynamic>> pages = rawPages is List

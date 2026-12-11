@@ -28,11 +28,13 @@ void main() {
     expect(roundedTimezoneOffsetMinutes(Duration.zero), 0);
   });
 
-  test('app open stamp waits 15 minutes', () {
+  test('app open stamp waits 4 hours', () {
     final DateTime now = DateTime(2026, 10, 17, 18);
+    expect(appOpenStampDebounce, const Duration(hours: 4));
     expect(shouldStampAppOpen(now: now), isTrue);
-    expect(shouldStampAppOpen(last: now.subtract(const Duration(minutes: 14)), now: now), isFalse);
-    expect(shouldStampAppOpen(last: now.subtract(const Duration(minutes: 15)), now: now), isTrue);
+    expect(shouldStampAppOpen(last: now.subtract(const Duration(minutes: 15)), now: now), isFalse);
+    expect(shouldStampAppOpen(last: now.subtract(const Duration(hours: 3, minutes: 59)), now: now), isFalse);
+    expect(shouldStampAppOpen(last: now.subtract(const Duration(hours: 4)), now: now), isTrue);
   });
 
   test('next-day return credits the tap kinds once on the next local day', () {

@@ -241,23 +241,23 @@ void main() {
       return backend;
     }
 
-    test('loads the catalog while the placement offering is pending', () async {
-      final gate = Completer<void>();
-      var catalogStarted = false;
+    test('loads the catalog without calling unused getCurrentOfferingForPlacement', () async {
+      var placementCalls = 0;
+      var offeringsCalls = 0;
       await installPaywall(
         present: () async => 'CANCELLED',
-        beforePlacementReply: () => gate.future,
+        beforePlacementReply: () async => placementCalls++,
         offeringsReply: (offers) async {
-          catalogStarted = true;
+          offeringsCalls++;
           return offers;
         },
       );
-      final pending = orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test');
-      await pumpEventQueue();
-      final overlapped = catalogStarted;
-      gate.complete();
-      await pending;
-      expect(overlapped, isTrue);
+      expect(
+        await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test'),
+        PaywallResultValue.cancelled,
+      );
+      expect(offeringsCalls, 1);
+      expect(placementCalls, 0);
     });
 
     test('daily moment waits until a presented purchase is dismissed', () async {

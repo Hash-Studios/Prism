@@ -48,7 +48,8 @@ class WallpaperDisplaySource {
   /// The same rules as [WallpaperDisplaySource.of], from the fields a route carries.
   ///
   /// A Prism wall gets the preview derivative, or only its thumbnail when it is [withheld] (streak-exclusive) or
-  /// the preview cannot be addressed. A bundled starter uses its file. Wallhaven and Pexels use their public original.
+  /// the preview cannot be addressed. A bundled starter uses its file. Wallhaven and Pexels use their public original,
+  /// so full-screen surfaces never lose detail.
   /// A [fullUrl] that is not a network URL is never read as a path here: a feed field must not open a local file.
   factory WallpaperDisplaySource.forWall({
     required String id,
@@ -126,6 +127,44 @@ String prismWallpaperPreviewUrl({required String id, required String thumbnail, 
     'id': id,
     'thumb': thumb,
   }).toString();
+}
+
+/// True when [url] is a server-generated Prism display derivative cached in `PrismFullImageCache`.
+bool isPrismWallpaperPreviewUrl(String url) {
+  final Uri? uri = Uri.tryParse(url.trim());
+  return uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.path == '/wallpaperPreview' &&
+      uri.queryParameters.containsKey('id');
+}
+
+/// Width for Pexels tile previews via Imgix (taste quiz tiles). Sharp on half-width tablet tiles. Full-screen surfaces
+/// keep the raw original.
+const int pexelsTilePreviewWidth = 1200;
+
+/// Returns a tile-sized Pexels preview URL. Only for small display slots; full-screen surfaces use the original.
+String pexelsTilePreviewUrl(String originalUrl, {String? large2x}) {
+  final String trimmed = originalUrl.trim();
+  final Uri? uri = Uri.tryParse(trimmed);
+  if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.toLowerCase() == 'images.pexels.com') {
+    if (uri.queryParameters.containsKey('w') || uri.queryParameters.containsKey('h')) {
+      return trimmed;
+    }
+    return uri
+        .replace(
+          queryParameters: <String, String>{
+            ...uri.queryParameters,
+            'auto': 'compress',
+            'cs': 'tinysrgb',
+            'w': '$pexelsTilePreviewWidth',
+            'fm': 'webp',
+          },
+        )
+        .toString();
+  }
+  final String fallback = large2x?.trim() ?? '';
+  if (isValidNetworkUrl(fallback)) return fallback;
+  return trimmed;
 }
 
 /// [provider] resized for a wall drawn with [BoxFit.cover] in [box] logical pixels: enough pixels to cover the box,

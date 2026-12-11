@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { DOWNLOAD_ACTION_BASE } from "./play-store-link";
 import {
   type ApkRelease,
   LATEST_RELEASE_URL,
@@ -34,22 +34,21 @@ function useApkRelease(): ReleaseState {
   return state;
 }
 
-const actionBase =
-  "inline-flex min-h-12 items-center justify-center gap-2.5 rounded-2xl px-5 py-3 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-100 dark:focus-visible:ring-offset-base-900";
-
-export function PlayStoreIcon() {
+function DownloadIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
+      strokeWidth={1.75}
       strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
       className="size-5 shrink-0"
     >
-      <polygon points="4,3.5 13,8.5 20.5,12 13,15.5 4,20.5 6,12" />
+      <path d="M12 15V3" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
     </svg>
   );
 }
@@ -62,29 +61,15 @@ export function ApkDownloadLink() {
     <a
       href={release?.url ?? (missing ? RELEASES_URL : LATEST_RELEASE_URL)}
       data-analytics-apk
-      className={`${actionBase} border border-neutral-300 bg-white text-black hover:bg-neutral-50 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10`}
+      className={`${DOWNLOAD_ACTION_BASE} border border-neutral-300 bg-white text-black hover:bg-neutral-50 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10`}
     >
-      {missing ? null : <Download aria-hidden="true" className="size-5 shrink-0" strokeWidth={1.75} />}
+      {missing ? null : <DownloadIcon />}
       {missing ? "Releases on GitHub" : "Download APK"}
       {release ? (
         <span className="font-normal text-neutral-500 tabular-nums dark:text-neutral-400">
           {formatSize(release.size)}
         </span>
       ) : null}
-    </a>
-  );
-}
-
-export function PlayStoreLink({ href }: { href: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`${actionBase} bg-accent text-white shadow-lg shadow-accent/30 hover:bg-accent-dark`}
-    >
-      <PlayStoreIcon />
-      Get it on Google Play
     </a>
   );
 }
