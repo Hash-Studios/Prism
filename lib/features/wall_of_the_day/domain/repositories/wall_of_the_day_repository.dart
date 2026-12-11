@@ -3,7 +3,7 @@ import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_e
 import 'package:Prism/features/wall_of_the_day/domain/entities/wotd_past_pick.dart';
 
 abstract class WallOfTheDayRepository {
-  Future<Result<WallOfTheDayEntity?>> fetchToday();
+  Future<Result<WallOfTheDayEntity?>> fetchToday({bool forceRefresh = false});
 
   /// Today's saved pick, without any network read. Null when nothing is saved for today (UTC) or its creator is blocked.
   Future<WallOfTheDayEntity?> readCachedToday();

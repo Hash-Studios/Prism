@@ -53,7 +53,7 @@ class _CollectionScreenState extends State<CollectionScreen> with AutomaticKeepA
             if (snapshot.hasError) {
               Future<void> retry() async {
                 setState(() {
-                  _collectionsFuture = getCollections();
+                  _collectionsFuture = getCollections(forceRefresh: true);
                 });
                 await _collectionsFuture;
               }

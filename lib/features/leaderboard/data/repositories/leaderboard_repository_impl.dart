@@ -23,41 +23,71 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     this._firestoreClient, {
     @ignoreParam DurableJsonStore? store,
     @ignoreParam Duration readTimeout = _sdkReadTimeout,
+    @ignoreParam DateTime Function()? now,
   }) : _store = store ?? DurableJsonStore('leaderboard_read_snapshots'),
-       _readTimeout = readTimeout;
+       _readTimeout = readTimeout,
+       _now = now ?? DateTime.now;
 
   final FirestoreClient _firestoreClient;
   final DurableJsonStore _store;
   final Duration _readTimeout;
+  final DateTime Function() _now;
 
   static const int _maxFollowedUids = 90;
   static const Duration _sdkReadTimeout = Duration(seconds: 5);
+  static const Duration _boardCacheTtl = Duration(seconds: 60);
   static const String _globalKey = 'global';
   static const int _maxEntries = 100;
   static final Map<String, int> _friendGenerations = <String, int>{};
   static final Map<String, Future<void>> _friendPersistenceTails = <String, Future<void>>{};
+  static int _boardCacheEpoch = 0;
+
+  ({Map<String, dynamic>? data, DateTime cachedAt, int epoch})? _cachedBoard;
+  Future<Map<String, dynamic>?>? _inflightBoard;
+  int _inflightBoardEpoch = -1;
+
+  Future<Map<String, dynamic>?> _fetchCurrentBoardDoc({required String sourceTag}) {
+    final int epoch = _boardCacheEpoch;
+    final ({Map<String, dynamic>? data, DateTime cachedAt, int epoch})? cached = _cachedBoard;
+    if (cached != null && cached.epoch == epoch && _now().difference(cached.cachedAt) < _boardCacheTtl) {
+      return Future<Map<String, dynamic>?>.value(cached.data);
+    }
+    final Future<Map<String, dynamic>?>? inflight = _inflightBoard;
+    if (inflight != null && _inflightBoardEpoch == epoch) {
+      return inflight;
+    }
+    final Future<Map<String, dynamic>?> future = _firestoreClient
+        .getFromServer<Map<String, dynamic>>(
+          FirebaseCollections.leaderboards,
+          'current',
+          (data, _) => data,
+          sourceTag: sourceTag,
+          timeout: _readTimeout,
+        )
+        .timeout(_readTimeout)
+        .then((Map<String, dynamic>? data) {
+          if (_boardCacheEpoch == epoch) {
+            _cachedBoard = (data: data, cachedAt: _now(), epoch: epoch);
+          }
+          return data;
+        });
+    _inflightBoard = future;
+    _inflightBoardEpoch = epoch;
+    return future.whenComplete(() {
+      if (identical(_inflightBoard, future)) _inflightBoard = null;
+    });
+  }
 
   @override
   Future<Result<List<LeaderboardEntry>>> fetchGlobal() async {
     final String ownerAtStart = app_state.prismUser.id;
     try {
       final String myId = ownerAtStart;
-      final List<LeaderboardEntry> entries =
-          await _firestoreClient
-              .getFromServer<List<LeaderboardEntry>>(
-                FirebaseCollections.leaderboards,
-                'current',
-                (data, _) {
-                  final Object? raw = data['entries'];
-                  return raw is List
-                      ? raw.map((Object? e) => _fromBoardEntry(toJsonMap(e), myId)).toList(growable: false)
-                      : const <LeaderboardEntry>[];
-                },
-                sourceTag: 'leaderboard.global',
-                timeout: _readTimeout,
-              )
-              .timeout(_readTimeout) ??
-          const <LeaderboardEntry>[];
+      final Map<String, dynamic>? boardDoc = await _fetchCurrentBoardDoc(sourceTag: 'leaderboard.global');
+      final Object? raw = boardDoc?['entries'];
+      final List<LeaderboardEntry> entries = raw is List
+          ? raw.map((Object? e) => _fromBoardEntry(toJsonMap(e), myId)).toList(growable: false)
+          : const <LeaderboardEntry>[];
       if (app_state.prismUser.id != ownerAtStart) {
         return Result.error(const ServerFailure("Couldn't load the leaderboard: account changed during the request."));
       }
@@ -109,33 +139,26 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
             FirestoreQuerySpec(
               collection: FirebaseCollections.profileFollowing(myId),
               sourceTag: 'leaderboard.following',
+              limit: _maxFollowedUids,
             ),
             (data, docId) => docId,
             timeout: _readTimeout,
           )
           .timeout(_readTimeout)
           .then(_normalizeUids);
-      final List<LeaderboardEntry> publishedEntries = followedUids.isEmpty
+      final Map<String, dynamic>? boardDoc = followedUids.isEmpty
+          ? null
+          : await _fetchCurrentBoardDoc(sourceTag: 'leaderboard.friends');
+      final List<LeaderboardEntry> publishedEntries = boardDoc == null || boardDoc['weekKey'] != currentWeekKey
           ? const <LeaderboardEntry>[]
-          : await _firestoreClient
-                    .getFromServer<List<LeaderboardEntry>>(
-                      FirebaseCollections.leaderboards,
-                      'current',
-                      (data, _) {
-                        if (data['weekKey'] != currentWeekKey) return const <LeaderboardEntry>[];
-                        final Object? raw = data['entries'];
-                        return raw is List
-                            ? raw
-                                  .map((Object? row) => _fromBoardEntry(toJsonMap(row), myId))
-                                  .where((LeaderboardEntry entry) => followedUids.contains(entry.uid))
-                                  .toList(growable: false)
-                            : const <LeaderboardEntry>[];
-                      },
-                      sourceTag: 'leaderboard.friends',
-                      timeout: _readTimeout,
-                    )
-                    .timeout(_readTimeout) ??
-                const <LeaderboardEntry>[];
+          : switch (boardDoc['entries']) {
+              final List<Object?> raw =>
+                raw
+                    .map((Object? row) => _fromBoardEntry(toJsonMap(row), myId))
+                    .where((LeaderboardEntry entry) => followedUids.contains(entry.uid))
+                    .toList(growable: false),
+              _ => const <LeaderboardEntry>[],
+            };
       if (!app_state.prismUser.loggedIn ||
           app_state.prismUser.id != myId ||
           (_friendGenerations[myId] ?? 0) != generationAtStart) {
@@ -261,6 +284,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
   }
 
   static Future<void> clearForUser(String uid, {DurableJsonStore? store}) async {
+    _boardCacheEpoch++;
     _friendGenerations[uid] = (_friendGenerations[uid] ?? 0) + 1;
     final int generation = _friendGenerations[uid]!;
     await _serializeFriendPersistence(uid, () async {

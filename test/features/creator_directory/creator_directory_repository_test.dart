@@ -234,38 +234,57 @@ void main() {
       expect(similar.map((c) => c.uid).toList(), <String>['b', 'a']);
     });
 
-    test('followedBy revalidates people on every request after follow or block changes', () async {
-      final List<String> calledNames = <String>[];
-      int calls = 0;
-      Future<Object?> call(String name, Map<String, Object?> data) async {
-        calls++;
-        calledNames.add(name);
-        return <String, Object?>{
-          'count': 2,
-          'people': <Object?>[
-            <String, Object?>{'name': 'Ann', 'photo': 'u'},
-            <String, Object?>{'name': '', 'photo': ''},
-          ],
-        };
-      }
+    test(
+      'followedBy caches within TTL, coalesces concurrent calls, and revalidates after TTL or invalidation',
+      () async {
+        DateTime now = DateTime.utc(2026, 11, 1, 12);
+        final List<String> calledNames = <String>[];
+        int calls = 0;
+        Future<Object?> call(String name, Map<String, Object?> data) async {
+          calls++;
+          calledNames.add(name);
+          return <String, Object?>{
+            'count': 2,
+            'people': <Object?>[
+              <String, Object?>{'name': 'Ann', 'photo': 'u'},
+              <String, Object?>{'name': '', 'photo': ''},
+            ],
+          };
+        }
 
-      final repo = CreatorDirectoryRepositoryImpl.withCaller(
-        _FakeFirestore(directory: const <_Row>[]),
-        _FakeBlocks(),
-        call,
-      );
+        final repo = CreatorDirectoryRepositoryImpl.withCaller(
+          _FakeFirestore(directory: const <_Row>[]),
+          _FakeBlocks(),
+          call,
+          clock: () => now,
+        );
 
-      final FollowedBy first = await repo.followedBy('c1');
-      final FollowedBy second = await repo.followedBy('c1');
+        final List<FollowedBy> concurrent = await Future.wait(<Future<FollowedBy>>[
+          repo.followedBy('c1'),
+          repo.followedBy('c1'),
+        ]);
+        final FollowedBy first = concurrent.first;
+        final FollowedBy cached = await repo.followedBy('c1');
 
-      expect(first.count, 2);
-      expect(first.people.length, 1);
-      expect(first.people.single.name, 'Ann');
-      expect(first.people.single.photoUrl, 'u');
-      expect(second.count, 2);
-      expect(calls, 2);
-      expect(calledNames, <String>['getFollowedBy', 'getFollowedBy']);
-    });
+        expect(first.count, 2);
+        expect(first.people.length, 1);
+        expect(first.people.single.name, 'Ann');
+        expect(first.people.single.photoUrl, 'u');
+        expect(cached.count, 2);
+        expect(calls, 1);
+
+        // Revalidates after TTL expiry.
+        now = now.add(CreatorDirectoryRepositoryImpl.followedByCacheTtl + const Duration(seconds: 1));
+        await repo.followedBy('c1');
+        expect(calls, 2);
+
+        // Revalidates immediately after explicit invalidation.
+        repo.invalidateFollowedBy('c1');
+        await repo.followedBy('c1');
+        expect(calls, 3);
+        expect(calledNames, <String>['getFollowedBy', 'getFollowedBy', 'getFollowedBy']);
+      },
+    );
 
     test('a failed followedBy call is not cached', () async {
       int calls = 0;

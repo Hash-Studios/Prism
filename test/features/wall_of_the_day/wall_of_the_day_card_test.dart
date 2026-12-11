@@ -308,6 +308,39 @@ void main() {
       expect(route.args!.thumbnailUrl, original);
     });
 
+    testWidgets('a Pexels pick renders a right-sized 1170px WebP banner while Detail keeps the original identity', (
+      tester,
+    ) async {
+      const String rawOriginal = 'https://images.pexels.com/photos/777/pexels-photo-777.jpeg';
+      const String thumb = 'https://images.pexels.com/photos/777/pexels-photo-777.jpeg?w=400';
+      await pumpCard(
+        tester,
+        const WallOfTheDayEntity(
+          wallId: '777',
+          url: rawOriginal,
+          thumbnailUrl: thumb,
+          photographer: 'Ana',
+          source: WallpaperSource.pexels,
+        ),
+      );
+
+      final WallpaperDisplaySource display = tester
+          .widget<ProgressiveWallpaperImage>(find.byType(ProgressiveWallpaperImage))
+          .display;
+      final Uri bannerUri = Uri.parse(display.full);
+      expect(bannerUri.host, 'images.pexels.com');
+      expect(bannerUri.queryParameters['w'], '$pexelsBannerWidth');
+      expect(bannerUri.queryParameters['fm'], 'webp');
+      expect(display.thumbnail, thumb);
+
+      await tester.tap(find.text('by Ana'), warnIfMissed: false);
+      await tester.pump();
+      final WallpaperDetailRoute route =
+          verify(() => router.push(captureAny())).captured.single as WallpaperDetailRoute;
+      expect(route.args!.source, WallpaperSource.pexels);
+      expect(route.args!.wallId, '777');
+    });
+
     testWidgets('a legacy Prism pick never treats its original as a thumbnail', (tester) async {
       const String original = 'https://example.test/private-original-equals-thumbnail.jpg';
       await pumpCard(

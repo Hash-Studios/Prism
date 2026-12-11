@@ -16,6 +16,8 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/features/category_feed/data/feed_item_cache_codec.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
+import 'package:Prism/features/prism_feed/data/mappers/prism_wall_doc_mapper.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wall_of_the_day/data/wotd_entity_mapper.dart';
@@ -24,6 +26,7 @@ import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_e
 import 'package:Prism/features/wall_of_the_day/domain/entities/wotd_past_pick.dart';
 import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
 import 'package:Prism/logger/logger.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
@@ -42,6 +45,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
   final FeedCacheLocalDataSource _feedCacheLocal;
 
   static const String _pastPicksCollection = 'past_picks';
+  static const int _whereInLimit = 30;
 
   _CachedPick? _cached;
 
@@ -52,9 +56,26 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
   }
 
   @override
-  Future<Result<WallOfTheDayEntity?>> fetchToday() async {
-    // Overlap block-list hydration with the pointer document read to remove a sequential RTT.
+  Future<Result<WallOfTheDayEntity?>> fetchToday({bool forceRefresh = false}) async {
+    final DateTime todayUtc = DateTime.now().toUtc();
     final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+    if (!forceRefresh) {
+      final _CachedPick? mem = _cached;
+      if (mem != null && _isSameCalendarDayUtc(mem.featuredDayUtc, todayUtc)) {
+        final BlockedCreators blocked = await blockedFuture;
+        if (blocked is! KnownBlockedCreators) return Result.success(null);
+        if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
+        return Result.success(_visibleForCaller(mem.entity, mem.authorUid, blocked));
+      }
+      final _CachedPick? disk = await _readCachedTodayEntry(todayUtc);
+      if (disk != null) {
+        final BlockedCreators blocked = await blockedFuture;
+        if (blocked is! KnownBlockedCreators) return Result.success(null);
+        if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
+        _cached = disk;
+        return Result.success(_visibleForCaller(disk.entity, disk.authorUid, blocked));
+      }
+    }
     final Future<({WallOfTheDayFirestorePointer? pointer, Object? error})> pointerFuture = _firestoreClient
         .getById<WallOfTheDayFirestorePointer>(
           FirebaseCollections.wallOfTheDay,
@@ -184,7 +205,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
           return Result.error(const ServerFailure("Couldn't load past picks. Check your connection and try again."));
         }
       }
-      final List<Result<WotdPastPick?>> resolved = await Future.wait(rows.map(_resolvePick));
+      final List<Result<WotdPastPick?>> resolved = await _resolvePicks(rows);
       if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
       final Failure? firstFailure = resolved.map((result) => result.failure).nonNulls.firstOrNull;
       if (!query.authoritative && firstFailure == null && resolved.every((result) => result.data == null)) {
@@ -331,11 +352,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     }
   }
 
-  Future<WallOfTheDayEntity?> _readCachedToday(
-    DateTime todayUtc,
-    BlockedCreators? blocked, {
-    String? wallDocumentId,
-  }) async {
+  Future<_CachedPick?> _readCachedTodayEntry(DateTime todayUtc, {String? wallDocumentId}) async {
     try {
       final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'wotd', scope: 'today');
       final Map<String, dynamic> payload = toJsonMap(snapshot?.payload);
@@ -351,15 +368,30 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
         wallDocumentId: documentId,
         featuredAt: featuredAt,
       );
-      return _visibleForCaller(
-        entity,
-        item.wallpaper.core.authorUid,
-        blocked ?? await _userBlockRepository.loadBlockedCreators(),
+      return _CachedPick(
+        entity: entity,
+        wallDocumentId: documentId,
+        featuredDayUtc: featuredAt,
+        authorUid: item.wallpaper.core.authorUid,
       );
     } catch (error) {
       logger.w('[WallOfTheDayRepository] today snapshot read failed: $error');
       return null;
     }
+  }
+
+  Future<WallOfTheDayEntity?> _readCachedToday(
+    DateTime todayUtc,
+    BlockedCreators? blocked, {
+    String? wallDocumentId,
+  }) async {
+    final _CachedPick? entry = await _readCachedTodayEntry(todayUtc, wallDocumentId: wallDocumentId);
+    if (entry == null) return null;
+    return _visibleForCaller(
+      entry.entity,
+      entry.authorUid,
+      blocked ?? await _userBlockRepository.loadBlockedCreators(),
+    );
   }
 
   List<WotdPastPick> _reconcileArchiveRows(
@@ -457,16 +489,71 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     }
   }
 
+  /// Resolves past picks in batches of up to 30 using a single `whereIn` query on `FieldPath.documentId`.
   /// Null data means the wall is gone, hidden, not reviewed, or its pointer is malformed.
-  Future<Result<WotdPastPick?>> _resolvePick(({String docId, Map<String, dynamic> data}) row) async {
-    final String wallDocumentId = row.data['wallId']?.toString() ?? '';
-    final DateTime? date = parseDateTime(row.data['date']) ?? DateTime.tryParse(row.docId);
-    if (wallDocumentId.isEmpty || date == null) return Result.success(null);
-    final Result<PrismWallpaper?> wall = await _prismWallpaperRepository.fetchByDocumentId(wallDocumentId);
-    final PrismWallpaper? wallpaper = wall.data;
-    if (wall.isFailure) return Result.error(wall.failure!);
-    if (wallpaper == null || wallpaper.review != true || !hasPrismPreview(wallpaper)) return Result.success(null);
-    return Result.success(WotdPastPick(date: date, wallpaper: wallpaper));
+  Future<List<Result<WotdPastPick?>>> _resolvePicks(List<({String docId, Map<String, dynamic> data})> rows) async {
+    final List<({String wallDocumentId, DateTime date})?> parsed = rows
+        .map((row) {
+          final String wallDocumentId = row.data['wallId']?.toString() ?? '';
+          final DateTime? date = parseDateTime(row.data['date']) ?? DateTime.tryParse(row.docId);
+          if (wallDocumentId.isEmpty || date == null) return null;
+          return (wallDocumentId: wallDocumentId, date: date);
+        })
+        .toList(growable: false);
+    final List<String> uniqueDocIds = parsed.nonNulls
+        .map((entry) => entry.wallDocumentId)
+        .toSet()
+        .toList(growable: false);
+    if (uniqueDocIds.isEmpty) {
+      return List<Result<WotdPastPick?>>.filled(rows.length, Result.success(null));
+    }
+
+    final Map<String, PrismWallpaper> wallsByDocId = <String, PrismWallpaper>{};
+    final Map<String, Failure> failuresByDocId = <String, Failure>{};
+    await Future.wait(
+      uniqueDocIds.slices(_whereInLimit).map((batch) async {
+        try {
+          final List<PrismWallpaper> walls = await _firestoreClient.query<PrismWallpaper>(
+            FirestoreQuerySpec(
+              collection: FirebaseCollections.walls,
+              sourceTag: 'wotd.past_picks.walls',
+              filters: <FirestoreFilter>[
+                const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+                FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: batch),
+              ],
+              limit: batch.length,
+              cachePolicy: FirestoreCachePolicy.memoryFirst,
+            ),
+            (data, docId) => PrismWallDocDto.fromJson(data).toDomain(docId: docId),
+          );
+          for (final PrismWallpaper wall in walls) {
+            final String? docId = wall.firestoreDocumentId;
+            if (docId != null && wall.review == true && hasPrismPreview(wall)) {
+              wallsByDocId[docId] = wall;
+            }
+          }
+        } catch (error) {
+          final FirestoreError mapped = mapFirestoreError(error);
+          final Failure failure = _isTransientError(error)
+              ? NetworkFailure(mapped.message, code: mapped.code)
+              : ServerFailure(mapped.message, code: mapped.code);
+          for (final String docId in batch) {
+            failuresByDocId[docId] = failure;
+          }
+        }
+      }),
+    );
+
+    return parsed
+        .map<Result<WotdPastPick?>>((entry) {
+          if (entry == null) return Result.success(null);
+          final Failure? failure = failuresByDocId[entry.wallDocumentId];
+          if (failure != null) return Result.error(failure);
+          final PrismWallpaper? wallpaper = wallsByDocId[entry.wallDocumentId];
+          if (wallpaper == null) return Result.success(null);
+          return Result.success(WotdPastPick(date: entry.date, wallpaper: wallpaper));
+        })
+        .toList(growable: false);
   }
 
   /// Hides the pick if its creator is on the caller's blocked list.

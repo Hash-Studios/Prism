@@ -11,12 +11,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _FakeRepo implements BadgeRepository {
   Result<List<Badge>> next = Result.success(<Badge>[]);
+  final List<bool> forces = <bool>[];
 
   @override
   ValueListenable<List<EarnedBadge>> get unseen => ValueNotifier<List<EarnedBadge>>(const <EarnedBadge>[]);
 
   @override
-  Future<Result<List<Badge>>> check() async => next;
+  Future<Result<List<Badge>>> check({bool force = false}) async {
+    forces.add(force);
+    return next;
+  }
 
   @override
   void markSeen(String id) {}
@@ -44,6 +48,8 @@ void main() {
       const BadgesState(status: BadgesStatus.loading, earnedIds: <String>['collector']),
       const BadgesState(status: BadgesStatus.success, earnedIds: <String>['collector', 'creator']),
     ],
+    // Opening Rewards is explicit, so it bypasses the background check cooldown.
+    verify: (_) => expect(repo.forces, <bool>[true]),
   );
 
   blocTest<BadgesBloc, BadgesState>(
