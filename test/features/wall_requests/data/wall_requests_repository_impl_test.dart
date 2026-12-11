@@ -198,4 +198,56 @@ void main() {
       );
     });
   });
+
+  group('caching and invalidation', () {
+    test('caches list per tab within TTL, coalesces concurrent reads, and invalidates on writes', () async {
+      DateTime now = DateTime.utc(2026, 11, 1, 12);
+      final List<String> calls = <String>[];
+      final WallRequestsRepositoryImpl cachedRepo = WallRequestsRepositoryImpl.withCaller((
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        calls.add(name);
+        if (name == 'listWallRequests') {
+          return <Object?, Object?>{
+            'requests': <Object?>[_requestMap()],
+          };
+        }
+        if (name == 'setWallRequestVote') return <Object?, Object?>{'voted': true, 'voteCount': 8};
+        if (name == 'createWallRequest') return <Object?, Object?>{'status': 'created', 'request': _requestMap()};
+        return null;
+      }, clock: () => now);
+
+      await Future.wait(<Future<List<WallRequest>>>[
+        cachedRepo.list(WallRequestTab.top),
+        cachedRepo.list(WallRequestTab.top),
+      ]);
+      expect(calls, <String>['listWallRequests']);
+
+      // Within 2-min TTL: cache hit.
+      now = now.add(const Duration(minutes: 1));
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls, <String>['listWallRequests']);
+
+      // Voting invalidates cache.
+      await cachedRepo.setVote('r1', vote: true);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls, <String>['listWallRequests', 'setWallRequestVote', 'listWallRequests']);
+
+      // Creating invalidates cache.
+      await cachedRepo.create(text: 'New prompt', tags: const <String>[]);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(3));
+
+      // Hiding invalidates cache.
+      await cachedRepo.setHidden('r1', hidden: true);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(4));
+
+      // After TTL expiry, list refreshes.
+      now = now.add(const Duration(minutes: 3));
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(5));
+    });
+  });
 }

@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:Prism/data/upload/upload_failure.dart';
 import 'package:Prism/features/wallpaper_upload/biz/resubmission_seed.dart';
@@ -80,16 +81,21 @@ class ResubmissionRepository {
   }
 
   Future<File?> _recover(Uri url) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    final timeout = Timer(const Duration(seconds: 30), () => client.close(force: true));
+    final HttpClient client = PrismHttpClient.ioClient;
+    final Stopwatch stopwatch = Stopwatch()..start();
+    const Duration overallTimeout = Duration(seconds: 30);
     File? destination;
     try {
-      final response = await (await client.getUrl(url)).close();
-      if (response.statusCode != HttpStatus.ok || response.contentLength > maxUploadBytes) return null;
+      final HttpClientRequest request = await client.getUrl(url).timeout(const Duration(seconds: 10));
+      final HttpClientResponse response = await request.close().timeout(const Duration(seconds: 10));
+      if (response.statusCode != HttpStatus.ok || response.contentLength > maxUploadBytes) {
+        unawaited(response.listen((_) {}).cancel());
+        return null;
+      }
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 10))) {
         bytes.addAll(chunk);
-        if (bytes.length > maxUploadBytes) return null;
+        if (bytes.length > maxUploadBytes || stopwatch.elapsed > overallTimeout) return null;
       }
       if (bytes.isEmpty) return null;
       final codec = await instantiateImageCodec(Uint8List.fromList(bytes));
@@ -103,9 +109,6 @@ class ResubmissionRepository {
     } catch (_) {
       if (destination != null && await destination.exists()) await destination.delete();
       return null;
-    } finally {
-      timeout.cancel();
-      client.close(force: true);
     }
   }
 

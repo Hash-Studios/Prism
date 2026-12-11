@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/share/share_text.dart';
@@ -54,7 +56,84 @@ class _CanonicalLinkBuilder {
 class _ShortLinkService {
   const _ShortLinkService();
 
+  static const int _maxMemoEntries = 128;
+  static Expando<_ShortLinkMemoStore> _stores = Expando<_ShortLinkMemoStore>('prism_short_link_memo');
+
+  static _ShortLinkMemoStore _storeFor(http.Client client) {
+    final _ShortLinkMemoStore? existing = _stores[client];
+    if (existing != null) return existing;
+    final _ShortLinkMemoStore created = _ShortLinkMemoStore();
+    _stores[client] = created;
+    return created;
+  }
+
+  static void clearCache() {
+    _stores = Expando<_ShortLinkMemoStore>('prism_short_link_memo');
+  }
+
+  static Object? _canonicalize(Object? value) {
+    if (value is Map) {
+      final List<String> keys = value.keys.map((Object? k) => k.toString()).toList()..sort();
+      return <String, Object?>{for (final String key in keys) key: _canonicalize(value[key])};
+    }
+    if (value is List) {
+      return value.map(_canonicalize).toList(growable: false);
+    }
+    return value;
+  }
+
+  static String _memoKey({
+    required String type,
+    required Uri canonicalUri,
+    Map<String, dynamic>? payload,
+    Map<String, dynamic>? preview,
+  }) => jsonEncode(
+    _canonicalize(<String, Object?>{
+      'type': type,
+      'canonical_url': canonicalUri.toString(),
+      'payload': payload ?? const <String, dynamic>{},
+      'preview': preview ?? const <String, dynamic>{},
+    }),
+  );
+
   Future<Uri> createShortLink({
+    required String type,
+    required Uri canonicalUri,
+    Map<String, dynamic>? payload,
+    Map<String, dynamic>? preview,
+  }) {
+    final http.Client client = PrismHttpClient.client;
+    final _ShortLinkMemoStore store = _storeFor(client);
+    final String key = _memoKey(type: type, canonicalUri: canonicalUri, payload: payload, preview: preview);
+    final Uri? cached = store.read(key);
+    if (cached != null) return Future<Uri>.value(cached);
+
+    final Future<Uri>? existing = store.inFlight[key];
+    if (existing != null) return existing;
+
+    late final Future<Uri> request;
+    request =
+        _postShortLink(
+          client: client,
+          store: store,
+          key: key,
+          type: type,
+          canonicalUri: canonicalUri,
+          payload: payload,
+          preview: preview,
+        ).whenComplete(() {
+          if (identical(store.inFlight[key], request)) {
+            store.inFlight.remove(key);
+          }
+        });
+    store.inFlight[key] = request;
+    return request;
+  }
+
+  Future<Uri> _postShortLink({
+    required http.Client client,
+    required _ShortLinkMemoStore store,
+    required String key,
     required String type,
     required Uri canonicalUri,
     Map<String, dynamic>? payload,
@@ -62,7 +141,7 @@ class _ShortLinkService {
   }) async {
     final Uri endpoint = Uri.parse(shortLinkApiUrl);
     try {
-      final response = await http
+      final http.Response response = await client
           .post(
             endpoint,
             headers: const <String, String>{'Content-Type': 'application/json', 'Accept': 'application/json'},
@@ -87,12 +166,13 @@ class _ShortLinkService {
         return canonicalUri;
       }
 
-      final dynamic decoded = jsonDecode(response.body);
+      final Object? decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic>) {
-        final dynamic shortUrl = decoded['short_url'];
+        final Object? shortUrl = decoded['short_url'];
         if (shortUrl is String && shortUrl.isNotEmpty) {
           final Uri? parsed = Uri.tryParse(shortUrl);
           if (parsed != null) {
+            store.write(key, parsed, maxEntries: _maxMemoEntries);
             return parsed;
           }
         }
@@ -109,6 +189,30 @@ class _ShortLinkService {
     return canonicalUri;
   }
 }
+
+class _ShortLinkMemoStore {
+  final LinkedHashMap<String, Uri> entries = LinkedHashMap<String, Uri>();
+  final Map<String, Future<Uri>> inFlight = <String, Future<Uri>>{};
+
+  Uri? read(String key) {
+    final Uri? found = entries[key];
+    if (found == null) return null;
+    entries.remove(key);
+    entries[key] = found;
+    return found;
+  }
+
+  void write(String key, Uri uri, {required int maxEntries}) {
+    entries.remove(key);
+    if (entries.length >= maxEntries) {
+      entries.remove(entries.keys.first);
+    }
+    entries[key] = uri;
+  }
+}
+
+@visibleForTesting
+void clearDynamicLinkCache() => _ShortLinkService.clearCache();
 
 const _CanonicalLinkBuilder _canonicalLinkBuilder = _CanonicalLinkBuilder();
 const _ShortLinkService _shortLinkService = _ShortLinkService();

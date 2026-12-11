@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
@@ -27,6 +28,9 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
 
   final FeedCacheLocalDataSource _local;
   final Map<String, PagedFeedCache> _feedCaches = <String, PagedFeedCache>{};
+  final Map<String, Future<Result<List<PexelsWallpaper>>>> _inFlightFeeds =
+      <String, Future<Result<List<PexelsWallpaper>>>>{};
+  final Map<String, Future<Result<PexelsWallpaper?>>> _inFlightById = <String, Future<Result<PexelsWallpaper?>>>{};
 
   @visibleForTesting
   int get activePaginationSessions => _feedCaches.length;
@@ -44,7 +48,8 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
   static const String _curatedPath = '/v1/curated';
   static const String _photosPath = '/v1/photos';
   static const Duration _requestTimeout = Duration(seconds: 10);
-  static const int _perPage = 80;
+  static const Duration freshCacheWindow = Duration(minutes: 20);
+  static const int _perPage = 24;
 
   /// The home feed ranks 24 items per page from a few queries, so it asks for fewer photos per query.
   static const String _personalizedKeyPrefix = 'personalized:';
@@ -62,6 +67,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) {
     return _fetchPage(
       categoryName,
@@ -69,6 +75,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
       startPage: startPage,
       paginationKey: paginationKey,
       portraitOnly: portraitOnly,
+      preferFreshCache: preferFreshCache,
       buildUri: (page) => categoryName == 'Curated'
           ? Uri.https(_host, _curatedPath, <String, String>{'per_page': '24', 'page': page.toString()})
           : _searchUri(
@@ -104,19 +111,65 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     int startPage = 1,
     String? paginationKey,
     bool portraitOnly = true,
-  }) async {
+    bool preferFreshCache = false,
+  }) {
     final String pageKey = paginationKey ?? categoryName;
+    final String scope = _scope(categoryName, paginationKey, portraitOnly: portraitOnly);
+    final int page = refresh ? startPage : (_feedCaches[pageKey]?.pageFor(pageKey) ?? 1);
+    final Uri uri = buildUri(page);
+    final String inFlightKey = '$pageKey|$refresh|$uri';
+    final Future<Result<List<PexelsWallpaper>>>? existing = _inFlightFeeds[inFlightKey];
+    if (existing != null) return existing;
+
+    late final Future<Result<List<PexelsWallpaper>>> request;
+    request =
+        _executeFetchPage(
+          categoryName,
+          pageKey: pageKey,
+          scope: scope,
+          page: page,
+          uri: uri,
+          refresh: refresh,
+          startPage: startPage,
+          preferFreshCache: preferFreshCache,
+        ).whenComplete(() {
+          if (identical(_inFlightFeeds[inFlightKey], request)) {
+            _inFlightFeeds.remove(inFlightKey);
+          }
+        });
+    _inFlightFeeds[inFlightKey] = request;
+    return request;
+  }
+
+  Future<Result<List<PexelsWallpaper>>> _executeFetchPage(
+    String categoryName, {
+    required String pageKey,
+    required String scope,
+    required int page,
+    required Uri uri,
+    required bool refresh,
+    required int startPage,
+    required bool preferFreshCache,
+  }) async {
     final PagedFeedCache cache = _cacheFor(pageKey, refresh: refresh);
 
-    final String scope = _scope(categoryName, paginationKey, portraitOnly: portraitOnly);
-    final int page = refresh ? startPage : cache.pageFor(pageKey);
-    final Uri uri = buildUri(page);
+    if (preferFreshCache && refresh && startPage == 1) {
+      final List<PexelsWallpaper>? fresh = await _readCached(
+        pageKey: pageKey,
+        scope: scope,
+        cache: cache,
+        maxAge: freshCacheWindow,
+      );
+      if (fresh != null && fresh.isNotEmpty) {
+        return Result.success(fresh);
+      }
+    }
 
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'pexels.search',
-        () => http
+        () => PrismHttpClient.instance
             .get(uri, headers: <String, String>{'Authorization': Env.normalize(Env.pexelsApiKey)})
             .timeout(_requestTimeout),
       );
@@ -191,13 +244,26 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
   }
 
   @override
-  Future<Result<PexelsWallpaper?>> fetchById(String id) async {
+  Future<Result<PexelsWallpaper?>> fetchById(String id) {
+    final Future<Result<PexelsWallpaper?>>? existing = _inFlightById[id];
+    if (existing != null) return existing;
+    late final Future<Result<PexelsWallpaper?>> request;
+    request = _executeFetchById(id).whenComplete(() {
+      if (identical(_inFlightById[id], request)) {
+        _inFlightById.remove(id);
+      }
+    });
+    _inFlightById[id] = request;
+    return request;
+  }
+
+  Future<Result<PexelsWallpaper?>> _executeFetchById(String id) async {
     final Uri uri = Uri.https(_host, '$_photosPath/$id');
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'pexels.by_id',
-        () => http
+        () => PrismHttpClient.instance
             .get(uri, headers: <String, String>{'Authorization': Env.normalize(Env.pexelsApiKey)})
             .timeout(_requestTimeout),
       );
@@ -249,11 +315,13 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     required String pageKey,
     required String scope,
     required PagedFeedCache cache,
+    Duration? maxAge,
   }) async {
     try {
       return await cache.read(
         pageKey,
         scope: scope,
+        maxAge: maxAge,
         decode: (payload) =>
             PexelsSearchResponseDto.fromJson(payload).photos.map((item) => item.toDomain()).toList(growable: false),
       );

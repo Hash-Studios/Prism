@@ -10,6 +10,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -467,12 +468,13 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
       return FolderSaveFailure.unavailable;
     }
+    final HttpClient client = PrismHttpClient.ioClient;
     for (int attempt = 0; attempt < 2; attempt++) {
-      final HttpClient client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
       try {
-        final HttpClientRequest request = await client.getUrl(uri);
+        final HttpClientRequest request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
         final HttpClientResponse response = await request.close().timeout(const Duration(seconds: 30));
         if (response.statusCode != HttpStatus.ok) {
+          unawaited(response.listen((_) {}).cancel());
           throw _HttpStatusException(response.statusCode);
         }
         final IOSink sink = _openDownloadSink(file);
@@ -493,10 +495,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
       } on SocketException catch (_) {
       } on HttpException catch (_) {
       } on TimeoutException catch (_) {
-      } on HandshakeException catch (_) {
-      } finally {
-        client.close(force: true);
-      }
+      } on HandshakeException catch (_) {}
     }
     return FolderSaveFailure.network;
   }

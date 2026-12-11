@@ -650,4 +650,42 @@ void main() {
     expect(app_state.prismUser.coins, 100);
     expect((await store.read(backend.userId))?.revision, 8);
   });
+
+  test('bootstrap skips reconcileRankRewards when all eligible rank rewards are already owned', () async {
+    int reconcileCalls = 0;
+    backend.onCall = (name, _) async {
+      if (name == 'reconcileRankRewards') reconcileCalls++;
+      return inventoryReply(7, <String>['glow_aurora'], changed: false);
+    };
+    firestore.userData = <String, dynamic>{'coins': 100, 'xp': 650};
+    firestore.docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{
+      'rev': 7,
+      'inventory': <String, Object?>{
+        'owned': <String>['glow_aurora'],
+      },
+    };
+
+    await coins.bootstrapForCurrentUser();
+
+    expect(reconcileCalls, 0);
+    expect(coins.hasUnownedEligibleRankRewards(), isFalse);
+  });
+
+  test('bootstrap calls reconcileRankRewards when an eligible rank reward is missing from inventory', () async {
+    int reconcileCalls = 0;
+    backend.onCall = (name, _) async {
+      if (name == 'reconcileRankRewards') reconcileCalls++;
+      return inventoryReply(8, <String>['glow_aurora']);
+    };
+    firestore.userData = <String, dynamic>{'coins': 100, 'xp': 650};
+    firestore.docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{
+      'rev': 7,
+      'inventory': <String, Object?>{'owned': <String>[]},
+    };
+
+    await coins.bootstrapForCurrentUser();
+
+    expect(reconcileCalls, 1);
+    expect(coins.inventoryNotifier.value.owned, contains('glow_aurora'));
+  });
 }
