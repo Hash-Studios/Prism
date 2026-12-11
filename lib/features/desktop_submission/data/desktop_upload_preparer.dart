@@ -43,7 +43,7 @@ DesktopUploadTarget desktopUploadTargetSize({required int width, required int he
 /// True when [bytes] starts with a JPEG, PNG, GIF, WebP, or ISO-BMFF (HEIC/HEIF/AVIF) image header accepted by
 /// `submitDesktopVersion` (`isAllowedImageContent` in `functions/src/githubContent.ts`).
 bool hasSupportedDesktopImageHeader(Uint8List bytes) {
-  if (bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
+  if (_isJpeg(bytes)) return true;
   if (bytes.length >= 8 &&
       bytes[0] == 0x89 &&
       bytes[1] == 0x50 &&
@@ -81,6 +81,8 @@ bool hasSupportedDesktopImageHeader(Uint8List bytes) {
   }
   return false;
 }
+
+bool _isJpeg(Uint8List bytes) => bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
 
 /// Reads the upright pixel dimensions of [bytes] by decoding a tiny 256 px probe frame.
 Future<DesktopImageDimensions?> _defaultMeasure(Uint8List bytes) async {
@@ -142,6 +144,8 @@ Future<Uint8List> prepareDesktopUploadBytes(
   if (measured != null) {
     if (measured.width <= 0 || measured.height <= 0) return bytes;
     final DesktopUploadTarget target = desktopUploadTargetSize(width: measured.width, height: measured.height);
+    // A JPEG already in budget goes as is: re-encoding it only adds generation loss. The server strips its EXIF.
+    if (!target.resized && _isJpeg(bytes)) return bytes;
     minWidth = target.width;
     minHeight = target.height;
   } else if (hasSupportedDesktopImageHeader(bytes)) {

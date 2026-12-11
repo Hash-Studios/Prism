@@ -95,6 +95,36 @@ void main() {
       },
     );
 
+    test('sends a JPEG at or below 2560px as is, without re-encoding', () async {
+      final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, ...List<int>.filled(4096, 1)]);
+      bool compressedCalled = false;
+
+      final Uint8List result = await prepareDesktopUploadBytes(
+        jpeg,
+        measure: (_) async => (width: 2560, height: 1440),
+        compress: (bytes, {required minWidth, required minHeight, required quality, required keepExif}) async {
+          compressedCalled = true;
+          return Uint8List(1);
+        },
+      );
+
+      expect(result, same(jpeg));
+      expect(compressedCalled, isFalse);
+    });
+
+    test('still downscales a JPEG above 2560px', () async {
+      final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, ...List<int>.filled(4096, 1)]);
+      final Uint8List shrunk = Uint8List.fromList(List<int>.filled(512, 2));
+
+      final Uint8List result = await prepareDesktopUploadBytes(
+        jpeg,
+        measure: (_) async => (width: 3840, height: 2160),
+        compress: (bytes, {required minWidth, required minHeight, required quality, required keepExif}) async => shrunk,
+      );
+
+      expect(result, shrunk);
+    });
+
     test('falls back safely to original bytes when compression throws', () async {
       final Uint8List raw = Uint8List.fromList(List<int>.filled(2048, 5));
 

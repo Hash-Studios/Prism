@@ -323,14 +323,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
           );
   }
 
-  Future<Uint8List> _compressFile(File file) async {
-    try {
-      final EncodedUploadImage encoded = await encodeUploadWebpFile(file, minWidth: 400);
-      return encoded.bytes;
-    } on Object {
-      throw StateError('Could not create a wallpaper preview.');
-    }
-  }
+  Future<Uint8List> _compressFile(File file) => encodeWallThumbJpegFile(file, minWidth: 400);
 
   Future<void> _prepareImage() async {
     setState(() {
@@ -487,9 +480,6 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         epochMs: (widget.nowForTesting ?? DateTime.now)().millisecondsSinceEpoch,
         basename: path.basename(_selectedImage.path),
       );
-      // Keep `thumb_$baseName` exact: wallLive.ts and wallResubmissions.ts require
-      // `thumb_path == "thumb_" + wallpaper_path`, while ownedAssetDelivery.ts and
-      // legacy_thumbs.ts sniff the WebP magic bytes and serve `image/webp`.
       final thumbName = uploadThumbName(baseName);
       if (_rejectedDocId.isNotEmpty && !await _persistDraft()) {
         throw StateError('The resubmission identity could not be saved.');

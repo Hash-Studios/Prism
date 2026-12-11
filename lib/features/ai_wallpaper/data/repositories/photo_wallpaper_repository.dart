@@ -123,14 +123,16 @@ class PhotoWallpaperRepository {
   });
 
   /// Updates a saved pending job from [oldRequestId] to [newRequestId] after `getPhotoWallpaper` closed [oldRequestId].
-  Future<void> _replacePendingRequestId({
+  /// Returns false when no pending job for [oldRequestId] is saved, so the caller never retries with a fresh ID that
+  /// has no recovery record.
+  Future<bool> _replacePendingRequestId({
     required String userId,
     required String oldRequestId,
     required String newRequestId,
   }) => _serializePending(() async {
     final Map<String, PendingPhotoJob> jobs = await _readPendingJobs();
     final PendingPhotoJob? existing = jobs[userId];
-    if (existing == null || existing.requestId != oldRequestId) return;
+    if (existing == null || existing.requestId != oldRequestId) return false;
     jobs[userId] = PendingPhotoJob(
       userId: existing.userId,
       requestId: newRequestId,
@@ -139,6 +141,7 @@ class PhotoWallpaperRepository {
     );
     await _writePending(jsonEncode(jobs.values.map((PendingPhotoJob pending) => pending.toJson()).toList()));
     _replacedRequestIds[(userId: userId, requestId: oldRequestId)] = newRequestId;
+    return true;
   });
 
   /// Removes only the completed request, leaving other accounts and newer requests untouched.
@@ -298,10 +301,19 @@ class PhotoWallpaperRepository {
       if (check.closedOriginal) {
         final String retryRequestId = _nextRequestId();
         if (owner != null) {
+          final bool persisted;
           try {
-            await _replacePendingRequestId(userId: owner.userId, oldRequestId: requestId, newRequestId: retryRequestId);
+            persisted = await _replacePendingRequestId(
+              userId: owner.userId,
+              oldRequestId: requestId,
+              newRequestId: retryRequestId,
+            );
           } catch (error) {
             logger.w('[PhotoWallpaper] pending job update before retry failed (${error.runtimeType})');
+            return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+          }
+          if (!persisted) {
+            logger.w('[PhotoWallpaper] no pending job to move to the retry request ID');
             return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
           }
         }

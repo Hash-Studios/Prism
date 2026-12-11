@@ -122,4 +122,45 @@ void main() {
       await expectLater(encodeUploadWebpFile(sampleFile, minWidth: 400), throwsStateError);
     });
   });
+
+  group('encodeWallThumbJpegFile', () {
+    late FlutterImageCompressPlatform originalPlatform;
+    late _MockImageCompress mockPlatform;
+    final File sampleFile = File('/tmp/sample_wall_thumb.png');
+
+    setUp(() {
+      originalPlatform = FlutterImageCompressPlatform.instance;
+      mockPlatform = _MockImageCompress();
+      FlutterImageCompressPlatform.instance = mockPlatform;
+    });
+
+    tearDown(() {
+      FlutterImageCompressPlatform.instance = originalPlatform;
+    });
+
+    test('encodes wall thumbnails as JPEG q88 so iOS rich push can attach them', () async {
+      final Uint8List jpegBytes = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
+      when(
+        () => mockPlatform.compressWithFile(sampleFile.absolute.path, minWidth: 400, quality: uploadThumbJpegQuality),
+      ).thenAnswer((_) async => jpegBytes);
+
+      expect(await encodeWallThumbJpegFile(sampleFile, minWidth: 400), jpegBytes);
+      verifyNever(
+        () => mockPlatform.compressWithFile(
+          any(),
+          minWidth: any(named: 'minWidth'),
+          quality: any(named: 'quality'),
+          format: CompressFormat.webp,
+        ),
+      );
+    });
+
+    test('throws StateError when JPEG encoding returns no bytes', () async {
+      when(
+        () => mockPlatform.compressWithFile(sampleFile.absolute.path, minWidth: 400, quality: uploadThumbJpegQuality),
+      ).thenAnswer((_) async => null);
+
+      await expectLater(encodeWallThumbJpegFile(sampleFile, minWidth: 400), throwsStateError);
+    });
+  });
 }

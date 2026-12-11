@@ -776,6 +776,42 @@ void main() {
       expect(result, isA<PhotoJobFailed>().having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.network));
     });
 
+    test('aborts retry after unknown lookup when no pending job is saved for the request', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'u-retry-missing'
+        ..loggedIn = true;
+      addTearDown(() {
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        CoinsService.instance.resetSession();
+      });
+      int calls = 0;
+      String? stored;
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) {
+          calls++;
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'dropped');
+        },
+        (Map<String, Object?> payload) async => <String, Object?>{'state': 'unknown'},
+        () async => stored,
+        (String? value) async => stored = value,
+        null,
+        () => 'req-00000106-retry',
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000106',
+        targetSize: _phone,
+      );
+
+      expect(calls, 1);
+      expect(stored, isNull);
+      expect(result, isA<PhotoJobFailed>().having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.network));
+    });
+
     test('a refusal is not retried', () async {
       int calls = 0;
       final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
