@@ -65,12 +65,14 @@ function revenueCatBase(): string {
 }
 
 /** Finds `transactionId` in a RevenueCat v1 customer record. Matches the store id, or RevenueCat's own id. */
-export function findStorePurchase(json: unknown, transactionId: string): StorePurchase | null {
-  const nonSubscriptions = (json as {subscriber?: {non_subscriptions?: unknown}})?.subscriber?.non_subscriptions;
-  if (typeof nonSubscriptions !== "object" || nonSubscriptions === null) return null;
+export function findStorePurchase(json: unknown, transactionId: string, sandboxView?: unknown): StorePurchase | null {
+  const products = [json, sandboxView].flatMap((view) => {
+    const entries = (view as {subscriber?: {non_subscriptions?: unknown}})?.subscriber?.non_subscriptions;
+    return typeof entries === "object" && entries !== null ? Object.entries(entries) : [];
+  });
   const exact: StorePurchase[] = [];
   const aliases: StorePurchase[] = [];
-  for (const [productId, entries] of Object.entries(nonSubscriptions as Record<string, unknown>)) {
+  for (const [productId, entries] of products) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries as Doc[]) {
       if (typeof entry !== "object" || entry === null) continue;
@@ -262,8 +264,11 @@ export async function verifyAndGrant(
 ): Promise<GrantResult> {
   const terminal = await readReceiptStatus(uid, transactionId, true);
   if (terminal) return terminal;
-  let purchase = findStorePurchase(await readCustomer(uid), transactionId);
-  if (!purchase && allowSandbox.value()) purchase = findStorePurchase(await readCustomer(uid, true), transactionId);
+  const customer = await readCustomer(uid);
+  let purchase = findStorePurchase(customer, transactionId);
+  if (purchase?.transactionId !== transactionId && allowSandbox.value()) {
+    purchase = findStorePurchase(customer, transactionId, await readCustomer(uid, true));
+  }
   if (!purchase || (eventMatch && purchase.transactionId !== transactionId)) return {status: "not_found"};
   const canonicalTerminal = await readReceiptStatus(uid, purchase.transactionId, false);
   if (canonicalTerminal) return canonicalTerminal;

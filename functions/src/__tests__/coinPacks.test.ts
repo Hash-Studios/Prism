@@ -819,3 +819,22 @@ test("sandbox on: a purchase the normal read finds needs no sandbox read", async
   assert.deepEqual(await callVerify("u", "1000000111"), {status: "granted", coins: 330, balance: 380});
   assert.deepEqual(sandboxHeaders, [null]);
 });
+
+for (const via of ["callable", "webhook"]) {
+  test(`${via}: an exact sandbox transaction takes priority over a normal-read RevenueCat alias`, async (t) => {
+    const {store, sandboxHeaders} = setup(t, {
+      allowSandbox: true,
+      customer: customerWith("prism_coins_100", [entry({id: "2", store_transaction_id: "other"})]),
+      sandboxCustomer: customerWith("prism_coins_300", [entry({store_transaction_id: "2", is_sandbox: true})]),
+    });
+    if (via === "webhook") {
+      assert.equal(await handleWebhookEvent(purchaseEvent({transaction_id: "2", environment: "SANDBOX"})), 200);
+    } else {
+      assert.deepEqual(await callVerify("u", "2"), {status: "granted", coins: 330, balance: 380});
+    }
+    assert.deepEqual(sandboxHeaders, [null, "true"]);
+    assert.deepEqual(ledgerRows(store), ["coinTransactions/ctx_coinpack_2"]);
+    assert.equal(store.get("coinPackReceipts/2")?.environment, "sandbox");
+    assert.equal(coinsOf(store, "u"), 380);
+  });
+}
