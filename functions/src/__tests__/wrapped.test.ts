@@ -569,3 +569,17 @@ test("a build with no candidates finishes in one page", async (t) => {
   assert.equal(result.cursor, null);
   assert.equal(result.scanned, 0);
 });
+
+test("a restart removes stale Wrapped docs even when no earlier run exists", async (t) => {
+  const store = installFakeDb(t, {
+    "wrapped/orphan/years/2026": {uid: "orphan", year: 2026, notifiedAt: admin.firestore.Timestamp.fromDate(NOW)},
+  });
+  const result = await buildWrappedDocs(db, {apply: true, restart: true, now: NOW, log: () => undefined});
+  assert.equal(result.phase, "built");
+  assert.equal(result.scanned, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.removed, 1);
+  assert.equal(store.has("wrapped/orphan/years/2026"), false);
+  assert.equal(Boolean(store.get("wrapped/orphan")?.notifiedAt_2026), true);
+  assert.equal(store.get("wrappedRuns/2026")?.removeStale, true);
+});

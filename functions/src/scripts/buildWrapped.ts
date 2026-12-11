@@ -139,7 +139,7 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
     const run = await db.runTransaction(async (tx) => {
       const current = (await tx.get(runRef)).data();
       if (current && !options.restart) return current;
-      const fresh = {phase: "building", cursor: null, endMs, removeStale: Boolean(current), startedAt: now.getTime(),
+      const fresh = {phase: "building", cursor: null, endMs, removeStale: Boolean(options.restart), startedAt: now.getTime(),
         runId: randomUUID()};
       tx.set(runRef, fresh);
       return fresh;
