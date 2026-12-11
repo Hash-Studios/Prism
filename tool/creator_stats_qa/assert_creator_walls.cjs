@@ -62,6 +62,31 @@ async function main() {
   assert.deepEqual({ava: after.ava, ben: after.ben, ledger: after.ledger.length, sales: after.sales},
     {ava: before.ava, ben: before.ben, ledger: 2, sales: before.sales});
   console.log(`PASS: Ben paid ${price} once, Ava got ${share}, Prism kept ${price - share}. Both retries moved no coins.`);
+
+  // The server reads the balance itself: a verified 30-day-old buyer with fewer coins than the price is refused.
+  const poor = 'qa-walls-poor';
+  await admin.auth().deleteUser(poor).catch((error) => {
+    if (error.code !== 'auth/user-not-found') throw error;
+  });
+  const email = 'poor@demo-prism.test';
+  const created = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-prism/accounts:batchCreate', {
+    method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer owner'},
+    body: JSON.stringify({users: [{localId: poor, email, emailVerified: true, rawPassword: 'local-prism-qa-only',
+      createdAt: String(Date.now() - 30 * 86_400_000), providerUserInfo: [{providerId: 'password', email, rawId: email}]}]}),
+  });
+  if (!created.ok) throw new Error(await created.text());
+  await db.doc(`usersv2/${poor}`).set({id: poor, email, name: 'Cy', coins: price - 1});
+  const short = await unlock(await idToken('poor'),
+    {wallId: 'qa-creator', expectedPrice: price, requestId: 'qa-poor-0001', balance: 1000, coins: 1000});
+  console.log('Buyer with too few coins:', JSON.stringify(short));
+  const end = await snapshot(db);
+  assert.equal(short.success, false);
+  assert.equal(short.reason, 'creator_wall_insufficient_balance');
+  assert.equal(short.insufficientBalance, true);
+  assert.equal((await db.doc(`usersv2/${poor}`).get()).data().coins, price - 1);
+  assert.equal((await db.doc(`usersv2/${poor}/creatorWallUnlocks/qa-creator`).get()).exists, false);
+  assert.deepEqual({ava: end.ava, ledger: end.ledger.length, sales: end.sales}, {ava: before.ava, ledger: 2, sales: before.sales});
+  console.log(`PASS: a buyer with ${price - 1} coins was refused server side. No coins moved.`);
   await admin.app().delete();
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
