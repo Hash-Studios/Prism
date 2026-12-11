@@ -11,7 +11,7 @@
 - `--notify` atomically claims the marker and creates the inbox item with a fixed id (`wrapped_2026_{uid}`) before it sends. A crash can drop one push, but it cannot send two. The push obeys `marketingPushes`.
 - A resumed run keeps the end time of the first run. `--restart` removes docs of users no longer eligible.
 - Share images hold no name, email or uid.
-- The job builds only candidates: users with one or more saves, AI walls, folders, approved challenge entries or tips sent in the window. A user with no action cannot be eligible, so the job does not read that user's signals. The candidate scan reads all docs of those sources once per run (about 212,000 reads on 11 December 2026). Run the dry run first.
+- The job builds only candidates: users with one or more saves, AI walls, folders, approved challenge entries or tips sent in the window. A user with no action cannot be eligible, so the job does not read that user's signals. The candidate scan reads all docs of those sources once per invocation, and again on each resume (about 212,000 reads for each scan on 11 December 2026). Run the dry run first.
 - Each Wrapped doc holds the `runId` of the build that wrote it. A resumed run does not write a doc that its own run already wrote.
 
 ## The job (owner approval for `--apply`)
