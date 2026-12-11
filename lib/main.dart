@@ -315,7 +315,7 @@ Future<void> main() async {
         data: <String, Object?>{'stage': 'persistence_initialized'},
       );
       DebugFlags.instance.loadFromStore();
-      logger.d("Persistence initialized");
+      logger.d('Persistence initialized');
 
       // DI is not configured yet, so read the settings store directly.
       final settings = SettingsLocalDataSource(PersistenceRuntime.store);

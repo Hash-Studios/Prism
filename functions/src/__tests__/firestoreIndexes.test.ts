@@ -241,3 +241,30 @@ test("desktop submissions have the admin queue index: state, newest first", () =
   assert.ok(index);
   assert.deepEqual(index.fields.map((f) => [f.fieldPath, f.order]), [["state", "ASCENDING"], ["createdAt", "DESCENDING"]]);
 });
+
+const shapeOf = (i: Index) => i.fields.map((f) => [f.fieldPath, f.order ?? f.arrayConfig]);
+const hasTtl = (collectionGroup: string) =>
+  config.fieldOverrides.some((o) => o.collectionGroup === collectionGroup && o.fieldPath === "expireAt" && o.ttl === true);
+const PROTECTED = ["originalProtected", "wallpaper_url", "wallpaper_path", "wallpaper_sha", "thumb_path", "thumb_sha"];
+
+test("the docs' named indexes exist: desktopVariant.v, creatorDirectory, releaseAt", () => {
+  assert.ok(hasIndex("walls", [["review", "ASCENDING"], ["desktopVariant.v", "ASCENDING"]]));
+  assert.ok(config.indexes.some((i) => i.collectionGroup === "creatorDirectory" &&
+    JSON.stringify(shapeOf(i)) === JSON.stringify([["categories", "CONTAINS"], ["rank", "ASCENDING"]])));
+  assert.ok(hasIndex("walls", [["review", "ASCENDING"], ["releaseAt", "ASCENDING"]]));
+});
+
+test("the three search kind indexes keep the protected fields before review, the kind field and newest first", () => {
+  for (const kindField of ["kind", "desktopVariant.width", "variantIndex"]) {
+    assert.ok(config.indexes.some((i) => i.collectionGroup === "walls" &&
+      JSON.stringify(i.fields.slice(0, 6).map((f) => f.fieldPath)) === JSON.stringify(PROTECTED) &&
+      i.fields[6]?.fieldPath === "review" && i.fields[7]?.fieldPath === kindField &&
+      i.fields[8]?.fieldPath === "createdAt" && i.fields[8]?.order === "DESCENDING"), kindField);
+  }
+});
+
+test("rate and quota docs expire through a TTL policy on expireAt", () => {
+  for (const collectionGroup of ["followedByCache", "followedByRateDaily", "photoSearchRate", "shareLinkQuota"]) {
+    assert.ok(hasTtl(collectionGroup), collectionGroup);
+  }
+});

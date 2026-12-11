@@ -1,4 +1,4 @@
-.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
+.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard ui-rules-guard docs-paths-check secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
 
 DART_FORMAT_LINE_LENGTH ?= 120
 DART_FORMAT_PATHS ?= lib test
@@ -76,7 +76,8 @@ ifeq ($(CI),true)
 else
   FLUTTER := fvm flutter
   DART := fvm dart
-  ANALYZE_FLAGS :=
+  # Same as hosted CI. Info-level findings do not fail the gate.
+  ANALYZE_FLAGS := --no-fatal-infos
 endif
 
 setup: ensure-fvm
@@ -100,6 +101,8 @@ setup-dev: ensure-fvm doppler-check
 
 get: ensure-fvm
 	@$(FLUTTER) pub get
+	@# A fresh checkout has no lib/firebase_options.dart (ignored by git). Tests and analysis need at least the stub.
+	@if [ -d lib ] && [ ! -f lib/firebase_options.dart ] && [ -x tool/write_firebase_options_stub.sh ]; then tool/write_firebase_options_stub.sh; fi
 
 doppler-check:
 	@DOPPLER_PROJECT=$(DOPPLER_PROJECT) DOPPLER_CONFIG=$(DOPPLER_CONFIG) DOPPLER_REQUIRED=$(DOPPLER_REQUIRED) ./tool/doppler_check.sh
@@ -122,7 +125,7 @@ analyze: ensure-fvm env-guard
 	@$(FLUTTER) analyze --no-pub $(ANALYZE_FLAGS)
 
 .PHONY: l10n-gen l10n-check
-l10n-gen: ensure-fvm
+l10n-gen: get
 	@$(FLUTTER) gen-l10n
 
 l10n-check: ensure-fvm
@@ -163,7 +166,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test
+	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -175,6 +178,14 @@ env-guard: system-ui-guard
 
 system-ui-guard:
 	@bash ./tool/system_ui_guard.sh
+
+# UI rules of the design system (banned widgets, raw colours, IconButton tooltips), with a per-file baseline.
+ui-rules-guard:
+	@python3 tool/ui_rules_guard.py
+
+# Every repo path that an agent doc names must exist, so a doc cannot go stale in silence.
+docs-paths-check:
+	@python3 tool/docs_paths_check.py
 
 secrets-guard:
 	@./tool/doppler_guard.sh
@@ -421,6 +432,11 @@ store-listings-check:
 	@python3 tool/check_store_listings.py
 	@python3 -m unittest tool.check_store_listings_test
 
+# Store screenshots + Play feature graphic. Needs web/node_modules (cd web && npm ci). See tool/store_art/README.md.
+.PHONY: store-art
+store-art:
+	@node tool/store_art/render.mjs --set $(or $(SET),all) --locale $(or $(LOCALE),all) --out build/store-art
+
 .PHONY: duo-check
 duo-check:
 	@node tool/generate_duo_reveal.mjs --check
@@ -428,7 +444,7 @@ duo-check:
 	@node --test tool/generate_duo_reveal.test.mjs tool/generate_duo_web_copy.test.mjs
 
 .PHONY: ci-static test-shard
-ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard find-unused-ci cloudflare-worker-check
+ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
 
 # Local CI remains complete. Hosted CI runs these three parts in separate jobs.
 # Keep secrets-guard explicit for doppler_guard.sh. Make runs it only once.
