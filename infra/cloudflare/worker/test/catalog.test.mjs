@@ -1190,6 +1190,51 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
 });
 
+test('preview stops serving a cached image once the wall is no longer live', async (t) => {
+  const h = setup(t);
+
+  const cachedPreview = await h.get('/api/catalog/preview/W1.jpg');
+  await cachedPreview.arrayBuffer();
+  assert.equal(cachedPreview.status, 200);
+  assert.equal(h.state.previewCalls.length, 1);
+
+  h.state.docs['webWalls/W1'].state = h.state.docs['webWalls/G1'].state;
+  const priced = await h.get('/api/catalog/preview/W1.jpg');
+  await priced.text();
+  assert.equal(priced.status, 404);
+  assert.equal(priced.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image is not served from the edge');
+});
+
+test('preview fails closed during a Firestore outage and recovers when the wall is live again', async (t) => {
+  const h = setup(t);
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  assert.equal(h.state.previewCalls.length, 1);
+
+  h.state.firestoreStatus = 503;
+  const down = await h.get('/api/catalog/preview/W1.jpg');
+  await down.text();
+  assert.equal(down.status, 503);
+  assert.equal(down.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image is not served without the live check');
+
+  h.state.firestoreStatus = null;
+  const back = await h.get('/api/catalog/preview/W1.jpg');
+  await back.arrayBuffer();
+  assert.equal(back.status, 200);
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image survives an outage and is served again');
+});
+
+test('preview of a deleted wall answers no-store 404 and drops its cached image', async (t) => {
+  const h = setup(t);
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  delete h.state.docs['webWalls/W1'];
+  const gone = await h.get('/api/catalog/preview/W1.jpg');
+  await gone.text();
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get('cache-control'), 'no-store');
+});
+
 test('preview falls back to a redirect to the thumb when the function returns 404', async (t) => {
   const h = setup(t);
   h.state.previewStatus = 404;
