@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/utils/localized_relative_time.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
@@ -129,6 +130,7 @@ class SwipeWallpaperCard extends StatelessWidget {
 
     final Widget poster = CachedNetworkImage(
       imageUrl: imageUrl,
+      cacheManager: PrismImageCache.instance,
       fit: BoxFit.cover,
       placeholder: (context, url) => const PrismSkeleton(child: PrismBone(height: double.infinity, radius: 0)),
       errorWidget: (context, url, error) => ColoredBox(

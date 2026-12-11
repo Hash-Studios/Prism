@@ -9,11 +9,13 @@ import {
   loadWallIndex,
   readCreatorProfile,
   readWrappedSignals,
+  toMillis,
   topCreator,
   WRAPPED_COLLECTION,
   WRAPPED_YEAR,
   wrappedDocPath,
   wrappedWindow,
+  type WrappedWindow,
 } from "../wrapped";
 import {runPool} from "./runChunked";
 
@@ -48,9 +50,74 @@ function validateOptions(options: Pick<JobOptions, "pageSize" | "maxPages" | "co
   if (options.now && !Number.isFinite(options.now.getTime())) throw new Error("Invalid build time.");
 }
 
+/** Visits every document of the query in pages of 1,000, in document id order. Needs no composite index. */
+async function scanAll(query: admin.firestore.Query, visit: (doc: admin.firestore.QueryDocumentSnapshot) => void) {
+  let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
+  while (true) {
+    let page = query.orderBy(admin.firestore.FieldPath.documentId()).limit(1000);
+    if (cursor) page = page.startAfter(cursor);
+    const snap = await page.get();
+    snap.docs.forEach(visit);
+    if (snap.size < 1000) return;
+    cursor = snap.docs[snap.size - 1];
+  }
+}
+
+const MAX_DOC_ID_BYTES = 1500;
+
+function isValidDocId(uid: string): boolean {
+  return uid.length > 0 && !uid.includes("/") && uid !== "." && uid !== ".." && !/^__.*__$/.test(uid) &&
+    Buffer.byteLength(uid, "utf8") <= MAX_DOC_ID_BYTES;
+}
+
+/** Firestore orders document ids by UTF-8 bytes; JS string comparison uses UTF-16 code units, which differ. */
+const compareDocIds = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+/**
+ * Every uid with at least one counted action (save, AI wall, folder, challenge entry, tip) in the window, sorted. A
+ * user outside this set has zero actions and cannot be eligible, so the job never reads their signals. With
+ * [withDocs], owners of existing Wrapped docs join the set, so a restart can remove docs that are no longer earned.
+ */
+export async function wrappedCandidates(db: admin.firestore.Firestore, window: WrappedWindow, withDocs: boolean) {
+  const uids = new Set<string>();
+  const inWindow = (value: unknown) => {
+    const ms = toMillis(value);
+    return ms !== null && ms >= window.startMs && ms < window.endMs;
+  };
+  const add = (uid: unknown, value: unknown) => {
+    if (typeof uid === "string" && isValidDocId(uid) && inWindow(value)) uids.add(uid);
+  };
+  await Promise.all([
+    scanAll(db.collectionGroup("images").select("favouritedAt", "createdAt"), (doc) => {
+      const owner = doc.ref.parent.parent;
+      if (owner?.parent.path === "usersv2") {
+        add(owner.id, toMillis(doc.data().favouritedAt) ?? toMillis(doc.data().createdAt));
+      }
+    }),
+    scanAll(db.collection("aiGenerations").select("userId", "createdAt"),
+      (doc) => add(doc.data().userId, doc.data().createdAt)),
+    scanAll(db.collection("folders").select("ownerId", "createdAt"), (doc) => add(doc.data().ownerId, doc.data().createdAt)),
+    scanAll(db.collectionGroup("entries").select("creatorUid", "state", "createTime"), (doc) => {
+      if (doc.data().state === "approved") add(doc.data().creatorUid, doc.data().createTime);
+    }),
+    scanAll(db.collection("coinTransactions").select("userId", "action", "delta", "createdAt"), (doc) => {
+      const data = doc.data();
+      if (data.action === "tipSent" && typeof data.delta === "number" && data.delta < 0) {
+        add(data.userId, data.createdAt);
+      }
+    }),
+    withDocs ? scanAll(db.collectionGroup("years").select(), (doc) => {
+      const uid = doc.ref.parent.parent?.id ?? "";
+      if (doc.ref.path === wrappedDocPath(uid)) uids.add(uid);
+    }) : Promise.resolve(),
+  ]);
+  return [...uids].sort(compareDocIds);
+}
+
 export const USAGE = `Usage: node lib/scripts/buildWrapped.js [--apply] [--restart] [--notify] [--page-size=N] [--max-pages=N] [--concurrency=N]
 
-Builds ${wrappedDocPath("<uid>")} for every eligible user, one page of usersv2 at a time in document id order.
+Builds ${wrappedDocPath("<uid>")} for every eligible user. It first finds the users with a counted action in the year,
+then builds them one page at a time in uid order.
 A dry run writes nothing and reports how many users are eligible. --apply writes the docs and keeps a checkpoint in
 ${WRAPPED_RUN}, so a stopped run resumes where it stopped. --restart begins a new build with a new window end.
 --notify (after a finished build) sends the launch push and inbox item once per eligible user.
@@ -72,32 +139,42 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
     const run = await db.runTransaction(async (tx) => {
       const current = (await tx.get(runRef)).data();
       if (current && !options.restart) return current;
-      const fresh = {phase: "building", cursor: null, endMs, removeStale: Boolean(current), startedAt: now.getTime(),
+      const fresh = {phase: "building", cursor: null, endMs, removeStale: Boolean(options.restart), startedAt: now.getTime(),
         runId: randomUUID()};
       tx.set(runRef, fresh);
       return fresh;
     });
     if (run.phase === "built") return {phase: "built", cursor: null, scanned: 0, eligible: 0, removed: 0, skipped: 0};
+    if (run.phase !== "building" || typeof run.runId !== "string" || !run.runId ||
+      typeof run.endMs !== "number" || !Number.isFinite(run.endMs) ||
+      (run.cursor !== null && typeof run.cursor !== "string")) {
+      throw new Error(`Invalid ${WRAPPED_RUN} state. Use --restart.`);
+    }
     cursor = run.cursor ?? null;
     endMs = run.endMs;
     runId = run.runId;
     removeStale = run.removeStale === true;
   }
   const window = {startMs: wrappedWindow(now).startMs, endMs};
-  const walls = await loadWallIndex(db);
+  const [walls, candidates] = await Promise.all([loadWallIndex(db), wrappedCandidates(db, window, removeStale)]);
   const counts: WrappedJobCounts = {scanned: 0, eligible: 0, removed: 0, skipped: 0};
 
+  const startCursor = cursor;
+  let offset = startCursor === null ? 0 : candidates.findIndex((uid) => compareDocIds(uid, startCursor) > 0);
+  if (offset === -1) offset = candidates.length;
+
   for (let page = 0; page < maxPages; page++) {
-    let query = db.collection("usersv2").select("coinState", "deleted")
-      .orderBy(admin.firestore.FieldPath.documentId()).limit(pageSize);
-    if (cursor) query = query.startAfter(cursor);
-    const users = await query.get();
-    await runPool(users.docs, options.concurrency ?? 8, async (user) => {
+    const ids = candidates.slice(offset, offset + pageSize);
+    offset += ids.length;
+    const done = offset >= candidates.length;
+    const users = ids.length === 0 ? [] :
+      await db.getAll(...ids.map((uid) => db.collection("usersv2").doc(uid)), {fieldMask: ["coinState", "deleted"]});
+    await runPool(users, options.concurrency ?? 8, async (user) => {
       counts.scanned += 1;
       const ref = db.doc(wrappedDocPath(user.id));
       let doc = null;
-      if (user.data().deleted !== true) {
-        const signals = await readWrappedSignals(db, user.id, user.data(), walls, window);
+      if (user.exists && user.data()?.deleted !== true) {
+        const signals = await readWrappedSignals(db, user.id, user.data() ?? {}, walls, window);
         const top = topCreator(signals);
         doc = buildWrapped(signals, top ? await readCreatorProfile(db, top.uid) : null, window, now);
       } else {
@@ -106,19 +183,20 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
       if (doc) {
         counts.eligible += 1;
         log(`${user.id} eligible ${doc.cards.map((card) => card.id).join(",")}`);
-        // Merge keeps notifiedAt, so a rebuild never sends the launch push again. Every built field is replaced.
+        // Merge keeps notifiedAt, so a rebuild never sends the launch push again. Every built field is replaced. The
+        // runId marks a doc this build already wrote, so a run resumed inside a page does not write it again.
         if (options.apply) {
           await options.beforeGuardTransaction?.(user.id, "write");
           await db.runTransaction(async (tx) => {
-            const [account, deletion, marker, currentRun] = await Promise.all([
+            const [account, deletion, marker, currentRun, existing] = await Promise.all([
               tx.get(db.doc(`usersv2/${user.id}`)), tx.get(db.doc(`creatorDeletionState/${user.id}`)),
-              tx.get(db.doc(`${WRAPPED_COLLECTION}/${user.id}`)), tx.get(runRef),
+              tx.get(db.doc(`${WRAPPED_COLLECTION}/${user.id}`)), tx.get(runRef), tx.get(ref),
             ]);
             if (!account.exists || account.data()?.deleted === true || deletion.data()?.closed === true ||
               currentRun.data()?.phase !== "building" || currentRun.data()?.runId !== runId ||
-              currentRun.data()?.endMs !== endMs) return;
+              currentRun.data()?.endMs !== endMs || (existing.exists && existing.data()?.runId === runId)) return;
             const notifiedAt = marker.data()?.[`notifiedAt_${WRAPPED_YEAR}`];
-            tx.set(ref, notifiedAt ? {...doc, notifiedAt} : doc, {merge: true});
+            tx.set(ref, {...doc, runId, ...(notifiedAt ? {notifiedAt} : {})}, {merge: true});
           });
         }
       } else if (options.apply && removeStale) {
@@ -139,19 +217,19 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
         if (removed) counts.removed += 1;
       }
     });
-    const next = users.empty ? null : users.docs[users.size - 1].id;
+    const next = done ? null : ids[ids.length - 1];
     if (options.apply) {
       const advanced = await db.runTransaction(async (tx) => {
         const current = (await tx.get(runRef)).data();
         // A second runner must not move the checkpoint backwards or reopen a finished build.
         if (current?.phase !== "building" || current.cursor !== cursor || current.endMs !== endMs ||
           current.runId !== runId) return false;
-        tx.update(runRef, users.empty ? {phase: "built", cursor: null} : {cursor: next});
+        tx.update(runRef, done ? {phase: "built", cursor: null} : {cursor: next});
         return true;
       });
       if (!advanced) return {phase: "superseded", cursor, ...counts};
     }
-    if (users.empty) return {phase: options.apply ? "built" : "dry-run", cursor: null, ...counts};
+    if (done) return {phase: options.apply ? "built" : "dry-run", cursor: null, ...counts};
     cursor = next;
   }
   return {phase: options.apply ? "building" : "dry-run", cursor, ...counts};

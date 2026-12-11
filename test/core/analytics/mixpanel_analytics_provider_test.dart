@@ -12,6 +12,7 @@ class _FakeMixpanelClient implements MixpanelClient {
   final List<_TrackCall> tracks = <_TrackCall>[];
   final List<String> identifiedUsers = <String>[];
   int resetCount = 0;
+  int setUserPropertyCalls = 0;
   final Map<String, Object> userProperties = <String, Object>{};
 
   @override
@@ -26,6 +27,7 @@ class _FakeMixpanelClient implements MixpanelClient {
 
   @override
   Future<void> setUserProperty({required String name, required Object value}) async {
+    setUserPropertyCalls += 1;
     userProperties[name] = value;
   }
 
@@ -126,6 +128,48 @@ void main() {
       await provider.setUserProperty(name: 'is_premium');
 
       expect(client.userProperties, <String, Object>{'subscription_tier': 'pro'});
+      expect(client.setUserPropertyCalls, 1);
+    });
+
+    test('deduplicates unchanged user properties and re-sends on value or identity changes', () async {
+      final _FakeMixpanelClient client = _FakeMixpanelClient();
+      final MixpanelAnalyticsProvider provider = MixpanelAnalyticsProvider.forClient(
+        client,
+        hasIdentifiedUser: true,
+        identifiedUserId: 'user_a',
+        initialUserProperties: const <String, String>{'subscription_tier': 'free', 'logged_in': '1'},
+      );
+
+      // Seeded cold-start properties skip redundant /engage + registerSuperProperties calls.
+      await provider.setUserProperty(name: 'subscription_tier', value: 'free');
+      await provider.setUserProperty(name: 'logged_in', value: '1');
+      expect(client.setUserPropertyCalls, 0);
+
+      // Re-identifying the same user keeps the cache intact.
+      await provider.setUserId('user_a');
+      await provider.setUserProperty(name: 'subscription_tier', value: 'free');
+      expect(client.setUserPropertyCalls, 0);
+
+      // Changing a property sends once and deduplicates subsequent repeats.
+      await provider.setUserProperty(name: 'subscription_tier', value: 'pro');
+      await provider.setUserProperty(name: 'subscription_tier', value: 'pro');
+      expect(client.setUserPropertyCalls, 1);
+      expect(client.userProperties['subscription_tier'], 'pro');
+
+      // Account switch clears cached properties so the new user gets updated.
+      await provider.setUserId('user_b');
+      await provider.setUserProperty(name: 'subscription_tier', value: 'pro');
+      expect(client.setUserPropertyCalls, 2);
+
+      // Logout resets Mixpanel and clears cached properties.
+      await provider.setUserId(null);
+      await provider.setUserProperty(name: 'logged_in', value: '0');
+      expect(client.setUserPropertyCalls, 3);
+
+      // Anonymous -> identified clears cached properties so the People profile receives them.
+      await provider.setUserId('user_c');
+      await provider.setUserProperty(name: 'logged_in', value: '0');
+      expect(client.setUserPropertyCalls, 4);
     });
   });
 }
