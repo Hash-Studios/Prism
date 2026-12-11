@@ -490,9 +490,14 @@ void main() {
     test('a price change loads the config again, so the price shown follows the server', () async {
       final CoinsTestFirestore firestore = CoinsTestFirestore()
         ..docs['economyConfig/current'] = <String, dynamic>{
-          'spend': <String, dynamic>{'dailyChest': 12},
+          'spend': <String, dynamic>{'dailyChest': 8},
         };
       getIt.registerSingleton<FirestoreClient>(firestore);
+      // A fresh config load (within its cache TTL) must not stop the price-change reload.
+      await EconomyConfig.load(force: true);
+      firestore.docs['economyConfig/current'] = <String, dynamic>{
+        'spend': <String, dynamic>{'dailyChest': 12},
+      };
       expect(CoinPolicy.dailyChestPrice, 8);
       reply(
         (_, _) => _refused(

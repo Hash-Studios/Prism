@@ -401,7 +401,6 @@ class AiGenerationRepositoryImpl {
               filters: <FirestoreFilter>[
                 FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId),
               ],
-              limit: limit > 100 ? limit : 100,
               dedupeWindowMs: 2000,
             ),
             (data, docId) => AiGenerationRecord.fromJson(data, fallbackId: docId),

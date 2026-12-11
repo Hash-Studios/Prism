@@ -3026,7 +3026,7 @@ class CoinsService with WidgetsBindingObserver {
     if (!reply.success) {
       _adoptSpinWheelStatus(status);
       // The next recompute reads the price from the config, so reload it or the old price comes back.
-      if (reply.reason == 'spin_wheel_price_changed') unawaited(EconomyConfig.load());
+      if (reply.reason == 'spin_wheel_price_changed') unawaited(EconomyConfig.load(force: true));
       final SpinRefusal? refusal = switch (reply.reason) {
         'spin_wheel_insufficient_balance' => SpinRefusal.insufficientBalance,
         'spin_wheel_daily_limit' => SpinRefusal.dailyLimit,
@@ -3140,7 +3140,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       switch (reply.reason) {
         case 'daily_chest_price_changed':
-          unawaited(EconomyConfig.load());
+          unawaited(EconomyConfig.load(force: true));
           return ChestRefused(ChestRefusal.priceChanged, price: parseInt(toJsonMap(reply.data['status'])['price']));
         case 'daily_chest_already_opened':
           return const ChestRefused(ChestRefusal.alreadyOpened);

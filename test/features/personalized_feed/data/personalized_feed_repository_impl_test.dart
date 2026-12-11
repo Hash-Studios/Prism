@@ -1631,6 +1631,21 @@ void main() {
     expect(_itemIds(result.data?.items ?? const <FeedItemEntity>[]), <String>['visible-doc', 'wall-doc']);
   });
 
+  test('a whereIn(30) creator chunk keeps the recommendation budget of each 10 followed creators', () async {
+    app_state.prismUser = _signedInUser();
+    final _ManyFollowsFirestore firestore = _ManyFollowsFirestore(25);
+    final PersonalizedFeedRepository repository = _repository(
+      firestore: firestore,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+      favourites: _CountingFavourites(),
+    );
+
+    await repository.fetch(_firstPage);
+
+    // 25 creators were 3 slices of 10 with a limit of 10 each, so one whereIn(30) chunk asks for 30.
+    expect(firestore.creatorChunkLimits, <int?>[30]);
+  });
+
   test('following feed does not use the session email graph', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     final _RecordingFirestore firestore = _RecordingFirestore();
@@ -3560,6 +3575,22 @@ class _BlocksLoadedLater extends _EmptyBlocks {
 
   @override
   Future<BlockedCreators> loadBlockedCreators() async => blockedCreators;
+}
+
+class _ManyFollowsFirestore extends _EmptyFirestore {
+  _ManyFollowsFirestore(this.followCount);
+
+  final int followCount;
+  final List<int?> creatorChunkLimits = <int?>[];
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == 'profiles/feed-test-user/following') {
+      return <T>[for (int i = 0; i < followCount; i++) map(<String, dynamic>{}, 'creator-$i')];
+    }
+    if (spec.sourceTag.startsWith('personalized.creator_chunk_')) creatorChunkLimits.add(spec.limit);
+    return <T>[];
+  }
 }
 
 class _FollowingGraphFirestore extends _EmptyFirestore {

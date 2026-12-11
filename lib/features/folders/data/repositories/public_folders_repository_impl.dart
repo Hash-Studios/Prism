@@ -14,7 +14,6 @@ import 'package:Prism/features/folders/domain/entities/public_folder_entity.dart
 import 'package:Prism/features/folders/domain/repositories/public_folders_repository.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
-import 'package:collection/collection.dart';
 import 'package:injectable/injectable.dart';
 
 typedef PublicFolderCallable = Future<Object?> Function(String name, Map<String, Object?> data);
@@ -85,10 +84,11 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
   final FirestoreClient _firestoreClient;
   final PublicFolderCallable _call;
 
-  static const int _whereInLimit = 30;
   static const int _maxFolderItems = 500;
   static const int _maxOwnerFolders = 100;
-  static const int _maxFollowedFolders = 100;
+
+  /// Matches MAX_FOLLOWED_FOLDERS in functions/src/publicFolders.ts.
+  static const int _maxFollowedFolders = 500;
 
   static Future<Object?> _callFunction(String name, Map<String, Object?> data) async =>
       (await appFunctions.httpsCallable(name).call<Object?>(data)).data;
@@ -180,40 +180,16 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
           ),
           (data, docId) => docId,
         );
-        if (ids.isEmpty) return const <PublicFolderEntity>[];
-        final List<List<PublicFolderEntity>> chunks = await Future.wait(
-          ids.slices(_whereInLimit).map((chunk) async {
-            try {
-              return await _firestoreClient.query<PublicFolderEntity>(
-                FirestoreQuerySpec(
-                  collection: FirebaseCollections.publicFolders,
-                  sourceTag: 'public_folders.fetch_followed_batch',
-                  filters: <FirestoreFilter>[
-                    FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: chunk),
-                  ],
-                  limit: chunk.length,
-                  cachePolicy: FirestoreCachePolicy.memoryFirst,
-                ),
-                publicFolderFromDoc,
-              );
-            } catch (error) {
-              // If any single folder in the batch is owned by a blocked user, Firestore denies the batch.
-              // Fall back to per-id reads for that chunk so blocked/private folders are skipped individually.
-              if (mapFirestoreError(error).code != 'permission-denied') rethrow;
-              final List<Result<PublicFolderEntity?>> folders = await Future.wait(chunk.map(fetchFolder));
-              final Object? failure = folders.where((folder) => folder.isFailure).firstOrNull?.failure;
-              if (failure != null) throw failure;
-              return <PublicFolderEntity>[
-                for (final Result<PublicFolderEntity?> folder in folders)
-                  if (folder.data != null) folder.data!,
-              ];
-            }
-          }),
-        );
-        final Map<String, PublicFolderEntity> byId = <String, PublicFolderEntity>{
-          for (final PublicFolderEntity folder in chunks.expand((rows) => rows)) folder.id: folder,
-        };
-        return <PublicFolderEntity>[for (final String id in ids) ?byId[id]];
+        // Per-id reads: the publicFolders read rule checks blocks through resource.data.ownerId, which a batched
+        // `__name__ in` list query cannot satisfy for signed-in readers.
+        final List<Result<PublicFolderEntity?>> folders = await Future.wait(ids.map(fetchFolder));
+        // A private, deleted or blocked folder reads as null and is left out. A failed read fails the whole list.
+        final Object? failure = folders.where((folder) => folder.isFailure).firstOrNull?.failure;
+        if (failure != null) throw failure;
+        return <PublicFolderEntity>[
+          for (final Result<PublicFolderEntity?> folder in folders)
+            if (folder.data != null) folder.data!,
+        ];
       });
 
   @override

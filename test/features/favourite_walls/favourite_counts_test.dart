@@ -101,7 +101,7 @@ void main() {
     await cubit.close();
   });
 
-  testWidgets('local changes cause a single debounced refresh, never a redundant second refetch', (tester) async {
+  testWidgets('local changes cause only two coalesced delayed refreshes, never a speculative total', (tester) async {
     final repository = _Counts();
     final cubit = FavouriteCountsCubit(repository);
     cubit.refreshAfterChange('A');
@@ -117,10 +117,39 @@ void main() {
       'A': const PrismWallpaperStats(favourites: 7),
       'B': const PrismWallpaperStats(favourites: 0),
     });
+    await tester.pump(const Duration(seconds: 6));
+    expect(repository.calls, hasLength(2));
+    expect(repository.forceFlags, <bool>[true, true]);
+    repository.pending[1].complete({
+      'A': const PrismWallpaperStats(favourites: 7),
+      'B': const PrismWallpaperStats(favourites: 0),
+    });
     await tester.pump(const Duration(minutes: 5));
-    expect(repository.calls, hasLength(1));
+    expect(repository.calls, hasLength(2));
     expect(cubit.state, {'A': const PrismWallpaperStats(favourites: 7), 'B': const PrismWallpaperStats(favourites: 0)});
     await cubit.close();
+  });
+
+  testWidgets('a forced batch clears every forced id, so a later plain read is not forced', (tester) async {
+    var now = DateTime(2026);
+    final repository = _Counts();
+    final cubit = FavouriteCountsCubit(repository, now: () => now);
+    addTearDown(cubit.close);
+    cubit.request('A', force: true);
+    cubit.request('B', force: true);
+    await tester.pump(Duration.zero);
+    expect(repository.forceFlags, <bool>[true]);
+    repository.pending.single.complete({
+      'A': const PrismWallpaperStats(favourites: 1),
+      'B': const PrismWallpaperStats(favourites: 1),
+    });
+    await tester.pump(Duration.zero);
+
+    now = now.add(const Duration(days: 1));
+    cubit.request('B');
+    await tester.pump(Duration.zero);
+    expect(repository.calls.last, <String>{'B'});
+    expect(repository.forceFlags.last, isFalse);
   });
 
   testWidgets('errors back off then permit retry', (tester) async {

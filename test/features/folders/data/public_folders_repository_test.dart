@@ -1,5 +1,4 @@
 import 'package:Prism/core/firestore/firestore_error.dart';
-import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/folder_section.dart';
@@ -150,22 +149,18 @@ void main() {
       expect(result.data!.sections, <FolderSection>[const FolderSection(id: 'lock', name: 'Lock screens')]);
     });
 
-    test('fetchFollowedFolders batches reads via whereIn(30) in follow order and caps unbounded queries', () async {
+    test('fetchFollowedFolders reads each folder by id in follow order and caps unbounded queries', () async {
       final List<String> followedIds = List<String>.generate(35, (i) => 'f$i');
       final FakeFirestoreClient firestore = FakeFirestoreClient(
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          'publicFolders': <String, Map<String, dynamic>>{
+            for (final String id in followedIds)
+              id: <String, dynamic>{'ownerId': 'o1', 'name': 'Folder $id', 'itemCount': 1, 'followerCount': 2},
+          },
+        },
         onQuery: (spec) {
           if (spec.sourceTag == 'public_folders.fetch_followed') {
             return <FakeDocRow>[for (final String id in followedIds) (id: id, data: <String, dynamic>{})];
-          }
-          if (spec.sourceTag == 'public_folders.fetch_followed_batch') {
-            final List<Object?> batch = spec.filters.single.value! as List<Object?>;
-            return <FakeDocRow>[
-              for (final Object? id in batch.reversed)
-                (
-                  id: id! as String,
-                  data: <String, dynamic>{'ownerId': 'o1', 'name': 'Folder $id', 'itemCount': 1, 'followerCount': 2},
-                ),
-            ];
           }
           return const <FakeDocRow>[];
         },
@@ -179,18 +174,15 @@ void main() {
 
       expect(followed.isSuccess, isTrue);
       expect(followed.data!.map((f) => f.id).toList(), followedIds);
-      final List<FirestoreQuerySpec> batchSpecs = firestore.querySpecs
-          .where((s) => s.sourceTag == 'public_folders.fetch_followed_batch')
-          .toList();
-      expect(batchSpecs.map((s) => (s.filters.single.value! as List<Object?>).length), <int>[30, 5]);
-      expect(batchSpecs.every((s) => s.filters.single.field == firestoreDocumentIdField), isTrue);
-      expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_followed').limit, isNotNull);
+      // The publicFolders read rule cannot serve a batched `__name__ in` list query to signed-in readers.
+      expect(firestore.querySpecs.where((s) => s.collection == 'publicFolders'), isEmpty);
+      expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_followed').limit, 500);
       expect(
         firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_owner_folders').limit,
         isNotNull,
       );
       expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_items').limit, isNotNull);
-      expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.followed_ids').limit, isNotNull);
+      expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.followed_ids').limit, 500);
     });
   });
 }

@@ -22,6 +22,7 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
   final _refreshIds = <String>{};
   Timer? _batchTimer;
   Timer? _refreshTimer;
+  Timer? _retryTimer;
   bool _fetching = false;
 
   void request(String rawId, {bool force = false}) {
@@ -41,19 +42,25 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     if (!_fetching) _batchTimer ??= Timer(Duration.zero, _flush);
   }
 
-  /// The image write ACK precedes aggregation. Coalesce into a single debounced refresh without inventing a local delta.
+  /// The image write ACK precedes aggregation. Refetch twice (2 s and 8 s), without inventing a local global delta.
   void refreshAfterChange(String rawId) {
     final id = prismStatsId(rawId);
     if (isClosed || id == null) return;
     _refreshIds.add(id);
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer(const Duration(seconds: 2), () {
+    _refreshTimer ??= Timer(const Duration(seconds: 2), () {
       _refreshTimer = null;
-      final ids = Set<String>.of(_refreshIds);
-      _refreshIds.clear();
-      for (final id in ids) {
+      for (final id in _refreshIds) {
         request(id, force: true);
       }
+      _retryTimer?.cancel();
+      _retryTimer = Timer(const Duration(seconds: 6), () {
+        _retryTimer = null;
+        final ids = Set<String>.of(_refreshIds);
+        _refreshIds.clear();
+        for (final id in ids) {
+          request(id, force: true);
+        }
+      });
     });
   }
 
@@ -63,7 +70,9 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     _fetching = true;
     final ids = _pending.take(30).toSet();
     _pending.removeAll(ids);
-    final bool forceRefresh = ids.any(_forced.remove);
+    // Remove every forced id in this batch; `any` would stop at the first and leak the rest.
+    final bool forceRefresh = _forced.intersection(ids).isNotEmpty;
+    _forced.removeAll(ids);
     _inFlight.addAll(ids);
     try {
       final counts = await _repository.fetch(ids, forceRefresh: forceRefresh);
@@ -106,6 +115,7 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
   Future<void> close() {
     _batchTimer?.cancel();
     _refreshTimer?.cancel();
+    _retryTimer?.cancel();
     return super.close();
   }
 }
