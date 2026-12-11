@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { AppStoreLink, PlayStoreLink } from "@/components/download/apk-release-card";
+import { AppStoreLink, PlayStoreLink } from "@/components/download/play-store-link";
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
@@ -54,6 +54,7 @@ export default function AmoledWallpapersPage() {
                       height={PREVIEW_SIZE.height}
                       alt={`${wall.title}, AMOLED wallpaper by ${STUDIO_CREDIT.name}`}
                       loading={index === 0 ? undefined : "lazy"}
+                      fetchPriority={index === 0 ? "high" : undefined}
                       decoding="async"
                       className="h-auto w-full rounded-2xl bg-black ring-1 ring-white/15"
                     />
