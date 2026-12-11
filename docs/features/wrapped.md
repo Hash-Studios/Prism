@@ -11,7 +11,8 @@
 - `--notify` atomically claims the marker and creates the inbox item with a fixed id (`wrapped_2026_{uid}`) before it sends. A crash can drop one push, but it cannot send two. The push obeys `marketingPushes`.
 - A resumed run keeps the end time of the first run. `--restart` removes docs of users no longer eligible.
 - Share images hold no name, email or uid.
-- The job reads about 9 documents per quiet user plus a shared wall index. For 200,000 quiet users that is about 1.8 million reads. Run the dry run first.
+- The job builds only candidates: users with one or more saves, AI walls, folders, approved challenge entries or tips sent in the window. A user with no action cannot be eligible, so the job does not read that user's signals. The candidate scan reads all docs of those sources once per run (about 212,000 reads on 11 December 2026). Run the dry run first.
+- Each Wrapped doc holds the `runId` of the build that wrote it. A resumed run does not write a doc that its own run already wrote.
 
 ## The job (owner approval for `--apply`)
 
@@ -23,11 +24,11 @@ npm run job:wrapped -- --apply --restart  # new build with a new window end; rem
 npm run job:wrapped -- --notify --apply # after a finished build: one push and inbox item for each user
 ```
 
-It pages `usersv2` and moves its checkpoint (`wrappedRuns/2026`) only after every user on the page is written. If it stops, run it again.
+It builds the candidates in uid order, a page at a time, and moves its checkpoint (`wrappedRuns/2026`) only after every user on the page is written. If it stops, run it again. A build counts activity up to the time it starts.
 
 ## Remote Config
 
-`wrapped_2026_enabled`, `wrapped_2026_start`, `wrapped_2026_end`. Defaults: off in release builds, 1 December 2026 to 15 January 2027.
+`wrapped_2026_enabled`, `wrapped_2026_start`, `wrapped_2026_end`. Defaults: off in release builds, 1 December 2026 to 15 January 2027. These keys gate only the Home card. The `prism://wrapped` link and the push open Wrapped for any user with a doc.
 
 ## Launch order
 
@@ -35,8 +36,11 @@ It pages `usersv2` and moves its checkpoint (`wrappedRuns/2026`) only after ever
 2. Deploy functions (`deleteAccount` must remove Wrapped before any doc exists).
 3. Deploy the Cloudflare Worker, so `prismwalls.com/wrapped` opens the app.
 4. Run the job with `--apply`, after the owner's OK.
-5. On 1 December, set `wrapped_2026_enabled` to `true` in Remote Config.
-6. Run the job with `--notify --apply`.
+5. Set `wrapped_2026_enabled` to `true` in Remote Config. Publish `wrapped_2026_start` and `wrapped_2026_end` too.
+6. Run the job with `--notify --apply`, after the owner's OK.
+7. To count all of December, run `--apply --restart` on or after 1 January 2027, before the window ends. The restart keeps `notifiedAt`, so it sends no second push.
+
+Steps 1 to 4 were done on 11 December 2026. Step 4: 523 candidates, 21 Wrapped docs, 4 minutes 14 seconds.
 
 ## Testing tricks
 
