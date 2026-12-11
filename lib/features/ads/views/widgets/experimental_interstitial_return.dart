@@ -37,12 +37,16 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
   String _version = '';
   bool _returning = false;
   bool _loading = false;
+  bool _preloadInFlight = false;
+  StreamSubscription<void>? _sessionSubscription;
 
   @override
   void initState() {
     super.initState();
     _service.consumeSuccessfulWallpaperAction();
+    _service.wallpaperActionListenable.addListener(_onWallpaperAction);
     AdConsent.instance.invalidationListeners.add(_invalidate);
+    _sessionSubscription = _service.watchEligibilityChanges().listen((_) => _invalidate());
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -59,9 +63,13 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
     if (_returning) return;
     if (!_active) {
       _invalidate();
-    } else if (!_loading && _ad == null) {
-      unawaited(_preload());
     }
+  }
+
+  void _onWallpaperAction() {
+    if (_returning || !_active || _loading || _ad != null) return;
+    if (!_service.config.enabled(AdExperimentFormat.interstitial)) return;
+    unawaited(_preload());
   }
 
   @override
@@ -73,9 +81,16 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _sync();
 
+  void _detachListeners() {
+    AdConsent.instance.invalidationListeners.remove(_invalidate);
+    unawaited(_sessionSubscription?.cancel());
+    _sessionSubscription = null;
+  }
+
   void _invalidate() {
     _generation++;
     _loading = false;
+    _preloadInFlight = false;
     _ad?.dispose();
     _ad = null;
   }
@@ -99,33 +114,41 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
 
   Future<void> _preload() async {
     _loading = true;
+    _preloadInFlight = true;
     final generation = _generation;
-    if (widget.android == null && !Platform.isAndroid && !Platform.isIOS) return;
-    if (!await _service.permits(AdExperimentFormat.interstitial, active: true, action: true)) return;
+    bool awaitingCallback = false;
     try {
-      await _service.initializeAds();
-    } catch (_) {
-      return;
-    }
-    final config = _service.config;
-    final id = config.unitId(AdExperimentFormat.interstitial, android: widget.android ?? Platform.isAndroid);
-    final bucket = await _service.bucket();
-    if (!_active || generation != _generation || id.isEmpty || bucket == null) return;
-    _bucket = bucket;
-    _version = config.version;
-    _event('requested');
-    try {
+      if (widget.android == null && !Platform.isAndroid && !Platform.isIOS) return;
+      if (!await _service.permits(AdExperimentFormat.interstitial, active: true, action: true)) return;
+      if (generation != _generation || (!_active && !_returning)) return;
+      try {
+        await _service.initializeAds();
+      } catch (_) {
+        return;
+      }
+      final config = _service.config;
+      final id = config.unitId(AdExperimentFormat.interstitial, android: widget.android ?? Platform.isAndroid);
+      final bucket = await _service.bucket();
+      if (generation != _generation || (!_active && !_returning) || id.isEmpty || bucket == null) return;
+      _bucket = bucket;
+      _version = config.version;
+      _event('requested');
       final callback = InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
-          if (!_active || generation != _generation) {
+          if (generation != _generation || (!_active && !_returning)) {
             ad.dispose();
             return;
           }
+          _preloadInFlight = false;
           _ad = ad;
           _event('loaded');
         },
-        onAdFailedToLoad: (_) => _event('no_fill'),
+        onAdFailedToLoad: (_) {
+          if (generation == _generation) _preloadInFlight = false;
+          _event('no_fill');
+        },
       );
+      awaitingCallback = true;
       await (widget.loadAd?.call(id, callback) ??
           InterstitialAd.load(
             adUnitId: id,
@@ -133,36 +156,42 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
             adLoadCallback: callback,
           ));
     } catch (_) {
+      awaitingCallback = false;
       _event('failed');
+    } finally {
+      if (!awaitingCallback && generation == _generation) {
+        _preloadInFlight = false;
+      }
     }
   }
 
   Future<void> _showAfterReturn() async {
-    final ad = _ad;
-    _ad = null;
-    if (ad == null) {
-      AdConsent.instance.invalidationListeners.remove(_invalidate);
+    if (_ad == null && !_preloadInFlight) {
+      _detachListeners();
       return;
     }
     final generation = _generation;
     final grid = widget.grid;
     await Future<void>.delayed(const Duration(milliseconds: 500));
+    final ad = _ad;
+    _ad = null;
+    _detachListeners();
+    if (ad == null) {
+      // Discard any late load that finishes after the return window has passed.
+      _generation++;
+      _preloadInFlight = false;
+      return;
+    }
     if (generation != _generation ||
         !grid.mounted ||
         ModalRoute.of(grid)?.isCurrent != true ||
         !TickerMode.valuesOf(grid).enabled ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-        !await _service.permits(AdExperimentFormat.interstitial, active: true, action: true) ||
-        generation != _generation ||
-        !grid.mounted ||
-        ModalRoute.of(grid)?.isCurrent != true ||
-        !TickerMode.valuesOf(grid).enabled ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-      AdConsent.instance.invalidationListeners.remove(_invalidate);
+        AdConsent.instance.privacyOptionsOpen ||
+        !_service.config.enabled(AdExperimentFormat.interstitial)) {
       ad.dispose();
       return;
     }
-    AdConsent.instance.invalidationListeners.remove(_invalidate);
     ad.onPaidEvent = (_, value, precision, currency) =>
         _event('paid', value: value, precision: precision.name, currency: currency);
     ad.fullScreenContentCallback = FullScreenContentCallback<InterstitialAd>(
@@ -188,8 +217,9 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _service.wallpaperActionListenable.removeListener(_onWallpaperAction);
     if (!_returning) {
-      AdConsent.instance.invalidationListeners.remove(_invalidate);
+      _detachListeners();
       _invalidate();
       _service.consumeSuccessfulWallpaperAction();
     }
@@ -204,7 +234,7 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
       if (_service.consumeSuccessfulWallpaperAction()) {
         unawaited(_showAfterReturn());
       } else {
-        AdConsent.instance.invalidationListeners.remove(_invalidate);
+        _detachListeners();
         _invalidate();
       }
     },

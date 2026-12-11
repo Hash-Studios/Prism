@@ -412,6 +412,7 @@ class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[]);
 }
 
@@ -428,6 +429,7 @@ class _HangingWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<WallhavenWallpaper>>>().future;
 }
 
@@ -450,6 +452,7 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.success(<PexelsWallpaper>[]);
 }
 
@@ -466,6 +469,7 @@ class _InterestWallhaven extends _EmptyWallhaven {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[
     WallhavenWallpaper(
       core: WallpaperCore(
@@ -495,6 +499,7 @@ class _ToggleWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async {
     queries.add(categoryName);
     return fail ? Result.error(const UnknownFailure('offline')) : Result.success(<WallhavenWallpaper>[]);
@@ -512,6 +517,7 @@ class _TogglePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => fail ? Result.error(const UnknownFailure('offline')) : Result.success(<PexelsWallpaper>[]);
 }
 
@@ -528,6 +534,7 @@ class _OfflineWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -540,6 +547,7 @@ class _OfflinePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -567,6 +575,7 @@ class _HangingPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<PexelsWallpaper>>>().future;
 }
 

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -42,6 +43,7 @@ class PhotoWallpaperRepository {
     Future<String?> Function()? readPending,
     Future<void> Function(String? json)? writePending,
     void Function(int balance)? onBalance,
+    String Function()? nextRequestId,
   ]) : _pick = pick ?? _pickFromGallery,
        _measure = measure ?? _uprightSize,
        _toUploadJpeg = toUploadJpeg ?? _uploadJpegOf,
@@ -49,7 +51,8 @@ class PhotoWallpaperRepository {
        _lookup = lookup ?? _lookupCallable,
        _readPending = readPending ?? _readPendingSetting,
        _writePending = writePending ?? _writePendingSetting,
-       _onBalance = onBalance ?? _applyServerBalance;
+       _onBalance = onBalance ?? _applyServerBalance,
+       _nextRequestId = nextRequestId ?? AnalyticsCorrelation.newId;
 
   final Future<Uint8List?> Function() _pick;
   final Future<PhotoSize> Function(Uint8List bytes) _measure;
@@ -57,6 +60,9 @@ class PhotoWallpaperRepository {
   final PhotoJobCall _call;
   final PhotoJobCall _lookup;
   final void Function(int balance) _onBalance;
+  final String Function() _nextRequestId;
+  final Map<({String userId, String requestId}), String> _replacedRequestIds =
+      <({String userId, String requestId}), String>{};
 
   /// Applies the coin balance a job result carries, then returns [data] unchanged.
   Object? _withBalance(Object? data, ({String userId, int session})? owner) {
@@ -116,13 +122,41 @@ class PhotoWallpaperRepository {
     await _writePending(jsonEncode(jobs.values.map((PendingPhotoJob pending) => pending.toJson()).toList()));
   });
 
+  /// Updates a saved pending job from [oldRequestId] to [newRequestId] after `getPhotoWallpaper` closed [oldRequestId].
+  /// Returns false when no pending job for [oldRequestId] is saved, so the caller never retries with a fresh ID that
+  /// has no recovery record.
+  Future<bool> _replacePendingRequestId({
+    required String userId,
+    required String oldRequestId,
+    required String newRequestId,
+  }) => _serializePending(() async {
+    final Map<String, PendingPhotoJob> jobs = await _readPendingJobs();
+    final PendingPhotoJob? existing = jobs[userId];
+    if (existing == null || existing.requestId != oldRequestId) return false;
+    jobs[userId] = PendingPhotoJob(
+      userId: existing.userId,
+      requestId: newRequestId,
+      mode: existing.mode,
+      target: existing.target,
+    );
+    await _writePending(jsonEncode(jobs.values.map((PendingPhotoJob pending) => pending.toJson()).toList()));
+    _replacedRequestIds[(userId: userId, requestId: oldRequestId)] = newRequestId;
+    return true;
+  });
+
   /// Removes only the completed request, leaving other accounts and newer requests untouched.
   Future<void> clearPending({required String userId, required String requestId}) => _serializePending(() async {
     final Map<String, PendingPhotoJob> jobs = await _readPendingJobs();
-    if (jobs[userId]?.requestId != requestId) return;
+    final String? storedId = jobs[userId]?.requestId;
+    final String? replacedId = _replacedRequestIds[(userId: userId, requestId: requestId)];
+    if (storedId != requestId && (replacedId == null || storedId != replacedId)) return;
     jobs.remove(userId);
     await _writePending(
       jobs.isEmpty ? null : jsonEncode(jobs.values.map((PendingPhotoJob pending) => pending.toJson()).toList()),
+    );
+    _replacedRequestIds.remove((userId: userId, requestId: requestId));
+    _replacedRequestIds.removeWhere(
+      (({String userId, String requestId}) key, String value) => key.userId == userId && value == storedId,
     );
   });
 
@@ -172,8 +206,38 @@ class PhotoWallpaperRepository {
   /// [bytes] with its upright size. Throws when they cannot be decoded.
   Future<PhotoSource> source(Uint8List bytes) async => PhotoSource(bytes: bytes, size: await _measure(bytes));
 
-  /// Runs [job] once, and once more with the same [requestId] when the connection drops. The server replays a
-  /// finished job for the same requestId, so the retry never charges twice.
+  /// Checks `getPhotoWallpaper` before re-uploading a multi-MB base64 payload on retry.
+  /// Returns a resolved [PhotoJobState] when the server already has the job (`succeeded`, `failed`, or `running`),
+  /// or `null` when a retry upload is needed (with `closedOriginal: true` when the server closed [requestId]).
+  Future<({PhotoJobState? resolved, bool closedOriginal})> _checkServerBeforeRetry(
+    String requestId,
+    ({String userId, int session})? owner,
+  ) async {
+    try {
+      final Object? data = _withBalance(await _lookup(<String, Object?>{'requestId': requestId}), owner);
+      if (data is Map) {
+        final Object? state = data['state'];
+        if (state == 'unknown') return (resolved: null, closedOriginal: true);
+        if (state == 'running') {
+          return (
+            resolved: const PhotoJobFailed(reason: PhotoJobFailure.inProgress, charged: false, refunded: false),
+            closedOriginal: false,
+          );
+        }
+        if (state == 'succeeded' || state == 'failed') {
+          return (resolved: parsePhotoJobResult(data), closedOriginal: false);
+        }
+      }
+    } catch (error) {
+      logger.w('[PhotoWallpaper] pre-retry job lookup failed (${error.runtimeType})');
+    }
+    return (resolved: null, closedOriginal: false);
+  }
+
+  /// Runs [job], and if the connection drops checks `getPhotoWallpaper` first before re-uploading the base64 image.
+  /// When the server already received the job (`running`, `succeeded`, or `failed`), returns its state without
+  /// re-uploading the payload. When `getPhotoWallpaper` returns `unknown` (closing the original [requestId]), retries
+  /// once with a fresh request ID.
   Future<PhotoJobState> run(
     PhotoJob job, {
     required String requestId,
@@ -207,21 +271,53 @@ class PhotoWallpaperRepository {
       if (job.style case final AiStylePreset style) 'styleId': style.apiValue,
       'image': base64Encode(jpeg),
     };
+    Map<String, Object?> activePayload = payload;
     for (int attempt = 0; ; attempt++) {
       if (_ownerChanged(owner)) {
         return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
       }
       try {
-        return parsePhotoJobResult(_withBalance(await _call(payload), owner));
+        return parsePhotoJobResult(_withBalance(await _call(activePayload), owner));
       } on FirebaseFunctionsException catch (error) {
         logger.w('[PhotoWallpaper] job call failed: ${error.code}');
         final bool dropped = const <String>{'deadline-exceeded', 'unavailable', 'internal'}.contains(error.code);
-        if (dropped && attempt == 0) continue;
-        return photoJobFailureFor(error.code, error.message);
+        if (!dropped || attempt > 0) return photoJobFailureFor(error.code, error.message);
       } catch (error) {
         logger.w('[PhotoWallpaper] job call failed (${error.runtimeType})');
-        if (attempt == 0) continue;
+        if (attempt > 0) {
+          return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+        }
+      }
+      if (_ownerChanged(owner)) {
         return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+      }
+      final ({PhotoJobState? resolved, bool closedOriginal}) check = await _checkServerBeforeRetry(requestId, owner);
+      if (_ownerChanged(owner)) {
+        return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+      }
+      if (check.resolved case final PhotoJobState state?) {
+        return state;
+      }
+      if (check.closedOriginal) {
+        final String retryRequestId = _nextRequestId();
+        if (owner != null) {
+          final bool persisted;
+          try {
+            persisted = await _replacePendingRequestId(
+              userId: owner.userId,
+              oldRequestId: requestId,
+              newRequestId: retryRequestId,
+            );
+          } catch (error) {
+            logger.w('[PhotoWallpaper] pending job update before retry failed (${error.runtimeType})');
+            return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+          }
+          if (!persisted) {
+            logger.w('[PhotoWallpaper] no pending job to move to the retry request ID');
+            return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+          }
+        }
+        activePayload = <String, Object?>{...payload, 'requestId': retryRequestId};
       }
     }
   }

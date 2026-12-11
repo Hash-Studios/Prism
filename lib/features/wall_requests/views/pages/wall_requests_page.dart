@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/events/analytics_enums.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -223,6 +224,7 @@ class _FilledWalls extends StatelessWidget {
                     borderRadius: BorderRadius.circular(PrismRadius.sm),
                     child: CachedNetworkImage(
                       imageUrl: wall.filledWallThumb,
+                      cacheManager: PrismImageCache.instance,
                       fit: BoxFit.cover,
                       placeholder: (BuildContext context, String _) => ColoredBox(color: cs.surfaceContainerHighest),
                       errorWidget: (BuildContext context, String _, Object _) =>

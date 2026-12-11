@@ -9,6 +9,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/wrapped/biz/bloc/wrapped_bloc.j.dart';
 import 'package:Prism/features/wrapped/domain/wrapped.dart';
 import 'package:Prism/features/wrapped/views/widgets/wrapped_card_view.dart';
@@ -256,7 +257,7 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
       _finished = true;
       analytics.track(const WrappedFinishedEvent());
     }
-    if (index + 1 < _cards.length) {
+    if (!LowDataMode.enabled.value && index + 1 < _cards.length) {
       for (final String url in wrappedCardImages(_cards[index + 1])) {
         if (url.isNotEmpty) {
           unawaited(

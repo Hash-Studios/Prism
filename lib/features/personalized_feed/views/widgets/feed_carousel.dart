@@ -23,6 +23,7 @@ import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/views/widgets/drop_carousel_slide.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_hero_card.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_wall_tile.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/features/trending/views/widgets/boosted_tag.dart';
@@ -140,10 +141,15 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    LowDataMode.enabled.addListener(_onLowDataModeChanged);
     _scheduleDropEnd();
     _scheduleSeasonEnd();
     _wrappedUid = _currentWrappedUid;
     _refreshWrapped();
+  }
+
+  void _onLowDataModeChanged() {
+    if (mounted) setState(() {});
   }
 
   String get _currentWrappedUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
@@ -211,6 +217,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    LowDataMode.enabled.removeListener(_onLowDataModeChanged);
     _dropEndTimer?.cancel();
     _seasonEndTimer?.cancel();
     _settleTimer?.cancel();
@@ -422,8 +429,8 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
             viewportFraction: 1 / columns,
             padEnds: columns == 1,
             // The Home tab stays built under other tabs and pushed routes. Only turn pages that someone can see, and
-            // not while they settle after a touch or a tab change.
-            autoPlay: moving && !context.reduceMotion && _visible && !_settling,
+            // not while they settle after a touch or a tab change, or in Data saver mode.
+            autoPlay: moving && !context.reduceMotion && !LowDataMode.enabled.value && _visible && !_settling,
             autoPlayInterval: const Duration(seconds: 5),
             autoPlayCurve: PrismCurves.move,
             autoPlayAnimationDuration: PrismDurations.base,
