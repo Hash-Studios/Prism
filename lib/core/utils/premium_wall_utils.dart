@@ -1,14 +1,7 @@
-List<String>? _cachedPremiumSource;
 List<String> _cachedPremiumSnapshot = const <String>[];
 Set<String> _cachedPremiumSet = const <String>{};
 
 Set<String> _premiumCollectionSet(List<String> premiumCollections) {
-  if (identical(premiumCollections, _cachedPremiumSource) &&
-      premiumCollections.length == _cachedPremiumSnapshot.length &&
-      identical(premiumCollections.first, _cachedPremiumSnapshot.first) &&
-      identical(premiumCollections.last, _cachedPremiumSnapshot.last)) {
-    return _cachedPremiumSet;
-  }
   if (premiumCollections.length == _cachedPremiumSnapshot.length) {
     bool same = true;
     for (int i = 0; i < premiumCollections.length; i++) {
@@ -19,11 +12,9 @@ Set<String> _premiumCollectionSet(List<String> premiumCollections) {
       }
     }
     if (same) {
-      _cachedPremiumSource = premiumCollections;
       return _cachedPremiumSet;
     }
   }
-  _cachedPremiumSource = premiumCollections;
   _cachedPremiumSnapshot = List<String>.of(premiumCollections, growable: false);
   return _cachedPremiumSet = Set<String>.of(premiumCollections);
 }

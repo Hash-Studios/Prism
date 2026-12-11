@@ -236,8 +236,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   _PrimedPage? _inFlightPageOne;
   int _feedGeneration = 0;
 
-  String _primeKey() =>
-      '${_primeContextKey()}|${_tasteSignals.revision}:${_tasteSignals.version}|${_impressions.revision}:${_impressions.version}';
+  String _primeKey() {
+    final int utcDay = _now().toUtc().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+    return '${_primeContextKey()}|$utcDay|${_tasteSignals.revision}:${_tasteSignals.version}|${_impressions.revision}:${_impressions.version}';
+  }
 
   String _primeContextKey() => <Object?>[
     _cacheScope,
