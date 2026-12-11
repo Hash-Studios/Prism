@@ -64,7 +64,8 @@ class OfflineAssetStore {
       await _discardRecord(source, record, retained);
     }
     try {
-      final cached = await _cacheManager.getFileFromCache(source);
+      final String cacheKey = stableCacheKey(source) ?? source;
+      final cached = await _cacheManager.getFileFromCache(cacheKey);
       if (cached != null && await _verifiedFile(cached.file)) return cached.file;
     } on Exception {
       return null;
@@ -76,11 +77,39 @@ class OfflineAssetStore {
     final local = await lookup(source);
     if (local != null) return local;
     if (!allowNetwork) throw OfflineAssetUnavailableException(source);
-    final downloaded = await _cacheManager.getSingleFile(source);
+    final String? stableKey = stableCacheKey(source);
+    final downloaded = stableKey == null
+        ? await _cacheManager.getSingleFile(source)
+        : await _cacheManager.getSingleFile(source, key: stableKey);
     if (!await _verifiedFile(downloaded)) {
       throw const FormatException('The downloaded asset is empty, unreadable, or not a supported image.');
     }
     return downloaded;
+  }
+
+  /// Returns a stable cache key for presigned S3/R2 URLs by stripping volatile `X-Amz-*` query parameters so repeat
+  /// lookups for the same object hit disk cache instead of evicting other entries. Returns null for non-presigned URLs.
+  static String? stableCacheKey(String source) {
+    final Uri? uri = Uri.tryParse(source);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.queryParameters.isEmpty) {
+      return null;
+    }
+    final bool hasAmzParams = uri.queryParameters.keys.any((String key) => key.toLowerCase().startsWith('x-amz-'));
+    if (!hasAmzParams) return null;
+    final Map<String, List<String>> kept = <String, List<String>>{};
+    for (final MapEntry<String, List<String>> entry in uri.queryParametersAll.entries) {
+      if (!entry.key.toLowerCase().startsWith('x-amz-')) {
+        kept[entry.key] = entry.value;
+      }
+    }
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: kept.isEmpty ? null : kept,
+    ).toString();
   }
 
   Future<File> retain(String source, {File? file}) {

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
@@ -39,8 +41,17 @@ class LiveWallVideo extends StatefulWidget {
   /// The longest a card waits for its old player to close before another card may play.
   static const Duration releaseBudget = Duration(seconds: 2);
 
-  static VideoPlayerController Function(Uri url) createController = (url) =>
+  static VideoPlayerController _defaultCreateController(Uri url) =>
       VideoPlayerController.networkUrl(url, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+
+  static VideoPlayerController Function(Uri url) createController = _defaultCreateController;
+
+  static VideoPlayerController Function(File file) createFileController = (file) =>
+      VideoPlayerController.file(file, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+
+  /// Resolves a live wall URL to a local cached video file before falling back to [createController].
+  @visibleForTesting
+  static Future<File?> Function(Uri url)? resolveCachedFile;
 
   @override
   State<LiveWallVideo> createState() => _LiveWallVideoState();
@@ -55,6 +66,8 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
   VideoPlayerController? _controller;
   Future<bool>? _initializationFuture;
   Future<void>? _releaseFuture;
+  int _loadGeneration = 0;
+  bool _resolvingFile = false;
   bool _visible = false;
   bool _userPaused = false;
   bool _userStarted = false;
@@ -183,7 +196,35 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
       return;
     }
     if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
-    final VideoPlayerController controller = _controller ??= _create();
+    VideoPlayerController? controller = _controller;
+    if (controller == null) {
+      final Future<File?> Function(Uri url)? resolver =
+          LiveWallVideo.resolveCachedFile ??
+          (identical(LiveWallVideo.createController, LiveWallVideo._defaultCreateController)
+              ? PrismLiveVideoCache.resolveFile
+              : null);
+      if (resolver != null) {
+        if (_resolvingFile) return;
+        _resolvingFile = true;
+        final int generation = ++_loadGeneration;
+        final Uri uri = Uri.parse(widget.live.videoUrl);
+        File? cached;
+        try {
+          cached = await resolver(uri);
+        } catch (_) {
+          cached = null;
+        }
+        _resolvingFile = false;
+        if (!mounted || generation != _loadGeneration || !_shouldPlay || _controller != null) return;
+        if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
+        controller = _controller = _attach(
+          cached != null ? LiveWallVideo.createFileController(cached) : LiveWallVideo.createController(uri),
+        );
+        if (mounted) setState(() {});
+      } else {
+        controller = _controller = _attach(LiveWallVideo.createController(Uri.parse(widget.live.videoUrl)));
+      }
+    }
     if (!controller.value.isInitialized) return;
     await controller.play();
     if (!_tracked) {
@@ -192,8 +233,7 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
     }
   }
 
-  VideoPlayerController _create() {
-    final VideoPlayerController controller = LiveWallVideo.createController(Uri.parse(widget.live.videoUrl));
+  VideoPlayerController _attach(VideoPlayerController controller) {
     controller.addListener(_onValue);
     final Future<bool> initialization = _initialize(controller);
     _initializationFuture = initialization;
@@ -229,6 +269,8 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
   }
 
   Future<void> _release({bool rebuild = true}) {
+    _loadGeneration++;
+    _resolvingFile = false;
     final Future<void>? release = _releaseFuture;
     if (release != null) return release;
     final VideoPlayerController? controller = _controller;

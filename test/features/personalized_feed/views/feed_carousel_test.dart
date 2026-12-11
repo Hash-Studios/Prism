@@ -16,6 +16,7 @@ import 'package:Prism/features/drops/views/widgets/drop_carousel_slide.dart';
 import 'package:Prism/features/navigation/views/widgets/bottom_nav_bar.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_carousel.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_hero_card.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/startup/domain/entities/startup_config_entity.dart';
 import 'package:Prism/features/startup/domain/repositories/startup_repository.dart';
 import 'package:Prism/features/theme_mode/biz/bloc/theme_bloc.j.dart';
@@ -1211,5 +1212,20 @@ void main() {
 
       verify(() => themeBloc.add(const ThemeEvent.lightThemeChanged(themeId: prismWinterLightThemeId))).called(1);
     });
+  });
+
+  testWidgets('Data saver mode disables carousel autoPlay and resumes when turned off', (tester) async {
+    LowDataMode.enabled.value = true;
+    addTearDown(() => LowDataMode.enabled.value = false);
+    await pumpCarousel(tester, <PrismFeedItem>[_wall('a')], reduceMotion: false);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    expect(tester.widget<CarouselSlider>(find.byType(CarouselSlider)).options.autoPlay, isFalse);
+
+    LowDataMode.enabled.value = false;
+    await tester.pump();
+
+    expect(tester.widget<CarouselSlider>(find.byType(CarouselSlider)).options.autoPlay, isTrue);
   });
 }

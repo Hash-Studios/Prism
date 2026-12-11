@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
@@ -14,6 +15,7 @@ import '../../helpers/fake_video_controller.dart';
 import '../../support/fake_app_analytics.dart';
 
 final VideoPlayerController Function(Uri url) _defaultCreateController = LiveWallVideo.createController;
+final VideoPlayerController Function(File file) _defaultCreateFileController = LiveWallVideo.createFileController;
 
 Widget _app(Widget child, {TextScaler textScaler = TextScaler.noScaling, bool reducedMotion = false}) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -45,6 +47,8 @@ void main() {
 
   tearDown(() {
     LiveWallVideo.createController = _defaultCreateController;
+    LiveWallVideo.createFileController = _defaultCreateFileController;
+    LiveWallVideo.resolveCachedFile = null;
     AnalyticsRuntime.reset();
     LowDataMode.enabled.value = false;
   });
@@ -314,6 +318,68 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(controller.disposed, isTrue);
+  });
+
+  group('shared live video disk cache', () {
+    testWidgets('plays from cached file via createFileController instead of streaming over network', (tester) async {
+      final List<File> fileCalls = <File>[];
+      final File cached = File('/tmp/prism_live_cached.mp4');
+      LiveWallVideo.resolveCachedFile = (_) async => cached;
+      LiveWallVideo.createFileController = (File file) {
+        fileCalls.add(file);
+        return FakeVideoController(Uri.file(file.path));
+      };
+
+      await tester.pumpWidget(
+        _app(Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.detail)))),
+      );
+      await _settle(tester);
+
+      expect(fileCalls.map((File f) => f.path), <String>[cached.path]);
+      expect(FakeVideoController.created, hasLength(1));
+      expect(FakeVideoController.created.single.playCalls, greaterThanOrEqualTo(1));
+    });
+
+    testWidgets('falls back to network streaming when cache resolution returns null or throws', (tester) async {
+      final List<Uri> networkCalls = <Uri>[];
+      LiveWallVideo.resolveCachedFile = (_) => Future<File?>.error(StateError('cache unavailable'));
+      LiveWallVideo.createController = (Uri uri) {
+        networkCalls.add(uri);
+        return FakeVideoController(uri);
+      };
+
+      await tester.pumpWidget(
+        _app(Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.detail)))),
+      );
+      await _settle(tester);
+
+      expect(networkCalls, hasLength(1));
+      expect(FakeVideoController.created, hasLength(1));
+      expect(FakeVideoController.created.single.playCalls, greaterThanOrEqualTo(1));
+    });
+
+    testWidgets('does not create or leak a controller if disposed while cache fetch is in flight', (tester) async {
+      final Completer<File?> pending = Completer<File?>();
+      final List<File> fileCalls = <File>[];
+      LiveWallVideo.resolveCachedFile = (_) => pending.future;
+      LiveWallVideo.createFileController = (File file) {
+        fileCalls.add(file);
+        return FakeVideoController(Uri.file(file.path));
+      };
+
+      await tester.pumpWidget(
+        _app(Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.detail)))),
+      );
+      await _settle(tester);
+      await tester.pumpWidget(_app(const SizedBox.shrink()));
+      await _settle(tester);
+
+      pending.complete(File('/tmp/late.mp4'));
+      await _settle(tester);
+
+      expect(fileCalls, isEmpty);
+      expect(FakeVideoController.created, isEmpty);
+    });
   });
 }
 

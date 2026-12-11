@@ -7,6 +7,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/taste_quiz/biz/bloc/taste_quiz_bloc.j.dart';
@@ -113,14 +114,22 @@ class _QuizImages {
 
   ImageProvider thumbnail(QuizWall wall) => _sized(wall.item.thumbnailUrl, PrismImageCache.instance);
 
-  /// The same full-quality preview the wallpaper screen shows.
-  ImageProvider full(QuizWall wall) =>
-      _sized(WallpaperDisplaySource.of(wall.item).bestLink, PrismFullImageCache.instance);
+  /// Tile-appropriate sharp preview: for Pexels half-width tiles (~540-600px physical), `portrait` (800x1200) is
+  /// already sharper than the tile and reuses [PrismImageCache], avoiding multi-MB 4K downloads.
+  ImageProvider full(QuizWall wall) {
+    if (wall.item case PexelsFeedItem(:final wallpaper)) {
+      final String portrait = wallpaper.src?.portrait?.trim() ?? '';
+      final String url = portrait.isNotEmpty ? portrait : wall.item.thumbnailUrl;
+      return _sized(url, PrismImageCache.instance);
+    }
+    return _sized(WallpaperDisplaySource.of(wall.item).bestLink, PrismFullImageCache.instance);
+  }
 
   ImageProvider _sized(String url, BaseCacheManager cache) =>
       ResizeImage(CachedNetworkImageProvider(url.trim(), cacheManager: cache), width: _cacheWidth);
 
-  /// Loads both walls of [round]. Once a thumbnail is cached, [onLook] gets how that wall looks.
+  /// Loads thumbnails for [round] and measures each wall's look. Avoids speculatively downloading raw 4K/2560px
+  /// originals for upcoming rounds; the visible round loads its sharp layer on demand.
   void prefetch(BuildContext context, QuizRound round, ValueChanged<(String, WallLook)> onLook) {
     final Future<WallLook?> Function(String url) measure = TasteQuizView.measureLookOverride ?? measureWallLook;
     for (final QuizWall wall in <QuizWall>[round.left, round.right]) {
@@ -133,8 +142,6 @@ class _QuizImages {
           if (look != null) onLook((wall.key, look));
         }),
       );
-      // Data saver keeps to thumbnails. The thumbnail still loads, so the wall can be measured.
-      if (!LowDataMode.enabled.value) unawaited(precacheImage(full(wall), context, onError: (_, _) {}));
     }
   }
 }

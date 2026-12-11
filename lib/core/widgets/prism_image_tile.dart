@@ -280,6 +280,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
               _fileImage(localFile, _decodeHeight(context, constraints), fallbackUrl: url),
         );
       }
+      if (snapshot.connectionState == ConnectionState.waiting) return _placeholder();
       return _image(context, url, fallback: widget.fallbackUrl);
     },
   );

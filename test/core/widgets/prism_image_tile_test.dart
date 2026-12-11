@@ -75,9 +75,7 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  testWidgets('shows the network image while lookup is pending, then the retained original at tile size', (
-    tester,
-  ) async {
+  testWidgets('waits for local-file lookup with placeholder instead of firing a premature network GET', (tester) async {
     const String thumbnail = 'https://example.com/thumb.jpg';
     const String original = 'https://example.com/original.jpg';
     final File retainedImage = File('${directory.path}/retained.gif')
@@ -92,9 +90,8 @@ void main() {
       const MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-
         home: MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
+          data: MediaQueryData(disableAnimations: true),
           child: SizedBox(
             width: 160,
             height: 240,
@@ -104,8 +101,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(CachedNetworkImage), findsOneWidget);
-    verify(() => cache.getFileStream(thumbnail, withProgress: true)).called(1);
+    expect(find.byType(CachedNetworkImage), findsNothing);
+    verifyNever(() => cache.getFileStream(thumbnail, withProgress: true));
 
     lookup.complete(retainedImage);
     await _pumpUntilRetainedImage(tester);
@@ -115,6 +112,41 @@ void main() {
     expect((resizedImage.imageProvider as FileImage).file.path, retainedImage.path);
     expect(resizedImage.height, 180);
     expect(find.byType(CachedNetworkImage), findsNothing);
+    verifyNever(() => cache.getFileStream(thumbnail, withProgress: true));
+  });
+
+  testWidgets('mounts CachedNetworkImage once local-file lookup resolves to null', (tester) async {
+    const String thumbnail = 'https://example.com/thumb-miss.jpg';
+    const String original = 'https://example.com/original-miss.jpg';
+    final Completer<File?> lookup = Completer<File?>();
+    final StreamController<FileResponse> networkResponse = StreamController<FileResponse>.broadcast();
+    addTearDown(networkResponse.close);
+    OfflineAssetStore.testOverride = _PendingOfflineAssetStore(original, lookup.future);
+    when(() => cache.getFileStream(thumbnail, withProgress: true)).thenAnswer((_) => networkResponse.stream);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: SizedBox(
+            width: 160,
+            height: 240,
+            child: PrismImageTile(url: thumbnail, fallbackUrl: original, memCacheHeight: 180),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CachedNetworkImage), findsNothing);
+    verifyNever(() => cache.getFileStream(thumbnail, withProgress: true));
+
+    lookup.complete(null);
+    await _pumpUntil(tester, find.byType(CachedNetworkImage));
+
+    expect(find.byType(CachedNetworkImage), findsOneWidget);
+    verify(() => cache.getFileStream(thumbnail, withProgress: true)).called(1);
   });
 
   group('cachedFullUrl', () {
@@ -319,6 +351,7 @@ void main() {
       ),
     );
     imageInfo.complete(ImageInfo(image: image.clone()));
+    await _pumpUntil(tester, find.byType(RawImage));
     await tester.pumpAndSettle();
     expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
     expect(tester.getSize(find.byType(RawImage)), const Size(200, 400));
