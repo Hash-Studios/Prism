@@ -42,7 +42,38 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     if (!_fetching) _batchTimer ??= Timer(Duration.zero, _flush);
   }
 
-  /// The image write ACK precedes aggregation. Refetch twice (2 s and 8 s), without inventing a local global delta.
+  /// Optimistically updates the cached favourite count for [rawId] by [delta] at 0ms,
+  /// clamping at 0. Only adjusts entries already present in state so unknown totals stay unknown
+  /// until fetched; server refreshes overwrite with authoritative totals.
+  void applyOptimisticFavouriteDelta(String rawId, int delta) {
+    if (isClosed || delta == 0) return;
+    final id = prismStatsId(rawId);
+    if (id == null) return;
+    final PrismWallpaperStats? current = state[id];
+    if (current == null) return;
+    final int nextFavourites = current.favourites + delta < 0 ? 0 : current.favourites + delta;
+    if (nextFavourites == current.favourites) return;
+    final next = Map<String, PrismWallpaperStats>.of(state)
+      ..[id] = PrismWallpaperStats(favourites: nextFavourites, views: current.views, comments: current.comments);
+    emit(Map.unmodifiable(next));
+  }
+
+  /// Optimistically updates the cached comment count for [rawId] by [delta] at 0ms,
+  /// clamping at 0.
+  void applyOptimisticCommentDelta(String rawId, int delta) {
+    if (isClosed || delta == 0) return;
+    final id = prismStatsId(rawId);
+    if (id == null) return;
+    final PrismWallpaperStats? current = state[id];
+    if (current == null) return;
+    final int nextComments = current.comments + delta < 0 ? 0 : current.comments + delta;
+    if (nextComments == current.comments) return;
+    final next = Map<String, PrismWallpaperStats>.of(state)
+      ..[id] = PrismWallpaperStats(favourites: current.favourites, views: current.views, comments: nextComments);
+    emit(Map.unmodifiable(next));
+  }
+
+  /// The image write ACK precedes aggregation. Refetch twice (2 s and 8 s) so the authoritative count reconciles.
   void refreshAfterChange(String rawId) {
     final id = prismStatsId(rawId);
     if (isClosed || id == null) return;

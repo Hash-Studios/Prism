@@ -226,7 +226,8 @@ void main() {
     bloc.add(const FavouriteWallsEvent.pinRequested(wallId: 'second', pinned: true, operationId: 2));
     await secondWriteStarted.future;
     bloc.add(FavouriteWallsEvent.synced(userId: 'user_1', items: <FavouriteWallEntity>[first, second]));
-    await bloc.stream.firstWhere((state) => state.items.every((wall) => !wall.pinned));
+    await bloc.stream.firstWhere((state) => !state.items.singleWhere((wall) => wall.id == 'first').pinned);
+    expect(bloc.state.items.singleWhere((wall) => wall.id == 'second').pinned, isTrue);
     secondWrite.complete(Result.success(null));
     await bloc.stream.firstWhere((state) => state.completedOperationId == 2);
 

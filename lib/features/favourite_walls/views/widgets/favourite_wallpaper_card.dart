@@ -68,12 +68,27 @@ class FavouriteWallpaperFooter extends StatefulWidget {
 
 class _FavouriteWallpaperFooterState extends State<FavouriteWallpaperFooter> {
   bool _pending = false;
+  late String _favKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _favKey = favouriteKey(widget.item.source, widget.item.id);
+  }
+
+  @override
+  void didUpdateWidget(FavouriteWallpaperFooter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.source != widget.item.source || oldWidget.item.id != widget.item.id) {
+      _favKey = favouriteKey(widget.item.source, widget.item.id);
+    }
+  }
 
   Future<void> _toggle(bool saved) async {
     if (_pending) return;
     if (!await requireSignedInAction(context) || !mounted) return;
     final item = widget.item;
-    setState(() => _pending = true);
+    _pending = true;
     try {
       final success = await context
           .favouriteWallsAdapter(listen: false)
@@ -82,29 +97,25 @@ class _FavouriteWallpaperFooterState extends State<FavouriteWallpaperFooter> {
     } on Object {
       if (mounted) toasts.error(context.l10n.coreCouldNotUpdateFavourites);
     } finally {
-      if (mounted) setState(() => _pending = false);
+      _pending = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<FavouriteWallsBloc, FavouriteWallsState>(
-    builder: (context, state) {
-      final loaded = state.userId == app_state.prismUser.id && state.status == LoadStatus.success;
-      final saved = loaded
-          ? state.items.any((wall) => wall.key == favouriteKey(widget.item.source, widget.item.id))
-          : getIt<FavoritesLocalDataSource>().isWallFavourite(
-              app_state.prismUser.id,
-              favouriteKey(widget.item.source, widget.item.id),
-            );
-      return _row(saved);
+  Widget build(BuildContext context) => BlocSelector<FavouriteWallsBloc, FavouriteWallsState, bool>(
+    selector: (state) {
+      final bool loaded = state.userId == app_state.prismUser.id && state.status == LoadStatus.success;
+      return loaded
+          ? state.containsKey(_favKey)
+          : getIt<FavoritesLocalDataSource>().isWallFavourite(app_state.prismUser.id, _favKey);
     },
+    builder: (context, saved) => _row(saved),
   );
 
   Widget _row(bool saved) => WallpaperStatsRow(
     favouriteActionLabel: saved ? context.l10n.wallpaperUnfavourite : context.l10n.wallpaperFavourite,
     favouriteSaved: saved,
     favouriteIcon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-    favouriteEnabled: !_pending,
     onFavouriteTap: () => unawaited(_toggle(saved)),
   );
 }

@@ -1,6 +1,8 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/router/wallpaper_detail_route.dart';
+import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
+import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
@@ -16,6 +18,7 @@ class FavouriteTileImage extends StatelessWidget {
     required this.onUnavailable,
     this.allowFullUrlFallback = false,
     this.heroTag,
+    this.memCacheHeight,
   });
 
   final String thumbnailUrl;
@@ -23,18 +26,21 @@ class FavouriteTileImage extends StatelessWidget {
   final VoidCallback onUnavailable;
   final bool allowFullUrlFallback;
   final String? heroTag;
+  final int? memCacheHeight;
 
-  Widget _image(BuildContext context, String url, {String? fallback}) => CachedNetworkImage(
+  Widget _image(BuildContext context, String url, {String? fallback, int? decodeHeight}) => CachedNetworkImage(
     key: ValueKey<String>(url),
     imageUrl: url,
     cacheManager: PrismImageCache.instance,
+    memCacheHeight: decodeHeight,
     fit: BoxFit.cover,
     fadeInDuration: context.motion(PrismDurations.fast),
     fadeInCurve: PrismCurves.enter,
     fadeOutDuration: context.motion(PrismDurations.fast),
     placeholder: (_, _) => const PulseFill(),
-    errorWidget: (context, _, _) =>
-        fallback != null && fallback.isNotEmpty && fallback != url ? _image(context, fallback) : _unavailable(context),
+    errorWidget: (context, _, _) => fallback != null && fallback.isNotEmpty && fallback != url
+        ? _image(context, fallback, decodeHeight: decodeHeight)
+        : _unavailable(context),
   );
 
   Widget _unavailable(BuildContext context) {
@@ -63,8 +69,13 @@ class FavouriteTileImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final String? fallback = allowFullUrlFallback ? fullUrl : null;
     final String primary = thumbnailUrl.trim().isNotEmpty ? thumbnailUrl : fallback ?? '';
+    final int resolvedHeight =
+        memCacheHeight ?? gridTileDecodeHeight(context, crossAxisCount: PrismWallGrid.columns(context));
+    final int? decodeHeight = resolvedHeight > 0 ? resolvedHeight : null;
     Widget tile = SizedBox.expand(
-      child: primary.trim().isEmpty ? _unavailable(context) : _image(context, primary, fallback: fallback),
+      child: primary.trim().isEmpty
+          ? _unavailable(context)
+          : _image(context, primary, fallback: fallback, decodeHeight: decodeHeight),
     );
     if (heroTag != null && !context.reduceMotion) {
       tile = Hero(tag: heroTag!, createRectTween: wallpaperHeroRectTween, child: tile);

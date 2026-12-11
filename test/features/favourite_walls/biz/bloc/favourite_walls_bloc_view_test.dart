@@ -113,18 +113,19 @@ void main() {
     expect(params.wall.id, 'a');
   });
 
-  test('a failed clear reports failure and refetches the real list', () async {
+  test('a failed clear reports failure and rolls back the list without refetching', () async {
     when(() => clear(any())).thenAnswer((_) async => Result.error(const ServerFailure('boom')));
     final bloc = await loaded();
     final states = <FavouriteWallsState>[];
     final sub = bloc.stream.listen(states.add);
     addTearDown(sub.cancel);
 
-    bloc.add(const FavouriteWallsEvent.clearRequested());
-    await bloc.stream.firstWhere((state) => state.actionStatus == ActionStatus.success);
+    bloc.add(const FavouriteWallsEvent.clearRequested(operationId: 7));
+    await bloc.stream.firstWhere((state) => state.completedOperationId == 7);
 
-    expect(states.any((state) => state.actionStatus == ActionStatus.failure), isTrue);
-    verify(() => fetch(any())).called(3);
+    expect(states.any((state) => state.items.isEmpty), isTrue);
+    expect(bloc.state.actionStatus, ActionStatus.failure);
+    verify(() => fetch(any())).called(1);
     expect(bloc.state.items, hasLength(3));
   });
 }

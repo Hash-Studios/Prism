@@ -72,6 +72,10 @@ class _Favourites implements FavouriteWallsRepository {
   Future<Result<bool>> clearAll({required String userId, required List<String> wallIds}) async => Result.success(true);
 
   @override
+  Future<Result<bool>> restoreMany({required String userId, required List<FavouriteWallEntity> walls}) async =>
+      Result.success(true);
+
+  @override
   Future<Result<void>> setPinned({
     required String userId,
     required FavouriteWallEntity wall,
@@ -361,15 +365,19 @@ void main() {
     expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
   });
 
-  testWidgets('failed and repeated pending taps cannot change membership', (tester) async {
+  testWidgets('optimistic tap flips immediately, ignores repeated pending tap, and rolls back on failure', (
+    tester,
+  ) async {
     repository.fail = true;
     repository.pending = Completer<void>();
     await pump(tester, _item(WallpaperSource.wallhaven, count: 123));
-    final heart = find.byIcon(Icons.favorite_border_rounded);
-    await tester.tap(heart);
+    final heartButton = find.byType(InkWell);
+    await tester.tap(heartButton);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    await tester.tap(heart);
+    // Optimistically flipped to filled heart at 0ms while persistence is still pending.
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    await tester.tap(heartButton);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
     expect(repository.toggles, 1);
