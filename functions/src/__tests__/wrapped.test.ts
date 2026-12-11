@@ -505,3 +505,19 @@ test("wrapped candidates match the signal reads: exact owner path, unparseable f
   assert.deepEqual(await wrappedCandidates(db, WINDOW, false), without);
   assert.deepEqual(await wrappedCandidates(db, WINDOW, true), [...without, "u-existing"].sort());
 });
+
+test("wrapped candidates reject uids that are not valid document ids", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  const bad = ["a/b", "a/b/c", ".", "..", "__bad__", "x".repeat(1501)];
+  const seed: Record<string, Record<string, unknown>> = {};
+  bad.forEach((uid, i) => {
+    seed[`aiGenerations/bad-${i}`] = {userId: uid, createdAt: inWindow};
+    seed[`folders/bad-${i}`] = {ownerId: uid, createdAt: inWindow};
+    seed[`challenges/ch1/entries/bad-${i}`] = {creatorUid: uid, state: "approved", createTime: inWindow};
+    seed[`coinTransactions/bad-${i}`] = {userId: uid, action: "tipSent", delta: -5, createdAt: inWindow};
+  });
+  seed["aiGenerations/good"] = {userId: "good-uid", createdAt: inWindow};
+  installFakeDb(t, seed);
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), ["good-uid"]);
+});

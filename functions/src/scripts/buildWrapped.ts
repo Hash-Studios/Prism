@@ -63,6 +63,13 @@ async function scanAll(query: admin.firestore.Query, visit: (doc: admin.firestor
   }
 }
 
+const MAX_DOC_ID_BYTES = 1500;
+
+function isValidDocId(uid: string): boolean {
+  return uid.length > 0 && !uid.includes("/") && uid !== "." && uid !== ".." && !/^__.*__$/.test(uid) &&
+    Buffer.byteLength(uid, "utf8") <= MAX_DOC_ID_BYTES;
+}
+
 /**
  * Every uid with at least one counted action (save, AI wall, folder, challenge entry, tip) in the window, sorted. A
  * user outside this set has zero actions and cannot be eligible, so the job never reads their signals. With
@@ -75,7 +82,7 @@ export async function wrappedCandidates(db: admin.firestore.Firestore, window: W
     return ms !== null && ms >= window.startMs && ms < window.endMs;
   };
   const add = (uid: unknown, value: unknown) => {
-    if (typeof uid === "string" && uid && inWindow(value)) uids.add(uid);
+    if (typeof uid === "string" && isValidDocId(uid) && inWindow(value)) uids.add(uid);
   };
   await Promise.all([
     scanAll(db.collectionGroup("images").select("favouritedAt", "createdAt"), (doc) => {
@@ -147,7 +154,7 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
   for (let page = 0; page < maxPages; page++) {
     const ids = candidates.filter((uid) => cursor === null || uid > cursor).slice(0, pageSize);
     const users = ids.length === 0 ? [] :
-      await db.getAll(...ids.map((uid) => db.doc(`usersv2/${uid}`)), {fieldMask: ["coinState", "deleted"]});
+      await db.getAll(...ids.map((uid) => db.collection("usersv2").doc(uid)), {fieldMask: ["coinState", "deleted"]});
     await runPool(users, options.concurrency ?? 8, async (user) => {
       counts.scanned += 1;
       const ref = db.doc(wrappedDocPath(user.id));
