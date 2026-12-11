@@ -457,15 +457,18 @@ void main() {
       },
     );
 
-    testWidgets('the pill is the current liquid glass pill with a scrim tint and white label', (tester) async {
+    testWidgets('the pill is a lightweight translucent tinted pill with a scrim tint and white label', (tester) async {
       await pumpCard(tester, _wall);
 
-      final PrismGlass glass = tester.widget<PrismGlass>(
-        find.ancestor(of: pill, matching: find.byType(PrismGlass)).first,
+      expect(find.byType(PrismGlass), findsNothing);
+      final DecoratedBox box = tester.widget<DecoratedBox>(
+        find.ancestor(of: pill, matching: find.byType(DecoratedBox)).first,
       );
-      expect(glass.borderRadius, 18);
-      expect(glass.thickness, 16);
-      expect(glass.glassColor, Theme.of(tester.element(pill)).colorScheme.scrim.withValues(alpha: 0.4));
+      final BoxDecoration decoration = box.decoration as BoxDecoration;
+      final ColorScheme cs = Theme.of(tester.element(pill)).colorScheme;
+      expect(decoration.borderRadius, BorderRadius.circular(18));
+      expect(decoration.color, cs.scrim.withValues(alpha: 0.4));
+      expect(decoration.border, isNotNull);
       final TextStyle label = tester.widget<Text>(find.text('Past picks')).style!;
       expect(label.color, PrismColors.onPrimary);
       expect(label.fontSize, 13);

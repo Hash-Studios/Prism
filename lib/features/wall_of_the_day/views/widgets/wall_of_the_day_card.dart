@@ -14,11 +14,11 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
 import 'package:Prism/core/widgets/prism/prism_bits.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism_glass.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/personalized_feed/views/widgets/feed_carousel.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_hero_card.dart';
 import 'package:Prism/features/wall_of_the_day/biz/bloc/wotd_bloc.j.dart';
 import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_entity.dart';
@@ -127,8 +127,11 @@ class _WotdCardContent extends StatelessWidget {
     final WallpaperDisplaySource display = item == null
         ? WallpaperDisplaySource(thumbnail: entity.thumbnailUrl, full: '')
         : WallpaperDisplaySource.of(item).forBanner();
+    final double cardHeight = feedCarouselCardHeight(context);
+    final Size? decodeBox = cardHeight > 0 ? Size(cardHeight / 0.6, cardHeight) : null;
     final Widget image = ProgressiveWallpaperImage(
       display: display,
+      decodeBox: decodeBox,
       errorBuilder: (context, retry) => ColoredBox(
         color: cs.surfaceContainerHighest,
         child: Align(
@@ -188,23 +191,46 @@ const double _pillEnd = 16;
 TextStyle _pillLabelStyle(BuildContext context) =>
     PrismTextStyles.caption(context).copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: PrismColors.onPrimary);
 
+const int _maxPillWidthCacheEntries = 32;
+final Map<(String, TextDirection, double, String?, double?, FontWeight?, double?), double> _pillWidthCache =
+    <(String, TextDirection, double, String?, double?, FontWeight?, double?), double>{};
+
 /// The width of the pill: 14 and 8 of padding, a 2 gap, an 18 chevron and the label.
 double _pillWidth(BuildContext context) {
+  final String text = context.l10n.wallpaperWotdPastPicks;
+  final TextDirection direction = Directionality.of(context);
+  final TextScaler scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5);
+  final TextStyle style = _pillLabelStyle(context);
+  final double scaledFont = scaler.scale(style.fontSize ?? 13);
+  final (String, TextDirection, double, String?, double?, FontWeight?, double?) key = (
+    text,
+    direction,
+    scaledFont,
+    style.fontFamily,
+    style.fontSize,
+    style.fontWeight,
+    style.letterSpacing,
+  );
+  final double? cached = _pillWidthCache[key];
+  if (cached != null) return cached;
   final TextPainter label = TextPainter(
-    text: TextSpan(text: context.l10n.wallpaperWotdPastPicks, style: _pillLabelStyle(context)),
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+    text: TextSpan(text: text, style: style),
+    textDirection: direction,
+    textScaler: scaler,
     maxLines: 1,
   )..layout();
   final double width = 14 + label.width + 2 + 18 + 8;
   label.dispose();
+  if (_pillWidthCache.length >= _maxPillWidthCacheEntries) {
+    _pillWidthCache.remove(_pillWidthCache.keys.first);
+  }
+  _pillWidthCache[key] = width;
   return width;
 }
 
 const double _pillBottom = 26;
 
-/// Opens the archive of earlier picks. A 36 point glass pill on the image inside a 48 point tap target. Its look is the
-/// current app's: liquid glass over a scrim tint, with the label and chevron in the on-primary white.
+/// Opens the archive of earlier picks. A 36 point translucent tinted pill on the image inside a 48 point tap target.
 class _PastPicksPill extends StatelessWidget {
   const _PastPicksPill({required this.onTap});
 
@@ -212,6 +238,7 @@ class _PastPicksPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       container: true,
@@ -229,10 +256,12 @@ class _PastPicksPill extends StatelessWidget {
               heightFactor: 1,
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.5,
-                child: PrismGlass(
-                  borderRadius: 18,
-                  thickness: 16,
-                  glassColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.4),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: cs.scrim.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: cs.onPrimary.withValues(alpha: 0.16)),
+                  ),
                   child: SizedBox(
                     key: const ValueKey<String>('wotd-past-picks-pill'),
                     height: 36,

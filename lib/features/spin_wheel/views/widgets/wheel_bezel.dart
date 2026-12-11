@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:Prism/features/spin_wheel/domain/bulb_pattern.dart';
 import 'package:Prism/features/spin_wheel/views/widgets/wheel_geometry.dart';
@@ -8,45 +9,46 @@ import 'package:flutter/material.dart';
 
 const int wheelBulbCount = 16;
 
+final Paint _bulbSocketPaint = Paint();
+final Paint _bulbRimPaint = Paint()..style = PaintingStyle.stroke;
+final Paint _bulbGlowPaint = Paint();
+final Paint _bulbBodyPaint = Paint();
+final Paint _bulbGlintPaint = Paint();
+
+const List<double> _bulbGlowStops = <double>[0, 0.35, 0.68, 1];
+
 /// Paints one bulb at [center]. [lit] runs from 0 (dim gold) to 1 (a near white core with a soft glow).
 void paintBulb(Canvas canvas, Offset center, double radius, double lit, WheelGold gold) {
   final Color unlit = Color.lerp(gold.deep, gold.dark, 0.7)!;
   final Color core = gold.glint;
-  canvas.drawCircle(center, radius * 1.38, Paint()..color = Color.lerp(gold.dark, gold.ink, 0.5)!);
-  canvas.drawCircle(
-    center,
-    radius * 1.38,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = radius * 0.22
-      ..color = gold.highlight.withValues(alpha: 0.28),
-  );
+  _bulbSocketPaint.color = Color.lerp(gold.dark, gold.ink, 0.5)!;
+  canvas.drawCircle(center, radius * 1.38, _bulbSocketPaint);
+
+  _bulbRimPaint
+    ..strokeWidth = radius * 0.22
+    ..color = gold.highlight.withValues(alpha: 0.28);
+  canvas.drawCircle(center, radius * 1.38, _bulbRimPaint);
+
   if (lit > 0.12) {
     final double glow = math.pow(lit, 1.6).toDouble();
-    canvas.drawCircle(
-      center,
-      radius * 3.1,
-      Paint()
-        ..color = gold.base.withValues(alpha: 0.6 * glow)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 1.3),
-    );
+    final double haloRadius = radius * 3.1;
+    _bulbGlowPaint.shader = ui.Gradient.radial(center, haloRadius, <Color>[
+      gold.base.withValues(alpha: 0.6 * glow),
+      gold.base.withValues(alpha: 0.34 * glow),
+      gold.base.withValues(alpha: 0.1 * glow),
+      gold.base.withValues(alpha: 0),
+    ], _bulbGlowStops);
+    canvas.drawCircle(center, haloRadius, _bulbGlowPaint);
   }
-  final Rect rect = Rect.fromCircle(center: center, radius: radius);
-  canvas.drawCircle(
-    center,
-    radius,
-    Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-0.3, -0.35),
-        radius: 0.95,
-        colors: <Color>[Color.lerp(unlit, core, lit)!, Color.lerp(gold.dark, gold.base, lit)!],
-      ).createShader(rect),
-  );
-  canvas.drawCircle(
-    center.translate(-radius * 0.3, -radius * 0.34),
-    radius * 0.24,
-    Paint()..color = gold.glint.withValues(alpha: 0.28 + 0.4 * lit),
-  );
+
+  _bulbBodyPaint.shader = ui.Gradient.radial(center.translate(-radius * 0.3, -radius * 0.35), radius * 1.9, <Color>[
+    Color.lerp(unlit, core, lit)!,
+    Color.lerp(gold.dark, gold.base, lit)!,
+  ]);
+  canvas.drawCircle(center, radius, _bulbBodyPaint);
+
+  _bulbGlintPaint.color = gold.glint.withValues(alpha: 0.28 + 0.4 * lit);
+  canvas.drawCircle(center.translate(-radius * 0.3, -radius * 0.34), radius * 0.24, _bulbGlintPaint);
 }
 
 /// The static part of the wheel: the soft shadow, the gold bezel and the dark ring inside it. It does not turn and it

@@ -40,13 +40,31 @@ class RewardsEarnSection extends StatefulWidget {
 class _RewardsEarnSectionState extends State<RewardsEarnSection> {
   bool _loadingReward = false;
   Timer? _ticker;
+  late final Listenable _listenable;
 
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
+    final CoinsService coins = CoinsService.instance;
+    _listenable = Listenable.merge(<Listenable>[
+      coins.earnFlagsNotifier,
+      coins.adsRemainingNotifier,
+      EconomyConfig.notifier,
+    ]);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool active = TickerMode.valuesOf(context).enabled;
+    if (active) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
   }
 
   @override
@@ -88,7 +106,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
   Widget build(BuildContext context) {
     final coins = CoinsService.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([coins.earnFlagsNotifier, coins.adsRemainingNotifier, EconomyConfig.notifier]),
+      listenable: _listenable,
       builder: (context, _) => _buildRows(context, coins.earnFlagsNotifier.value),
     );
   }

@@ -14,17 +14,29 @@ part 'wotd_archive_bloc.j.freezed.dart';
 @injectable
 class WotdArchiveBloc extends Bloc<WotdArchiveEvent, WotdArchiveState> {
   WotdArchiveBloc(this._fetchWotdArchiveUseCase) : super(WotdArchiveState.initial()) {
-    on<_Started>((event, emit) => _load(emit));
-    on<_RefreshRequested>((event, emit) => _load(emit));
+    on<_Started>((event, emit) => _load(emit, allowCache: true));
+    on<_RefreshRequested>((event, emit) => _load(emit, allowCache: false));
   }
 
   final FetchWotdArchiveUseCase _fetchWotdArchiveUseCase;
   int _latestRequestId = 0;
 
-  /// Keeps the picks on screen while a refresh runs, and when it fails.
-  Future<void> _load(Emitter<WotdArchiveState> emit) async {
+  /// Paints cached picks immediately on initial load, then reconciles with the network. Keeps picks on screen while a
+  /// refresh runs and when it fails.
+  Future<void> _load(Emitter<WotdArchiveState> emit, {required bool allowCache}) async {
     final int requestId = ++_latestRequestId;
-    emit(state.copyWith(status: LoadStatus.loading, failure: null));
+    List<WotdPastPick>? cached;
+    if (allowCache && state.picks.isEmpty) {
+      try {
+        cached = await _fetchWotdArchiveUseCase.readCached();
+      } catch (_) {}
+      if (emit.isDone || requestId != _latestRequestId) return;
+    }
+    if (cached != null && cached.isNotEmpty && state.picks.isEmpty) {
+      emit(state.copyWith(status: LoadStatus.success, picks: cached, failure: null));
+    } else {
+      emit(state.copyWith(status: LoadStatus.loading, failure: null));
+    }
     final result = await _fetchWotdArchiveUseCase(const NoParams());
     if (requestId != _latestRequestId) return;
     result.fold(
