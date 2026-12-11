@@ -214,6 +214,81 @@ void main() {
     final FeedItemEntity? updated = await catalog.find(WallpaperSource.prism, 'wall-7');
     expect((updated! as PrismFeedItem).wallpaper.title, 'Updated Title 7');
   });
+
+  test('remember reconciles committed keys into the index on partial batch write failure', () async {
+    final store = _PartialFailDurableJsonStore('catalog', directory: directory);
+    final catalog = OfflineWallpaperCatalog(store: store);
+
+    await expectLater(
+      catalog.remember(<FeedItemEntity>[prismItem('ok-wall', title: 'OK'), prismItem('bad-wall', title: 'Bad')]),
+      throwsA(isA<DurableJsonBatchWriteException>()),
+    );
+
+    expect((await catalog.find(WallpaperSource.prism, 'ok-wall'))?.id, 'ok-wall');
+    expect(await catalog.find(WallpaperSource.prism, 'bad-wall'), isNull);
+  });
+
+  test('eviction keeps records in the index when deleteBatch fails for those keys', () async {
+    final store = _PartialFailDurableJsonStore('catalog', directory: directory, failDeleteSubstr: 'old');
+    final catalog = OfflineWallpaperCatalog(store: store);
+
+    await expectLater(
+      catalog.remember(<FeedItemEntity>[
+        prismItem('old', title: 'a' * 700000),
+        prismItem('middle', title: 'b' * 700000),
+        prismItem('new', title: 'c' * 700000),
+      ]),
+      throwsA(isA<DurableJsonBatchDeleteException>()),
+    );
+
+    expect((await catalog.find(WallpaperSource.prism, 'old'))?.id, 'old');
+    expect((await catalog.find(WallpaperSource.prism, 'middle'))?.id, 'middle');
+    expect((await catalog.find(WallpaperSource.prism, 'new'))?.id, 'new');
+  });
+}
+
+class _PartialFailDurableJsonStore extends DurableJsonStore {
+  _PartialFailDurableJsonStore(super.name, {required super.directory, this.failDeleteSubstr});
+
+  final String? failDeleteSubstr;
+
+  @override
+  Future<Map<String, int>> writeBatch(Map<String, Map<String, Object?>> entries) async {
+    final Map<String, Map<String, Object?>> okEntries = <String, Map<String, Object?>>{};
+    var hadBad = false;
+    for (final MapEntry<String, Map<String, Object?>> entry in entries.entries) {
+      if (entry.key.contains('bad-wall')) {
+        hadBad = true;
+      } else {
+        okEntries[entry.key] = entry.value;
+      }
+    }
+    final Map<String, int> written = await super.writeBatch(okEntries);
+    if (hadBad) {
+      throw DurableJsonBatchWriteException(writtenValueSizes: written, cause: StateError('simulated partial write'));
+    }
+    return written;
+  }
+
+  @override
+  Future<Set<String>> deleteBatch(Iterable<String> keys) async {
+    final String? substr = failDeleteSubstr;
+    if (substr == null) return super.deleteBatch(keys);
+    final List<String> okKeys = <String>[];
+    var hadFailure = false;
+    for (final String key in keys) {
+      if (key.contains(substr)) {
+        hadFailure = true;
+      } else {
+        okKeys.add(key);
+      }
+    }
+    final Set<String> deleted = await super.deleteBatch(okKeys);
+    if (hadFailure) {
+      throw DurableJsonBatchDeleteException(deletedKeys: deleted, cause: StateError('simulated partial delete'));
+    }
+    return deleted;
+  }
 }
 
 class _CountingDurableJsonStore extends DurableJsonStore {

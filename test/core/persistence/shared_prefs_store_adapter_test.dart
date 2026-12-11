@@ -135,4 +135,24 @@ void main() {
     await store.clearAll();
     expect(store.get('keep.x'), isNull);
   });
+
+  test('reflects external SharedPreferences writes, removals, and additions without stale cache', () async {
+    writesSucceed = true;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+
+    // Prime a cached miss and a cached value.
+    expect(store.get('external_new'), isNull);
+    await store.set('shared_key', 'v1');
+    expect(store.get('shared_key'), 'v1');
+
+    // Another writer updates SharedPreferences directly.
+    await prefs.setString('external_new', StoreValueCodec.encode('created'));
+    await prefs.setString('shared_key', StoreValueCodec.encode('v2'));
+    expect(store.get('external_new'), 'created');
+    expect(store.get('shared_key'), 'v2');
+
+    // Another writer removes the key directly.
+    await prefs.remove('shared_key');
+    expect(store.get('shared_key'), isNull);
+  });
 }

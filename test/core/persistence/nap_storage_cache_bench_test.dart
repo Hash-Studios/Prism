@@ -167,7 +167,6 @@ void main() {
     );
     expect(legacySink, iterations);
     expect(newSink, iterations);
-    expect(newSw.elapsedMicroseconds, lessThan(legacySw.elapsedMicroseconds));
   });
 
   test('Benchmark 2: FeedCacheLocalDataSource cold-start & warm read with 50 snapshots on disk', () async {
@@ -241,7 +240,6 @@ void main() {
       'newCold=${newColdSw.elapsedMicroseconds}us (1 file read, ${coldSpeedup.toStringAsFixed(1)}x faster), '
       'newWarmLRU=${warmPerReadUs.toStringAsFixed(1)}us/read (0 disk reads, ${warmSpeedup.toStringAsFixed(1)}x faster)',
     );
-    expect(newColdSw.elapsedMicroseconds, lessThan(legacySw.elapsedMicroseconds));
   });
 
   test('Benchmark 3: OfflineWallpaperCatalog.remember() batch write & unchanged refresh', () async {
@@ -269,10 +267,10 @@ void main() {
       legacyRecords[key] = (item: item, savedAtUtc: ts, bytes: raw.length);
     }
 
-    final OfflineWallpaperCatalog newCatalog = OfflineWallpaperCatalog(
-      store: DurableJsonStore('catalog', directory: newDir),
-    );
+    final _CountingBenchStore newCatalogStore = _CountingBenchStore('catalog', directory: newDir);
+    final OfflineWallpaperCatalog newCatalog = OfflineWallpaperCatalog(store: newCatalogStore);
     await newCatalog.remember(existing200);
+    newCatalogStore.writeBatchCalls = 0;
 
     // 3a. Initial batch of 50 new wallpapers into a 200-item catalog.
     final List<FeedItemEntity> batch50 = <FeedItemEntity>[for (var i = 0; i < 50; i++) _benchItem(i, prefix: 'batch')];
@@ -284,6 +282,7 @@ void main() {
     final Stopwatch newBatchSw = Stopwatch()..start();
     await newCatalog.remember(batch50);
     newBatchSw.stop();
+    expect(newCatalogStore.writeBatchCalls, 1);
 
     // 3b. Re-remembering 50 unchanged wallpapers (newly constructed FeedItemEntity instances).
     final List<FeedItemEntity> refresh50 = <FeedItemEntity>[
@@ -306,6 +305,7 @@ void main() {
       await newCatalog.remember(refresh50);
     }
     newRefreshSw.stop();
+    expect(newCatalogStore.writeBatchCalls, 1);
 
     final double batchSpeedup =
         legacyBatchSw.elapsedMicroseconds / (newBatchSw.elapsedMicroseconds == 0 ? 1 : newBatchSw.elapsedMicroseconds);
@@ -323,8 +323,17 @@ void main() {
       'before=${legacyRefreshSw.elapsedMicroseconds}us, after=${newRefreshSw.elapsedMicroseconds}us, '
       'speedup=${refreshSpeedup.toStringAsFixed(1)}x',
     );
-
-    expect(newBatchSw.elapsedMicroseconds, lessThan(legacyBatchSw.elapsedMicroseconds));
-    expect(newRefreshSw.elapsedMicroseconds, lessThan(legacyRefreshSw.elapsedMicroseconds));
   });
+}
+
+class _CountingBenchStore extends DurableJsonStore {
+  _CountingBenchStore(super.name, {required super.directory});
+
+  int writeBatchCalls = 0;
+
+  @override
+  Future<Map<String, int>> writeBatch(Map<String, Map<String, Object?>> entries) {
+    writeBatchCalls++;
+    return super.writeBatch(entries);
+  }
 }

@@ -5,7 +5,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -248,5 +250,57 @@ void main() {
     await store.clear();
 
     expect(provider.supportPathCalls, 1);
+  });
+
+  test('writeBatch reports committed keys when another key in the batch fails', () async {
+    final store = DurableJsonStore('walls', directory: root);
+    await store.write('seed', <String, Object?>{'ok': true});
+    // Place a directory at the target path for 'blocked' so rename fails deterministically.
+    final String blockedRecordId = sha256.convert(utf8.encode('blocked')).toString();
+    await Directory(path.join(root.path, '$blockedRecordId.json')).create(recursive: true);
+
+    DurableJsonBatchWriteException? caught;
+    try {
+      await store.writeBatch(<String, Map<String, Object?>>{
+        'good': <String, Object?>{'v': 1},
+        'blocked': <String, Object?>{'v': 2},
+      });
+    } on DurableJsonBatchWriteException catch (error) {
+      caught = error;
+    }
+
+    expect(caught, isNotNull);
+    expect(caught!.writtenValueSizes.keys, <String>['good']);
+    expect(await store.read('good'), <String, Object?>{'v': 1});
+  });
+
+  test('deleteBatch reports deleted keys and propagates filesystem errors instead of swallowing them', () async {
+    final String failId = sha256.convert(utf8.encode('k/fail')).toString();
+    final store = DurableJsonStore(
+      'walls',
+      directory: root,
+      beforeDelete: (File file) async {
+        if (path.basename(file.path) == '$failId.json') {
+          throw FileSystemException('simulated delete failure', file.path);
+        }
+      },
+    );
+    await store.writeBatch(<String, Map<String, Object?>>{
+      'k/ok': <String, Object?>{'v': 1},
+      'k/fail': <String, Object?>{'v': 2},
+    });
+
+    DurableJsonBatchDeleteException? caught;
+    try {
+      await store.deleteBatch(<String>['k/ok', 'k/fail', 'k/missing']);
+    } on DurableJsonBatchDeleteException catch (error) {
+      caught = error;
+    }
+
+    expect(caught, isNotNull);
+    expect(caught!.deletedKeys, containsAll(<String>['k/ok', 'k/missing']));
+    expect(caught.deletedKeys, isNot(contains('k/fail')));
+    expect(await store.read('k/ok'), isNull);
+    expect(await store.read('k/fail'), <String, Object?>{'v': 2});
   });
 }

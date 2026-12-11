@@ -16,9 +16,13 @@ class DurableJsonRecord {
 }
 
 class DurableJsonStore {
-  DurableJsonStore(String name, {Directory? directory, @visibleForTesting this.beforeReadContents})
-    : _name = _validateName(name),
-      _directoryOverride = directory;
+  DurableJsonStore(
+    String name, {
+    Directory? directory,
+    @visibleForTesting this.beforeReadContents,
+    @visibleForTesting this.beforeDelete,
+  }) : _name = _validateName(name),
+       _directoryOverride = directory;
 
   static const int maxRecords = 10000;
   static const int maxRecordBytes = 1024 * 1024;
@@ -31,6 +35,9 @@ class DurableJsonStore {
 
   @visibleForTesting
   final Future<void> Function(File file)? beforeReadContents;
+
+  @visibleForTesting
+  final Future<void> Function(File file)? beforeDelete;
   Future<void> _writeTail = Future<void>.value();
   Future<Directory>? _dirFuture;
   Map<String, int>? _fileSizes;
@@ -153,7 +160,8 @@ class DurableJsonStore {
         final (
           Map<String, int> writtenFileSizes,
           Map<String, int> writtenValueSizes,
-          DateTime dirModified,
+          DateTime? dirModified,
+          Object? firstError,
         ) = await compute(_encodeAndWriteBatch, (
           directory.path,
           prepared,
@@ -161,14 +169,26 @@ class DurableJsonStore {
         ), debugLabel: 'durableJson.writeBatch');
         final Map<String, int>? sizes = _fileSizes;
         if (sizes != null) {
-          for (final MapEntry<String, int> entry in writtenFileSizes.entries) {
-            final int previous = sizes[entry.key] ?? 0;
-            sizes[entry.key] = entry.value;
-            _totalBytes = _totalBytes - previous + entry.value;
+          if (dirModified != null) {
+            for (final MapEntry<String, int> entry in writtenFileSizes.entries) {
+              final int previous = sizes[entry.key] ?? 0;
+              sizes[entry.key] = entry.value;
+              _totalBytes = _totalBytes - previous + entry.value;
+            }
+            _dirModified = dirModified;
+          } else {
+            _invalidateStats();
           }
-          _dirModified = dirModified;
+        }
+        if (firstError != null) {
+          throw DurableJsonBatchWriteException(
+            writtenValueSizes: Map<String, int>.unmodifiable(writtenValueSizes),
+            cause: firstError,
+          );
         }
         return writtenValueSizes;
+      } on DurableJsonBatchWriteException {
+        rethrow;
       } catch (_) {
         _invalidateStats();
         rethrow;
@@ -194,7 +214,7 @@ class DurableJsonStore {
     return (bytes.length, dirModified);
   }
 
-  static Future<(Map<String, int>, Map<String, int>, DateTime)> _encodeAndWriteBatch(
+  static Future<(Map<String, int>, Map<String, int>, DateTime?, Object?)> _encodeAndWriteBatch(
     (String, List<(String, String, Map<String, Object?>, int)>, int) request,
   ) async {
     final (directoryPath, entries, baseOtherBytes) = request;
@@ -215,6 +235,7 @@ class DurableJsonStore {
     await directory.create(recursive: true);
     final Map<String, int> writtenFileSizes = <String, int>{};
     final Map<String, int> writtenValueSizes = <String, int>{};
+    Object? firstError;
     for (var offset = 0; offset < encoded.length; offset += _writeBatchConcurrency) {
       final int end = offset + _writeBatchConcurrency < encoded.length
           ? offset + _writeBatchConcurrency
@@ -223,14 +244,24 @@ class DurableJsonStore {
       await Future.wait(
         chunk.map((item) async {
           final (key, recordId, temporaryId, bytes, valueBytes) = item;
-          await _atomicWrite(directory.path, recordId, temporaryId, bytes);
-          writtenFileSizes[recordId] = bytes.length;
-          writtenValueSizes[key] = valueBytes;
+          try {
+            await _atomicWrite(directory.path, recordId, temporaryId, bytes);
+            writtenFileSizes[recordId] = bytes.length;
+            writtenValueSizes[key] = valueBytes;
+          } catch (error) {
+            firstError ??= error;
+          }
         }),
       );
+      if (firstError != null) break;
     }
-    final DateTime dirModified = (await directory.stat()).modified;
-    return (writtenFileSizes, writtenValueSizes, dirModified);
+    DateTime? dirModified;
+    try {
+      dirModified = (await directory.stat()).modified;
+    } on FileSystemException {
+      dirModified = null;
+    }
+    return (writtenFileSizes, writtenValueSizes, dirModified, firstError);
   }
 
   static Future<void> _atomicWrite(String directoryPath, String recordId, int temporaryId, Uint8List bytes) async {
@@ -267,40 +298,56 @@ class DurableJsonStore {
     });
   }
 
-  Future<void> deleteBatch(Iterable<String> keys) {
-    final List<String> recordIds = <String>[];
+  Future<Set<String>> deleteBatch(Iterable<String> keys) {
+    final List<(String, String)> targets = <(String, String)>[];
+    final Set<String> seenKeys = <String>{};
     for (final String key in keys) {
       _validateKey(key);
-      recordIds.add(_recordId(key));
+      if (seenKeys.add(key)) {
+        targets.add((key, _recordId(key)));
+      }
     }
-    if (recordIds.isEmpty) {
-      return Future<void>.value();
+    if (targets.isEmpty) {
+      return Future<Set<String>>.value(const <String>{});
     }
     return _serialize(() async {
       final Directory directory = await _directory();
-      if (!await directory.exists()) return;
+      if (!await directory.exists()) {
+        return Set<String>.unmodifiable(seenKeys);
+      }
       var deletedAny = false;
-      for (var offset = 0; offset < recordIds.length; offset += _ioBatchSize) {
-        final int end = offset + _ioBatchSize < recordIds.length ? offset + _ioBatchSize : recordIds.length;
-        final List<String> chunk = recordIds.sublist(offset, end);
-        final List<String?> deleted = await Future.wait<String?>(
-          chunk.map((String recordId) async {
+      final Set<String> deletedKeys = <String>{};
+      Object? firstError;
+      for (var offset = 0; offset < targets.length; offset += _ioBatchSize) {
+        final int end = offset + _ioBatchSize < targets.length ? offset + _ioBatchSize : targets.length;
+        final List<(String, String)> chunk = targets.sublist(offset, end);
+        final List<(String, String, bool)?> outcomes = await Future.wait<(String, String, bool)?>(
+          chunk.map(((String, String) target) async {
+            final (String key, String recordId) = target;
             final File file = File(path.join(directory.path, '$recordId.json'));
             try {
               if (await file.exists()) {
+                await beforeDelete?.call(file);
                 await file.delete();
-                return recordId;
+                return (key, recordId, true);
               }
-            } on FileSystemException {
+              return (key, recordId, false);
+            } on PathNotFoundException {
+              return (key, recordId, false);
+            } on FileSystemException catch (error) {
+              firstError ??= error;
               return null;
             }
-            return null;
           }),
         );
         final Map<String, int>? sizes = _fileSizes;
-        for (final String? recordId in deleted) {
-          if (recordId == null) continue;
-          deletedAny = true;
+        for (final (String, String, bool)? outcome in outcomes) {
+          if (outcome == null) continue;
+          final (String key, String recordId, bool removedFromDisk) = outcome;
+          deletedKeys.add(key);
+          if (removedFromDisk) {
+            deletedAny = true;
+          }
           if (sizes != null) {
             final int? removed = sizes.remove(recordId);
             if (removed != null) _totalBytes -= removed;
@@ -308,8 +355,17 @@ class DurableJsonStore {
         }
       }
       if (deletedAny && _fileSizes != null) {
-        _dirModified = (await directory.stat()).modified;
+        try {
+          _dirModified = (await directory.stat()).modified;
+        } on FileSystemException {
+          _invalidateStats();
+        }
       }
+      final Object? deleteError = firstError;
+      if (deleteError != null) {
+        throw DurableJsonBatchDeleteException(deletedKeys: Set<String>.unmodifiable(deletedKeys), cause: deleteError);
+      }
+      return Set<String>.unmodifiable(deletedKeys);
     });
   }
 
@@ -553,4 +609,24 @@ class DurableJsonStoreLimitException implements Exception {
 
   @override
   String toString() => 'DurableJsonStoreLimitException: $message';
+}
+
+class DurableJsonBatchWriteException implements Exception {
+  const DurableJsonBatchWriteException({required this.writtenValueSizes, required this.cause});
+
+  final Map<String, int> writtenValueSizes;
+  final Object cause;
+
+  @override
+  String toString() => 'DurableJsonBatchWriteException(written=${writtenValueSizes.length}, cause=$cause)';
+}
+
+class DurableJsonBatchDeleteException implements Exception {
+  const DurableJsonBatchDeleteException({required this.deletedKeys, required this.cause});
+
+  final Set<String> deletedKeys;
+  final Object cause;
+
+  @override
+  String toString() => 'DurableJsonBatchDeleteException(deleted=${deletedKeys.length}, cause=$cause)';
 }

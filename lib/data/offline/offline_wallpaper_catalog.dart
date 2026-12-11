@@ -45,10 +45,23 @@ class OfflineWallpaperCatalog {
       pendingMeta[key] = (item, savedAt);
     }
     if (pendingValues.isEmpty) return;
-    final Map<String, int> writtenBytes = await _store.writeBatch(pendingValues);
-    for (final MapEntry<String, (FeedItemEntity, DateTime)> entry in pendingMeta.entries) {
-      final (FeedItemEntity item, DateTime savedAt) = entry.value;
-      _putRecord(entry.key, _CatalogRecord(item: item, savedAtUtc: savedAt, bytes: writtenBytes[entry.key] ?? 0));
+    Map<String, int> writtenBytes;
+    Object? batchError;
+    StackTrace? batchStack;
+    try {
+      writtenBytes = await _store.writeBatch(pendingValues);
+    } on DurableJsonBatchWriteException catch (error, stackTrace) {
+      writtenBytes = error.writtenValueSizes;
+      batchError = error;
+      batchStack = stackTrace;
+    }
+    for (final MapEntry<String, int> entry in writtenBytes.entries) {
+      final (FeedItemEntity item, DateTime savedAt)? meta = pendingMeta[entry.key];
+      if (meta == null) continue;
+      _putRecord(entry.key, _CatalogRecord(item: meta.$1, savedAtUtc: meta.$2, bytes: entry.value));
+    }
+    if (batchError != null) {
+      Error.throwWithStackTrace(batchError, batchStack!);
     }
     await _evictOverBudget();
   });
@@ -144,12 +157,24 @@ class OfflineWallpaperCatalog {
       bytes -= entry.value.bytes;
     }
     if (keysToDelete.isEmpty) return;
-    await _store.deleteBatch(keysToDelete);
-    for (final String key in keysToDelete) {
+    Set<String> deletedKeys;
+    Object? deleteError;
+    StackTrace? deleteStack;
+    try {
+      deletedKeys = await _store.deleteBatch(keysToDelete);
+    } on DurableJsonBatchDeleteException catch (error, stackTrace) {
+      deletedKeys = error.deletedKeys;
+      deleteError = error;
+      deleteStack = stackTrace;
+    }
+    for (final String key in deletedKeys) {
       final _CatalogRecord? removed = _records.remove(key);
       if (removed != null) {
         _totalBytes -= removed.bytes;
       }
+    }
+    if (deleteError != null) {
+      Error.throwWithStackTrace(deleteError, deleteStack!);
     }
   }
 

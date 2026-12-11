@@ -188,13 +188,25 @@ class FeedCacheLocalDataSource {
       bytes -= entry.value.bytes;
     }
     if (keysToDelete.isEmpty) return;
-    await _store.deleteBatch(keysToDelete);
-    for (final String key in keysToDelete) {
+    Set<String> deletedKeys;
+    Object? deleteError;
+    StackTrace? deleteStack;
+    try {
+      deletedKeys = await _store.deleteBatch(keysToDelete);
+    } on DurableJsonBatchDeleteException catch (error, stackTrace) {
+      deletedKeys = error.deletedKeys;
+      deleteError = error;
+      deleteStack = stackTrace;
+    }
+    for (final String key in deletedKeys) {
       final _FeedCacheRecord? removed = _records.remove(key);
       if (removed != null) {
         _totalRecordBytes -= removed.bytes;
       }
       _memoryCache.remove(key);
+    }
+    if (deleteError != null) {
+      Error.throwWithStackTrace(deleteError, deleteStack!);
     }
   }
 

@@ -6,10 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SharedPrefsStoreAdapter implements LocalStore {
   SharedPrefsStoreAdapter();
 
-  static const Object _missing = Object();
-
   SharedPreferences? _prefs;
-  final Map<String, Object?> _decodedCache = <String, Object?>{};
+  final Map<String, ({Object raw, Object? decoded})> _decodedCache = <String, ({Object raw, Object? decoded})>{};
 
   SharedPreferences get _requirePrefs {
     final resolved = _prefs;
@@ -31,28 +29,23 @@ class SharedPrefsStoreAdapter implements LocalStore {
   @override
   Object? get(String key) {
     final prefs = _requirePrefs;
-    final cached = _decodedCache[key];
-    if (cached != null) {
-      if (identical(cached, _missing)) {
-        return null;
-      }
-      if (cached is String || cached is bool || cached is int || cached is double) {
-        return cached;
-      }
-      return _cloneMutable(cached);
-    }
-    if (_decodedCache.containsKey(key)) {
-      return null;
-    }
-    final raw = prefs.get(key);
+    final Object? raw = prefs.get(key);
     if (raw == null) {
-      _decodedCache[key] = _missing;
+      _decodedCache.remove(key);
       return null;
+    }
+    final ({Object raw, Object? decoded})? cached = _decodedCache[key];
+    if (cached != null && _rawEquals(cached.raw, raw)) {
+      final Object? decoded = cached.decoded;
+      if (_isImmutablePrimitive(decoded)) {
+        return decoded;
+      }
+      return _cloneMutable(decoded);
     }
     // A value that a different writer saved without the codec (a bool or int) is returned as it is, so startup does not throw.
     final Object? decoded = raw is String ? StoreValueCodec.decode(raw) : raw;
-    _decodedCache[key] = decoded;
-    if (decoded == null || decoded is String || decoded is bool || decoded is int || decoded is double) {
+    _decodedCache[key] = (raw: raw, decoded: decoded);
+    if (_isImmutablePrimitive(decoded)) {
       return decoded;
     }
     return _cloneMutable(decoded);
@@ -64,7 +57,7 @@ class SharedPrefsStoreAdapter implements LocalStore {
     final String encoded = StoreValueCodec.encode(value);
     final Object? cached = _isImmutablePrimitive(value) ? value : toJsonSafe(value);
     final Future<bool> write = prefs.setString(key, encoded);
-    _decodedCache[key] = cached;
+    _decodedCache[key] = (raw: encoded, decoded: cached);
     return _confirmWrite(write);
   }
 
@@ -72,7 +65,7 @@ class SharedPrefsStoreAdapter implements LocalStore {
   Future<void> delete(String key) {
     final prefs = _requirePrefs;
     final Future<bool> write = prefs.remove(key);
-    _decodedCache[key] = _missing;
+    _decodedCache.remove(key);
     return _confirmWrite(write);
   }
 
@@ -89,7 +82,7 @@ class SharedPrefsStoreAdapter implements LocalStore {
       return;
     }
     for (final key in matchedKeys) {
-      _decodedCache[key] = _missing;
+      _decodedCache.remove(key);
     }
     try {
       final results = await Future.wait<bool>(matchedKeys.map(prefs.remove));
@@ -124,6 +117,8 @@ class SharedPrefsStoreAdapter implements LocalStore {
       rethrow;
     }
   }
+
+  static bool _rawEquals(Object left, Object right) => identical(left, right) || left == right;
 
   static bool _isImmutablePrimitive(Object? value) =>
       value == null || value is String || value is bool || value is int || value is double;
