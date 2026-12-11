@@ -255,6 +255,7 @@ class SyncedHistoryStore extends ChangeNotifier {
                     collection: collectionFor(uid),
                     sourceTag: 'wallpaper_history.synced.restore',
                     orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'at', descending: true)],
+                    limit: syncedHistoryLimit,
                     cachePolicy: FirestoreCachePolicy.serverOnly,
                   ),
                   (data, _) => HistoryWall.tryParse(data),

@@ -109,7 +109,8 @@ class _MockRestore extends Mock implements RestoreFavouriteWallsUseCase {}
 
 class _EmptyCountsRepo implements FavouriteCountsRepository {
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async => const <String, PrismWallpaperStats>{};
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async =>
+      const <String, PrismWallpaperStats>{};
 }
 
 FeedItemEntity _feedItem(String id) => PrismFeedItem(

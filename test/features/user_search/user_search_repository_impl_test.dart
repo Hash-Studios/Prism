@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/user_search/data/repositories/user_search_repository_impl.dart';
 import 'package:Prism/features/user_search/domain/entities/user_search_user.dart';
@@ -14,40 +15,50 @@ UserSearchRepositoryImpl _repo(FakeFirestoreClient firestore, {Set<String> block
     UserSearchRepositoryImpl(firestore, FakeUserBlockRepository.pending()..completeInitial(blocked));
 
 void main() {
-  test('starts registry and block reads while prefix queries are pending', () async {
+  test('starts registry and cached block reads while prefix queries are pending', () async {
     final firestore = _GatedSearchClient();
-    final blocks = _TrackingSearchBlocks();
+    final blocks = _TrackingSearchBlocks()..completeInitial(<String>{});
     final pending = UserSearchRepositoryImpl(firestore, blocks).searchUsers('kev');
     await pumpEventQueue();
     final registryStarted = firestore.querySpecs.any((spec) => spec.collection == 'usernames');
-    final blocksStarted = blocks.started;
+    final blocksStarted = blocks.loadStarted;
     firestore.queryGate.complete();
     expect((await pending).isSuccess, isTrue);
     expect(registryStarted, isTrue);
     expect(blocksStarted, isTrue);
+    expect(blocks.fetchListCalls, 0);
   });
 
-  test('overlaps missing profile lookups with a bound and preserves registry order', () async {
+  test('batches missing profile lookups into a single whereIn(30) query and preserves registry order', () async {
     final firestore = _GatedSearchClient()..queryGate.complete();
-    firestore.holdProfiles = true;
-    firestore.onQuery = (spec) => spec.collection == 'usernames'
-        ? <FakeDocRow>[
-            for (var i = 0; i < 6; i++) (id: 'kev$i', data: <String, dynamic>{'uid': 'uid-$i'}),
-            (id: 'duplicate', data: <String, dynamic>{'uid': 'uid-0'}),
-            (id: 'blocked', data: <String, dynamic>{'uid': 'blocked'}),
-          ]
-        : const <FakeDocRow>[];
-    final blocks = _TrackingSearchBlocks()
-      ..blockedRows = const <BlockedUserListRow>[BlockedUserListRow(blockedUid: 'blocked')];
-    final pending = UserSearchRepositoryImpl(firestore, blocks).searchUsers('kev');
-    await pumpEventQueue();
-    final inFlight = firestore.profileReads.length;
-    firestore.profileGate.complete();
-    final result = await pending;
+    firestore.onQuery = (spec) {
+      if (spec.collection == 'usernames') {
+        return <FakeDocRow>[
+          for (var i = 0; i < 20; i++) (id: 'kev$i', data: <String, dynamic>{'uid': 'uid-$i'}),
+          (id: 'duplicate', data: <String, dynamic>{'uid': 'uid-0'}),
+          (id: 'blocked', data: <String, dynamic>{'uid': 'blocked'}),
+        ];
+      }
+      if (spec.sourceTag == 'user_search.profile_for_username') {
+        final List<Object?> ids = spec.filters.single.value! as List<Object?>;
+        return <FakeDocRow>[
+          for (final Object? id in ids.reversed) (id: id! as String, data: <String, dynamic>{'name': id}),
+        ];
+      }
+      return const <FakeDocRow>[];
+    };
+    final blocks = _TrackingSearchBlocks()..completeInitial(<String>{'blocked'});
+    final result = await UserSearchRepositoryImpl(firestore, blocks).searchUsers('kev');
     expect(result.isSuccess, isTrue);
-    expect(inFlight, 4);
-    expect(firestore.profileReads, List.generate(6, (i) => 'uid-$i'));
-    expect(result.data!.map((user) => user.id), List.generate(6, (i) => 'uid-$i'));
+    expect(firestore.profileReads, isEmpty, reason: 'must batch via whereIn instead of individual getById');
+    final List<FirestoreQuerySpec> batchSpecs = firestore.querySpecs
+        .where((spec) => spec.sourceTag == 'user_search.profile_for_username')
+        .toList();
+    expect(batchSpecs, hasLength(1));
+    expect(batchSpecs.single.filters.single.field, firestoreDocumentIdField);
+    expect(batchSpecs.single.filters.single.op, FirestoreFilterOp.whereIn);
+    expect(batchSpecs.single.filters.single.value, List.generate(20, (i) => 'uid-$i'));
+    expect(result.data!.map((user) => user.id), List.generate(20, (i) => 'uid-$i'));
   });
 
   test('a blank query does not hit Firestore', () async {
@@ -61,15 +72,15 @@ void main() {
 
   test('searches public names and usernames, then resolves registered usernames through profiles', () async {
     final firestore = FakeFirestoreClient(
-      docs: <String, Map<String, Map<String, dynamic>>>{
-        'profiles': <String, Map<String, dynamic>>{
-          'kev2': <String, dynamic>{'name': 'Kev', 'username': 'kev2', 'followerCount': 0},
-        },
-      },
       onQuery: (spec) {
         if (spec.collection == 'usernames') {
           return <FakeDocRow>[
             (id: 'kev2', data: <String, dynamic>{'uid': 'kev2'}),
+          ];
+        }
+        if (spec.sourceTag == 'user_search.profile_for_username') {
+          return <FakeDocRow>[
+            (id: 'kev2', data: <String, dynamic>{'name': 'Kev', 'username': 'kev2', 'followerCount': 0}),
           ];
         }
         return <FakeDocRow>[
@@ -80,14 +91,20 @@ void main() {
 
     final result = await _repo(firestore).searchUsers(' kev ');
 
-    expect(firestore.querySpecs.map((spec) => spec.collection), <String>['profiles', 'profiles', 'usernames']);
+    expect(firestore.querySpecs.map((spec) => spec.collection), <String>[
+      'profiles',
+      'profiles',
+      'usernames',
+      'profiles',
+    ]);
     expect(firestore.querySpecs.first.filters.map((f) => f.field), <String>['name', 'name']);
-    expect(firestore.querySpecs.last.filters.map((f) => f.field), <String>['__name__', '__name__']);
-    expect(firestore.querySpecs.last.filters.map((f) => f.op), <FirestoreFilterOp>[
+    final FirestoreQuerySpec usernameSpec = firestore.querySpecs.singleWhere((s) => s.collection == 'usernames');
+    expect(usernameSpec.filters.map((f) => f.field), <String>['__name__', '__name__']);
+    expect(usernameSpec.filters.map((f) => f.op), <FirestoreFilterOp>[
       FirestoreFilterOp.isGreaterThanOrEqualTo,
       FirestoreFilterOp.isLessThan,
     ]);
-    expect(firestore.querySpecs.last.filters.map((f) => f.value), <String>['kev', 'kev\uf8ff']);
+    expect(usernameSpec.filters.map((f) => f.value), <String>['kev', 'kev\uf8ff']);
     final users = result.data!;
     expect(users.map((user) => user.id), <String>['doc_kevin', 'kev2']);
     expect(users.first.followerCount, 2);
@@ -158,8 +175,7 @@ void main() {
           : const <FakeDocRow>[],
     );
 
-    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-    blocks.blockedRows = const <BlockedUserListRow>[BlockedUserListRow(blockedUid: 'd1')];
+    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{'d1'});
     final result = await UserSearchRepositoryImpl(firestore, blocks).searchUsers('kev');
 
     expect(result.data!.map((UserSearchUser u) => u.id), <String>['d2']);
@@ -195,11 +211,18 @@ class _GatedSearchClient extends FakeFirestoreClient {
 
 class _TrackingSearchBlocks extends FakeUserBlockRepository {
   _TrackingSearchBlocks() : super.pending();
-  bool started = false;
+  bool loadStarted = false;
+  int fetchListCalls = 0;
+
+  @override
+  Future<BlockedCreators> loadBlockedCreators() {
+    loadStarted = true;
+    return super.loadBlockedCreators();
+  }
 
   @override
   Future<Result<List<BlockedUserListRow>>> fetchBlockedUsersList() {
-    started = true;
+    fetchListCalls++;
     return super.fetchBlockedUsersList();
   }
 }

@@ -18,12 +18,21 @@ abstract class DesktopReviewQueueState with _$DesktopReviewQueueState {
 }
 
 class DesktopReviewQueueCubit extends Cubit<DesktopReviewQueueState> {
-  DesktopReviewQueueCubit(this._repository) : super(const DesktopReviewQueueState());
+  DesktopReviewQueueCubit(this._repository, {Stream<List<DesktopSubmission>>? queueStream})
+    : _queueStream = queueStream,
+      super(const DesktopReviewQueueState());
 
   final DesktopSubmissionRepository _repository;
+  Stream<List<DesktopSubmission>>? _queueStream;
   StreamSubscription<List<DesktopSubmission>>? _subscription;
 
   void start() => _subscribe();
+
+  void updateStream(Stream<List<DesktopSubmission>>? stream) {
+    _queueStream = stream;
+    emit(const DesktopReviewQueueState());
+    _subscribe();
+  }
 
   void retry() {
     emit(const DesktopReviewQueueState());
@@ -32,7 +41,7 @@ class DesktopReviewQueueCubit extends Cubit<DesktopReviewQueueState> {
 
   void _subscribe() {
     unawaited(_subscription?.cancel());
-    _subscription = _repository.watchReviewQueue().listen(
+    _subscription = (_queueStream ?? _repository.watchReviewQueue()).listen(
       (List<DesktopSubmission> submissions) {
         if (!isClosed) emit(DesktopReviewQueueState(submissions: submissions));
       },

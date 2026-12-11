@@ -232,19 +232,46 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
   }
 }
 
-/// The name of a public folder's owner, read from their public profile. Tapping it opens the profile.
-class FolderOwnerLink extends StatelessWidget {
+/// The name of a public folder's owner, read once from their cached public profile. Tapping it opens the profile.
+class FolderOwnerLink extends StatefulWidget {
   const FolderOwnerLink({super.key, required this.ownerId, required this.builder});
 
   final String ownerId;
   final Widget Function(BuildContext context, PublicProfileEntity? owner) builder;
 
   @override
+  State<FolderOwnerLink> createState() => _FolderOwnerLinkState();
+}
+
+class _FolderOwnerLinkState extends State<FolderOwnerLink> {
+  Future<PublicProfileEntity?>? _profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant FolderOwnerLink oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ownerId != widget.ownerId) _loadProfile();
+  }
+
+  void _loadProfile() {
+    _profileFuture = getIt.isRegistered<PublicProfileRepository>()
+        ? getIt<PublicProfileRepository>().fetchProfile(widget.ownerId)
+        : null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!getIt.isRegistered<PublicProfileRepository>()) return builder(context, null);
-    return StreamBuilder<PublicProfileEntity?>(
-      stream: getIt<PublicProfileRepository>().watchProfile(ownerId),
-      builder: (context, snapshot) => builder(context, snapshot.data),
+    final Future<PublicProfileEntity?>? future = _profileFuture;
+    if (future == null) return widget.builder(context, null);
+    return FutureBuilder<PublicProfileEntity?>(
+      key: ValueKey<String>(widget.ownerId),
+      future: future,
+      builder: (context, snapshot) => widget.builder(context, snapshot.data),
     );
   }
 }

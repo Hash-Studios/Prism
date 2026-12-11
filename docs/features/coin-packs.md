@@ -31,7 +31,9 @@
 
 ## Sandbox risk
 
-- Sandbox purchases grant only when `COIN_PACKS_ALLOW_SANDBOX=true`. Production leaves it unset. The local emulator sets it in `functions/.env.local`.
+- Sandbox purchases grant only when `COIN_PACKS_ALLOW_SANDBOX=true`. `make functions-env` always writes `false`. Only `make functions-deploy COIN_PACKS_ALLOW_SANDBOX=true` on the command line writes `true`. The local emulator sets it in `functions/.env.local`.
+- With sandbox on, a lookup that misses reads RevenueCat once more with `X-Is-Sandbox: true`. RevenueCat shows Xcode StoreKit purchases only to that read. With sandbox off, the server never sends this header.
+- A refund ignores the flag. A sandbox receipt stays refundable after sandbox goes off.
 - Apple App Review buys with sandbox accounts against the production backend. With sandbox off, a reviewer gets no coins.
 - Before you submit the consumables for review, either keep the flag off for the review build (the reviewer then cannot find the packs, and Apple may ask for them), or turn sandbox on in production only for the review window. The ledger row keeps `environment`, so sandbox grants are easy to find and remove.
 
@@ -41,6 +43,8 @@
 - The webhook does not sync subscriptions. `syncSubscription` and `reconcileSubscriptions` own premium.
 - The RevenueCat v1 customer record must list `store_transaction_id` on non-subscription entries. Without it the purchase stays `not_found` (pending).
 - A refund for a deleted account marks the receipt `revoked` and writes no ledger row.
+- Xcode StoreKit test webhooks send `transaction_id` as `StoreKitTest_Transaction_<hash>_<n>`. RevenueCat REST lists the same purchase as `store_transaction_id` `<n>`. These webhooks never match, so they get `503` until RevenueCat stops retrying. The callable grants Xcode purchases. Real App Store and Play events use the real store id. With sandbox off, these events get `200`.
+- Xcode StoreKit transaction ids are small numbers (`1`, `2`). They start again after you delete the test transactions in Xcode. A reused id hits the old receipt in production Firestore and grants nothing.
 - Keep a pack in `coinPacks` until it is gone from the stores and the `coins` offering and no purchases or refunds are in flight. A refund for a no-longer-configured product that arrives before its grant leaves no tombstone.
 - Open owner decision: when RevenueCat merges two real Prism accounts (aliases), the v1 record can list one purchase for both. Today the first eligible account is paid, once. Option 1: keep that. Option 2: hold such purchases as pending for manual reconciliation. Recommended: 2.
 
@@ -57,11 +61,36 @@ Do these in order. The PR does none of them.
 7. Write `coinPacks` into `economyConfig/current` (or keep the defaults in `economy.ts`).
 8. Deploy functions: `make functions-deploy`.
 9. Ship the app.
-10. After the deploy, send a test event from RevenueCat and check for `200` in the function logs.
+10. Run the sandbox proof gate below. A RevenueCat dashboard test event is not proof: its type is `TEST`, so the webhook returns `200` without a grant or a refund.
 11. Turn on `coin_packs_enabled` in Remote Config.
 
 ## Local test tricks
 
 - Local QA uses no real store and no real RevenueCat. Use a checkout without real native Firebase config (`ios/Runner/GoogleService-Info.plist`, `android/app/google-services.json`). The QA preflight in `prepare` refuses them.
 - `node tool/coin_packs_qa.cjs` runs the real callable and webhook in the Functions emulator. Run `seed` only while no checkout or webhook is in flight. It deletes only `qa-viewer`'s pack rows, receipts and throttle.
-- Real store from Xcode: `ios/Runner/PrismCoins.storekit` lists the 4 consumables. Select it in the Runner scheme (Run, Options, StoreKit Configuration) and run from Xcode. `flutter run` does not apply a StoreKit file. RevenueCat accepts these local transactions only after you upload the StoreKit test certificate in its dashboard.
+- Real store from Xcode: `ios/Runner/PrismCoins.storekit` lists the 4 consumables. Select it in the Runner scheme (Run, Options, StoreKit Configuration) and run from Xcode. `flutter run` does not apply a StoreKit file. RevenueCat accepts these local transactions only for allowlisted users: Project Settings, General, Sandbox testing access, "Allowed App User IDs only", then add the Firebase uid. Put the setting back after the test, because it also refuses TestFlight sandbox purchases from users not on the list.
+- `simslim` turns StoreKit off on pool simulators. Run `simslim enable <udid> store` first.
+
+## Sandbox proof gate
+
+Run this before `coin_packs_enabled` goes on.
+
+1. Deploy the two functions with sandbox on: `make functions-env COIN_PACKS_ALLOW_SANDBOX=true`, then `firebase deploy --only functions:verifyCoinPurchase,functions:revenueCatWebhook`.
+2. Buy one pack in the app. The app shows the new balance. Exactly one `coinTransactions/ctx_coinpack_<tx>` row and one `granted` receipt with `environment: sandbox` exist.
+3. Replay the purchase event to the webhook. It returns `200`. The balance and the rows do not change.
+4. Send a refund without a signature: `401`. Send it signed: `200`. The balance drops by the pack, `ctx_coinpack_refund_<tx>` exists, and the receipt is `revoked`. A second signed refund and a later purchase replay change nothing.
+5. Keep one granted sandbox purchase. Deploy with `make functions-env` (sandbox `false`). Send a signed refund for it: `200`, `revoked`. A sandbox receipt stays refundable.
+6. Turn on `coin_packs_enabled` only after steps 2 to 5 pass.
+
+## Live state (2026-12-11)
+
+| Part | State |
+|---|---|
+| App Store Connect | 4 consumables, priced, `MISSING_METADATA`: no review screenshot. |
+| Play Console | Not checked. No Play service account on the agent's Mac. |
+| RevenueCat | Offering `coins` has the 4 packages on iOS and Android. Webhook URL, Authorization header and HMAC signing are set. Sandbox testing access is "Allowed App User IDs only" for the proof. |
+| Secrets | `REVENUECAT_SECRET_KEY`, `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_WEBHOOK_SIGNING_SECRET` are in Doppler `prd` and Firebase. |
+| Functions | `verifyCoinPurchase` and `revenueCatWebhook` are live in `us-central1`, deployed from PR #959. |
+| Sandbox | `false` in production. It was `true` only for the proof. |
+| Proof | Steps 1 to 5 passed on the iOS Simulator with an Xcode StoreKit file. Android is not verified. |
+| Flag | `coin_packs_enabled` is not in the Remote Config template. 3.36.0 (381) and later read it. |
