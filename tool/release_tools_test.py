@@ -359,5 +359,30 @@ pathlib.Path(os.environ['CAPTURE']).write_text(os.environ['SENTRY_PROJECT'])
                 self.assertEqual(Path(self.env['CAPTURE']).read_text(), expected)
 
 
+class FunctionsEnvTest(unittest.TestCase):
+    """`make functions-env` writes the coin pack sandbox switch. No Doppler keys, so no Doppler call."""
+
+    def run_make(self, *args):
+        out = Path(tempfile.mkdtemp()) / '.env'
+        result = subprocess.run(['make', '-s', 'functions-env', 'FUNCTIONS_ENV_KEYS=', f'FUNCTIONS_ENV_FILE={out}', *args],
+                                cwd=ROOT, capture_output=True, text=True)
+        return result, out
+
+    def test_production_default_is_sandbox_off(self):
+        result, out = self.run_make()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=false\n')
+
+    def test_sandbox_proof_deploy_can_turn_it_on(self):
+        result, out = self.run_make('COIN_PACKS_ALLOW_SANDBOX=true')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=true\n')
+
+    def test_any_other_value_stops_before_writing(self):
+        result, out = self.run_make('COIN_PACKS_ALLOW_SANDBOX=yes')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(out.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -47,6 +47,9 @@ FIREBASE_ACCOUNT ?=
 FIREBASE_ARGS = --project $(FIREBASE_PROJECT) $(if $(FIREBASE_ACCOUNT),--account $(FIREBASE_ACCOUNT),)
 FUNCTIONS_DOPPLER_CONFIG ?= prd
 FUNCTIONS_SECRETS ?= GH_TOKEN REVENUECAT_SECRET_KEY REVENUECAT_WEBHOOK_AUTH REVENUECAT_WEBHOOK_SIGNING_SECRET STUDIO_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID FAL_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+FUNCTIONS_ENV_FILE ?= functions/.env
+# Production keeps sandbox coin pack purchases off. The sandbox proof deploy passes COIN_PACKS_ALLOW_SANDBOX=true.
+COIN_PACKS_ALLOW_SANDBOX ?= false
 FUNCTIONS_ENV_KEYS ?= GH_USERNAME GH_REPO_WALLS GH_REPO_SETUPS R2_ACCOUNT_ID R2_PRIVATE_BUCKET R2_PREVIEW_BUCKET R2_PREVIEW_BASE_URL \
 	REWARDED_AD_ENABLED REWARDED_AD_ANDROID_UNIT_ID REWARDED_AD_IOS_UNIT_ID REWARDED_AD_GOOGLE_REWARD_TYPE REWARDED_AD_GOOGLE_REWARD_AMOUNT
 
@@ -329,14 +332,15 @@ patch-rollback: ensure-shorebird doppler-check
 
 # Cloud Functions config comes from Doppler ($(FUNCTIONS_DOPPLER_CONFIG)). Values are piped, never printed.
 functions-env:
-	@set -e; out=functions/.env; : > $$out; \
+	@case "$(COIN_PACKS_ALLOW_SANDBOX)" in true|false) ;; *) echo "COIN_PACKS_ALLOW_SANDBOX must be true or false"; exit 1;; esac
+	@set -e; out=$(FUNCTIONS_ENV_FILE); : > $$out; \
 	for k in $(FUNCTIONS_ENV_KEYS); do \
 		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG))"; \
 		[ -n "$$v" ] || { echo "Doppler $(FUNCTIONS_DOPPLER_CONFIG) has no value for $$k"; exit 1; }; \
 		printf '%s=%s\n' "$$k" "$$v" >> $$out; \
 	done; \
-	printf 'COIN_PACKS_ALLOW_SANDBOX=false\n' >> $$out; \
-	echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS) COIN_PACKS_ALLOW_SANDBOX)"
+	printf 'COIN_PACKS_ALLOW_SANDBOX=%s\n' "$(COIN_PACKS_ALLOW_SANDBOX)" >> $$out; \
+	echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS) COIN_PACKS_ALLOW_SANDBOX=$(COIN_PACKS_ALLOW_SANDBOX))"
 
 functions-secrets-sync:
 	@set -e; for k in $(FUNCTIONS_SECRETS); do \
