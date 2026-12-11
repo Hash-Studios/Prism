@@ -6,6 +6,7 @@ import {CALLABLE_REGIONS, db, readDailyCount, utcDateString} from "./common";
 import {isValidGithubPath, isWallSubmissionUpload, weekStartUtc} from "./githubContent";
 import {inspectLiveVideo, isLiveFramePath, isLiveVideoPath, LIVE_VIDEO_LIMITS} from "./liveVideo";
 import {
+  DIRECT_PROFILE_UPLOAD_ID_PREFIX,
   isProfileAssetPath,
   ownedAssetStorageEnabled,
   ownedThumbnailUrl,
@@ -16,10 +17,23 @@ import {
 import {R2Storage, r2Secrets} from "./r2Storage";
 import {exactKeys} from "./wallMetadataValidation";
 
+/**
+ * Abandoned uploads are cleaned in two places, because finalize may never be called:
+ * - Staging docs carry `expireAt` (STAGING_DOC_RETENTION_MS) and the `ownedUploadStaging.expireAt` TTL policy in
+ *   firestore.indexes.json deletes them.
+ * - Staged bytes live under `staging-uploads/` in the private R2 bucket. That bucket needs an R2 lifecycle rule that
+ *   deletes objects with the `staging-uploads/` prefix 1 day after upload. Configure it in the Cloudflare dashboard
+ *   (R2 > bucket > Settings > Object lifecycle rules) before enabling direct uploads.
+ */
 export const DIRECT_UPLOAD_STAGING_COLLECTION = "ownedUploadStaging";
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_LIVE_VIDEO_BYTES = LIVE_VIDEO_LIMITS.maxBytes;
 export const STAGING_TTL_MS = 5 * 60_000;
+/**
+ * Finalize still accepts a session this long after the presigned PUT expires. A PUT that started just before expiry
+ * can take minutes for a 20 MB video on a slow link; S3 checks the signature only when the request starts.
+ */
+export const FINALIZE_GRACE_MS = 10 * 60_000;
 const FINALIZE_LEASE_MS = 120_000;
 const STAGING_DOC_RETENTION_MS = 24 * 60 * 60_000;
 const MAGIC_SNIFF_BYTES = 64;
@@ -134,7 +148,7 @@ function validateUploadSpec(data: unknown): {
   const liveVideo = isLiveVideoPath(filePath);
   const liveFrame = isLiveFramePath(filePath);
   const profileAsset = isProfileAssetPath(filePath);
-  if (purpose === "wall" && (liveVideo || profileAsset)) {
+  if (purpose === "wall" && (liveVideo || liveFrame || profileAsset)) {
     throw new HttpsError("invalid-argument", "Invalid file path for wall upload.");
   }
   if (purpose === "live" && !liveVideo && !liveFrame) {
@@ -180,7 +194,8 @@ export async function createOwnedUploadUrl(
     throw new HttpsError("failed-precondition", "Owned upload storage is not enabled.");
   }
   const spec = validateUploadSpec(data);
-  const uploadId = randomUUID();
+  // Profile ids carry a prefix so promotion can tell them from legacy githubPutFile wallpapers named profile_*.
+  const uploadId = spec.purpose === "profile" ? `${DIRECT_PROFILE_UPLOAD_ID_PREFIX}${randomUUID()}` : randomUUID();
   const stagingObject = `staging-uploads/${uploadId}`;
   const expiresAtMs = nowMs + STAGING_TTL_MS;
   const today = utcDateString(new Date(nowMs));
@@ -302,6 +317,29 @@ async function releaseFinalizeLease(
   }).catch(() => undefined);
 }
 
+async function tombstoneOrphanPromotion(
+  stagingRef: FirebaseFirestore.DocumentReference,
+  registryRef: FirebaseFirestore.DocumentReference,
+  objectId: string,
+  attemptId: string,
+  nowMs: number,
+): Promise<void> {
+  await db.runTransaction(async (tx) => {
+    const [stagingSnap, registrySnap] = await Promise.all([tx.get(stagingRef), tx.get(registryRef)]);
+    const staging = stagingSnap.data() as StagingRecord | undefined;
+    if (staging?.status === "complete" && staging.response?.objectId === objectId) return;
+    // A newer attempt on the same session promotes to the same objectId; leave its object alone.
+    if (staging?.status === "finalizing" && staging.finalizeAttemptId !== attemptId &&
+      typeof staging.finalizeExpiresAtMs === "number" && staging.finalizeExpiresAtMs > nowMs) return;
+    if (!registrySnap.exists || registrySnap.data()?.status !== "active") return;
+    tx.update(registryRef, {
+      status: "tombstoned",
+      cleanupNotBeforeMs: nowMs + 5 * 60_000,
+      deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  }).catch(() => undefined);
+}
+
 export async function completeOwnedUpload(
   callerUid: string,
   data: unknown,
@@ -353,7 +391,7 @@ export async function completeOwnedUpload(
     if (record.status !== "staged" && record.status !== "finalizing") {
       throw new HttpsError("failed-precondition", "Upload session is no longer active.");
     }
-    if (nowMs > record.expiresAtMs) {
+    if (nowMs > record.expiresAtMs + FINALIZE_GRACE_MS) {
       tx.update(stagingRef, {status: "expired", finalizeAttemptId: "", finalizeExpiresAtMs: 0});
       return {kind: "expired" as const, record};
     }
@@ -377,7 +415,8 @@ export async function completeOwnedUpload(
 
   const record = claimed.record;
   const isVideo = record.purpose === "live" && isLiveVideoPath(record.path);
-  const isFrame = record.purpose === "live" && isLiveFramePath(record.path);
+  // From the path alone, so no purpose can skip frame decode validation.
+  const isFrame = isLiveFramePath(record.path);
   const maxBytes = isVideo ? MAX_LIVE_VIDEO_BYTES : MAX_IMAGE_BYTES;
 
   const failAndCleanup = async (code: HttpsError["code"], message: string, details?: unknown): Promise<never> => {
@@ -395,6 +434,12 @@ export async function completeOwnedUpload(
     if (!Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes ||
       head.size !== record.contentLength) {
       await failAndCleanup("invalid-argument", "Uploaded file size does not match declared contentLength.");
+    }
+    // Pin the validated bytes: promotion copies only if the staged object still has this ETag.
+    const stagingEtag = head.etag;
+    if (!stagingEtag) {
+      await releaseFinalizeLease(stagingRef, attemptId);
+      throw new HttpsError("unavailable", "Staged upload is missing an ETag. Try again.");
     }
 
     const headerEnd = Math.min(head.size - 1, MAGIC_SNIFF_BYTES - 1);
@@ -451,6 +496,7 @@ export async function completeOwnedUpload(
       sourceKind: "owned",
       uploadId: record.uploadId,
       stagingObject: record.stagingObject,
+      stagingEtag,
       size: record.contentLength,
       sha256: record.sha256,
       contentType: detectedType,
@@ -539,6 +585,16 @@ export async function completeOwnedUpload(
           tx.update(stagingRef, {status: "failed", finalizeAttemptId: "", finalizeExpiresAtMs: 0});
           return {kind: "error" as const, code: "already-exists" as const, message: "File already exists."};
         }
+        if (existingIntent.status === "pending" && typeof existingIntent.attemptExpiresAt === "number" &&
+          existingIntent.attemptExpiresAt > nowMs) {
+          tx.update(registryRef, {
+            status: "tombstoned",
+            cleanupNotBeforeMs: nowMs + 5 * 60_000,
+            deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          tx.update(stagingRef, {status: "failed", finalizeAttemptId: "", finalizeExpiresAtMs: 0});
+          return {kind: "error" as const, code: "resource-exhausted" as const, message: "Upload is already in progress."};
+        }
         if (existingIntent.status === "deleting") {
           tx.update(registryRef, {
             status: "tombstoned",
@@ -608,6 +664,11 @@ export async function completeOwnedUpload(
         finalizeExpiresAtMs: 0,
       });
       return {kind: "complete" as const, response: receipt};
+    }).catch(async (error: unknown) => {
+      // Promotion already made the registry entry active. Without a committed intent nothing references it, so
+      // tombstone it; sweepR2Tombstones then deletes the copied bytes.
+      await tombstoneOrphanPromotion(stagingRef, registryRef, asset.objectId, attemptId, nowMs);
+      throw error;
     });
 
     await storage.delete("private", record.stagingObject).catch(() => undefined);

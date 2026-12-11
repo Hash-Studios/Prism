@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
-import {R2Storage, r2Env, r2ObjectId} from "../r2Storage";
+import {R2SourceChangedError, R2Storage, r2Env, r2ObjectId} from "../r2Storage";
 
 function configure() {
   process.env.R2_ACCOUNT_ID = "a".repeat(32);
@@ -286,4 +286,53 @@ test("R2 getRange, streamHashes, and copyObject enforce bounds and SigV4 headers
   assert.equal(calls[2].headers.get("if-none-match"), "*");
   assert.equal(calls[2].headers.get("cache-control"), "public, max-age=31536000, immutable");
   assert.equal(calls[2].headers.get("x-amz-meta-sha256"), hashes.sha256);
+});
+
+test("R2 copyObject sends x-amz-copy-source-if-match and rejects a changed source on 412", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configure();
+  let destinationExists = false;
+  const calls: {method?: string; url: string; headers: Headers}[] = [];
+  const storage = new R2Storage(async (input, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push({method: init?.method, url: String(input), headers});
+    if (init?.method === "PUT") return new Response(null, {status: 412});
+    if (init?.method === "HEAD") {
+      return destinationExists ? new Response(null, {status: 200, headers: {"content-length": "4"}}) :
+        new Response(null, {status: 404});
+    }
+    return new Response(null, {status: 404});
+  }, () => new Date("2025-01-02T03:04:05.000Z"));
+
+  await assert.rejects(
+    storage.copyObject("private", "staging-uploads/a", "private", "private-originals/b", {}, "image/jpeg", "\"etag-1\""),
+    R2SourceChangedError,
+  );
+  assert.equal(calls[0].headers.get("x-amz-copy-source-if-match"), "\"etag-1\"");
+  assert.match(calls[0].headers.get("authorization") ?? "", /x-amz-copy-source-if-match/);
+
+  // 412 because the destination already exists is the idempotent no-op it was before.
+  destinationExists = true;
+  assert.equal(
+    await storage.copyObject("private", "staging-uploads/a", "private", "private-originals/b", {}, "image/jpeg", "\"etag-1\""),
+    false,
+  );
+  // Without a source condition, 412 keeps meaning "destination exists".
+  destinationExists = false;
+  assert.equal(await storage.copyObject("private", "staging-uploads/a", "private", "private-originals/b", {}, "image/jpeg"), false);
+  assert.equal(calls.at(-1)?.headers.get("x-amz-copy-source-if-match"), null);
+});
+
+test("R2 head returns the object ETag", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configure();
+  const storage = new R2Storage(async () => new Response(null, {status: 200,
+    headers: {"content-length": "4", "etag": "\"abc\""}}), () => new Date("2025-01-02T03:04:05.000Z"));
+  assert.equal((await storage.head("private", "staging-uploads/a"))?.etag, "\"abc\"");
 });

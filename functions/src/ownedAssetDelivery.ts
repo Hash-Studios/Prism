@@ -5,7 +5,7 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {defineSecret} from "firebase-functions/params";
 import {AI_LEGACY_UID, AI_STORAGE_REPO, aiUploadId, isAiPreview, parseAiSource} from "./aiWallSource";
 import {db, REGION} from "./common";
-import {R2Storage, r2Env, r2ObjectId, r2Secrets} from "./r2Storage";
+import {R2SourceChangedError, R2Storage, r2Env, r2ObjectId, r2Secrets} from "./r2Storage";
 import {STUDIO_ACCOUNT} from "./studio/account";
 import {STUDIO_ASSET_BASE, verifiedStudioSource} from "./studio/assetSource";
 import {isLiveFramePath, isLiveVideoPath} from "./liveVideo";
@@ -147,6 +147,8 @@ export type PromoteStagedUploadInput = UploadIdentity & {
   sourceKind: "owned";
   uploadId: string;
   stagingObject: string;
+  /** ETag of the staged object read before validation; the copy fails if the object was replaced since. */
+  stagingEtag: string;
   size: number;
   sha256: string;
   contentType: string;
@@ -160,7 +162,8 @@ export type PromoteStagedUploadInput = UploadIdentity & {
 export async function promoteStagedUpload(input: PromoteStagedUploadInput): Promise<StoredUpload> {
   if (!validId(input.uid) || !Number.isSafeInteger(input.size) || input.size < 1 ||
     !/^[a-f0-9]{64}$/.test(input.sha256) || !/^[A-Za-z0-9_-]{1,80}$/.test(input.uploadId) ||
-    !input.stagingObject || !/^staging-uploads\/[A-Za-z0-9_-]{1,80}$/.test(input.stagingObject)) {
+    !input.stagingObject || !/^staging-uploads\/[A-Za-z0-9_-]{1,80}$/.test(input.stagingObject) ||
+    !input.stagingEtag) {
     throw new Error("Invalid staged upload");
   }
   const client = input.client ?? new R2Storage();
@@ -199,11 +202,18 @@ export async function promoteStagedUpload(input: PromoteStagedUploadInput): Prom
     return current.data();
   });
   if (registryData?.status === "tombstoned") throw new PermanentOwnedAssetError("Retained object was deleted");
-  await client.copyObject("private", input.stagingObject, "private", object, {
-    sha256: digest, uid: input.uid, objectid: objectId,
-    repo64: Buffer.from(input.repo).toString("base64url"), path64: Buffer.from(input.path).toString("base64url"),
-    gitsha: input.sha, uploadid: input.uploadId,
-  }, input.contentType);
+  try {
+    await client.copyObject("private", input.stagingObject, "private", object, {
+      sha256: digest, uid: input.uid, objectid: objectId,
+      repo64: Buffer.from(input.repo).toString("base64url"), path64: Buffer.from(input.path).toString("base64url"),
+      gitsha: input.sha, uploadid: input.uploadId,
+    }, input.contentType, input.stagingEtag);
+  } catch (error) {
+    if (error instanceof R2SourceChangedError) {
+      throw new PermanentOwnedAssetError("Staged upload changed after validation");
+    }
+    throw error;
+  }
   const privateHead = await client.head("private", object);
   if (!privateHead || privateHead.objectId !== objectId || privateHead.sha256 !== digest ||
     privateHead.uid !== input.uid || privateHead.repo !== input.repo || privateHead.path !== input.path ||
@@ -318,9 +328,16 @@ function previewId(input: UploadIdentity) {
   const name = input.path.split("/").pop() ?? "";
   if (input.sourceKind === "studio") return input.repo === STUDIO_STORAGE_REPO && name.startsWith("thumb_");
   // Live videos, moderation frames, and profile avatars/covers are served from the public preview bucket like thumbnails.
+  // Profile assets publish only from a direct profile upload: a legacy githubPutFile wallpaper named profile_* stays private.
   return input.repo === process.env.GH_REPO_WALLS &&
     (name.startsWith("thumb_") || (input.sourceKind === "owned" &&
-      (isLiveVideoPath(name) || isLiveFramePath(name) || isProfileAssetPath(input.path))));
+      (isLiveVideoPath(name) || isLiveFramePath(name) ||
+        (isProfileAssetPath(input.path) && isDirectProfileUploadId(input.uploadId)))));
+}
+/** Upload id prefix for finalizeOwnedUpload profile uploads. Legacy githubPutFile ids are bare UUIDs. */
+export const DIRECT_PROFILE_UPLOAD_ID_PREFIX = "dprofile_";
+export function isDirectProfileUploadId(uploadId: string | undefined): boolean {
+  return typeof uploadId === "string" && uploadId.startsWith(DIRECT_PROFILE_UPLOAD_ID_PREFIX);
 }
 export function stored(value: unknown): value is StoredUpload {
   if (!value || typeof value !== "object") return false;

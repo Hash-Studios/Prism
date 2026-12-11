@@ -58,6 +58,9 @@ const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
 const MAX_PRESIGN_PUT_EXPIRES_S = 900;
 const VALID_CONTENT_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i;
 
+/** A conditional CopyObject failed because the source object changed after the caller read its ETag. */
+export class R2SourceChangedError extends Error {}
+
 export type PresignPutInput = {
   kind?: BucketKind;
   object: string;
@@ -116,6 +119,7 @@ export class R2Storage {
     destObject: string,
     metadata: Record<string, string>,
     contentType: string,
+    sourceIfMatch?: string,
   ): Promise<boolean> {
     const sourceBucket = bucketName(this.cfg, sourceKind);
     const copySource = `/${pathEncode(sourceBucket)}/${sourceObject.split("/").map(pathEncode).join("/")}`;
@@ -125,9 +129,16 @@ export class R2Storage {
       "if-none-match": "*",
       "x-amz-copy-source": copySource,
       "x-amz-metadata-directive": "REPLACE",
+      ...(sourceIfMatch ? {"x-amz-copy-source-if-match": sourceIfMatch} : {}),
       ...Object.fromEntries(Object.entries(metadata).map(([key, value]) => [`x-amz-meta-${key.toLowerCase()}`, value])),
     };
     const response = await this.signed(destKind, "PUT", destObject, undefined, headers);
+    if (response.status === 412 && sourceIfMatch) {
+      // 412 means either the destination already exists (if-none-match) or the source ETag changed.
+      // Only an existing destination is an idempotent success; otherwise the source was replaced.
+      if (!(await this.head(destKind, destObject))) throw new R2SourceChangedError("R2 copy source changed");
+      return false;
+    }
     if (!response.ok && response.status !== 412 && response.status !== 409) {
       throw new Error(`R2 COPY failed (${response.status})`);
     }
@@ -141,7 +152,8 @@ export class R2Storage {
       sha256: response.headers.get("x-amz-meta-sha256") ?? "", uid: response.headers.get("x-amz-meta-uid") ?? "",
       objectId: response.headers.get("x-amz-meta-objectid") ?? "", repo: Buffer.from(response.headers.get("x-amz-meta-repo64") ?? "", "base64url").toString(),
       path: Buffer.from(response.headers.get("x-amz-meta-path64") ?? "", "base64url").toString(),
-      gitSha: response.headers.get("x-amz-meta-gitsha") ?? "", uploadId: response.headers.get("x-amz-meta-uploadid") ?? ""};
+      gitSha: response.headers.get("x-amz-meta-gitsha") ?? "", uploadId: response.headers.get("x-amz-meta-uploadid") ?? "",
+      etag: response.headers.get("etag") ?? ""};
   }
   async get(kind: BucketKind, object: string) {
     const response = await this.signed(kind, "GET", object);
