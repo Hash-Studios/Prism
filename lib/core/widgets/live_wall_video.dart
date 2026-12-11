@@ -41,17 +41,16 @@ class LiveWallVideo extends StatefulWidget {
   /// The longest a card waits for its old player to close before another card may play.
   static const Duration releaseBudget = Duration(seconds: 2);
 
-  static VideoPlayerController _defaultCreateController(Uri url) =>
+  static VideoPlayerController Function(Uri url) createController = (url) =>
       VideoPlayerController.networkUrl(url, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
-
-  static VideoPlayerController Function(Uri url) createController = _defaultCreateController;
 
   static VideoPlayerController Function(File file) createFileController = (file) =>
       VideoPlayerController.file(file, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
 
-  /// Resolves a live wall URL to a local cached video file before falling back to [createController].
+  /// Looks up a live wall URL in the local cache without touching the network. Defaults to
+  /// [PrismLiveVideoCache.cachedFile]; a miss streams through [createController].
   @visibleForTesting
-  static Future<File?> Function(Uri url)? resolveCachedFile;
+  static Future<File?> Function(String url)? cachedFile;
 
   @override
   State<LiveWallVideo> createState() => _LiveWallVideoState();
@@ -198,32 +197,25 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
     if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
     VideoPlayerController? controller = _controller;
     if (controller == null) {
-      final Future<File?> Function(Uri url)? resolver =
-          LiveWallVideo.resolveCachedFile ??
-          (identical(LiveWallVideo.createController, LiveWallVideo._defaultCreateController)
-              ? PrismLiveVideoCache.resolveFile
-              : null);
-      if (resolver != null) {
-        if (_resolvingFile) return;
-        _resolvingFile = true;
-        final int generation = ++_loadGeneration;
-        final Uri uri = Uri.parse(widget.live.videoUrl);
-        File? cached;
-        try {
-          cached = await resolver(uri);
-        } catch (_) {
-          cached = null;
-        }
-        _resolvingFile = false;
-        if (!mounted || generation != _loadGeneration || !_shouldPlay || _controller != null) return;
-        if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
-        controller = _controller = _attach(
-          cached != null ? LiveWallVideo.createFileController(cached) : LiveWallVideo.createController(uri),
-        );
-        if (mounted) setState(() {});
-      } else {
-        controller = _controller = _attach(LiveWallVideo.createController(Uri.parse(widget.live.videoUrl)));
+      final Future<File?> Function(String url) lookup = LiveWallVideo.cachedFile ?? PrismLiveVideoCache.cachedFile;
+      if (_resolvingFile) return;
+      _resolvingFile = true;
+      final int generation = ++_loadGeneration;
+      final Uri uri = Uri.parse(widget.live.videoUrl);
+      File? cached;
+      try {
+        cached = await lookup(widget.live.videoUrl);
+      } catch (_) {
+        cached = null;
       }
+      _resolvingFile = false;
+      if (!mounted || generation != _loadGeneration || !_shouldPlay || _controller != null) return;
+      if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
+      // A miss streams from the network so playback starts at once and dispose cancels the transfer.
+      controller = _controller = _attach(
+        cached != null ? LiveWallVideo.createFileController(cached) : LiveWallVideo.createController(uri),
+      );
+      if (mounted) setState(() {});
     }
     if (!controller.value.isInitialized) return;
     await controller.play();

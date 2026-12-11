@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Bounded disk cache shared between [LiveWallVideo] playback (feed and detail) and live-wallpaper actions (Set Live
-/// and Save Video) so an MP4 is downloaded once instead of once per surface/action.
+/// Bounded disk cache of live wall MP4s. Set Live and Save Video fill it; [LiveWallVideo] plays a hit from disk and
+/// streams a miss, so playback never waits on a full download.
 class PrismLiveVideoCache {
   PrismLiveVideoCache._();
 
@@ -15,7 +15,6 @@ class PrismLiveVideoCache {
   static const Duration stalePeriod = Duration(days: 3);
 
   static BaseCacheManager? _shared;
-  static final Map<String, Future<File?>> _inFlight = <String, Future<File?>>{};
 
   /// Created on first use, so nothing touches the file system before a live video loads.
   static BaseCacheManager get instance =>
@@ -44,28 +43,12 @@ class PrismLiveVideoCache {
     }
   }
 
-  /// Returns the cached video file for [uri], downloading it into the shared disk cache on a miss.
-  /// Concurrent calls for the same URL share one download. Returns `null` on failure so callers can fall back.
-  static Future<File?> resolveFile(Uri uri) {
-    if (uri.scheme != 'http' && uri.scheme != 'https') return Future<File?>.value();
-    final String url = uri.toString();
-    return _inFlight.putIfAbsent(
-      url,
-      () => _resolveFile(url).whenComplete(() {
-        _inFlight.remove(url);
-      }),
-    );
-  }
-
-  static Future<File?> _resolveFile(String url) async {
-    final File? hit = await cachedFile(url);
-    if (hit != null) return hit;
+  /// Copies a downloaded live wall [file] into the shared cache so feed and detail playback reuse it offline.
+  /// Never throws: a failed save only costs a later stream.
+  static Future<void> save(String url, File file) async {
     try {
-      final File downloaded = await instance.getSingleFile(url);
-      return await _verifyVideoFile(downloaded, url);
-    } catch (_) {
-      return null;
-    }
+      await instance.putFileStream(url, file.openRead(), fileExtension: 'mp4');
+    } catch (_) {}
   }
 
   static Future<File?> _verifyVideoFile(File file, String url) async {

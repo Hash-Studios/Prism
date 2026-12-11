@@ -143,7 +143,7 @@ void main() {
     expect(display.full, 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg');
   });
 
-  test('Pexels wall uses Imgix display-sized WebP URL for display while keeping raw original on entity.fullUrl', () {
+  test('Pexels wall keeps its full-resolution public original for full-screen display', () {
     const String rawOriginal = 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg';
     const entity = FeedItemEntity.pexels(
       id: 'x1',
@@ -157,29 +157,28 @@ void main() {
         src: PexelsSrc(
           original: rawOriginal,
           large2x: 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940',
-          portrait:
-              'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=1200&w=800',
         ),
       ),
     );
     final display = WallpaperDisplaySource.of(entity, projectId: 'prism-test');
-    expect(entity.fullUrl, rawOriginal);
-    expect(display.full, isNot(rawOriginal));
-    final Uri displayUri = Uri.parse(display.full);
-    expect(displayUri.host, 'images.pexels.com');
-    expect(displayUri.queryParameters['w'], '$pexelsDisplayPreviewWidth');
-    expect(displayUri.queryParameters['fm'], 'webp');
-    expect(displayUri.queryParameters['auto'], 'compress');
+    expect(display.full, rawOriginal);
   });
 
-  test('pexelsDisplayPreviewUrl preserves already-sized Pexels URLs and falls back to large2x on non-Imgix hosts', () {
+  test('pexelsTilePreviewUrl sizes Imgix tiles to a crisp width', () {
+    final Uri tile = Uri.parse(pexelsTilePreviewUrl('https://images.pexels.com/photos/1/pexels-photo-1.jpeg'));
+    expect(tile.host, 'images.pexels.com');
+    expect(tile.queryParameters['w'], '$pexelsTilePreviewWidth');
+    expect(tile.queryParameters['fm'], 'webp');
+  });
+
+  test('pexelsTilePreviewUrl preserves already-sized Pexels URLs and falls back to large2x on non-Imgix hosts', () {
     const String alreadySized = 'https://images.pexels.com/photos/2/pexels-photo-2.jpeg?auto=compress&w=1200';
-    expect(pexelsDisplayPreviewUrl(alreadySized), alreadySized);
+    expect(pexelsTilePreviewUrl(alreadySized), alreadySized);
     expect(
-      pexelsDisplayPreviewUrl('https://cdn.other.test/photo.jpg', large2x: 'https://cdn.other.test/photo-large2x.jpg'),
+      pexelsTilePreviewUrl('https://cdn.other.test/photo.jpg', large2x: 'https://cdn.other.test/photo-large2x.jpg'),
       'https://cdn.other.test/photo-large2x.jpg',
     );
-    expect(pexelsDisplayPreviewUrl('https://cdn.other.test/photo.jpg'), 'https://cdn.other.test/photo.jpg');
+    expect(pexelsTilePreviewUrl('https://cdn.other.test/photo.jpg'), 'https://cdn.other.test/photo.jpg');
   });
 
   test('isPrismWallpaperPreviewUrl identifies server preview URLs and rejects other URLs', () {

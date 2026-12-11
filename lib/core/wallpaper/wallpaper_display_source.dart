@@ -43,14 +43,13 @@ class WallpaperDisplaySource {
     withheld: entity.maybeWhen(prism: (_, wall) => wall.isStreakExclusive, orElse: () => false),
     pixelSize: wallpaperPixelSize(entity.wallpaperCore),
     projectId: projectId,
-    pexelsLarge2x: entity.maybeWhen(pexels: (_, wall) => wall.src?.large2x, orElse: () => null),
   );
 
   /// The same rules as [WallpaperDisplaySource.of], from the fields a route carries.
   ///
   /// A Prism wall gets the preview derivative, or only its thumbnail when it is [withheld] (streak-exclusive) or
-  /// the preview cannot be addressed. A bundled starter uses its file. Pexels walls get a display-sized Imgix WebP
-  /// preview while keeping the raw original for download and set. Wallhaven uses its public original.
+  /// the preview cannot be addressed. A bundled starter uses its file. Wallhaven and Pexels use their public original,
+  /// so full-screen surfaces never lose detail.
   /// A [fullUrl] that is not a network URL is never read as a path here: a feed field must not open a local file.
   factory WallpaperDisplaySource.forWall({
     required String id,
@@ -60,7 +59,6 @@ class WallpaperDisplaySource {
     bool withheld = false,
     Size? pixelSize,
     String? projectId,
-    String? pexelsLarge2x,
   }) {
     final String thumb = thumbnail.trim();
     final String original = fullUrl.trim();
@@ -73,8 +71,6 @@ class WallpaperDisplaySource {
       full = withheld
           ? ''
           : prismWallpaperPreviewUrl(id: id, thumbnail: displayThumb, projectId: projectId ?? _projectId());
-    } else if (source == WallpaperSource.pexels) {
-      full = isValidNetworkUrl(original) ? pexelsDisplayPreviewUrl(original, large2x: pexelsLarge2x) : '';
     } else {
       full = isValidNetworkUrl(original) ? original : '';
     }
@@ -142,12 +138,12 @@ bool isPrismWallpaperPreviewUrl(String url) {
       uri.queryParameters.containsKey('id');
 }
 
-/// Width for on-screen Pexels display previews via Imgix. Sharp on phone screens up to QHD+ while avoiding multi-MB raw
-/// originals during browsing; Download and Set still use `core.fullUrl` (the raw original).
-const int pexelsDisplayPreviewWidth = 1440;
+/// Width for Pexels tile previews via Imgix (taste quiz tiles). Sharp on half-width tablet tiles. Full-screen surfaces
+/// keep the raw original.
+const int pexelsTilePreviewWidth = 1200;
 
-/// Returns a display-sized Pexels preview URL for on-screen rendering while keeping raw originals for download/set.
-String pexelsDisplayPreviewUrl(String originalUrl, {String? large2x}) {
+/// Returns a tile-sized Pexels preview URL. Only for small display slots; full-screen surfaces use the original.
+String pexelsTilePreviewUrl(String originalUrl, {String? large2x}) {
   final String trimmed = originalUrl.trim();
   final Uri? uri = Uri.tryParse(trimmed);
   if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.toLowerCase() == 'images.pexels.com') {
@@ -160,7 +156,7 @@ String pexelsDisplayPreviewUrl(String originalUrl, {String? large2x}) {
             ...uri.queryParameters,
             'auto': 'compress',
             'cs': 'tinysrgb',
-            'w': '$pexelsDisplayPreviewWidth',
+            'w': '$pexelsTilePreviewWidth',
             'fm': 'webp',
           },
         )

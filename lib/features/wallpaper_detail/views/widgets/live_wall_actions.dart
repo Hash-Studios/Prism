@@ -77,7 +77,10 @@ Future<File> _downloadLiveVideo(String url) async {
     await output.flush();
     await output.close();
     output = null;
-    return await partial.rename(file.path);
+    final File saved = await partial.rename(file.path);
+    // Feed and detail playback play this copy from disk next time instead of streaming it again.
+    unawaited(PrismLiveVideoCache.save(url, saved));
+    return saved;
   } finally {
     client.close();
     await chunks?.cancel();

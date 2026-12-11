@@ -114,13 +114,11 @@ class _QuizImages {
 
   ImageProvider thumbnail(QuizWall wall) => _sized(wall.item.thumbnailUrl, PrismImageCache.instance);
 
-  /// Tile-appropriate sharp preview: for Pexels half-width tiles (~540-600px physical), `portrait` (800x1200) is
-  /// already sharper than the tile and reuses [PrismImageCache], avoiding multi-MB 4K downloads.
+  /// Tile-appropriate sharp preview: a Pexels tile gets a [pexelsTilePreviewWidth]-wide Imgix preview, sharp on
+  /// tablet tiles, without the multi-MB raw original.
   ImageProvider full(QuizWall wall) {
     if (wall.item case PexelsFeedItem(:final wallpaper)) {
-      final String portrait = wallpaper.src?.portrait?.trim() ?? '';
-      final String url = portrait.isNotEmpty ? portrait : wall.item.thumbnailUrl;
-      return _sized(url, PrismImageCache.instance);
+      return _sized(pexelsTilePreviewUrl(wall.item.fullUrl, large2x: wallpaper.src?.large2x), PrismImageCache.instance);
     }
     return _sized(WallpaperDisplaySource.of(wall.item).bestLink, PrismFullImageCache.instance);
   }

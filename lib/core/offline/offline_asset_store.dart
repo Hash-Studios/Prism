@@ -71,9 +71,12 @@ class OfflineAssetStore {
       await _discardRecord(source, record, retained);
     }
     try {
-      final String cacheKey = stableCacheKey(source) ?? source;
-      final cached = await _cacheManager.getFileFromCache(cacheKey);
-      if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
+      final String? stableKey = stableCacheKey(source);
+      for (final String key in <String>[?stableKey, source]) {
+        final cached = await _cacheManager.getFileFromCache(key);
+        if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      }
     } on Exception {
       return null;
     }
