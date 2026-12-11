@@ -7,6 +7,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/animated/favourite_icon.dart';
 import 'package:Prism/core/widgets/animated/glint_toast.dart';
@@ -39,13 +40,15 @@ class FavouriteWallpaperButton extends StatefulWidget {
 
 class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
   final FavoritesLocalDataSource _favoritesLocal = getIt<FavoritesLocalDataSource>();
-  late bool isLoading;
+  bool? _optimisticFavorite;
   Timer? _tapLock;
 
   @override
-  void initState() {
-    isLoading = false;
-    super.initState();
+  void didUpdateWidget(FavouriteWallpaperButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wall?.key != widget.wall?.key) {
+      _optimisticFavorite = null;
+    }
   }
 
   @override
@@ -58,10 +61,17 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
   Widget build(BuildContext context) {
     // Rebuild when a save made elsewhere, such as the folder sheet, changes this wall's favourite.
     // Some hosts have no FavouriteWallsBloc; the heart then reads the local store only.
-    context.select<FavouriteWallsBloc?, bool>(
-      (bloc) => bloc?.state.items.any((item) => item.key == widget.wall?.key) ?? false,
-    );
-    final bool isFavorite = _favoritesLocal.isWallFavourite(app_state.prismUser.id, widget.wall?.key ?? '');
+    final String key = widget.wall?.key ?? '';
+    final bool? blocFavorite = context.select<FavouriteWallsBloc?, bool?>((bloc) {
+      if (bloc == null || key.isEmpty) return null;
+      final FavouriteWallsState state = bloc.state;
+      if (state.status == LoadStatus.success && state.userId == app_state.prismUser.id) {
+        return state.containsKey(key);
+      }
+      return state.containsKey(key) ? true : null;
+    });
+    final bool isFavorite =
+        _optimisticFavorite ?? blocFavorite ?? _favoritesLocal.isWallFavourite(app_state.prismUser.id, key);
     // The glass action bar keeps the heart of the current app: the theme ink, 30 points, in a 53 point target.
     final bool flat = FlatMenuButtons.of(context);
     final ColorScheme cs = Theme.of(context).colorScheme;
@@ -82,7 +92,7 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     return CircularMenuButton(
       label: context.l10n.coreFavourite,
       selected: isFavorite,
-      isLoading: isLoading,
+      isLoading: false,
       padding: EdgeInsets.zero,
       child: FavoriteIcon(
         tapTargetExtent: flat ? 53 : CircularMenuButton.size,
@@ -107,8 +117,9 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     if (wall == null) return false;
     if (!await requireSignedInAction(context) || !mounted) return false;
     final AppLocalizations l10n = context.l10n;
+    // Flip the heart immediately at 0ms without showing a blocking loading spinner.
     setState(() {
-      isLoading = true;
+      _optimisticFavorite = desired;
     });
     bool success = false;
     try {
@@ -117,9 +128,14 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     } catch (error, stackTrace) {
       logger.w('Favourite toggle failed', error: error, stackTrace: stackTrace);
     }
+    if (mounted) {
+      setState(() {
+        _optimisticFavorite = null;
+      });
+    }
     if (success) {
       // The write already landed. Each follow-up runs on its own, so one failure does not skip the others,
-      // hide the save, or leave the spinner on.
+      // hide the save, or leave optimistic state stale.
       _followUp(
         () => analytics.track(
           FavStatusChangedEvent(wallId: wall.id, provider: wall.source.legacyProviderString, isFavourite: desired),
@@ -141,9 +157,6 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
       toasts.error(l10n.coreCouldNotUpdateFavourites);
     }
     if (!mounted) return success;
-    setState(() {
-      isLoading = false;
-    });
     if (success && widget.trash) {
       Navigator.pop(context);
     }

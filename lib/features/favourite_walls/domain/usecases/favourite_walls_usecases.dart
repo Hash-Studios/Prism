@@ -84,3 +84,22 @@ class SetFavouritePinUseCase implements UseCase<void, SetFavouritePinParams> {
     return _repository.setPinned(userId: params.userId, wall: params.wall, pinnedAt: params.pinnedAt);
   }
 }
+
+class RestoreFavouriteWallsParams {
+  const RestoreFavouriteWallsParams({required this.userId, required this.walls});
+
+  final String userId;
+  final List<FavouriteWallEntity> walls;
+}
+
+@lazySingleton
+class RestoreFavouriteWallsUseCase implements UseCase<bool, RestoreFavouriteWallsParams> {
+  RestoreFavouriteWallsUseCase(this._repository);
+
+  final FavouriteWallsRepository _repository;
+
+  @override
+  Future<Result<bool>> call(RestoreFavouriteWallsParams params) {
+    return _repository.restoreMany(userId: params.userId, walls: params.walls);
+  }
+}

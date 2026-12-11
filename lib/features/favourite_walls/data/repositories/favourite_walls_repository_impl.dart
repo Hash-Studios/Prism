@@ -373,32 +373,46 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
       final List<String> ids = wallIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
       for (int start = 0; start < ids.length; start += _maxBatchDeletes) {
         final List<String> chunk = ids.sublist(start, math.min(start + _maxBatchDeletes, ids.length));
+        final Set<String> chunkSet = chunk.toSet();
         final Map<String, String> operationIds = <String, String>{};
         final Set<String> docIds = <String>{};
-        final cachedBefore = await _favoritesLocal.readWallSnapshot(userId);
-        final Set<String> bundledStarterIds = cachedBefore
-            .where((wall) => chunk.contains(wall.key) && _isBundledStarter(wall))
-            .map((wall) => wall.key)
-            .toSet();
+        final List<FavouriteWallEntity> cachedBefore = await _favoritesLocal.readWallSnapshot(userId);
+        final Map<String, FavouriteWallEntity> cachedByKey = <String, FavouriteWallEntity>{
+          for (final FavouriteWallEntity wall in cachedBefore) wall.key: wall,
+        };
+        final Set<String> bundledStarterIds = <String>{
+          for (final String id in chunk)
+            if (cachedByKey[id] case final FavouriteWallEntity wall when _isBundledStarter(wall)) id,
+        };
+        final Map<String, bool> setUpdates = <String, bool>{};
+        final List<Future<Set<String>>> docIdLookups = <Future<Set<String>>>[];
         for (final String id in chunk) {
-          if (bundledStarterIds.contains(id)) {
-            await _favoritesLocal.setWallFavourite(userId, id, false);
-            continue;
-          }
-          final oldWall = cachedBefore.where((wall) => wall.key == id).firstOrNull;
-          final operation = await _favoritesLocal.createFavouriteOperation(
+          setUpdates[id] = false;
+          if (bundledStarterIds.contains(id)) continue;
+          final FavouriteWallEntity? oldWall = cachedByKey[id];
+          final Map<String, Object?> operation = await _favoritesLocal.createFavouriteOperation(
             userId,
             id,
             desired: false,
             wall: oldWall == null ? const <String, Object?>{} : Map<String, Object?>.from(favouriteWallToDoc(oldWall)),
           );
-          await _favoritesLocal.setWallFavourite(userId, id, false);
           operationIds[id] = operation['operationId']! as String;
-          docIds.addAll(oldWall == null ? <String>{id} : await _docIdsToDelete(userId, oldWall.source, oldWall.id));
+          if (oldWall == null) {
+            docIds.add(id);
+          } else {
+            docIdLookups.add(_docIdsToDelete(userId, oldWall.source, oldWall.id));
+          }
+        }
+        await _favoritesLocal.setWallFavourites(userId, setUpdates);
+        if (docIdLookups.isNotEmpty) {
+          final List<Set<String>> resolved = await Future.wait<Set<String>>(docIdLookups);
+          for (final Set<String> resolvedIds in resolved) {
+            docIds.addAll(resolvedIds);
+          }
         }
         await _favoritesLocal.updateWallSnapshot(
           userId,
-          (current) => current.where((wall) => !chunk.contains(wall.key)).toList(growable: false),
+          (current) => current.where((wall) => !chunkSet.contains(wall.key)).toList(growable: false),
         );
         if (operationIds.isEmpty) continue;
         try {
@@ -424,6 +438,7 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
             logger.w('Favourite clear remains pending for retry.', tag: 'Favourites', error: error);
             continue;
           }
+          final Map<String, bool> rollbackSet = <String, bool>{};
           for (final entry in operationIds.entries) {
             final rejected = await _favoritesLocal.updateFavouriteOperationStatus(
               userId,
@@ -431,13 +446,16 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
               entry.value,
               status: 'rejected',
             );
-            if (rejected) await _favoritesLocal.setWallFavourite(userId, entry.key, true);
+            if (rejected) rollbackSet[entry.key] = true;
+          }
+          if (rollbackSet.isNotEmpty) {
+            await _favoritesLocal.setWallFavourites(userId, rollbackSet);
           }
           await _favoritesLocal.updateWallSnapshot(
             userId,
             (current) => <FavouriteWallEntity>[
-              ...current.where((wall) => !chunk.contains(wall.key)),
-              ...cachedBefore.where((wall) => chunk.contains(wall.key)),
+              ...current.where((wall) => !chunkSet.contains(wall.key)),
+              ...cachedBefore.where((wall) => chunkSet.contains(wall.key)),
             ],
           );
           rethrow;
@@ -446,6 +464,106 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
       return Result.success(true);
     } catch (error) {
       return Result.error(ServerFailure('Unable to clear favourite walls: $error'));
+    }
+  }
+
+  @override
+  Future<Result<bool>> restoreMany({required String userId, required List<FavouriteWallEntity> walls}) async {
+    if (userId.isEmpty) return Result.error(const ValidationFailure('Sign in to change favourites.'));
+    if (walls.isEmpty) return Result.success(true);
+    try {
+      final List<FavouriteWallEntity> unique = <FavouriteWallEntity>[];
+      final Set<String> seen = <String>{};
+      for (final FavouriteWallEntity wall in walls) {
+        if (wall.id.isEmpty || !seen.add(wall.key)) continue;
+        unique.add(wall.withPinnedAt(null));
+      }
+      for (int start = 0; start < unique.length; start += _maxBatchDeletes) {
+        final List<FavouriteWallEntity> chunk = unique.sublist(
+          start,
+          math.min(start + _maxBatchDeletes, unique.length),
+        );
+        final Set<String> chunkKeys = <String>{for (final FavouriteWallEntity wall in chunk) wall.key};
+        final Map<String, String> operationIds = <String, String>{};
+        final List<FavouriteWallEntity> remoteWalls = <FavouriteWallEntity>[];
+        final List<FavouriteWallEntity> snapshotWalls = <FavouriteWallEntity>[];
+        final Map<String, bool> setUpdates = <String, bool>{};
+        for (final FavouriteWallEntity wall in chunk) {
+          final String key = wall.key;
+          setUpdates[key] = true;
+          if (_isBundledStarter(wall)) {
+            snapshotWalls.add(wall);
+            continue;
+          }
+          final Map<String, Object?> operation = await _favoritesLocal.createFavouriteOperation(
+            userId,
+            key,
+            desired: true,
+            wall: Map<String, Object?>.from(favouriteWallToDoc(wall)),
+          );
+          operationIds[key] = operation['operationId']! as String;
+          remoteWalls.add(wall);
+          snapshotWalls.add(wall.withSyncStatus(FavouriteSyncStatus.pending));
+        }
+        await _favoritesLocal.setWallFavourites(userId, setUpdates);
+        await _favoritesLocal.updateWallSnapshot(
+          userId,
+          (current) => <FavouriteWallEntity>[
+            ...current.where((item) => !chunkKeys.contains(item.key)),
+            ...snapshotWalls,
+          ],
+        );
+        if (operationIds.isEmpty) continue;
+        try {
+          final bool sent = await _favoritesLocal.runFavouriteOperationsIfCurrent(
+            userId,
+            operationIds,
+            () => _firestoreClient
+                .runBatch((batch) async {
+                  for (final FavouriteWallEntity wall in remoteWalls) {
+                    batch.setDoc(_collectionPath(userId), wall.key, favouriteWallToDoc(wall));
+                  }
+                }, sourceTag: 'favourite_walls.restore.set')
+                .timeout(_writeTimeout),
+          );
+          if (!sent) return Result.error(const ServerFailure('Newer favourite choices replaced this restore.'));
+          for (final MapEntry<String, String> entry in operationIds.entries) {
+            await _favoritesLocal.updateFavouriteOperationStatus(userId, entry.key, entry.value, status: 'synced');
+          }
+        } on TimeoutException {
+          logger.w('Favourite restore queued offline for ${chunk.length} walls.', tag: 'Favourites');
+        } catch (error) {
+          if (!_isPermanentFavouriteFailure(error)) {
+            logger.w('Favourite restore remains pending for retry.', tag: 'Favourites', error: error);
+            continue;
+          }
+          final Map<String, bool> rollbackSet = <String, bool>{};
+          final Set<String> rejectedKeys = <String>{};
+          for (final MapEntry<String, String> entry in operationIds.entries) {
+            final bool rejected = await _favoritesLocal.updateFavouriteOperationStatus(
+              userId,
+              entry.key,
+              entry.value,
+              status: 'rejected',
+            );
+            if (rejected) {
+              rollbackSet[entry.key] = false;
+              rejectedKeys.add(entry.key);
+            }
+          }
+          if (rollbackSet.isNotEmpty) {
+            await _favoritesLocal.setWallFavourites(userId, rollbackSet);
+            await _favoritesLocal.updateWallSnapshot(
+              userId,
+              (current) => current.where((item) => !rejectedKeys.contains(item.key)).toList(growable: false),
+            );
+          }
+          rethrow;
+        }
+      }
+      return Result.success(true);
+    } catch (error) {
+      return Result.error(ServerFailure('Unable to restore favourite walls: $error'));
     }
   }
 }
