@@ -396,7 +396,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
         for (final SeasonalTheme season in seasons) (_) => _seasonCard(season),
       if (bannerImage.trim().isNotEmpty)
         (_) => FeedHeroCard(
-          image: PrismImageTile(url: bannerImage, memCacheHeight: memCacheHeight),
+          image: PrismImageTile(url: pexelsBannerUrl(bannerImage), memCacheHeight: memCacheHeight),
           semanticLabel: bannerTitle.isEmpty ? context.l10n.wallpaperFeedAnnouncement : bannerTitle,
           title: bannerTitle,
           onTap: _openBanner,
@@ -484,7 +484,10 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
       math.max(0, _carouselWidth(context) / _carouselColumns(context) - PrismFeedLayout.gridPadding.horizontal),
       feedCarouselCardHeight(context),
     );
-    final Widget image = ProgressiveWallpaperImage(display: WallpaperDisplaySource.of(wall), decodeBox: decodeBox);
+    final Widget image = ProgressiveWallpaperImage(
+      display: WallpaperDisplaySource.of(wall).forBanner(),
+      decodeBox: decodeBox,
+    );
     return WallpaperImpression(
       itemId: wall.id,
       provider: wall.source.name,

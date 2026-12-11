@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +62,7 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
         }
         return CachedNetworkImage(
           imageUrl: widget.url,
+          cacheManager: PrismImageCache.instance,
           fit: BoxFit.cover,
           memCacheWidth: width,
           memCacheHeight: height,

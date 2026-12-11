@@ -159,6 +159,70 @@ void main() {
     expect(display.full, 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg');
   });
 
+  group('pexelsBannerUrl and WallpaperDisplaySource.forBanner', () {
+    test('rewrites raw Pexels originals to 1170px WebP Imgix banner URLs', () {
+      final Uri uri = Uri.parse(pexelsBannerUrl('https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg'));
+
+      expect(uri.host, 'images.pexels.com');
+      expect(uri.queryParameters['auto'], 'compress');
+      expect(uri.queryParameters['cs'], 'tinysrgb');
+      expect(uri.queryParameters['fm'], 'webp');
+      expect(uri.queryParameters['w'], '$pexelsBannerWidth');
+    });
+
+    test('caps large2x (dpr=2, w=940) to 1170px WebP and never upscales smaller widths', () {
+      final Uri large2x = Uri.parse(
+        pexelsBannerUrl(
+          'https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940',
+        ),
+      );
+      expect(large2x.queryParameters['w'], '$pexelsBannerWidth');
+      expect(large2x.queryParameters['fm'], 'webp');
+      expect(large2x.queryParameters.containsKey('h'), isFalse);
+      expect(large2x.queryParameters.containsKey('dpr'), isFalse);
+
+      final Uri small = Uri.parse(
+        pexelsBannerUrl('https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg?w=400'),
+      );
+      expect(small.queryParameters['w'], '400');
+      expect(small.queryParameters['fm'], 'webp');
+    });
+
+    test('leaves non-Pexels and malformed URLs unchanged', () {
+      const String wallhaven = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
+      const String malformed = 'https://images.pexels.com/photos/1/a.jpeg?w=%FF';
+
+      expect(pexelsBannerUrl(wallhaven), wallhaven);
+      expect(pexelsBannerUrl(malformed), malformed);
+      expect(pexelsBannerUrl(''), '');
+    });
+
+    test('forBanner right-sizes Pexels display while leaving Detail/Prism/Wallhaven untouched', () {
+      const FeedItemEntity pexels = FeedItemEntity.pexels(
+        id: 'x1',
+        wallpaper: PexelsWallpaper(
+          core: WallpaperCore(
+            id: 'x1',
+            source: WallpaperSource.pexels,
+            fullUrl: 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg',
+            thumbnailUrl: 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=400',
+          ),
+        ),
+      );
+      final WallpaperDisplaySource detail = WallpaperDisplaySource.of(pexels, projectId: 'prism-test');
+      final WallpaperDisplaySource banner = detail.forBanner();
+
+      expect(detail.full, 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg');
+      final Uri bannerUri = Uri.parse(banner.full);
+      expect(bannerUri.queryParameters['w'], '$pexelsBannerWidth');
+      expect(bannerUri.queryParameters['fm'], 'webp');
+      expect(banner.thumbnail, detail.thumbnail);
+
+      final WallpaperDisplaySource prismDisplay = WallpaperDisplaySource.of(_prism(), projectId: 'prism-test');
+      expect(prismDisplay.forBanner(), prismDisplay);
+    });
+  });
+
   test('bundled starter uses the exact local path returned by the trusted catalog', () async {
     final starters = await BundledWallpapers.load();
     final String trustedPath = starters.singleWhere((item) => item.id == 'starter-prism').fullUrl;
