@@ -773,21 +773,345 @@ void main() {
     setUp(() => dir = Directory.systemTemp.createTempSync('telemetry_trim'));
     tearDown(() => dir.deleteSync(recursive: true));
 
-    test('keeps the newer half of the lines once past the cap', () {
+    test('keeps the newer half of the lines once past the cap', () async {
       final File file = File('${dir.path}/t.ndjson')
         ..writeAsStringSync('${List.generate(10, (i) => 'l$i').join('\n')}\n');
 
-      trimTelemetryFile(file, maxBytes: 5);
+      await trimTelemetryFile(file, maxBytes: 5);
 
       expect(file.readAsLinesSync(), <String>['l5', 'l6', 'l7', 'l8', 'l9']);
     });
 
-    test('leaves a small file untouched', () {
+    test('leaves a small file untouched', () async {
       final File file = File('${dir.path}/t.ndjson')..writeAsStringSync('a\nb\n');
 
-      trimTelemetryFile(file, maxBytes: 1024);
+      await trimTelemetryFile(file, maxBytes: 1024);
 
       expect(file.readAsStringSync(), 'a\nb\n');
+    });
+  });
+
+  group('FirestoreQuerySpec memoization & cacheKey', () {
+    test('cacheKey excludes sourceTag, cachePolicy, and dedupeWindowMs', () {
+      const specA = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'home.feed',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true)],
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+        limit: 20,
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 5000,
+      );
+      const specB = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'explore.feed',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true)],
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+        limit: 20,
+        cachePolicy: FirestoreCachePolicy.diskFirst,
+        dedupeWindowMs: 30000,
+      );
+      const specDifferentLimit = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'home.feed',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true)],
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+        limit: 10,
+      );
+
+      expect(specA.cacheKey, specB.cacheKey);
+      expect(specA.filtersHash, isNot(specB.filtersHash));
+      expect(specA.cacheKey, isNot(specDifferentLimit.cacheKey));
+      expect(identical(specA.cacheKey, specA.cacheKey), isTrue);
+      expect(identical(specA.filtersHash, specA.filtersHash), isTrue);
+
+      // Non-const instance also memoizes via Expando.
+      final String runtimeTag = 'dynamic.${DateTime.now().microsecondsSinceEpoch}';
+      final nonConst = FirestoreQuerySpec(collection: 'walls', sourceTag: runtimeTag, limit: 5);
+      expect(identical(nonConst.cacheKey, nonConst.cacheKey), isTrue);
+      expect(identical(nonConst.filtersHash, nonConst.filtersHash), isTrue);
+    });
+  });
+
+  group('cross-sourceTag query deduplication and LRU cache', () {
+    test('two callers with different sourceTag share _queryCache and _inflightQueries', () async {
+      final snapshot = _MockQuerySnapshot();
+      final qDoc = _MockQueryDoc();
+      when(() => qDoc.id).thenReturn('w1');
+      when(() => qDoc.exists).thenReturn(true);
+      when(() => qDoc.data()).thenReturn(<String, dynamic>{'title': 'Neon'});
+      when(() => snapshot.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[qDoc]);
+
+      final completer = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      when(() => collection.get()).thenAnswer((_) => completer.future);
+
+      const specA = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'caller.a',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+      const specB = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'caller.b',
+        cachePolicy: FirestoreCachePolicy.diskFirst,
+      );
+
+      // Caller A starts network query; Caller B with diskFirst joins in-flight BEFORE hitting disk cache!
+      final Future<List<String>> futureA = client.query<String>(specA, (data, id) => '${data['title']}:$id');
+      final Future<List<String>> futureB = client.query<String>(specB, (data, id) => '${data['title']}:$id');
+
+      completer.complete(snapshot);
+      expect(await futureA, <String>['Neon:w1']);
+      expect(await futureB, <String>['Neon:w1']);
+
+      // Subsequent call with yet another sourceTag hits memory cache with zero Firestore reads.
+      const specC = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'caller.c',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+      expect(await client.query<String>(specC, (data, id) => '${data['title']}:$id'), <String>['Neon:w1']);
+
+      verify(() => collection.get()).called(1);
+      verifyNever(() => collection.get(const GetOptions(source: Source.cache)));
+    });
+
+    test('serverOnly never reuses cached or in-flight non-server query results', () async {
+      final cachedSnap = _MockQuerySnapshot();
+      final serverSnap = _MockQuerySnapshot();
+      final cachedDoc = _MockQueryDoc();
+      final serverDoc = _MockQueryDoc();
+      when(() => cachedDoc.id).thenReturn('old');
+      when(() => cachedDoc.exists).thenReturn(true);
+      when(() => cachedDoc.data()).thenReturn(<String, dynamic>{'v': 1});
+      when(() => serverDoc.id).thenReturn('fresh');
+      when(() => serverDoc.exists).thenReturn(true);
+      when(() => serverDoc.data()).thenReturn(<String, dynamic>{'v': 2});
+      when(() => cachedSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[cachedDoc]);
+      when(() => serverSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[serverDoc]);
+
+      final pendingNonServer = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      when(() => collection.get()).thenAnswer((_) => pendingNonServer.future);
+      when(() => collection.get(const GetOptions(source: Source.server))).thenAnswer((_) async => serverSnap);
+
+      const nonServerSpec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'cached.reader',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+      const serverSpec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'canonical.reader',
+        cachePolicy: FirestoreCachePolicy.serverOnly,
+      );
+
+      final Future<List<String>> nonServerFuture = client.query<String>(nonServerSpec, (_, id) => id);
+      expect(await client.query<String>(serverSpec, (_, id) => id), <String>['fresh']);
+      pendingNonServer.complete(cachedSnap);
+      expect(await nonServerFuture, <String>['old']);
+      // Even after non-server populates cache, serverOnly still hits Source.server.
+      expect(await client.query<String>(serverSpec, (_, id) => id), <String>['fresh']);
+      verify(() => collection.get(const GetOptions(source: Source.server))).called(2);
+    });
+
+    test('queryCache uses LRU eviction so recently accessed entries stay cached', () async {
+      final snapshot = _MockQuerySnapshot();
+      when(() => snapshot.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      final Map<int, int> getCallsByLimit = <int, int>{};
+
+      for (int limit = 1; limit <= 201; limit++) {
+        final query = _MockQuery();
+        when(() => collection.limit(limit)).thenReturn(query);
+        when(() => query.get()).thenAnswer((_) async {
+          getCallsByLimit[limit] = (getCallsByLimit[limit] ?? 0) + 1;
+          return snapshot;
+        });
+      }
+
+      FirestoreQuerySpec specFor(int limit) => FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'lru.$limit',
+        limit: limit,
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      // Fill cache to max capacity (200 entries: limits 1..200).
+      for (int limit = 1; limit <= 200; limit++) {
+        await client.query<String>(specFor(limit), (_, id) => id);
+      }
+
+      // Touch limit=1 so it moves to MRU; limit=2 becomes LRU.
+      await client.query<String>(specFor(1), (_, id) => id);
+      expect(getCallsByLimit[1], 1);
+
+      // Insert limit=201 -> should evict limit=2, NOT limit=1.
+      await client.query<String>(specFor(201), (_, id) => id);
+
+      // limit=1 must still be a cache hit; limit=2 must refetch.
+      await client.query<String>(specFor(1), (_, id) => id);
+      await client.query<String>(specFor(2), (_, id) => id);
+
+      expect(getCallsByLimit[1], 1);
+      expect(getCallsByLimit[2], 2);
+    });
+  });
+
+  group('getById single-flight, doc cache, defensive copy, and write invalidation', () {
+    test('coalesces concurrent getById calls into one read and returns defensive Map copies', () async {
+      final snapshot = _MockSnapshot();
+      when(() => snapshot.exists).thenReturn(true);
+      when(() => snapshot.id).thenReturn('a');
+      when(() => snapshot.data()).thenReturn(<String, dynamic>{'name': 'Original'});
+
+      final completer = Completer<DocumentSnapshot<Map<String, dynamic>>>();
+      when(() => doc.get()).thenAnswer((_) => completer.future);
+
+      final Future<Map<String, dynamic>?> f1 = client.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'caller.1',
+      );
+      final Future<Map<String, dynamic>?> f2 = client.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'caller.2',
+      );
+
+      completer.complete(snapshot);
+      final Map<String, dynamic>? r1 = await f1;
+      final Map<String, dynamic>? r2 = await f2;
+
+      expect(r1?['name'], 'Original');
+      expect(r2?['name'], 'Original');
+      verify(() => doc.get()).called(1);
+
+      // Mutating r1 must not corrupt r2 or subsequent cached reads.
+      r1!['name'] = 'Corrupted';
+      expect(r2!['name'], 'Original');
+
+      final Map<String, dynamic>? r3 = await client.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'caller.3',
+        preferCacheFirst: true,
+      );
+      expect(r3?['name'], 'Original');
+      verifyNever(() => doc.get(const GetOptions(source: Source.cache)));
+    });
+
+    test('default sequential getById stays fresh while preferCacheFirst/dedupeWindowMs hits doc cache', () async {
+      var version = 0;
+      when(() => doc.get()).thenAnswer((_) async {
+        version++;
+        final snap = _MockSnapshot();
+        when(() => snap.exists).thenReturn(true);
+        when(() => snap.id).thenReturn('a');
+        when(() => snap.data()).thenReturn(<String, dynamic>{'v': version});
+        return snap;
+      });
+
+      // Sequential calls with preferCacheFirst: false and dedupeWindowMs: 0 always fetch fresh.
+      expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 's1'), 1);
+      expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 's2'), 2);
+      verify(() => doc.get()).called(2);
+
+      // With dedupeWindowMs > 0 or preferCacheFirst: true, hits in-memory doc cache with zero extra reads.
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 's3', dedupeWindowMs: 5000),
+        2,
+      );
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 's4', preferCacheFirst: true),
+        2,
+      );
+      verifyNever(() => doc.get());
+    });
+
+    test('setDoc, updateDoc, deleteDoc, runTransaction, runBatch, and clearQueryCache invalidate doc cache', () async {
+      var version = 0;
+      when(() => doc.get()).thenAnswer((_) async {
+        version++;
+        final snap = _MockSnapshot();
+        when(() => snap.exists).thenReturn(true);
+        when(() => snap.id).thenReturn('a');
+        when(() => snap.data()).thenReturn(<String, dynamic>{'v': version});
+        return snap;
+      });
+      when(() => doc.set(any(), any())).thenAnswer((_) async {});
+      when(() => doc.update(any())).thenAnswer((_) async {});
+      when(() => doc.delete()).thenAnswer((_) async {});
+      when(() => firestore.runTransaction<int>(any())).thenAnswer((_) async => 1);
+      final batch = _MockBatch();
+      when(() => firestore.batch()).thenReturn(batch);
+      when(() => batch.commit()).thenAnswer((_) async {});
+
+      Future<int?> readCached() =>
+          client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 's', dedupeWindowMs: 30000);
+
+      expect(await readCached(), 1);
+      expect(await readCached(), 1); // cache hit
+
+      await client.setDoc('walls', 'a', <String, dynamic>{'v': 2}, sourceTag: 'w.set');
+      expect(await readCached(), 2);
+
+      await client.updateDoc('walls', 'a', <String, dynamic>{'v': 3}, sourceTag: 'w.update');
+      expect(await readCached(), 3);
+
+      await client.deleteDoc('walls', 'a', sourceTag: 'w.delete');
+      expect(await readCached(), 4);
+
+      await client.runTransaction<int>((_) async => 1, sourceTag: 'w.tx', collection: 'walls', docId: 'a');
+      expect(await readCached(), 5);
+
+      await client.runBatch((_) async {}, sourceTag: 'w.batch');
+      expect(await readCached(), 6);
+
+      client.clearQueryCache();
+      expect(await readCached(), 7);
+    });
+
+    test('setDoc prevents an older in-flight getById from repopulating stale doc cache', () async {
+      final oldSnap = _MockSnapshot();
+      when(() => oldSnap.exists).thenReturn(true);
+      when(() => oldSnap.id).thenReturn('a');
+      when(() => oldSnap.data()).thenReturn(<String, dynamic>{'v': 'stale'});
+
+      final freshSnap = _MockSnapshot();
+      when(() => freshSnap.exists).thenReturn(true);
+      when(() => freshSnap.id).thenReturn('a');
+      when(() => freshSnap.data()).thenReturn(<String, dynamic>{'v': 'fresh'});
+
+      final oldCompleter = Completer<DocumentSnapshot<Map<String, dynamic>>>();
+      var reads = 0;
+      when(() => doc.get()).thenAnswer((_) => ++reads == 1 ? oldCompleter.future : Future.value(freshSnap));
+      when(() => doc.set(any(), any())).thenAnswer((_) async {});
+
+      final Future<String?> oldRead = client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'r1');
+      await client.setDoc('walls', 'a', <String, dynamic>{'v': 'fresh'}, sourceTag: 'w1');
+      oldCompleter.complete(oldSnap);
+      expect(await oldRead, 'stale');
+
+      // Cache must not hold stale value from oldRead.
+      expect(
+        await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'r2', dedupeWindowMs: 30000),
+        'fresh',
+      );
+      expect(reads, 2);
+    });
+
+    test('NoopFirestoreTelemetrySink skips telemetry emission cleanly', () async {
+      final noopClient = FirestoreTrackedClient(firestore, const NoopFirestoreTelemetrySink());
+      final snap = _MockSnapshot();
+      when(() => snap.exists).thenReturn(true);
+      when(() => snap.id).thenReturn('a');
+      when(() => snap.data()).thenReturn(<String, dynamic>{'ok': true});
+      when(() => doc.get()).thenAnswer((_) async => snap);
+
+      final bool? ok = await noopClient.getById<bool>('walls', 'a', (d, _) => d['ok'] as bool, sourceTag: 'noop.read');
+      expect(ok, isTrue);
     });
   });
 }

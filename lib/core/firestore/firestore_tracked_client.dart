@@ -30,6 +30,13 @@ class _QueryCacheEntry {
   final DateTime cachedAt;
 }
 
+class _DocCacheEntry {
+  const _DocCacheEntry(this.data, this.cachedAt);
+
+  final Map<String, dynamic>? data;
+  final DateTime cachedAt;
+}
+
 class _FirestoreTransactionBridge implements FirestoreTransaction {
   _FirestoreTransactionBridge(this._firestore, this._transaction);
 
@@ -91,7 +98,8 @@ class _FirestoreBatchBridge implements FirestoreBatch {
 
 class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInvalidator {
   FirestoreTrackedClient(FirebaseFirestore firestore, this._telemetry)
-    : _firestoreFactory = (() => firestore),
+    : _telemetryIsNoop = _telemetry.isNoop,
+      _firestoreFactory = (() => firestore),
       _waitUntilReady = null,
       _waitUntilStreamReady = null,
       _ready = true;
@@ -99,7 +107,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   /// One-shot operations use the bounded startup wait and fail as `unavailable` if Firebase is still not ready. Streams
   /// wait for eventual initialization so a slow startup does not permanently close their subscriptions.
   FirestoreTrackedClient.deferred(this._firestoreFactory, this._telemetry, {Future<bool> Function()? waitUntilReady})
-    : _waitUntilReady = waitUntilReady ?? _waitForFirebaseInit,
+    : _telemetryIsNoop = _telemetry.isNoop,
+      _waitUntilReady = waitUntilReady ?? _waitForFirebaseInit,
       _waitUntilStreamReady = waitUntilReady ?? _waitForFirebaseStreamInit,
       _ready = false;
 
@@ -140,9 +149,14 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   }
 
   final FirestoreTelemetrySink _telemetry;
+  final bool _telemetryIsNoop;
   final Map<String, Future<_QueryCacheEntry>> _inflightQueries = <String, Future<_QueryCacheEntry>>{};
   final Map<String, _QueryCacheEntry> _queryCache = <String, _QueryCacheEntry>{};
   int _queryCacheGeneration = 0;
+
+  final Map<String, Future<_DocCacheEntry>> _inflightDocGets = <String, Future<_DocCacheEntry>>{};
+  final Map<String, _DocCacheEntry> _docCache = <String, _DocCacheEntry>{};
+  int _docCacheGeneration = 0;
 
   @override
   void clearQueryCache() {
@@ -150,13 +164,30 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     _queryCache.clear();
     _cursorDocCache.clear();
     _inflightQueries.clear();
+    _clearDocCache();
+  }
+
+  void _clearDocCache() {
+    _docCacheGeneration++;
+    _docCache.clear();
+    _inflightDocGets.clear();
+  }
+
+  void _invalidateDoc(String collection, String docId) {
+    _docCacheGeneration++;
+    final String key = _docKey(collection, docId);
+    _docCache.remove(key);
+    _inflightDocGets.remove(key);
+    _cursorDocCache.remove(_cursorDocKey(collection, docId));
   }
 
   final Map<String, DocumentSnapshot<Map<String, dynamic>>> _cursorDocCache =
       <String, DocumentSnapshot<Map<String, dynamic>>>{};
 
   static const int _defaultCacheWindowMs = 30000;
+  static const int _defaultDocCacheWindowMs = 30000;
   static const int _maxQueryCacheEntries = 200;
+  static const int _maxDocCacheEntries = 300;
   static const int _maxCursorDocCacheEntries = 600;
   static const int _transactionMaxRetries = 2;
 
@@ -218,7 +249,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   List<String> _orderByList(FirestoreQuerySpec spec) =>
       spec.orderBy.map((e) => '${e.field}:${e.descending ? 'desc' : 'asc'}').toList(growable: false);
 
-  String _queryKey(FirestoreQuerySpec spec) => spec.filtersHash;
+  String _queryKey(FirestoreQuerySpec spec) => spec.cacheKey;
+
+  String _docKey(String collection, String docId) => '$collection/$docId';
 
   String _cursorDocKey(String collection, String docId) => '$collection::$docId';
 
@@ -251,17 +284,57 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   }
 
   void _saveQueryCache(String key, _QueryCacheEntry entry) {
+    _queryCache.remove(key);
     _queryCache[key] = entry;
     while (_queryCache.length > _maxQueryCacheEntries) {
       _queryCache.remove(_queryCache.keys.first);
     }
   }
 
+  _DocCacheEntry? _getCachedDoc(String key, int ttlMs) {
+    final _DocCacheEntry? entry = _docCache[key];
+    if (entry == null) {
+      return null;
+    }
+    if (DateTime.now().difference(entry.cachedAt).inMilliseconds > ttlMs) {
+      return null;
+    }
+    _docCache.remove(key);
+    _docCache[key] = entry;
+    return entry;
+  }
+
+  void _saveDocCache(String key, _DocCacheEntry entry) {
+    _docCache.remove(key);
+    _docCache[key] = entry;
+    while (_docCache.length > _maxDocCacheEntries) {
+      _docCache.remove(_docCache.keys.first);
+    }
+  }
+
+  T? _mapDocEntry<T>(_DocCacheEntry entry, String id, T Function(Map<String, dynamic> data, String docId) map) {
+    final Map<String, dynamic>? data = entry.data;
+    if (data == null) {
+      return null;
+    }
+    return map(Map<String, dynamic>.from(data), id);
+  }
+
+  DocumentSnapshot<Map<String, dynamic>>? _getCachedCursorDoc(String key) {
+    final DocumentSnapshot<Map<String, dynamic>>? doc = _cursorDocCache.remove(key);
+    if (doc != null) {
+      _cursorDocCache[key] = doc;
+    }
+    return doc;
+  }
+
   void _cacheCursorDoc(DocumentSnapshot<Map<String, dynamic>> doc, String collection) {
     if (!doc.exists) {
       return;
     }
-    _cursorDocCache[_cursorDocKey(collection, doc.id)] = doc;
+    final String key = _cursorDocKey(collection, doc.id);
+    _cursorDocCache.remove(key);
+    _cursorDocCache[key] = doc;
     while (_cursorDocCache.length > _maxCursorDocCacheEntries) {
       _cursorDocCache.remove(_cursorDocCache.keys.first);
     }
@@ -280,7 +353,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       return query;
     }
     final String key = _cursorDocKey(spec.collection, startAfterDocId);
-    final DocumentSnapshot<Map<String, dynamic>>? cachedDoc = _cursorDocCache[key];
+    final DocumentSnapshot<Map<String, dynamic>>? cachedDoc = _getCachedCursorDoc(key);
     if (cachedDoc != null) {
       return query.startAfterDocument(cachedDoc);
     }
@@ -299,15 +372,23 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     required String sourceTag,
     required FirestoreOperation operation,
     required String collection,
-    required String filtersHash,
+    required String Function() filtersHash,
     required Future<T> Function() body,
-    List<String>? orderBy,
+    List<String>? Function()? orderBy,
     int? limit,
     String? docId,
     int? Function(T result)? resultCount,
     String? Function(T result)? docIdOf,
   }) async {
     final bool ready = await _ensureReady();
+    if (_telemetryIsNoop) {
+      try {
+        if (!ready) throw FirestoreNotReadyError();
+        return await body();
+      } catch (error) {
+        throw _reportedError(error, operation: operation, collection: collection, sourceTag: sourceTag);
+      }
+    }
     final Stopwatch sw = Stopwatch()..start();
     try {
       if (!ready) throw FirestoreNotReadyError();
@@ -319,8 +400,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
             sourceTag: sourceTag,
             operation: operation,
             collection: collection,
-            filtersHash: filtersHash,
-            orderBy: orderBy,
+            filtersHash: filtersHash(),
+            orderBy: orderBy?.call(),
             limit: limit,
             durationMs: sw.elapsedMilliseconds,
             resultCount: resultCount?.call(result),
@@ -344,8 +425,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
             sourceTag: sourceTag,
             operation: operation,
             collection: collection,
-            filtersHash: filtersHash,
-            orderBy: orderBy,
+            filtersHash: filtersHash(),
+            orderBy: orderBy?.call(),
             limit: limit,
             durationMs: sw.elapsedMilliseconds,
             docId: docId,
@@ -358,14 +439,14 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     }
   }
 
-  Future<_QueryCacheEntry> _executeNetworkQuery(FirestoreQuerySpec spec) {
+  Future<_QueryCacheEntry> _executeNetworkQuery(FirestoreQuerySpec spec, {required String cacheKey}) {
     final int cacheGeneration = _queryCacheGeneration;
     return _tracked<_QueryCacheEntry>(
       sourceTag: spec.sourceTag,
       operation: FirestoreOperation.queryGet,
       collection: spec.collection,
-      filtersHash: spec.filtersHash,
-      orderBy: _orderByList(spec),
+      filtersHash: () => spec.filtersHash,
+      orderBy: () => _orderByList(spec),
       limit: spec.limit,
       resultCount: (cached) => cached.docs.length,
       body: () async {
@@ -382,25 +463,24 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
           DateTime.now(),
         );
         if (_canUseCache(spec) && cacheGeneration == _queryCacheGeneration) {
-          _saveQueryCache(_queryKey(spec), cached);
+          _saveQueryCache(cacheKey, cached);
         }
         return cached;
       },
     );
   }
 
-  void _refreshInBackground(FirestoreQuerySpec spec) {
-    final String key = _queryKey(spec);
-    if (_inflightQueries.containsKey(key)) {
+  void _refreshInBackground(FirestoreQuerySpec spec, {required String cacheKey}) {
+    if (_inflightQueries.containsKey(cacheKey)) {
       return;
     }
-    final Future<_QueryCacheEntry> refresh = _executeNetworkQuery(spec);
-    _inflightQueries[key] = refresh;
+    final Future<_QueryCacheEntry> refresh = _executeNetworkQuery(spec, cacheKey: cacheKey);
+    _inflightQueries[cacheKey] = refresh;
     unawaited(
       refresh
           .whenComplete(() {
-            if (identical(_inflightQueries[key], refresh)) {
-              _inflightQueries.remove(key);
+            if (identical(_inflightQueries[cacheKey], refresh)) {
+              _inflightQueries.remove(cacheKey);
             }
           })
           .then<void>((_) {}, onError: (Object _) {}),
@@ -411,13 +491,14 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   /// not cached), so the caller falls back to the network.
   Future<_QueryCacheEntry?> _readDiskCache(FirestoreQuerySpec spec) async {
     if (!await _ensureReady()) return null;
-    final Stopwatch sw = Stopwatch()..start();
+    final Stopwatch? sw = _telemetryIsNoop ? null : (Stopwatch()..start());
     try {
       Query<Map<String, dynamic>> query = _applySpec(spec);
       final String? startAfterDocId = spec.startAfterDocId;
       if (startAfterDocId != null && startAfterDocId.isNotEmpty) {
-        DocumentSnapshot<Map<String, dynamic>>? cursor =
-            _cursorDocCache[_cursorDocKey(spec.collection, startAfterDocId)];
+        DocumentSnapshot<Map<String, dynamic>>? cursor = _getCachedCursorDoc(
+          _cursorDocKey(spec.collection, startAfterDocId),
+        );
         cursor ??= await _firestore
             .collection(spec.collection)
             .doc(startAfterDocId)
@@ -435,22 +516,24 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in result.docs) {
         _cacheCursorDoc(doc, spec.collection);
       }
-      unawaited(
-        _telemetry.emit(
-          FirestoreTelemetryEvent(
-            timestamp: DateTime.now(),
-            sourceTag: spec.sourceTag,
-            operation: FirestoreOperation.queryGet,
-            collection: spec.collection,
-            filtersHash: spec.filtersHash,
-            orderBy: _orderByList(spec),
-            limit: spec.limit,
-            durationMs: sw.elapsedMilliseconds,
-            resultCount: result.docs.length,
-            success: true,
+      if (!_telemetryIsNoop) {
+        unawaited(
+          _telemetry.emit(
+            FirestoreTelemetryEvent(
+              timestamp: DateTime.now(),
+              sourceTag: spec.sourceTag,
+              operation: FirestoreOperation.queryGet,
+              collection: spec.collection,
+              filtersHash: spec.filtersHash,
+              orderBy: _orderByList(spec),
+              limit: spec.limit,
+              durationMs: sw!.elapsedMilliseconds,
+              resultCount: result.docs.length,
+              success: true,
+            ),
           ),
-        ),
-      );
+        );
+      }
       return _QueryCacheEntry(
         result.docs.map((doc) => _RawQueryDoc(doc.id, Map<String, dynamic>.from(doc.data()))).toList(growable: false),
         DateTime.now(),
@@ -463,31 +546,52 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     final String key = _queryKey(spec);
+    if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) {
+      final _QueryCacheEntry resolved = await _executeNetworkQuery(spec, cacheKey: key);
+      return _mapCachedDocs(resolved, map);
+    }
     final _QueryCacheEntry? cached = _queryCache[key];
     if (_canUseCache(spec) && cached != null && _isCacheFresh(cached, spec)) {
+      _queryCache.remove(key);
+      _queryCache[key] = cached;
       if (spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate) {
-        _refreshInBackground(spec);
+        _refreshInBackground(spec, cacheKey: key);
       }
       return _mapCachedDocs(cached, map);
+    }
+    final Future<_QueryCacheEntry>? inflightBeforeDisk = _inflightQueries[key];
+    if (inflightBeforeDisk != null) {
+      final int cacheGeneration = _queryCacheGeneration;
+      final _QueryCacheEntry shared = await inflightBeforeDisk;
+      if (_canUseCache(spec) && cacheGeneration == _queryCacheGeneration && !_queryCache.containsKey(key)) {
+        _saveQueryCache(key, shared);
+      }
+      return _mapCachedDocs(shared, map);
     }
     if (spec.cachePolicy == FirestoreCachePolicy.diskFirst) {
       final _QueryCacheEntry? fromDisk = await _readDiskCache(spec);
       final _QueryCacheEntry? refreshed = _queryCache[key];
       if (refreshed != null && _isCacheFresh(refreshed, spec)) {
+        _queryCache.remove(key);
+        _queryCache[key] = refreshed;
         return _mapCachedDocs(refreshed, map);
       }
       if (fromDisk != null) {
         _saveQueryCache(key, fromDisk);
-        _refreshInBackground(spec);
+        _refreshInBackground(spec, cacheKey: key);
         return _mapCachedDocs(fromDisk, map);
       }
     }
     final Future<_QueryCacheEntry>? inflight = _inflightQueries[key];
     if (inflight != null) {
+      final int cacheGeneration = _queryCacheGeneration;
       final _QueryCacheEntry shared = await inflight;
+      if (_canUseCache(spec) && cacheGeneration == _queryCacheGeneration && !_queryCache.containsKey(key)) {
+        _saveQueryCache(key, shared);
+      }
       return _mapCachedDocs(shared, map);
     }
-    final Future<_QueryCacheEntry> request = _executeNetworkQuery(spec);
+    final Future<_QueryCacheEntry> request = _executeNetworkQuery(spec, cacheKey: key);
     _inflightQueries[key] = request;
     try {
       final _QueryCacheEntry resolved = await request;
@@ -506,48 +610,88 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    int dedupeWindowMs = 0,
   }) async {
+    final String key = _docKey(collection, id);
+    final int ttlMs = dedupeWindowMs > 0 ? dedupeWindowMs : (preferCacheFirst ? _defaultDocCacheWindowMs : 0);
+    if (ttlMs > 0) {
+      final _DocCacheEntry? cached = _getCachedDoc(key, ttlMs);
+      if (cached != null) {
+        return _mapDocEntry(cached, id, map);
+      }
+    }
+
     if (preferCacheFirst && await _ensureReady()) {
+      final int docGeneration = _docCacheGeneration;
       try {
         final DocumentReference<Map<String, dynamic>> ref = _firestore.collection(collection).doc(id);
-        final Stopwatch swCache = Stopwatch()..start();
+        final Stopwatch? swCache = _telemetryIsNoop ? null : (Stopwatch()..start());
         final DocumentSnapshot<Map<String, dynamic>> cached = await ref.get(const GetOptions(source: Source.cache));
         if (cached.exists && cached.data() != null) {
-          unawaited(
-            _telemetry.emit(
-              FirestoreTelemetryEvent(
-                timestamp: DateTime.now(),
-                sourceTag: sourceTag,
-                operation: FirestoreOperation.docGet,
-                collection: collection,
-                filtersHash: '$collection:$id',
-                durationMs: swCache.elapsedMilliseconds,
-                resultCount: 1,
-                docId: id,
-                success: true,
+          final Map<String, dynamic> rawData = Map<String, dynamic>.from(cached.data()!);
+          final _DocCacheEntry entry = _DocCacheEntry(rawData, DateTime.now());
+          if (docGeneration == _docCacheGeneration) {
+            _saveDocCache(key, entry);
+          }
+          if (!_telemetryIsNoop) {
+            unawaited(
+              _telemetry.emit(
+                FirestoreTelemetryEvent(
+                  timestamp: DateTime.now(),
+                  sourceTag: sourceTag,
+                  operation: FirestoreOperation.docGet,
+                  collection: collection,
+                  filtersHash: '$collection:$id',
+                  durationMs: swCache!.elapsedMilliseconds,
+                  resultCount: 1,
+                  docId: id,
+                  success: true,
+                ),
               ),
-            ),
-          );
-          return map(cached.data()!, cached.id);
+            );
+          }
+          return _mapDocEntry(entry, id, map);
         }
       } catch (_) {
         // Cache miss or persistence unavailable — fall through to default get.
       }
     }
 
-    final DocumentSnapshot<Map<String, dynamic>> doc = await _tracked<DocumentSnapshot<Map<String, dynamic>>>(
+    final Future<_DocCacheEntry>? inflight = _inflightDocGets[key];
+    if (inflight != null) {
+      final _DocCacheEntry shared = await inflight;
+      return _mapDocEntry(shared, id, map);
+    }
+
+    final int docGeneration = _docCacheGeneration;
+    final Future<_DocCacheEntry> request = _tracked<_DocCacheEntry>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.docGet,
       collection: collection,
-      filtersHash: '$collection:$id',
+      filtersHash: () => '$collection:$id',
       docId: id,
-      resultCount: (doc) => doc.exists ? 1 : 0,
-      body: () => _firestore.collection(collection).doc(id).get(),
+      resultCount: (entry) => entry.data != null ? 1 : 0,
+      body: () async {
+        final DocumentSnapshot<Map<String, dynamic>> doc = await _firestore.collection(collection).doc(id).get();
+        final Map<String, dynamic>? rawData = (!doc.exists || doc.data() == null)
+            ? null
+            : Map<String, dynamic>.from(doc.data()!);
+        final _DocCacheEntry entry = _DocCacheEntry(rawData, DateTime.now());
+        if (docGeneration == _docCacheGeneration) {
+          _saveDocCache(key, entry);
+        }
+        return entry;
+      },
     );
-    if (!doc.exists || doc.data() == null) {
-      return null;
+    _inflightDocGets[key] = request;
+    try {
+      final _DocCacheEntry resolved = await request;
+      return _mapDocEntry(resolved, id, map);
+    } finally {
+      if (identical(_inflightDocGets[key], request)) {
+        _inflightDocGets.remove(key);
+      }
     }
-    return map(doc.data()!, doc.id);
   }
 
   @override
@@ -556,7 +700,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       sourceTag: sourceTag,
       operation: FirestoreOperation.add,
       collection: collection,
-      filtersHash: collection,
+      filtersHash: () => collection,
       docIdOf: (id) => id,
       body: () async => (await _firestore.collection(collection).add(data)).id,
     );
@@ -570,37 +714,58 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     bool merge = false,
     required String sourceTag,
   }) {
+    _invalidateDoc(collection, id);
     return _tracked<void>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.set,
       collection: collection,
-      filtersHash: '$collection:$id',
+      filtersHash: () => '$collection:$id',
       docId: id,
-      body: () => _firestore.collection(collection).doc(id).set(data, SetOptions(merge: merge)),
+      body: () async {
+        try {
+          await _firestore.collection(collection).doc(id).set(data, SetOptions(merge: merge));
+        } finally {
+          _invalidateDoc(collection, id);
+        }
+      },
     );
   }
 
   @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) {
+    _invalidateDoc(collection, id);
     return _tracked<void>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.update,
       collection: collection,
-      filtersHash: '$collection:$id',
+      filtersHash: () => '$collection:$id',
       docId: id,
-      body: () => _firestore.collection(collection).doc(id).update(data),
+      body: () async {
+        try {
+          await _firestore.collection(collection).doc(id).update(data);
+        } finally {
+          _invalidateDoc(collection, id);
+        }
+      },
     );
   }
 
   @override
   Future<void> deleteDoc(String collection, String id, {required String sourceTag}) {
+    _invalidateDoc(collection, id);
     return _tracked<void>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.delete,
       collection: collection,
-      filtersHash: '$collection:$id',
+      filtersHash: () => '$collection:$id',
       docId: id,
-      body: () => _firestore.collection(collection).doc(id).delete(),
+      body: () async {
+        try {
+          await _firestore.collection(collection).doc(id).delete();
+        } finally {
+          _invalidateDoc(collection, id);
+        }
+      },
     );
   }
 
@@ -611,31 +776,36 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     required String collection,
     String? docId,
   }) {
+    _clearDocCache();
     return _tracked<T>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.transaction,
       collection: collection,
-      filtersHash: docId == null ? collection : '$collection:$docId',
+      filtersHash: () => docId == null ? collection : '$collection:$docId',
       docId: docId,
       body: () async {
-        int attempt = 0;
-        while (true) {
-          try {
-            return await _firestore.runTransaction<T>(
-              (Transaction transaction) => action(_FirestoreTransactionBridge(_firestore, transaction)),
-            );
-          } catch (error) {
-            final FirestoreError mapped = mapFirestoreError(error);
-            if (!_isTransientFirestoreError(mapped) || attempt >= _transactionMaxRetries) {
-              rethrow;
+        try {
+          int attempt = 0;
+          while (true) {
+            try {
+              return await _firestore.runTransaction<T>(
+                (Transaction transaction) => action(_FirestoreTransactionBridge(_firestore, transaction)),
+              );
+            } catch (error) {
+              final FirestoreError mapped = mapFirestoreError(error);
+              if (!_isTransientFirestoreError(mapped) || attempt >= _transactionMaxRetries) {
+                rethrow;
+              }
+              attempt++;
+              final int delayMs = (500 * math.pow(2, attempt - 1)).round();
+              logger.w(
+                '[Firestore] transient error (${mapped.code}) on transaction, retrying ($attempt/$_transactionMaxRetries) after ${delayMs}ms, sourceTag: $sourceTag',
+              );
+              await Future<void>.delayed(Duration(milliseconds: delayMs));
             }
-            attempt++;
-            final int delayMs = (500 * math.pow(2, attempt - 1)).round();
-            logger.w(
-              '[Firestore] transient error (${mapped.code}) on transaction, retrying ($attempt/$_transactionMaxRetries) after ${delayMs}ms, sourceTag: $sourceTag',
-            );
-            await Future<void>.delayed(Duration(milliseconds: delayMs));
           }
+        } finally {
+          _clearDocCache();
         }
       },
     );
@@ -643,15 +813,20 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   @override
   Future<void> runBatch(Future<void> Function(FirestoreBatch batch) action, {required String sourceTag}) {
+    _clearDocCache();
     return _tracked<void>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.update,
       collection: '',
-      filtersHash: 'batch',
+      filtersHash: () => 'batch',
       body: () async {
-        final WriteBatch batch = _firestore.batch();
-        await action(_FirestoreBatchBridge(batch, _firestore));
-        await batch.commit();
+        try {
+          final WriteBatch batch = _firestore.batch();
+          await action(_FirestoreBatchBridge(batch, _firestore));
+          await batch.commit();
+        } finally {
+          _clearDocCache();
+        }
       },
     );
   }
@@ -703,41 +878,45 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
                         collection: spec.collection,
                         sourceTag: spec.sourceTag,
                       );
-                      unawaited(
-                        _telemetry.emit(
-                          FirestoreTelemetryEvent(
-                            timestamp: DateTime.now(),
-                            sourceTag: spec.sourceTag,
-                            operation: FirestoreOperation.streamSubscribe,
-                            collection: spec.collection,
-                            filtersHash: spec.filtersHash,
-                            orderBy: _orderByList(spec),
-                            limit: spec.limit,
-                            durationMs: DateTime.now().difference(start).inMilliseconds,
-                            success: false,
-                            errorCode: mapped.code,
+                      if (!_telemetryIsNoop) {
+                        unawaited(
+                          _telemetry.emit(
+                            FirestoreTelemetryEvent(
+                              timestamp: DateTime.now(),
+                              sourceTag: spec.sourceTag,
+                              operation: FirestoreOperation.streamSubscribe,
+                              collection: spec.collection,
+                              filtersHash: spec.filtersHash,
+                              orderBy: _orderByList(spec),
+                              limit: spec.limit,
+                              durationMs: DateTime.now().difference(start).inMilliseconds,
+                              success: false,
+                              errorCode: mapped.code,
+                            ),
                           ),
-                        ),
-                      );
+                        );
+                      }
                       sink.addError(mapped, stackTrace);
                     },
               ),
             );
-        unawaited(
-          _telemetry.emit(
-            FirestoreTelemetryEvent(
-              timestamp: start,
-              sourceTag: spec.sourceTag,
-              operation: FirestoreOperation.streamSubscribe,
-              collection: spec.collection,
-              filtersHash: spec.filtersHash,
-              orderBy: _orderByList(spec),
-              limit: spec.limit,
-              durationMs: 0,
-              success: true,
+        if (!_telemetryIsNoop) {
+          unawaited(
+            _telemetry.emit(
+              FirestoreTelemetryEvent(
+                timestamp: start,
+                sourceTag: spec.sourceTag,
+                operation: FirestoreOperation.streamSubscribe,
+                collection: spec.collection,
+                filtersHash: spec.filtersHash,
+                orderBy: _orderByList(spec),
+                limit: spec.limit,
+                durationMs: 0,
+                success: true,
+              ),
             ),
-          ),
-        );
+          );
+        }
         subscription = snapshots.listen(controller.add, onError: controller.addError, onDone: controller.close);
         controller.onPause = subscription.pause;
         controller.onResume = subscription.resume;
@@ -749,22 +928,24 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
           collection: spec.collection,
           sourceTag: spec.sourceTag,
         );
-        unawaited(
-          _telemetry.emit(
-            FirestoreTelemetryEvent(
-              timestamp: DateTime.now(),
-              sourceTag: spec.sourceTag,
-              operation: FirestoreOperation.streamSubscribe,
-              collection: spec.collection,
-              filtersHash: spec.filtersHash,
-              orderBy: _orderByList(spec),
-              limit: spec.limit,
-              durationMs: DateTime.now().difference(start).inMilliseconds,
-              success: false,
-              errorCode: mapped.code,
+        if (!_telemetryIsNoop) {
+          unawaited(
+            _telemetry.emit(
+              FirestoreTelemetryEvent(
+                timestamp: DateTime.now(),
+                sourceTag: spec.sourceTag,
+                operation: FirestoreOperation.streamSubscribe,
+                collection: spec.collection,
+                filtersHash: spec.filtersHash,
+                orderBy: _orderByList(spec),
+                limit: spec.limit,
+                durationMs: DateTime.now().difference(start).inMilliseconds,
+                success: false,
+                errorCode: mapped.code,
+              ),
             ),
-          ),
-        );
+          );
+        }
         controller.addError(mapped, stackTrace);
         controller.close();
       }

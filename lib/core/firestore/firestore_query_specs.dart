@@ -53,6 +53,9 @@ class FirestoreQuerySpec {
     this.dedupeWindowMs = 0,
   });
 
+  static final Expando<String> _filtersHashMemo = Expando<String>('FirestoreQuerySpec.filtersHash');
+  static final Expando<String> _cacheKeyMemo = Expando<String>('FirestoreQuerySpec.cacheKey');
+
   final String collection;
   final String sourceTag;
   final List<FirestoreFilter> filters;
@@ -63,6 +66,16 @@ class FirestoreQuerySpec {
   final bool isStream;
   final FirestoreCachePolicy cachePolicy;
   final int dedupeWindowMs;
+
+  Map<String, Object?> _cacheKeyJson() => <String, Object?>{
+    'collection': collection,
+    'filters': filters.map((f) => f.toJson()).toList(growable: false),
+    'orderBy': orderBy.map((o) => o.toJson()).toList(growable: false),
+    'limit': limit,
+    'startAfterDocId': startAfterDocId,
+    'startAfterFieldValues': startAfterFieldValues?.map(toJsonSafe).toList(growable: false),
+    'isStream': isStream,
+  };
 
   Map<String, Object?> toJson() => <String, Object?>{
     'collection': collection,
@@ -77,5 +90,9 @@ class FirestoreQuerySpec {
     'dedupeWindowMs': dedupeWindowMs,
   };
 
-  String get filtersHash => base64Url.encode(utf8.encode(jsonEncode(toJson())));
+  /// Query identity key excluding [sourceTag], [cachePolicy], and [dedupeWindowMs] so callers issuing the exact same
+  /// Firestore query share in-memory cache and in-flight deduplication.
+  String get cacheKey => _cacheKeyMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(_cacheKeyJson())));
+
+  String get filtersHash => _filtersHashMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(toJson())));
 }

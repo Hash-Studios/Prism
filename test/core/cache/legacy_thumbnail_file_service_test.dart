@@ -159,4 +159,24 @@ void main() {
       );
     }
   });
+
+  test('resolveProxyUrl fast-path matches legacy rewrite rules identically', () {
+    final service = LegacyThumbnailFileService(owner: 'owner', repo: 'walls');
+
+    expect(service.resolveProxyUrl(raw), proxy);
+    expect(
+      service.resolveProxyUrl('https://raw.githubusercontent.com/OWNER/walls/main/sub/thumb_x%20y.png'),
+      'https://prismwalls.com/api/legacy-thumbs/main/sub/thumb_x%20y.png',
+    );
+    expect(service.resolveProxyUrl('https://img.prismwalls.com/previews/abc.jpg'), isNull);
+    expect(service.resolveProxyUrl('https://images.pexels.com/photos/1/preview.jpg'), isNull);
+    expect(service.resolveProxyUrl('https://raw.githubusercontent.com/owner/walls/master/thumb_'), isNull);
+    expect(service.resolveProxyUrl('https://raw.githubusercontent.com/owner/walls/bad ref/thumb_a.jpg'), isNull);
+    expect(service.resolveProxyUrl('https://raw.githubusercontent.com/owner/walls/master/thumb_%ZZ.jpg'), isNull);
+    final String longSegment = 'a' * 1020;
+    expect(
+      service.resolveProxyUrl('https://raw.githubusercontent.com/owner/walls/master/$longSegment/thumb_a.jpg'),
+      isNull,
+    );
+  });
 }
