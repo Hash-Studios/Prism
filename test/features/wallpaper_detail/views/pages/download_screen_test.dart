@@ -90,8 +90,19 @@ void main() {
     messenger.setMockMessageHandler('$_channelPrefix.deleteDownload', null);
     AnalyticsRuntime.reset();
     getIt.reset();
-    dir.deleteSync(recursive: true);
+    PaintingBinding.instance.imageCache.clear();
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows may briefly hold a FileImage decode handle on temp directories.
+    }
   });
+
+  Future<void> flushStatIo(WidgetTester tester) async {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump();
+    await tester.pump();
+  }
 
   Future<void> pumpScreen(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -102,7 +113,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
   }
 
   testWidgets('shows loading first, then the empty state with a browse action', (tester) async {
@@ -135,7 +146,7 @@ void main() {
     onList = () async => DownloadItemsResult(success: true, items: <String>[file.path]);
     await tester.tap(find.text('Try again'));
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
 
     expect(listCalls, 2);
     expect(find.text("Couldn't load your downloads"), findsNothing);
@@ -218,9 +229,11 @@ void main() {
     await tester.pumpAndSettle();
     played.clear();
     await tester.tap(find.widgetWithText(PrismButton, 'Delete'));
-    await tester.pumpAndSettle();
-
+    await tester.pump();
+    await flushStatIo(tester);
     expect(played, <String>['tap']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   });
 
   testWidgets('guest cancelling sign-in cannot delete a download', (tester) async {
@@ -478,7 +491,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
 
     final Color? color = tester.widget<Text>(find.text('1 download · 3 B')).style?.color;
     expect(color, Colors.orange);
@@ -512,7 +525,7 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.pump();
+      await flushStatIo(tester);
       final ImageProvider tile = tester.widget<Image>(find.byType(Image)).image;
       for (var i = 0; i < 50 && decodedAspectRatio(tile) == null; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

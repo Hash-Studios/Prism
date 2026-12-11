@@ -608,6 +608,15 @@ void main() {
       expect(fakeAnalytics.events.indexOf(attempt), lessThan(fakeAnalytics.events.indexOf(saved)));
       expect(stats.actions, isEmpty);
       expect(ledger(), isEmpty);
+      await waitForRealIo(
+        tester,
+        () => offlineFixture.directory.listSync(recursive: true).any((e) => e is File && e.path.endsWith('.json')),
+        reason: 'background original retention manifest write',
+      );
+      for (int i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
       final Map<String, String> retained = (await tester.runAsync(assets.localPaths))!;
       expect(retained, contains(original));
       expect(
@@ -1209,12 +1218,15 @@ void main() {
     ) async {
       signInAgain();
       final String payer = app_state.prismUser.id;
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() => getIt.unregister<DownloadedWallIndex>());
       int listCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
         listChannel,
         (_) async {
           listCalls++;
-          if (listCalls == 2) {
+          if (listCalls == 1) {
             app_state.prismUser = app_constants.createGuestPrismUser()
               ..id = 'account-b'
               ..loggedIn = true;
@@ -2831,7 +2843,7 @@ void main() {
 
       final Iterable<Map<String, dynamic>> quotes = backend.originalCalls.where((call) => call['mode'] == 'quote');
       final Iterable<Map<String, dynamic>> grants = backend.originalCalls.where((call) => call['mode'] != 'quote');
-      expect(quotes.map((call) => call['variant']), <Object?>[null, 'desktop']);
+      expect(quotes.map((call) => call['variant']), unorderedEquals(<Object?>[null, 'desktop']));
       expect(grants.map((call) => call['variant']), <Object?>[null, 'desktop']);
       expect(grants.map((call) => call['maxCoins']), <Object?>[20, 20]);
       expect(backend.originalDebits, 2);

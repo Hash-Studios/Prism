@@ -1202,6 +1202,12 @@ void main() {
       await pumpSettings(tester);
 
       await tester.tap(find.text('Report a problem'));
+      await tester.pump();
+      await waitForRealIo(
+        tester,
+        () => find.text('Crash/freeze').evaluate().isNotEmpty,
+        reason: 'report problem sheet finishes building in isolate',
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -1378,8 +1384,11 @@ void main() {
       });
 
       await pumpSettings(tester);
-      // Storage stats request downloads only after the asynchronous cache scan finishes.
-      await waitForRealIo(tester, () => cacheScanned.isCompleted, reason: 'settings cache size scan');
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB of cached images').evaluate().isNotEmpty,
+        reason: 'settings cache size scan',
+      );
       await tester.pump();
 
       expect(find.text('2 KB of cached images'), findsOneWidget);
@@ -1471,6 +1480,11 @@ void main() {
         return Future<void>.value();
       });
       await pumpSettings(tester);
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB used · 512 MiB limit').evaluate().isNotEmpty,
+        reason: 'initial saved offline storage label',
+      );
 
       await openSavedOfflineDialog(tester);
       await tester.tap(find.text('Remove saved offline'));
@@ -1487,6 +1501,11 @@ void main() {
       when(cache.retainedAssetBytes).thenAnswer((_) async => 2048);
       when(() => cache.clearRetainedAssets()).thenThrow(StateError('disk unavailable'));
       await pumpSettings(tester);
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB used · 512 MiB limit').evaluate().isNotEmpty,
+        reason: 'initial saved offline storage label',
+      );
 
       await openSavedOfflineDialog(tester);
       await tester.tap(find.text('Remove saved offline'));
