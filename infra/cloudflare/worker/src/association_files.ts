@@ -1,3 +1,5 @@
+import { etagMatches, notModifiedResponse, utf8ByteLength, weakEtagSync } from './http_cache';
+
 const ASSETLINKS_PAYLOAD = [
   {
     relation: ['delegate_permission/common.handle_all_urls'],
@@ -39,17 +41,37 @@ const APPLE_ASSOCIATION_PAYLOAD = {
   },
 };
 
-const ASSOCIATION_HEADERS: HeadersInit = {
-  'content-type': 'application/json; charset=utf-8',
-  'cache-control': 'public, max-age=300, must-revalidate',
-  'x-content-type-options': 'nosniff',
-};
+const ASSOCIATION_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
 
-function buildAssociationResponse(payload: unknown, method: string): Response {
-  if (method === 'HEAD') {
-    return new Response(null, { status: 200, headers: ASSOCIATION_HEADERS });
+interface StaticJsonAsset {
+  body: string;
+  etag: string;
+  length: string;
+}
+
+function staticJsonAsset(payload: unknown): StaticJsonAsset {
+  const body = JSON.stringify(payload);
+  return { body, etag: weakEtagSync(body), length: String(utf8ByteLength(body)) };
+}
+
+const ASSETLINKS_ASSET = staticJsonAsset(ASSETLINKS_PAYLOAD);
+const APPLE_ASSOCIATION_ASSET = staticJsonAsset(APPLE_ASSOCIATION_PAYLOAD);
+
+function buildAssociationResponse(asset: StaticJsonAsset, request: Request): Response {
+  const headers: HeadersInit = {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': ASSOCIATION_CACHE_CONTROL,
+    etag: asset.etag,
+    'content-length': asset.length,
+    'x-content-type-options': 'nosniff',
+  };
+  if (etagMatches(request.headers.get('if-none-match'), asset.etag)) {
+    return notModifiedResponse(headers);
   }
-  return new Response(JSON.stringify(payload), { status: 200, headers: ASSOCIATION_HEADERS });
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers });
+  }
+  return new Response(asset.body, { status: 200, headers });
 }
 
 export function maybeHandleAssociationRequest(request: Request, pathname: string): Response | null {
@@ -58,11 +80,11 @@ export function maybeHandleAssociationRequest(request: Request, pathname: string
   }
 
   if (pathname === '/.well-known/assetlinks.json') {
-    return buildAssociationResponse(ASSETLINKS_PAYLOAD, request.method);
+    return buildAssociationResponse(ASSETLINKS_ASSET, request);
   }
 
   if (pathname === '/.well-known/apple-app-site-association' || pathname === '/apple-app-site-association') {
-    return buildAssociationResponse(APPLE_ASSOCIATION_PAYLOAD, request.method);
+    return buildAssociationResponse(APPLE_ASSOCIATION_ASSET, request);
   }
 
   return null;
