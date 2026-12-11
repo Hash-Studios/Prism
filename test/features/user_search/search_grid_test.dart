@@ -284,8 +284,9 @@ void main() {
     when(
       () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: false, filters: any(named: 'filters')),
     ).thenAnswer((_) => nextPage.future);
-    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
-        .thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
+    when(
+      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(
@@ -319,8 +320,9 @@ void main() {
   });
 
   testWidgets('failed refresh retains impression deduplication for the same search request', (tester) async {
-    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
-        .thenThrow(StateError('offline'));
+    when(
+      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
+    ).thenThrow(StateError('offline'));
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(
@@ -452,8 +454,9 @@ void main() {
     when(
       () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: false, filters: any(named: 'filters')),
     ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
-    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
-        .thenAnswer((_) async => <FeedItemEntity>[_wallpaper(200), _wallpaper(201)]);
+    when(
+      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(200), _wallpaper(201)]);
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(

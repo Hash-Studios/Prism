@@ -19,8 +19,9 @@ void main() {
   setUp(() {
     original = CachedNetworkImageProvider.defaultCacheManager;
     final cache = _Cache();
-    when(() => cache.getFileStream(any(), withProgress: true))
-        .thenAnswer((_) => Stream<FileResponse>.error(StateError('offline')));
+    when(
+      () => cache.getFileStream(any(), withProgress: true),
+    ).thenAnswer((_) => Stream<FileResponse>.error(StateError('offline')));
     CachedNetworkImageProvider.defaultCacheManager = cache;
     PrismFullImageCache.testOverride = cache;
     PrismImageCache.testOverride = cache;
