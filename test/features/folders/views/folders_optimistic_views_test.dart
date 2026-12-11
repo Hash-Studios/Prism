@@ -361,6 +361,7 @@ void main() {
     final shared = _GatedSharedRepo()..leaveGate = leaveGate;
     final profiles = _MockPublicProfileRepository();
     when(() => profiles.watchProfile(any())).thenAnswer((_) => Stream<PublicProfileEntity?>.value(null));
+    when(() => profiles.fetchProfile(any())).thenAnswer((_) async => null);
     getIt.registerSingleton<SharedFoldersRepository>(shared);
     getIt.registerSingleton<PublicProfileRepository>(profiles);
 
@@ -633,6 +634,7 @@ void main() {
     final shared = _GatedSharedRepo();
     final profiles = _MockPublicProfileRepository();
     when(() => profiles.watchProfile('owner')).thenAnswer((_) => Stream<PublicProfileEntity?>.value(null));
+    when(() => profiles.fetchProfile('owner')).thenAnswer((_) async => null);
     getIt.registerSingleton<SharedFoldersRepository>(shared);
     getIt.registerSingleton<PublicProfileRepository>(profiles);
 
