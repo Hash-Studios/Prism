@@ -72,7 +72,7 @@ void main() {
   }
 
   setUp(() {
-    resetMobileAdsInitializationForTesting();
+    AdSdk.resetForTesting();
     originalConsent = AdConsent.instance;
     consent(true);
     analytics = FakeAppAnalytics();
