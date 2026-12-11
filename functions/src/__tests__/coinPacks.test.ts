@@ -605,11 +605,16 @@ test("revenueCatWebhook rejects unsigned refunds and accepts signed raw-body ref
   assert.equal(store.get("coinPackReceipts/1000000111")?.state, "revoked");
 });
 
-test("signed sandbox tombstones require the sandbox flag", async (t) => {
-  const {store} = setup(t);
-  const sandbox = purchaseEvent({environment: "SANDBOX", transaction_id: "sandbox-123"});
+test("a signed sandbox refund while sandbox is off blocks grants after it is enabled", async (t) => {
+  const {store, fetches} = setup(t, {customer: customerWith("prism_coins_300", [entry({is_sandbox: true})])});
+  const sandbox = purchaseEvent({environment: "SANDBOX"});
   assert.equal(await postWebhook("Bearer hook-secret", {event: {...sandbox, type: "REFUND"}}, "POST", true), 200);
-  assert.equal(store.has("coinPackReceipts/sandbox-123"), false);
+  process.env.COIN_PACKS_ALLOW_SANDBOX = "true";
+  assert.deepEqual(await callVerify("u", "1000000111"), {status: "revoked"});
+  assert.equal(await postWebhook("Bearer hook-secret", {event: sandbox}), 200);
+  assert.equal(fetches.length, 0);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(ledgerRows(store).length, 0);
 });
 
 test("matching sandbox receipts can be refunded after the sandbox flag is disabled", async (t) => {

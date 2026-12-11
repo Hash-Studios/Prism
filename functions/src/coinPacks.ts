@@ -208,7 +208,6 @@ export async function revokePurchase(
   productId: string,
   store: string,
   environment: "sandbox" | "production",
-  sandboxAllowed: boolean,
   event: WebhookEvent,
 ): Promise<RevokeResult> {
   const receiptRef = db.collection(RECEIPTS).doc(transactionId);
@@ -216,7 +215,6 @@ export async function revokePurchase(
     const receipt = (await tx.get(receiptRef)).data();
     const now = admin.firestore.Timestamp.now();
     if (!receipt) {
-      if (environment === "sandbox" && !sandboxAllowed) return "unchanged";
       if (!(await readPacks(tx)).some((pack) => pack.productId === productId)) return "unchanged";
       tx.set(receiptRef, {
         state: "revoked", userId: await webhookUser(event), productId, store, environment, coins: 0, revokedAt: now,
@@ -421,7 +419,7 @@ export async function handleWebhookEvent(event: WebhookEvent): Promise<number> {
   if ((!REAL_STORES.has(store) && !SANDBOX_STORES.has(store)) || !environment ||
     (SANDBOX_STORES.has(store) && environment !== "sandbox")) return 200;
   if (event.type === "CANCELLATION" || event.type === "REFUND") {
-    const result = await revokePurchase(transactionId, productId, store, environment, allowSandbox.value(), event);
+    const result = await revokePurchase(transactionId, productId, store, environment, event);
     logger.info("coinPacks: refund", {result});
     return 200;
   }
