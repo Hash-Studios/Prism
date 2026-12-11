@@ -157,6 +157,20 @@ export async function handleCatalogRequest(
   const key = cacheKeyOf(route);
   try {
     if (route.kind === 'desktop-image') return await renderDesktopImage(route.id, route.version, env);
+    if (route.kind === 'preview') {
+      // A wall that stopped being live (for example, it got a price) must not keep serving its cached image.
+      const wallDoc = await readDoc<unknown>(env, `webWalls/${route.id}`);
+      const wall = wallDoc == null ? null : parseWall(wallDoc, env);
+      if (wall?.state !== 'live' || !wall.thumb) {
+        try {
+          await edgeCache()?.delete(new Request(`${SITE}/__catalog/v1/${key}`));
+        } catch {
+          // The entry expires on its own; a failed delete must not change the response.
+        }
+        const missing = new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+        return withMethod(request, missing);
+      }
+    }
     const response = await cached(key, ctx, () => route.kind === 'not-found'
       ? renderMissing(404, 'page', env)
       : render(route, request, env, limitOgRender));

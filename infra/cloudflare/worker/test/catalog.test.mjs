@@ -1190,6 +1190,22 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
 });
 
+test('preview stops serving a cached image once the wall is no longer live', async (t) => {
+  const h = setup(t);
+
+  const cachedPreview = await h.get('/api/catalog/preview/W1.jpg');
+  await cachedPreview.arrayBuffer();
+  assert.equal(cachedPreview.status, 200);
+  assert.equal(h.state.previewCalls.length, 1);
+
+  h.state.docs['webWalls/W1'].state = h.state.docs['webWalls/G1'].state;
+  const priced = await h.get('/api/catalog/preview/W1.jpg');
+  await priced.text();
+  assert.equal(priced.status, 404);
+  assert.equal(priced.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image is not served from the edge');
+});
+
 test('preview falls back to a redirect to the thumb when the function returns 404', async (t) => {
   const h = setup(t);
   h.state.previewStatus = 404;
