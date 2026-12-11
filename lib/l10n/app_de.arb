@@ -2212,6 +2212,8 @@
   "adminSwipeReview": "Wischprüfung",
   "adminTarget": "Ziel",
   "adminTelemetryCopied": "In die Zwischenablage kopiert. Füge den Text zum Analysieren an anderer Stelle ein.",
+  "adminTelemetryDisabledRelease": "Telemetrie in Release-Builds deaktiviert",
+  "adminTelemetryDisabledReleaseBody": "Die Aufzeichnung der Firestore-Telemetrie ist in Release-Builds ausgeschaltet. Verwende einen Debug- oder Profile-Build für Live-Protokolle.",
   "adminTelemetryReadError": "Telemetriedaten konnten nicht gelesen werden",
   "adminTitle": "Admin-Moderation",
   "adminTitleLabel": "Titel",

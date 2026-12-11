@@ -2056,6 +2056,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get adminTelemetryCopied => 'Copiado para a área de transferência. Cole em outro lugar para analisar.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetria desativada em compilações de produção';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'O registo de telemetria do Firestore está desativado em compilações de produção. Usa uma compilação de depuração ou perfil para ver registos em tempo real.';
+
+  @override
   String get adminTelemetryReadError => 'Não foi possível ler a telemetria';
 
   @override
@@ -18544,6 +18551,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get adminTelemetryCopied => 'Copiado para a área de transferência. Cole em outro lugar para analisar.';
+
+  @override
+  String get adminTelemetryDisabledRelease => 'Telemetria desativada em compilações de produção';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'O registro de telemetria do Firestore está desativado em compilações de produção. Use uma compilação de depuração ou perfil para ver registros ao vivo.';
 
   @override
   String get adminTelemetryReadError => 'Não foi possível ler a telemetria';

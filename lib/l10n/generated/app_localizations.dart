@@ -3549,6 +3549,18 @@ abstract class AppLocalizations {
   /// **'Copied to clipboard. Paste elsewhere to analyze.'**
   String get adminTelemetryCopied;
 
+  /// No description provided for @adminTelemetryDisabledRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Telemetry disabled in release builds'**
+  String get adminTelemetryDisabledRelease;
+
+  /// No description provided for @adminTelemetryDisabledReleaseBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.'**
+  String get adminTelemetryDisabledReleaseBody;
+
   /// No description provided for @adminTelemetryReadError.
   ///
   /// In en, this message translates to:

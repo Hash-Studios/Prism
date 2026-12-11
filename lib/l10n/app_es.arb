@@ -784,6 +784,8 @@
   "adminSwipeReview": "Revisión con deslizamiento",
   "adminTarget": "Destino",
   "adminTelemetryCopied": "Copiado al portapapeles. Pégalo en otro lugar para analizarlo.",
+  "adminTelemetryDisabledRelease": "Telemetría desactivada en compilaciones de producción",
+  "adminTelemetryDisabledReleaseBody": "El registro de telemetría de Firestore está desactivado en compilaciones de producción. Usa una compilación de depuración o perfil para ver registros en vivo.",
   "adminTelemetryReadError": "No se pudo leer la telemetría",
   "adminTitle": "Moderación de administración",
   "adminTitleLabel": "Título",

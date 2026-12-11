@@ -2322,6 +2322,8 @@
   "adminSwipeReview": "Swipe review",
   "adminTarget": "Target",
   "adminTelemetryCopied": "Copied to clipboard. Paste elsewhere to analyze.",
+  "adminTelemetryDisabledRelease": "Telemetry disabled in release builds",
+  "adminTelemetryDisabledReleaseBody": "Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.",
   "adminTelemetryReadError": "Could not read telemetry",
   "adminTitle": "Admin moderation",
   "adminTitleLabel": "Title",

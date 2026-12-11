@@ -2336,6 +2336,8 @@
   "adminSwipeReview": "स्वाइप करके समीक्षा करें",
   "adminTarget": "लक्ष्य",
   "adminTelemetryCopied": "क्लिपबोर्ड पर कॉपी किया गया। विश्लेषण के लिए कहीं और पेस्ट करें।",
+  "adminTelemetryDisabledRelease": "रिलीज़ बिल्ड में टेलीमेट्री बंद है",
+  "adminTelemetryDisabledReleaseBody": "रिलीज़ बिल्ड में Firestore टेलीमेट्री रिकॉर्डिंग बंद रहती है। लाइव लॉग देखने के लिए डीबग या प्रोफ़ाइल बिल्ड का उपयोग करें।",
   "adminTelemetryReadError": "टेलीमेट्री पढ़ी नहीं जा सकी",
   "adminTitle": "एडमिन मॉडरेशन",
   "adminTitleLabel": "शीर्षक",

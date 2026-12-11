@@ -136,11 +136,10 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
             ]
           : const <Widget>[],
       body: !_telemetryEnabled
-          ? const GlintState(
+          ? GlintState(
               kind: GlintStateKind.empty,
-              title: 'Telemetry disabled in release builds',
-              body:
-                  'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.',
+              title: context.l10n.adminTelemetryDisabledRelease,
+              body: context.l10n.adminTelemetryDisabledReleaseBody,
             )
           : _loading
           ? PrismSkeleton.cards(height: 140)

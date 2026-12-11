@@ -2060,6 +2060,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'In die Zwischenablage kopiert. Füge den Text zum Analysieren an anderer Stelle ein.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetrie in Release-Builds deaktiviert';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Die Aufzeichnung der Firestore-Telemetrie ist in Release-Builds ausgeschaltet. Verwende einen Debug- oder Profile-Build für Live-Protokolle.';
+
+  @override
   String get adminTelemetryReadError => 'Telemetriedaten konnten nicht gelesen werden';
 
   @override
