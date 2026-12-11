@@ -60,6 +60,8 @@ interface SetupOptions {
   fetchStatus?: number;
   fetchBody?: string;
   allowSandbox?: boolean;
+  /** Returned only to a request with `X-Is-Sandbox: true`. RevenueCat hides Xcode StoreKit purchases otherwise. */
+  sandboxCustomer?: unknown;
   fetchBarrier?: {started: () => void; wait: Promise<void>};
 }
 
@@ -68,15 +70,20 @@ function setup(t: TestContext, options: SetupOptions = {}) {
   setEnv(t, options.allowSandbox ?? false);
   const store = installFakeDb(t, {"usersv2/u": {coins: 50}, ...options.seed});
   const fetches: string[] = [];
+  const sandboxHeaders: (string | null)[] = [];
   const customer = options.customer ?? customerWith("prism_coins_300", [entry()]);
-  t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
     fetches.push(String(url));
+    const sandboxHeader = new Headers(init?.headers).get("X-Is-Sandbox");
+    sandboxHeaders.push(sandboxHeader);
     options.fetchBarrier?.started();
     await options.fetchBarrier?.wait;
     if (options.fetchStatus) return new Response("", {status: options.fetchStatus});
-    return new Response(options.fetchBody ?? JSON.stringify(customer), {status: 200});
+    const body = sandboxHeader === "true" && options.sandboxCustomer !== undefined ?
+      options.sandboxCustomer : customer;
+    return new Response(options.fetchBody ?? JSON.stringify(body), {status: 200});
   });
-  return {store, fetches};
+  return {store, fetches, sandboxHeaders};
 }
 
 const callVerify = (uid: string, transactionId: unknown) =>
@@ -781,4 +788,34 @@ test("a webhook waits for its store transaction when only another purchase's Rev
   entries.push(entry());
   assert.equal(await postWebhook("Bearer hook-secret", {event: purchaseEvent()}), 200);
   assert.deepEqual(ledgerRows(store), ["coinTransactions/ctx_coinpack_1000000111"]);
+});
+
+test("sandbox on: a purchase RevenueCat shows only to a sandbox read is granted once", async (t) => {
+  const xcodePurchase = customerWith("prism_coins_300", [entry({store_transaction_id: "1", is_sandbox: true})]);
+  const {store, sandboxHeaders} = setup(t, {
+    allowSandbox: true,
+    customer: {subscriber: {non_subscriptions: {}}},
+    sandboxCustomer: xcodePurchase,
+  });
+  assert.deepEqual(await callVerify("u", "1"), {status: "granted", coins: 330, balance: 380});
+  assert.deepEqual(sandboxHeaders, [null, "true"]);
+  assert.equal(store.get("coinPackReceipts/1")?.environment, "sandbox");
+  assert.deepEqual(await callVerify("u", "1"), {status: "already_granted", coins: 330, balance: 380});
+  assert.equal(coinsOf(store, "u"), 380);
+});
+
+test("sandbox off: the lookup never asks RevenueCat for sandbox purchases", async (t) => {
+  const {store, sandboxHeaders} = setup(t, {
+    customer: {subscriber: {non_subscriptions: {}}},
+    sandboxCustomer: customerWith("prism_coins_300", [entry({store_transaction_id: "1", is_sandbox: true})]),
+  });
+  assert.deepEqual(await callVerify("u", "1"), {status: "not_found"});
+  assert.deepEqual(sandboxHeaders, [null]);
+  assert.equal(coinsOf(store, "u"), 50);
+});
+
+test("sandbox on: a purchase the normal read finds needs no sandbox read", async (t) => {
+  const {sandboxHeaders} = setup(t, {allowSandbox: true});
+  assert.deepEqual(await callVerify("u", "1000000111"), {status: "granted", coins: 330, balance: 380});
+  assert.deepEqual(sandboxHeaders, [null]);
 });

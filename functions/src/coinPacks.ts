@@ -113,11 +113,12 @@ export function decideGrant(
   return {coins: pack.coins};
 }
 
-async function readCustomer(uid: string): Promise<unknown> {
+/** `sandbox` adds `X-Is-Sandbox: true`. RevenueCat shows Xcode StoreKit purchases only to that read. */
+async function readCustomer(uid: string, sandbox = false): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${revenueCatBase()}/v1/subscribers/${encodeURIComponent(uid)}`, {
-      headers: {Authorization: `Bearer ${revenueCatSecret.value()}`},
+      headers: {Authorization: `Bearer ${revenueCatSecret.value()}`, ...(sandbox ? {"X-Is-Sandbox": "true"} : {})},
     });
   } catch {
     throw new HttpsError("unavailable", "RevenueCat request failed.");
@@ -261,7 +262,8 @@ export async function verifyAndGrant(
 ): Promise<GrantResult> {
   const terminal = await readReceiptStatus(uid, transactionId, true);
   if (terminal) return terminal;
-  const purchase = findStorePurchase(await readCustomer(uid), transactionId);
+  let purchase = findStorePurchase(await readCustomer(uid), transactionId);
+  if (!purchase && allowSandbox.value()) purchase = findStorePurchase(await readCustomer(uid, true), transactionId);
   if (!purchase || (eventMatch && purchase.transactionId !== transactionId)) return {status: "not_found"};
   const canonicalTerminal = await readReceiptStatus(uid, purchase.transactionId, false);
   if (canonicalTerminal) return canonicalTerminal;
