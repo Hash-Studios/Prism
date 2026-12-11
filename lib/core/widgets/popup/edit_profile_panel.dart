@@ -15,6 +15,7 @@ import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
+import 'package:Prism/data/upload/upload_image_encoder.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/public_profile/views/widgets/edit_profile_header.dart';
 import 'package:Prism/features/public_profile/views/widgets/edit_profile_link_field.dart';
@@ -23,7 +24,6 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -34,6 +34,32 @@ import 'package:path/path.dart' as path;
 @visibleForTesting
 String uploadFileName(String uid, String basename, {int? epochMs}) =>
     '${uid}_${epochMs ?? DateTime.now().millisecondsSinceEpoch}_$basename';
+
+/// Encodes and uploads a profile avatar or cover as EXIF-stripped WebP under a unique path with `purpose: 'profile'`.
+@visibleForTesting
+Future<String> uploadProfileImage({
+  required File file,
+  required int minWidth,
+  required String ownerId,
+  required bool Function() ownsSession,
+  Future<EncodedUploadImage> Function(File file, {required int minWidth}) encode = encodeUploadWebpFile,
+  GitHubContentApi? githubApi,
+  int? epochMs,
+}) async {
+  final EncodedUploadImage encoded = await encode(file, minWidth: minWidth);
+  if (!ownsSession()) throw StateError('The profile session changed during image compression.');
+  final String rawBasename = path.basename(file.path);
+  final String basename = encoded.format == CompressFormat.webp ? webpUploadBasename(rawBasename) : rawBasename;
+  final String fileName = uploadFileName(ownerId, basename, epochMs: epochMs);
+  final GitHubContent value = await (githubApi ?? GitHubContentApi()).putFile(
+    repo: Env.normalize(Env.ghRepoWalls),
+    message: fileName,
+    contentBase64: base64Encode(encoded.bytes),
+    path: fileName,
+    purpose: 'profile',
+  );
+  return value.downloadUrl!;
+}
 
 /// The photo on the signed-in Firebase user. Google sign-in keeps it equal to the Google account photo.
 @visibleForTesting
@@ -116,29 +142,13 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     }
   }
 
-  Future<Uint8List> compressFile(File file, {required int minWidth}) async {
-    final result = await FlutterImageCompress.compressWithFile(file.absolute.path, minWidth: minWidth, quality: 85);
-    return result!;
-  }
-
   /// Uploads [file] under a name no other user or upload can share and returns its download URL.
   Future<String> _uploadImage(
     File file, {
     required int minWidth,
     required String ownerId,
     required bool Function() ownsSession,
-  }) async {
-    final Uint8List compressed = await compressFile(file, minWidth: minWidth);
-    if (!ownsSession()) throw StateError('The profile session changed during image compression.');
-    final String fileName = uploadFileName(ownerId, path.basename(file.path));
-    final value = await GitHubContentApi().putFile(
-      repo: Env.normalize(Env.ghRepoWalls),
-      message: fileName,
-      contentBase64: base64Encode(compressed),
-      path: fileName,
-    );
-    return value.downloadUrl!;
-  }
+  }) => uploadProfileImage(file: file, minWidth: minWidth, ownerId: ownerId, ownsSession: ownsSession);
 
   /// Asks before removing [removeWhat], then runs [remove].
   Future<void> _confirmRemove(Future<void> Function() remove, String removeWhat, {String? title}) async {
