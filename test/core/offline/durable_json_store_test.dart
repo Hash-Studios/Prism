@@ -1,8 +1,26 @@
+// ignore_for_file: depend_on_referenced_packages
+
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+
+class _CountingPathProvider extends Fake with MockPlatformInterfaceMixin implements PathProviderPlatform {
+  _CountingPathProvider(this.path);
+
+  final String path;
+  int supportPathCalls = 0;
+
+  @override
+  Future<String?> getApplicationSupportPath() async {
+    supportPathCalls++;
+    return path;
+  }
+}
 
 void main() {
   late Directory root;
@@ -163,5 +181,72 @@ void main() {
       store.write('target', <String, Object?>{'value': 'new'}),
       throwsA(isA<DurableJsonStoreLimitException>()),
     );
+  });
+
+  test('readWithMeta and readAllWithMeta report exact value byte lengths including UTF-8 keys', () async {
+    final store = DurableJsonStore('walls', directory: root);
+    final Map<String, Object?> value = <String, Object?>{'title': 'café', 'count': 7};
+    await store.write('clé/1', value);
+
+    final DurableJsonRecord? record = await store.readWithMeta('clé/1');
+    expect(record, isNotNull);
+    expect(record!.value, value);
+    expect(record.valueBytes, utf8.encode(jsonEncode(value)).length);
+    expect(record.fileBytes, greaterThan(record.valueBytes));
+
+    final Map<String, DurableJsonRecord> all = await store.readAllWithMeta();
+    expect(all.keys, <String>['clé/1']);
+    expect(all['clé/1']!.valueBytes, utf8.encode(jsonEncode(value)).length);
+  });
+
+  test('writeBatch writes atomically, captures nested mutations, and deleteBatch removes records', () async {
+    final store = DurableJsonStore('walls', directory: root);
+    final Map<String, Object?> nested = <String, Object?>{'tag': 'original'};
+    final Map<String, Map<String, Object?>> batch = <String, Map<String, Object?>>{
+      for (var i = 0; i < 20; i++) 'k/$i': <String, Object?>{'index': i, if (i == 0) 'nested': nested},
+    };
+    final Future<Map<String, int>> pending = store.writeBatch(batch);
+    nested['tag'] = 'mutated';
+    batch.clear();
+
+    final Map<String, int> writtenBytes = await pending;
+    expect(writtenBytes, hasLength(20));
+
+    final restarted = DurableJsonStore('walls', directory: root);
+    final Map<String, Map<String, Object?>> loaded = await restarted.readAll();
+    expect(loaded, hasLength(20));
+    expect((loaded['k/0']!['nested']! as Map<String, Object?>)['tag'], 'original');
+
+    await store.deleteBatch(<String>['k/0', 'k/1', 'k/2', 'missing']);
+    expect(await store.readAll(), hasLength(17));
+  });
+
+  test('writeBatch rejects oversized entries before writing any record in the batch', () async {
+    final store = DurableJsonStore('walls', directory: root);
+    await expectLater(
+      store.writeBatch(<String, Map<String, Object?>>{
+        'small': <String, Object?>{'ok': true},
+        'huge': <String, Object?>{'payload': 'x' * (DurableJsonStore.maxRecordBytes + 1)},
+      }),
+      throwsA(isA<DurableJsonStoreLimitException>()),
+    );
+    expect(await store.readAll(), isEmpty);
+  });
+
+  test('caches application support directory lookup across repeated store operations', () async {
+    final provider = _CountingPathProvider(root.path);
+    final previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = provider;
+    addTearDown(() => PathProviderPlatform.instance = previous);
+
+    final store = DurableJsonStore('cached_dir_test');
+    await store.write('a', <String, Object?>{'v': 1});
+    await store.write('b', <String, Object?>{'v': 2});
+    expect(await store.read('a'), <String, Object?>{'v': 1});
+    expect(await store.readAll(), hasLength(2));
+    await store.delete('a');
+    await store.clear();
+
+    expect(provider.supportPathCalls, 1);
   });
 }
