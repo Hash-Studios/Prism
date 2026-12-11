@@ -57,7 +57,7 @@ class _ShortLinkService {
   const _ShortLinkService();
 
   static const int _maxMemoEntries = 128;
-  static Expando<_ShortLinkMemoStore> _stores = Expando<_ShortLinkMemoStore>('prism_short_link_memo');
+  static final Expando<_ShortLinkMemoStore> _stores = Expando<_ShortLinkMemoStore>('prism_short_link_memo');
 
   static _ShortLinkMemoStore _storeFor(http.Client client) {
     final _ShortLinkMemoStore? existing = _stores[client];
@@ -65,10 +65,6 @@ class _ShortLinkService {
     final _ShortLinkMemoStore created = _ShortLinkMemoStore();
     _stores[client] = created;
     return created;
-  }
-
-  static void clearCache() {
-    _stores = Expando<_ShortLinkMemoStore>('prism_short_link_memo');
   }
 
   static Object? _canonicalize(Object? value) {
