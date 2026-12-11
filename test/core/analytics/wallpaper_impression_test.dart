@@ -44,15 +44,16 @@ void main() {
     await show();
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     session = WallpaperImpressionSession(requestId: 'refreshed');
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>().last.requestId, 'refreshed');
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
   });
@@ -91,7 +92,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     vertical.dispose();
@@ -130,6 +131,7 @@ void main() {
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
@@ -159,7 +161,8 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(visibleCallbacks, 1);
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
@@ -195,22 +198,75 @@ void main() {
     );
 
     await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.homeWallpaperGrid));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
 
     // Scroll away and back: never re-emits the same wall+surface impression.
     scroll.jumpTo(1000);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     scroll.jumpTo(0);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
 
     // Rebuilding with a different surface on the same wall records once for the new surface.
     await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.searchWallpaperScreen));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
 
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
+  });
+
+  testWidgets('non-scroll layout shift moving tile offscreen and back resets continuous 500 ms dwell', (tester) async {
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'layout-shift');
+    final ValueNotifier<double> topInset = ValueNotifier<double>(0);
+    addTearDown(topInset.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: ValueListenableBuilder<double>(
+          valueListenable: topInset,
+          builder: (_, double inset, Widget? child) => OverflowBox(
+            alignment: Alignment.topLeft,
+            maxHeight: double.infinity,
+            child: Column(
+              children: <Widget>[
+                SizedBox(height: inset),
+                child!,
+              ],
+            ),
+          ),
+          child: tile(session),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // Visible for 250 ms, then pushed offscreen by a layout change, then returned at 350 ms.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+
+    topInset.value = 1200;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    topInset.value = 0;
+    await tester.pump();
+
+    // At t = 550 ms total (only 200 ms since returning onscreen), must NOT record yet.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // After full 500 ms of continuous visibility since returning, records once.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
   });
 }

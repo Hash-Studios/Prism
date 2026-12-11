@@ -66,10 +66,14 @@ class WallpaperHoldRegion extends StatefulWidget {
 
 class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  /// Fills over [_holdTimeout] from touch-down, so the hold shows progress and the menu opens as it closes.
-  late final AnimationController _ring = AnimationController(vsync: this, duration: _holdTimeout);
+  /// Lazily created when a hold starts; fills over [_holdTimeout] from touch-down.
+  AnimationController? _ring;
+  final GlobalKey _childKey = GlobalKey();
   Offset _touch = Offset.zero;
   Offset? _ringDown;
+  bool _ringVisible = false;
+  bool _observingLifecycle = false;
+  bool _pendingActionDispatch = false;
   OverlayEntry? _entry;
   LocalHistoryEntry? _history;
   WallpaperQuickAction? _hovered;
@@ -88,10 +92,46 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
   double? _exitFrom;
   int _actionDispatchGeneration = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
+  bool get _isActive => _ringDown != null || _entry != null || _ringVisible || _pendingActionDispatch;
+
+  AnimationController _ensureRing() {
+    final AnimationController? existing = _ring;
+    if (existing != null) return existing;
+    final AnimationController created = AnimationController(vsync: this, duration: _holdTimeout)
+      ..addStatusListener(_onRingStatus);
+    _ring = created;
+    return created;
+  }
+
+  void _onRingStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _ringDown == null && _ringVisible) {
+      _ringVisible = false;
+      _syncActiveListeners();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _syncActiveListeners() {
+    final bool shouldObserve = _isActive;
+    if (shouldObserve && !_observingLifecycle) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    } else if (!shouldObserve && _observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observingLifecycle = false;
+    }
+
+    if (shouldObserve && mounted) {
+      final ScrollPosition? position = Scrollable.maybeOf(context)?.position;
+      if (position != _scrollPosition) {
+        _scrollPosition?.removeListener(_closeForScroll);
+        _scrollPosition = position;
+        position?.addListener(_closeForScroll);
+      }
+    } else if (!shouldObserve) {
+      _scrollPosition?.removeListener(_closeForScroll);
+      _scrollPosition = null;
+    }
   }
 
   @override
@@ -109,12 +149,8 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ScrollPosition? position = Scrollable.maybeOf(context)?.position;
-    if (position != _scrollPosition) {
-      _scrollPosition?.removeListener(_closeForScroll);
-      _scrollPosition = position;
-      position?.addListener(_closeForScroll);
-    }
+    if (!_isActive) return;
+    _syncActiveListeners();
     if (!(ModalRoute.of(context)?.isCurrent ?? true) || !TickerMode.valuesOf(context).enabled) {
       _close(rebuild: false, animate: false);
     }
@@ -140,10 +176,18 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    _pendingActionDispatch = false;
+    _ringDown = null;
+    _ringVisible = false;
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observingLifecycle = false;
+    }
     _scrollPosition?.removeListener(_closeForScroll);
+    _scrollPosition = null;
     _close(rebuild: false, animate: false);
-    _ring.dispose();
+    _ring?.dispose();
+    _ring = null;
     super.dispose();
   }
 
@@ -163,8 +207,13 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     // A pointer keeps its hit path after the tile is disposed, so its lift can still arrive here.
     if (!mounted) return;
     _ringDown = null;
-    if (_ring.value > 0 || _ring.isAnimating) {
-      _ring.animateBack(0, duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
+    final AnimationController? ring = _ring;
+    if (ring != null && (ring.value > 0 || ring.isAnimating)) {
+      ring.animateBack(0, duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
+    } else if (_ringVisible) {
+      _ringVisible = false;
+      _syncActiveListeners();
+      setState(() {});
     }
   }
 
@@ -193,7 +242,10 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
       final Object identity = widget.identity;
       final ValueChanged<WallpaperQuickAction> callback = widget.onAction;
       final int generation = ++_actionDispatchGeneration;
+      _pendingActionDispatch = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        _pendingActionDispatch = false;
+        _syncActiveListeners();
         if (mounted && widget.identity == identity && _actionDispatchGeneration == generation) {
           callback(action);
         }
@@ -214,6 +266,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     _hovered = null;
     entry.remove();
     entry.dispose();
+    _syncActiveListeners();
     if (rebuild && mounted) setState(() {});
   }
 
@@ -233,7 +286,8 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     if (_entry != null || _phase != _HoldPhase.idle) return;
     _reduceMotion = MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context);
     _ringDown = null;
-    _ring.value = 0;
+    _ringVisible = false;
+    _ring?.value = 0;
     _saved = widget.readIsFavourite?.call() ?? false;
     _pinned = widget.pinLabel == null ? null : widget.readIsPinned?.call();
     final OverlayState overlay = Overlay.of(context, rootOverlay: true);
@@ -312,6 +366,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     GestureBinding.instance.pointerRouter.addGlobalRoute(_routePointer);
     overlay.insert(_entry!);
     _phase = _reduceMotion ? _HoldPhase.open : _HoldPhase.entering;
+    _syncActiveListeners();
     setState(() {});
   }
 
@@ -505,12 +560,12 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     );
   }
 
-  _HoldRingPainter _buildRingPainter(BuildContext context) {
+  _HoldRingPainter _buildRingPainter(BuildContext context, Animation<double> progress) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Color? tone = widget.tone;
     final bool onDark = tone != null && ThemeData.estimateBrightnessForColor(tone) == Brightness.dark;
     return _HoldRingPainter(
-      progress: _ring,
+      progress: progress,
       centre: _touch,
       ink: onDark ? Colors.white : cs.onSurface,
       wash: onDark ? Colors.white.withValues(alpha: 0.24) : cs.surface.withValues(alpha: 0.6),
@@ -519,65 +574,84 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: (event) {
-      if (_entry == null) {
-        _pointer = event.pointer;
-      } else if (event.pointer != _pointer) {
-        _close(animate: false);
-      }
-    },
-    // A tap or a scroll that wins the arena never calls onLongPressCancel, so the ring watches the pointer itself.
-    onPointerMove: (event) {
-      if (_ringDown != null && (event.position - _ringDown!).distance > kTouchSlop) _releaseRing();
-    },
-    onPointerUp: (_) => _releaseRing(),
-    onPointerCancel: (_) => _releaseRing(),
-    child: Semantics(
-      container: true,
-      onLongPress: () {
-        _pointer = null;
-        final RenderBox box = context.findRenderObject()! as RenderBox;
-        _open(box.localToGlobal(box.size.center(Offset.zero)));
+  Widget build(BuildContext context) {
+    final bool active = _isActive;
+    if (active) {
+      // Subscribe to route and ticker changes only while a hold or overlay is active.
+      ModalRoute.isCurrentOf(context);
+      TickerMode.valuesOf(context);
+    }
+    Widget content = KeyedSubtree(key: _childKey, child: widget.child);
+    if (_entry != null) {
+      content = Opacity(opacity: 0, child: content);
+    }
+    final AnimationController? ring = _ring;
+    if (_ringVisible && ring != null) {
+      content = CustomPaint(
+        key: const ValueKey<String>('wallpaper-hold-ring'),
+        foregroundPainter: _buildRingPainter(context, ring),
+        child: content,
+      );
+    }
+    return Listener(
+      onPointerDown: (event) {
+        if (_entry == null) {
+          _pointer = event.pointer;
+        } else if (event.pointer != _pointer) {
+          _close(animate: false);
+        }
       },
-      child: RawGestureDetector(
-        excludeFromSemantics: true,
-        behavior: HitTestBehavior.opaque,
-        gestures: <Type, GestureRecognizerFactory>{
-          LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(duration: _holdTimeout, debugOwner: this),
-            (recognizer) => recognizer
-              ..onLongPressDown = (details) {
-                if (_entry != null) return;
-                _ringDown = details.globalPosition;
-                setState(() => _touch = details.localPosition);
-                _ring.forward(from: 0);
-              }
-              ..onLongPressStart = ((details) => _open(details.globalPosition))
-              ..onLongPressMoveUpdate = (details) {
-                final RenderBox overlayBox =
-                    Overlay.of(context, rootOverlay: true).context.findRenderObject()! as RenderBox;
-                _move(overlayBox.globalToLocal(details.globalPosition));
-              }
-              ..onLongPressEnd = (details) {
-                if (_entry == null) return;
-                final RenderBox overlayBox =
-                    Overlay.of(context, rootOverlay: true).context.findRenderObject()! as RenderBox;
-                _move(overlayBox.globalToLocal(details.globalPosition));
-                _close(action: _hovered);
-              }
-              // Before the menu opens there is nothing to close. After, only a cancelled pointer gets here.
-              ..onLongPressCancel = _close,
-          ),
+      // A tap or a scroll that wins the arena never calls onLongPressCancel, so the ring watches the pointer itself.
+      onPointerMove: (event) {
+        if (_ringDown != null && (event.position - _ringDown!).distance > kTouchSlop) _releaseRing();
+      },
+      onPointerUp: (_) => _releaseRing(),
+      onPointerCancel: (_) => _releaseRing(),
+      child: Semantics(
+        container: true,
+        onLongPress: () {
+          _pointer = null;
+          final RenderBox box = context.findRenderObject()! as RenderBox;
+          _open(box.localToGlobal(box.size.center(Offset.zero)));
         },
-        child: CustomPaint(
-          key: const ValueKey<String>('wallpaper-hold-ring'),
-          foregroundPainter: _buildRingPainter(context),
-          child: Opacity(opacity: _entry == null ? 1 : 0, child: widget.child),
+        child: RawGestureDetector(
+          excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          gestures: <Type, GestureRecognizerFactory>{
+            LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+              () => LongPressGestureRecognizer(duration: _holdTimeout, debugOwner: this),
+              (recognizer) => recognizer
+                ..onLongPressDown = (details) {
+                  if (_entry != null) return;
+                  _ringDown = details.globalPosition;
+                  _ringVisible = true;
+                  final AnimationController controller = _ensureRing();
+                  _syncActiveListeners();
+                  setState(() => _touch = details.localPosition);
+                  controller.forward(from: 0);
+                }
+                ..onLongPressStart = ((details) => _open(details.globalPosition))
+                ..onLongPressMoveUpdate = (details) {
+                  final RenderBox overlayBox =
+                      Overlay.of(context, rootOverlay: true).context.findRenderObject()! as RenderBox;
+                  _move(overlayBox.globalToLocal(details.globalPosition));
+                }
+                ..onLongPressEnd = (details) {
+                  if (_entry == null) return;
+                  final RenderBox overlayBox =
+                      Overlay.of(context, rootOverlay: true).context.findRenderObject()! as RenderBox;
+                  _move(overlayBox.globalToLocal(details.globalPosition));
+                  _close(action: _hovered);
+                }
+                // Before the menu opens there is nothing to close. After, only a cancelled pointer gets here.
+                ..onLongPressCancel = _close,
+            ),
+          },
+          child: content,
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A light disc under the finger with a 2 pt ring that sweeps once over [_holdTimeout].

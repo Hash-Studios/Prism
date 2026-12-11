@@ -67,35 +67,37 @@ class WallpaperImpression extends StatefulWidget {
   State<WallpaperImpression> createState() => _WallpaperImpressionState();
 }
 
-class _WallpaperImpressionState extends State<WallpaperImpression>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final Ticker _ticker;
+class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsBindingObserver {
+  static const Duration _dwellDuration = Duration(milliseconds: 500);
+
   final Set<ScrollPosition> _positions = <ScrollPosition>{};
   Animation<double>? _secondaryAnimation;
   bool _initialized = false;
-  Duration? _visibleSince;
+  Timer? _dwellTimer;
+  bool _dwellElapsed = false;
   bool _recorded = false;
   bool _checkScheduled = false;
+  bool _passiveFrameWatchArmed = false;
+  bool _recheckAfterVisibilityLoss = false;
   late WallpaperImpressionSession _session;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((_) => _check());
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _secondaryAnimation?.removeListener(_check);
+    _secondaryAnimation?.removeListener(_onRouteAnimation);
     _secondaryAnimation = ModalRoute.of(context)?.secondaryAnimation;
-    _secondaryAnimation?.addListener(_check);
+    _secondaryAnimation?.addListener(_onRouteAnimation);
     final WallpaperImpressionSession session =
         widget.session ?? WallpaperImpressionScope.maybeOf(context) ?? WallpaperImpressionSession.forContext(context);
     if (_initialized && _session != session) {
       _recorded = false;
-      _visibleSince = null;
+      _cancelDwell();
     }
     _session = session;
     _initialized = true;
@@ -112,9 +114,10 @@ class _WallpaperImpressionState extends State<WallpaperImpression>
     for (final position in _positions) {
       position.addListener(_onScroll);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _check();
-    });
+    if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) {
+      _cancelDwell();
+    }
+    _scheduleCheck();
   }
 
   @override
@@ -124,17 +127,63 @@ class _WallpaperImpressionState extends State<WallpaperImpression>
         oldWidget.itemId != widget.itemId ||
         oldWidget.provider != widget.provider ||
         oldWidget.surface != widget.surface) {
-      _visibleSince = null;
+      _cancelDwell();
       _recorded = false;
       _session = widget.session ?? WallpaperImpressionSession.forContext(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _check();
-      });
+      _scheduleCheck();
     }
   }
 
+  void _cancelDwell() {
+    _dwellTimer?.cancel();
+    _dwellTimer = null;
+    _dwellElapsed = false;
+    _recheckAfterVisibilityLoss = false;
+  }
+
+  void _startDwell() {
+    if (_dwellTimer != null) return;
+    _recheckAfterVisibilityLoss = false;
+    _dwellTimer = Timer(_dwellDuration, _onDwellTimeout);
+    _armPassiveFrameWatch();
+  }
+
+  /// Passively observes rendered frames during active dwell (or after a non-scroll visibility loss) without
+  /// scheduling any frames of its own, so idle screens stay at 0 scheduled frames while layout shifts still reset dwell.
+  void _armPassiveFrameWatch() {
+    if (_recorded || _passiveFrameWatchArmed) return;
+    _passiveFrameWatchArmed = true;
+    WidgetsBinding.instance.addPostFrameCallback(_onRenderedFrame);
+  }
+
+  void _onRenderedFrame(Duration _) {
+    _passiveFrameWatchArmed = false;
+    if (!mounted || _recorded) return;
+    if (_dwellTimer == null && !_recheckAfterVisibilityLoss) return;
+    if (!_isVisible()) {
+      if (_dwellTimer != null) {
+        _cancelDwell();
+        _recheckAfterVisibilityLoss = true;
+      }
+      final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
+      final bool canReappear =
+          TickerMode.valuesOf(context).enabled &&
+          (ModalRoute.isCurrentOf(context) ?? true) &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+      if (canReappear) {
+        _armPassiveFrameWatch();
+      }
+      return;
+    }
+    if (_dwellTimer == null && _recheckAfterVisibilityLoss) {
+      _startDwell();
+      return;
+    }
+    _armPassiveFrameWatch();
+  }
+
   bool _isVisible() {
-    final bool tickerEnabled = TickerMode.of(context);
+    final bool tickerEnabled = TickerMode.valuesOf(context).enabled;
     final bool routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
     if (!tickerEnabled || !routeCurrent) return false;
     final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -154,8 +203,22 @@ class _WallpaperImpressionState extends State<WallpaperImpression>
     return !visible.isEmpty && visible.width * visible.height >= bounds.width * bounds.height * 0.5;
   }
 
+  void _onRouteAnimation() {
+    if (!mounted || _recorded) return;
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) {
+      _cancelDwell();
+      return;
+    }
+    _scheduleCheck();
+  }
+
   // One check per frame, after layout: the scroll offset changes before the tiles move.
   void _onScroll() {
+    if (_recorded || _checkScheduled) return;
+    _scheduleCheck();
+  }
+
+  void _scheduleCheck() {
     if (_recorded || _checkScheduled) return;
     _checkScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -164,32 +227,47 @@ class _WallpaperImpressionState extends State<WallpaperImpression>
     });
   }
 
-  void _check() {
+  void _onDwellTimeout() {
+    _dwellTimer = null;
     if (!mounted || _recorded) return;
     final String surfaceWire = widget.surface.wireValue;
     if (_session.contains(widget.provider, widget.itemId, surface: surfaceWire)) {
       _recorded = true;
-      _ticker.stop();
       return;
     }
-    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
-      _onScroll();
-      WidgetsBinding.instance.ensureVisualUpdate();
+    // A scroll or route update is pending layout on the next frame; defer verification until post-frame geometry settles.
+    if (_checkScheduled) {
+      _dwellElapsed = true;
       return;
     }
     if (!_isVisible()) {
-      _visibleSince = null;
-      _ticker.stop();
+      _cancelDwell();
       return;
     }
-    final Duration now = SchedulerBinding.instance.currentFrameTimeStamp;
-    _visibleSince ??= now;
-    if (now - _visibleSince! < const Duration(milliseconds: 500)) {
-      if (!_ticker.isActive) _ticker.start();
+    _record();
+  }
+
+  void _check() {
+    if (!mounted || _recorded) return;
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
+      _scheduleCheck();
       return;
     }
+    if (!_isVisible()) {
+      _cancelDwell();
+      return;
+    }
+    if (_dwellElapsed) {
+      _record();
+      return;
+    }
+    _startDwell();
+  }
+
+  void _record() {
+    _cancelDwell();
     _recorded = true;
-    _ticker.stop();
+    final String surfaceWire = widget.surface.wireValue;
     if (!_session.record(widget.provider, widget.itemId, surface: surfaceWire)) return;
     widget.onVisible?.call();
     if (LowDataMode.enabled.value) return;
@@ -209,26 +287,33 @@ class _WallpaperImpressionState extends State<WallpaperImpression>
 
   @override
   void dispose() {
-    _secondaryAnimation?.removeListener(_check);
+    _cancelDwell();
+    _secondaryAnimation?.removeListener(_onRouteAnimation);
     for (final position in _positions) {
       position.removeListener(_onScroll);
     }
+    _positions.clear();
     WidgetsBinding.instance.removeObserver(this);
-    _ticker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    TickerMode.of(context);
+    TickerMode.valuesOf(context);
     ModalRoute.isCurrentOf(context);
     return widget.child;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _visibleSince = null;
-    _ticker.stop();
-    if (state == AppLifecycleState.resumed) _check();
+    _cancelDwell();
+    if (state != AppLifecycleState.resumed || !mounted || _recorded) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle && !_checkScheduled) {
+      if (_isVisible()) {
+        _startDwell();
+      }
+      return;
+    }
+    _scheduleCheck();
   }
 }

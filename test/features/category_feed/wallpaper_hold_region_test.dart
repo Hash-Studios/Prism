@@ -416,6 +416,7 @@ void main() {
 
     /// The sweep and colour of the ring's arc, or null when nothing is drawn.
     (double, Color)? readArc(WidgetTester tester) {
+      if (ring.evaluate().isEmpty) return null;
       (double, Color)? arc;
       final matcher = paints
         ..something((method, arguments) {
@@ -614,14 +615,11 @@ void main() {
 
     expect(released, isTrue);
     expect(find.byKey(const ValueKey<String>('wallpaper-hold-scrim')), findsNothing);
-    expect(
-      tester
-          .widget<Opacity>(
-            find.ancestor(of: find.byKey(const ValueKey('source')), matching: find.byType(Opacity)).first,
-          )
-          .opacity,
-      1,
+    final Finder sourceOpacity = find.ancestor(
+      of: find.byKey(const ValueKey('source')),
+      matching: find.byType(Opacity),
     );
+    expect(sourceOpacity.evaluate().isEmpty || tester.widget<Opacity>(sourceOpacity.first).opacity == 1, isTrue);
     expect(actions, isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -1010,4 +1008,25 @@ void main() {
       expect(actions, isEmpty);
     });
   }
+
+  testWidgets('idle WallpaperHoldRegion skips Opacity and CustomPaint ring until a hold begins and cleans up on idle', (
+    tester,
+  ) async {
+    final actions = <WallpaperQuickAction>[];
+    await pumpRegion(tester, actions);
+
+    expect(find.byKey(const ValueKey<String>('wallpaper-hold-ring')), findsNothing);
+    expect(find.ancestor(of: find.byKey(const ValueKey('source')), matching: find.byType(Opacity)), findsNothing);
+
+    final TestGesture gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('source'))));
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('wallpaper-hold-ring')), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('wallpaper-hold-ring')), findsNothing);
+    expect(find.ancestor(of: find.byKey(const ValueKey('source')), matching: find.byType(Opacity)), findsNothing);
+  });
 }
