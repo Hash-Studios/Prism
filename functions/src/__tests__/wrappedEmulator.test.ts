@@ -24,6 +24,9 @@ async function seed() {
   }
   batch.set(db.doc("profiles/maya"), {username: "maya", name: "Maya", profilePhoto: ""});
   batch.set(db.doc("usersv2/maya"), {email: "maya@example.com"});
+  // An account with no 2026 action: the job must not read its signals.
+  batch.set(db.doc("usersv2/idle"), {email: "idle@example.com"});
+  batch.set(db.doc("usersv2/idle/images/W1"), {id: "W1", provider: "Prism", thumb: "x", createdAt: at("2025-06-01")});
   for (const [uid, count] of [["heavy", 12], ["light", 10], ["quiet", 3], ["gone", 12]] as const) {
     batch.set(db.doc(`usersv2/${uid}`), {email: `${uid}@example.com`, ...(uid === "gone" ? {deleted: true} : {}),
       coinState: {streakTimezoneOffsetMinutes: 330}});
@@ -55,6 +58,7 @@ test("the Wrapped job builds private docs, resumes, stays idempotent and notifie
 
   const dry = await buildWrappedDocs(db, {apply: false, now: NOW, log: quiet});
   assert.equal(dry.eligible, 2);
+  assert.equal(dry.scanned, 4, "only users with a 2026 action are read: gone, heavy, light, quiet");
   assert.equal((await db.collection("wrapped").get()).size, 0, "a dry run writes nothing");
 
   const first = await buildWrappedDocs(db, {apply: true, now: NOW, pageSize: 2, maxPages: 1, log: quiet});
@@ -62,7 +66,7 @@ test("the Wrapped job builds private docs, resumes, stays idempotent and notifie
   assert.equal((await db.doc(WRAPPED_RUN).get()).data()?.cursor, "heavy");
   const rest = await buildWrappedDocs(db, {apply: true, now: new Date("2026-11-30T00:00:00Z"), pageSize: 2, log: quiet});
   assert.equal(rest.phase, "built");
-  assert.equal(rest.scanned, 3, "the resumed run starts after the checkpoint");
+  assert.equal(rest.scanned, 2, "the resumed run starts after the checkpoint");
 
   const heavy = (await db.doc(wrappedDocPath("heavy")).get()).data();
   assert.ok(heavy);
@@ -78,6 +82,24 @@ test("the Wrapped job builds private docs, resumes, stays idempotent and notifie
   assert.equal((await db.doc(wrappedDocPath("quiet")).get()).exists, false);
   assert.equal((await db.doc(wrappedDocPath("gone")).get()).exists, false);
   assert.deepEqual((await db.collection("wrapped").listDocuments()).map((d) => d.id).sort(), ["heavy", "light"]);
+
+  // A run that stops inside a page resumes there and writes no doc a second time.
+  await db.recursiveDelete(db.collection("wrapped"));
+  let crashed = false;
+  await assert.rejects(() => buildWrappedDocs(db, {apply: true, restart: true, now: NOW, pageSize: 4, concurrency: 1,
+    log: quiet, beforeGuardTransaction: async (uid) => {
+      if (uid !== "light" || crashed) return;
+      crashed = true;
+      throw new Error("stopped");
+    }}), /stopped/);
+  const heavyWritten = (await db.doc(wrappedDocPath("heavy")).get()).updateTime;
+  assert.ok(heavyWritten);
+  assert.equal((await db.doc(wrappedDocPath("light")).get()).exists, false);
+  const resumed = await buildWrappedDocs(db, {apply: true, now: new Date("2026-11-26T00:00:00Z"), pageSize: 4, log: quiet});
+  assert.equal(resumed.phase, "built");
+  assert.ok((await db.doc(wrappedDocPath("heavy")).get()).updateTime?.isEqual(heavyWritten),
+    "the resumed run does not write heavy again");
+  assert.ok((await db.doc(wrappedDocPath("light")).get()).exists);
 
   const again = await buildWrappedDocs(db, {apply: true, now: NOW, log: quiet});
   assert.equal(again.phase, "built", "a finished build does nothing without --restart");

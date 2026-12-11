@@ -381,6 +381,11 @@ test("the window starts on 1 January UTC and ends at build time, never past the 
   assert.deepEqual(wrappedWindow(new Date("2026-11-25T12:00:00Z")),
     {startMs: Date.UTC(2026, 0, 1), endMs: Date.parse("2026-11-25T12:00:00Z")});
   assert.equal(wrappedWindow(new Date("2027-02-01T00:00:00Z")).endMs, Date.UTC(2027, 0, 1));
+  const december = wrappedWindow(new Date("2026-12-11T12:00:00Z"));
+  for (const day of ["2026-01-01T00:00:00Z", "2026-11-15T00:00:00Z", "2026-12-11T11:59:59Z"]) {
+    const ms = Date.parse(day);
+    assert.ok(ms >= december.startMs && ms < december.endMs, `a December build counts ${day}`);
+  }
 });
 
 test("the wall index loads large collections in bounded pages", async () => {
