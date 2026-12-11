@@ -2,6 +2,7 @@ import 'package:Prism/core/cache/legacy_thumbnail_file_service.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_file_service.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -64,12 +65,13 @@ void main() {
     expect(requests[1].headers.length, 1);
   });
 
-  test('PrismImageCache and PrismFullImageCache use PrismImageFileService and share one persistent client', () {
+  test('PrismImageCache negotiates WebP while PrismFullImageCache keeps original bytes on the shared client', () {
     final LegacyThumbnailFileService thumbService = PrismImageCache.createFileService();
-    final PrismImageFileService fullService = PrismFullImageCache.createFileService();
+    final HttpFileService fullService = PrismFullImageCache.createFileService();
 
     expect(thumbService, isA<PrismImageFileService>());
-    expect(fullService, isA<PrismImageFileService>());
+    // Download, Set Wallpaper, AI Save and Edit read PrismFullImageCache, so it must never send Accept: image/webp.
+    expect(fullService, isNot(isA<PrismImageFileService>()));
     expect(identical(PrismImageFileService.sharedHttpClient, PrismImageFileService.sharedHttpClient), isTrue);
   });
 }

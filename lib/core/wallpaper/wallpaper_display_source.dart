@@ -35,14 +35,20 @@ String pexelsBannerUrl(String url) {
     final int dpr = parsedDpr > 0 ? parsedDpr : 1;
     final int? effectiveWidth = existingWidth != null && existingWidth > 0 ? existingWidth * dpr : null;
     final int width = effectiveWidth != null && effectiveWidth < pexelsBannerWidth ? effectiveWidth : pexelsBannerWidth;
+    final int? existingHeight = int.tryParse(query['h'] ?? '');
+    if (query['fit'] == 'crop' && existingHeight != null && existingHeight > 0) {
+      // A crop keeps its aspect only when `h` scales with `w`. Without a width the aspect is unknown, so keep the URL.
+      if (effectiveWidth == null) return url;
+      query['h'] = '${(existingHeight * dpr * width / effectiveWidth).round()}';
+    } else {
+      query.remove('h');
+    }
+    // `w` and `h` are physical pixels now, so `dpr` must not scale them again.
+    query.remove('dpr');
     query['auto'] = 'compress';
     query['cs'] = 'tinysrgb';
     query['fm'] = 'webp';
     query['w'] = '$width';
-    if (query['fit'] != 'crop') {
-      query.remove('h');
-      query.remove('dpr');
-    }
     return uri.replace(queryParameters: query).toString();
   } on FormatException {
     return url;

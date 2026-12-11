@@ -188,6 +188,29 @@ void main() {
       expect(small.queryParameters['fm'], 'webp');
     });
 
+    test('scales h with w on fit=crop URLs so the crop aspect never changes', () {
+      final Uri portrait = Uri.parse(
+        pexelsBannerUrl(
+          'https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=1200&w=800',
+        ),
+      );
+      expect(portrait.queryParameters['w'], '800');
+      expect(portrait.queryParameters['h'], '1200');
+      expect(portrait.queryParameters['fit'], 'crop');
+
+      final Uri retina = Uri.parse(
+        pexelsBannerUrl('https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg?fit=crop&dpr=2&h=1200&w=800'),
+      );
+      expect(retina.queryParameters['w'], '$pexelsBannerWidth');
+      expect(retina.queryParameters['h'], '${(1200 * pexelsBannerWidth / 800).round()}');
+      expect(retina.queryParameters.containsKey('dpr'), isFalse);
+      final double aspect = int.parse(retina.queryParameters['h']!) / int.parse(retina.queryParameters['w']!);
+      expect(aspect, closeTo(1200 / 800, 0.01));
+
+      const String noWidth = 'https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg?fit=crop&h=350';
+      expect(pexelsBannerUrl(noWidth), noWidth);
+    });
+
     test('leaves non-Pexels and malformed URLs unchanged', () {
       const String wallhaven = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
       const String malformed = 'https://images.pexels.com/photos/1/a.jpeg?w=%FF';

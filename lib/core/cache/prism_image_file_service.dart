@@ -13,6 +13,7 @@ class PrismImageFileService extends HttpFileService {
   static http.Client? _sharedHttpClient;
 
   /// Shared persistent keep-alive HTTP client reused across `PrismImageCache` and `PrismFullImageCache`.
+  /// `PrismFullImageCache` uses it without this class, so full images never negotiate WebP.
   static http.Client get sharedHttpClient => _sharedHttpClient ??= http.Client();
 
   /// Returns [headers] with [defaultAcceptHeader] added unless an `Accept` header is already present.

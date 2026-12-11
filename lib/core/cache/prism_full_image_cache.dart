@@ -13,7 +13,9 @@ class PrismFullImageCache {
 
   static BaseCacheManager? _shared;
 
-  static PrismImageFileService createFileService() => PrismImageFileService();
+  /// Shares the keep-alive client but sends no `Accept: image/webp`: Download, Set Wallpaper, AI Save and Edit read
+  /// these files, so they must keep the original JPEG or PNG bytes.
+  static HttpFileService createFileService() => HttpFileService(httpClient: PrismImageFileService.sharedHttpClient);
 
   /// Created on first use, so nothing touches the file system before an image loads.
   static BaseCacheManager get instance =>
