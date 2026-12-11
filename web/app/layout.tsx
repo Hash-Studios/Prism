@@ -21,9 +21,12 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   icons: {
-    icon: "/assets/ios.png",
-    shortcut: "/assets/ios.png",
-    apple: "/assets/ios.png",
+    icon: [
+      { url: "/assets/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/assets/ios-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: "/assets/favicon-32.png",
+    apple: { url: "/assets/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
   },
   openGraph: {
     type: "website",

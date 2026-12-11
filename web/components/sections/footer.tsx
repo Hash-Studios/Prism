@@ -14,15 +14,18 @@ export function Footer({ adaptive = false }: { adaptive?: boolean }) {
     >
       <div className="flex sm:flex-row flex-col sm:justify-between justify-start sm:gap-0 gap-10 w-full max-w-7xl relative z-10">
         <div className="flex flex-col gap-10">
-          <img
-            src="/assets/ios.png"
-            alt="Prism Wallpapers icon"
-            width={48}
-            height={48}
-            loading="lazy"
-            decoding="async"
-            className="squircle"
-          />
+          <picture>
+            <source srcSet="/assets/ios-192.webp" type="image/webp" />
+            <img
+              src="/assets/ios-192.png"
+              alt="Prism Wallpapers icon"
+              width={48}
+              height={48}
+              loading="lazy"
+              decoding="async"
+              className="squircle"
+            />
+          </picture>
           <p className="text-neutral-400">© {year} Hash Studios.</p>
         </div>
 

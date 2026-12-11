@@ -22,15 +22,18 @@ function AppStoreIcon() {
 export function Hero() {
   return (
     <div className="flex flex-col justify-center items-center h-[94vh] animate-up pb-2 px-8">
-      <img
-        src="/assets/ios.png"
-        alt="Prism Wallpapers app icon"
-        width={96}
-        height={96}
-        fetchPriority="high"
-        decoding="async"
-        className="shadow-xl shadow-base/40 squircle pointer-events-none"
-      />
+      <picture>
+        <source srcSet="/assets/ios-288.webp" type="image/webp" />
+        <img
+          src="/assets/ios-288.png"
+          alt="Prism Wallpapers app icon"
+          width={96}
+          height={96}
+          fetchPriority="high"
+          decoding="async"
+          className="shadow-xl shadow-base/40 squircle pointer-events-none"
+        />
+      </picture>
 
       <h1 className="mt-12 w-full max-w-xl text-center text-balance leading-[90%] text-6xl sm:text-7xl sm:leading-none font-[1000] text-black tracking-tighter">
         Prism your homescreen

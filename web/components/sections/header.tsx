@@ -14,25 +14,31 @@ export function Header({ surface = "dark" }: { surface?: "dark" | "light" }) {
         >
           {/* Default: foreground icon on accent bg */}
           <div className="absolute -inset-1 flex items-center justify-center transition-opacity duration-300 group-hover:opacity-0">
-            <img
-              src="/assets/ic_foreground.png"
-              alt=""
-              width={48}
-              height={48}
-              decoding="async"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
+            <picture className="absolute inset-0 h-full w-full">
+              <source srcSet="/assets/ic_foreground-192.webp" type="image/webp" />
+              <img
+                src="/assets/ic_foreground-192.png"
+                alt=""
+                width={48}
+                height={48}
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+            </picture>
           </div>
           {/* Hover: full app icon */}
-          <img
-            src="/assets/ios.png"
-            alt="Prism Wallpapers"
-            width={48}
-            height={48}
-            loading="lazy"
-            decoding="async"
-            className="absolute inset-0 h-full w-full object-cover squircle opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-          />
+          <picture className="absolute inset-0 h-full w-full">
+            <source srcSet="/assets/ios-192.webp" type="image/webp" />
+            <img
+              src="/assets/ios-192.png"
+              alt="Prism Wallpapers"
+              width={48}
+              height={48}
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover squircle opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+            />
+          </picture>
         </a>
       </div>
 
