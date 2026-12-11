@@ -116,13 +116,16 @@ export function parseDepthBackfillArgs(argv: string[]): DepthBackfillOptions {
   const valueOf = (name: string): string | undefined =>
     argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
   const batchSize = Number(valueOf("batch") ?? 100);
-  const limit = Number(valueOf("limit"));
+  const limit = valueOf("limit") === undefined ? undefined : Number(valueOf("limit"));
+  if (argv.includes("--limit") || (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0))) {
+    throw new Error("--limit must be a positive integer");
+  }
   return {
     apply: argv.includes("--apply"),
     force: argv.includes("--force"),
     batchSize: Number.isInteger(batchSize) && batchSize > 0 && batchSize <= 500 ? batchSize : 100,
     startAfter: valueOf("start-after") || undefined,
-    limit: Number.isInteger(limit) && limit > 0 ? limit : undefined,
+    limit,
   };
 }
 

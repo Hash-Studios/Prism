@@ -2,32 +2,40 @@ import * as admin from "firebase-admin";
 
 import {usernameLowerOf} from "../usernameLower";
 
+function missingLower(data: admin.firestore.DocumentData | undefined): string | undefined {
+  if (!data || data.deleted === true) return undefined;
+  const lower = usernameLowerOf(data.username);
+  return data.usernameLower === lower ? undefined : lower;
+}
+
 /** Sets usersv2.usernameLower on every user. Dry run unless apply is true. */
 export async function backfillUsernameLower(
   db: admin.firestore.Firestore,
   apply: boolean,
   log: (line: string) => void = console.log,
 ): Promise<{scanned: number; changed: number}> {
-  const snapshot = await db.collection("usersv2").select("username", "usernameLower", "deleted").get();
-  const writer = db.bulkWriter();
+  const users = db.collection("usersv2").orderBy(admin.firestore.FieldPath.documentId())
+    .select("username", "usernameLower", "deleted").limit(500);
+  let last: admin.firestore.QueryDocumentSnapshot | undefined;
+  let scanned = 0;
   let changed = 0;
-
-  for (const doc of snapshot.docs) {
-    const data = doc.data();
-    const usernameLower = usernameLowerOf(data.username);
-    // deleteAccount overwrites the doc without a username, so a tombstone has nothing to search for.
-    if (data.deleted === true || data.usernameLower === usernameLower) {
-      continue;
+  for (;;) {
+    const page = await (last ? users.startAfter(last) : users).get();
+    scanned += page.size;
+    for (const doc of page.docs) {
+      if (missingLower(doc.data()) === undefined) continue;
+      if (!apply || await db.runTransaction(async (tx) => {
+        const lower = missingLower((await tx.get(doc.ref)).data());
+        if (lower === undefined) return false;
+        tx.update(doc.ref, {usernameLower: lower});
+        return true;
+      })) changed += 1;
     }
-    changed += 1;
-    if (apply) {
-      writer.update(doc.ref, {usernameLower});
-    }
+    if (page.size < 500) break;
+    last = page.docs[page.docs.length - 1];
   }
-
-  await writer.close();
-  log(`scanned=${snapshot.size} changed=${changed} applied=${apply}`);
-  return {scanned: snapshot.size, changed};
+  log(`scanned=${scanned} changed=${changed} applied=${apply}`);
+  return {scanned, changed};
 }
 
 if (require.main === module) {
