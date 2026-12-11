@@ -27,7 +27,7 @@ class _Repo implements BadgeRepository {
   ValueListenable<List<EarnedBadge>> get unseen => queue;
 
   @override
-  Future<Result<List<Badge>>> check() async => Result.success(<Badge>[]);
+  Future<Result<List<Badge>>> check({bool force = false}) async => Result.success(<Badge>[]);
 
   @override
   void markSeen(String id) => queue.value = queue.value.where((b) => b.id != id).toList();
