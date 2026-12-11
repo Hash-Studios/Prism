@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -16,6 +17,7 @@ import 'package:Prism/features/deep_link_input/domain/deep_link_input_workflow.d
 import 'package:Prism/features/session/biz/bloc/session_bloc.j.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -474,11 +476,13 @@ class _TopWallRow extends StatelessWidget {
           height: 54,
           child: wall.thumbnailUrl.isEmpty
               ? ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh)
-              : Image.network(
-                  wall.thumbnailUrl,
+              : CachedNetworkImage(
+                  imageUrl: wall.thumbnailUrl,
+                  cacheManager: PrismImageCache.instance,
+                  memCacheWidth: (40 * MediaQuery.devicePixelRatioOf(context)).round(),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, error, stack) =>
-                      ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),
+                  placeholder: (_, _) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),
+                  errorWidget: (_, _, _) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),
                 ),
         ),
       ),

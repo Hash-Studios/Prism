@@ -31,21 +31,32 @@ set topicCallsCheckPlayServices(bool Function() value) {
 }
 
 /// Whether Google Play services is missing. Without it, an FCM token read fails at once with
-/// MISSING_INSTANCEID_SERVICE and topic calls never answer. That cannot change while the app runs, so a missing
-/// result is kept for the run. Any other result, such as an offline Play phone, probes again on the next call.
+/// MISSING_INSTANCEID_SERVICE and topic calls never answer. Both a confirmed missing result and a successful probe
+/// stay cached for the rest of the process so topic changes do not call `getToken()` redundantly. Transient errors
+/// (such as an offline Play phone or timeout) let the topic call proceed and retry the probe on a later call.
 Future<bool> _isPlayServicesMissing(FirebaseMessaging messaging) {
-  final Future<bool> probe = _playServicesMissing ??= () async {
+  final Future<bool>? existing = _playServicesMissing;
+  if (existing != null) return existing;
+  bool shouldClearOnComplete = false;
+  late final Future<bool> probe;
+  probe = () async {
     try {
       await messaging.getToken().timeout(fcmCallTimeout);
       return false;
     } catch (error) {
-      if (!error.toString().contains('MISSING_INSTANCEID_SERVICE')) return false;
-      logger.w('Google Play services is missing. Push topics are off for this run.', tag: 'Push');
-      return true;
+      if (error.toString().contains('MISSING_INSTANCEID_SERVICE')) {
+        logger.w('Google Play services is missing. Push topics are off for this run.', tag: 'Push');
+        return true;
+      }
+      shouldClearOnComplete = true;
+      return false;
     }
   }();
-  probe.then((bool missing) {
-    if (!missing && identical(_playServicesMissing, probe)) _playServicesMissing = null;
+  _playServicesMissing = probe;
+  probe.then((_) {
+    if (shouldClearOnComplete && identical(_playServicesMissing, probe)) {
+      _playServicesMissing = null;
+    }
   });
   return probe;
 }

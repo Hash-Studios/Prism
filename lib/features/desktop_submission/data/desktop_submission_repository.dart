@@ -5,6 +5,7 @@ import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/features/desktop_submission/data/desktop_upload_preparer.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_submit_failure.dart';
 import 'package:Prism/features/desktop_submission/domain/entities/desktop_submission.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
@@ -17,12 +18,14 @@ class DesktopReviewWallUnavailable implements Exception {
 
 @lazySingleton
 class DesktopSubmissionRepository {
-  DesktopSubmissionRepository(this._client) : _call = _callable;
+  DesktopSubmissionRepository(this._client) : _call = _callable, _prepareBytes = prepareDesktopUploadBytes;
 
-  DesktopSubmissionRepository.withCaller(this._client, this._call);
+  DesktopSubmissionRepository.withCaller(this._client, this._call, {DesktopUploadBytesPreparer? prepareBytes})
+    : _prepareBytes = prepareBytes ?? prepareDesktopUploadBytes;
 
   final FirestoreClient _client;
   final Future<Object?> Function(String name, Map<String, Object?> data) _call;
+  final DesktopUploadBytesPreparer _prepareBytes;
 
   /// Uploads are large, so `submitDesktopVersion` gets a longer timeout than the other callables.
   static Future<Object?> _callable(String name, Map<String, Object?> data) async {
@@ -37,9 +40,10 @@ class DesktopSubmissionRepository {
 
   Future<String> submit({required String wallDocId, required Uint8List bytes}) async {
     try {
+      final Uint8List uploadBytes = await _prepareBytes(bytes);
       final Object? raw = await _call('submitDesktopVersion', <String, Object?>{
         'wallDocId': wallDocId,
-        'contentBase64': base64Encode(bytes),
+        'contentBase64': base64Encode(uploadBytes),
       });
       final Object? submissionId = raw is Map ? raw['submissionId'] : null;
       if (submissionId is! String) throw StateError('desktop-submit-response-invalid');

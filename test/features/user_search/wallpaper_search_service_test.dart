@@ -63,6 +63,7 @@ class _FakeWallhavenRepository implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async {
     calls++;
     if (delay > Duration.zero) await Future<void>.delayed(delay);
@@ -99,6 +100,7 @@ class _FakePexelsRepository implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async {
     calls++;
     lastColor = color;

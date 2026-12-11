@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/features/day_night/biz/bloc/day_night_bloc.j.dart';
 import 'package:Prism/features/day_night/domain/entities/day_night_pair.dart';
@@ -50,7 +51,8 @@ class _DayNightReadabilityTipState extends State<DayNightReadabilityTip> {
 
   bool get _eligible => ReadabilityTips.instance.enabled && !ReadabilityTips.instance.shownFor(widget.wall.id);
 
-  ImageProvider get _provider => CachedNetworkImageProvider(widget.wall.thumbnailUrl);
+  ImageProvider get _provider =>
+      CachedNetworkImageProvider(widget.wall.thumbnailUrl, cacheManager: PrismImageCache.instance);
 
   @override
   void didChangeDependencies() {

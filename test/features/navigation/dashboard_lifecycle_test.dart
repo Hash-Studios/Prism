@@ -103,7 +103,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Page HomeTabRoute'), findsOneWidget);
     verify(() => notifications.add(const InAppNotificationsEvent.started())).called(1);
-    verify(() => categories.add(const CategoryFeedEvent.started())).called(1);
+    verifyNever(() => categories.add(const CategoryFeedEvent.started()));
 
     final tabs = AutoTabsRouter.of(tester.element(find.text('Page HomeTabRoute')));
     final Animation<double> fabTurns = tester
@@ -139,10 +139,13 @@ void main() {
     await tester.pump();
     expect(find.text('Page RewardsTabRoute'), findsOneWidget);
     expectPageFullyOpaque(RewardsTabRoute.name);
+    verifyNever(() => categories.add(const CategoryFeedEvent.started()));
     tabs.setActiveIndex(3);
+    await tester.pump();
     await tester.pump();
     expect(find.text('Page CollectionTabRoute'), findsOneWidget);
     expectPageFullyOpaque(CollectionTabRoute.name);
+    verify(() => categories.add(const CategoryFeedEvent.started())).called(1);
     expect(
       tester
           .widget<RotationTransition>(
@@ -167,6 +170,9 @@ void main() {
     );
     expect(fabTurns.status, AnimationStatus.completed);
     expect(TickerMode.valuesOf(tester.element(find.text('Page HomeTabRoute'))).enabled, isTrue);
+    tabs.setActiveIndex(3);
+    await tester.pump();
+    await tester.pump();
     verifyNever(() => categories.add(const CategoryFeedEvent.started()));
     verifyNever(() => notifications.add(const InAppNotificationsEvent.started()));
   });

@@ -1,5 +1,5 @@
 import { Github } from "lucide-react";
-import { PlayStoreLink } from "@/components/download/apk-release-card";
+import { PlayStoreLink } from "@/components/download/play-store-link";
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
