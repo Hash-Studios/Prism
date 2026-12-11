@@ -31,6 +31,7 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
     'review': false,
   });
   int wallStreamCalls = 0;
+  int reportStreamCalls = 0;
   int requestTextCalls = 0;
   int approvals = 0;
   int rejections = 0;
@@ -73,8 +74,10 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
   }
 
   @override
-  Stream<List<FirestoreDocument>> watchOpenContentReports() =>
-      reportsStream ?? Stream<List<FirestoreDocument>>.value(reportsList ?? const <FirestoreDocument>[]);
+  Stream<List<FirestoreDocument>> watchOpenContentReports() {
+    reportStreamCalls++;
+    return reportsStream ?? Stream<List<FirestoreDocument>>.value(reportsList ?? const <FirestoreDocument>[]);
+  }
 
   @override
   Future<bool> approveWall(
@@ -221,8 +224,30 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
 
-    expect(repository.wallStreamCalls, greaterThan(2));
+    expect(repository.wallStreamCalls, 2);
     expect(find.text('wall-1'), findsOneWidget);
+  });
+
+  testWidgets('shares each of the 3 review streams once across counts and tabs', (WidgetTester tester) async {
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository();
+    final FakeDesktopSubmissionRepository desktop = FakeDesktopSubmissionRepository(
+      submissions: <DesktopSubmission>[desktopSubmission()],
+    );
+    await tester.pumpWidget(app(AdminReviewScreen(repository: repository, desktopRepository: desktop)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Walls (1)'), findsOneWidget);
+    expect(find.text('Reports (0)'), findsOneWidget);
+    expect(find.text('Desktop (1)'), findsOneWidget);
+
+    await tester.tap(find.text('Reports (0)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desktop (1)'));
+    await tester.pumpAndSettle();
+
+    expect(repository.wallStreamCalls, 1);
+    expect(repository.reportStreamCalls, 1);
+    expect(desktop.queueStreamCalls, 1);
   });
 
   testWidgets('retrying the pending list retries a failed request-text read', (WidgetTester tester) async {
@@ -238,12 +263,7 @@ void main() {
     final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
       ..failFirstRequestText = true
       ..requestTexts['r1'] = 'lofi capybara astronaut'
-      ..wallsStreamSequence = <Stream<List<FirestoreDocument>>>[
-        firstWalls.stream,
-        firstWalls.stream,
-        retryWalls.stream,
-        retryWalls.stream,
-      ];
+      ..wallsStreamSequence = <Stream<List<FirestoreDocument>>>[firstWalls.stream, retryWalls.stream];
 
     await tester.pumpWidget(
       app(AdminReviewScreen(repository: repository, desktopRepository: FakeDesktopSubmissionRepository())),

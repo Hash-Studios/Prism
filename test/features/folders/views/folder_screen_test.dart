@@ -481,10 +481,9 @@ void main() {
     when(() => shared.addedBy(any(), any())).thenAnswer((_) async => Result.success<String?>(addedByUid));
     when(() => shared.removeMember(any(), any())).thenAnswer((_) async => Result.success<void>(null));
     final _MockPublicProfileRepository profiles = _MockPublicProfileRepository();
-    when(() => profiles.watchProfile(any())).thenAnswer(
-      (invocation) =>
-          Stream<PublicProfileEntity?>.value(invocation.positionalArguments.first == 'owner' ? _anaProfile : null),
-    );
+    when(
+      () => profiles.fetchProfile(any()),
+    ).thenAnswer((invocation) async => invocation.positionalArguments.first == 'owner' ? _anaProfile : null);
     getIt.registerSingleton<SharedFoldersRepository>(shared);
     getIt.registerSingleton<PublicProfileRepository>(profiles);
     addTearDown(getIt.reset);

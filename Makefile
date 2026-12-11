@@ -117,8 +117,8 @@ doppler-check:
 doppler-login:
 	@DOPPLER_PROJECT=$(DOPPLER_PROJECT) DOPPLER_CONFIG=$(DOPPLER_CONFIG) ./tool/doppler_setup_local.sh
 
-secrets-print: doppler-check
-	@doppler secrets download --no-file --format env $(DOPPLER_ARGS) | sed -E 's/=.*/=***MASKED***/'
+secrets-print:
+	@doppler secrets --only-names $(DOPPLER_ARGS) 2>/dev/null || { echo "Could not list Doppler secret names"; exit 1; }
 
 format: ensure-fvm
 	@$(DART) format --line-length $(DART_FORMAT_LINE_LENGTH) $(DART_FORMAT_PATHS)
