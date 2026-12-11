@@ -134,10 +134,17 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
       if (operation['owner'] != userId) continue;
       final String? status = operation['status'] as String?;
       if (status != 'pending' && status != 'rejected') continue;
-      final Object? payload = operation['wall'];
-      final FavouriteWallEntity? opWall = payload is Map && payload.isNotEmpty
-          ? mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, dynamic>.from(payload)), entry.key)
-          : null;
+      final FavouriteWallEntity? opWall = switch (operation['wall']) {
+        final Map<String, dynamic> raw when raw.isNotEmpty => mapFavouriteWallDoc(
+          FavouriteWallDocDto.fromJson(raw),
+          entry.key,
+        ),
+        final Map<Object?, Object?> raw when raw.isNotEmpty => mapFavouriteWallDoc(
+          FavouriteWallDocDto.fromJson(Map<String, dynamic>.from(raw)),
+          entry.key,
+        ),
+        _ => null,
+      };
       final String key = opWall?.key ?? entry.key;
       if (operation['desired'] == false) {
         if (status == 'pending') {
