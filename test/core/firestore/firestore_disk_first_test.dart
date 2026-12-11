@@ -133,8 +133,9 @@ void main() {
     final secondDisk = Completer<QuerySnapshot<Map<String, dynamic>>>();
     final server = Completer<QuerySnapshot<Map<String, dynamic>>>();
     var diskReads = 0;
-    when(() => collection.get(any(that: predicate<GetOptions?>(_isCache))))
-        .thenAnswer((_) => diskReads++ == 0 ? firstDisk.future : secondDisk.future);
+    when(
+      () => collection.get(any(that: predicate<GetOptions?>(_isCache))),
+    ).thenAnswer((_) => diskReads++ == 0 ? firstDisk.future : secondDisk.future);
     when(() => collection.get()).thenAnswer((_) => server.future);
 
     final first = client.query<String>(spec, (data, id) => id);
@@ -173,8 +174,9 @@ void main() {
     );
     final limitedQuery = _MockLimitedQuery();
     when(() => collection.limit(3)).thenReturn(limitedQuery);
-    when(() => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))))
-        .thenAnswer((_) async => _snapshot(['a', 'b']));
+    when(
+      () => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))),
+    ).thenAnswer((_) async => _snapshot(['a', 'b']));
     when(() => limitedQuery.get()).thenAnswer((_) async => _snapshot(['x', 'y', 'z']));
 
     expect(await client.query<String>(limited, (data, id) => id), <String>['x', 'y', 'z']);

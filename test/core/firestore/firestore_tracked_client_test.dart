@@ -270,8 +270,9 @@ void main() {
   });
 
   test('watchQuery surfaces a stream failure as FirestoreError and records it', () async {
-    when(() => collection.snapshots(includeMetadataChanges: false))
-        .thenAnswer((_) => Stream<QuerySnapshot<Map<String, dynamic>>>.error(_permissionDenied()));
+    when(
+      () => collection.snapshots(includeMetadataChanges: false),
+    ).thenAnswer((_) => Stream<QuerySnapshot<Map<String, dynamic>>>.error(_permissionDenied()));
 
     final Stream<List<String>> stream = client.watchQuery<String>(
       const FirestoreQuerySpec(collection: 'walls', sourceTag: 'test.watch', isStream: true),
@@ -988,8 +989,9 @@ void main() {
 
     test('cache-first disk hits are never stored in memory or shared with network readers', () async {
       var serverReads = 0;
-      when(() => doc.get(const GetOptions(source: Source.cache)))
-          .thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'disk'}));
+      when(
+        () => doc.get(const GetOptions(source: Source.cache)),
+      ).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'disk'}));
       when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'server${++serverReads}'}));
       String v(Map<String, dynamic> d, String _) => d['v'] as String;
 
@@ -1012,8 +1014,9 @@ void main() {
 
     test('forceServer bypasses memory cache and uses Source.server', () async {
       when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'old'}));
-      when(() => doc.get(const GetOptions(source: Source.server)))
-          .thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'fresh'}));
+      when(
+        () => doc.get(const GetOptions(source: Source.server)),
+      ).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'fresh'}));
 
       expect(
         await client.getById<String>(
@@ -1460,8 +1463,9 @@ void main() {
       configureFirestoreInstance(fs);
       configureFirestoreInstance(fs);
 
-      verify(() => fs.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: firestoreDiskCacheSizeBytes))
-          .called(1);
+      verify(
+        () => fs.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: firestoreDiskCacheSizeBytes),
+      ).called(1);
     });
 
     test('does not override explicit persistenceEnabled: false or emulator host', () {
