@@ -127,13 +127,25 @@ class SystemColorSchemesSource {
   final Duration retryLimit;
   final StreamController<SystemColorSchemes?> _changes = StreamController<SystemColorSchemes?>.broadcast();
   SystemColorSchemes? _current;
+  Future<SystemColorSchemes?>? _inFlight;
 
   SystemColorSchemes? get current => _current;
 
   Stream<SystemColorSchemes?> get changes => _changes.stream;
 
   /// Reads the schemes again. Returns the value it read, or the current one when the read failed.
-  Future<SystemColorSchemes?> refresh() async {
+  /// Concurrent calls coalesce into a single platform read.
+  Future<SystemColorSchemes?> refresh() {
+    final Future<SystemColorSchemes?>? pending = _inFlight;
+    if (pending != null) return pending;
+    final Future<SystemColorSchemes?> work = _refreshOnce();
+    _inFlight = work;
+    return work.whenComplete(() {
+      if (identical(_inFlight, work)) _inFlight = null;
+    });
+  }
+
+  Future<SystemColorSchemes?> _refreshOnce() async {
     final SystemColorSchemes? read;
     try {
       read = await _read();
