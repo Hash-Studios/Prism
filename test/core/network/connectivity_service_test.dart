@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:internet_connection_checker/internet_connection_checker.dart';
 
 void main() {
   group('buildInternetConnectionChecker', () {
@@ -16,6 +17,8 @@ void main() {
 
       final List<String> hosts = checker.addresses.map((address) => address.uri.host).toList();
       expect(hosts, <String>['firestore.googleapis.com']);
+      expect(checker.checkTimeout, const Duration(seconds: 5));
+      expect(checker.checkInterval, const Duration(hours: 1));
     });
 
     test('reachable host means online and failing host means offline', () async {
@@ -251,6 +254,59 @@ void main() {
 
         sub.cancel();
         service.dispose();
+      });
+    });
+    test('emits mid-session offline and online from OS network events only while foreground with listeners', () {
+      fakeAsync((FakeAsync async) {
+        int requests = 0;
+        bool online = true;
+        final List<bool> events = <bool>[];
+        final StreamController<InternetConnectionStatus> os = StreamController<InternetConnectionStatus>.broadcast();
+        final InternetConnectivityService service = InternetConnectivityService.forTesting(
+          observeLifecycle: false,
+          clock: async.getClock(DateTime(2026, 12, 11, 12)).now,
+          statusChanges: os.stream,
+          httpClient: MockClient((http.Request _) async {
+            requests++;
+            if (online) return http.Response('', 200);
+            throw const SocketException('offline');
+          }),
+        );
+        expect(os.hasListener, isFalse);
+        final StreamSubscription<bool> sub = service.onConnectionChange.listen(events.add);
+        async.flushMicrotasks();
+        expect(os.hasListener, isTrue);
+        expect(requests, 1);
+        expect(events, <bool>[true]);
+
+        // The OS reports the network gone: emit offline at once, with no probe.
+        online = false;
+        os.add(InternetConnectionStatus.disconnected);
+        async.flushMicrotasks();
+        expect(events, <bool>[true, false]);
+        expect(requests, 1);
+
+        // The OS reports a network again: one forced probe confirms recovery inside the cache window.
+        online = true;
+        async.elapse(const Duration(seconds: 2));
+        os.add(InternetConnectionStatus.connected);
+        async.flushMicrotasks();
+        expect(requests, 2);
+        expect(events, <bool>[true, false, true]);
+
+        // Background drops the OS subscription; resume restores it.
+        service.didChangeAppLifecycleState(AppLifecycleState.paused);
+        expect(os.hasListener, isFalse);
+        service.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        expect(os.hasListener, isTrue);
+
+        // No listeners means no OS subscription.
+        sub.cancel();
+        async.flushMicrotasks();
+        expect(os.hasListener, isFalse);
+
+        service.dispose();
+        os.close();
       });
     });
   });

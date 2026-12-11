@@ -8,12 +8,14 @@ import 'package:internet_connection_checker/internet_connection_checker.dart';
 
 /// Checks a host Prism already depends on, so a status check never sends the user's IP to a third-party mock API.
 /// Uses a single lightweight Firestore endpoint (no Cloudflare Worker hits on prismwalls.com).
-/// When [httpClient] is omitted (the DI placeholder), a dormant client prevents `InternetConnectionChecker`'s
-/// constructor from firing an uncoalesced probe on boot.
+/// When [httpClient] is omitted (the DI placeholder), a dormant client keeps the checker's own probes off the network.
+/// [InternetConnectivityService] uses the checker only for its OS connectivity events (`connectivity_plus`), so the
+/// long `checkInterval` adds no periodic traffic.
 InternetConnectionChecker buildInternetConnectionChecker({http.Client? httpClient}) =>
     InternetConnectionChecker.createInstance(
       addresses: <AddressCheckOption>[AddressCheckOption(uri: InternetConnectivityService.defaultProbeUri)],
-      checkInterval: const Duration(minutes: 5),
+      checkTimeout: InternetConnectivityService.defaultProbeTimeout,
+      checkInterval: const Duration(hours: 1),
       httpClient: httpClient ?? _DormantHttpClient(),
     );
 
@@ -36,6 +38,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     : this._(
         probeUri: checker.addresses.isNotEmpty ? checker.addresses.first.uri : defaultProbeUri,
         probeTimeout: checker.checkTimeout,
+        statusChanges: checker.onStatusChange,
       );
 
   @visibleForTesting
@@ -48,6 +51,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     Duration probeTimeout = defaultProbeTimeout,
     DateTime Function()? clock,
     bool observeLifecycle = true,
+    Stream<InternetConnectionStatus>? statusChanges,
   }) : this._(
          httpClient: httpClient,
          probeUri: probeUri ?? defaultProbeUri,
@@ -57,6 +61,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
          probeTimeout: probeTimeout,
          clock: clock,
          observeLifecycle: observeLifecycle,
+         statusChanges: statusChanges,
        );
 
   InternetConnectivityService._({
@@ -68,6 +73,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     Duration probeTimeout = defaultProbeTimeout,
     DateTime Function()? clock,
     bool observeLifecycle = true,
+    Stream<InternetConnectionStatus>? statusChanges,
   }) : _httpClient = httpClient ?? http.Client(),
        _ownsHttpClient = httpClient == null,
        _probeUri = probeUri,
@@ -76,7 +82,8 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
        _offlinePollInterval = offlinePollInterval,
        _probeTimeout = probeTimeout,
        _clock = clock ?? DateTime.now,
-       _observeLifecycle = observeLifecycle {
+       _observeLifecycle = observeLifecycle,
+       _statusChanges = statusChanges {
     _controller = StreamController<bool>.broadcast(onListen: _onListenerAdded, onCancel: _onListenersCancelled);
     _attachLifecycleObserver();
   }
@@ -96,6 +103,8 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   final Duration _probeTimeout;
   final DateTime Function() _clock;
   final bool _observeLifecycle;
+  final Stream<InternetConnectionStatus>? _statusChanges;
+  StreamSubscription<InternetConnectionStatus>? _statusSubscription;
 
   late final StreamController<bool> _controller;
   Future<bool>? _inFlightProbe;
@@ -177,6 +186,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   void _onListenerAdded() {
     if (_disposed) return;
     _attachLifecycleObserver();
+    _syncStatusSubscription();
     if (_lastOnline == null && _isForeground) {
       unawaited(checkConnection());
       return;
@@ -186,6 +196,28 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
 
   void _onListenersCancelled() {
     _cancelOfflinePolling();
+    _syncStatusSubscription();
+  }
+
+  /// Follows OS network changes only while the app is in the foreground and someone listens, so a mid-session drop
+  /// emits offline at once and a reconnect triggers one real probe.
+  void _syncStatusSubscription() {
+    final Stream<InternetConnectionStatus>? changes = _statusChanges;
+    if (changes == null || _disposed || !_isForeground || !_controller.hasListener) {
+      unawaited(_statusSubscription?.cancel());
+      _statusSubscription = null;
+      return;
+    }
+    _statusSubscription ??= changes.listen(_onStatusChange, onError: (Object _) {});
+  }
+
+  void _onStatusChange(InternetConnectionStatus status) {
+    if (_disposed) return;
+    if (status == InternetConnectionStatus.disconnected) {
+      reportOffline();
+    } else {
+      unawaited(checkConnection(force: _lastOnline == false));
+    }
   }
 
   void _syncOfflinePolling() {
@@ -230,10 +262,12 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached || state == AppLifecycleState.hidden) {
       _isForeground = false;
       _cancelOfflinePolling();
+      _syncStatusSubscription();
       return;
     }
     if (state == AppLifecycleState.resumed) {
       _isForeground = true;
+      _syncStatusSubscription();
       if (_lastOnline == false) {
         unawaited(checkConnection(force: true));
       } else if (_controller.hasListener && !_hasFreshCache()) {
@@ -246,6 +280,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     if (_disposed) return;
     _disposed = true;
     _cancelOfflinePolling();
+    _syncStatusSubscription();
     if (_observingLifecycle) {
       try {
         WidgetsBinding.instance.removeObserver(this);

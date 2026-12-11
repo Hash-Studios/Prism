@@ -630,6 +630,27 @@ void main() {
       expect(client.writes, hasLength(1));
     });
 
+    test('an unchanged binding re-writes after 24 hours so another device cannot leave it cleared', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await sync('uid1', 'tok');
+      client.docs['usersv2/uid1/private']!['session']!.remove('fcmToken');
+
+      // Within 24 hours the marker still skips the write.
+      await settings.set('fcmTokenSyncedAt', DateTime.now().subtract(const Duration(hours: 23)).millisecondsSinceEpoch);
+      await sync('uid1', 'tok');
+      expect(tokenWrites(), 1);
+
+      // After 24 hours the same binding is written again and the session recovers.
+      await settings.set('fcmTokenSyncedAt', DateTime.now().subtract(const Duration(hours: 25)).millisecondsSinceEpoch);
+      await sync('uid1', 'tok');
+      expect(tokenWrites(), 2);
+      expect(client.docs['usersv2/uid1/private']!['session']!['fcmToken'], 'tok');
+
+      // The new write restarts the 24-hour window.
+      await sync('uid1', 'tok');
+      expect(tokenWrites(), 2);
+    });
+
     test('same-token sync re-writes in one merged write when notification preferences change', () async {
       final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
       await sync('uid1', 'tok');

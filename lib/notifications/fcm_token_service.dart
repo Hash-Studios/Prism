@@ -31,6 +31,9 @@ class FcmTokenService {
   String? _activeSyncUserId;
   ({String userId, String token})? _syncedBinding;
   static const String _syncedTokenKey = 'fcmTokenSynced';
+  static const String _syncedTokenAtKey = 'fcmTokenSyncedAt';
+  // Re-writes an unchanged binding once a day, so a session another device overwrote or cleared recovers on its own.
+  static const Duration _syncedTokenTtl = Duration(hours: 24);
   static const String _tokenRotationKey = 'fcmTokenRotationV2';
   static const String _tokenInvalidationPendingKey = 'fcmTokenInvalidationPendingV1';
 
@@ -344,7 +347,10 @@ class FcmTokenService {
     _syncedBinding = null;
     if (!getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-    if (settings.isOpen) await settings.delete(_syncedTokenKey);
+    if (settings.isOpen) {
+      await settings.delete(_syncedTokenKey);
+      await settings.delete(_syncedTokenAtKey);
+    }
   }
 
   Future<void> _persistToken({required String userId, required String token, FirestoreClient? client}) async {
@@ -366,7 +372,12 @@ class FcmTokenService {
         '$userId|$token|digest_v3|followers:$followerAlerts|marketing:$marketingPushes|'
         'posts:$postAlerts|folders:$folderAlerts|topics:$topicAlerts';
     final bool track = settings != null && settings.isOpen;
-    if (track && settings.get<String>(_syncedTokenKey, defaultValue: '') == marker) {
+    final int syncedAgoMs =
+        DateTime.now().millisecondsSinceEpoch - (track ? settings.get<int>(_syncedTokenAtKey, defaultValue: 0) : 0);
+    if (track &&
+        settings.get<String>(_syncedTokenKey, defaultValue: '') == marker &&
+        syncedAgoMs >= 0 &&
+        syncedAgoMs < _syncedTokenTtl.inMilliseconds) {
       _syncedBinding = (userId: userId, token: token);
       return;
     }
@@ -396,7 +407,10 @@ class FcmTokenService {
       sourceTag: 'fcm_token.sync',
     );
     _syncedBinding = (userId: userId, token: token);
-    if (track) await settings.set(_syncedTokenKey, marker);
+    if (track) {
+      await settings.set(_syncedTokenKey, marker);
+      await settings.set(_syncedTokenAtKey, DateTime.now().millisecondsSinceEpoch);
+    }
     logger.d('FcmTokenService: token synced for user $userId');
   }
 
