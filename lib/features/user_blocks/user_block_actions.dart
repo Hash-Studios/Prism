@@ -78,13 +78,13 @@ Future<void> confirmAndBlockUser({
   }
 
   unawaited(syncInAppNotificationsFromRemote(force: true));
-  await setCreatorPostsTopicForUid(
-    FirebaseMessaging.instance,
-    targetUserId,
-    subscribed: false,
-    sourceTag: 'user_block.unsubscribe_posts',
+  unawaited(
+    setCreatorPostsTopicForUid(
+      FirebaseMessaging.instance,
+      targetUserId,
+      subscribed: false,
+      sourceTag: 'user_block.unsubscribe_posts',
+    ),
   );
-
-  if (!context.mounted) return;
   _showBlockResult(context, result, successMessage: l10n.accountUserBlocked(name));
 }

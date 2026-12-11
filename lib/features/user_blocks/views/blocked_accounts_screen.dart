@@ -22,22 +22,40 @@ class BlockedAccountsScreen extends StatefulWidget {
 
 class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
   final UserBlockRepository _repo = getIt<UserBlockRepository>();
-  late Future<Result<List<BlockedUserListRow>>> _loadFuture;
-  final Set<String> _unblocking = <String>{};
+  List<BlockedUserListRow>? _rows;
+  bool _loading = true;
+  bool _failed = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     unawaited(analytics.track(const UserBlockActionEvent(action: 'open_blocked_list')));
-    _loadFuture = _repo.fetchBlockedUsersList();
+    unawaited(_load());
   }
 
-  Future<void> _refresh() async {
+  Future<void> _load({bool showSkeleton = false}) async {
+    final int generation = ++_loadGeneration;
+    if (showSkeleton && mounted) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
+    final Result<List<BlockedUserListRow>> result = await _repo.fetchBlockedUsersList();
+    if (!mounted || generation != _loadGeneration) return;
     setState(() {
-      _loadFuture = _repo.fetchBlockedUsersList();
+      _loading = false;
+      if (result.isFailure) {
+        _failed = true;
+      } else {
+        _failed = false;
+        _rows = List<BlockedUserListRow>.of(result.data ?? const <BlockedUserListRow>[]);
+      }
     });
-    await _loadFuture;
   }
+
+  Future<void> _refresh() => _load(showSkeleton: _rows == null);
 
   /// The list never shows an email address, only the username.
   static String _displayName(BuildContext context, BlockedUserListRow row) {
@@ -53,108 +71,111 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
       confirmLabel: context.l10n.accountUnblock,
     );
     if (!confirmed || !mounted) return;
-    setState(() => _unblocking.add(row.blockedUid));
+    final List<BlockedUserListRow>? currentRows = _rows;
+    if (currentRows == null) return;
+    final int index = currentRows.indexWhere((BlockedUserListRow item) => item.blockedUid == row.blockedUid);
+    if (index == -1) return;
+    setState(() {
+      currentRows.removeAt(index);
+    });
     final bool done = await unblockUserWithFeedback(context, row.blockedUid);
-    if (!mounted) return;
-    if (done) await _refresh();
-    if (mounted) setState(() => _unblocking.remove(row.blockedUid));
+    if (!done && mounted) {
+      final List<BlockedUserListRow>? rows = _rows;
+      if (rows != null && !rows.any((BlockedUserListRow item) => item.blockedUid == row.blockedUid)) {
+        setState(() {
+          rows.insert(index.clamp(0, rows.length), row);
+        });
+      }
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return PrismPage(
-      title: context.l10n.accountBlockedAccounts,
-      body: FutureBuilder<Result<List<BlockedUserListRow>>>(
-        future: _loadFuture,
-        builder: (BuildContext context, AsyncSnapshot<Result<List<BlockedUserListRow>>> snapshot) {
-          final Result<List<BlockedUserListRow>>? result = snapshot.data;
-          if (result == null) {
-            return PrismSkeleton.rows();
-          }
-          if (result.isFailure) {
-            return _Message(
-              onRefresh: _refresh,
-              child: GlintState(
-                kind: GlintStateKind.error,
-                title: context.l10n.accountBlockedAccountsLoadError,
-                body: context.l10n.accountCheckConnectionTryAgain,
-                actionLabel: context.l10n.accountRetry,
-                onAction: _refresh,
-              ),
-            );
-          }
-          final List<BlockedUserListRow> rows = result.data ?? <BlockedUserListRow>[];
-          if (rows.isEmpty) {
-            return _Message(
-              onRefresh: _refresh,
-              child: GlintState(
-                kind: GlintStateKind.empty,
-                title: context.l10n.accountNoBlockedAccounts,
-                body: context.l10n.accountBlockedAccountsEmptyBody,
-              ),
-            );
-          }
-          return PrismRefresh(
-            onRefresh: () {
-              return _refresh();
-            },
-            child: ListView.separated(
-              padding: EdgeInsets.fromLTRB(
-                PrismSpace.page,
-                PrismSpace.xs,
-                PrismSpace.page,
-                PrismSpace.xxl + MediaQuery.paddingOf(context).bottom,
-              ),
-              itemCount: rows.length,
-              separatorBuilder: (BuildContext context, int index) => const SizedBox(height: PrismSpace.xxs),
-              itemBuilder: (BuildContext context, int i) {
-                final BlockedUserListRow row = rows[i];
-                final String name = _displayName(context, row);
-                final bool hasUsername = row.blockedUsername?.trim().isNotEmpty ?? false;
-                return ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  child: Row(
+  Widget _buildBody(BuildContext context) {
+    if (_loading && _rows == null) {
+      return PrismSkeleton.rows();
+    }
+    if (_failed && _rows == null) {
+      return _Message(
+        onRefresh: _refresh,
+        child: GlintState(
+          kind: GlintStateKind.error,
+          title: context.l10n.accountBlockedAccountsLoadError,
+          body: context.l10n.accountCheckConnectionTryAgain,
+          actionLabel: context.l10n.accountRetry,
+          onAction: _refresh,
+        ),
+      );
+    }
+    final List<BlockedUserListRow> rows = _rows ?? const <BlockedUserListRow>[];
+    if (rows.isEmpty) {
+      return _Message(
+        onRefresh: _refresh,
+        child: GlintState(
+          kind: GlintStateKind.empty,
+          title: context.l10n.accountNoBlockedAccounts,
+          body: context.l10n.accountBlockedAccountsEmptyBody,
+        ),
+      );
+    }
+    return PrismRefresh(
+      onRefresh: _refresh,
+      child: ListView.separated(
+        padding: EdgeInsets.fromLTRB(
+          PrismSpace.page,
+          PrismSpace.xs,
+          PrismSpace.page,
+          PrismSpace.xxl + MediaQuery.paddingOf(context).bottom,
+        ),
+        itemCount: rows.length,
+        separatorBuilder: (BuildContext context, int index) => const SizedBox(height: PrismSpace.xxs),
+        itemBuilder: (BuildContext context, int i) {
+          final BlockedUserListRow row = rows[i];
+          final String name = _displayName(context, row);
+          final bool hasUsername = row.blockedUsername?.trim().isNotEmpty ?? false;
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Row(
+              children: <Widget>[
+                PrismAvatar(name: name),
+                const SizedBox(width: PrismSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      PrismAvatar(name: name),
-                      const SizedBox(width: PrismSpace.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            Text(
-                              hasUsername ? '@$name' : name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: PrismTextStyles.rowTitle(context),
-                            ),
-                            if (row.syncStatus == 'pending' || row.syncStatus == 'rejected')
-                              Text(
-                                row.syncStatus == 'pending'
-                                    ? context.l10n.accountWaitingToSync
-                                    : context.l10n.accountNotSynced,
-                                style: PrismTextStyles.caption(context),
-                              ),
-                          ],
+                      Text(
+                        hasUsername ? '@$name' : name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PrismTextStyles.rowTitle(context),
+                      ),
+                      if (row.syncStatus == 'pending' || row.syncStatus == 'rejected')
+                        Text(
+                          row.syncStatus == 'pending'
+                              ? context.l10n.accountWaitingToSync
+                              : context.l10n.accountNotSynced,
+                          style: PrismTextStyles.caption(context),
                         ),
-                      ),
-                      const SizedBox(width: PrismSpace.sm),
-                      PrismButton(
-                        label: context.l10n.accountUnblock,
-                        variant: PrismButtonVariant.tonal,
-                        size: PrismButtonSize.compact,
-                        loading: _unblocking.contains(row.blockedUid),
-                        onPressed: () => unawaited(_unblock(row, name)),
-                      ),
                     ],
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: PrismSpace.sm),
+                PrismButton(
+                  label: context.l10n.accountUnblock,
+                  variant: PrismButtonVariant.tonal,
+                  size: PrismButtonSize.compact,
+                  onPressed: () => unawaited(_unblock(row, name)),
+                ),
+              ],
             ),
           );
         },
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PrismPage(title: context.l10n.accountBlockedAccounts, body: _buildBody(context));
   }
 }
 

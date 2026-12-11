@@ -308,12 +308,15 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a follow stays busy through its save and ignores the old physical button', (tester) async {
+  testWidgets('a follow flips immediately without locking through its save and ignores the old physical button', (
+    tester,
+  ) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
     await tester.pumpWidget(_app(TopicFollowButton(topic: pastel)));
     await tester.pumpAndSettle();
     firestore.followGate = Completer<void>();
 
+    // Same-frame double activation on the old Follow button stays idempotent (doesn't turn into follow + unfollow).
     tester.semantics.tap(find.semantics.byLabel('Follow Pastel'));
     await tester.tap(find.text('Follow'));
     await tester.pumpAndSettle();
@@ -321,11 +324,11 @@ void main() {
         .getSemantics(find.bySemanticsLabel('Unfollow Pastel'))
         .getSemanticsData()
         .hasAction(SemanticsAction.tap);
+    expect(canTapWhileSaving, isTrue, reason: 'button must remain interactive for optimistic intent coalescing');
     expect(analytics.events, isEmpty);
     firestore.followGate!.complete();
     await tester.pumpAndSettle();
 
-    expect(canTapWhileSaving, isFalse);
     expect(store.topics, <FollowedTopic>[pastel]);
     expect(analytics.events.where((event) => event.eventName == 'topic_followed'), hasLength(1));
     expect(analytics.events.where((event) => event.eventName == 'topic_unfollowed'), isEmpty);

@@ -16,8 +16,11 @@ import 'package:injectable/injectable.dart';
 /// wins. A guest keeps the device copy only.
 @lazySingleton
 class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
-  LayoutPrefsStore(this._settings, this._firestore) : super(_read(_settings));
+  LayoutPrefsStore(this._settings, this._firestore, {@ignoreParam Duration pushDebounce = defaultPushDebounce})
+    : _pushDebounce = pushDebounce,
+      super(_read(_settings));
 
+  static const Duration defaultPushDebounce = Duration(milliseconds: 350);
   static const String accountField = 'layoutPrefs';
   static const String _layoutKey = 'layout.prefs';
   static const String _feedTabKey = 'layout.feed_tab';
@@ -25,6 +28,22 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
+  final Duration _pushDebounce;
+  Future<void>? _localTail;
+  Timer? _pushTimer;
+  ({String userId, LayoutPrefs layout, int changedAt})? _pendingPush;
+  Future<void>? _activePushLoop;
+
+  Future<T> _serializeLocal<T>(Future<T> Function() operation) {
+    final Future<void>? previous = _localTail;
+    final Future<T> result = previous == null ? operation() : previous.then((_) => operation());
+    late final Future<void> tail;
+    tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _localTail = tail;
+    return result.whenComplete(() {
+      if (identical(_localTail, tail)) _localTail = null;
+    });
+  }
 
   static LayoutPrefs _read(SettingsLocalDataSource settings) {
     try {
@@ -40,23 +59,26 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
   }
 
   /// Saves a new bar or grid layout on this device and, for a signed-in user, on the account.
-  Future<void> update(LayoutPrefs next) async {
+  Future<void> update(LayoutPrefs next) {
     final LayoutPrefs layout = next.copyWith(feedTab: value.feedTab);
-    if (layout == value) return;
+    if (layout == value) return Future<void>.value();
     value = layout;
     final int changedAt = DateTime.now().millisecondsSinceEpoch;
-    await _settings.set(_layoutKey, jsonEncode(layout.toLayoutMap()));
-    await _settings.set(_changedAtKey, changedAt);
-    if (app_state.prismUser.loggedIn) {
-      unawaited(_push(app_state.prismUser.id, layout, changedAt));
+    final String? userId = app_state.prismUser.loggedIn ? app_state.prismUser.id : null;
+    if (userId != null) {
+      _schedulePush(userId, layout, changedAt);
     }
+    return _serializeLocal(() async {
+      await _settings.set(_layoutKey, jsonEncode(layout.toLayoutMap()));
+      await _settings.set(_changedAtKey, changedAt);
+    });
   }
 
   /// Remembers the Home feed tab on this device. A push or link calls it too, so it wins over the remembered tab.
-  Future<void> setFeedTab(HomeFeedChip chip) async {
-    if (chip == value.feedTab) return;
+  Future<void> setFeedTab(HomeFeedChip chip) {
+    if (chip == value.feedTab) return Future<void>.value();
     value = value.copyWith(feedTab: chip);
-    await _settings.set(_feedTabKey, chip.name);
+    return _serializeLocal(() => _settings.set(_feedTabKey, chip.name));
   }
 
   /// Applies the account copy when it is newer than the last change on this device, else uploads the device copy.
@@ -69,17 +91,81 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
       sourceTag: 'layout_prefs.read_account_layout',
     );
     final int? accountChangedAt = raw is Map ? _asInt(raw['changedAt']) : null;
-    final int? localChangedAt = _settings.get<int?>(_changedAtKey);
-    // A change made while the account copy loaded is newer than it, and its own push uploads it.
-    if (value.copyWith(feedTab: before.feedTab) != before) return;
-    if (raw is Map && accountChangedAt != null && (localChangedAt == null || accountChangedAt >= localChangedAt)) {
-      final LayoutPrefs account = LayoutPrefs.fromMap(raw, feedTab: value.feedTab);
-      value = account;
-      await _settings.set(_layoutKey, jsonEncode(account.toLayoutMap()));
-      await _settings.set(_changedAtKey, accountChangedAt);
-    } else if (localChangedAt != null) {
-      await _push(userId, value, localChangedAt);
+    final ({LayoutPrefs layout, int changedAt})? upload = await _serializeLocal(() async {
+      final int? localChangedAt = _settings.get<int?>(_changedAtKey);
+      // A change made while the account copy loaded is newer than it, and its own push uploads it.
+      if (value.copyWith(feedTab: before.feedTab) != before) return null;
+      if (raw is Map && accountChangedAt != null && (localChangedAt == null || accountChangedAt >= localChangedAt)) {
+        final LayoutPrefs account = LayoutPrefs.fromMap(raw, feedTab: value.feedTab);
+        value = account;
+        await _settings.set(_layoutKey, jsonEncode(account.toLayoutMap()));
+        await _settings.set(_changedAtKey, accountChangedAt);
+        return null;
+      }
+      if (localChangedAt != null) {
+        return (layout: value, changedAt: localChangedAt);
+      }
+      return null;
+    });
+    if (upload != null) {
+      await _pushImmediately(userId, upload.layout, upload.changedAt);
     }
+  }
+
+  void _schedulePush(String userId, LayoutPrefs layout, int changedAt) {
+    _pendingPush = (userId: userId, layout: layout, changedAt: changedAt);
+    _pushTimer?.cancel();
+    if (_pushDebounce <= Duration.zero) {
+      _pushTimer = null;
+      unawaited(_drainPush());
+      return;
+    }
+    _pushTimer = Timer(_pushDebounce, () {
+      _pushTimer = null;
+      unawaited(_drainPush());
+    });
+  }
+
+  /// Flushes any debounced account push immediately and waits for the single-flight upload loop to finish.
+  @visibleForTesting
+  Future<void> flushPendingPush() {
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    return _drainPush();
+  }
+
+  Future<void> _pushImmediately(String userId, LayoutPrefs layout, int changedAt) {
+    _pendingPush = (userId: userId, layout: layout, changedAt: changedAt);
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    return _drainPush();
+  }
+
+  Future<void> _drainPush() {
+    final Future<void>? active = _activePushLoop;
+    if (active != null) return active;
+    if (_pendingPush == null) return Future<void>.value();
+    late final Future<void> loop;
+    loop = _runPushLoop().whenComplete(() {
+      if (identical(_activePushLoop, loop)) _activePushLoop = null;
+    });
+    _activePushLoop = loop;
+    return loop;
+  }
+
+  Future<void> _runPushLoop() async {
+    while (_pendingPush != null) {
+      final ({String userId, LayoutPrefs layout, int changedAt}) next = _pendingPush!;
+      _pendingPush = null;
+      await _push(next.userId, next.layout, next.changedAt);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    super.dispose();
   }
 
   Future<void> _push(String userId, LayoutPrefs layout, int changedAt) async {
