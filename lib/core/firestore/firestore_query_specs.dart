@@ -67,16 +67,6 @@ class FirestoreQuerySpec {
   final FirestoreCachePolicy cachePolicy;
   final int dedupeWindowMs;
 
-  Map<String, Object?> _cacheKeyJson() => <String, Object?>{
-    'collection': collection,
-    'filters': filters.map((f) => f.toJson()).toList(growable: false),
-    'orderBy': orderBy.map((o) => o.toJson()).toList(growable: false),
-    'limit': limit,
-    'startAfterDocId': startAfterDocId,
-    'startAfterFieldValues': startAfterFieldValues?.map(toJsonSafe).toList(growable: false),
-    'isStream': isStream,
-  };
-
   Map<String, Object?> toJson() => <String, Object?>{
     'collection': collection,
     'sourceTag': sourceTag,
@@ -90,9 +80,19 @@ class FirestoreQuerySpec {
     'dedupeWindowMs': dedupeWindowMs,
   };
 
-  /// Query identity key excluding [sourceTag], [cachePolicy], and [dedupeWindowMs] so callers issuing the exact same
-  /// Firestore query share in-memory cache and in-flight deduplication.
-  String get cacheKey => _cacheKeyMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(_cacheKeyJson())));
+  Map<String, Object?> _toCacheKeyJson() => <String, Object?>{
+    'collection': collection,
+    'filters': filters.map((f) => f.toJson()).toList(growable: false),
+    'orderBy': orderBy.map((o) => o.toJson()).toList(growable: false),
+    'limit': limit,
+    'startAfterDocId': startAfterDocId,
+    'startAfterFieldValues': startAfterFieldValues?.map(toJsonSafe).toList(growable: false),
+  };
+
+  /// Structural query identity for in-memory caching and in-flight coalescing.
+  /// Excludes telemetry and cache-policy metadata (`sourceTag`, `cachePolicy`, `dedupeWindowMs`, `isStream`)
+  /// so identical queries from different features share cached entries and in-flight requests.
+  String get cacheKey => _cacheKeyMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(_toCacheKeyJson())));
 
   String get filtersHash => _filtersHashMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(toJson())));
 }

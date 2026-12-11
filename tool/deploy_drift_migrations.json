@@ -37,7 +37,7 @@
   "functions/src/scripts/backfillUsernameLower.ts": {
     "npm": "migrate:username-lower",
     "pr": "#369",
-    "note": "2026-11-19 dry run: 8 of 55,433 users would change. Not applied; waits for the owner's OK."
+    "note": "2026-12-11: the 10 flagged users were deleted-account tombstones, which the script now skips. Dry run: changed=0 of 55,758. Done, no apply needed."
   },
   "functions/src/scripts/backfillWallAuthors.ts": {
     "npm": "migrate:wall-authors",
@@ -62,7 +62,7 @@
   "functions/src/scripts/backfillWallDepth.ts": {
     "npm": "",
     "pr": "#514",
-    "note": "backend-deploy.md (Depth Effect): calibration sample and --apply are listed as steps, no run note. Apply needs owner OK."
+    "note": "2026-12-11 read-only count: 2,725 of 2,782 reviewed walls have depth v1 (17 auto, 23 menu), so an earlier --apply ran without a note. 57 left. Blocked: fal returns 403 (exhausted balance), which also stops onWallCategorize. Top up fal, then --apply with the owner's OK."
   },
   "functions/src/scripts/backfillWallSearchTerms.ts": {
     "npm": "migrate:wall-search-terms",
@@ -112,7 +112,7 @@
   "functions/src/scripts/qualifyFavouriteKeys.ts": {
     "npm": "migrate:favourite-keys",
     "pr": "#843",
-    "note": "2026-11-19 dry run: 28,680 of 103,545 docs to move. Not applied: waits until most users run a build with #524."
+    "note": "2026-12-11: --apply with owner OK moved 28,680 docs (22,348 Wallhaven, 6,332 Pexels), 0 failed, in 2 passes (Mac 7,712; us-central1 VM 20,968). Dry run after: toMove=0, 28,807 keyed of 103,822. Done; #524 closed."
   },
   "functions/src/scripts/reserveDrop.ts": {
     "npm": "drops:reserve",

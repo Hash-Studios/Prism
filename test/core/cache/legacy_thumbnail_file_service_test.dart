@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/cache/legacy_thumbnail_file_service.dart';
+import 'package:Prism/core/cache/prism_image_file_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,9 +106,11 @@ void main() {
     await service.get(raw, headers: headers);
     expect(requests.last.headers, isNot(contains('authorization')));
     expect(requests.last.headers, isNot(contains('if-none-match')));
+    expect(requests.last.headers['Accept'], PrismImageFileService.defaultAcceptHeader);
     await service.get('https://images.pexels.com/photos/1/preview.jpg', headers: headers);
     expect(requests.last.headers['authorization'], 'Bearer source-token');
     expect(requests.last.headers['if-none-match'], 'old-github-etag');
+    expect(requests.last.headers['Accept'], PrismImageFileService.defaultAcceptHeader);
   });
 
   test('cache hits and retry eviction still use the stored raw URL', () async {

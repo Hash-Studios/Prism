@@ -118,6 +118,9 @@ class _ProfileRepository implements PublicProfileRepository {
   Stream<PublicProfileEntity?> watchProfile(String identifier) => profiles.stream;
 
   @override
+  Future<PublicProfileEntity?> fetchProfile(String identifier) => profiles.stream.first;
+
+  @override
   Future<Result<List<String>>> fetchRelationIds({required String profileUid, required UserRelationKind kind}) =>
       throw UnimplementedError();
 

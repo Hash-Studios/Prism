@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
@@ -15,6 +16,7 @@ import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_card_renderer.dart';
 import 'package:Prism/core/share/share_text.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -55,7 +57,10 @@ class ShareSheetServices {
 ImageProvider? _thumbnail(String imageUrl) {
   if (imageUrl.isEmpty) return null;
   if (imageUrl.startsWith('http')) {
-    return CachedNetworkImageProvider(imageUrl, cacheManager: PrismImageCache.instance);
+    return CachedNetworkImageProvider(
+      imageUrl,
+      cacheManager: isPrismWallpaperPreviewUrl(imageUrl) ? PrismFullImageCache.instance : PrismImageCache.instance,
+    );
   }
   return FileImage(File(imageUrl));
 }

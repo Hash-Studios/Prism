@@ -13,7 +13,7 @@ class FavouriteCountsRepositoryImpl implements FavouriteCountsRepository {
   final FirestoreClient _firestore;
 
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async {
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async {
     final normalized = ids.map(prismStatsId).whereType<String>().toSet().toList();
     final result = <String, PrismWallpaperStats>{};
     var next = 0;
@@ -26,7 +26,7 @@ class FavouriteCountsRepositoryImpl implements FavouriteCountsRepository {
           FirestoreQuerySpec(
             collection: FirebaseCollections.wallpaperStats,
             sourceTag: 'favourite_counts.grid',
-            cachePolicy: FirestoreCachePolicy.serverOnly,
+            cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
             filters: [FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: batch)],
           ),
           (data, id) {

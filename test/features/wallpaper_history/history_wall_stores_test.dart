@@ -693,16 +693,16 @@ void main() {
       expect(deletes.toSet(), <String>{for (int i = 0; i < 100; i++) 'delete:usersv2/u1/history/wallhaven_srv$i'});
     });
 
-    test('restore reads and deletes server entries beyond the 500-item cap', () async {
+    test('restore caps its server query at syncedHistoryLimit', () async {
       final SyncedHistoryStore store = SyncedHistoryStore(settings, firestore, ownerId: () => uid);
       firestore.serverDocs = <Map<String, dynamic>>[
         for (int i = 0; i < 600; i++) _wall('srv$i', _base.add(Duration(minutes: i))).toDoc(),
       ];
       firestore.serverIds = <String>[for (int i = 0; i < 600; i++) 'wallhaven_srv$i'];
 
-      expect(await store.restore('u1'), 600);
-      expect(store.items(), hasLength(500));
-      expect(firestore.ops.where((op) => op.startsWith('delete:')), hasLength(100));
+      expect(await store.restore('u1'), syncedHistoryLimit);
+      expect(store.items(), hasLength(syncedHistoryLimit));
+      expect(firestore.querySpecs.single.limit, syncedHistoryLimit);
       expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
     });
 

@@ -17,6 +17,7 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
   static const _maxEntries = 512;
   final _expires = <String, DateTime>{};
   final _pending = <String>{};
+  final _forced = <String>{};
   final _inFlight = <String>{};
   final _refreshIds = <String>{};
   Timer? _batchTimer;
@@ -29,15 +30,19 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     final id = prismStatsId(rawId);
     if (id == null) return;
     if (_inFlight.contains(id)) {
-      if (force) _pending.add(id);
+      if (force) {
+        _pending.add(id);
+        _forced.add(id);
+      }
       return;
     }
     if (!force && (_expires[id]?.isAfter(_now()) ?? false)) return;
     _pending.add(id);
+    if (force) _forced.add(id);
     if (!_fetching) _batchTimer ??= Timer(Duration.zero, _flush);
   }
 
-  /// The image write ACK precedes aggregation. Refetch twice, without inventing a local global delta.
+  /// The image write ACK precedes aggregation. Refetch twice (2 s and 8 s), without inventing a local global delta.
   void refreshAfterChange(String rawId) {
     final id = prismStatsId(rawId);
     if (isClosed || id == null) return;
@@ -65,9 +70,12 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     _fetching = true;
     final ids = _pending.take(30).toSet();
     _pending.removeAll(ids);
+    // Remove every forced id in this batch; `any` would stop at the first and leak the rest.
+    final bool forceRefresh = _forced.intersection(ids).isNotEmpty;
+    _forced.removeAll(ids);
     _inFlight.addAll(ids);
     try {
-      final counts = await _repository.fetch(ids);
+      final counts = await _repository.fetch(ids, forceRefresh: forceRefresh);
       if (isClosed) return;
       final next = Map<String, PrismWallpaperStats>.of(state)..addAll(counts);
       for (final id in ids) {

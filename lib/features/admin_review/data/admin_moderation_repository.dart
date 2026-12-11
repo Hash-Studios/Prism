@@ -49,6 +49,8 @@ class AdminModerationRepository {
     return Map<String, dynamic>.from((raw['contexts'] as Map)[id] as Map);
   }
 
+  static const int _reviewQueueLimit = 100;
+
   static FirestoreDocument _toDocument(Map<String, dynamic> data, String id) => FirestoreDocument(id, data);
 
   Stream<List<FirestoreDocument>> watchPendingWalls() {
@@ -59,6 +61,7 @@ class AdminModerationRepository {
             sourceTag: 'admin_review.pending_walls',
             filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: false)],
             orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: _reviewQueueLimit,
             isStream: true,
           ),
           _toDocument,
@@ -76,6 +79,7 @@ class AdminModerationRepository {
         sourceTag: 'admin_review.content_reports_open',
         filters: <FirestoreFilter>[FirestoreFilter(field: 'status', op: FirestoreFilterOp.isEqualTo, value: 'open')],
         orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+        limit: _reviewQueueLimit,
         isStream: true,
       ),
       _toDocument,

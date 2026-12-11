@@ -63,19 +63,17 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(() {
     final repository = _MockPublicProfileRepository();
-    when(() => repository.watchProfile(any())).thenAnswer((invocation) {
+    when(() => repository.fetchProfile(any())).thenAnswer((invocation) async {
       final uid = invocation.positionalArguments.single as String;
-      return Stream.value(
-        PublicProfileEntity(
-          id: uid,
-          name: uid == 'owner' ? 'Ananya Ramanathan' : 'Christopher Alexander Montgomery $uid',
-          email: '',
-          username: uid,
-          profilePhoto: '',
-          bio: '',
-          links: const <String, String>{},
-          coverPhoto: '',
-        ),
+      return PublicProfileEntity(
+        id: uid,
+        name: uid == 'owner' ? 'Ananya Ramanathan' : 'Christopher Alexander Montgomery $uid',
+        email: '',
+        username: uid,
+        profilePhoto: '',
+        bio: '',
+        links: const <String, String>{},
+        coverPhoto: '',
       );
     });
     getIt.registerSingleton<PublicProfileRepository>(repository);

@@ -47,6 +47,13 @@ FIREBASE_ACCOUNT ?=
 FIREBASE_ARGS = --project $(FIREBASE_PROJECT) $(if $(FIREBASE_ACCOUNT),--account $(FIREBASE_ACCOUNT),)
 FUNCTIONS_DOPPLER_CONFIG ?= prd
 FUNCTIONS_SECRETS ?= GH_TOKEN REVENUECAT_SECRET_KEY REVENUECAT_WEBHOOK_AUTH REVENUECAT_WEBHOOK_SIGNING_SECRET STUDIO_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID FAL_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+# Production keeps sandbox coin pack purchases off. The sandbox proof deploy passes COIN_PACKS_ALLOW_SANDBOX=true.
+ifeq ($(origin COIN_PACKS_ALLOW_SANDBOX),command line)
+override COIN_PACKS_ALLOW_SANDBOX := $(value COIN_PACKS_ALLOW_SANDBOX)
+else
+override COIN_PACKS_ALLOW_SANDBOX := false
+endif
+export COIN_PACKS_ALLOW_SANDBOX
 FUNCTIONS_ENV_KEYS ?= GH_USERNAME GH_REPO_WALLS GH_REPO_SETUPS R2_ACCOUNT_ID R2_PRIVATE_BUCKET R2_PREVIEW_BUCKET R2_PREVIEW_BASE_URL \
 	REWARDED_AD_ENABLED REWARDED_AD_ANDROID_UNIT_ID REWARDED_AD_IOS_UNIT_ID REWARDED_AD_GOOGLE_REWARD_TYPE REWARDED_AD_GOOGLE_REWARD_AMOUNT
 
@@ -110,8 +117,8 @@ doppler-check:
 doppler-login:
 	@DOPPLER_PROJECT=$(DOPPLER_PROJECT) DOPPLER_CONFIG=$(DOPPLER_CONFIG) ./tool/doppler_setup_local.sh
 
-secrets-print: doppler-check
-	@doppler secrets download --no-file --format env $(DOPPLER_ARGS) | sed -E 's/=.*/=***MASKED***/'
+secrets-print:
+	@doppler secrets --only-names $(DOPPLER_ARGS) 2>/dev/null || { echo "Could not list Doppler secret names"; exit 1; }
 
 format: ensure-fvm
 	@$(DART) format --line-length $(DART_FORMAT_LINE_LENGTH) $(DART_FORMAT_PATHS)
@@ -329,18 +336,22 @@ patch-rollback: ensure-shorebird doppler-check
 
 # Cloud Functions config comes from Doppler ($(FUNCTIONS_DOPPLER_CONFIG)). Values are piped, never printed.
 functions-env:
-	@set -e; out=functions/.env; : > $$out; \
+	@case "$$COIN_PACKS_ALLOW_SANDBOX" in true|false) ;; *) echo "COIN_PACKS_ALLOW_SANDBOX must be true or false"; exit 1;; esac
+	@set -e; out=functions/.env; tmp="$$(mktemp "$$out.XXXXXX")"; trap 'rm -f "$$tmp"' EXIT; \
 	for k in $(FUNCTIONS_ENV_KEYS); do \
-		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG))"; \
+		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG) 2>/dev/null)" || { echo "Could not read $$k from Doppler"; exit 1; }; \
 		[ -n "$$v" ] || { echo "Doppler $(FUNCTIONS_DOPPLER_CONFIG) has no value for $$k"; exit 1; }; \
-		printf '%s=%s\n' "$$k" "$$v" >> $$out; \
-	done; echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS))"
+		printf '%s=%s\n' "$$k" "$$v" >> "$$tmp"; \
+	done; \
+	printf 'COIN_PACKS_ALLOW_SANDBOX=%s\n' "$$COIN_PACKS_ALLOW_SANDBOX" >> "$$tmp"; \
+	mv "$$tmp" "$$out"; \
+	echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS) COIN_PACKS_ALLOW_SANDBOX=$$COIN_PACKS_ALLOW_SANDBOX)"
 
 functions-secrets-sync:
 	@set -e; for k in $(FUNCTIONS_SECRETS); do \
-		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG))"; \
+		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG) 2>/dev/null)" || { echo "Could not read $$k from Doppler"; exit 1; }; \
 		[ -n "$$v" ] || { echo "Doppler $(FUNCTIONS_DOPPLER_CONFIG) has no value for $$k"; exit 1; }; \
-		out="$$(printf '%s' "$$v" | firebase functions:secrets:set $$k --data-file=- $(FIREBASE_ARGS) 2>&1)" || { echo "$$out"; exit 1; }; \
+		printf '%s' "$$v" | firebase functions:secrets:set $$k --data-file=- $(FIREBASE_ARGS) >/dev/null 2>&1 || { echo "Could not sync $$k to Firebase"; exit 1; }; \
 		echo "Synced $$k from Doppler $(FUNCTIONS_DOPPLER_CONFIG)"; \
 	done
 
@@ -431,6 +442,11 @@ repo-assets-check:
 store-listings-check:
 	@python3 tool/check_store_listings.py
 	@python3 -m unittest tool.check_store_listings_test
+
+# Store screenshots + Play feature graphic. Needs web/node_modules (cd web && npm ci). See tool/store_art/README.md.
+.PHONY: store-art
+store-art:
+	@node tool/store_art/render.mjs --set $(or $(SET),all) --locale $(or $(LOCALE),all) --out build/store-art
 
 .PHONY: duo-check
 duo-check:

@@ -2,6 +2,7 @@ import { AiQuotaCoordinator, type AiEnvBindings, bumpRateLimit, handleAiApiReque
 import { maybeHandleAssociationRequest } from './association_files';
 import { handleCatalogRequest } from './catalog';
 import { handleAgentRequest } from './agent';
+import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize, utf8ByteLength } from './http_cache';
 import { handleLegacyThumbRequest } from './legacy_thumbs';
 import { formatCount, type OgCard, type OgChip, type OgStat, renderOgCardHtml } from './og_card';
 import { buildAndroidIntentUrl, detectPlatform, escapeAttribute, escapeHtml, iosUniversalLinkUrl, screenshotCard } from './page_kit';
@@ -199,7 +200,7 @@ export default {
       return legacyThumbResponse;
     }
 
-    const aiResponse = await handleAiApiRequest(request, url, env);
+    const aiResponse = await handleAiApiRequest(request, url, env, ctx);
     if (aiResponse != null) {
       return aiResponse;
     }
@@ -230,11 +231,11 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname.startsWith('/api/links/')) {
-      return getLinkDetails(url.pathname, env);
+      return getLinkDetails(url.pathname, request, env);
     }
 
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname.startsWith('/og/')) {
-      return getOgImage(url.pathname, request.method, request, env);
+      return getOgImage(url.pathname, request.method, request, env, ctx);
     }
 
     if (request.method === 'GET' && url.pathname === '/l') {
@@ -391,7 +392,7 @@ function sanitizeCampaign(raw: unknown): Record<string, string> | undefined {
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
-async function getLinkDetails(pathname: string, env: Env): Promise<Response> {
+async function getLinkDetails(pathname: string, request: Request, env: Env): Promise<Response> {
   const code = pathname.replace('/api/links/', '').trim();
   if (!SHORT_CODE_REGEX.test(code)) {
     return json({ error: 'invalid_code' }, 400);
@@ -412,7 +413,7 @@ async function getLinkDetails(pathname: string, env: Env): Promise<Response> {
     query[key] = value;
   });
 
-  return json({
+  const body = JSON.stringify({
     code,
     type: record.type,
     canonical_url: record.canonical_url,
@@ -424,6 +425,17 @@ async function getLinkDetails(pathname: string, env: Env): Promise<Response> {
     og_image_url: getOgImageUrl(record, env),
     preview: record.preview,
   });
+  const etag = await computeWeakEtag(body);
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'public, max-age=300',
+    etag,
+    'content-length': `${utf8ByteLength(body)}`,
+  });
+  if (etagMatches(request.headers.get('if-none-match'), etag)) {
+    return notModifiedResponse(headers);
+  }
+  return new Response(body, { status: 200, headers });
 }
 
 async function resolveShortLink(pathname: string, request: Request, env: Env): Promise<Response> {
@@ -438,7 +450,20 @@ async function resolveShortLink(pathname: string, request: Request, env: Env): P
   }
 
   if (isCrawlerRequest(request)) {
-    return html(renderCrawlerPreviewHtml(code, record, env));
+    const markup = renderCrawlerPreviewHtml(code, record, env);
+    const etag = await computeWeakEtag(markup);
+    const headers = new Headers({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+      vary: 'User-Agent',
+      etag,
+      'content-length': `${utf8ByteLength(markup)}`,
+      'referrer-policy': 'no-referrer',
+    });
+    if (etagMatches(request.headers.get('if-none-match'), etag)) {
+      return notModifiedResponse(headers);
+    }
+    return new Response(markup, { status: 200, headers });
   }
 
   if (new URL(request.url).searchParams.get('d') === '1') {
@@ -461,7 +486,9 @@ function desktopWallPath(record: LinkRecord): string | null {
   return `/wallpaper/${encodeURIComponent(id)}?view=desktop`;
 }
 
-async function getOgImage(pathname: string, method: string, request: Request, env: Env): Promise<Response> {
+async function getOgImage(
+  pathname: string, method: string, request: Request, env: Env, ctx?: ExecutionContext,
+): Promise<Response> {
   const codePart = pathname.replace('/og/', '').trim();
   const extension = ['.jpg', '.png'].find((ext) => codePart.endsWith(ext));
   if (extension == null) {
@@ -473,6 +500,30 @@ async function getOgImage(pathname: string, method: string, request: Request, en
     return new Response('Invalid code', { status: 400 });
   }
 
+  const cache = edgeCache();
+  const cacheKey = new Request(`https://${DOMAIN}/__og/v${OG_CARD_VERSION}/${code}`);
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) {
+    if (etagMatches(request.headers.get('if-none-match'), hit.headers.get('etag'))) {
+      await hit.body?.cancel();
+      return notModifiedResponse(hit.headers);
+    }
+    return imageResponse(hit, method);
+  }
+
+  const serveOgImage = (response: Response, cacheImmutable: boolean): Response => {
+    if (cacheImmutable && cache != null && method === 'GET') {
+      const putPromise = cache.put(cacheKey, response.clone())
+        .catch((error) => console.warn('[og] cache_put_failed', `${error}`));
+      if (ctx) ctx.waitUntil(putPromise);
+    }
+    if (etagMatches(request.headers.get('if-none-match'), response.headers.get('etag'))) {
+      response.body?.cancel().catch(() => undefined);
+      return notModifiedResponse(response.headers);
+    }
+    return imageResponse(response, method);
+  };
+
   const record = await readLinkRecord(code, env);
   if (record == null) {
     return new Response('Not found', { status: 404 });
@@ -481,7 +532,7 @@ async function getOgImage(pathname: string, method: string, request: Request, en
   if (record.version === OG_CARD_VERSION) {
     const fromStorage = await fetchOgImageFromStorage(code, record, env);
     if (fromStorage != null) {
-      return imageResponse(fromStorage, method);
+      return serveOgImage(fromStorage, true);
     }
   }
 
@@ -497,7 +548,7 @@ async function getOgImage(pathname: string, method: string, request: Request, en
 
     const generated = await fetchOgImageFromStorage(code, updated, env);
     if (generated != null) {
-      return imageResponse(generated, method);
+      return serveOgImage(generated, true);
     }
   }
 
@@ -508,7 +559,7 @@ async function getOgImage(pathname: string, method: string, request: Request, en
     if (legacy != null) {
       const headers = new Headers(legacy.headers);
       headers.set('cache-control', 'public, max-age=300');
-      return imageResponse(new Response(legacy.body, { status: legacy.status, headers }), method);
+      return serveOgImage(new Response(legacy.body, { status: legacy.status, headers }), false);
     }
   }
 
@@ -522,6 +573,7 @@ async function getOgImage(pathname: string, method: string, request: Request, en
 
 function imageResponse(response: Response, method: string): Response {
   if (method === 'HEAD') {
+    response.body?.cancel().catch(() => undefined);
     return new Response(null, { status: response.status, headers: response.headers });
   }
   return response;
@@ -1358,22 +1410,30 @@ async function fetchOgImageFromStorage(code: string, record: LinkRecord, env: En
   if (record.og_storage === 'r2' && env.OG_IMAGES != null) {
     const object = await env.OG_IMAGES.get(objectKey);
     if (object != null) {
-      return new Response(object.body, {
-        headers: {
-          'content-type': object.httpMetadata?.contentType ?? ogContentType(record.version),
-          'cache-control': object.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
-        },
+      const headers = new Headers({
+        'content-type': object.httpMetadata?.contentType ?? ogContentType(record.version),
+        'cache-control': object.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
       });
+      const etag = r2ObjectEtag(object)
+        ?? (object.body instanceof Uint8Array ? await computeWeakEtag(object.body) : null);
+      if (etag) headers.set('etag', etag);
+      const size = r2ObjectSize(object);
+      if (size != null) headers.set('content-length', `${size}`);
+      return new Response(object.body, { headers });
     }
   }
 
   if (record.og_storage === 'kv') {
     const base64 = await env.LINKS_KV.get(`og:${objectKey}`);
     if (isNonEmptyString(base64)) {
-      return new Response(fromBase64(base64), {
+      const bytes = fromBase64(base64);
+      const etag = await computeWeakEtag(bytes);
+      return new Response(bytes, {
         headers: {
           'content-type': ogContentType(record.version),
           'cache-control': 'public, max-age=31536000, immutable',
+          etag,
+          'content-length': `${bytes.byteLength}`,
         },
       });
     }

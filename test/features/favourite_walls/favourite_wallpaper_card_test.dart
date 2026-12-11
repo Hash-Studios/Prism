@@ -37,7 +37,7 @@ class _Counts implements FavouriteCountsRepository {
   bool unavailable = false;
   int fetches = 0;
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async {
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async {
     fetches++;
     if (unavailable) throw StateError('offline');
     return {for (final id in ids) id: values[id] ?? const PrismWallpaperStats(favourites: 0, views: 0)};

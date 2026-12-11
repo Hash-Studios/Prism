@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
@@ -240,7 +241,9 @@ class _AiResultHeroState extends State<AiResultHero> {
     } on Object {
       file = null;
     }
-    final ImageProvider base = file != null ? FileImage(file) : CachedNetworkImageProvider(url);
+    final ImageProvider base = file != null
+        ? FileImage(file)
+        : CachedNetworkImageProvider(url, cacheManager: PrismFullImageCache.instance);
     return ResizeImage.resizeIfNeeded(decodeWidth, null, base);
   }();
 

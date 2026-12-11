@@ -1,8 +1,9 @@
+import 'package:Prism/core/cache/prism_image_file_service.dart';
 import 'package:Prism/env/env.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
-class LegacyThumbnailFileService extends HttpFileService {
+class LegacyThumbnailFileService extends PrismImageFileService {
   LegacyThumbnailFileService({super.httpClient, String? owner, String? repo})
     : _ownerLower = (owner ?? Env.normalize(Env.ghUsername)).toLowerCase(),
       _repo = repo ?? Env.normalize(Env.ghRepoWalls);
