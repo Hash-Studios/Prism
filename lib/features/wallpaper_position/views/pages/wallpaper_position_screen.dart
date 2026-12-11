@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
@@ -12,6 +15,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -92,10 +96,7 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
             title: Text(context.l10n.setScreenAdjust, style: PrismTextStyles.screenTitle(context)),
           ),
           body: switch (state.status) {
-            WallpaperPositionStatus.loading => GlintState(
-              kind: GlintStateKind.loading,
-              title: context.l10n.wallpaperLoadingWallpaper,
-            ),
+            WallpaperPositionStatus.loading => _buildLoadingBody(context, state, screen, bloc),
             WallpaperPositionStatus.failed => GlintState(
               kind: GlintStateKind.error,
               title: context.l10n.wallpaperOpenError,
@@ -163,6 +164,119 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildLoadingBody(
+    BuildContext context,
+    WallpaperPositionState state,
+    Size screen,
+    WallpaperPositionBloc bloc,
+  ) {
+    final String thumb = widget.thumbnailUrl?.trim() ?? '';
+    if (thumb.isEmpty) {
+      return GlintState(kind: GlintStateKind.loading, title: context.l10n.wallpaperLoadingWallpaper);
+    }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: <Widget>[
+        _PreviewModeToggle(
+          mode: state.placement.previewMode,
+          onChanged: (mode) => bloc.add(WallpaperPositionEvent.previewModeChanged(mode)),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xl, vertical: PrismSpace.xs),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: screen.width / screen.height,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      border: Border.all(color: scheme.secondary.withValues(alpha: 0.3)),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        _ThumbnailPreviewImage(key: const ValueKey<String>('position-thumbnail-preview'), url: thumb),
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.all(PrismSpace.sm),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: scheme.surface.withValues(alpha: 0.72),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Padding(
+                                padding: EdgeInsets.all(PrismSpace.xs),
+                                child: PrismSpinner(size: 16),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: PrismSpace.xs),
+          child: Text(context.l10n.wallpaperPositionApproximate, style: PrismTextStyles.caption(context)),
+        ),
+        PlacementPanel(
+          placement: state.placement,
+          busy: true,
+          onFit: (fit) => bloc.add(WallpaperPositionEvent.fitChanged(fit)),
+          onDim: (dim) => bloc.add(WallpaperPositionEvent.dimChanged(dim)),
+          onReset: () => bloc.add(const WallpaperPositionEvent.resetRequested()),
+          onDone: () {},
+          onSystemEditor: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+              ? () async {
+                  if (!await requireSignedInAction(context) || !context.mounted) return;
+                  Navigator.of(context).pop<StudioResult>(const SystemEditorRequested());
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _ThumbnailPreviewImage extends StatelessWidget {
+  const _ThumbnailPreviewImage({super.key, required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final int decodeWidth = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round().clamp(
+      256,
+      1080,
+    );
+    final bool isLocal = url.startsWith('/') || url.startsWith('file:');
+    if (isLocal) {
+      final Uri? uri = Uri.tryParse(url);
+      final String filePath = uri?.scheme == 'file' ? uri!.toFilePath() : url;
+      return Image.file(
+        File(filePath),
+        cacheWidth: decodeWidth,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: url,
+      cacheManager: PrismImageCache.instance,
+      memCacheWidth: decodeWidth,
+      fit: BoxFit.cover,
+      errorWidget: (_, _, _) => const SizedBox.shrink(),
     );
   }
 }

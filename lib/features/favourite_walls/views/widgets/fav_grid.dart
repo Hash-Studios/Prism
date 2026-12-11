@@ -38,7 +38,9 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/main.dart' as main;
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -81,14 +83,13 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
   final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
   late final TextEditingController _searchController;
-  Set<String>? _selection;
-  Set<String> get _selected => _selection ?? const <String>{};
+  bool _selecting = false;
+  final ValueNotifier<Set<String>> _selectionNotifier = ValueNotifier<Set<String>>(const <String>{});
+  Set<String> get _selected => _selectionNotifier.value;
   final Set<String> _unavailable = <String>{};
 
   /// A guest closes the sign-in banner once per app session.
   static bool _guestBannerDismissed = false;
-
-  bool get _selecting => _selection != null;
 
   @override
   void initState() {
@@ -101,6 +102,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   @override
   void dispose() {
     _searchController.dispose();
+    _selectionNotifier.dispose();
     super.dispose();
   }
 
@@ -110,17 +112,26 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     await context.favouriteWallsAdapter(listen: false).getDataBase(forceRefresh: true);
   }
 
+  void _enterSelection() {
+    if (!mounted || _selecting) return;
+    _selectionNotifier.value = const <String>{};
+    setState(() => _selecting = true);
+  }
+
   void _exitSelection() {
-    if (!mounted) return;
-    setState(() => _selection = null);
+    _selectionNotifier.value = const <String>{};
+    if (!mounted || !_selecting) return;
+    setState(() => _selecting = false);
   }
 
   void _toggleSelected(FavouriteWallEntity wall) {
     PrismHaptics.tap();
-    setState(() {
-      final Set<String> selection = _selection ??= <String>{};
-      if (!selection.remove(wall.key)) selection.add(wall.key);
-    });
+    final Set<String> next = Set<String>.of(_selectionNotifier.value);
+    if (!next.remove(wall.key)) next.add(wall.key);
+    _selectionNotifier.value = Set<String>.unmodifiable(next);
+    if (!_selecting && mounted) {
+      setState(() => _selecting = true);
+    }
   }
 
   String _wallHeroTag(FavouriteWallEntity wall) => prismHeroTag(this, 0, '${wall.source.name}:${wall.id}');
@@ -163,9 +174,11 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     );
   }
 
-  List<FavouriteWallEntity> _selectedWalls(List<FavouriteWallEntity> all) {
+  List<FavouriteWallEntity> _selectedWalls(List<FavouriteWallEntity> all, [Set<String>? selection]) {
+    final Set<String> active = selection ?? _selected;
+    if (active.isEmpty) return const <FavouriteWallEntity>[];
     final Map<String, FavouriteWallEntity> byId = <String, FavouriteWallEntity>{for (final wall in all) wall.key: wall};
-    return _selected.map((id) => byId[id]).whereType<FavouriteWallEntity>().toList(growable: false);
+    return active.map((id) => byId[id]).whereType<FavouriteWallEntity>().toList(growable: false);
   }
 
   Future<void> _removeSelected(List<FavouriteWallEntity> all) async {
@@ -474,7 +487,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           tooltip: l10n.wallpaperFavouriteMoreActions,
           icon: const Icon(Icons.more_vert_rounded),
           onSelected: (action) => switch (action) {
-            _FavouritesMenuAction.select => setState(() => _selection = <String>{}),
+            _FavouritesMenuAction.select => _enterSelection(),
             _FavouritesMenuAction.export => unawaited(_export(state.items)),
             _FavouritesMenuAction.clearAll => unawaited(_clearAll(state.items)),
           },
@@ -497,15 +510,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     );
   }
 
-  Widget _tile(BuildContext context, List<FavouriteWallEntity> walls, int index) {
+  Widget _tile(BuildContext context, List<FavouriteWallEntity> walls, int index, int decodeHeight) {
     final FavouriteWallEntity wall = walls[index];
     final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool isSelected = _selected.contains(wall.key);
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     return KeyedSubtree(
       key: ValueKey<String>(wall.key),
       child: wall is LegacyFavouriteWall || _selecting
-          ? _tileImage(context, walls, index, wall, cs, isSelected, dark)
+          ? _tileImage(context, walls, index, wall, cs, dark, decodeHeight)
           : WallpaperQuickActionRegion(
               item: wall.toFeedItem(),
               readIsPinned: () => isFavouritePinned(context, wall.key),
@@ -517,7 +529,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                   surface: FavouritePinSurfaceValue.library,
                 ),
               ),
-              child: _tileImage(context, walls, index, wall, cs, isSelected, dark),
+              child: _tileImage(context, walls, index, wall, cs, dark, decodeHeight),
             ),
     );
   }
@@ -528,136 +540,143 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     int index,
     FavouriteWallEntity wall,
     ColorScheme cs,
-    bool isSelected,
     bool dark,
+    int decodeHeight,
   ) {
-    return PressScale(
-      scale: 0.97,
-      child: Semantics(
-        button: true,
-        image: true,
-        selected: isSelected,
-        label: wallpaperSemanticLabel(wall.authorName, context.l10n),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (_selecting) {
-              _toggleSelected(wall);
-              return;
-            }
-            PrismHaptics.tap();
-            _openWall(context, walls, index);
-          },
-          onLongPress: _selecting || wall is LegacyFavouriteWall ? () => _toggleSelected(wall) : null,
-          child: ClipRRect(
-            borderRadius: PrismWallGrid.tileRadius,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                FavouriteTileImage(
-                  thumbnailUrl: wall.thumbnailUrl,
-                  fullUrl: wall.fullUrl,
-                  allowFullUrlFallback:
-                      _isExternalSource(wall.source) ||
-                      wall.fullUrl.startsWith('/') ||
-                      Uri.tryParse(wall.fullUrl)?.scheme == 'file' ||
-                      BundledWallpapers.isStarterIdentity(wall.id, wall.source),
-                  heroTag: _wallHeroTag(wall),
-                  onUnavailable: () => _markUnavailable(wall.id),
-                ),
-                if (wall is LegacyFavouriteWall)
-                  IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: 0.4))),
-                if (wall is PrismFavouriteWall && !_unavailable.contains(wall.id))
-                  ?stackTags(<Widget?>[
-                    depthTagFor(wall.wallpaper.depthTier),
-                    spatialTagFor(wall.wallpaper.spatial?.tier),
-                  ]),
-                // A guest's favourites never sync, and the guest banner already says so.
-                if (wall.syncStatus != FavouriteSyncStatus.synced && app_state.prismUser.id.isNotEmpty)
-                  Positioned(
-                    left: PrismSpace.xs,
-                    top: PrismSpace.xs,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(PrismSpace.xs),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs, vertical: 3),
-                        child: Text(
-                          wall.syncStatus == FavouriteSyncStatus.pending
-                              ? context.l10n.wallpaperFavouriteWaitingSync
-                              : context.l10n.wallpaperFavouriteNotSynced,
-                          style: Theme.of(context).textTheme.labelSmall,
+    final Widget baseImage = FavouriteTileImage(
+      thumbnailUrl: wall.thumbnailUrl,
+      fullUrl: wall.fullUrl,
+      memCacheHeight: decodeHeight,
+      allowFullUrlFallback:
+          _isExternalSource(wall.source) ||
+          wall.fullUrl.startsWith('/') ||
+          Uri.tryParse(wall.fullUrl)?.scheme == 'file' ||
+          BundledWallpapers.isStarterIdentity(wall.id, wall.source),
+      heroTag: _wallHeroTag(wall),
+      onUnavailable: () => _markUnavailable(wall.id),
+    );
+    return _SelectableTile(
+      selectionListenable: _selectionNotifier,
+      wallKey: wall.key,
+      child: baseImage,
+      builder: (BuildContext context, bool isSelected, Widget imageChild) => PressScale(
+        scale: 0.97,
+        child: Semantics(
+          button: true,
+          image: true,
+          selected: isSelected,
+          label: wallpaperSemanticLabel(wall.authorName, context.l10n),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (_selecting) {
+                _toggleSelected(wall);
+                return;
+              }
+              PrismHaptics.tap();
+              _openWall(context, walls, index);
+            },
+            onLongPress: _selecting || wall is LegacyFavouriteWall ? () => _toggleSelected(wall) : null,
+            child: ClipRRect(
+              borderRadius: PrismWallGrid.tileRadius,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  imageChild,
+                  if (wall is LegacyFavouriteWall)
+                    IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: 0.4))),
+                  if (wall is PrismFavouriteWall && !_unavailable.contains(wall.id))
+                    ?stackTags(<Widget?>[
+                      depthTagFor(wall.wallpaper.depthTier),
+                      spatialTagFor(wall.wallpaper.spatial?.tier),
+                    ]),
+                  // A guest's favourites never sync, and the guest banner already says so.
+                  if (wall.syncStatus != FavouriteSyncStatus.synced && app_state.prismUser.id.isNotEmpty)
+                    Positioned(
+                      left: PrismSpace.xs,
+                      top: PrismSpace.xs,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(PrismSpace.xs),
                         ),
-                      ),
-                    ),
-                  ),
-                if (wall.pinned && !isSelected)
-                  PositionedDirectional(
-                    end: PrismSpace.xs,
-                    top: PrismSpace.xs,
-                    child: Semantics(
-                      label: context.l10n.favouritePinnedBadge,
-                      child: ExcludeSemantics(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(PrismSpace.xxs + 1),
-                            child: Icon(Icons.push_pin_rounded, size: 14, color: cs.onSurface),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs, vertical: 3),
+                          child: Text(
+                            wall.syncStatus == FavouriteSyncStatus.pending
+                                ? context.l10n.wallpaperFavouriteWaitingSync
+                                : context.l10n.wallpaperFavouriteNotSynced,
+                            style: Theme.of(context).textTheme.labelSmall,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                // A pure white or black hairline keeps dark images from melting into the page.
-                IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: PrismWallGrid.tileRadius,
-                      border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.08)),
+                  if (wall.pinned && !isSelected)
+                    PositionedDirectional(
+                      end: PrismSpace.xs,
+                      top: PrismSpace.xs,
+                      child: Semantics(
+                        label: context.l10n.favouritePinnedBadge,
+                        child: ExcludeSemantics(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(PrismSpace.xxs + 1),
+                              child: Icon(Icons.push_pin_rounded, size: 14, color: cs.onSurface),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (isSelected)
+                  // A pure white or black hairline keeps dark images from melting into the page.
                   IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: cs.primary.withValues(alpha: 0.25),
                         borderRadius: PrismWallGrid.tileRadius,
-                        border: Border.all(color: cs.primary, width: 3),
+                        border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.08)),
                       ),
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        child: Padding(
-                          padding: const EdgeInsets.all(PrismSpace.xs),
-                          child: CircleAvatar(
-                            radius: 12,
-                            backgroundColor: cs.primary,
-                            child: Icon(Icons.check_rounded, size: 16, color: cs.onPrimary),
+                    ),
+                  ),
+                  if (isSelected)
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.25),
+                          borderRadius: PrismWallGrid.tileRadius,
+                          border: Border.all(color: cs.primary, width: 3),
+                        ),
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.all(PrismSpace.xs),
+                            child: CircleAvatar(
+                              radius: 12,
+                              backgroundColor: cs.primary,
+                              child: Icon(Icons.check_rounded, size: 16, color: cs.onPrimary),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                if (_unavailable.contains(wall.id) && !isSelected)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: PrismSpace.xs,
-                    child: Center(
-                      child: PrismButton(
-                        label: context.l10n.wallpaperFavouriteRemove,
-                        variant: PrismButtonVariant.danger,
-                        size: PrismButtonSize.compact,
-                        onPressed: () => unawaited(_removeWalls(<FavouriteWallEntity>[wall], playTapHaptic: false)),
+                  if (_unavailable.contains(wall.id) && !isSelected)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: PrismSpace.xs,
+                      child: Center(
+                        child: PrismButton(
+                          label: context.l10n.wallpaperFavouriteRemove,
+                          variant: PrismButtonVariant.danger,
+                          size: PrismButtonSize.compact,
+                          onPressed: () => unawaited(_removeWalls(<FavouriteWallEntity>[wall], playTapHaptic: false)),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -709,6 +728,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
         ),
       );
     }
+    final int decodeHeight = gridTileDecodeHeight(context, crossAxisCount: PrismWallGrid.columns(context));
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification notification) {
         _scrollMilestoneTracker.onScroll(
@@ -730,13 +750,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       },
       child: GridView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
         padding: PrismWallGrid.padding.copyWith(
           top: PrismSpace.xxs,
           bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
         ),
         itemCount: walls.length,
         gridDelegate: PrismWallGrid.delegate(context),
-        itemBuilder: (context, index) => _tile(context, walls, index),
+        itemBuilder: (context, index) => _tile(context, walls, index, decodeHeight),
       ),
     );
   }
@@ -766,7 +787,6 @@ class _FavouriteGridState extends State<FavouriteGrid> {
             },
           );
         }
-        final List<FavouriteWallEntity> selectedWalls = _selectedWalls(state.items);
         final bool selecting = _selecting;
         return PopScope(
           canPop: !selecting,
@@ -776,12 +796,18 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           child: Column(
             children: <Widget>[
               if (selecting)
-                SelectionHeader(
-                  count: selectedWalls.length,
-                  hint: selectedWalls.length > 1 && !hideSetWallpaperUi
-                      ? context.l10n.wallpaperFavouriteSetUsesFirst
-                      : null,
-                  onCancel: _exitSelection,
+                ValueListenableBuilder<Set<String>>(
+                  valueListenable: _selectionNotifier,
+                  builder: (BuildContext context, Set<String> selection, _) {
+                    final List<FavouriteWallEntity> selectedWalls = _selectedWalls(state.items, selection);
+                    return SelectionHeader(
+                      count: selectedWalls.length,
+                      hint: selectedWalls.length > 1 && !hideSetWallpaperUi
+                          ? context.l10n.wallpaperFavouriteSetUsesFirst
+                          : null,
+                      onCancel: _exitSelection,
+                    );
+                  },
                 )
               else ...<Widget>[
                 if (app_state.prismUser.id.isEmpty && state.items.isNotEmpty && !_guestBannerDismissed)
@@ -796,31 +822,38 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                   child: _content(context, state, loaded),
                 ),
               ),
-              if (selecting && selectedWalls.isNotEmpty)
-                SelectionActionBar(
-                  actions: <Widget>[
-                    CircularMenuButton(
-                      label: context.l10n.wallpaperFavouriteRemoveAction,
-                      isLoading: false,
-                      onTap: () => unawaited(_removeSelected(state.items)),
-                      child: const Icon(Icons.delete_outline_rounded),
-                    ),
-                    if (!hideSetWallpaperUi)
-                      SetWallpaperButton(
-                        url: selectedWalls.first.fullUrl,
-                        thumbnailUrl: selectedWalls.first.thumbnailUrl,
-                        wallpaperId: selectedWalls.first.id,
-                        wallpaperSource: selectedWalls.first.source,
-                        onSet: _exitSelection,
-                        entryPoint: 'favourites',
-                      ),
-                    CircularMenuButton(
-                      label: context.l10n.wallpaperShare,
-                      isLoading: false,
-                      onTap: () => unawaited(_shareSelected(state.items)),
-                      child: const Icon(Icons.ios_share_rounded),
-                    ),
-                  ],
+              if (selecting)
+                ValueListenableBuilder<Set<String>>(
+                  valueListenable: _selectionNotifier,
+                  builder: (BuildContext context, Set<String> selection, _) {
+                    final List<FavouriteWallEntity> selectedWalls = _selectedWalls(state.items, selection);
+                    if (selectedWalls.isEmpty) return const SizedBox.shrink();
+                    return SelectionActionBar(
+                      actions: <Widget>[
+                        CircularMenuButton(
+                          label: context.l10n.wallpaperFavouriteRemoveAction,
+                          isLoading: false,
+                          onTap: () => unawaited(_removeSelected(state.items)),
+                          child: const Icon(Icons.delete_outline_rounded),
+                        ),
+                        if (!hideSetWallpaperUi)
+                          SetWallpaperButton(
+                            url: selectedWalls.first.fullUrl,
+                            thumbnailUrl: selectedWalls.first.thumbnailUrl,
+                            wallpaperId: selectedWalls.first.id,
+                            wallpaperSource: selectedWalls.first.source,
+                            onSet: _exitSelection,
+                            entryPoint: 'favourites',
+                          ),
+                        CircularMenuButton(
+                          label: context.l10n.wallpaperShare,
+                          isLoading: false,
+                          onTap: () => unawaited(_shareSelected(state.items)),
+                          child: const Icon(Icons.ios_share_rounded),
+                        ),
+                      ],
+                    );
+                  },
                 ),
             ],
           ),
@@ -828,4 +861,60 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       },
     );
   }
+}
+
+/// Rebuilds a single grid tile only when its own membership in [selectionListenable] changes,
+/// preserving [child] without rebuilding sibling tiles.
+class _SelectableTile extends StatefulWidget {
+  const _SelectableTile({
+    required this.selectionListenable,
+    required this.wallKey,
+    required this.builder,
+    required this.child,
+  });
+
+  final ValueListenable<Set<String>> selectionListenable;
+  final String wallKey;
+  final Widget Function(BuildContext context, bool isSelected, Widget child) builder;
+  final Widget child;
+
+  @override
+  State<_SelectableTile> createState() => _SelectableTileState();
+}
+
+class _SelectableTileState extends State<_SelectableTile> {
+  late bool _isSelected;
+
+  @override
+  void initState() {
+    super.initState();
+    _isSelected = widget.selectionListenable.value.contains(widget.wallKey);
+    widget.selectionListenable.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void didUpdateWidget(_SelectableTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectionListenable != widget.selectionListenable) {
+      oldWidget.selectionListenable.removeListener(_onSelectionChanged);
+      widget.selectionListenable.addListener(_onSelectionChanged);
+    }
+    _isSelected = widget.selectionListenable.value.contains(widget.wallKey);
+  }
+
+  @override
+  void dispose() {
+    widget.selectionListenable.removeListener(_onSelectionChanged);
+    super.dispose();
+  }
+
+  void _onSelectionChanged() {
+    final bool next = widget.selectionListenable.value.contains(widget.wallKey);
+    if (next != _isSelected) {
+      setState(() => _isSelected = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _isSelected, widget.child);
 }

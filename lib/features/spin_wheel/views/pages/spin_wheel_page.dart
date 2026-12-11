@@ -80,6 +80,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
   late final WheelMachineController _machine;
   late final Ticker _ticker;
   late final AnimationController _burst = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+  late final AnimationController _dim = AnimationController(vsync: this, duration: PrismDurations.slow);
+  late final CurvedAnimation _dimCurved = CurvedAnimation(parent: _dim, curve: PrismCurves.enter);
   final math.Random _random = math.Random();
 
   late ValueListenable<SpinWheelStatus> _statusSource;
@@ -142,6 +144,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     _deltaTimer?.cancel();
     _ticker.dispose();
     _burst.dispose();
+    _dimCurved.dispose();
+    _dim.dispose();
     _machine.dispose();
     super.dispose();
   }
@@ -180,6 +184,7 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     final int cost = _status.nextCost;
     final int before = _balance;
     _deltaTimer?.cancel();
+    _dim.value = 0;
     setState(() {
       _stage = _Stage.spinning;
       _won = null;
@@ -229,6 +234,11 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
       sliceUnderPointer(_machine.theta.value, won.segments.length) == winner,
       'The wheel stopped off the slice the server picked',
     );
+    if (context.reduceMotion) {
+      _dim.value = 1;
+    } else {
+      _dim.forward(from: 0);
+    }
     setState(() {
       _winner = winner;
       _stage = _Stage.landed;
@@ -406,19 +416,14 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
                 Positioned(
                   left: (layout.width - layout.diameter) / 2,
                   top: layout.topPad,
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: _stage == _Stage.landed ? 1 : 0),
-                    duration: context.motion(PrismDurations.slow),
-                    curve: PrismCurves.enter,
-                    builder: (BuildContext context, double dim, Widget? _) => WheelMachine(
-                      segments: _segments,
-                      geometry: geometry,
-                      theta: _machine.theta,
-                      flapper: _machine.flapperAngle,
-                      bulbs: _machine.bulbs,
-                      winner: _winner,
-                      dim: dim,
-                    ),
+                  child: WheelMachine(
+                    segments: _segments,
+                    geometry: geometry,
+                    theta: _machine.theta,
+                    flapper: _machine.flapperAngle,
+                    bulbs: _machine.bulbs,
+                    winner: _winner,
+                    dimAnimation: _dimCurved,
                   ),
                 ),
                 if (!context.reduceMotion)

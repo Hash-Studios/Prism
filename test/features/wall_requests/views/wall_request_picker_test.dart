@@ -14,7 +14,7 @@ class _FakeRepository implements WallRequestsRepository {
   final List<WallRequest> newest;
 
   @override
-  Future<List<WallRequest>> list(WallRequestTab tab) async => switch (tab) {
+  Future<List<WallRequest>> list(WallRequestTab tab, {bool forceRefresh = false}) async => switch (tab) {
     WallRequestTab.top => top,
     WallRequestTab.newest => newest,
     WallRequestTab.filled => const <WallRequest>[],

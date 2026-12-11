@@ -471,8 +471,6 @@ class _SearchScreenState extends State<SearchScreen> {
     _triggerSearch(request.query, sourceContext: 'search_link');
   }
 
-  void _onFocusChanged() => setState(() {});
-
   /// The Cancel button beside the focused field: clears the query, closes the keyboard and returns to discovery.
   void _cancelSearch() {
     searchController.clear();
@@ -483,7 +481,6 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_onFocusChanged);
     _showAi = AiContentFilter.showsAi(_settingsLocal);
     personalizedFeedSettingsRevision.addListener(_onFeedSettingsChanged);
     pendingSearch.addListener(_consumePendingSearch);
@@ -497,9 +494,7 @@ class _SearchScreenState extends State<SearchScreen> {
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
     pendingSearch.removeListener(_consumePendingSearch);
     searchController.dispose();
-    _focus
-      ..removeListener(_onFocusChanged)
-      ..dispose();
+    _focus.dispose();
     unawaited(_discoveryBloc.close());
     super.dispose();
   }
@@ -522,8 +517,6 @@ class _SearchScreenState extends State<SearchScreen> {
                   onChanged: (text) {
                     if (text.trim().isEmpty && isSubmitted) {
                       _backToDiscover();
-                    } else {
-                      setState(() {});
                     }
                   },
                   onSubmitted: (text) {
@@ -536,67 +529,70 @@ class _SearchScreenState extends State<SearchScreen> {
               // Like iOS: on focus the photo and filter buttons fade and slide out in the first 100 ms, then Cancel
               // slides in over the next 120 ms, so the two never overlap. The field resizes with them. Unfocus runs
               // the same order the other way.
-              AnimatedSize(
-                duration: context.motion(PrismDurations.fast),
-                curve: PrismCurves.enter,
-                alignment: AlignmentDirectional.centerStart,
-                child: AnimatedSwitcher(
-                  duration: context.motion(const Duration(milliseconds: 220)),
-                  reverseDuration: context.motion(const Duration(milliseconds: 100)),
-                  switchInCurve: const Interval(100 / 220, 1, curve: PrismCurves.enter),
-                  switchOutCurve: PrismCurves.exitReverse,
-                  layoutBuilder: (current, previous) =>
-                      Stack(alignment: AlignmentDirectional.centerEnd, children: <Widget>[...previous, ?current]),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(begin: const Offset(0.4, 0), end: Offset.zero).animate(animation),
-                      child: child,
+              ListenableBuilder(
+                listenable: _focus,
+                builder: (context, _) => AnimatedSize(
+                  duration: context.motion(PrismDurations.fast),
+                  curve: PrismCurves.enter,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: AnimatedSwitcher(
+                    duration: context.motion(const Duration(milliseconds: 220)),
+                    reverseDuration: context.motion(const Duration(milliseconds: 100)),
+                    switchInCurve: const Interval(100 / 220, 1, curve: PrismCurves.enter),
+                    switchOutCurve: PrismCurves.exitReverse,
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: AlignmentDirectional.centerEnd, children: <Widget>[...previous, ?current]),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(begin: const Offset(0.4, 0), end: Offset.zero).animate(animation),
+                        child: child,
+                      ),
                     ),
-                  ),
-                  child: _focus.hasFocus
-                      ? Padding(
-                          key: const ValueKey<String>('cancel'),
-                          padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs, end: PrismSpace.xs),
-                          child: PrismButton(
-                            label: context.l10n.accountCancel,
-                            variant: PrismButtonVariant.ghost,
-                            size: PrismButtonSize.compact,
-                            onPressed: _cancelSearch,
-                          ),
-                        )
-                      : Row(
-                          key: const ValueKey<String>('actions'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const SizedBox(width: PrismSpace.xxs),
-                            FeatureHint(
-                              id: HintId.photoSearch,
-                              child: PrismIconButton(
-                                icon: Icons.image_search_rounded,
-                                tooltip: context.l10n.searchByPhoto,
-                                onPressed: () => unawaited(_searchByPhoto()),
-                              ),
+                    child: _focus.hasFocus
+                        ? Padding(
+                            key: const ValueKey<String>('cancel'),
+                            padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs, end: PrismSpace.xs),
+                            child: PrismButton(
+                              label: context.l10n.accountCancel,
+                              variant: PrismButtonVariant.ghost,
+                              size: PrismButtonSize.compact,
+                              onPressed: _cancelSearch,
                             ),
-                            // The count grows with the text size and clips at the screen edge, while the icon does not.
-                            MediaQuery.withClampedTextScaling(
-                              maxScaleFactor: 1.5,
-                              child: Badge.count(
-                                count: _filters.activeNames.length,
-                                isLabelVisible: _filters.activeNames.isNotEmpty,
-                                alignment: AlignmentDirectional.topEnd,
-                                offset: const Offset(-10, 4),
-                                backgroundColor: Theme.of(context).colorScheme.primary,
-                                textColor: Theme.of(context).colorScheme.onPrimary,
+                          )
+                        : Row(
+                            key: const ValueKey<String>('actions'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const SizedBox(width: PrismSpace.xxs),
+                              FeatureHint(
+                                id: HintId.photoSearch,
                                 child: PrismIconButton(
-                                  icon: Icons.tune_rounded,
-                                  tooltip: context.l10n.searchFiltersCount(_filters.activeNames.length),
-                                  onPressed: _openFilters,
+                                  icon: Icons.image_search_rounded,
+                                  tooltip: context.l10n.searchByPhoto,
+                                  onPressed: () => unawaited(_searchByPhoto()),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                              // The count grows with the text size and clips at the screen edge, while the icon does not.
+                              MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.5,
+                                child: Badge.count(
+                                  count: _filters.activeNames.length,
+                                  isLabelVisible: _filters.activeNames.isNotEmpty,
+                                  alignment: AlignmentDirectional.topEnd,
+                                  offset: const Offset(-10, 4),
+                                  backgroundColor: Theme.of(context).colorScheme.primary,
+                                  textColor: Theme.of(context).colorScheme.onPrimary,
+                                  child: PrismIconButton(
+                                    icon: Icons.tune_rounded,
+                                    tooltip: context.l10n.searchFiltersCount(_filters.activeNames.length),
+                                    onPressed: _openFilters,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ],
@@ -707,82 +703,98 @@ class _SearchScreenState extends State<SearchScreen> {
           bottom: false,
           child: BlocProvider<SearchDiscoveryBloc>.value(
             value: _discoveryBloc,
-            child: isSubmitted
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      _header(context),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxHeight: constraints.maxHeight / 3),
-                                child: SingleChildScrollView(
-                                  primary: false,
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      AnimatedSwitcher(
-                                        duration: context.motion(PrismDurations.fast),
-                                        switchInCurve: PrismCurves.enter,
-                                        switchOutCurve: PrismCurves.exitReverse,
-                                        child: _photo == null
-                                            ? const SizedBox.shrink()
-                                            : Padding(
-                                                key: ValueKey<PhotoQuery>(_photo!),
-                                                padding: const EdgeInsets.fromLTRB(
-                                                  PrismSpace.page,
-                                                  0,
-                                                  PrismSpace.page,
-                                                  PrismSpace.sm,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                // Kept alive across search submit -> back so returning to Discover is 0ms with 0 re-fetches.
+                Offstage(
+                  offstage: isSubmitted,
+                  child: TickerMode(
+                    enabled: !isSubmitted,
+                    child: SearchDiscoveryWidget(
+                      header: isSubmitted ? null : _header(context),
+                      focusNode: _focus,
+                      selectedTagListenable: searchController,
+                      primary: false,
+                      tags: curatedSearchTags,
+                      selectedTag: '',
+                      recentSearches: _recentSearches,
+                      onClearRecents: () => unawaited(_clearRecents()),
+                      onColorPressed: _searchByColor,
+                      onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
+                      onSpatialPressed: _searchBySpatial,
+                      onLiveWallsPressed: _searchLiveWalls,
+                      onRecentPressed: (query) {
+                        searchController.text = query;
+                        _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
+                      },
+                      onTagPressed: (tag) {
+                        analytics.track(
+                          SearchTagSelectedEvent(provider: SearchProviderValue.wallhaven, tag: tag.toLowerCase()),
+                        );
+                        searchController.text = tag;
+                        _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
+                      },
+                    ),
+                  ),
+                ),
+                if (isSubmitted)
+                  Positioned.fill(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        _header(context),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxHeight: constraints.maxHeight / 3),
+                                  child: SingleChildScrollView(
+                                    primary: false,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        AnimatedSwitcher(
+                                          duration: context.motion(PrismDurations.fast),
+                                          switchInCurve: PrismCurves.enter,
+                                          switchOutCurve: PrismCurves.exitReverse,
+                                          child: _photo == null
+                                              ? const SizedBox.shrink()
+                                              : Padding(
+                                                  key: ValueKey<PhotoQuery>(_photo!),
+                                                  padding: const EdgeInsets.fromLTRB(
+                                                    PrismSpace.page,
+                                                    0,
+                                                    PrismSpace.page,
+                                                    PrismSpace.sm,
+                                                  ),
+                                                  child: PhotoSearchChip(photo: _photo!, onClear: _backToDiscover),
                                                 ),
-                                                child: PhotoSearchChip(photo: _photo!, onClear: _backToDiscover),
-                                              ),
-                                      ),
-                                      _ActiveFilters(
-                                        filters: _filters,
-                                        onClearColor: _clearColor,
-                                        onClearDepth: _clearDepth,
-                                        onClearSpatial: _clearSpatial,
-                                        onChanged: _applyFilters,
-                                        onClearAll: _resetFilters,
-                                      ),
-                                    ],
+                                        ),
+                                        _ActiveFilters(
+                                          filters: _filters,
+                                          onClearColor: _clearColor,
+                                          onClearDepth: _clearDepth,
+                                          onClearSpatial: _clearSpatial,
+                                          onChanged: _applyFilters,
+                                          onClearAll: _resetFilters,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Expanded(child: _results(context)),
-                            ],
+                                Expanded(child: _results(context)),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  )
-                : SearchDiscoveryWidget(
-                    header: _header(context),
-                    dimmed: _focus.hasFocus,
-                    tags: curatedSearchTags,
-                    selectedTag: searchController.text,
-                    recentSearches: _recentSearches,
-                    onClearRecents: () => unawaited(_clearRecents()),
-                    onColorPressed: _searchByColor,
-                    onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
-                    onSpatialPressed: _searchBySpatial,
-                    onLiveWallsPressed: _searchLiveWalls,
-                    onRecentPressed: (query) {
-                      searchController.text = query;
-                      _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
-                    },
-                    onTagPressed: (tag) {
-                      analytics.track(
-                        SearchTagSelectedEvent(provider: SearchProviderValue.wallhaven, tag: tag.toLowerCase()),
-                      );
-                      searchController.text = tag;
-                      _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
-                    },
+                      ],
+                    ),
                   ),
+              ],
+            ),
           ),
         ),
       ),

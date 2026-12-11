@@ -75,6 +75,14 @@ class _NotificationScreenBody extends StatefulWidget {
 class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
   /// [InAppNotificationTitleGroup.key] values for expanded summary rows.
   final Set<String> _expandedNotificationGroups = <String>{};
+  List<InAppNotificationEntity>? _memoizedItems;
+  List<InAppNotificationTitleGroup> _memoizedGroups = const <InAppNotificationTitleGroup>[];
+
+  List<InAppNotificationTitleGroup> _groupsFor(List<InAppNotificationEntity> items) {
+    if (identical(_memoizedItems, items)) return _memoizedGroups;
+    _memoizedItems = items;
+    return _memoizedGroups = groupInAppNotificationsByTitle(items);
+  }
 
   @override
   void initState() {
@@ -133,6 +141,12 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<InAppNotificationsBloc, InAppNotificationsState>(
+      buildWhen: (InAppNotificationsState previous, InAppNotificationsState current) =>
+          previous.status != current.status ||
+          previous.items != current.items ||
+          previous.unreadCount != current.unreadCount ||
+          ((previous.status == LoadStatus.failure || current.status == LoadStatus.failure) &&
+              previous.failure != current.failure),
       builder: (context, state) {
         final AppLocalizations l10n = context.l10n;
         final notifications = state.items;
@@ -201,7 +215,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
         body: context.l10n.notifEmptyBody,
       );
     }
-    final List<InAppNotificationTitleGroup> groups = groupInAppNotificationsByTitle(notifications);
+    final List<InAppNotificationTitleGroup> groups = _groupsFor(notifications);
     final List<Object> entries = <Object>[];
     String? lastDay;
     for (final InAppNotificationTitleGroup group in groups) {

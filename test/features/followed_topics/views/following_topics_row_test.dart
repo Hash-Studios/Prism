@@ -5,6 +5,9 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/followed_topics/data/followed_topics_store.dart';
 import 'package:Prism/features/followed_topics/views/widgets/following_topics_row.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
+import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
+import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
+import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,7 +52,7 @@ void main() {
   setUp(() {
     firestore = _CountingFirestore();
     settings = SettingsLocalDataSource(InMemoryLocalStore());
-    layout = LayoutPrefsStore(settings, firestore);
+    layout = LayoutPrefsStore(settings, firestore, pushDebounce: Duration.zero);
     getIt.registerSingleton<FollowedTopicsStore>(FollowedTopicsStore(settings, firestore));
     getIt.registerSingleton<LayoutPrefsStore>(layout);
   });
@@ -171,5 +174,44 @@ void main() {
 
     expect(find.text('Pastel'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('feed-tab switches and density changes do not rebuild FollowingTopicsRow under LayoutPrefsScope', (
+    tester,
+  ) async {
+    app_state.prismUser = profileUser();
+    followPastelAndDreamy();
+    int builds = 0;
+    await tester.pumpWidget(
+      LayoutPrefsScope(
+        prefs: layout,
+        child: _app(
+          Builder(
+            builder: (BuildContext context) {
+              LayoutPrefsScope.of(context, LayoutAspect.followingRow);
+              builds++;
+              return const FollowingTopicsRow();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final int buildsAfterLoad = builds;
+    expect(find.text('Pastel'), findsOneWidget);
+
+    await layout.setFeedTab(HomeFeedChip.latest);
+    await tester.pump();
+    await layout.update(layout.value.copyWith(density: WallGridDensity.compact));
+    await tester.pump();
+    await layout.update(layout.value.copyWith(oneHanded: true));
+    await tester.pump();
+
+    expect(builds, buildsAfterLoad, reason: 'unrelated layout aspects must not rebuild FollowingTopicsRow');
+
+    await layout.update(layout.value.copyWith(followingRow: false));
+    await tester.pump();
+    expect(builds, buildsAfterLoad + 1);
+    expect(find.text('Pastel'), findsNothing);
   });
 }

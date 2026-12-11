@@ -42,11 +42,20 @@ Future<Uint8List> renderTintedPng(ui.Image source, Color tint, {double deviceLon
   }
 }
 
+Future<ui.Image> _decodeForTintFromPath(String filePath, {double deviceLongSidePx = 0}) async {
+  final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromFilePath(filePath);
+  return _decodeForTintBuffer(buffer, deviceLongSidePx: deviceLongSidePx);
+}
+
 /// Decodes [bytes] at the size [exportSize] gives, so a large source never exists at full size in memory.
 /// The caller disposes the image.
 @visibleForTesting
 Future<ui.Image> decodeForTint(Uint8List bytes, {double deviceLongSidePx = 0}) async {
   final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  return _decodeForTintBuffer(buffer, deviceLongSidePx: deviceLongSidePx);
+}
+
+Future<ui.Image> _decodeForTintBuffer(ui.ImmutableBuffer buffer, {double deviceLongSidePx = 0}) async {
   try {
     final ui.ImageDescriptor descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
@@ -124,7 +133,7 @@ Future<String> _renderToFile(
     wallpaperId: wallpaperId,
     wallpaperSource: wallpaperSource,
   ).timeout(const Duration(seconds: 30));
-  final ui.Image image = await decodeForTint(await input.readAsBytes(), deviceLongSidePx: deviceLongSidePx);
+  final ui.Image image = await _decodeForTintFromPath(input.path, deviceLongSidePx: deviceLongSidePx);
   final Uint8List png;
   try {
     png = await renderTintedPng(image, tint, deviceLongSidePx: deviceLongSidePx);

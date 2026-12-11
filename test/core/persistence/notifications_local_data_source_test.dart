@@ -469,4 +469,75 @@ void main() {
 
     expect((await local.readAll()).map((item) => item.id), <String>['small']);
   });
+
+  test('in-memory cache eliminates repeated disk reads and invalidates on setOwner and clearForUser', () async {
+    final _CountingDurableStore store = _CountingDurableStore('notifications_cache_test', directory: directory);
+    final NotificationsLocalDataSource local = NotificationsLocalDataSource.withStore(store)..setOwner('account-a');
+    final DateTime now = DateTime.utc(2026, 10, 17);
+
+    await local.writeAll(<InAppNotificationEntity>[notification('a', now)]);
+    final int readsAfterWrite = store.reads;
+    expect((await local.readAll()).single.id, 'a');
+    expect((await local.readAll()).single.id, 'a');
+    expect(await local.lastFetchAtUtc(), isNull);
+    expect(store.reads, readsAfterWrite, reason: 'warm cache must serve readAll and lastFetchAtUtc with 0 disk reads');
+
+    await local.setLastFetchAtUtc(now);
+    expect(await local.lastFetchAtUtc(), now);
+    expect(store.reads, readsAfterWrite, reason: 'setLastFetchAtUtc on warm cache must not re-read disk');
+
+    local.setOwner('account-b');
+    expect(await local.readAll(), isEmpty);
+    expect(store.reads, readsAfterWrite + 1);
+
+    local.setOwner('account-a');
+    expect((await local.readAll()).single.id, 'a');
+    await local.clearForUser('account-a');
+    expect(await local.readAll(), isEmpty);
+  });
+
+  test('applySyncResult prunes, merges, and sets lastFetchAtUtc in a single disk write', () async {
+    final _CountingDurableStore store = _CountingDurableStore('notifications_atomic_sync', directory: directory);
+    final NotificationsLocalDataSource local = NotificationsLocalDataSource.withStore(store)..setOwner('account-a');
+    final DateTime t1 = DateTime.utc(2026, 10, 17, 10);
+    final DateTime t2 = DateTime.utc(2026, 10, 17, 11);
+    await local.writeAll(<InAppNotificationEntity>[
+      notification('blocked', t1).copyWith(followerUid: 'bad_uid'),
+      notification('kept', t1, read: true),
+      notification('local_tip', t1),
+    ]);
+    final int writesBefore = store.writes;
+
+    await local.applySyncResult(
+      incoming: <InAppNotificationEntity>[notification('kept', t1), notification('fresh', t2)],
+      replaceAll: true,
+      fetchedAtUtc: t2,
+      prunePredicate: (item) => item.followerUid == 'bad_uid',
+    );
+
+    expect(store.writes - writesBefore, 1, reason: 'atomic sync must perform exactly 1 disk write');
+    final List<InAppNotificationEntity> retained = await local.readAll();
+    expect(retained.map((item) => item.id), <String>['fresh', 'kept', 'local_tip']);
+    expect(retained.singleWhere((item) => item.id == 'kept').read, isTrue);
+    expect(await local.lastFetchAtUtc(), t2);
+  });
+}
+
+class _CountingDurableStore extends DurableJsonStore {
+  _CountingDurableStore(super.namespace, {super.directory});
+
+  int reads = 0;
+  int writes = 0;
+
+  @override
+  Future<Map<String, Object?>?> read(String key) {
+    reads++;
+    return super.read(key);
+  }
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) {
+    writes++;
+    return super.write(key, value);
+  }
 }

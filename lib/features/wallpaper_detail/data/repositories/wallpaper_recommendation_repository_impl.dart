@@ -125,6 +125,7 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
         PrismFeedItem(:final wallpaper) => await _prism(
           query,
           wallpaper.firestoreDocumentId,
+          wallpaper.core.createdAt,
           cursor as PrismRecommendationCursor?,
           kind,
         ),
@@ -154,6 +155,7 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
   Future<RecommendationPage> _prism(
     String category,
     String? anchor,
+    DateTime? anchorCreatedAt,
     PrismRecommendationCursor? cursor,
     RecommendationKind kind,
   ) async {
@@ -161,23 +163,29 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
     final cursorDocumentId = cursor == null ? start : cursor.documentId;
     List<Object?>? startAfterFieldValues;
     if (cursorDocumentId != null) {
-      try {
-        final data = await firestore().getById<Map<String, dynamic>>(
-          FirebaseCollections.walls,
-          cursorDocumentId,
-          (data, _) => data,
-          sourceTag: 'wallpaper_detail.recommendations.cursor',
-        );
-        // Field presence matters: null and legacy values are still valid Firestore ordering values.
-        if (data != null && data.containsKey('createdAt')) {
-          startAfterFieldValues = [data['createdAt'], cursorDocumentId];
-        } else if (cursor == null) {
-          start = null;
+      if (cursor != null && cursor.hasCreatedAt) {
+        startAfterFieldValues = [cursor.createdAt, cursorDocumentId];
+      } else if (cursor == null && anchorCreatedAt != null) {
+        startAfterFieldValues = [anchorCreatedAt, cursorDocumentId];
+      } else {
+        try {
+          final data = await firestore().getById<Map<String, dynamic>>(
+            FirebaseCollections.walls,
+            cursorDocumentId,
+            (data, _) => data,
+            sourceTag: 'wallpaper_detail.recommendations.cursor',
+          );
+          // Field presence matters: null and legacy values are still valid Firestore ordering values.
+          if (data != null && data.containsKey('createdAt')) {
+            startAfterFieldValues = [data['createdAt'], cursorDocumentId];
+          } else if (cursor == null) {
+            start = null;
+          }
+        } catch (error) {
+          // An active unreviewed Drop can be readable only through its public Drop document.
+          if (mapFirestoreError(error).code != 'permission-denied') rethrow;
+          if (cursor == null) start = null;
         }
-      } catch (error) {
-        // An active unreviewed Drop can be readable only through its public Drop document.
-        if (mapFirestoreError(error).code != 'permission-denied') rethrow;
-        if (cursor == null) start = null;
       }
     }
     final wrapped = cursor?.wrapped ?? false;
@@ -199,7 +207,12 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
       ),
       (data, docId) {
         final wall = PrismWallDocDto.fromJson(data).toDomain(docId: docId);
-        return _PrismRow(docId, PrismFeedItem(id: wall.id, wallpaper: wall));
+        return _PrismRow(
+          docId,
+          PrismFeedItem(id: wall.id, wallpaper: wall),
+          hasCreatedAt: data.containsKey('createdAt'),
+          createdAt: data['createdAt'],
+        );
       },
     );
     final visited = cursor?.visitedDocumentIds ?? const <String>{};
@@ -212,6 +225,8 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
         rows.last.documentId,
         wrapped: wrapped,
         visitedDocumentIds: Set.unmodifiable({...visited, ...rows.map((row) => row.documentId)}),
+        hasCreatedAt: rows.last.hasCreatedAt,
+        createdAt: rows.last.createdAt,
       ),
       (false, true) =>
         wrapped || start == null
@@ -346,7 +361,9 @@ final class _RecommendationVisit {
 }
 
 final class _PrismRow {
-  const _PrismRow(this.documentId, this.item);
+  const _PrismRow(this.documentId, this.item, {this.hasCreatedAt = false, this.createdAt});
   final String documentId;
   final FeedItemEntity item;
+  final bool hasCreatedAt;
+  final Object? createdAt;
 }

@@ -242,7 +242,7 @@ void main() {
     app_state.prismUser = app_constants.createGuestPrismUser();
   });
 
-  testWidgets('a pending share opens on the wall colour, renders once ready, and a target waits for it', (
+  testWidgets('a pending share opens on the wall colour, previews live once ready, and a target waits for it', (
     tester,
   ) async {
     tester.view
@@ -288,27 +288,20 @@ void main() {
     await _settle(tester);
 
     expect(fake.copied, <String>[shortLink]);
-    expect(fake.renders, contains(ShareCardFormat.story));
+    expect(fake.renders, isEmpty, reason: 'live widget previews and Copy link never invoke offscreen PNG rendering');
   });
 
-  testWidgets('the card frame shows the wall image while the card renders, then the card fades in over it', (
+  testWidgets('the card frame renders a live ShareCard widget preview reusing the wall thumbnail without PNG render', (
     tester,
   ) async {
     _mockChannels(tester);
-    final Completer<File> render = Completer<File>();
-    final _Fake fake = _Fake(await _writeCards(tester))
-      ..pendingRender = render.future
-      ..thumbnail = MemoryImage(base64Decode(_pngBase64));
+    final _Fake fake = _Fake(await _writeCards(tester))..thumbnail = MemoryImage(base64Decode(_pngBase64));
     await _openSheet(tester, fake.services);
 
     const ValueKey<String> thumb = ValueKey<String>('share-preview-thumb-story');
-    expect(find.byKey(thumb), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('share-preview-story')), findsNothing);
-
-    render.complete(fake.cards[ShareCardFormat.story]!);
-    await _settle(tester);
     expect(find.byKey(const ValueKey<String>('share-preview-story')), findsOneWidget);
     expect(find.byKey(thumb), findsOneWidget);
+    expect(fake.renders, isEmpty);
   });
 
   testWidgets('a pending share that cannot load closes the sheet', (tester) async {
@@ -384,16 +377,16 @@ void main() {
         cta: 'Get it on Prism',
       ),
     );
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.duoReveal, ShareCardFormat.story]);
-    expect(analytics.events.whereType<DuoShareCardMadeEvent>(), hasLength(1));
+    expect(fake.renders, isEmpty);
+    expect(find.byKey(const ValueKey<String>('share-preview-duoReveal')), findsOneWidget);
     await tester.tap(_target(ShareTargetValue.saveImage));
     await _settle(tester);
     expect(fake.saved.single.path, fake.cards[ShareCardFormat.duoReveal]!.path);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.duoReveal, ShareCardFormat.story]);
+    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.duoReveal]);
     expect(analytics.events.whereType<DuoShareCardMadeEvent>(), hasLength(1));
   });
 
-  testWidgets('opening the sheet shows the three formats, the three targets, and renders Story and the peeking Post', (
+  testWidgets('opening the sheet shows the three formats, the three targets, and renders live widget previews', (
     tester,
   ) async {
     tester.view
@@ -411,11 +404,11 @@ void main() {
     expect(_target(ShareTargetValue.saveImage), findsOneWidget);
     expect(_target(ShareTargetValue.more), findsOneWidget);
     expect(_target(ShareTargetValue.instagramStories), findsNothing);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post]);
+    expect(fake.renders, isEmpty);
     expect(find.byKey(const ValueKey<String>('share-preview-story')), findsOneWidget);
   });
 
-  testWidgets('swiping renders each format once, once it or its neighbour is reached', (tester) async {
+  testWidgets('swiping shows each live widget preview without offscreen PNG renders until export', (tester) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(400, 900);
@@ -426,19 +419,20 @@ void main() {
 
     await tester.drag(_pages(), const Offset(-300, 0));
     await _settle(tester);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post, ShareCardFormat.clean]);
+    expect(fake.renders, isEmpty);
+    expect(find.byKey(const ValueKey<String>('share-preview-post')), findsOneWidget);
 
     await tester.drag(_pages(), const Offset(300, 0));
     await _settle(tester);
-    expect(fake.renders, hasLength(3));
+    expect(fake.renders, isEmpty);
 
     await tester.drag(_pages(), const Offset(-300, 0));
     await _settle(tester);
-    expect(fake.renders, hasLength(3));
+    expect(fake.renders, isEmpty);
 
     await tester.drag(_pages(), const Offset(-300, 0));
     await _settle(tester);
-    expect(fake.renders, hasLength(3));
+    expect(fake.renders, isEmpty);
     expect(find.byKey(const ValueKey<String>('share-preview-clean')), findsOneWidget);
   });
 
@@ -619,7 +613,7 @@ void main() {
     expect(_target(ShareTargetValue.more), findsOneWidget);
   });
 
-  testWidgets('a failed render shows the fallback, and More shares the text link instead', (tester) async {
+  testWidgets('when render fails on More, More shares the text link instead', (tester) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(400, 900);
@@ -629,9 +623,6 @@ void main() {
     AnalyticsRuntime.instance = analytics;
     final _Fake fake = _Fake(await _writeCards(tester))..failingFormats.add(ShareCardFormat.story);
     await _openSheet(tester, fake.services);
-
-    expect(find.byKey(const ValueKey<String>('share-preview-fallback-story')), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('share-preview-story')), findsNothing);
 
     await tester.tap(_target(ShareTargetValue.more));
     await _settle(tester);
@@ -651,12 +642,16 @@ void main() {
       ..physicalSize = const Size(400, 900);
     addTearDown(tester.view.reset);
     _mockChannels(tester);
-    final _Fake fake = _Fake(await _writeCards(tester));
+    final _Fake fake = _Fake(await _writeCards(tester))..saveResult = OperationResult(success: false);
     await _openSheet(tester, fake.services);
 
+    await tester.tap(_target(ShareTargetValue.saveImage));
+    await _settle(tester);
     await tester.drag(_pages(), const Offset(-300, 0));
     await _settle(tester);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post, ShareCardFormat.clean]);
+    await tester.tap(_target(ShareTargetValue.saveImage));
+    await _settle(tester);
+    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post]);
 
     await tester.tap(_target(ShareTargetValue.copyLink));
     await _settle(tester);
@@ -763,6 +758,10 @@ void main() {
       await _closeSheet(tester);
       targetFinished.complete();
       await waitForRealIo(tester, () => analytics.events.isNotEmpty, reason: 'target result tracked');
+      if (target != ShareTargetValue.copyLink) {
+        final File story = fake.cards[ShareCardFormat.story]!;
+        await waitForRealIo(tester, () => !story.existsSync(), reason: 'rendered file deleted before teardown');
+      }
       await _settle(tester);
 
       expect(toastCalls, isEmpty);
@@ -818,10 +817,10 @@ void main() {
     expect(fake.sharedTexts, hasLength(1));
     expect(fake.sharedTexts.single, contains(_link));
     expect(_target(ShareTargetValue.more), findsNothing);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post, ShareCardFormat.clean]);
+    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.post]);
   });
 
-  testWidgets('Save image retries a failed preview render after the image becomes available', (tester) async {
+  testWidgets('Save image retries a failed render after the image becomes available', (tester) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(400, 900);
@@ -829,7 +828,11 @@ void main() {
     _mockChannels(tester);
     final _Fake fake = _Fake(await _writeCards(tester))..failingFormats.add(ShareCardFormat.story);
     await _openSheet(tester, fake.services);
-    expect(find.byKey(const ValueKey<String>('share-preview-fallback-story')), findsOneWidget);
+
+    await tester.tap(_target(ShareTargetValue.saveImage));
+    await _settle(tester);
+    expect(fake.saved, isEmpty);
+    expect(_target(ShareTargetValue.saveImage), findsOneWidget);
 
     fake.failingFormats.clear();
     await tester.tap(_target(ShareTargetValue.saveImage));
@@ -865,7 +868,7 @@ void main() {
     await tester.tap(_target(ShareTargetValue.more));
     await _settle(tester);
     expect(analytics.events.whereType<InviteShareResultEvent>().last.result, EventResultValue.success);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post]);
+    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story]);
   });
 
   testWidgets('a busy save blocks double taps and other targets and retains its original format', (tester) async {
@@ -985,8 +988,8 @@ void main() {
     await _settle(tester);
 
     expect(tester.widget<Semantics>(_formatSemantics('Post')).properties.selected, isTrue);
-    expect(find.byKey(const ValueKey<String>('share-preview-post')), findsNothing);
-    expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story, ShareCardFormat.post, ShareCardFormat.clean]);
+    expect(find.byKey(const ValueKey<String>('share-preview-post')), findsOneWidget);
+    expect(fake.renders, isEmpty);
   });
   testWidgets('Open on computer target shows with a computer link and opens the link sheet', (tester) async {
     tester.view

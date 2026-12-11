@@ -87,7 +87,7 @@ String _refusalMessage(Object? failure, AppLocalizations l10n) {
   };
 }
 
-typedef _SheetResult = ({String folderId, int count});
+typedef _SheetResult = ({String folderId, int count, String name, List<SmartRule> rules, List<String> covers});
 
 /// Opens the rule builder. With [folder], it edits that smart folder's rules. Without it, it creates a smart folder and
 /// opens it.
@@ -123,13 +123,30 @@ Future<void> showSmartFolderSheet(
   );
   await cubit.close();
   if (result == null || app_state.prismUser.id != uid || bloc.state.userId != uid) return;
-  await bloc.run((id) => FoldersEvent.started(userId: uid, operationId: id));
+  final DateTime now = DateTime.now().toUtc();
+  final FolderEntity upserted = folder == null
+      ? FolderEntity(
+          id: result.folderId,
+          ownerId: uid,
+          name: result.name,
+          createdAt: now,
+          updatedAt: now,
+          itemCount: result.count,
+          covers: result.covers,
+          smartRules: result.rules,
+        )
+      : folder.copyWith(
+          updatedAt: now,
+          itemCount: result.count,
+          covers: result.covers.isNotEmpty ? result.covers : folder.covers,
+          smartRules: result.rules,
+        );
+  unawaited(bloc.run((id) => FoldersEvent.smartFolderUpserted(folder: upserted, operationId: id)));
   if (folder == null) {
     toasts.success(l10n.foldersSmartCreated(result.count));
     unawaited(router.push(FolderRoute(folderId: result.folderId)));
   } else {
     toasts.success(l10n.foldersSmartRulesSaved(result.count));
-    await bloc.run((id) => FoldersEvent.folderOpened(folderId: folder.id, operationId: id));
   }
 }
 
@@ -174,8 +191,12 @@ class _SmartFolderSheetState extends State<SmartFolderSheet> {
     final AppLocalizations l10n = context.l10n;
     final NavigatorState navigator = Navigator.of(context);
     final List<SmartRule> rules = cubit.state.rules;
+    final List<String> previewCovers = <String>{
+      for (final SmartPreviewWall wall in cubit.state.preview?.walls ?? const <SmartPreviewWall>[]) wall.thumb,
+    }.take(folderMaxCovers).toList();
     if (_creating) {
-      final Result<({String folderId, int count})> result = await cubit.create(normalizeFolderName(_name.text)!);
+      final String name = normalizeFolderName(_name.text)!;
+      final Result<({String folderId, int count})> result = await cubit.create(name);
       final ({String folderId, int count})? created = result.data;
       if (created == null) {
         toasts.error(_refusalMessage(result.failure, l10n));
@@ -190,7 +211,15 @@ class _SmartFolderSheetState extends State<SmartFolderSheet> {
           ),
         ),
       );
-      if (mounted) navigator.pop<_SheetResult>(created);
+      if (mounted) {
+        navigator.pop<_SheetResult>((
+          folderId: created.folderId,
+          count: created.count,
+          name: name,
+          rules: rules,
+          covers: previewCovers,
+        ));
+      }
       return;
     }
     final String folderId = widget.folder!.id;
@@ -209,7 +238,15 @@ class _SmartFolderSheetState extends State<SmartFolderSheet> {
         ),
       ),
     );
-    if (mounted) navigator.pop<_SheetResult>((folderId: folderId, count: count));
+    if (mounted) {
+      navigator.pop<_SheetResult>((
+        folderId: folderId,
+        count: count,
+        name: widget.folder!.name,
+        rules: rules,
+        covers: previewCovers,
+      ));
+    }
   }
 
   @override

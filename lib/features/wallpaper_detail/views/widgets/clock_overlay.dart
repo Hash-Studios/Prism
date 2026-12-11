@@ -339,7 +339,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   Future<void> _readCapabilities() async {
     try {
-      final aw.WallpaperCapabilities capabilities = await aw.AsyncWallpaper.getCapabilities();
+      final aw.WallpaperCapabilities capabilities = await WallpaperService.getCapabilities();
       if (!mounted) return;
       setState(() {
         _capabilities = capabilities;

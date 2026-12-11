@@ -41,13 +41,17 @@ void main() {
     return File('${temp.path}/source.png')..writeAsBytesSync(data.buffer.asUint8List());
   }
 
-  testWidgets('loads a local wall and reads its dominant colour', (tester) async {
+  testWidgets('loads a local wall and reads its dominant colour lazily', (tester) async {
     await tester.runAsync(() async {
       final File file = await writePng(300, 300, const Color(0xFF0000FF));
 
       final PlacementSource source = await repository.load(file.path);
 
       expect((source.image.width, source.image.height), (300, 300));
+      expect(source.hasDominantColor, isFalse);
+      final Color resolved = await source.resolveDominantColor();
+      expect(resolved.b, greaterThan(0.9));
+      expect(source.hasDominantColor, isTrue);
       expect(source.dominantColor.b, greaterThan(0.9));
       source.image.dispose();
     });

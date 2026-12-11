@@ -77,12 +77,18 @@ class ProfileCover extends StatelessWidget {
       ),
     );
     if (!hasCover(url)) return art;
+    final Size screen = MediaQuery.sizeOf(context);
+    final double dpr = MediaQuery.devicePixelRatioOf(context);
+    final int coverCacheWidth = (screen.width * dpr).round().clamp(360, 1440);
+    final int coverCacheHeight = (screen.height * 0.25 * dpr).round().clamp(240, 720);
     return CachedNetworkImage(
       imageUrl: url!.trim(),
       cacheManager: PrismImageCache.instance,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
+      memCacheWidth: coverCacheWidth,
+      memCacheHeight: coverCacheHeight,
       fadeInDuration: context.motion(PrismDurations.fast),
       placeholder: (_, _) => art,
       errorWidget: (_, _, _) => art,

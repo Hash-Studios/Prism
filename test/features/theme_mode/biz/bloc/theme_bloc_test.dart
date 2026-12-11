@@ -11,6 +11,7 @@ import 'package:Prism/features/theme_mode/domain/repositories/theme_repository.d
 import 'package:Prism/features/theme_mode/domain/usecases/theme_usecases.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
+import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
@@ -181,10 +182,34 @@ void main() {
     expect(bloc.state.status, LoadStatus.initial);
   });
 
-  test('one Spooky selection persists its dark theme and dark mode together', () async {
-    const ThemePreferences spooky = ThemePreferences(
-      light: _light,
-      dark: ThemeSelection(themeId: 'kDSpooky', accentColorValue: 0xff654321),
+  Matcher themeStateMatches({
+    LoadStatus status = LoadStatus.success,
+    ActionStatus actionStatus = ActionStatus.success,
+    ThemeSelection? light,
+    ThemeSelection? dark,
+    ThemeMode? mode,
+    Failure? failure,
+  }) {
+    final ThemeState defaults = ThemeState.initial();
+    final ThemeSelection expectedLight = light ?? defaults.light;
+    final ThemeSelection expectedDark = dark ?? defaults.dark;
+    return isA<ThemeState>()
+        .having((s) => s.status, 'status', status)
+        .having((s) => s.actionStatus, 'actionStatus', actionStatus)
+        .having((s) => s.light.themeId, 'light.themeId', expectedLight.themeId)
+        .having((s) => s.light.accentColorValue, 'light.accentColorValue', expectedLight.accentColorValue)
+        .having((s) => s.dark.themeId, 'dark.themeId', expectedDark.themeId)
+        .having((s) => s.dark.accentColorValue, 'dark.accentColorValue', expectedDark.accentColorValue)
+        .having((s) => s.mode, 'mode', mode ?? defaults.mode)
+        .having((s) => s.failure, 'failure', failure);
+  }
+
+  test('one Spooky selection persists its dark theme and dark mode together in a single emission', () async {
+    final ThemeState initial = ThemeState.initial();
+    final int spookyAccent = prismThemeById(prismDarkThemes, 'kDSpooky')!.defaultAccentValue;
+    final ThemePreferences spooky = ThemePreferences(
+      light: initial.light,
+      dark: ThemeSelection(themeId: 'kDSpooky', accentColorValue: spookyAccent),
       mode: ThemeMode.dark,
     );
     when(
@@ -192,33 +217,17 @@ void main() {
     ).thenAnswer((_) async => Result.success(spooky));
     final bloc = ThemeBloc(LoadThemeUseCase(repository), UpdateThemeUseCase(repository), repository, systemColors);
     addTearDown(bloc.close);
-    final states = expectLater(
-      bloc.stream,
-      emitsInOrder(<ThemeState>[
-        ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress),
-        ThemeState.initial().copyWith(
-          status: LoadStatus.success,
-          actionStatus: ActionStatus.success,
-          light: _light,
-          dark: spooky.dark,
-          mode: ThemeMode.dark,
-        ),
-      ]),
-    );
+    final List<ThemeState> emitted = <ThemeState>[];
+    final StreamSubscription<ThemeState> sub = bloc.stream.listen(emitted.add);
+    addTearDown(sub.cancel);
 
     bloc.add(const ThemeEvent.darkThemeChanged(themeId: 'kDSpooky', mode: ThemeMode.dark));
-    await states;
+    await pumpEventQueue();
 
+    expect(emitted, hasLength(1));
+    expect(emitted.single, themeStateMatches(light: initial.light, dark: spooky.dark, mode: ThemeMode.dark));
     verify(() => repository.update(darkThemeId: 'kDSpooky', mode: ThemeMode.dark)).called(1);
   });
-
-  final updated = ThemeState.initial().copyWith(
-    status: LoadStatus.success,
-    actionStatus: ActionStatus.success,
-    light: _light,
-    dark: _dark,
-    mode: ThemeMode.light,
-  );
 
   test('an account copy on accountChanges replaces the selection', () async {
     final bloc = buildBloc();
@@ -262,20 +271,48 @@ void main() {
   );
 
   blocTest<ThemeBloc, ThemeState>(
-    'lightThemeChanged updates the light theme id',
-    build: buildBloc,
+    'lightThemeChanged emits optimistic state at 0ms in a single emission when persisted matches',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(
+            light: const ThemeSelection(themeId: 'kLCoffee', accentColorValue: 0xffc19439),
+            dark: ThemeState.initial().dark,
+            mode: ThemeState.initial().mode,
+          ),
+        ),
+      );
+      return buildBloc();
+    },
     act: (bloc) => bloc.add(const ThemeEvent.lightThemeChanged(themeId: 'kLCoffee')),
-    expect: () => <ThemeState>[ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress), updated],
+    expect: () => <Matcher>[
+      themeStateMatches(light: const ThemeSelection(themeId: 'kLCoffee', accentColorValue: 0xffc19439)),
+    ],
     verify: (_) => verify(
       () => updateUseCase(any(that: isA<UpdateThemeParams>().having((p) => p.lightThemeId, 'id', 'kLCoffee'))),
     ).called(1),
   );
 
   blocTest<ThemeBloc, ThemeState>(
-    'lightAccentChanged updates the light accent',
-    build: buildBloc,
+    'lightAccentChanged updates the light accent in a single emission',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(
+            light: ThemeSelection(themeId: ThemeState.initial().light.themeId, accentColorValue: 0xff123456),
+            dark: ThemeState.initial().dark,
+            mode: ThemeState.initial().mode,
+          ),
+        ),
+      );
+      return buildBloc();
+    },
     act: (bloc) => bloc.add(const ThemeEvent.lightAccentChanged(accentColorValue: 0xff123456)),
-    expect: () => <ThemeState>[ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress), updated],
+    expect: () => <Matcher>[
+      themeStateMatches(
+        light: ThemeSelection(themeId: ThemeState.initial().light.themeId, accentColorValue: 0xff123456),
+      ),
+    ],
     verify: (_) => verify(
       () => updateUseCase(
         any(that: isA<UpdateThemeParams>().having((p) => p.lightAccentColorValue, 'accent', 0xff123456)),
@@ -284,10 +321,23 @@ void main() {
   );
 
   blocTest<ThemeBloc, ThemeState>(
-    'darkThemeChanged updates the dark theme id',
-    build: buildBloc,
+    'darkThemeChanged updates the dark theme id in a single emission',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(
+            light: ThemeState.initial().light,
+            dark: const ThemeSelection(themeId: 'kDAMOLED', accentColorValue: 0xffffffff),
+            mode: ThemeState.initial().mode,
+          ),
+        ),
+      );
+      return buildBloc();
+    },
     act: (bloc) => bloc.add(const ThemeEvent.darkThemeChanged(themeId: 'kDAMOLED')),
-    expect: () => <ThemeState>[ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress), updated],
+    expect: () => <Matcher>[
+      themeStateMatches(dark: const ThemeSelection(themeId: 'kDAMOLED', accentColorValue: 0xffffffff)),
+    ],
     verify: (_) => verify(
       () => updateUseCase(any(that: isA<UpdateThemeParams>().having((p) => p.darkThemeId, 'id', 'kDAMOLED'))),
     ).called(1),
@@ -296,11 +346,12 @@ void main() {
   blocTest<ThemeBloc, ThemeState>(
     'darkThemeChanged updates the dark theme and mode in one operation',
     build: () {
+      final int spookyAccent = prismThemeById(prismDarkThemes, 'kDSpooky')!.defaultAccentValue;
       when(() => updateUseCase(any())).thenAnswer(
         (_) async => Result.success(
-          const ThemePreferences(
-            light: _light,
-            dark: ThemeSelection(themeId: 'kDSpooky', accentColorValue: 0xff654321),
+          ThemePreferences(
+            light: ThemeState.initial().light,
+            dark: ThemeSelection(themeId: 'kDSpooky', accentColorValue: spookyAccent),
             mode: ThemeMode.dark,
           ),
         ),
@@ -308,13 +359,12 @@ void main() {
       return buildBloc();
     },
     act: (bloc) => bloc.add(const ThemeEvent.darkThemeChanged(themeId: 'kDSpooky', mode: ThemeMode.dark)),
-    expect: () => <ThemeState>[
-      ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress),
-      ThemeState.initial().copyWith(
-        status: LoadStatus.success,
-        actionStatus: ActionStatus.success,
-        light: _light,
-        dark: const ThemeSelection(themeId: 'kDSpooky', accentColorValue: 0xff654321),
+    expect: () => <Matcher>[
+      themeStateMatches(
+        dark: ThemeSelection(
+          themeId: 'kDSpooky',
+          accentColorValue: prismThemeById(prismDarkThemes, 'kDSpooky')!.defaultAccentValue,
+        ),
         mode: ThemeMode.dark,
       ),
     ],
@@ -330,10 +380,23 @@ void main() {
   );
 
   blocTest<ThemeBloc, ThemeState>(
-    'darkAccentChanged updates the dark accent',
-    build: buildBloc,
+    'darkAccentChanged updates the dark accent in a single emission',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(
+            light: ThemeState.initial().light,
+            dark: ThemeSelection(themeId: ThemeState.initial().dark.themeId, accentColorValue: 0xff654321),
+            mode: ThemeState.initial().mode,
+          ),
+        ),
+      );
+      return buildBloc();
+    },
     act: (bloc) => bloc.add(const ThemeEvent.darkAccentChanged(accentColorValue: 0xff654321)),
-    expect: () => <ThemeState>[ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress), updated],
+    expect: () => <Matcher>[
+      themeStateMatches(dark: ThemeSelection(themeId: ThemeState.initial().dark.themeId, accentColorValue: 0xff654321)),
+    ],
     verify: (_) => verify(
       () => updateUseCase(
         any(that: isA<UpdateThemeParams>().having((p) => p.darkAccentColorValue, 'accent', 0xff654321)),
@@ -342,12 +405,80 @@ void main() {
   );
 
   blocTest<ThemeBloc, ThemeState>(
-    'modeChanged stores the new mode',
-    build: buildBloc,
+    'accentsChanged updates both light and dark accents in a single emission and single update call',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(
+            light: ThemeSelection(themeId: ThemeState.initial().light.themeId, accentColorValue: 0xFF336699),
+            dark: ThemeSelection(themeId: ThemeState.initial().dark.themeId, accentColorValue: 0xFF99CCFF),
+            mode: ThemeState.initial().mode,
+          ),
+        ),
+      );
+      return buildBloc();
+    },
+    act: (bloc) =>
+        bloc.add(const ThemeEvent.accentsChanged(lightAccentColorValue: 0xFF336699, darkAccentColorValue: 0xFF99CCFF)),
+    expect: () => <Matcher>[
+      themeStateMatches(
+        light: ThemeSelection(themeId: ThemeState.initial().light.themeId, accentColorValue: 0xFF336699),
+        dark: ThemeSelection(themeId: ThemeState.initial().dark.themeId, accentColorValue: 0xFF99CCFF),
+      ),
+    ],
+    verify: (_) => verify(
+      () => updateUseCase(
+        any(
+          that: isA<UpdateThemeParams>()
+              .having((p) => p.lightAccentColorValue, 'lightAccent', 0xFF336699)
+              .having((p) => p.darkAccentColorValue, 'darkAccent', 0xFF99CCFF),
+        ),
+      ),
+    ).called(1),
+  );
+
+  blocTest<ThemeBloc, ThemeState>(
+    'modeChanged stores the new mode in a single emission',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer(
+        (_) async => Result.success(
+          ThemePreferences(light: ThemeState.initial().light, dark: ThemeState.initial().dark, mode: ThemeMode.light),
+        ),
+      );
+      return buildBloc();
+    },
     act: (bloc) => bloc.add(const ThemeEvent.modeChanged(mode: ThemeMode.light)),
-    expect: () => <ThemeState>[ThemeState.initial().copyWith(actionStatus: ActionStatus.inProgress), updated],
+    expect: () => <ThemeState>[
+      ThemeState.initial().copyWith(
+        status: LoadStatus.success,
+        actionStatus: ActionStatus.success,
+        mode: ThemeMode.light,
+      ),
+    ],
     verify: (_) => verify(
       () => updateUseCase(any(that: isA<UpdateThemeParams>().having((p) => p.mode, 'mode', ThemeMode.light))),
     ).called(1),
+  );
+
+  blocTest<ThemeBloc, ThemeState>(
+    'rolls back optimistic theme change when persistence fails',
+    build: () {
+      when(() => updateUseCase(any())).thenAnswer((_) async => Result.error(const CacheFailure('disk full')));
+      return buildBloc();
+    },
+    act: (bloc) => bloc.add(const ThemeEvent.modeChanged(mode: ThemeMode.light)),
+    expect: () => <ThemeState>[
+      ThemeState.initial().copyWith(
+        status: LoadStatus.success,
+        actionStatus: ActionStatus.success,
+        mode: ThemeMode.light,
+      ),
+      ThemeState.initial().copyWith(
+        status: LoadStatus.success,
+        actionStatus: ActionStatus.failure,
+        mode: ThemeMode.system,
+        failure: const CacheFailure('disk full'),
+      ),
+    ],
   );
 }

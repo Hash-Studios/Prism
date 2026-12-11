@@ -93,6 +93,7 @@ import 'package:Prism/features/share_in/data/shared_inbox.dart';
 import 'package:Prism/features/startup/services/resume_refresh_policy.dart';
 import 'package:Prism/features/startup/startup.dart';
 import 'package:Prism/features/theme_mode/data/theme_mode_migration.dart';
+import 'package:Prism/features/theme_mode/domain/entities/theme_preferences.dart';
 import 'package:Prism/features/theme_mode/domain/repositories/theme_repository.dart';
 import 'package:Prism/features/theme_mode/theme_mode.dart';
 import 'package:Prism/features/wall_of_the_day/biz/bloc/wotd_bloc.j.dart';
@@ -215,6 +216,34 @@ int _to8BitChannel(double value) {
   return channel;
 }
 
+final RegExp _hexColorRegex = RegExp('0x[0-9a-fA-F]+');
+final RegExp _intColorRegex = RegExp(r'^-?\d+$');
+final RegExp _alphaColorRegex = RegExp(r'alpha:\s*([0-9]*\.?[0-9]+)');
+final RegExp _redColorRegex = RegExp(r'red:\s*([0-9]*\.?[0-9]+)');
+final RegExp _greenColorRegex = RegExp(r'green:\s*([0-9]*\.?[0-9]+)');
+final RegExp _blueColorRegex = RegExp(r'blue:\s*([0-9]*\.?[0-9]+)');
+
+/// Initializes `intl` date symbols for English and the active device locale only (instead of all ~200+ locales).
+@visibleForTesting
+Future<void> initializeStartupDateFormatting([List<Locale>? deviceLocales]) async {
+  final List<Locale> preferred = deviceLocales ?? PlatformDispatcher.instance.locales;
+  final Set<String> tags = <String>{'en'};
+  if (preferred.isNotEmpty) {
+    final Locale resolved = basicLocaleListResolution(preferred, AppLocalizations.supportedLocales);
+    final String resolvedTag = resolved.toLanguageTag().replaceAll('-', '_');
+    if (resolvedTag.isNotEmpty) tags.add(resolvedTag);
+    if (resolved.languageCode.isNotEmpty) tags.add(resolved.languageCode);
+    final Locale primary = preferred.first;
+    final String primaryTag = primary.toLanguageTag().replaceAll('-', '_');
+    if (primaryTag.isNotEmpty) tags.add(primaryTag);
+  }
+  await Future.wait(<Future<void>>[
+    initializeDateFormatting('en'),
+    for (final String tag in tags)
+      if (tag != 'en') initializeDateFormatting(tag).catchError((Object _) {}),
+  ]);
+}
+
 int _colorValueFromPrefs(dynamic rawValue, {required int fallback}) {
   if (rawValue == null) return fallback;
 
@@ -223,19 +252,19 @@ int _colorValueFromPrefs(dynamic rawValue, {required int fallback}) {
 
   final raw = rawValue.toString().trim();
 
-  final hexMatch = RegExp('0x[0-9a-fA-F]+').firstMatch(raw);
+  final hexMatch = _hexColorRegex.firstMatch(raw);
   if (hexMatch != null) {
     return int.tryParse(hexMatch.group(0)!) ?? fallback;
   }
 
-  if (RegExp('^-?\\d+\$').hasMatch(raw)) {
+  if (_intColorRegex.hasMatch(raw)) {
     return int.tryParse(raw) ?? fallback;
   }
 
-  final alpha = RegExp(r'alpha:\s*([0-9]*\.?[0-9]+)').firstMatch(raw);
-  final red = RegExp(r'red:\s*([0-9]*\.?[0-9]+)').firstMatch(raw);
-  final green = RegExp(r'green:\s*([0-9]*\.?[0-9]+)').firstMatch(raw);
-  final blue = RegExp(r'blue:\s*([0-9]*\.?[0-9]+)').firstMatch(raw);
+  final alpha = _alphaColorRegex.firstMatch(raw);
+  final red = _redColorRegex.firstMatch(raw);
+  final green = _greenColorRegex.firstMatch(raw);
+  final blue = _blueColorRegex.firstMatch(raw);
 
   if (alpha != null && red != null && green != null && blue != null) {
     final a = _to8BitChannel(double.tryParse(alpha.group(1)!) ?? 1.0);
@@ -263,7 +292,6 @@ Future<void> main() async {
         HttpsCallable.perfSink = (String name, int ms, bool ok) =>
             PerformanceProbe.emit(kind: 'callable', name: name, durationMs: ms, success: ok);
       }
-      await initializeDateFormatting();
       final Future<void> appVersionReady = app_state.initializeRuntimeAppVersion().catchError((Object e, StackTrace s) {
         logger.w(
           'Unable to read runtime app version; falling back to static constants.',
@@ -272,6 +300,7 @@ Future<void> main() async {
           stackTrace: s,
         );
       });
+      await initializeStartupDateFormatting();
       if (kDebugMode) Bloc.observer = const BlocDebugObserver();
       localNotification = LocalNotification();
 
@@ -431,7 +460,7 @@ Future<void> main() async {
       applyEdgeToEdgeOverlayStyle(statusBarIconBrightness: lightChrome ? Brightness.dark : Brightness.light);
 
       await runAppWithRuntimeVersion(
-        appVersionReady,
+        Future<void>.value(),
         LogToastOverlay(
           child: BlocProvider<AutoRotateBloc>(
             create: (_) => getIt<AutoRotateBloc>(),
@@ -444,15 +473,7 @@ Future<void> main() async {
                   BlocProvider<FavouriteWallsBloc>(create: (_) => getIt<FavouriteWallsBloc>()),
                   BlocProvider<FoldersBloc>(create: (_) => getIt<FoldersBloc>()),
                   BlocProvider<SessionBloc>(create: (_) => getIt<SessionBloc>()..add(const SessionEvent.started())),
-                  BlocProvider<StartupBloc>(
-                    create: (_) => getIt<StartupBloc>()
-                      ..add(
-                        StartupEvent.started(
-                          currentVersion: app_state.currentAppVersion,
-                          currentBuild: app_state.currentAppVersionCode,
-                        ),
-                      ),
-                  ),
+                  BlocProvider<StartupBloc>(create: (_) => getIt<StartupBloc>()..add(const StartupEvent.started())),
                   BlocProvider<ThemeBloc>(create: (_) => getIt<ThemeBloc>()..add(const ThemeEvent.started())),
                   BlocProvider<WotdBloc>(create: (_) => getIt<WotdBloc>()..add(const WotdEvent.started())),
                 ],
@@ -601,6 +622,7 @@ class _MyApp extends StatefulWidget {
 
 class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   late final AppRouter _appRouter;
+  late final RouterConfig<UrlState> _routerConfig;
   late final OrientationPolicyObserver _orientationPolicyObserver;
   final AnalyticsIdentitySync _analyticsIdentitySync = AnalyticsIdentitySync();
   final DeepLinkParser _deepLinkParser = const DeepLinkParser();
@@ -621,39 +643,61 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     if (Env.localQa) return LocalQaRuntime.validateSession();
     if (!await FirebaseInit.readyFuture) return app_state.prismUser.loggedIn;
     final bool value = await globalGoogleAuth.isSignedIn();
+    bool userChanged = false;
     if (!value) {
       // Ensure stale profile data from previous sessions cannot make the app behave as logged in.
-      app_state.prismUser
-        ..loggedIn = false
-        ..premium = false
-        ..subscriptionTier = 'free'
-        ..id = ''
-        ..email = ''
-        ..username = ''
-        ..name = ''
-        ..bio = ''
-        ..profilePhoto = app_state.defaultProfilePhotoUrl
-        ..coverPhoto = ''
-        ..followers = <String>[]
-        ..following = <String>[]
-        ..links = <String, String>{};
+      final user = app_state.prismUser;
+      userChanged =
+          user.loggedIn ||
+          user.premium ||
+          user.subscriptionTier != 'free' ||
+          user.id.isNotEmpty ||
+          user.email.isNotEmpty ||
+          user.username.isNotEmpty ||
+          user.name.isNotEmpty ||
+          user.bio.isNotEmpty ||
+          user.profilePhoto != app_state.defaultProfilePhotoUrl ||
+          (user.coverPhoto != null && user.coverPhoto!.isNotEmpty) ||
+          user.followers.isNotEmpty ||
+          user.following.isNotEmpty ||
+          user.links.isNotEmpty;
+      if (userChanged) {
+        user
+          ..loggedIn = false
+          ..premium = false
+          ..subscriptionTier = 'free'
+          ..id = ''
+          ..email = ''
+          ..username = ''
+          ..name = ''
+          ..bio = ''
+          ..profilePhoto = app_state.defaultProfilePhotoUrl
+          ..coverPhoto = ''
+          ..followers = <String>[]
+          ..following = <String>[]
+          ..links = <String, String>{};
+      }
       clearInAppNotificationSyncGateAll();
+    } else if (!app_state.prismUser.loggedIn) {
+      app_state.prismUser.loggedIn = true;
+      userChanged = true;
     }
-    app_state.prismUser.loggedIn = value;
     StreakWidgetSync.start();
-    if (value) unawaited(ReviewLiveActivitySync.start());
-    await _syncAnalyticsIdentityFromAppState(sourceTag: 'startup_login_status');
-    // Coins require auth, so coin sync only runs for signed-in users.
     if (value) {
+      unawaited(ReviewLiveActivitySync.start());
+      // Coins require auth, so coin sync only runs for signed-in users.
       unawaited(_syncCoinEconomy(sourceTag: 'startup_login_status'));
     }
-    app_state.persistPrismUser();
-    await syncSentryUserScope(
-      loggedIn: app_state.prismUser.loggedIn,
-      id: app_state.prismUser.id,
-      email: app_state.prismUser.email,
-      username: app_state.prismUser.username,
-    );
+    await Future.wait(<Future<void>>[
+      _syncAnalyticsIdentityFromAppState(sourceTag: 'startup_login_status'),
+      if (userChanged) app_state.persistPrismUser(),
+      syncSentryUserScope(
+        loggedIn: app_state.prismUser.loggedIn,
+        id: app_state.prismUser.id,
+        email: app_state.prismUser.email,
+        username: app_state.prismUser.username,
+      ),
+    ]);
     // RevenueCat starts anonymous, so this also restores a guest's premium entitlement (iOS 5.1.1(v)) after the
     // signed-out reset above wiped it. It runs last and with a limit, so a slow RevenueCat never holds up the rest.
     unawaited(
@@ -715,6 +759,9 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   /// Throttle getNotifs on resume to avoid repeated queries with 0 results.
   static const Duration _getNotifsResumeThrottle = Duration(minutes: 5);
   DateTime _lastGetNotifsResume = DateTime.now();
+  static const Duration _wotdTopicsResumeThrottle = Duration(minutes: 15);
+  DateTime? _lastWotdTopicsResume;
+  Duration? _lastWotdTimeZoneOffset;
   DateTime? _lastWotdRefresh = DateTime.now();
 
   void _reloadInAppNotificationsFromCache() {
@@ -769,8 +816,16 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
 
   Future<void> _configureLocalNotificationChannels() async {
     try {
-      final AppLocalizations messages = await loadDeviceAppLocalizations();
-      await createNotificationChannels(localNotification.flutterLocalNotificationsPlugin, messages);
+      final (AppLocalizations messages, _) = await (
+        loadDeviceAppLocalizations(),
+        app_state.runtimeAppVersionReady,
+      ).wait;
+      await createNotificationChannels(
+        localNotification.flutterLocalNotificationsPlugin,
+        messages,
+        settings: getIt<SettingsLocalDataSource>(),
+        appVersion: app_state.currentAppVersion,
+      );
     } catch (e, st) {
       logger.w('Failed to configure local notification channels.', error: e, stackTrace: st);
     }
@@ -857,6 +912,15 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     _orientationPolicyObserver = OrientationPolicyObserver();
     unawaited(_orientationPolicyObserver.start());
     _appRouter = AppRouter();
+    _routerConfig = _appRouter.config(
+      deepLinkTransformer: (uri) async => _deepLinkParser.transform(uri),
+      deepLinkBuilder: _routerDeepLinkBuilder,
+      navigatorObservers: () => [
+        ...AnalyticsRuntime.buildNavigatorObservers(),
+        if (MonitoringRuntime.reporter.isEnabled)
+          SentryNavigatorObserver(enableAutoTransactions: false, ignoreRoutes: <String>['/']),
+      ],
+    );
     if (!kReleaseMode && Env.perfAutodrive) PerfAutodrive.start(_appRouter);
     _authContinuation = AuthNavigationContinuation.of(_appRouter);
     _startupGate = DeepLinkStartupGate(router: _appRouter);
@@ -947,8 +1011,19 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         _lastWotdRefresh = now;
         context.read<WotdBloc>().add(const WotdEvent.started());
       }
-      unawaited(_refreshWotdTopics());
-      unawaited(getIt<SystemColorSchemesSource>().refresh());
+      final Duration currentOffset = now.timeZoneOffset;
+      if (_lastWotdTopicsResume == null ||
+          _lastWotdTimeZoneOffset != currentOffset ||
+          now.difference(_lastWotdTopicsResume!) >= _wotdTopicsResumeThrottle) {
+        _lastWotdTopicsResume = now;
+        _lastWotdTimeZoneOffset = currentOffset;
+        unawaited(_refreshWotdTopics());
+      }
+      final ThemeState currentTheme = context.read<ThemeBloc>().state;
+      if (currentTheme.light.themeId == prismMaterialYouLightThemeId ||
+          currentTheme.dark.themeId == prismMaterialYouDarkThemeId) {
+        unawaited(getIt<SystemColorSchemesSource>().refresh());
+      }
       unawaited(NotificationSignals.instance.onResumed());
       unawaited(_shortLinkRetry.onResumed());
       if (shouldTriggerResumeThrottledTask(lastRun: _lastCoinSyncResume, now: now, throttle: _coinSyncResumeThrottle)) {
@@ -968,6 +1043,12 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) {
       unawaited(analytics.flush());
     }
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    super.didChangeLocales(locales);
+    unawaited(initializeStartupDateFormatting(locales));
   }
 
   @override
@@ -1059,49 +1140,60 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
             child: FavouriteQuickTileListener(
               child: ListenableBuilder(
                 listenable: DebugFlags.instance,
-                builder: (context, _) => MaterialApp.router(
-                  debugShowCheckedModeBanner: false,
-                  localizationsDelegates: AppLocalizations.localizationsDelegates,
-                  supportedLocales: AppLocalizations.supportedLocales,
-                  builder: (context, child) {
-                    app_state.notchSize = MediaQuery.paddingOf(context).top;
-                    final ThemeData theme = Theme.of(context);
-                    return Theme(
-                      data: theme.copyWith(snackBarTheme: prismSnackBarThemeFor(context, theme.snackBarTheme)),
-                      // This builder is under MaterialApp's Localizations. The auto-rotate toasts read those messages,
-                      // so the listener cannot sit above _MyApp.
-                      child: LayoutPrefsScope(
-                        prefs: getIt<LayoutPrefsStore>(),
-                        child: AutoRotateSessionListener(
-                          child: DayNightSessionListener(
-                            child: FolderWriteFailureListener(
-                              child: ShakeToReportListener(
-                                navigatorKey: _appRouter.navigatorKey,
-                                child: ObsoleteVersionGate(router: _appRouter, child: child ?? const SizedBox.shrink()),
+                builder: (context, _) {
+                  // Subscribe only to visual theme fields so status/actionStatus/failure updates never rebuild
+                  // the root MaterialApp.
+                  context.select<
+                    ThemeBloc,
+                    ({ThemeSelection light, ThemeSelection dark, ThemeMode mode, SystemColorSchemes? system})
+                  >(
+                    (bloc) => (
+                      light: bloc.state.light,
+                      dark: bloc.state.dark,
+                      mode: bloc.state.mode,
+                      system: bloc.state.system,
+                    ),
+                  );
+                  final ThemeState themeState = context.read<ThemeBloc>().state;
+                  return MaterialApp.router(
+                    debugShowCheckedModeBanner: false,
+                    localizationsDelegates: AppLocalizations.localizationsDelegates,
+                    supportedLocales: AppLocalizations.supportedLocales,
+                    builder: (context, child) {
+                      app_state.notchSize = MediaQuery.paddingOf(context).top;
+                      final ThemeData theme = Theme.of(context);
+                      return Theme(
+                        data: theme.copyWith(snackBarTheme: prismSnackBarThemeFor(context, theme.snackBarTheme)),
+                        // This builder is under MaterialApp's Localizations. The auto-rotate toasts read those messages,
+                        // so the listener cannot sit above _MyApp.
+                        child: LayoutPrefsScope(
+                          prefs: getIt<LayoutPrefsStore>(),
+                          child: AutoRotateSessionListener(
+                            child: DayNightSessionListener(
+                              child: FolderWriteFailureListener(
+                                child: ShakeToReportListener(
+                                  navigatorKey: _appRouter.navigatorKey,
+                                  child: ObsoleteVersionGate(
+                                    router: _appRouter,
+                                    child: child ?? const SizedBox.shrink(),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                  routerConfig: _appRouter.config(
-                    deepLinkTransformer: (uri) async => _deepLinkParser.transform(uri),
-                    deepLinkBuilder: _routerDeepLinkBuilder,
-                    navigatorObservers: () => [
-                      ...AnalyticsRuntime.buildNavigatorObservers(),
-                      if (MonitoringRuntime.reporter.isEnabled)
-                        SentryNavigatorObserver(enableAutoTransactions: false, ignoreRoutes: <String>['/']),
-                    ],
-                  ),
-                  showPerformanceOverlay: DebugFlags.instance.showPerformanceOverlay,
-                  showSemanticsDebugger: DebugFlags.instance.showSemanticsDebugger,
-                  theme: context.prismLightTheme(),
-                  darkTheme: context.prismDarkTheme(),
-                  themeMode: context.prismThemeMode(),
-                  themeAnimationDuration: context.motion(PrismDurations.base),
-                  themeAnimationCurve: PrismCurves.move,
-                ),
+                      );
+                    },
+                    routerConfig: _routerConfig,
+                    showPerformanceOverlay: DebugFlags.instance.showPerformanceOverlay,
+                    showSemanticsDebugger: DebugFlags.instance.showSemanticsDebugger,
+                    theme: prismThemeFor(themeState, Brightness.light),
+                    darkTheme: prismThemeFor(themeState, Brightness.dark),
+                    themeMode: themeState.mode,
+                    themeAnimationDuration: context.motion(PrismDurations.base),
+                    themeAnimationCurve: PrismCurves.move,
+                  );
+                },
               ),
             ),
           ),

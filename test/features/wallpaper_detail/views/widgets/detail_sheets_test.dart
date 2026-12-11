@@ -59,9 +59,14 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _drainToast(WidgetTester tester) => tester.pump(const Duration(seconds: 2));
 
 void main() {
+  final List<MethodCall> toasts = <MethodCall>[];
+
   setUpAll(() {
     final TestDefaultBinaryMessenger messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(const MethodChannel('PonnamKarthik/fluttertoast'), (_) async => true);
+    messenger.setMockMethodCallHandler(const MethodChannel('PonnamKarthik/fluttertoast'), (call) async {
+      toasts.add(call);
+      return true;
+    });
     messenger.setMockMethodCallHandler(
       const MethodChannel('dev.fluttercommunity.plus/package_info'),
       (_) async => <String, Object?>{
@@ -78,6 +83,7 @@ void main() {
     late FakeAppAnalytics recorded;
 
     setUp(() {
+      toasts.clear();
       recorded = FakeAppAnalytics();
       AnalyticsRuntime.instance = recorded;
     });
@@ -149,7 +155,7 @@ void main() {
       await _drainToast(tester);
     });
 
-    testWidgets('keeps the sheet open when the send fails', (tester) async {
+    testWidgets('stays open and surfaces an error toast when the send fails', (tester) async {
       final _FakeReports reports = await openSheet(tester, Result.error(const ServerFailure('Try later')));
 
       await tester.tap(find.text('Other'));
@@ -159,6 +165,14 @@ void main() {
 
       expect(reports.reasons, <String>['other']);
       expect(find.text('Report'), findsOneWidget);
+      expect(
+        toasts.any(
+          (call) =>
+              call.method == 'showToast' &&
+              (call.arguments as Map)['msg'] == 'Could not submit your report. Please try again.',
+        ),
+        isTrue,
+      );
       expect(recorded.events.whereType<ContentReportSubmitEvent>().single.result, BinaryResultValue.failure);
       await _drainToast(tester);
     });

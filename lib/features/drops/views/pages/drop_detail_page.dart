@@ -6,6 +6,7 @@ import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/views/pages/drop_preview_page.dart';
 import 'package:Prism/features/drops/views/widgets/drop_actions.dart';
+import 'package:Prism/features/drops/views/widgets/drop_chrome.dart';
 import 'package:Prism/features/drops/views/widgets/drop_header.dart';
 import 'package:Prism/features/drops/views/widgets/drop_wall_tiles.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -43,6 +44,12 @@ class _DropDetailView extends StatelessWidget {
         child: BlocConsumer<DropsBloc, DropsState>(
           listenWhen: (previous, current) => current.lastResult != null && current.lastResult != previous.lastResult,
           listener: (context, state) => toastUnlockResult(context, state.lastResult!),
+          buildWhen: (previous, current) =>
+              previous.status != current.status ||
+              previous.drop != current.drop ||
+              previous.isLive != current.isLive ||
+              previous.unlocked != current.unlocked ||
+              previous.busyKey != current.busyKey,
           builder: (context, state) {
             if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
               return const LoadingCards();
@@ -71,6 +78,10 @@ class _DropDetailView extends StatelessWidget {
                     busy: state.busyKey == DropsBloc.packKey,
                     onUnlockAll: () => askToUnlock(context, state, null),
                     onRename: app_state.isAdminUser() ? () => askToRenameDrop(context, drop) : null,
+                    timeTag: BlocSelector<DropsBloc, DropsState, DateTime>(
+                      selector: (s) => s.now,
+                      builder: (context, now) => DropTimeTag(drop: drop, now: now),
+                    ),
                   ),
                 ),
                 DropWallGrid(
