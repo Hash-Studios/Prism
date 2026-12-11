@@ -146,7 +146,18 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
           FavStatusChangedEvent(wallId: wall.id, provider: wall.source.legacyProviderString, isFavourite: desired),
         ),
       );
-      final bool isNowFav = _favoritesLocal.isWallFavourite(app_state.prismUser.id, wall.key);
+      bool isNowFav = _favoritesLocal.isWallFavourite(app_state.prismUser.id, wall.key);
+      if (mounted) {
+        final FavouriteWallsBloc? bloc = context.read<FavouriteWallsBloc?>();
+        if (bloc != null) {
+          final FavouriteWallsState blocState = bloc.state;
+          if (blocState.status == LoadStatus.success && blocState.userId == app_state.prismUser.id) {
+            isNowFav = blocState.containsKey(wall.key);
+          } else if (blocState.containsKey(wall.key)) {
+            isNowFav = true;
+          }
+        }
+      }
       if (isNowFav) {
         _followUp(() => widget.onFavourited?.call());
       }
