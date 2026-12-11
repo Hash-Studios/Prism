@@ -38,6 +38,7 @@ import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/data/repositories/palette_repository_impl.dart';
+import 'package:Prism/features/wallpaper_detail/domain/entities/variant_group.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/palette_entity.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/domain/repositories/palette_repository.dart';
@@ -309,20 +310,35 @@ void main() {
       expect((finalState.entity as PrismFeedItem).wallpaper.title, 'Canonical Enriched');
     });
 
-    test('LoadFromEntity rolls back to WallpaperDetailError and tracks failure when canonical fails', () async {
-      final FeedItemEntity feedEntity = _prismWall('deleted-wall');
-      final Completer<Result<PrismWallpaper?>> canonicalGate = Completer<Result<PrismWallpaper?>>();
-      when(() => prismRepo.fetchCanonicalById('deleted-wall')).thenAnswer((_) => canonicalGate.future);
+    test('LoadFromEntity keeps Loaded on NetworkFailure and transitions to Error on not-found', () async {
+      final FeedItemEntity feedEntity = _prismWall('transient-wall');
+      final Completer<Result<PrismWallpaper?>> netGate = Completer<Result<PrismWallpaper?>>();
+      when(() => prismRepo.fetchCanonicalById('transient-wall')).thenAnswer((_) => netGate.future);
 
       bloc.add(LoadFromEntity(entity: feedEntity));
       await pumpEventQueue();
       expect(bloc.state, isA<WallpaperDetailLoaded>());
 
-      canonicalGate.complete(Result.error(const NetworkFailure('wall removed')));
+      netGate.complete(Result.error(const NetworkFailure('offline')));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<WallpaperDetailLoaded>());
+      expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isFalse);
+      expect(fakeAnalytics.events.whereType<WallOpenFailedEvent>(), hasLength(1));
+
+      // Non-network failure (e.g. deleted / unreviewed / not found) transitions to error.
+      final FeedItemEntity deletedEntity = _prismWall('deleted-wall');
+      when(
+        () => prismRepo.fetchCanonicalById('deleted-wall'),
+      ).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
+      when(
+        () => prismRepo.fetchCanonicalByDocumentId('deleted-wall'),
+      ).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
+
+      bloc.add(LoadFromEntity(entity: deletedEntity));
       await pumpEventQueue();
 
       expect(bloc.state, isA<WallpaperDetailError>());
-      expect(fakeAnalytics.events.whereType<WallOpenFailedEvent>(), hasLength(1));
     });
 
     test('rapid LoadFromEntity discards stale canonical completion via generation guard', () async {
@@ -352,9 +368,12 @@ void main() {
       expect((bloc.state as WallpaperDetailLoaded).entity.id, 'w2');
     });
 
-    test('documentId entity calls fetchCanonicalByDocumentId directly without burning fetchCanonicalById', () async {
+    test('documentId entity tries fetchCanonicalById first and falls back to fetchCanonicalByDocumentId', () async {
       final FeedItemEntity docIdWall = _prismWall('doc-abc', firestoreDocumentId: 'doc-abc');
       final PrismWallpaper canonical = _prismWallpaper('real-id', firestoreDocumentId: 'doc-abc', title: 'Loaded');
+      when(
+        () => prismRepo.fetchCanonicalById('doc-abc'),
+      ).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
       when(
         () => prismRepo.fetchCanonicalByDocumentId('doc-abc'),
       ).thenAnswer((_) async => Result.success<PrismWallpaper?>(canonical));
@@ -364,8 +383,33 @@ void main() {
 
       expect(bloc.state, isA<WallpaperDetailLoaded>());
       expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isFalse);
+      verify(() => prismRepo.fetchCanonicalById('doc-abc')).called(1);
       verify(() => prismRepo.fetchCanonicalByDocumentId('doc-abc')).called(1);
-      verifyNever(() => prismRepo.fetchCanonicalById(any()));
+    });
+
+    test('late canonical reply does not overwrite a colour variant selected by the user', () async {
+      final PrismWallpaper baseWall = _prismWallpaper('w-base', title: 'Base');
+      final PrismWallpaper variantWall = _prismWallpaper('w-var', title: 'Variant');
+      final FeedItemEntity base = PrismFeedItem(id: 'w-base', wallpaper: baseWall);
+      final FeedItemEntity variant = PrismFeedItem(id: 'w-var', wallpaper: variantWall);
+      final VariantGroup group = VariantGroup(id: 'grp-1', walls: <PrismWallpaper>[baseWall, variantWall]);
+      final Completer<Result<PrismWallpaper?>> canonicalGate = Completer<Result<PrismWallpaper?>>();
+      when(() => prismRepo.fetchCanonicalById('w-base')).thenAnswer((_) => canonicalGate.future);
+
+      bloc.add(LoadFromEntity(entity: base));
+      await pumpEventQueue();
+      expect((bloc.state as WallpaperDetailLoaded).entity.id, 'w-base');
+
+      // User picks a colour variant before canonical refresh finishes.
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(WallpaperDetailLoaded(entity: variant, variants: group, canonicalRefreshing: true));
+
+      canonicalGate.complete(Result.success<PrismWallpaper?>(_prismWallpaper('w-base', title: 'Base Canonical')));
+      await pumpEventQueue();
+
+      final WallpaperDetailLoaded after = bloc.state as WallpaperDetailLoaded;
+      expect(after.entity.id, 'w-var');
+      expect(after.canonicalRefreshing, isFalse);
     });
   });
 
@@ -783,7 +827,7 @@ void main() {
       }
     });
 
-    testWidgets('_FeedBrowser prefetches [target-1, target+1, target+2] and keeps 3-page window with TickerMode', (
+    testWidgets('_FeedBrowser prefetches [target-1, target+1, target+2] without mounting offstage blocs', (
       tester,
     ) async {
       final List<FeedItemEntity> walls = List<FeedItemEntity>.generate(5, (i) => _prismWall('w$i'));
@@ -818,14 +862,13 @@ void main() {
       verify(() => paletteRepo.generatePalette('https://example.com/w2-thumb.jpg')).called(1);
       verify(() => paletteRepo.generatePalette('https://example.com/w3-thumb.jpg')).called(1);
 
-      // 3 pages [0, 1, 2] are mounted in the tree (including offstage neighbours), with TickerMode enabled only on active!
+      // Only the active page is mounted at rest (no hidden offstage neighbours firing extra blocs/views).
       final List<TickerMode> tickers = tester
           .widgetList<TickerMode>(find.byType(TickerMode, skipOffstage: false))
           .where((t) => t.child is HeroMode)
           .toList();
-      expect(tickers, hasLength(3));
-      expect(tickers.where((t) => t.enabled), hasLength(1));
-      expect(tickers.where((t) => !t.enabled), hasLength(2));
+      expect(tickers, hasLength(1));
+      expect(tickers.single.enabled, isTrue);
 
       await tester.pumpWidget(const SizedBox());
     });

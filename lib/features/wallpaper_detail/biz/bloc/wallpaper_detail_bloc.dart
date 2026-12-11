@@ -214,13 +214,9 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     _fetchAndUpdateViews(event.entity);
 
     if (needsCanonicalRefresh) {
-      final bool documentId = switch (event.entity) {
-        PrismFeedItem(:final wallpaper) => wallpaper.firestoreDocumentId == event.entity.id,
-        _ => false,
-      };
       await Future.wait([
         _loadPalette(event.entity, emit, event.localFilePath),
-        _revalidatePrismEntity(event: event, emit: emit, generation: generation, documentId: documentId),
+        _revalidatePrismEntity(event: event, emit: emit, generation: generation),
       ]);
       return;
     }
@@ -235,13 +231,15 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     required LoadFromEntity event,
     required Emitter<WallpaperDetailState> emit,
     required int generation,
-    required bool documentId,
   }) async {
     bool documentIdFallbackRan = false;
+    final bool documentId = switch (event.entity) {
+      PrismFeedItem(:final wallpaper) => wallpaper.firestoreDocumentId == event.entity.id,
+      _ => false,
+    };
     final result = await _fetchWallpaper(
       wallId: event.entity.id,
       source: event.entity.source,
-      preferDocumentId: documentId,
       allowDocumentIdFallback: documentId,
       onDocumentIdFallback: () => documentIdFallbackRan = true,
     );
@@ -259,7 +257,14 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
         ),
       );
       if (!emit.isDone && !_closing && generation == _loadGeneration) {
-        emit(WallpaperDetailError(failure: _loadErrorKind(failure), thumbnailUrl: event.entity.thumbnailUrl));
+        if (failure is NetworkFailure) {
+          final WallpaperDetailState latest = state;
+          if (latest is WallpaperDetailLoaded && _sameVisit(latest, event.entity)) {
+            emit(latest.copyWith(canonicalRefreshing: false));
+          }
+        } else {
+          emit(WallpaperDetailError(failure: _loadErrorKind(failure), thumbnailUrl: event.entity.thumbnailUrl));
+        }
       }
       return;
     }
@@ -267,6 +272,11 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     final FeedItemEntity canonical = result.data!;
     final WallpaperDetailState latest = state;
     if (latest is! WallpaperDetailLoaded || !_sameVisit(latest, event.entity)) return;
+    // If the user already switched to a colour variant while canonical was in flight, keep their choice.
+    if (latest.entity.id != event.entity.id) {
+      emit(latest.copyWith(canonicalRefreshing: false));
+      return;
+    }
     final bool hadVariants = switch (event.entity) {
       PrismFeedItem(:final wallpaper) => wallpaper.variantGroupId != null,
       _ => false,

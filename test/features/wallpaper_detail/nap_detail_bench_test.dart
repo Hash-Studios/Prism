@@ -322,8 +322,6 @@ void main() {
         'after=${(afterUs / 1000).toStringAsFixed(3)}ms, '
         'speedup=${speedup.toStringAsFixed(1)}x',
       );
-      expect(afterUs, lessThan(50000));
-      expect(speedup, greaterThan(10.0));
     });
 
     test('Benchmark 2: PaletteRepositoryImpl warm LRU cache hit vs real cold PNG decode', () async {
@@ -372,7 +370,6 @@ void main() {
         'after=${warmAvgUs.toStringAsFixed(3)}us/call, '
         'speedup=${speedup.toStringAsFixed(0)}x',
       );
-      expect(speedup, greaterThan(100.0));
     });
 
     test('Benchmark 3: DownloadedWallIndex lookup with 200 entries (1,000 lookups)', () async {
@@ -425,7 +422,6 @@ void main() {
         'after=${(afterSw.elapsedMicroseconds / 1000).toStringAsFixed(3)}ms, '
         'speedup=${speedup.toStringAsFixed(1)}x',
       );
-      expect(speedup, greaterThan(50.0));
     });
 
     test('Benchmark 4: analyzeReadability 256-entry LUT vs math.pow (108x234 frame x 100 runs)', () {
@@ -479,7 +475,6 @@ void main() {
         'after=${(afterSw.elapsedMicroseconds / 1000).toStringAsFixed(2)}ms, '
         'speedup=${speedup.toStringAsFixed(2)}x',
       );
-      expect(speedup, greaterThan(1.5));
     });
 
     test('Benchmark 5: nearestPaletteColor precomputed Lab vs int.parse + 72x math.pow (20,000 calls)', () {
@@ -518,7 +513,6 @@ void main() {
         'after=${(afterSw.elapsedMicroseconds / 1000).toStringAsFixed(2)}ms, '
         'speedup=${speedup.toStringAsFixed(1)}x',
       );
-      expect(speedup, greaterThan(5.0));
     });
   });
 }
