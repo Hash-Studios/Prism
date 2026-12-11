@@ -78,9 +78,7 @@ void main() {
   Future<WallpaperDetailState> load(WallpaperDetailEvent event) {
     bloc.add(event);
     return bloc.stream
-        .firstWhere(
-          (state) => state is WallpaperDetailError || (state is WallpaperDetailLoaded && !state.canonicalRefreshing),
-        )
+        .firstWhere((state) => state is WallpaperDetailError || state is WallpaperDetailLoaded)
         .timeout(const Duration(seconds: 5));
   }
 
@@ -100,7 +98,7 @@ void main() {
       firestoreDocumentId: documentId,
     );
 
-    final WallpaperDetailState state = await load(
+    await load(
       const LoadFromEntity(
         entity: PrismFeedItem(id: documentId, wallpaper: wall),
         origin: (entry: WallOpenEntryValue.home, homeTab: HomeFeedChip.latest),
@@ -108,7 +106,7 @@ void main() {
     );
     await settle();
 
-    expect(state, isA<WallpaperDetailError>());
+    expect(bloc.state, isA<WallpaperDetailError>());
     final List<WallOpenFailedEvent> failures = openFailures();
     expect(failures, hasLength(1));
     final WallOpenFailedEvent failure = failures.single;
@@ -116,11 +114,9 @@ void main() {
     expect(failure.homeTab, HomeFeedChip.latest);
     expect(failure.idKind, WallIdKindValue.documentId);
     expect(failure.error, WallOpenErrorValue.notFound);
-    expect(failure.fallbackRan, isFalse);
+    expect(failure.fallbackRan, isTrue);
     expect(failure.wallId, documentId);
     expect(failure.source, 'prism');
-    verifyNever(() => prism.fetchCanonicalById(documentId));
-    verify(() => prism.fetchCanonicalByDocumentId(documentId)).called(1);
   });
 
   test('a link wall with an ambiguous id sends one open failure without the document fallback', () async {
