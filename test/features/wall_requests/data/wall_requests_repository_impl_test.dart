@@ -198,4 +198,60 @@ void main() {
       );
     });
   });
+
+  group('list cache', () {
+    test('returns cached rows within 60s TTL, expires after 60s, and patches on mutations', () async {
+      DateTime now = DateTime.utc(2026, 10, 28, 12);
+      final WallRequestsRepositoryImpl cachedRepo = WallRequestsRepositoryImpl.withCaller((
+        String name,
+        Map<String, Object?> data,
+      ) {
+        names.add(name);
+        payloads.add(data);
+        return respond(name, data);
+      }, now: () => now);
+      respond = (String name, Map<String, Object?> data) async => switch (name) {
+        'listWallRequests' => <Object?, Object?>{
+          'requests': <Object?>[
+            <Object?, Object?>{..._requestMap(), 'status': 'open', 'voted': false, 'voteCount': 3},
+          ],
+        },
+        'setWallRequestVote' => <Object?, Object?>{'voted': true, 'voteCount': 4},
+        'setWallRequestHidden' => null,
+        'createWallRequest' => <Object?, Object?>{
+          'status': 'created',
+          'request': <Object?, Object?>{..._requestMap(id: 'r2', text: 'New wall'), 'status': 'open', 'voteCount': 1},
+        },
+        _ => null,
+      };
+
+      final List<WallRequest> first = await cachedRepo.list(WallRequestTab.top);
+      final List<WallRequest> second = await cachedRepo.list(WallRequestTab.top);
+      expect(first, hasLength(1));
+      expect(second, hasLength(1));
+      expect(names.where((n) => n == 'listWallRequests'), hasLength(1));
+
+      await cachedRepo.setVote('r1', vote: true);
+      final List<WallRequest> afterVote = await cachedRepo.list(WallRequestTab.top);
+      expect(afterVote.single.voted, isTrue);
+      expect(afterVote.single.voteCount, 4);
+      expect(names.where((n) => n == 'listWallRequests'), hasLength(1));
+
+      await cachedRepo.setHidden('r1', hidden: true);
+      expect((await cachedRepo.list(WallRequestTab.top)).single.hidden, isTrue);
+
+      await cachedRepo.create(text: 'New wall', tags: const <String>[]);
+      expect((await cachedRepo.list(WallRequestTab.top)).map((r) => r.id), contains('r2'));
+      expect(names.where((n) => n == 'listWallRequests'), hasLength(1));
+
+      // Force refresh bypasses TTL.
+      await cachedRepo.list(WallRequestTab.top, forceRefresh: true);
+      expect(names.where((n) => n == 'listWallRequests'), hasLength(2));
+
+      // Advancing past 60s expires the cache.
+      now = now.add(const Duration(seconds: 61));
+      await cachedRepo.list(WallRequestTab.top);
+      expect(names.where((n) => n == 'listWallRequests'), hasLength(3));
+    });
+  });
 }

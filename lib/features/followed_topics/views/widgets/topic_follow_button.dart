@@ -39,7 +39,7 @@ class _FollowButton extends StatefulWidget {
 
 class _FollowButtonState extends State<_FollowButton> {
   final FollowedTopicsStore _store = getIt<FollowedTopicsStore>();
-  bool _busy = false;
+  bool _signingIn = false;
   String? _hintUserId;
 
   @override
@@ -57,37 +57,39 @@ class _FollowButtonState extends State<_FollowButton> {
     await _store.markSeen(widget.topic);
   }
 
-  Future<void> _toggle() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  Future<void> _toggle({required bool wantFollow}) async {
+    if (_signingIn) return;
     final AppLocalizations l10n = context.l10n;
     final FollowedTopic topic = widget.topic;
     final String name = topic.title(l10n);
-    // Decided before sign-in: an account that already follows the topic must not unfollow it on this tap.
-    final bool follow = !_store.isFollowed(topic);
-    try {
-      if (!await requireSignedInAction(context) || !mounted) return;
-      await _store.ensureLoaded();
-      if (!follow) {
-        if (await _store.unfollow(topic)) {
-          unawaited(analytics.track(TopicUnfollowedEvent(kind: topic.kind.name, topicId: topic.id)));
-        } else {
-          toasts.error(l10n.topicFollowFailed);
-        }
-        return;
+    if (!app_state.prismUser.loggedIn) {
+      setState(() => _signingIn = true);
+      try {
+        if (!await requireSignedInAction(context) || !mounted) return;
+        await _store.ensureLoaded();
+      } finally {
+        if (mounted) setState(() => _signingIn = false);
       }
-      if (_store.isFollowed(topic)) return;
-      switch (await _store.follow(topic)) {
-        case TopicFollowResult.done:
-          unawaited(analytics.track(TopicFollowedEvent(kind: topic.kind.name, topicId: topic.id)));
-          toasts.success(l10n.topicFollowedToast(name));
-        case TopicFollowResult.limit:
-          toasts.error(l10n.topicFollowLimit(FollowedTopic.maxFollowed));
-        case TopicFollowResult.failed:
-          toasts.error(l10n.topicFollowFailed);
+      if (!mounted) return;
+    }
+    if (!wantFollow) {
+      if (!_store.isFollowed(topic)) return;
+      if (await _store.unfollow(topic)) {
+        unawaited(analytics.track(TopicUnfollowedEvent(kind: topic.kind.name, topicId: topic.id)));
+      } else {
+        toasts.error(l10n.topicFollowFailed);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    if (_store.isFollowed(topic)) return;
+    switch (await _store.follow(topic)) {
+      case TopicFollowResult.done:
+        unawaited(analytics.track(TopicFollowedEvent(kind: topic.kind.name, topicId: topic.id)));
+        toasts.success(l10n.topicFollowedToast(name));
+      case TopicFollowResult.limit:
+        toasts.error(l10n.topicFollowLimit(FollowedTopic.maxFollowed));
+      case TopicFollowResult.failed:
+        toasts.error(l10n.topicFollowFailed);
     }
   }
 
@@ -99,17 +101,21 @@ class _FollowButtonState extends State<_FollowButton> {
       builder: (context, _) {
         final bool following = _store.isFollowed(widget.topic);
         final String name = widget.topic.title(l10n);
+        final bool wantFollow = !following;
         return FeatureHint(
           id: HintId.followCategory,
           enabled:
-              _hintUserId == app_state.prismUser.id && widget.topic.kind == TopicKind.category && !following && !_busy,
+              _hintUserId == app_state.prismUser.id &&
+              widget.topic.kind == TopicKind.category &&
+              !following &&
+              !_signingIn,
           child: Semantics(
             container: true,
             button: true,
-            enabled: !_busy,
+            enabled: !_signingIn,
             toggled: following,
             label: following ? l10n.topicUnfollowHint(name) : l10n.topicFollowHint(name),
-            onTap: _busy ? null : () => unawaited(_toggle()),
+            onTap: _signingIn ? null : () => unawaited(_toggle(wantFollow: wantFollow)),
             excludeSemantics: true,
             child: AnimatedSwitcher(
               duration: context.motion(PrismDurations.fast),
@@ -119,7 +125,7 @@ class _FollowButtonState extends State<_FollowButton> {
                 icon: following ? Icons.check_rounded : Icons.add_rounded,
                 variant: following ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
                 size: PrismButtonSize.compact,
-                onPressed: _busy ? null : () => unawaited(_toggle()),
+                onPressed: _signingIn ? null : () => unawaited(_toggle(wantFollow: wantFollow)),
               ),
             ),
           ),

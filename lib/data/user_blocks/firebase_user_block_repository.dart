@@ -205,7 +205,7 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
     }..removeWhere((uid) => uid.isEmpty);
     for (final entry in records.entries.where((entry) => entry.key.startsWith('$userId::'))) {
       final operation = entry.value;
-      if (operation['status'] == 'synced') continue;
+      if (operation['status'] != 'pending') continue;
       final targetId = (operation['targetId']?.toString() ?? '').trim();
       if (targetId.isEmpty) continue;
       if (operation['desired'] == true) {
@@ -362,6 +362,9 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
     } on cf.FirebaseFunctionsException catch (e) {
       if (_isPermanentBlockFailure(e)) {
         await _updateBlockIntent(uid, tid, operationId, status: 'rejected', error: e.message ?? e.code);
+        if (_isCurrentSession(uid, generation)) {
+          await _publishMergedSnapshot(uid, generation);
+        }
         return Result.error(ServerFailure(e.message ?? 'The block was rejected by the server.'));
       }
       logger.w('Block remains local and pending server retry.', tag: 'UserBlocks', error: e);
@@ -403,6 +406,9 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
     } on cf.FirebaseFunctionsException catch (e) {
       if (_isPermanentBlockFailure(e)) {
         await _updateBlockIntent(uid, tid, operationId, status: 'rejected', error: e.message ?? e.code);
+        if (_isCurrentSession(uid, generation)) {
+          await _publishMergedSnapshot(uid, generation);
+        }
         return Result.error(ServerFailure(e.message ?? 'The unblock was rejected by the server.'));
       }
       logger.w('Unblock remains local and pending server retry.', tag: 'UserBlocks', error: e);
@@ -464,7 +470,7 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
             if (!sent) continue;
             if (cancellation.isCompleted || _activeUserId != userId || _session.currentUser.id != userId) return;
           } on cf.FirebaseFunctionsException catch (error) {
-            final bool rejected = error.code == 'permission-denied' || error.code == 'invalid-argument';
+            final bool rejected = _isPermanentBlockFailure(error);
             await _updateBlockIntent(
               userId,
               targetId,
@@ -472,6 +478,9 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
               status: rejected ? 'rejected' : 'pending',
               error: error.message ?? error.code,
             );
+            if (rejected && _isCurrentSession(userId, generation)) {
+              await _publishMergedSnapshot(userId, generation);
+            }
           } catch (error) {
             await _updateBlockIntent(userId, targetId, operationId, status: 'pending', error: error.toString());
           }

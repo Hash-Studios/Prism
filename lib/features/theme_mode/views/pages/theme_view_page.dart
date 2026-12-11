@@ -56,12 +56,9 @@ class _ThemeViewState extends State<ThemeView> {
   }
 
   void _applySystemAccent(SystemAccent accent) {
-    if (context.prismLightAccentValue(listen: false) != accent.light.toARGB32()) {
-      context.setPrismLightAccent(accent.light);
-    }
-    if (context.prismDarkAccentValue(listen: false) != accent.dark.toARGB32()) {
-      context.setPrismDarkAccent(accent.dark);
-    }
+    final bool lightChanged = context.prismLightAccentValue(listen: false) != accent.light.toARGB32();
+    final bool darkChanged = context.prismDarkAccentValue(listen: false) != accent.dark.toARGB32();
+    context.setPrismAccents(light: lightChanged ? accent.light : null, dark: darkChanged ? accent.dark : null);
   }
 
   Future<void> _setMatchSystemAccent(bool enabled) async {

@@ -7,6 +7,7 @@ import 'package:Prism/features/followed_topics/domain/entities/followed_topic.da
 import 'package:Prism/features/followed_topics/views/topic_copy.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
+import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -54,16 +55,16 @@ class _FollowingRowState extends State<_FollowingRow> with WidgetsBindingObserve
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<LayoutPrefs>(
-      valueListenable: getIt<LayoutPrefsStore>(),
-      builder: (context, prefs, _) => ListenableBuilder(
-        listenable: _store,
-        builder: (context, _) {
-          final List<FollowedTopic> topics = _store.topics;
-          if (!prefs.followingRow || topics.isEmpty) return const SizedBox.shrink();
-          return _Row(topics: topics, store: _store);
-        },
-      ),
+    final LayoutPrefs? scoped = LayoutPrefsScope.maybeOf(context, LayoutAspect.followingRow);
+    final bool showFollowingRow = scoped?.followingRow ?? getIt<LayoutPrefsStore>().value.followingRow;
+    if (!showFollowingRow) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        final List<FollowedTopic> topics = _store.topics;
+        if (topics.isEmpty) return const SizedBox.shrink();
+        return _Row(topics: topics, store: _store);
+      },
     );
   }
 }

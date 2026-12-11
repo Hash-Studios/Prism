@@ -6,6 +6,8 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
+// ignore: depend_on_referenced_packages
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_firestore_client.dart';
@@ -79,7 +81,7 @@ void main() {
     await layout.update(
       layout.value.copyWith(density: WallGridDensity.compact).withTabVisible(NavTab.rewards, visible: false),
     );
-    await pumpEventQueue();
+    await layout.flushPendingPush();
 
     expect(firestore.writes.single.op, 'update');
     expect(firestore.writes.single.collection, FirebaseCollections.usersV2);
@@ -125,7 +127,7 @@ void main() {
     final LayoutPrefsStore layout = newStore();
 
     await layout.update(layout.value.copyWith(oneHanded: true));
-    await pumpEventQueue();
+    await layout.flushPendingPush();
 
     final Map<String, Object?> pushed = firestore.writes.single.data!['layoutPrefs'] as Map<String, Object?>;
     expect(pushed['oneHanded'], isTrue);
@@ -262,5 +264,29 @@ void main() {
 
     expect(layout.value.density, WallGridDensity.compact);
     expect(newStore().value.density, WallGridDensity.compact);
+  });
+
+  test('debounces rapid layout updates into one latest-only Firestore write after 350ms', () {
+    fakeAsync((FakeAsync async) {
+      app_state.prismUser = profileUser();
+      final LayoutPrefsStore layout = newStore();
+
+      unawaited(layout.update(layout.value.copyWith(density: WallGridDensity.compact)));
+      async.elapse(const Duration(milliseconds: 100));
+      unawaited(layout.update(layout.value.copyWith(density: WallGridDensity.large)));
+      async.elapse(const Duration(milliseconds: 100));
+      unawaited(layout.update(layout.value.copyWith(density: WallGridDensity.comfortable, oneHanded: true)));
+      async.flushMicrotasks();
+      expect(firestore.writes, isEmpty);
+
+      async.elapse(const Duration(milliseconds: 350));
+      async.flushMicrotasks();
+
+      expect(firestore.writes, hasLength(1));
+      final Map<String, Object?> pushed = firestore.writes.single.data!['layoutPrefs'] as Map<String, Object?>;
+      expect(pushed['density'], 'comfortable');
+      expect(pushed['oneHanded'], isTrue);
+      layout.dispose();
+    });
   });
 }

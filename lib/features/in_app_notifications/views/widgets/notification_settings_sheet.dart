@@ -63,6 +63,8 @@ class NotificationSettingsSheet extends StatefulWidget {
   State<NotificationSettingsSheet> createState() => _NotificationSettingsSheetState();
 }
 
+enum _NotifToggle { wotd, drops, followers, posts, folders, topics, recommendations, streakReminders }
+
 class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> with WidgetsBindingObserver {
   final SettingsLocalDataSource _settingsLocal = getIt<SettingsLocalDataSource>();
   late bool _wotd = _settingsLocal.get<bool>(PersistenceKeys.notifWotd, defaultValue: true);
@@ -74,6 +76,10 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
   late bool _folders = _readPref(NotificationPrefKeys.folders);
   late bool _topics = _readPref(NotificationPrefKeys.topics);
 
+  late final Map<_NotifToggle, bool> _confirmed;
+  final Map<_NotifToggle, bool> _desired = <_NotifToggle, bool>{};
+  final Set<_NotifToggle> _inFlight = <_NotifToggle>{};
+
   bool? _permissionGranted;
 
   bool _readPref(String key) => _settingsLocal.get<bool>(key, defaultValue: true);
@@ -81,6 +87,16 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
   @override
   void initState() {
     super.initState();
+    _confirmed = <_NotifToggle, bool>{
+      _NotifToggle.wotd: _wotd,
+      _NotifToggle.drops: _drops,
+      _NotifToggle.followers: _followers,
+      _NotifToggle.posts: _posts,
+      _NotifToggle.folders: _folders,
+      _NotifToggle.topics: _topics,
+      _NotifToggle.recommendations: _recommendations,
+      _NotifToggle.streakReminders: _streakReminders,
+    };
     WidgetsBinding.instance.addObserver(this);
     _refreshPermission();
   }
@@ -121,9 +137,9 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     return granted;
   }
 
-  /// Applies a switch change. Turning a switch on first makes sure the system allows notifications. A guest can
-  /// still turn a signed-in switch off on this device.
-  Future<void> _change(bool value, Future<void> Function() change, {bool needsSignIn = false}) async {
+  /// Applies a switch change at 0ms (after permission check when enabling). A guest can still turn a signed-in switch
+  /// off on this device. Rapid toggles coalesce per switch with latest-intent-wins background sync.
+  void _change(_NotifToggle toggle, bool value, {bool needsSignIn = false}) {
     if (value && needsSignIn && !app_state.prismUser.loggedIn) {
       analytics.track(
         const NotificationActionBlockedEvent(
@@ -134,9 +150,103 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
       toasts.error(context.l10n.notifSignInToChange);
       return;
     }
-    if (value && !await _ensurePermission()) return;
-    await change();
+    if (!value || _permissionGranted == true) {
+      _applyOptimistic(toggle, value);
+      return;
+    }
+    unawaited(_checkPermissionAndApply(toggle, value));
   }
+
+  Future<void> _checkPermissionAndApply(_NotifToggle toggle, bool value) async {
+    if (!await _ensurePermission() || !mounted) return;
+    _applyOptimistic(toggle, value);
+  }
+
+  void _setLocalValue(_NotifToggle toggle, bool value) {
+    switch (toggle) {
+      case _NotifToggle.wotd:
+        _wotd = value;
+      case _NotifToggle.drops:
+        _drops = value;
+      case _NotifToggle.followers:
+        _followers = value;
+        if (!value) _posts = false;
+      case _NotifToggle.posts:
+        _posts = value;
+      case _NotifToggle.folders:
+        _folders = value;
+      case _NotifToggle.topics:
+        _topics = value;
+      case _NotifToggle.recommendations:
+        _recommendations = value;
+      case _NotifToggle.streakReminders:
+        _streakReminders = value;
+    }
+  }
+
+  String _prefKeyFor(_NotifToggle toggle) => switch (toggle) {
+    _NotifToggle.wotd => PersistenceKeys.notifWotd,
+    _NotifToggle.drops => NotificationPrefKeys.drops,
+    _NotifToggle.followers => NotificationPrefKeys.followers,
+    _NotifToggle.posts => NotificationPrefKeys.posts,
+    _NotifToggle.folders => NotificationPrefKeys.folders,
+    _NotifToggle.topics => NotificationPrefKeys.topics,
+    _NotifToggle.recommendations => NotificationPrefKeys.recommendations,
+    _NotifToggle.streakReminders => NotificationPrefKeys.streakReminders,
+  };
+
+  void _applyOptimistic(_NotifToggle toggle, bool value) {
+    final String errorMessage = context.l10n.errorNetwork;
+    setState(() => _setLocalValue(toggle, value));
+    _desired[toggle] = value;
+    if (toggle == _NotifToggle.followers && !value) {
+      _desired.remove(_NotifToggle.posts);
+    }
+    unawaited(_drainToggle(toggle, errorMessage: errorMessage));
+  }
+
+  Future<void> _drainToggle(_NotifToggle toggle, {required String errorMessage}) async {
+    if (!_inFlight.add(toggle)) return;
+    try {
+      while (_desired.containsKey(toggle)) {
+        final bool target = _desired.remove(toggle)!;
+        try {
+          await _persistToggle(toggle, target);
+          _confirmed[toggle] = target;
+          if (toggle == _NotifToggle.followers && !target) {
+            _confirmed[_NotifToggle.posts] = false;
+          }
+        } catch (_) {
+          if (!_desired.containsKey(toggle)) {
+            final bool reverted = _confirmed[toggle] ?? true;
+            if (mounted) {
+              setState(() {
+                _setLocalValue(toggle, reverted);
+                if (toggle == _NotifToggle.followers && reverted) {
+                  _posts = _confirmed[_NotifToggle.posts] ?? true;
+                }
+              });
+            }
+            unawaited(_settingsLocal.set(_prefKeyFor(toggle), reverted).catchError((Object _) {}));
+            toasts.error(errorMessage);
+          }
+        }
+      }
+    } finally {
+      _inFlight.remove(toggle);
+    }
+  }
+
+  Future<void> _persistToggle(_NotifToggle toggle, bool value) => switch (toggle) {
+    _NotifToggle.wotd => _setWotd(value),
+    _NotifToggle.drops => _setDrops(value),
+    _NotifToggle.followers => _setFollowers(value),
+    _NotifToggle.posts => _setPosts(value),
+    _NotifToggle.folders => _setFolders(value),
+    _NotifToggle.topics => _setTopics(value),
+    _NotifToggle.recommendations => _setRecommendations(value),
+    _NotifToggle.streakReminders => _setStreakReminders(value),
+  };
 
   Widget _permissionBanner() {
     final ColorScheme cs = Theme.of(context).colorScheme;
@@ -207,14 +317,14 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 title: context.l10n.notifSettingWotd,
                 subtitle: context.l10n.notifSettingWotdDescription,
                 value: _wotd,
-                onChanged: (bool value) => _change(value, () => _setWotd(value)),
+                onChanged: (bool value) => _change(_NotifToggle.wotd, value),
               ),
               _toggle(
                 icon: Icons.auto_awesome_rounded,
                 title: context.l10n.notifSettingDrops,
                 subtitle: context.l10n.notifSettingDropsDescription,
                 value: _drops,
-                onChanged: (bool value) => _change(value, () => _setDrops(value)),
+                onChanged: (bool value) => _change(_NotifToggle.drops, value),
               ),
               _toggle(
                 icon: Icons.person_add_rounded,
@@ -222,7 +332,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 subtitle: context.l10n.notifSettingFollowersDescription,
                 value: _followers,
                 needsSignIn: true,
-                onChanged: (bool value) => _change(value, () => _setFollowers(value), needsSignIn: true),
+                onChanged: (bool value) => _change(_NotifToggle.followers, value, needsSignIn: true),
               ),
               _toggle(
                 icon: Icons.photo_library_rounded,
@@ -230,9 +340,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 subtitle: context.l10n.notifSettingPostsDescription,
                 value: _posts,
                 needsSignIn: true,
-                onChanged: _followers
-                    ? (bool value) => _change(value, () => _setPosts(value), needsSignIn: true)
-                    : null,
+                onChanged: _followers ? (bool value) => _change(_NotifToggle.posts, value, needsSignIn: true) : null,
               ),
               _toggle(
                 icon: Icons.folder_special_rounded,
@@ -240,7 +348,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 subtitle: context.l10n.notifSettingFoldersDescription,
                 value: _folders,
                 needsSignIn: true,
-                onChanged: (bool value) => _change(value, () => _setFolders(value), needsSignIn: true),
+                onChanged: (bool value) => _change(_NotifToggle.folders, value, needsSignIn: true),
               ),
               _toggle(
                 icon: Icons.interests_rounded,
@@ -248,14 +356,14 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 subtitle: context.l10n.notifSettingTopicsDescription,
                 value: _topics,
                 needsSignIn: true,
-                onChanged: (bool value) => _change(value, () => _setTopics(value), needsSignIn: true),
+                onChanged: (bool value) => _change(_NotifToggle.topics, value, needsSignIn: true),
               ),
               _toggle(
                 icon: Icons.lightbulb_rounded,
                 title: context.l10n.notifSettingRecommendations,
                 subtitle: context.l10n.notifSettingRecommendationsDescription,
                 value: _recommendations,
-                onChanged: (bool value) => _change(value, () => _setRecommendations(value)),
+                onChanged: (bool value) => _change(_NotifToggle.recommendations, value),
               ),
               _toggle(
                 icon: Icons.local_fire_department_rounded,
@@ -263,7 +371,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 subtitle: context.l10n.notifSettingStreaksDescription,
                 value: _streakReminders,
                 needsSignIn: true,
-                onChanged: (bool value) => _change(value, () => _setStreakReminders(value), needsSignIn: true),
+                onChanged: (bool value) => _change(_NotifToggle.streakReminders, value, needsSignIn: true),
               ),
             ],
           ),
@@ -274,7 +382,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setFollowers(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.followers, value);
-    if (mounted) setState(() => _followers = value);
     unawaited(FcmTokenService.instance.saveFollowerAlerts(userId: app_state.prismUser.id, enabled: value));
     analytics.track(
       NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.followers, value: value),
@@ -297,7 +404,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
       );
     } else {
       await _settingsLocal.set(NotificationPrefKeys.posts, false);
-      if (mounted) setState(() => _posts = false);
       analytics.track(
         const NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.posts, value: false),
       );
@@ -307,28 +413,24 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setPosts(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.posts, value);
-    if (mounted) setState(() => _posts = value);
     analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.posts, value: value));
     unawaited(FcmTokenService.instance.savePostAlerts(userId: app_state.prismUser.id, enabled: value));
   }
 
   Future<void> _setFolders(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.folders, value);
-    if (mounted) setState(() => _folders = value);
     analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.folders, value: value));
     unawaited(FcmTokenService.instance.saveFolderAlerts(userId: app_state.prismUser.id, enabled: value));
   }
 
   Future<void> _setTopics(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.topics, value);
-    if (mounted) setState(() => _topics = value);
     analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.topics, value: value));
     unawaited(FcmTokenService.instance.saveTopicAlerts(userId: app_state.prismUser.id, enabled: value));
   }
 
   Future<void> _setWotd(bool value) async {
     await _settingsLocal.set(PersistenceKeys.notifWotd, value);
-    if (mounted) setState(() => _wotd = value);
     await setWotdTopics(
       widget.permissions.messaging,
       _settingsLocal,
@@ -341,7 +443,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setDrops(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.drops, value);
-    if (mounted) setState(() => _drops = value);
     if (value) {
       await subscribeToTopicSafely(
         widget.permissions.messaging,
@@ -359,7 +460,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setRecommendations(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.recommendations, value);
-    if (mounted) setState(() => _recommendations = value);
     analytics.track(
       NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.recommendations, value: value),
     );
@@ -381,7 +481,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setStreakReminders(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.streakReminders, value);
-    if (mounted) setState(() => _streakReminders = value);
     analytics.track(
       NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.streakReminders, value: value),
     );

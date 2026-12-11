@@ -37,6 +37,9 @@ class FollowedTopicsStore extends ChangeNotifier {
   final Map<String, Future<void>> _loading = <String, Future<void>>{};
   final Map<String, int> _seenGenerations = <String, int>{};
   final Map<String, Future<void>> _mutationTails = <String, Future<void>>{};
+  final Map<String, int> _seenCache = <String, int>{};
+  final Map<String, Map<FollowedTopic, bool>> _desiredByUser = <String, Map<FollowedTopic, bool>>{};
+  final Set<String> _refreshingUsers = <String>{};
 
   /// Followed topics in follow order. Empty for a guest.
   List<FollowedTopic> get topics =>
@@ -67,13 +70,18 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return Future<void>.value();
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
+    _refreshingUsers.add(uid);
     return _enqueueMutation<void>(uid, () async {
-      if (!app_state.prismUser.loggedIn ||
-          app_state.prismUser.id != uid ||
-          generation != (_seenGenerations[uid] ?? 0)) {
-        return;
+      try {
+        if (!app_state.prismUser.loggedIn ||
+            app_state.prismUser.id != uid ||
+            generation != (_seenGenerations[uid] ?? 0)) {
+          return;
+        }
+        await _startLoad(uid);
+      } finally {
+        _refreshingUsers.remove(uid);
       }
-      await _startLoad(uid);
     });
   }
 
@@ -152,6 +160,15 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return Future<TopicFollowResult>.value(TopicFollowResult.failed);
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
+    if (_loadedFor == uid && !_refreshingUsers.contains(uid)) {
+      if (isFollowed(topic)) return Future<TopicFollowResult>.value(TopicFollowResult.done);
+      if (topics.length >= FollowedTopic.maxFollowed) return Future<TopicFollowResult>.value(TopicFollowResult.limit);
+      _applyOptimisticFollow(uid, topic, generation: generation);
+      return _enqueueMutation<TopicFollowResult>(
+        uid,
+        () => _syncTopicIntent(uid, topic, generation: generation, follow: true),
+      );
+    }
     return _enqueueMutation<TopicFollowResult>(uid, () async {
       if (generation != (_seenGenerations[uid] ?? 0)) return TopicFollowResult.failed;
       await ensureLoaded();
@@ -163,23 +180,8 @@ class FollowedTopicsStore extends ChangeNotifier {
       }
       if (isFollowed(topic)) return TopicFollowResult.done;
       if (topics.length >= FollowedTopic.maxFollowed) return TopicFollowResult.limit;
-      final List<FollowedTopic> before = _topics;
-      _topics = List<FollowedTopic>.unmodifiable(<FollowedTopic>[..._topics, topic]);
-      await _markSeenAt(uid, topic, DateTime.now().millisecondsSinceEpoch, generation: generation);
-      if (!app_state.prismUser.loggedIn ||
-          app_state.prismUser.id != uid ||
-          generation != (_seenGenerations[uid] ?? 0)) {
-        return TopicFollowResult.failed;
-      }
-      notifyListeners();
-      final TopicFollowResult result = await _changeTopic(uid, topic, generation: generation, follow: true);
-      if (result == TopicFollowResult.done) return result;
-      if (app_state.prismUser.id == uid && _loadedFor == uid && generation == (_seenGenerations[uid] ?? 0)) {
-        _topics = before;
-        notifyListeners();
-      }
-      // Another device can fill the list after this one loaded it; then the account, not the cache, is full.
-      return result;
+      _applyOptimisticFollow(uid, topic, generation: generation);
+      return _syncTopicIntent(uid, topic, generation: generation, follow: true);
     });
   }
 
@@ -188,6 +190,15 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return Future<bool>.value(true);
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
+    if (_loadedFor == uid && !_refreshingUsers.contains(uid)) {
+      if (!isFollowed(topic)) return Future<bool>.value(true);
+      _applyOptimisticUnfollow(uid, topic);
+      return _enqueueMutation<bool>(
+        uid,
+        () async =>
+            (await _syncTopicIntent(uid, topic, generation: generation, follow: false)) == TopicFollowResult.done,
+      );
+    }
     return _enqueueMutation<bool>(uid, () async {
       if (!app_state.prismUser.loggedIn ||
           app_state.prismUser.id != uid ||
@@ -196,18 +207,64 @@ class FollowedTopicsStore extends ChangeNotifier {
         return false;
       }
       if (!isFollowed(topic)) return true;
-      final List<FollowedTopic> before = _topics;
-      _topics = List<FollowedTopic>.unmodifiable(_topics.where((t) => t != topic));
-      notifyListeners();
-      final bool saved =
-          await _changeTopic(uid, topic, generation: generation, follow: false) == TopicFollowResult.done;
-      if (saved) return true;
-      if (app_state.prismUser.id == uid && _loadedFor == uid && generation == (_seenGenerations[uid] ?? 0)) {
-        _topics = before;
-        notifyListeners();
-      }
-      return false;
+      _applyOptimisticUnfollow(uid, topic);
+      return (await _syncTopicIntent(uid, topic, generation: generation, follow: false)) == TopicFollowResult.done;
     });
+  }
+
+  void _applyOptimisticFollow(String uid, FollowedTopic topic, {required int generation}) {
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    _topics = List<FollowedTopic>.unmodifiable(<FollowedTopic>[..._topics, topic]);
+    _seenCache[_seenKey(uid, topic)] = nowMs;
+    _desiredByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = true;
+    notifyListeners();
+    unawaited(_markSeenAt(uid, topic, nowMs, generation: generation));
+  }
+
+  void _applyOptimisticUnfollow(String uid, FollowedTopic topic) {
+    _topics = List<FollowedTopic>.unmodifiable(_topics.where((t) => t != topic));
+    _desiredByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = false;
+    notifyListeners();
+  }
+
+  Future<TopicFollowResult> _syncTopicIntent(
+    String uid,
+    FollowedTopic topic, {
+    required int generation,
+    required bool follow,
+  }) async {
+    if (!app_state.prismUser.loggedIn || app_state.prismUser.id != uid || generation != (_seenGenerations[uid] ?? 0)) {
+      return TopicFollowResult.failed;
+    }
+    final bool? latestDesired = _desiredByUser[uid]?[topic];
+    if (latestDesired != null && latestDesired != follow) {
+      // A newer opposite intent for this same topic already superseded this mutation before its RPC started.
+      return TopicFollowResult.done;
+    }
+    final TopicFollowResult result = await _changeTopic(uid, topic, generation: generation, follow: follow);
+    if (_desiredByUser[uid]?[topic] != follow) {
+      // A newer flip arrived while this transaction was in flight; let that intent reconcile instead of rolling back.
+      return result;
+    }
+    _desiredByUser[uid]?.remove(topic);
+    if (result == TopicFollowResult.done) return result;
+    if (app_state.prismUser.loggedIn &&
+        app_state.prismUser.id == uid &&
+        _loadedFor == uid &&
+        generation == (_seenGenerations[uid] ?? 0)) {
+      if (follow) {
+        if (_topics.contains(topic)) {
+          _topics = List<FollowedTopic>.unmodifiable(_topics.where((t) => t != topic));
+          notifyListeners();
+        }
+      } else {
+        if (!_topics.contains(topic)) {
+          _topics = List<FollowedTopic>.unmodifiable(<FollowedTopic>[..._topics, topic]);
+          notifyListeners();
+        }
+      }
+    }
+    return result;
   }
 
   /// The user opened the page of [topic]: its dot goes away until a newer wall lands.
@@ -216,20 +273,18 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!hasNew(topic)) return;
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
-    await _markSeenAt(uid, topic, _latestMs[topic.key] ?? 0, generation: generation);
-    if (!app_state.prismUser.loggedIn ||
-        app_state.prismUser.id != uid ||
-        _loadedFor != uid ||
-        generation != (_seenGenerations[uid] ?? 0)) {
-      return;
-    }
+    final int latestMs = _latestMs[topic.key] ?? 0;
+    _seenCache[_seenKey(uid, topic)] = latestMs;
     notifyListeners();
+    await _markSeenAt(uid, topic, latestMs, generation: generation);
   }
 
   /// Removes this account's local new-wall markers when it signs out or is deleted.
   Future<void> clearLocalSeenForUser(String uid) async {
     _seenGenerations[uid] = (_seenGenerations[uid] ?? 0) + 1;
     _loading.remove(uid);
+    _desiredByUser.remove(uid);
+    _refreshingUsers.remove(uid);
     for (final String key in <String>[
       for (final String category in prismClassifierCategories) ...<String>[
         '$_seenPrefix$uid.category:$category',
@@ -240,6 +295,7 @@ class FollowedTopicsStore extends ChangeNotifier {
         '${_seenPrefix}mood:${mood.id}',
       ],
     ]) {
+      _seenCache.remove(key);
       try {
         await _settings.delete(key);
       } catch (error, stackTrace) {
@@ -256,15 +312,22 @@ class FollowedTopicsStore extends ChangeNotifier {
 
   String _seenKey(String uid, FollowedTopic topic) => '$_seenPrefix$uid.${topic.key}';
 
-  int _seenMs(FollowedTopic topic) =>
-      app_state.prismUser.loggedIn ? _settings.get<int?>(_seenKey(app_state.prismUser.id, topic)) ?? 0 : 0;
+  int _seenMs(FollowedTopic topic) {
+    if (!app_state.prismUser.loggedIn) return 0;
+    final String key = _seenKey(app_state.prismUser.id, topic);
+    return _seenCache[key] ?? (_seenCache[key] = _settings.get<int?>(key) ?? 0);
+  }
 
   Future<void> _markSeenAt(String uid, FollowedTopic topic, int ms, {required int generation}) async {
     if (generation != (_seenGenerations[uid] ?? 0)) return;
     final String key = _seenKey(uid, topic);
+    _seenCache[key] = ms;
     try {
       await _settings.set(key, ms);
-      if (generation != (_seenGenerations[uid] ?? 0)) await _settings.delete(key);
+      if (generation != (_seenGenerations[uid] ?? 0)) {
+        _seenCache.remove(key);
+        await _settings.delete(key);
+      }
     } catch (error, stackTrace) {
       logger.w('Followed topic state did not save.', tag: 'Topics', error: error, stackTrace: stackTrace);
     }

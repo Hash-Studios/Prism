@@ -109,21 +109,27 @@ class _TopicRow extends StatefulWidget {
 }
 
 class _TopicRowState extends State<_TopicRow> {
-  bool _busy = false;
+  bool _unfollowQueued = false;
 
   Future<void> _unfollow(BuildContext context) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    if (_unfollowQueued) return;
     final String failed = context.l10n.topicFollowFailed;
     final FollowedTopic topic = widget.topic;
+    // Trigger the optimistic removal synchronously; only disable the row if a refresh is still holding the queue.
+    final Future<bool> pending = widget.store.unfollow(topic);
+    if (widget.store.isFollowed(topic)) {
+      setState(() => _unfollowQueued = true);
+    } else {
+      _unfollowQueued = true;
+    }
     try {
-      if (await widget.store.unfollow(topic)) {
+      if (await pending) {
         unawaited(analytics.track(TopicUnfollowedEvent(kind: topic.kind.name, topicId: topic.id)));
       } else {
         toasts.error(failed);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _unfollowQueued = false);
     }
   }
 
@@ -135,7 +141,7 @@ class _TopicRowState extends State<_TopicRow> {
     return PrismRow(
       title: name,
       subtitle: topic.kindLabel(l10n),
-      onTap: _busy
+      onTap: _unfollowQueued
           ? null
           : () {
               PrismHaptics.tap();
@@ -146,15 +152,15 @@ class _TopicRowState extends State<_TopicRow> {
       trailing: Semantics(
         container: true,
         button: true,
-        enabled: !_busy,
+        enabled: !_unfollowQueued,
         label: l10n.topicUnfollowHint(name),
-        onTap: _busy ? null : () => unawaited(_unfollow(context)),
+        onTap: _unfollowQueued ? null : () => unawaited(_unfollow(context)),
         excludeSemantics: true,
         child: PrismButton(
           label: l10n.topicUnfollow,
           variant: PrismButtonVariant.ghost,
           size: PrismButtonSize.compact,
-          onPressed: _busy ? null : () => unawaited(_unfollow(context)),
+          onPressed: _unfollowQueued ? null : () => unawaited(_unfollow(context)),
         ),
       ),
     );
