@@ -12,22 +12,37 @@ import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_re
 ///
 /// Stores both resolved [PrismWallpaper] objects and confirmed misses (`null`) so repeated
 /// snapshots and favourite toggles avoid redundant Firestore reads. Transient lookup errors
-/// and timeouts are not cached so a subsequent online sync can retry them.
+/// and timeouts are not cached so a subsequent online sync can retry them. Entries expire after
+/// 30 minutes so takedowns, price and block changes refresh without a sign-out.
 class PrismFavouriteHydrationCache {
-  final Map<String, PrismWallpaper?> _entries = <String, PrismWallpaper?>{};
+  PrismFavouriteHydrationCache({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
 
-  bool contains(String wallId) => _entries.containsKey(wallId);
+  static const Duration _ttl = Duration(minutes: 30);
 
-  PrismWallpaper? operator [](String wallId) => _entries[wallId];
+  final DateTime Function() _now;
+  final Map<String, ({PrismWallpaper? wall, DateTime cachedAt})> _entries =
+      <String, ({PrismWallpaper? wall, DateTime cachedAt})>{};
+
+  bool contains(String wallId) {
+    final ({PrismWallpaper? wall, DateTime cachedAt})? entry = _entries[wallId];
+    if (entry == null) return false;
+    if (_now().difference(entry.cachedAt) > _ttl) {
+      _entries.remove(wallId);
+      return false;
+    }
+    return true;
+  }
+
+  PrismWallpaper? operator [](String wallId) => contains(wallId) ? _entries[wallId]!.wall : null;
 
   void putIfAbsent(String wallId, PrismWallpaper? canonical) {
-    if (wallId.isEmpty) return;
-    _entries.putIfAbsent(wallId, () => canonical);
+    if (wallId.isEmpty || contains(wallId)) return;
+    _entries[wallId] = (wall: canonical, cachedAt: _now());
   }
 
   void seedCanonical(PrismWallpaper wallpaper) {
     if (wallpaper.id.isEmpty) return;
-    _entries[wallpaper.id] = wallpaper;
+    _entries[wallpaper.id] = (wall: wallpaper, cachedAt: _now());
   }
 
   void clear() => _entries.clear();

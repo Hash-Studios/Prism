@@ -97,7 +97,7 @@ void main() {
     expect(wall.fullUrl, isEmpty);
     expect(wall.thumbnailUrl, 'https://example.com/current-thumb.jpg');
     final canonicalQuery = firestore.querySpecs.singleWhere((spec) => spec.collection == 'walls');
-    expect(canonicalQuery.cachePolicy, FirestoreCachePolicy.memoryFirst);
+    expect(canonicalQuery.cachePolicy, FirestoreCachePolicy.serverOnly);
     expect(
       canonicalQuery.filters.any(
         (filter) =>

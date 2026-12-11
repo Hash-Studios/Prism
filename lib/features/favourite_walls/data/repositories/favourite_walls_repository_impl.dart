@@ -105,7 +105,8 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
           FirestoreQuerySpec(
             collection: _collectionPath(userId),
             sourceTag: 'favourite_walls.read',
-            cachePolicy: FirestoreCachePolicy.memoryFirst,
+            // Server only: an offline read of an empty SDK cache must fail, not wipe the saved snapshot.
+            cachePolicy: FirestoreCachePolicy.serverOnly,
           ),
           (data, docId) => mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(data), docId),
         )

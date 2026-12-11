@@ -243,7 +243,7 @@ void main() {
     expect(local.isWallFavourite('user_b', 'cached_b'), isTrue);
   });
 
-  test('fetchFavourites uses a unary memoryFirst query without opening watchQueryWithMetadata', () async {
+  test('fetchFavourites uses a unary serverOnly query without opening watchQueryWithMetadata', () async {
     final local = _local();
     final firestore = _MetadataFirestore(
       onQuery: (_) => <FakeDocRow>[
@@ -263,7 +263,31 @@ void main() {
     expect(result.data!.single.id, 'w1');
     expect(firestore.watchCalls, 0);
     expect(firestore.querySpecs.single.isStream, isFalse);
-    expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.memoryFirst);
+    expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
+  });
+
+  test('an offline cold read keeps the saved local snapshot instead of an empty SDK cache answer', () async {
+    final local = _local();
+    await local.updateWallSnapshot('user_b', (_) => <FavouriteWallEntity>[prismFav('saved_wall')]);
+    // Offline: the SDK cache is empty for non-server reads and server reads fail.
+    final firestore = _MetadataFirestore(
+      onQuery: (spec) {
+        if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+        return const <FakeDocRow>[];
+      },
+    );
+    final repository = FavouriteWallsRepositoryImpl(
+      firestore,
+      local,
+      unusedGuestStore(),
+      EmptyCanonicalWallpaperRepository(),
+    );
+
+    final Result<List<FavouriteWallEntity>> result = await repository.fetchFavourites(userId: 'user_b');
+
+    expect(result.isSuccess, isTrue, reason: result.failure?.message);
+    expect(result.data!.single.id, 'saved_wall');
+    expect((await local.readWallSnapshot('user_b')).single.id, 'saved_wall');
   });
 
   test('a hanging unary query times out after 8 seconds and falls back to the saved local snapshot', () {

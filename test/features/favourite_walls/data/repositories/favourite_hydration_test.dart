@@ -276,7 +276,7 @@ void main() {
     }
     expect(batchFirestore.querySpecs, hasLength(3));
     for (final spec in batchFirestore.querySpecs) {
-      expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+      expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
       final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
       expect(idFilter.op, FirestoreFilterOp.whereIn);
       expect((idFilter.value! as List<Object?>).length, lessThanOrEqualTo(30));
@@ -365,5 +365,39 @@ void main() {
     // Subsequent pass performs 0 queries for both found and confirmed-missing IDs.
     await hydratePrismFavourites(favourites, prismRepo, cache: cache);
     expect(batchFirestore.querySpecs.length, queriesAfterOnline);
+  });
+
+  test('an offline SDK cache read is never cached as a permanent miss', () async {
+    // Offline: the SDK cache answers non-server reads with nothing, while server reads fail.
+    final batchFirestore = FakeFirestoreClient(
+      onQuery: (spec) {
+        if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+        return const <FakeDocRow>[];
+      },
+    );
+    final prismRepo = PrismWallpaperRepositoryImpl(
+      batchFirestore,
+      FakeFeedCacheLocalDataSource(),
+      FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+    );
+    final cache = PrismFavouriteHydrationCache();
+
+    final hydrated = await hydratePrismFavourites(<FavouriteWallEntity>[prismFav('wall-1')], prismRepo, cache: cache);
+
+    expect(hydrated.single.id, 'wall-1');
+    expect(cache.contains('wall-1'), isFalse);
+  });
+
+  test('hydration cache entries expire after 30 minutes', () {
+    DateTime now = DateTime.utc(2026, 12, 11, 12);
+    final cache = PrismFavouriteHydrationCache(clock: () => now);
+    cache.putIfAbsent('missing', null);
+
+    now = now.add(const Duration(minutes: 29));
+    expect(cache.contains('missing'), isTrue);
+
+    now = now.add(const Duration(minutes: 2));
+    expect(cache.contains('missing'), isFalse);
+    expect(cache['missing'], isNull);
   });
 }

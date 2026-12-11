@@ -346,7 +346,7 @@ void main() {
       expect(batchedUpdates.last.items, hasLength(65));
       expect(batchFirestore.querySpecs.where((s) => s.collection == FirebaseCollections.walls), isEmpty);
 
-      // 2. Server snapshot hydrates all 65 Prism walls in 3 batched whereIn(30) memoryFirst queries.
+      // 2. Server snapshot hydrates all 65 Prism walls in 3 batched whereIn(30) serverOnly queries.
       batchFirestore.emit(initialDocs);
       await waitForBatched(2);
       final serverWallQueries = batchFirestore.querySpecs
@@ -354,7 +354,7 @@ void main() {
           .toList();
       expect(serverWallQueries, hasLength(3));
       for (final spec in serverWallQueries) {
-        expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+        expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
         final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
         expect(idFilter.op, FirestoreFilterOp.whereIn);
       }

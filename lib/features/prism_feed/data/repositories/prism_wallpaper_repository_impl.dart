@@ -310,13 +310,10 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
 
   /// Loads canonical reviewed walls for [wallIds] in `whereIn(30)` batches.
   ///
-  /// Uses [FirestoreCachePolicy.memoryFirst] by default (or [FirestoreCachePolicy.serverOnly]
-  /// when [forceRefresh] is true), hides blocked creators, and omits any wall id whose
-  /// identity is ambiguous (multiple docs sharing one `id`).
-  Future<Result<Map<String, PrismWallpaper>>> fetchCanonicalByIds(
-    Iterable<String> wallIds, {
-    bool forceRefresh = false,
-  }) async {
+  /// Uses [FirestoreCachePolicy.serverOnly] like [fetchCanonicalById], so an offline SDK cache read
+  /// never reports a wall as missing. Hides blocked creators and omits any wall id whose identity is
+  /// ambiguous (multiple docs sharing one `id`).
+  Future<Result<Map<String, PrismWallpaper>>> fetchCanonicalByIds(Iterable<String> wallIds) async {
     final List<String> uniqueIds = wallIds
         .map((String id) => id.trim())
         .where((String id) => id.isNotEmpty)
@@ -349,7 +346,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                   ],
-                  cachePolicy: forceRefresh ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.memoryFirst,
+                  cachePolicy: FirestoreCachePolicy.serverOnly,
                 ),
                 (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
               )

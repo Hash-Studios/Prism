@@ -207,7 +207,7 @@ void main() {
     });
 
     group('fetchCanonicalByIds', () {
-      test('chunks 65 wall ids into 3 whereIn(30) memoryFirst queries', () async {
+      test('chunks 65 wall ids into 3 whereIn(30) serverOnly queries', () async {
         final docs = _buildWallDocs(count: 65);
         final firestore = _walls(docs, matchIdField: true);
         final repo = PrismWallpaperRepositoryImpl(
@@ -226,7 +226,7 @@ void main() {
         expect(firestore.querySpecs, hasLength(3));
         final List<int> chunkSizes = firestore.querySpecs.map((spec) {
           expect(spec.collection, FirebaseCollections.walls);
-          expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+          expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
           final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
           expect(idFilter.op, FirestoreFilterOp.whereIn);
           return (idFilter.value! as List<Object?>).length;
@@ -234,7 +234,7 @@ void main() {
         expect(chunkSizes, <int>[30, 30, 5]);
       });
 
-      test('uses serverOnly when forceRefresh is true and skips empty/duplicate ids', () async {
+      test('skips empty and duplicate ids', () async {
         final docs = _buildWallDocs(count: 2);
         final firestore = _walls(docs, matchIdField: true);
         final repo = PrismWallpaperRepositoryImpl(
@@ -246,12 +246,7 @@ void main() {
         expect((await repo.fetchCanonicalByIds(const <String>['', '  '])).data, isEmpty);
         expect(firestore.querySpecs, isEmpty);
 
-        final result = await repo.fetchCanonicalByIds(const <String>[
-          'wall-1',
-          'wall-1',
-          ' wall-2 ',
-          '',
-        ], forceRefresh: true);
+        final result = await repo.fetchCanonicalByIds(const <String>['wall-1', 'wall-1', ' wall-2 ', '']);
         expect(result.isSuccess, isTrue);
         expect(result.data!.keys, unorderedEquals(<String>['wall-1', 'wall-2']));
         expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
