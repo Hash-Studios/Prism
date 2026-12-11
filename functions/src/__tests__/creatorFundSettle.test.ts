@@ -136,6 +136,29 @@ test("running a complete week again pays nothing", async (t) => {
   assert.equal(sent.length, 2);
 });
 
+test("a lone qualifier is held to perCreatorCap and the rest of the pool stays unpaid", async (t) => {
+  const events: FundEvent[] = ["f1", "f2", "f3", "f4", "f5"].flatMap((actorUid) => [
+    {wallId: "w1", metric: "saves" as const, actorUid},
+    {wallId: "w1", metric: "sets" as const, actorUid},
+    {wallId: "w1", metric: "downloads" as const, actorUid},
+  ]);
+  const {store} = setup(t, {
+    rules: {pool: 500, perCreatorCap: 125, maxUserSharePercent: 10},
+    walls: {w1: "a"},
+    events,
+  });
+  assert.equal(await settleCreatorFundWeek(WEEK), "complete");
+  assert.equal(store.get("usersv2/a")?.coins, 135);
+  assert.equal(store.get("coinTransactions/ctx_creatorFund_a_2026-W46")?.delta, 125);
+  assert.equal(ledgers(store).length, 1);
+  assert.equal(store.get(WEEK_PATH)?.coinsPaid, 125);
+  assert.equal((store.get(WEEK_PATH)?.totals as {unpaid: number} | undefined)?.unpaid, 375);
+
+  assert.equal(await settleCreatorFundWeek(WEEK), "complete");
+  assert.equal(store.get("usersv2/a")?.coins, 135);
+  assert.equal(ledgers(store).length, 1);
+});
+
 test("a crash in the middle of payout resumes and pays every creator exactly once", async (t) => {
   const creators = Array.from({length: 150}, (_, i) => `c${String(i).padStart(3, "0")}`);
   const seed = Object.fromEntries(creators.map((uid) => [`usersv2/${uid}`, {coins: 0, email: `${uid}@example.com`}]));
