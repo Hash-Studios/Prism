@@ -47,7 +47,9 @@ class OfflineAssetStore {
   final int maxRetainedAssets;
   Future<void> _writeTail = Future<void>.value();
   Future<void>? _ready;
-  Future<DurableJsonStore>? _manifestStore;
+  Zone? _readyZone;
+  bool _isReady = false;
+  DurableJsonStore? _manifestInstance;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
   final Map<String, File> _knownFiles = <String, File>{};
@@ -390,14 +392,30 @@ class OfflineAssetStore {
   }
 
   Future<void> _ensureReady() {
+    if (_isReady) return Future<void>.value();
     final existing = _ready;
-    if (existing != null) return existing;
-    final ready = _sweep();
+    if (existing != null && identical(_readyZone, Zone.current)) return existing;
+    final Zone zone = Zone.current;
+    late final Future<void> ready;
+    ready = _sweep().then(
+      (_) {
+        _isReady = true;
+        if (identical(_ready, ready)) {
+          _ready = null;
+          _readyZone = null;
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_ready, ready)) {
+          _ready = null;
+          _readyZone = null;
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
     _ready = ready;
-    return ready.catchError((Object error, StackTrace stackTrace) {
-      _ready = null;
-      Error.throwWithStackTrace(error, stackTrace);
-    });
+    _readyZone = zone;
+    return ready;
   }
 
   Future<void> _sweep() async {
@@ -489,8 +507,12 @@ class OfflineAssetStore {
     }
   }
 
-  Future<DurableJsonStore> _manifest() =>
-      _manifestStore ??= _rootDirectory().then((root) => DurableJsonStore('asset_manifest', directory: root));
+  Future<DurableJsonStore> _manifest() async {
+    final DurableJsonStore? existing = _manifestInstance;
+    if (existing != null) return existing;
+    final Directory root = await _rootDirectory();
+    return _manifestInstance ??= DurableJsonStore('asset_manifest', directory: root);
+  }
 
   BaseCacheManager get _cacheManager => _cacheManagerOverride ?? PrismFullImageCache.instance;
 
