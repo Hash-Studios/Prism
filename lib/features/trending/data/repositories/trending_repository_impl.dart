@@ -55,7 +55,11 @@ class TrendingRepositoryImpl implements TrendingRepository {
       "Couldn't load trending wallpapers. Check your connection and try again.";
 
   @override
-  Future<TrendingFetch> fetch() async {
+  Future<TrendingFetch> fetch({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final List<PrismWallpaper>? fresh = await _readCached(onlyIfFresh: true);
+      if (fresh != null) return TrendingFetch.success(fresh);
+    }
     final Future<bool> initialization = _initializationReady().catchError((Object _) => false);
     try {
       final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
@@ -143,10 +147,12 @@ class TrendingRepositoryImpl implements TrendingRepository {
   @override
   Future<List<PrismWallpaper>> readCached() async => await _readCached() ?? const <PrismWallpaper>[];
 
-  Future<List<PrismWallpaper>?> _readCached() async {
+  Future<List<PrismWallpaper>?> _readCached({bool onlyIfFresh = false}) async {
     try {
       final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: _cacheSource, scope: _cacheScope);
-      final Object? rawItems = toJsonMap(snapshot?.payload)['items'];
+      if (snapshot == null) return null;
+      if (onlyIfFresh && snapshot.isStale) return null;
+      final Object? rawItems = toJsonMap(snapshot.payload)['items'];
       if (rawItems is! List) return null;
       final List<PrismWallpaper> walls = rawItems
           .whereType<Map>()
