@@ -1,14 +1,69 @@
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/creator_fund/domain/creator_fund_repository.dart';
 import 'package:Prism/features/creator_fund/domain/creator_fund_status.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: CreatorFundRepository)
 class CreatorFundRepositoryImpl implements CreatorFundRepository {
+  CreatorFundRepositoryImpl() : _call = _callable, _clock = DateTime.now;
+
+  @visibleForTesting
+  CreatorFundRepositoryImpl.withCaller(this._call, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  static const Duration cacheTtl = Duration(minutes: 10);
+
+  final Future<Object?> Function() _call;
+  final DateTime Function() _clock;
+  final Map<String, _CachedCreatorFundStatus> _cache = <String, _CachedCreatorFundStatus>{};
+  final Map<String, Future<CreatorFundStatus>> _inFlight = <String, Future<CreatorFundStatus>>{};
+
+  static Future<Object?> _callable() async =>
+      (await appFunctions.httpsCallable('getCreatorFundStatus').call<Object?>(<String, Object?>{})).data;
+
+  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+
   @override
-  Future<CreatorFundStatus> load() async => parseCreatorFundStatus(
-    (await appFunctions.httpsCallable('getCreatorFundStatus').call<Object?>(<String, Object?>{})).data,
-  );
+  Future<CreatorFundStatus> load({bool forceRefresh = false}) {
+    final String uid = _viewerUid;
+    final DateTime now = _clock();
+    if (!forceRefresh) {
+      final _CachedCreatorFundStatus? cached = _cache[uid];
+      if (cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
+        return Future<CreatorFundStatus>.value(cached.status);
+      }
+    }
+    final Future<CreatorFundStatus>? existing = _inFlight[uid];
+    if (existing != null) return existing;
+
+    late final Future<CreatorFundStatus> request;
+    request = _loadRemote(uid).whenComplete(() {
+      if (identical(_inFlight[uid], request)) {
+        _inFlight.remove(uid);
+      }
+    });
+    _inFlight[uid] = request;
+    return request;
+  }
+
+  Future<CreatorFundStatus> _loadRemote(String uid) async {
+    final CreatorFundStatus status = parseCreatorFundStatus(await _call());
+    if (_viewerUid == uid) {
+      _cache[uid] = _CachedCreatorFundStatus(status: status, cachedAt: _clock());
+    }
+    return status;
+  }
+
+  @visibleForTesting
+  void clearCache() => _cache.clear();
+}
+
+class _CachedCreatorFundStatus {
+  const _CachedCreatorFundStatus({required this.status, required this.cachedAt});
+
+  final CreatorFundStatus status;
+  final DateTime cachedAt;
 }
 
 T _read<T>(Object? value) {

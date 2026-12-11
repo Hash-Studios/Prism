@@ -29,20 +29,31 @@ function setup(t) {
       email: 'private@example.com', uid: 'private-user-id', originalUrl: 'https://private.example/original.jpg',
     },
   };
+  const reads = [];
   globalThis.fetch = async (input) => {
     const target = typeof input === 'string' ? input : input.url;
     if (!target.startsWith(FIRESTORE_PREFIX)) return new Response('', { status: 404 });
-    const path = target.slice(FIRESTORE_PREFIX.length).split('/').map(decodeURIComponent).join('/');
+    reads.push(target);
+    const parsed = new URL(target);
+    const rawPath = `${parsed.origin}${parsed.pathname}`.slice(FIRESTORE_PREFIX.length);
+    const path = rawPath.split('/').map(decodeURIComponent).join('/');
     if (!Object.hasOwn(docs, path)) return new Response('{}', { status: 404 });
-    const fields = Object.fromEntries(Object.entries(docs[path]).map(([key, value]) => [key, encode(value)]));
+    const mask = parsed.searchParams.getAll('mask.fieldPaths');
+    const source = mask.length > 0
+      ? Object.fromEntries(Object.entries(docs[path]).filter(([key]) => mask.includes(key)))
+      : docs[path];
+    const fields = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, encode(value)]));
     return Response.json({ fields });
   };
   t.after(() => { globalThis.fetch = originalFetch; });
   const env = { LINKS_KV: { get: async () => null }, AI_STATE_KV: { get: async () => null }, FIREBASE_PROJECT_ID: 'prism-test', PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.hash.prism', APP_STORE_URL: 'https://apps.apple.com/app/id1499765773' };
-  const ctx = { waitUntil() {} };
+  const pending = [];
+  const ctx = { waitUntil(promise) { pending.push(promise); } };
   return {
     docs,
-    async get(path) { return worker.fetch(new Request(`https://prismwalls.com${path}`), env, ctx); },
+    reads,
+    async flush() { while (pending.length > 0) await Promise.all(pending.splice(0)); },
+    async get(path, headers = {}) { return worker.fetch(new Request(`https://prismwalls.com${path}`, { headers }), env, ctx); },
     async post(path, payload, headers = {}) {
       return worker.fetch(new Request(`https://prismwalls.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload) }), env, ctx);
     },
@@ -350,7 +361,7 @@ function installMockAgentEdgeCache() {
     const bypass = init?.cache === 'no-store';
     if (!bypass && cache.has(key)) return cache.get(key).clone();
     reads.push({ url, init });
-    const response = outage && url.endsWith('/webPages/category~outage~1')
+    const response = outage && new URL(url).pathname.endsWith('/webPages/category~outage~1')
       ? new Response(null, { status: 503 }) : await originalFetch(input, init);
     const statusTtls = init?.cf?.cacheTtlByStatus ?? {};
     const range = Object.keys(statusTtls).find((range) => {
@@ -374,15 +385,15 @@ test('mock edge cache refreshes visibility per wallpaper document', async (t) =>
   const first = await (await h.get('/api/v1/wallpapers')).json();
   assert.equal(first.data[0].thumb, 'https://img.prismwalls.com/sunset.jpg');
   assert.deepEqual(first.data.map((wall) => wall.id), ['W1', 'W2']);
-  assert.ok(reads.find(({ url }) => url.endsWith('/webPages/latest~1')));
-  assert.ok(reads.find(({ url }) => url.endsWith('/webWalls/W1')));
+  assert.ok(reads.find(({ url }) => new URL(url).pathname.endsWith('/webPages/latest~1')));
+  assert.ok(reads.find(({ url }) => new URL(url).pathname.endsWith('/webWalls/W1')));
 
   h.docs['webWalls/W1'].state = 'gated';
   const gated = await (await h.get('/api/v1/wallpapers')).json();
   assert.equal(Object.hasOwn(gated.data.find((wall) => wall.id === 'W1'), 'thumb'), false);
   assert.equal(gated.data.find((wall) => wall.id === 'W2').thumb, 'https://img.prismwalls.com/moon.jpg');
-  assert.equal(reads.filter(({ url }) => url.endsWith('/webWalls/W1')).length, 2);
-  assert.equal(reads.filter(({ url }) => url.endsWith('/webWalls/W2')).length, 2);
+  assert.equal(reads.filter(({ url }) => new URL(url).pathname.endsWith('/webWalls/W1')).length, 2);
+  assert.equal(reads.filter(({ url }) => new URL(url).pathname.endsWith('/webWalls/W2')).length, 2);
 
   h.docs['webWalls/W1'].state = 'hidden';
   assert.deepEqual((await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id), ['W2']);
@@ -402,4 +413,41 @@ test('mock edge cache does not retain page misses or outages', async (t) => {
   setOutage(false);
   h.docs['webPages/category~outage~1'] = { items: [], page: 1, pages: 1, total: 0 };
   assert.equal((await h.get('/api/v1/wallpapers?category=outage')).status, 200);
+});
+
+test('static agent metadata and catalog endpoints send Cache-Control, ETag/304, mask.fieldPaths, and edge-cache reads', async (t) => {
+  const h = setup(t);
+  h.docs['webWalls/W1'].blur = 'data:image/jpeg;base64,HUGEBLUR';
+  const entries = new Map();
+  globalThis.caches = {
+    default: {
+      async match(request) {
+        const entry = entries.get(request.url);
+        return entry ? new Response(entry.body, { status: entry.status, headers: entry.headers }) : undefined;
+      },
+      async put(request, response) {
+        entries.set(request.url, { status: response.status, headers: [...response.headers], body: await response.arrayBuffer() });
+      },
+    },
+  };
+  t.after(() => { delete globalThis.caches; });
+
+  const openapi = await h.get('/openapi.json');
+  assert.equal(openapi.headers.get('cache-control'), 'public, max-age=3600, stale-while-revalidate=86400');
+  const openapiEtag = openapi.headers.get('etag');
+  assert.ok(openapiEtag);
+  const openapi304 = await h.get('/openapi.json', { 'if-none-match': openapiEtag });
+  assert.equal(openapi304.status, 304);
+  assert.equal(await openapi304.text(), '');
+
+  const list = await h.get('/api/v1/wallpapers');
+  assert.equal(list.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=3600');
+  const listEtag = list.headers.get('etag');
+  await list.json();
+  await h.flush();
+  const wallRead = h.reads.find((u) => new URL(u).pathname.endsWith('/webWalls/W1'));
+  assert.ok(wallRead && !new URL(wallRead).searchParams.getAll('mask.fieldPaths').includes('blur'));
+  const readCount = h.reads.length;
+  assert.equal((await h.get('/api/v1/wallpapers', { 'if-none-match': listEtag })).status, 304);
+  assert.equal(h.reads.length, readCount);
 });

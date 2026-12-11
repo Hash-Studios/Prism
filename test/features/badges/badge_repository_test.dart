@@ -8,6 +8,7 @@ import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart' as result_types;
 import 'package:Prism/features/badges/data/repositories/badge_repository_impl.dart';
@@ -103,7 +104,7 @@ void main() {
     };
 
     await repo.check();
-    await repo.check();
+    await repo.check(force: true);
     expect(repo.unseen.value, hasLength(1));
 
     repo.markSeen('creator');
@@ -122,7 +123,7 @@ void main() {
 
     expect(calls, 1);
     expect(results, hasLength(3));
-    await repo.check();
+    await repo.check(force: true);
     expect(calls, 2);
   });
 
@@ -248,7 +249,7 @@ void main() {
     expect(repo.unseen.value, hasLength(1));
     expect(recorder.events.whereType<BadgeEarnedEvent>(), hasLength(1));
     repo.markSeen('creator');
-    await repo.check();
+    await repo.check(force: true);
     expect(repo.unseen.value, isEmpty);
     expect(recorder.events.whereType<BadgeEarnedEvent>(), hasLength(1));
   });
@@ -370,5 +371,60 @@ void main() {
     expect((await check).isFailure, isTrue);
     expect(CoinsService.instance.xpNotifier.value.xp, 0);
     expect(app_state.prismUser.coins, 100);
+  });
+
+  test('persisted 6h cooldown skips redundant checks across restarts until expired, dirty, or forced', () async {
+    DateTime now = DateTime.utc(2026, 11, 1, 8);
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    backend.onCall = (name, _) async {
+      if (name == 'reconcileRankRewards') return <String, Object>{};
+      calls++;
+      return <String, Object>{
+        'newBadges': <Object>[],
+        'badges': <Object>[_badge('week_warrior')],
+        'currentBalance': 100,
+      };
+    };
+
+    final BadgeRepositoryImpl firstSession = BadgeRepositoryImpl.forTest(settings: settings, clock: () => now);
+    expect((await firstSession.check()).isSuccess, isTrue);
+    expect(calls, 1);
+
+    // Same session within 6h -> skipped (0 callable calls).
+    now = now.add(const Duration(hours: 2));
+    expect((await firstSession.check()).data!.map((Badge b) => b.id), <String>['week_warrior']);
+    expect(calls, 1);
+
+    // New repository instance (simulating cold start) within 6h -> reads persisted timestamp and skips!
+    final BadgeRepositoryImpl relaunched = BadgeRepositoryImpl.forTest(settings: settings, clock: () => now);
+    expect((await relaunched.check()).data!.map((Badge b) => b.id), <String>['week_warrior']);
+    expect(calls, 1);
+
+    // markDirty bypasses cooldown.
+    relaunched.markDirty();
+    expect((await relaunched.check()).isSuccess, isTrue);
+    expect(calls, 2);
+
+    // After 6h cooldown expires, check runs again automatically.
+    now = now.add(BadgeRepositoryImpl.checkCooldown);
+    expect((await relaunched.check()).isSuccess, isTrue);
+    expect(calls, 3);
+  });
+
+  test('failed badge check does not record cooldown so the next check retries immediately', () async {
+    final DateTime now = DateTime.utc(2026, 11, 1, 8);
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    backend.onCall = (name, _) async {
+      if (name == 'reconcileRankRewards') return <String, Object>{};
+      calls++;
+      if (calls == 1) throw FirebaseFunctionsException(message: 'boom', code: 'unavailable');
+      return <String, Object>{'newBadges': <Object>[], 'badges': <Object>[], 'currentBalance': 100};
+    };
+
+    final BadgeRepositoryImpl repoWithClock = BadgeRepositoryImpl.forTest(settings: settings, clock: () => now);
+    expect((await repoWithClock.check()).isFailure, isTrue);
+    expect(calls, 1);
+    expect((await repoWithClock.check()).isSuccess, isTrue);
+    expect(calls, 2);
   });
 }

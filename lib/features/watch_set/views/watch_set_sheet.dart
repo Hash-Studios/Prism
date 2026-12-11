@@ -4,12 +4,14 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
+import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -115,7 +117,10 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   ImageProvider get _provider {
     final String url = widget.wall.previewUrl;
     final ImageProvider base = isValidNetworkUrl(url)
-        ? CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance)
+        ? CachedNetworkImageProvider(
+            url,
+            cacheManager: isPrismWallpaperPreviewUrl(url) ? PrismFullImageCache.instance : PrismImageCache.instance,
+          )
         : FileImage(File(url));
     return ResizeImage(base, width: _previewDecodeSide, height: _previewDecodeSide, policy: ResizeImagePolicy.fit);
   }

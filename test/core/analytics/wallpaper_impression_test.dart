@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,10 @@ void main() {
     analytics = FakeAppAnalytics();
     AnalyticsRuntime.instance = analytics;
   });
-  tearDown(AnalyticsRuntime.reset);
+  tearDown(() {
+    LowDataMode.enabled.value = false;
+    AnalyticsRuntime.reset();
+  });
 
   Widget tile(WallpaperImpressionSession session) => WallpaperImpression(
     itemId: 'wall',
@@ -127,6 +131,85 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    scroll.dispose();
+  });
+
+  testWidgets('suppresses wallpaper_impression analytics in LowDataMode while keeping onVisible', (tester) async {
+    LowDataMode.enabled.value = true;
+    int visibleCallbacks = 0;
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'low-data');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: WallpaperImpression(
+            itemId: 'wall-low-data',
+            provider: 'prism',
+            surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+            source: 'test',
+            index: 0,
+            session: session,
+            onVisible: () => visibleCallbacks++,
+            child: const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(visibleCallbacks, 1);
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+  });
+
+  testWidgets('deduplicates impressions per wall and surface across scroll-back and rebuilds', (tester) async {
+    final ScrollController scroll = ScrollController();
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'surface-dedupe');
+
+    Widget buildTree(AnalyticsSurfaceValue surface) => MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: SingleChildScrollView(
+        controller: scroll,
+        child: Column(
+          children: <Widget>[
+            Align(
+              alignment: Alignment.topLeft,
+              child: WallpaperImpression(
+                itemId: 'wall-1',
+                provider: 'prism',
+                surface: surface,
+                source: 'test',
+                index: 0,
+                session: session,
+                child: const SizedBox(width: 100, height: 100),
+              ),
+            ),
+            const SizedBox(height: 1500),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.homeWallpaperGrid));
+    await tester.pumpAndSettle();
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+
+    // Scroll away and back: never re-emits the same wall+surface impression.
+    scroll.jumpTo(1000);
+    await tester.pumpAndSettle();
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+
+    // Rebuilding with a different surface on the same wall records once for the new surface.
+    await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.searchWallpaperScreen));
+    await tester.pumpAndSettle();
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
+
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
   });

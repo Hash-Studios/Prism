@@ -26,11 +26,12 @@ Do not deploy from this page without the human owner's yes at each step. The `pr
 - Rules, indexes (78) and TTLs (13) were in sync. 237 functions deployed 2026-11-16. Worker deployed 2026-11-13.
 - Not done then:
   - `studioConfig.desktopCompanions = true`: owner did not approve. Each approval costs fal money (#783).
-  - `qualifyFavouriteKeys --apply` (28,680 docs): waits until most users run a build with #524 (#843).
-  - `backfillUsernameLower --apply` (8 users): waits for the owner's OK (#369).
-  - `backfillWallDepth`: the dry run calls fal and costs money (#514).
+  - `backfillWallDepth --apply` (57 walls): fal returns 403 (exhausted balance). Top up fal first. The dry run also calls fal and costs money (#514).
   - Remote Config `wrapped_2026_enabled = true`: set on 1 December after `buildWrapped --apply`. Check the eligibility rules first (#786).
   - `seriesWeights.winter-light = 0` on 1 January 2027, and `dailyDropReserves = 2` on 4 December only if fewer than 4 Winter reserves are ready (#888).
+- Done 2026-12-11:
+  - `qualifyFavouriteKeys --apply`: 28,680 docs moved, 0 failed. Dry run after: 0 left (#843).
+  - `backfillUsernameLower`: dry run changed 0. No apply needed (#369).
 - Owner steps outside this repo: the Cloud Run quota request (#856), a tag rule for `shorebird/*` (#730), the GitHub secret `IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64` (#840, missing), the RevenueCat and store trial offers (#785), the Web Bot Auth key (#832), the banner art (#895).
 - Backfill scripts for colours and smart folders read `R2_PREVIEW_BASE_URL`. Set it in the shell from Doppler `prd`, else R2 previews are refused.
 - 14 Remote Config keys the app reads are not in the template. Apart from `wrapped_2026_enabled`, each has a safe code default.

@@ -688,8 +688,11 @@ class CoinsService with WidgetsBindingObserver {
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     }
     if (_pendingClaimUserId != userId) consumeLastClaim();
+    final bool hasAuthoritativePrivateState = privateData != null || privateRead.authoritativeMissing;
     if (data == null) {
-      await reconcileRankRewards();
+      if (_rankRewardsNeedSync || hasUnownedEligibleRankRewards()) {
+        await reconcileRankRewards();
+      }
       return;
     }
     if (_balanceMutationGeneration == balanceGeneration) {
@@ -703,7 +706,9 @@ class CoinsService with WidgetsBindingObserver {
     }
     await retryPendingRefunds();
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-    await reconcileRankRewards();
+    if (_rankRewardsNeedSync || !hasAuthoritativePrivateState || hasUnownedEligibleRankRewards()) {
+      await reconcileRankRewards();
+    }
   }
 
   Future<void> restoreLocalEconomyForCurrentUser() async {
@@ -2640,6 +2645,29 @@ class CoinsService with WidgetsBindingObserver {
         status: CreatorProgressStatus.unavailable,
       );
     }
+  }
+
+  /// Rank-milestone reward items mirrored from `shopCatalog` / `functions/src/shopCatalog.ts`.
+  static const Map<String, String> _rankRewardItems = <String, String>{
+    'glow_aurora': 'silver',
+    'frame_gold': 'gold',
+    'glow_prism': 'prism',
+  };
+
+  /// True when the current XP qualifies for at least one rank reward not yet present in local inventory.
+  @visibleForTesting
+  bool hasUnownedEligibleRankRewards() {
+    final int xp = xpNotifier.value.xp;
+    final Set<String> owned = inventoryNotifier.value.owned;
+    final EconomyConfig config = EconomyConfig.current;
+    for (final MapEntry<String, String> entry in _rankRewardItems.entries) {
+      if (owned.contains(entry.key)) continue;
+      final RankDef? milestone = config.xp.ranks.where((RankDef r) => r.id == entry.value).firstOrNull;
+      if (milestone != null && xp >= milestone.min) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Repairs rank ownership on normal refresh and after XP awards. Concurrent requests for this session share a
