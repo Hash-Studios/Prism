@@ -46,7 +46,7 @@ export interface StorePurchase {
   sandbox: boolean;
 }
 
-export type RefuseReason = "unknown_product" | "store_not_allowed" | "sandbox_not_allowed" | "other_user";
+export type RefuseReason = "unknown_product" | "store_not_allowed" | "sandbox_not_allowed" | "other_user" | "event_mismatch";
 
 export type GrantResult =
   | {status: "granted" | "already_granted"; coins: number; balance: number}
@@ -138,7 +138,6 @@ function balanceOf(user: Doc | undefined): number {
 export async function grantPurchase(
   uid: string,
   purchase: StorePurchase,
-  coins: number,
   via: "callable" | "webhook",
 ): Promise<GrantResult> {
   const userRef = db.collection(USERS).doc(uid);
@@ -159,6 +158,9 @@ export async function grantPurchase(
       if (receipt.userId !== uid) return {status: "refused", reason: "other_user"};
       return {status: "already_granted", coins: Number(receipt.coins) || 0, balance};
     }
+    const decision = decideGrant(purchase, await readPacks(tx), allowSandbox.value());
+    if ("reason" in decision) return {status: "refused", reason: decision.reason};
+    const {coins} = decision;
     const now = admin.firestore.Timestamp.now();
     const environment = purchase.sandbox ? "sandbox" : "production";
     tx.update(userRef, {coins: balance + coins});
@@ -204,18 +206,17 @@ export async function revokePurchase(
   store: string,
   environment: "sandbox" | "production",
   sandboxAllowed: boolean,
-  configuredPack: boolean,
-  tombstoneUserId: string | null,
+  event: WebhookEvent,
 ): Promise<RevokeResult> {
   const receiptRef = db.collection(RECEIPTS).doc(transactionId);
   return db.runTransaction(async (tx): Promise<RevokeResult> => {
     const receipt = (await tx.get(receiptRef)).data();
     const now = admin.firestore.Timestamp.now();
     if (!receipt) {
-      if (!configuredPack) return "unchanged";
       if (environment === "sandbox" && !sandboxAllowed) return "unchanged";
+      if (!(await readPacks(tx)).some((pack) => pack.productId === productId)) return "unchanged";
       tx.set(receiptRef, {
-        state: "revoked", userId: tombstoneUserId, productId, store, environment, coins: 0, revokedAt: now,
+        state: "revoked", userId: await webhookUser(event), productId, store, environment, coins: 0, revokedAt: now,
       });
       return "tombstoned";
     }
@@ -256,25 +257,27 @@ export async function verifyAndGrant(
   uid: string,
   transactionId: string,
   via: "callable" | "webhook",
-  configuredPacks?: CoinPackDef[],
+  eventMatch?: {productId: string; store: string; environment: "sandbox" | "production"},
 ): Promise<GrantResult> {
   const terminal = await readReceiptStatus(uid, transactionId, true);
   if (terminal) return terminal;
   const purchase = findStorePurchase(await readCustomer(uid), transactionId);
-  if (!purchase) return {status: "not_found"};
+  if (!purchase || (eventMatch && purchase.transactionId !== transactionId)) return {status: "not_found"};
   const canonicalTerminal = await readReceiptStatus(uid, purchase.transactionId, false);
   if (canonicalTerminal) return canonicalTerminal;
-  let packs = configuredPacks;
-  if (!packs) {
-    try {
-      packs = await loadCoinPacks();
-    } catch {
-      throw new HttpsError("unavailable", "Coin pack catalog is unavailable.");
-    }
+  if (eventMatch && (purchase.productId !== eventMatch.productId || normalizeStore(purchase.store) !== eventMatch.store ||
+    (purchase.sandbox ? "sandbox" : "production") !== eventMatch.environment)) {
+    return {status: "refused", reason: "event_mismatch"};
   }
-  const decision = decideGrant(purchase, packs, allowSandbox.value());
-  if ("reason" in decision) return {status: "refused", reason: decision.reason};
-  return grantPurchase(uid, purchase, decision.coins, via);
+  return grantPurchase(uid, purchase, via);
+}
+
+async function readPacks(tx?: admin.firestore.Transaction): Promise<CoinPackDef[]> {
+  try {
+    return await loadCoinPacks(tx);
+  } catch {
+    throw new HttpsError("unavailable", "Coin pack catalog is unavailable.");
+  }
 }
 
 /** Read a terminal receipt and matching balance from one Firestore transaction. */
@@ -406,39 +409,32 @@ export async function handleWebhookEvent(event: WebhookEvent): Promise<number> {
   const productId = typeof event.product_id === "string" ? event.product_id : "";
   const transactionId = typeof event.transaction_id === "string" ? event.transaction_id : "";
   if (!validTransactionId(transactionId)) return 200;
+  const store = normalizeStore(event.store);
+  const environment = event.environment === "SANDBOX" ? "sandbox" : event.environment === "PRODUCTION" ? "production" : null;
+  if ((!REAL_STORES.has(store) && !SANDBOX_STORES.has(store)) || !environment ||
+    (SANDBOX_STORES.has(store) && environment !== "sandbox")) return 200;
   if (event.type === "CANCELLATION" || event.type === "REFUND") {
-    let packs: CoinPackDef[];
-    try {
-      packs = await loadCoinPacks();
-    } catch {
-      throw new HttpsError("unavailable", "Coin pack catalog is unavailable.");
-    }
-    const store = normalizeStore(event.store);
-    const environment = event.environment === "SANDBOX" ? "sandbox" : event.environment === "PRODUCTION" ? "production" : null;
-    if ((!REAL_STORES.has(store) && !SANDBOX_STORES.has(store)) || !environment ||
-      (SANDBOX_STORES.has(store) && environment !== "sandbox")) return 200;
-    const tombstoneUserId = await webhookUser(event);
-    const result = await revokePurchase(
-      transactionId, productId, store, environment, allowSandbox.value(), packs.some((p) => p.productId === productId),
-      tombstoneUserId,
-    );
+    const result = await revokePurchase(transactionId, productId, store, environment, allowSandbox.value(), event);
     logger.info("coinPacks: refund", {result});
     return 200;
   }
   if (event.type !== "NON_RENEWING_PURCHASE") return 200;
-  let packs: CoinPackDef[];
-  try {
-    packs = await loadCoinPacks();
-  } catch {
-    throw new HttpsError("unavailable", "Coin pack catalog is unavailable.");
-  }
-  if (!packs.some((p) => p.productId === productId)) return 200;
+  if (environment === "sandbox" && !allowSandbox.value()) return 200;
+  const receipt = (await db.collection(RECEIPTS).doc(transactionId).get()).data();
+  if (receipt?.state === "granted" || receipt?.state === "revoked") return 200;
+  if (!(await readPacks()).some((p) => p.productId === productId)) return 200;
   const uid = await webhookUser(event);
   if (!uid) {
     logger.warn("coinPacks: unknown_user");
     return 200;
   }
-  const result = await verifyAndGrant(uid, transactionId, "webhook", packs);
+  let result: GrantResult;
+  try {
+    result = await verifyAndGrant(uid, transactionId, "webhook", {productId, store, environment});
+  } catch (error) {
+    if (error instanceof HttpsError && (error.code === "not-found" || error.code === "failed-precondition")) return 200;
+    throw error;
+  }
   logger.info("coinPacks: webhook grant", {status: result.status});
   return result.status === "not_found" ? 503 : 200;
 }

@@ -662,3 +662,123 @@ test("parseEconomy: a non-array coinPacks falls back to the defaults and an empt
   assert.deepEqual(parseEconomy({coinPacks: "nope"}).coinPacks, DEFAULT_ECONOMY.coinPacks);
   assert.deepEqual(parseEconomy({coinPacks: []}).coinPacks, []);
 });
+
+function failCatalogReads(t: TestContext) {
+  const originalDoc = db.doc;
+  t.mock.method(db, "doc", (path: string) => {
+    if (path === "economyConfig/current") {
+      return {get: async () => {
+        throw new Error("injected catalog outage");
+      }} as unknown as ReturnType<typeof db.doc>;
+    }
+    return originalDoc(path);
+  });
+}
+
+test("webhook: a sandbox purchase event with the sandbox flag off makes no RevenueCat or catalog lookup", async (t) => {
+  const {store, fetches} = setup(t);
+  failCatalogReads(t);
+  assert.equal(await handleWebhookEvent(purchaseEvent({environment: "SANDBOX"})), 200);
+  assert.equal(fetches.length, 0);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("webhook: a grant needs the event's product to match the RevenueCat purchase", async (t) => {
+  const {store} = setup(t, {customer: customerWith("prism_coins_1600", [entry()])});
+  assert.equal(await handleWebhookEvent(purchaseEvent()), 200);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("webhook: a grant needs the event's store to match the RevenueCat purchase", async (t) => {
+  const {store} = setup(t, {customer: customerWith("prism_coins_300", [entry({store: "play_store"})])});
+  assert.equal(await handleWebhookEvent(purchaseEvent({store: "APP_STORE"})), 200);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("webhook: a grant needs the event's environment to match the RevenueCat purchase", async (t) => {
+  const {store} = setup(t, {allowSandbox: true});
+  assert.equal(await handleWebhookEvent(purchaseEvent({environment: "SANDBOX"})), 200);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("webhook: the grant reads the coin pack catalog after the RevenueCat lookup, like the callable", async (t) => {
+  let startFetch!: () => void;
+  let releaseFetch!: () => void;
+  const started = new Promise<void>((resolve) => {
+    startFetch = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    releaseFetch = resolve;
+  });
+  const {store} = setup(t, {fetchBarrier: {started: startFetch, wait}});
+  const pending = handleWebhookEvent(purchaseEvent());
+  await started;
+  store.set("economyConfig/current", {coinPacks: [{productId: "prism_coins_300", coins: 500, bonusPercent: 0}]});
+  releaseFetch();
+  assert.equal(await pending, 200);
+  assert.equal(coinsOf(store, "u"), 550);
+});
+
+test("refund: a granted pack is taken back even when the coin pack catalog is unavailable", async (t) => {
+  const {store} = setup(t);
+  await callVerify("u", "1000000111");
+  failCatalogReads(t);
+  assert.equal(await postWebhook("Bearer hook-secret", {event: cancelEvent("REFUND")}, "POST", true), 200);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.get("coinPackReceipts/1000000111")?.state, "revoked");
+  assert.equal(await postWebhook("Bearer hook-secret", {event: cancelEvent()}, "POST", true), 200);
+  assert.equal(ledgerRows(store).length, 2);
+});
+
+test("refund before any grant: with the catalog unavailable the refund gets 503 and writes no tombstone", async (t) => {
+  const {store} = setup(t);
+  failCatalogReads(t);
+  assert.equal(await postWebhook("Bearer hook-secret", {event: cancelEvent("REFUND")}, "POST", true), 503);
+  assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("a sandbox webhook replay during a catalog outage keeps one credit", async (t) => {
+  const {store} = setup(t, {allowSandbox: true, customer: customerWith("prism_coins_300", [entry({is_sandbox: true})])});
+  const body = {event: purchaseEvent({environment: "SANDBOX"})};
+  assert.equal(await postWebhook("Bearer hook-secret", body), 200);
+  failCatalogReads(t);
+  assert.equal(await postWebhook("Bearer hook-secret", body), 200);
+  assert.deepEqual(ledgerRows(store), ["coinTransactions/ctx_coinpack_1000000111"]);
+  assert.equal(store.get(ledgerRows(store)[0])?.environment, "sandbox");
+  assert.equal(coinsOf(store, "u"), 380);
+});
+
+test("a permanently ineligible webhook needs no catalog or customer lookup", async (t) => {
+  const {store, fetches} = setup(t);
+  failCatalogReads(t);
+  for (const fields of [{store: "PROMOTIONAL"}, {environment: "UNKNOWN"}, {store: "TEST_STORE"}]) {
+    assert.equal(await postWebhook("Bearer hook-secret", {event: purchaseEvent(fields)}), 200);
+  }
+  assert.equal(fetches.length, 0);
+  assert.equal(ledgerRows(store).length, 0);
+});
+
+test("a webhook acknowledges account closure during verification", async (t) => {
+  const {store} = setup(t);
+  t.mock.method(globalThis, "fetch", async () => {
+    store.set("creatorDeletionState/u", {closed: true});
+    return Response.json(customerWith("prism_coins_300", [entry()]));
+  });
+  assert.equal(await postWebhook("Bearer hook-secret", {event: purchaseEvent()}), 200);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(ledgerRows(store).length, 0);
+});
+
+test("a webhook waits for its store transaction when only another purchase's RevenueCat id matches", async (t) => {
+  const entries = [entry({id: "1000000111", store_transaction_id: "other-store-id"})];
+  const {store} = setup(t, {customer: customerWith("prism_coins_300", entries)});
+  assert.equal(await postWebhook("Bearer hook-secret", {event: purchaseEvent()}), 503);
+  assert.equal(ledgerRows(store).length, 0);
+  entries.push(entry());
+  assert.equal(await postWebhook("Bearer hook-secret", {event: purchaseEvent()}), 200);
+  assert.deepEqual(ledgerRows(store), ["coinTransactions/ctx_coinpack_1000000111"]);
+});
