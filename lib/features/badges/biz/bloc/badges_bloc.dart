@@ -20,7 +20,8 @@ class BadgesBloc extends Bloc<BadgesEvent, BadgesState> {
 
   Future<void> _onLoaded(BadgesLoaded event, Emitter<BadgesState> emit) async {
     emit(state.copyWith(status: BadgesStatus.loading, earnedIds: _sessionIds()));
-    final result = await _repository.check();
+    // The user opened Rewards, so skip the background cooldown and show badges and coins earned since.
+    final result = await _repository.check(force: true);
     result.fold(
       onSuccess: (List<Badge> badges) => emit(
         state.copyWith(status: BadgesStatus.success, earnedIds: badges.map((Badge b) => b.id).toList(growable: false)),

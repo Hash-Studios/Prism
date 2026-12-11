@@ -13,6 +13,7 @@ import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:Prism/data/upload/upload_failure.dart';
 import 'package:Prism/data/upload/upload_id.dart';
+import 'package:Prism/data/upload/upload_image_encoder.dart';
 import 'package:Prism/data/upload/wallpaper/wallfirestore.dart' as wall_store;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/creator_walls/creator_walls.dart';
@@ -49,7 +50,6 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as path;
 
 // The generated routes name these types in their arguments.
@@ -323,13 +323,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
           );
   }
 
-  Future<Uint8List> _compressFile(File file) async {
-    final result = await FlutterImageCompress.compressWithFile(file.absolute.path, minWidth: 400, quality: 85);
-    if (result == null || result.isEmpty) {
-      throw StateError('Could not create a wallpaper preview.');
-    }
-    return result;
-  }
+  Future<Uint8List> _compressFile(File file) => encodeWallThumbJpegFile(file, minWidth: 400);
 
   Future<void> _prepareImage() async {
     setState(() {

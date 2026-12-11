@@ -55,6 +55,8 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
   final Set<String> _pendingHidden = <String>{};
   final Map<String, ({bool vote, WallRequestTab from})> _desiredVotes = <String, ({bool vote, WallRequestTab from})>{};
   final Map<String, ({bool voted, int voteCount})> _confirmedVotes = <String, ({bool voted, int voteCount})>{};
+  final Map<String, bool> _desiredHidden = <String, bool>{};
+  final Map<String, bool> _confirmedHidden = <String, bool>{};
   int _voteVersion = 0;
   int _hiddenVersion = 0;
 
@@ -161,20 +163,37 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
 
   Future<void> setHidden(WallRequest request, {required bool hidden}) async {
     final WallRequest current = _currentRequest(request.id) ?? request;
-    if (current.hidden == hidden || !_pendingHidden.add(current.id)) return;
-    final bool previousHidden = current.hidden;
+    if (current.hidden == hidden && !_pendingHidden.contains(current.id)) return;
+    if (!_pendingHidden.contains(current.id)) {
+      _confirmedHidden[current.id] = current.hidden;
+    }
     _replaceHidden(current.id, hidden: hidden);
+    _desiredHidden[current.id] = hidden;
+    if (!_pendingHidden.add(current.id)) return;
     try {
-      await _repository.setHidden(current.id, hidden: hidden);
-    } on WallRequestException catch (e) {
-      _replaceHidden(current.id, hidden: previousHidden);
-      _emitError(e.error);
-    } catch (error, stackTrace) {
-      logger.w('[WallRequestsCubit] hide failed', error: error, stackTrace: stackTrace);
-      _replaceHidden(current.id, hidden: previousHidden);
-      _emitError(WallRequestError.unknown);
+      while (_desiredHidden.containsKey(current.id)) {
+        final bool target = _desiredHidden.remove(current.id)!;
+        final bool confirmed = _confirmedHidden[current.id]!;
+        if (target == confirmed) break;
+        try {
+          await _repository.setHidden(current.id, hidden: target);
+          _confirmedHidden[current.id] = target;
+        } on WallRequestException catch (e) {
+          if (!_desiredHidden.containsKey(current.id)) {
+            _replaceHidden(current.id, hidden: confirmed);
+            _emitError(e.error);
+          }
+        } catch (error, stackTrace) {
+          logger.w('[WallRequestsCubit] hide failed', error: error, stackTrace: stackTrace);
+          if (!_desiredHidden.containsKey(current.id)) {
+            _replaceHidden(current.id, hidden: confirmed);
+            _emitError(WallRequestError.unknown);
+          }
+        }
+      }
     } finally {
       _pendingHidden.remove(current.id);
+      _confirmedHidden.remove(current.id);
     }
   }
 

@@ -3,7 +3,9 @@ import 'package:Prism/auth/badge_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/badges/domain/repositories/badge_repository.dart';
@@ -13,14 +15,36 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: BadgeRepository)
 class BadgeRepositoryImpl implements BadgeRepository {
-  BadgeRepositoryImpl();
+  BadgeRepositoryImpl() : _settings = null, _clock = DateTime.now;
+
+  @visibleForTesting
+  BadgeRepositoryImpl.forTest({SettingsLocalDataSource? settings, DateTime Function()? clock})
+    : _settings = settings,
+      _clock = clock ?? DateTime.now;
 
   static const Duration _callableTimeout = Duration(seconds: 20);
+  static const Duration checkCooldown = Duration(hours: 6);
+  static String lastCheckKey(String uid) => 'badges_last_check_ms.$uid';
 
+  final SettingsLocalDataSource? _settings;
+  final DateTime Function() _clock;
   final ValueNotifier<List<EarnedBadge>> _unseen = ValueNotifier<List<EarnedBadge>>(const <EarnedBadge>[]);
   final Map<String, Future<Result<List<Badge>>>> _inFlight = <String, Future<Result<List<Badge>>>>{};
   final Set<String> _handledNewBadgeIds = <String>{};
+  final Map<String, int> _lastCheckMsByUser = <String, int>{};
+  final Set<String> _dirtyUsers = <String>{};
   String _queueOwner = '';
+
+  SettingsLocalDataSource? get _resolvedSettings =>
+      _settings ?? (getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null);
+
+  /// Forces the next [check] for [uid] (or the active user) to bypass the persisted cooldown.
+  void markDirty([String? uid]) {
+    final String target = (uid ?? app_state.prismUser.id).trim();
+    if (target.isNotEmpty) {
+      _dirtyUsers.add(target);
+    }
+  }
 
   @override
   ValueListenable<List<EarnedBadge>> get unseen {
@@ -29,8 +53,14 @@ class BadgeRepositoryImpl implements BadgeRepository {
   }
 
   @override
-  Future<Result<List<Badge>>> check() {
+  Future<Result<List<Badge>>> check({bool force = false}) {
     final String uid = app_state.prismUser.id.trim();
+    if (!app_state.prismUser.loggedIn || uid.isEmpty) {
+      return Future<Result<List<Badge>>>.value(Result.error(const ServerFailure('Sign in to earn badges')));
+    }
+    if (!force && !_dirtyUsers.contains(uid) && _isWithinCooldown(uid)) {
+      return Future<Result<List<Badge>>>.value(Result.success(List<Badge>.unmodifiable(app_state.prismUser.badges)));
+    }
     final Future<Result<List<Badge>>>? running = _inFlight[uid];
     if (running != null) return running;
     late final Future<Result<List<Badge>>> started;
@@ -39,6 +69,38 @@ class BadgeRepositoryImpl implements BadgeRepository {
     });
     _inFlight[uid] = started;
     return started;
+  }
+
+  bool _isWithinCooldown(String uid) {
+    final int? lastMs = _readLastCheckMs(uid);
+    if (lastMs == null) return false;
+    final int elapsedMs = _clock().millisecondsSinceEpoch - lastMs;
+    return elapsedMs >= 0 && elapsedMs < checkCooldown.inMilliseconds;
+  }
+
+  int? _readLastCheckMs(String uid) {
+    final int? memory = _lastCheckMsByUser[uid];
+    if (memory != null) return memory;
+    final SettingsLocalDataSource? settings = _resolvedSettings;
+    if (settings == null || !settings.isOpen) return null;
+    try {
+      final int? persisted = settings.get<int?>(lastCheckKey(uid));
+      if (persisted != null) _lastCheckMsByUser[uid] = persisted;
+      return persisted;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _recordCheckSucceeded(String uid) async {
+    _dirtyUsers.remove(uid);
+    final int nowMs = _clock().millisecondsSinceEpoch;
+    _lastCheckMsByUser[uid] = nowMs;
+    final SettingsLocalDataSource? settings = _resolvedSettings;
+    if (settings == null || !settings.isOpen) return;
+    try {
+      await settings.set(lastCheckKey(uid), nowMs);
+    } catch (_) {}
   }
 
   @override
@@ -109,6 +171,7 @@ class BadgeRepositoryImpl implements BadgeRepository {
       for (final EarnedBadge b in added) {
         analytics.track(BadgeEarnedEvent(badgeId: b.id, coins: b.coins));
       }
+      await _recordCheckSucceeded(uid);
       return Result.success(badges);
     } on cf.FirebaseFunctionsException catch (e) {
       return Result.error(ServerFailure('Failed to check badges: ${e.message ?? e.code}'));

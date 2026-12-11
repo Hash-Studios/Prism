@@ -8,18 +8,28 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: WallRequestsRepository)
 class WallRequestsRepositoryImpl implements WallRequestsRepository {
-  WallRequestsRepositoryImpl() : _call = _callable, _now = DateTime.now;
+  WallRequestsRepositoryImpl() : _call = _callable, _clock = DateTime.now;
 
   @visibleForTesting
-  WallRequestsRepositoryImpl.withCaller(this._call, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  WallRequestsRepositoryImpl.withCaller(this._call, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
-  static const Duration cacheTtl = Duration(seconds: 60);
+  static const Duration cacheTtl = Duration(minutes: 2);
 
   final Future<Object?> Function(String name, Map<String, Object?> data) _call;
-  final DateTime Function() _now;
-  final Map<WallRequestTab, ({List<WallRequest> items, DateTime fetchedAt})> _listCache =
-      <WallRequestTab, ({List<WallRequest> items, DateTime fetchedAt})>{};
-  String _cacheOwner = '';
+  final DateTime Function() _clock;
+  final Map<String, _CachedWallRequests> _cache = <String, _CachedWallRequests>{};
+  final Map<String, Future<List<WallRequest>>> _inFlight = <String, Future<List<WallRequest>>>{};
+
+  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+
+  int _generation = 0;
+
+  /// A list read that started before a write must neither fill the cache nor be joined by a later read.
+  void _invalidateAll() {
+    _generation++;
+    _cache.clear();
+    _inFlight.clear();
+  }
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async {
     final cf.HttpsCallableResult<Object?> result = await appFunctions
@@ -28,74 +38,44 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     return result.data;
   }
 
-  String _currentOwner() => app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
-
-  void _syncCacheOwner() {
-    final String owner = _currentOwner();
-    if (owner != _cacheOwner) {
-      _listCache.clear();
-      _cacheOwner = owner;
-    }
-  }
-
-  void _patchCachedRequest(String requestId, WallRequest Function(WallRequest) update) {
-    _syncCacheOwner();
-    for (final WallRequestTab tab in _listCache.keys.toList(growable: false)) {
-      final ({List<WallRequest> items, DateTime fetchedAt})? entry = _listCache[tab];
-      if (entry == null) continue;
-      final int index = entry.items.indexWhere((WallRequest r) => r.id == requestId);
-      if (index == -1) continue;
-      final List<WallRequest> next = List<WallRequest>.of(entry.items);
-      next[index] = update(next[index]);
-      _listCache[tab] = (items: List<WallRequest>.unmodifiable(next), fetchedAt: entry.fetchedAt);
-    }
-  }
-
-  void _insertCreatedIntoCache(WallRequest request) {
-    _syncCacheOwner();
-    final ({List<WallRequest> items, DateTime fetchedAt})? newest = _listCache[WallRequestTab.newest];
-    if (newest != null) {
-      final List<WallRequest> without = newest.items.where((WallRequest r) => r.id != request.id).toList();
-      _listCache[WallRequestTab.newest] = (
-        items: List<WallRequest>.unmodifiable(<WallRequest>[request, ...without]),
-        fetchedAt: newest.fetchedAt,
-      );
-    }
-    final ({List<WallRequest> items, DateTime fetchedAt})? top = _listCache[WallRequestTab.top];
-    if (top != null) {
-      final List<WallRequest> next = top.items.where((WallRequest r) => r.id != request.id).toList();
-      if (request.status == WallRequestStatus.open && !request.hidden) {
-        final int insertAt = next.indexWhere((WallRequest r) => r.voteCount <= request.voteCount);
-        if (insertAt == -1) {
-          next.add(request);
-        } else {
-          next.insert(insertAt, request);
-        }
-      }
-      _listCache[WallRequestTab.top] = (items: List<WallRequest>.unmodifiable(next), fetchedAt: top.fetchedAt);
-    }
-  }
-
   @override
-  Future<List<WallRequest>> list(WallRequestTab tab, {bool forceRefresh = false}) async {
-    _syncCacheOwner();
-    final DateTime now = _now();
+  Future<List<WallRequest>> list(WallRequestTab tab, {bool forceRefresh = false}) {
+    final String viewer = _viewerUid;
+    final String key = '$viewer|${tab.wire}';
+    final DateTime now = _clock();
     if (!forceRefresh) {
-      final ({List<WallRequest> items, DateTime fetchedAt})? cached = _listCache[tab];
-      if (cached != null && now.difference(cached.fetchedAt) < cacheTtl) {
-        return cached.items;
+      final _CachedWallRequests? cached = _cache[key];
+      if (cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
+        return Future<List<WallRequest>>.value(cached.requests);
       }
     }
-    final String ownerAtStart = _cacheOwner;
+    final Future<List<WallRequest>>? existing = _inFlight[key];
+    if (existing != null) return existing;
+
+    late final Future<List<WallRequest>> request;
+    request = _listRemote(tab: tab, viewer: viewer, key: key, generation: _generation).whenComplete(() {
+      if (identical(_inFlight[key], request)) {
+        _inFlight.remove(key);
+      }
+    });
+    _inFlight[key] = request;
+    return request;
+  }
+
+  Future<List<WallRequest>> _listRemote({
+    required WallRequestTab tab,
+    required String viewer,
+    required String key,
+    required int generation,
+  }) async {
     final Map<String, Object?> body = _asMap(await _invoke('listWallRequests', <String, Object?>{'tab': tab.wire}));
     final Object? requests = body['requests'];
     if (requests is! List<Object?>) throw const WallRequestException(WallRequestError.unknown);
-    final List<WallRequest> parsed = List<WallRequest>.unmodifiable(
-      requests.map((Object? item) => WallRequest.fromMap(_asMap(item))),
-    );
-    if (_currentOwner() == ownerAtStart) {
-      _cacheOwner = ownerAtStart;
-      _listCache[tab] = (items: parsed, fetchedAt: _now());
+    final List<WallRequest> parsed = requests
+        .map((Object? item) => WallRequest.fromMap(_asMap(item)))
+        .toList(growable: false);
+    if (_viewerUid == viewer && _generation == generation) {
+      _cache[key] = _CachedWallRequests(requests: parsed, cachedAt: _clock());
     }
     return parsed;
   }
@@ -112,7 +92,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
       _ => throw const WallRequestException(WallRequestError.unknown),
     };
     if (result is WallRequestCreated) {
-      _insertCreatedIntoCache(request);
+      _invalidateAll();
     }
     return result;
   }
@@ -124,15 +104,14 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     );
     final Object? count = body['voteCount'];
     if (count is! num) throw const WallRequestException(WallRequestError.unknown);
-    final int nextCount = count.toInt();
-    _patchCachedRequest(requestId, (WallRequest r) => r.copyWith(voted: vote, voteCount: nextCount));
-    return nextCount;
+    _invalidateAll();
+    return count.toInt();
   }
 
   @override
   Future<void> setHidden(String requestId, {required bool hidden}) async {
     await _invoke('setWallRequestHidden', <String, Object?>{'requestId': requestId, 'hidden': hidden});
-    _patchCachedRequest(requestId, (WallRequest r) => r.copyWith(hidden: hidden));
+    _invalidateAll();
   }
 
   Future<Object?> _invoke(String name, Map<String, Object?> data) async {
@@ -172,4 +151,11 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     List<Object?>() => value.map(_plain).toList(growable: false),
     _ => value,
   };
+}
+
+class _CachedWallRequests {
+  const _CachedWallRequests({required this.requests, required this.cachedAt});
+
+  final List<WallRequest> requests;
+  final DateTime cachedAt;
 }

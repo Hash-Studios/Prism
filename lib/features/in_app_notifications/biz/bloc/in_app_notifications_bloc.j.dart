@@ -76,12 +76,18 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
   }
 
   Future<void> _onLocalReloadRequested(_LocalReloadRequested event, Emitter<InAppNotificationsState> emit) async {
-    _apply(await _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: false)), emit);
+    final Result<List<InAppNotificationEntity>> result = await _serializeMutation(
+      () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: false)),
+    );
+    _apply(result, emit);
   }
 
   Future<void> _fetch({required bool syncRemote, required Emitter<InAppNotificationsState> emit}) async {
     emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
-    _apply(await _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote)), emit, failLoad: true);
+    final Result<List<InAppNotificationEntity>> result = await _serializeMutation(
+      () => _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote)),
+    );
+    _apply(result, emit, failLoad: true);
   }
 
   Future<void> _applyOptimistic({
@@ -106,7 +112,7 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     result.fold(
       onSuccess: (_) {},
       onFailure: (failure) {
-        if (_loadGeneration != loadGeneration) {
+        if (_loadGeneration != loadGeneration || failure.message.toLowerCase().contains('session changed')) {
           emit(state.copyWith(actionStatus: ActionStatus.failure, failure: failure));
           return;
         }

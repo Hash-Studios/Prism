@@ -294,7 +294,7 @@ test("a losing desktop attempt does not delete R2 objects after another attempt 
     head: async (_kind, object) => {
       const asset = stored.get(object);
       return asset ? {...asset, contentType: "image/jpeg", uid: "", objectId: "", repo: "", path: "", gitSha: "",
-        uploadId: ""} : null;
+        uploadId: "", etag: ""} : null;
     },
   });
   storeRef.current = store;

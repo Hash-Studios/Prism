@@ -38,8 +38,10 @@ class FollowedTopicsStore extends ChangeNotifier {
   final Map<String, int> _seenGenerations = <String, int>{};
   final Map<String, Future<void>> _mutationTails = <String, Future<void>>{};
   final Map<String, int> _seenCache = <String, int>{};
-  final Map<String, Map<FollowedTopic, bool>> _desiredByUser = <String, Map<FollowedTopic, bool>>{};
+  final Map<String, Map<FollowedTopic, int>> _intentIdByUser = <String, Map<FollowedTopic, int>>{};
+  final Map<String, Map<FollowedTopic, bool>> _confirmedByUser = <String, Map<FollowedTopic, bool>>{};
   final Set<String> _refreshingUsers = <String>{};
+  int _nextIntentId = 0;
 
   /// Followed topics in follow order. Empty for a guest.
   List<FollowedTopic> get topics =>
@@ -114,6 +116,7 @@ class FollowedTopicsStore extends ChangeNotifier {
       _topics = session?.$1 ?? const <FollowedTopic>[];
       _latestMs = latest;
       _loadedFor = uid;
+      _confirmedByUser[uid] = <FollowedTopic, bool>{for (final FollowedTopic t in _topics) t: true};
       for (final FollowedTopic topic in _topics) {
         if (_settings.get<int?>(_seenKey(uid, topic)) == null) {
           await _markSeenAt(uid, topic, latest[topic.key] ?? 0, generation: generation);
@@ -163,10 +166,10 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (_loadedFor == uid && !_refreshingUsers.contains(uid)) {
       if (isFollowed(topic)) return Future<TopicFollowResult>.value(TopicFollowResult.done);
       if (topics.length >= FollowedTopic.maxFollowed) return Future<TopicFollowResult>.value(TopicFollowResult.limit);
-      _applyOptimisticFollow(uid, topic, generation: generation);
+      final int intentId = _applyOptimisticFollow(uid, topic, generation: generation);
       return _enqueueMutation<TopicFollowResult>(
         uid,
-        () => _syncTopicIntent(uid, topic, generation: generation, follow: true),
+        () => _syncTopicIntent(uid, topic, generation: generation, follow: true, intentId: intentId),
       );
     }
     return _enqueueMutation<TopicFollowResult>(uid, () async {
@@ -180,8 +183,8 @@ class FollowedTopicsStore extends ChangeNotifier {
       }
       if (isFollowed(topic)) return TopicFollowResult.done;
       if (topics.length >= FollowedTopic.maxFollowed) return TopicFollowResult.limit;
-      _applyOptimisticFollow(uid, topic, generation: generation);
-      return _syncTopicIntent(uid, topic, generation: generation, follow: true);
+      final int intentId = _applyOptimisticFollow(uid, topic, generation: generation);
+      return _syncTopicIntent(uid, topic, generation: generation, follow: true, intentId: intentId);
     });
   }
 
@@ -192,11 +195,12 @@ class FollowedTopicsStore extends ChangeNotifier {
     final int generation = _seenGenerations[uid] ?? 0;
     if (_loadedFor == uid && !_refreshingUsers.contains(uid)) {
       if (!isFollowed(topic)) return Future<bool>.value(true);
-      _applyOptimisticUnfollow(uid, topic);
+      final int intentId = _applyOptimisticUnfollow(uid, topic);
       return _enqueueMutation<bool>(
         uid,
         () async =>
-            (await _syncTopicIntent(uid, topic, generation: generation, follow: false)) == TopicFollowResult.done,
+            (await _syncTopicIntent(uid, topic, generation: generation, follow: false, intentId: intentId)) ==
+            TopicFollowResult.done,
       );
     }
     return _enqueueMutation<bool>(uid, () async {
@@ -207,24 +211,33 @@ class FollowedTopicsStore extends ChangeNotifier {
         return false;
       }
       if (!isFollowed(topic)) return true;
-      _applyOptimisticUnfollow(uid, topic);
-      return (await _syncTopicIntent(uid, topic, generation: generation, follow: false)) == TopicFollowResult.done;
+      final int intentId = _applyOptimisticUnfollow(uid, topic);
+      return (await _syncTopicIntent(uid, topic, generation: generation, follow: false, intentId: intentId)) ==
+          TopicFollowResult.done;
     });
   }
 
-  void _applyOptimisticFollow(String uid, FollowedTopic topic, {required int generation}) {
+  int _applyOptimisticFollow(String uid, FollowedTopic topic, {required int generation}) {
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final Map<FollowedTopic, bool> confirmed = _confirmedByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{});
+    confirmed.putIfAbsent(topic, () => _topics.contains(topic));
+    final int intentId = ++_nextIntentId;
+    _intentIdByUser.putIfAbsent(uid, () => <FollowedTopic, int>{})[topic] = intentId;
     _topics = List<FollowedTopic>.unmodifiable(<FollowedTopic>[..._topics, topic]);
     _seenCache[_seenKey(uid, topic)] = nowMs;
-    _desiredByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = true;
     notifyListeners();
     unawaited(_markSeenAt(uid, topic, nowMs, generation: generation));
+    return intentId;
   }
 
-  void _applyOptimisticUnfollow(String uid, FollowedTopic topic) {
+  int _applyOptimisticUnfollow(String uid, FollowedTopic topic) {
+    final Map<FollowedTopic, bool> confirmed = _confirmedByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{});
+    confirmed.putIfAbsent(topic, () => _topics.contains(topic));
+    final int intentId = ++_nextIntentId;
+    _intentIdByUser.putIfAbsent(uid, () => <FollowedTopic, int>{})[topic] = intentId;
     _topics = List<FollowedTopic>.unmodifiable(_topics.where((t) => t != topic));
-    _desiredByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = false;
     notifyListeners();
+    return intentId;
   }
 
   Future<TopicFollowResult> _syncTopicIntent(
@@ -232,27 +245,37 @@ class FollowedTopicsStore extends ChangeNotifier {
     FollowedTopic topic, {
     required int generation,
     required bool follow,
+    required int intentId,
   }) async {
     if (!app_state.prismUser.loggedIn || app_state.prismUser.id != uid || generation != (_seenGenerations[uid] ?? 0)) {
       return TopicFollowResult.failed;
     }
-    final bool? latestDesired = _desiredByUser[uid]?[topic];
-    if (latestDesired != null && latestDesired != follow) {
-      // A newer opposite intent for this same topic already superseded this mutation before its RPC started.
+    if (_intentIdByUser[uid]?[topic] != intentId) {
+      // A newer intent for this topic already superseded this mutation before its RPC started.
+      return TopicFollowResult.done;
+    }
+    final bool confirmedBefore = _confirmedByUser[uid]?[topic] ?? !follow;
+    if (confirmedBefore == follow) {
+      // Rapid flip returned to the already-confirmed server state; no RPC needed.
+      _intentIdByUser[uid]?.remove(topic);
       return TopicFollowResult.done;
     }
     final TopicFollowResult result = await _changeTopic(uid, topic, generation: generation, follow: follow);
-    if (_desiredByUser[uid]?[topic] != follow) {
-      // A newer flip arrived while this transaction was in flight; let that intent reconcile instead of rolling back.
+    if (result == TopicFollowResult.done) {
+      _confirmedByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = follow;
+    }
+    if (_intentIdByUser[uid]?[topic] != intentId) {
+      // A newer flip arrived while this transaction was in flight; let that intent reconcile.
       return result;
     }
-    _desiredByUser[uid]?.remove(topic);
+    _intentIdByUser[uid]?.remove(topic);
     if (result == TopicFollowResult.done) return result;
     if (app_state.prismUser.loggedIn &&
         app_state.prismUser.id == uid &&
         _loadedFor == uid &&
         generation == (_seenGenerations[uid] ?? 0)) {
-      if (follow) {
+      final bool rollbackTo = _confirmedByUser[uid]?[topic] ?? !follow;
+      if (!rollbackTo) {
         if (_topics.contains(topic)) {
           _topics = List<FollowedTopic>.unmodifiable(_topics.where((t) => t != topic));
           notifyListeners();
@@ -283,7 +306,8 @@ class FollowedTopicsStore extends ChangeNotifier {
   Future<void> clearLocalSeenForUser(String uid) async {
     _seenGenerations[uid] = (_seenGenerations[uid] ?? 0) + 1;
     _loading.remove(uid);
-    _desiredByUser.remove(uid);
+    _intentIdByUser.remove(uid);
+    _confirmedByUser.remove(uid);
     _refreshingUsers.remove(uid);
     for (final String key in <String>[
       for (final String category in prismClassifierCategories) ...<String>[

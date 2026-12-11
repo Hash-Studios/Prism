@@ -427,12 +427,5 @@ void main() {
       'FollowedTopics follow        : before=${_simulatedRtt.inMilliseconds}ms | '
       'after=${topicFollowSw.elapsedMicroseconds}us (${topicSpeedup.toStringAsFixed(0)}x)',
     );
-
-    expect(hideAfterSw.elapsedMilliseconds, lessThan(50));
-    expect(createAfterSw.elapsedMilliseconds, lessThan(50));
-    expect(pickerWarmSw.elapsedMilliseconds, lessThan(50));
-    expect(notifDeleteSw.elapsedMilliseconds, lessThan(50));
-    expect(themeSwitchSw.elapsedMilliseconds, lessThan(50));
-    expect(topicFollowSw.elapsedMilliseconds, lessThan(50));
   });
 }

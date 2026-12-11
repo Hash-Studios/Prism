@@ -34,6 +34,7 @@ class NotificationsLocalDataSource {
 
   String? _cachedOwnerId;
   int? _cachedGeneration;
+  int _cacheVersion = 0;
   List<InAppNotificationEntity>? _cachedItems;
   List<Map<String, Object?>>? _cachedEncodedItems;
   List<int>? _cachedItemByteLengths;
@@ -66,6 +67,7 @@ class NotificationsLocalDataSource {
       _cachedOwnerId == owner && _cachedGeneration == generation && _cachedItems != null;
 
   void _invalidateCache() {
+    _cacheVersion++;
     _cachedOwnerId = null;
     _cachedGeneration = null;
     _cachedItems = null;
@@ -83,6 +85,7 @@ class NotificationsLocalDataSource {
     required DateTime? lastFetchAtUtc,
   }) {
     if (!_isCurrent(owner, generation)) return;
+    _cacheVersion++;
     _cachedOwnerId = owner;
     _cachedGeneration = generation;
     _cachedItems = List<InAppNotificationEntity>.unmodifiable(items);
@@ -142,24 +145,29 @@ class NotificationsLocalDataSource {
     if (_hasCacheFor(owner, generation)) {
       return List<InAppNotificationEntity>.of(_cachedItems!, growable: false);
     }
+    final int cacheVersionBeforeRead = _cacheVersion;
     final String key = _keyFor(owner);
     final record = await _store.read(key);
     if (!_isCurrent(owner, generation)) return const <InAppNotificationEntity>[];
     final List<InAppNotificationEntity> items = _decodeItems(record?['items']);
     final Object? rawFetch = record?['lastFetchAtUtc'];
     final DateTime? lastFetch = rawFetch is String ? DateTime.tryParse(rawFetch)?.toUtc() : null;
-    final List<Map<String, Object?>> encoded = <Map<String, Object?>>[
-      for (final InAppNotificationEntity item in items) _encode(item),
-    ];
-    final List<int> itemBytes = <int>[for (final Map<String, Object?> e in encoded) utf8.encode(jsonEncode(e)).length];
-    _storeCache(
-      owner,
-      generation,
-      items: items,
-      encodedItems: encoded,
-      itemByteLengths: itemBytes,
-      lastFetchAtUtc: lastFetch,
-    );
+    if (_cacheVersion == cacheVersionBeforeRead) {
+      final List<Map<String, Object?>> encoded = <Map<String, Object?>>[
+        for (final InAppNotificationEntity item in items) _encode(item),
+      ];
+      final List<int> itemBytes = <int>[
+        for (final Map<String, Object?> e in encoded) utf8.encode(jsonEncode(e)).length,
+      ];
+      _storeCache(
+        owner,
+        generation,
+        items: items,
+        encodedItems: encoded,
+        itemByteLengths: itemBytes,
+        lastFetchAtUtc: lastFetch,
+      );
+    }
     return items;
   }
 

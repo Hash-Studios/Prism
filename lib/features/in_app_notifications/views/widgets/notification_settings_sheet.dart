@@ -210,6 +210,11 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     try {
       while (_desired.containsKey(toggle)) {
         final bool target = _desired.remove(toggle)!;
+        if (toggle == _NotifToggle.posts &&
+            target &&
+            (_desired[_NotifToggle.followers] ?? _confirmed[_NotifToggle.followers] ?? _followers) == false) {
+          continue;
+        }
         try {
           await _persistToggle(toggle, target);
           _confirmed[toggle] = target;

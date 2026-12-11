@@ -470,7 +470,13 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
             if (!sent) continue;
             if (cancellation.isCompleted || _activeUserId != userId || _session.currentUser.id != userId) return;
           } on cf.FirebaseFunctionsException catch (error) {
-            final bool rejected = _isPermanentBlockFailure(error);
+            // In background retries, treat only definitive rejections as permanent so transient auth/App Check
+            // errors during cold start or resume never silently unblock a creator.
+            final bool rejected = const <String>{
+              'permission-denied',
+              'invalid-argument',
+              'not-found',
+            }.contains(error.code);
             await _updateBlockIntent(
               userId,
               targetId,

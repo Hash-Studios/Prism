@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
@@ -362,7 +363,11 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
                 child: AspectRatio(
                   aspectRatio: 4 / 3,
-                  child: CachedNetworkImage(imageUrl: entry.thumbUrl, fit: BoxFit.cover),
+                  child: CachedNetworkImage(
+                    imageUrl: entry.thumbUrl,
+                    cacheManager: PrismImageCache.instance,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
             ),
@@ -441,6 +446,7 @@ class _LastWeekState extends State<_LastWeek> {
                       borderRadius: BorderRadius.circular(PrismRadius.sm),
                       child: CachedNetworkImage(
                         imageUrl: entry.thumbUrl,
+                        cacheManager: PrismImageCache.instance,
                         fit: BoxFit.cover,
                         errorWidget: (context, _, _) =>
                             ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest),

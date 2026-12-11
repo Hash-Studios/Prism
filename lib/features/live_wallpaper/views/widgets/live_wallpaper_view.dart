@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -426,7 +427,7 @@ class _PhotoSection extends StatelessWidget {
           child: state.motionStyle.needsDepthMap && mapUrl != null
               ? SpatialTiltView(
                   image: isValidNetworkUrl(imageUrl)
-                      ? CachedNetworkImageProvider(imageUrl)
+                      ? CachedNetworkImageProvider(imageUrl, cacheManager: PrismFullImageCache.instance)
                       : FileImage(
                           File(Uri.tryParse(imageUrl)?.scheme == 'file' ? Uri.parse(imageUrl).toFilePath() : imageUrl),
                         ),

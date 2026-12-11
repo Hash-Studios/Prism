@@ -25,7 +25,8 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     this._updateThemeUseCase,
     ThemeRepository repository,
     SystemColorSchemesSource systemColors,
-  ) : super(ThemeState.fromPreferences(repository.readSync()).copyWith(system: systemColors.current)) {
+  ) : _confirmed = repository.readSync(),
+      super(ThemeState.fromPreferences(repository.readSync()).copyWith(system: systemColors.current)) {
     _accountChanges = repository.accountChanges.listen(
       (preferences) => add(ThemeEvent.accountSynced(preferences: preferences)),
     );
@@ -36,6 +37,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     on<_Started>(_onStarted);
     on<_AccountSynced>((event, emit) {
       _updateGeneration++;
+      _confirmed = event.preferences;
       emit(
         state.copyWith(
           status: LoadStatus.success,
@@ -77,6 +79,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
   StreamSubscription<SystemColorSchemes?>? _systemColorChanges;
   Timer? _seasonEndTimer;
   int _updateGeneration = 0;
+  ThemePreferences _confirmed;
 
   static bool _sameSelection(ThemeSelection a, ThemeSelection b) =>
       a.themeId == b.themeId && a.accentColorValue == b.accentColorValue;
@@ -159,6 +162,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     result.fold(
       onSuccess: (preferences) {
         _updateGeneration++;
+        _confirmed = preferences;
         emit(
           state.copyWith(
             status: LoadStatus.success,
@@ -193,6 +197,7 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     if (_updateGeneration != generation) return;
     result.fold(
       onSuccess: (preferences) {
+        _confirmed = preferences;
         if (_sameSelection(preferences.light, state.light) &&
             _sameSelection(preferences.dark, state.dark) &&
             preferences.mode == state.mode) {
@@ -211,9 +216,9 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
       },
       onFailure: (failure) => emit(
         state.copyWith(
-          light: previous.light,
-          dark: previous.dark,
-          mode: previous.mode,
+          light: _confirmed.light,
+          dark: _confirmed.dark,
+          mode: _confirmed.mode,
           actionStatus: ActionStatus.failure,
           failure: failure,
         ),
