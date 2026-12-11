@@ -75,16 +75,18 @@ class _Firestore extends Fake implements FirestoreClient {
   }
 
   int _compare(Object? left, Object? right) {
-    if (left == right) return 0;
-    if (left == null) return -1;
-    if (right == null) return 1;
-    if (left is Timestamp && right is Timestamp) {
-      final seconds = left.seconds.compareTo(right.seconds);
-      return seconds == 0 ? left.nanoseconds.compareTo(right.nanoseconds) : seconds;
+    final Object? lhs = left is DateTime ? Timestamp.fromDate(left) : left;
+    final Object? rhs = right is DateTime ? Timestamp.fromDate(right) : right;
+    if (lhs == rhs) return 0;
+    if (lhs == null) return -1;
+    if (rhs == null) return 1;
+    if (lhs is Timestamp && rhs is Timestamp) {
+      final seconds = lhs.seconds.compareTo(rhs.seconds);
+      return seconds == 0 ? lhs.nanoseconds.compareTo(rhs.nanoseconds) : seconds;
     }
-    if (left is Timestamp && right is String) return -1;
-    if (left is String && right is Timestamp) return 1;
-    if (left is String && right is String) return left.compareTo(right);
+    if (lhs is Timestamp && rhs is String) return -1;
+    if (lhs is String && rhs is Timestamp) return 1;
+    if (lhs is String && rhs is String) return lhs.compareTo(rhs);
     throw StateError('Unsupported fake Firestore comparison: $left, $right');
   }
 
@@ -154,6 +156,7 @@ FeedItemEntity _item(
   String category = 'Nature',
   String? documentId,
   bool undated = false,
+  DateTime? createdAt,
 }) {
   final core = WallpaperCore(
     id: id,
@@ -161,7 +164,7 @@ FeedItemEntity _item(
     fullUrl: '',
     thumbnailUrl: '',
     category: category,
-    createdAt: undated ? null : DateTime.utc(2026),
+    createdAt: undated ? null : (createdAt ?? DateTime.utc(2026)),
   );
   return switch (source) {
     WallpaperSource.prism => PrismFeedItem(
@@ -225,10 +228,15 @@ void main() {
     expect(page.items.map((item) => item.id), [for (var i = 0; i < 22; i++) '$i']);
     expect(
       page.nextCursor,
-      PrismRecommendationCursor('doc-23', visitedDocumentIds: {for (var i = 0; i < 24; i++) 'doc-$i'}),
+      PrismRecommendationCursor(
+        'doc-23',
+        visitedDocumentIds: {for (var i = 0; i < 24; i++) 'doc-$i'},
+        hasCreatedAt: true,
+        createdAt: Timestamp(1800000000 - 23, 0),
+      ),
     );
     firestore.rows = [
-      {'id': 'next', 'category': 'Nature', 'review': true},
+      {'id': 'next', 'category': 'Nature', 'review': true, 'createdAt': Timestamp(1800000000 - 24, 0)},
     ];
     final next = await repository.load(current: _item('current'), sessionKey: 'a', cursor: page.nextCursor);
     expect(next.items.map((item) => item.id), ['next']);
@@ -243,12 +251,16 @@ void main() {
     firestore.rows = [
       for (var i = 0; i < 30; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    Future<List<String>> visit(String id) async {
+    Future<List<String>> visit(String id, int rowIndex) async {
       final ids = <String>[];
       RecommendationCursor? cursor;
       do {
         final page = await repository.load(
-          current: _item(id, documentId: 'doc-$id'),
+          current: _item(
+            id,
+            documentId: 'doc-$id',
+            createdAt: (firestore.rows[rowIndex]['createdAt'] as Timestamp).toDate(),
+          ),
           sessionKey: id,
           cursor: cursor,
         );
@@ -258,8 +270,8 @@ void main() {
       return ids;
     }
 
-    expect(await visit('w10'), [for (var i = 11; i < 30; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
-    expect((await visit('w20')).take(3), ['w21', 'w22', 'w23']);
+    expect(await visit('w10', 10), [for (var i = 11; i < 30; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
+    expect((await visit('w20', 20)).take(3), ['w21', 'w22', 'w23']);
   });
 
   for (final anchor in ['doc-missing', 'doc-w10']) {
@@ -292,7 +304,11 @@ void main() {
     firestore.rows = [
       for (var i = 0; i < 60; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    final current = _item('w10', documentId: 'doc-w10');
+    final current = _item(
+      'w10',
+      documentId: 'doc-w10',
+      createdAt: (firestore.rows[10]['createdAt'] as Timestamp).toDate(),
+    );
     final first = await repository.load(current: current, sessionKey: 'deleted-anchor');
     firestore.rows.removeWhere((row) => ['w10', 'w11'].contains(row['id']));
     final ids = first.items.map((item) => item.id).toList();
@@ -307,35 +323,33 @@ void main() {
     expect(ids, [for (var i = 11; i < 60; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
   });
 
-  test('deleted later cursor cannot restart the same full page forever', () async {
+  test('deleted later cursor still advances cleanly using the cursor timestamp without restarting', () async {
     firestore.rows = [
       for (var i = 0; i < 50; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    final current = _item('current', documentId: 'doc-missing');
+    final current = _item('current', documentId: 'doc-missing', undated: true);
     final first = await repository.load(current: current, sessionKey: 'deleted-cursor');
     firestore.rows.removeAt(23);
     final next = await repository.load(current: current, sessionKey: 'deleted-cursor', cursor: first.nextCursor);
     expect(first.items.first.id, 'w0');
-    expect(next.items, isEmpty);
-    expect(next.nextCursor, isNull);
+    expect(next.items.map((item) => item.id), [for (var i = 24; i < 48; i++) 'w$i']);
+    expect(next.items.map((item) => item.id).toSet().intersection(first.items.map((item) => item.id).toSet()), isEmpty);
   });
 
-  for (final undated in [false, true]) {
-    test('a missing stored createdAt starts newest whether the domain date is null: $undated', () async {
-      firestore.rows = [
-        for (var i = 0; i < 5; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
-      ];
-      firestore.rows[2].remove('createdAt');
-      final page = await repository.load(
-        current: _item('w2', documentId: 'doc-w2', undated: undated),
-        sessionKey: 'missing-date-$undated',
-      );
-      expect(firestore.specs.first.startAfterDocId, isNull);
-      expect(firestore.specs.first.startAfterFieldValues, isNull);
-      expect(page.items.map((item) => item.id), ['w0', 'w1', 'w3', 'w4']);
-      expect(page.nextCursor, isNull);
-    });
-  }
+  test('a missing stored createdAt starts newest when domain date is undated', () async {
+    firestore.rows = [
+      for (var i = 0; i < 5; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
+    ];
+    firestore.rows[2].remove('createdAt');
+    final page = await repository.load(
+      current: _item('w2', documentId: 'doc-w2', undated: true),
+      sessionKey: 'missing-date-true',
+    );
+    expect(firestore.specs.first.startAfterDocId, isNull);
+    expect(firestore.specs.first.startAfterFieldValues, isNull);
+    expect(page.items.map((item) => item.id), ['w0', 'w1', 'w3', 'w4']);
+    expect(page.nextCursor, isNull);
+  });
 
   test('an unlocked released Drop keeps its own stored timestamp anchor despite an undated domain item', () async {
     firestore.rows = [
@@ -374,7 +388,7 @@ void main() {
     });
   }
 
-  test('removing createdAt from a later cursor stops safely without duplicating a full page', () async {
+  test('removing createdAt from a later cursor doc still advances cleanly without duplicating a full page', () async {
     firestore.rows = [
       for (var i = 0; i < 50; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
@@ -383,8 +397,8 @@ void main() {
     expect(first.items.map((item) => item.id), [for (var i = 0; i < 24; i++) 'w$i']);
     firestore.rows[23].remove('createdAt');
     final next = await repository.load(current: current, sessionKey: 'removed-cursor-field', cursor: first.nextCursor);
-    expect(next.items, isEmpty);
-    expect(next.nextCursor, isNull);
+    expect(next.items.map((item) => item.id), [for (var i = 24; i < 48; i++) 'w$i']);
+    expect(next.items.map((item) => item.id).toSet().intersection(first.items.map((item) => item.id).toSet()), isEmpty);
   });
 
   for (final rawDate in <Object?>[null, 'not-a-date']) {

@@ -235,12 +235,22 @@ class NotificationRouteMapper {
     if (wallId.isEmpty) {
       return null;
     }
-    final Map<String, dynamic>? wall = await firestoreClient.getById<Map<String, dynamic>>(
+    Map<String, dynamic>? wall = await firestoreClient.getById<Map<String, dynamic>>(
       FirebaseCollections.walls,
       wallId,
       (Map<String, dynamic> data, String _) => data,
       sourceTag: sourceTag,
+      preferCacheFirst: true,
     );
+    // Re-read from server if cached copy is missing or unapproved (e.g. "wall approved" push after viewing pending).
+    if (wall == null || (wall['review'] != true && !app_state.isAdminUser())) {
+      wall = await firestoreClient.getById<Map<String, dynamic>>(
+        FirebaseCollections.walls,
+        wallId,
+        (Map<String, dynamic> data, String _) => data,
+        sourceTag: sourceTag,
+      );
+    }
     if (wall == null || (wall['review'] != true && !app_state.isAdminUser())) {
       return null;
     }

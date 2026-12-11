@@ -33,7 +33,7 @@ final class ShortLinkFailed extends ShortLinkResult {
 const Set<int> _serverUnavailableStatuses = <int>{502, 503, 504};
 
 class ShortLinkResolver {
-  ShortLinkResolver({http.Client? client, DeepLinkParser parser = const DeepLinkParser()})
+  const ShortLinkResolver({http.Client? client, DeepLinkParser parser = const DeepLinkParser()})
     : _client = client,
       _parser = parser;
 

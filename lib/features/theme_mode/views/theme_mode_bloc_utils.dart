@@ -85,4 +85,13 @@ extension PrismThemeContextX on BuildContext {
     }
     read<ThemeBloc>().add(ThemeEvent.darkAccentChanged(accentColorValue: accentColor.toARGB32()));
   }
+
+  void setPrismAccents({Color? light, Color? dark}) {
+    if (light == null && dark == null) {
+      return;
+    }
+    read<ThemeBloc>().add(
+      ThemeEvent.accentsChanged(lightAccentColorValue: light?.toARGB32(), darkAccentColorValue: dark?.toARGB32()),
+    );
+  }
 }

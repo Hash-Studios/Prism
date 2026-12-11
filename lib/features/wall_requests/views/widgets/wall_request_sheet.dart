@@ -52,6 +52,7 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     text: widget.initialText.trim().characters.take(wallRequestMaxLength).toString(),
   );
   final List<String> _tags = <String>[];
+  WallRequestSheetDuplicate? _lastDuplicate;
 
   @override
   void dispose() {
@@ -84,7 +85,21 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
       },
       child: BlocBuilder<WallRequestSheetCubit, WallRequestSheetState>(
         builder: (BuildContext context, WallRequestSheetState state) {
-          final bool duplicate = state is WallRequestSheetDuplicate;
+          if (state is WallRequestSheetDuplicate) {
+            _lastDuplicate = state;
+          } else if (state is WallRequestSheetEditing) {
+            _lastDuplicate = null;
+          }
+          final WallRequestSheetDuplicate? duplicateState = switch (state) {
+            WallRequestSheetDuplicate() => state,
+            WallRequestSheetBusy(:final WallRequestSheetDuplicate? duplicate) => duplicate,
+            WallRequestSheetDone(:final WallRequest request, upvoted: true) => WallRequestSheetDuplicate(
+              request,
+              exact: _lastDuplicate?.exact ?? true,
+            ),
+            _ => null,
+          };
+          final bool showDuplicate = duplicateState != null;
           return AnimatedSwitcher(
             duration: context.motion(PrismDurations.base),
             switchInCurve: PrismCurves.enter,
@@ -94,7 +109,7 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
               child: ScaleTransition(scale: Tween<double>(begin: 0.95, end: 1).animate(animation), child: child),
             ),
             child: KeyedSubtree(
-              key: ValueKey<bool>(duplicate),
+              key: ValueKey<bool>(showDuplicate),
               child: switch (state) {
                 WallRequestSheetDuplicate(
                   :final WallRequest request,
@@ -102,6 +117,20 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
                   :final WallRequestError? error,
                 ) =>
                   _duplicate(context, request, exact: exact, error: error),
+                WallRequestSheetBusy(duplicate: final WallRequestSheetDuplicate dup) => _duplicate(
+                  context,
+                  dup.request,
+                  exact: dup.exact,
+                  error: null,
+                  busy: true,
+                ),
+                WallRequestSheetDone(:final WallRequest request, upvoted: true) => _duplicate(
+                  context,
+                  request,
+                  exact: _lastDuplicate?.exact ?? true,
+                  error: null,
+                  busy: true,
+                ),
                 WallRequestSheetEditing(:final WallRequestError? error) => _form(context, error: error, busy: false),
                 WallRequestSheetBusy() || WallRequestSheetDone() => _form(context, error: null, busy: true),
               },
@@ -188,16 +217,17 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     WallRequest request, {
     required bool exact,
     required WallRequestError? error,
+    bool busy = false,
   }) {
     final AppLocalizations l10n = context.l10n;
     final WallRequestSheetCubit cubit = context.read<WallRequestSheetCubit>();
-    final bool canUpvote = request.canVote && !request.voted;
+    final bool canUpvote = busy || (request.canVote && !request.voted);
     final String title = request.mine
         ? l10n.wallRequestDuplicateMine
-        : request.voted
+        : !busy && request.voted
         ? l10n.wallRequestDuplicateVoted
         : l10n.wallRequestDuplicateTitle;
-    final bool showBody = !request.mine && !request.voted;
+    final bool showBody = !request.mine && (busy || !request.voted);
     final ColorScheme cs = Theme.of(context).colorScheme;
     return PrismSheetBody(
       title: title,
@@ -207,20 +237,21 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
           PrismButton(
             label: l10n.wallRequestUpvoteInstead,
             expand: true,
-            onPressed: () => unawaited(cubit.upvoteInstead()),
+            loading: busy,
+            onPressed: busy ? null : () => unawaited(cubit.upvoteInstead()),
           ),
         if (!exact && !request.mine)
           PrismButton(
             label: l10n.wallRequestCreateAnyway,
             expand: true,
             variant: PrismButtonVariant.tonal,
-            onPressed: () => _submit(cubit, force: true),
+            onPressed: busy ? null : () => _submit(cubit, force: true),
           ),
         PrismButton(
           label: l10n.wallRequestEditText,
           expand: true,
           variant: PrismButtonVariant.ghost,
-          onPressed: cubit.edit,
+          onPressed: busy ? null : cubit.edit,
         ),
       ],
       child: Column(

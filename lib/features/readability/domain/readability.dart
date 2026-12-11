@@ -130,14 +130,17 @@ Map<ReadabilityZone, ReadabilityResult> analyzeReadability(
   if (width < 2 || height < 2 || frame.rgba.length < width * height * 4) {
     throw ArgumentError('A frame needs at least 2 x 2 RGBA pixels');
   }
-  final Float32List luma = Float32List(width * height);
-  final Float32List linear = Float32List(width * height);
-  for (int i = 0; i < width * height; i++) {
-    final double r = frame.rgba[i * 4] / 255;
-    final double g = frame.rgba[i * 4 + 1] / 255;
-    final double b = frame.rgba[i * 4 + 2] / 255;
-    luma[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    linear[i] = 0.2126 * _toLinear(r) + 0.7152 * _toLinear(g) + 0.0722 * _toLinear(b);
+  final Uint8List rgba = frame.rgba;
+  final int pixelCount = width * height;
+  final Float32List luma = Float32List(pixelCount);
+  final Float32List linear = Float32List(pixelCount);
+  final Float32List linearLut = _srgbToLinearLut;
+  for (int i = 0, offset = 0; i < pixelCount; i++, offset += 4) {
+    final int r = rgba[offset];
+    final int g = rgba[offset + 1];
+    final int b = rgba[offset + 2];
+    luma[i] = (0.2126 * r + 0.7152 * g + 0.0722 * b) * _inv255;
+    linear[i] = 0.2126 * linearLut[r] + 0.7152 * linearLut[g] + 0.0722 * linearLut[b];
   }
   return <ReadabilityZone, ReadabilityResult>{
     for (final ReadabilityZone zone in ReadabilityZone.values)
@@ -175,10 +178,12 @@ ReadabilityResult _zoneResult(
       for (int x = left; x < right; x++) {
         final int i = y * width + x;
         pixels++;
-        final double lighter = math.max(linear[i], textLuminance);
-        final double darker = math.min(linear[i], textLuminance);
+        final double lum = linear[i];
+        final double lighter = lum > textLuminance ? lum : textLuminance;
+        final double darker = lum < textLuminance ? lum : textLuminance;
         if ((lighter + 0.05) / (darker + 0.05) < minContrast) lowContrast++;
-        final double step = (luma[i + 1] - luma[i]).abs() + (luma[i + width] - luma[i]).abs();
+        final double baseLuma = luma[i];
+        final double step = (luma[i + 1] - baseLuma).abs() + (luma[i + width] - baseLuma).abs();
         if (step > edgeStep) edges++;
       }
     }
@@ -197,5 +202,15 @@ ReadabilityResult _zoneResult(
   );
 }
 
-double _toLinear(double channel) =>
-    channel <= 0.04045 ? channel / 12.92 : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+const double _inv255 = 1.0 / 255.0;
+
+final Float32List _srgbToLinearLut = _buildSrgbToLinearLut();
+
+Float32List _buildSrgbToLinearLut() {
+  final Float32List lut = Float32List(256);
+  for (int i = 0; i < 256; i++) {
+    final double channel = i / 255.0;
+    lut[i] = channel <= 0.04045 ? channel / 12.92 : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+  }
+  return lut;
+}

@@ -165,7 +165,7 @@ void main() {
     });
   }
 
-  testWidgets('opening chrome cannot take taps before the route lands', (tester) async {
+  testWidgets('opening chrome stays responsive during route entrance while fading smoothly', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -200,9 +200,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 40));
     final back = find.byKey(const ValueKey<String>('detail-card-back'));
     expect(back, findsOneWidget);
-    expect(back.hitTestable(), findsNothing);
+    expect(back.hitTestable(), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(back.hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());

@@ -444,7 +444,7 @@ void main() {
     expect(checkedWallIds, <String>['wall-1']);
     expect(firstDuoReveal, <bool>[false]);
     expect(opened.single.contentId, 'wall-1');
-    expect(opened.single.computerLink, Uri.parse('https://prismwalls.com/wallpaper/wall-1?view=desktop'));
+    expect(await opened.single.computerLinkReady, Uri.parse('https://prismwalls.com/wallpaper/wall-1?view=desktop'));
     expect(firstShare, <String?>[
       'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fone.jpg-thumb',
       'https://prismwalls.com/share?id=wall-1',
@@ -672,7 +672,7 @@ void main() {
     );
 
     expect(opened, hasLength(1));
-    expect(opened.single.computerLink.toString(), 'https://prismwalls.com/l/Ab3dEf7h?d=1');
+    expect((await opened.single.computerLinkReady).toString(), 'https://prismwalls.com/l/Ab3dEf7h?d=1');
     expect(calls, <String>['wall-1']);
   });
 
@@ -740,7 +740,7 @@ void main() {
     );
 
     expect(opened, hasLength(1));
-    expect(opened.single.computerLink.toString(), 'https://prismwalls.com/wallpaper/wall-1?view=desktop');
+    expect((await opened.single.computerLinkReady).toString(), 'https://prismwalls.com/wallpaper/wall-1?view=desktop');
   });
 
   testWidgets('two taps while sign-in checks settle open only one sheet', (tester) async {

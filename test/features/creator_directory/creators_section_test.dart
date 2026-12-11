@@ -318,4 +318,41 @@ void main() {
     verify(() => oldBloc.close()).called(1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final double scale in const <double>[1.0, 1.3, 2.0]) {
+    testWidgets('cards with a two-line creator name do not overflow at text scale $scale', (tester) async {
+      const String longName = 'A Very Long Creator Display Name That Wraps Onto Two Lines';
+      final DirectoryCreator base = directoryCreator('long');
+      final DirectoryCreator wrapped = DirectoryCreator(
+        entry: CreatorDirectoryEntry(
+          uid: base.entry.uid,
+          name: longName,
+          username: base.entry.username,
+          photoUrl: base.entry.photoUrl,
+          followerCount: 1234,
+          wallIds: base.entry.wallIds,
+          categories: base.entry.categories,
+          similar: base.entry.similar,
+          rank: base.entry.rank,
+        ),
+        walls: base.walls,
+      );
+      repo.pages[(null, null)] = creatorPage(<DirectoryCreator>[wrapped, directoryCreator('b', rank: 2)]);
+      await pumpCreators(
+        tester,
+        MediaQuery(
+          data: MediaQueryData(size: const Size(390, 844), textScaler: TextScaler.linear(scale)),
+          child: const Scaffold(
+            body: SingleChildScrollView(child: CreatorsSection(source: 'home')),
+          ),
+        ),
+        repository: repo,
+        profileBloc: publicProfileBlocWith(),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(longName), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'overflow at text scale $scale');
+    });
+  }
 }

@@ -201,6 +201,7 @@ void main() {
   });
 
   tearDown(() async {
+    await repo.flushPendingSnapshotWrites();
     app_state.prismUser = profileUser(id: '', loggedIn: false);
     await client.rows.close();
     await client._watchChanges.close();
@@ -306,7 +307,9 @@ void main() {
           },
         ),
       ]);
-      await _firstProfile(emitted);
+      while (!emitted.any((p) => p?.coverPhoto.isNotEmpty == true)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       await sub.cancel();
 
       final profile = emitted.whereType<PublicProfileEntity>().last;
@@ -384,6 +387,8 @@ void main() {
         (id: uid, data: <String, dynamic>{'name': 'Ana', 'username': 'ana', 'proBadge': true}),
       ]);
       await shown.future.timeout(_profileSnapshotDiskObservationTimeout);
+      await pumpEventQueue();
+      await repo.flushPendingSnapshotWrites();
       expect(emitted.whereType<PublicProfileEntity>().last.proBadge, isTrue);
       expect((await DurableJsonStore('public_profiles').read('v2::__guest::$uid'))?.containsKey('proBadge'), isFalse);
 
@@ -649,6 +654,8 @@ void main() {
     await client.waitForWatchers(1).timeout(const Duration(seconds: 2));
     client.rows.add(<FakeDocRow>[_user(uid, name: 'Cached profile', username: 'cached')]);
     await receivedProfile.future.timeout(_profileSnapshotDiskObservationTimeout);
+    await pumpEventQueue();
+    await repo.flushPendingSnapshotWrites();
     await initial.cancel();
     await client.waitForCancelledWatchers(1).timeout(const Duration(seconds: 2));
 
@@ -1045,6 +1052,7 @@ void main() {
         (id: 'doc-a', data: <String, dynamic>{'id': 'WALLA', 'wallpaper_url': 'https://example.test/a.jpg'}),
       ];
       await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       const String key = 'v2::walls-corrupt-ids-owner::walls:creator-uid';
       await snapshots.write(key, <String, Object?>{...?await snapshots.read(key), 'documentIdsJson': '{'});
@@ -1066,6 +1074,7 @@ void main() {
         (id: 'doc-a', data: <String, dynamic>{'id': 'WALLA', 'wallpaper_url': 'https://example.test/a.jpg'}),
       ];
       await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       const String key = 'v2::walls-corrupt-append-owner::walls:creator-uid';
       await snapshots.write(key, <String, Object?>{...?await snapshots.read(key), 'documentIdsJson': '[7]'});

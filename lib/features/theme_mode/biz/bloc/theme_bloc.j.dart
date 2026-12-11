@@ -25,7 +25,8 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     this._updateThemeUseCase,
     ThemeRepository repository,
     SystemColorSchemesSource systemColors,
-  ) : super(ThemeState.fromPreferences(repository.readSync()).copyWith(system: systemColors.current)) {
+  ) : _confirmed = repository.readSync(),
+      super(ThemeState.fromPreferences(repository.readSync()).copyWith(system: systemColors.current)) {
     _accountChanges = repository.accountChanges.listen(
       (preferences) => add(ThemeEvent.accountSynced(preferences: preferences)),
     );
@@ -34,8 +35,10 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     );
     on<_SystemColorsChanged>((event, emit) => emit(state.copyWith(system: event.schemes)));
     on<_Started>(_onStarted);
-    on<_AccountSynced>(
-      (event, emit) => emit(
+    on<_AccountSynced>((event, emit) {
+      _updateGeneration++;
+      _confirmed = event.preferences;
+      emit(
         state.copyWith(
           status: LoadStatus.success,
           light: event.preferences.light,
@@ -43,8 +46,8 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
           mode: event.preferences.mode,
           failure: null,
         ),
-      ),
-    );
+      );
+    });
     on<_LightThemeChanged>((event, emit) => _update(UpdateThemeParams(lightThemeId: event.themeId), emit));
     on<_LightAccentChanged>(
       (event, emit) => _update(UpdateThemeParams(lightAccentColorValue: event.accentColorValue), emit),
@@ -55,15 +58,80 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     on<_DarkAccentChanged>(
       (event, emit) => _update(UpdateThemeParams(darkAccentColorValue: event.accentColorValue), emit),
     );
+    on<_AccentsChanged>(
+      (event, emit) => _update(
+        UpdateThemeParams(
+          lightAccentColorValue: event.lightAccentColorValue,
+          darkAccentColorValue: event.darkAccentColorValue,
+        ),
+        emit,
+      ),
+    );
     on<_ModeChanged>((event, emit) => _update(UpdateThemeParams(mode: event.mode), emit));
     _scheduleSeasonEnd();
   }
+
+  static const int _legacyAmoledAccentValue = 0xff000000;
 
   final LoadThemeUseCase _loadThemeUseCase;
   final UpdateThemeUseCase _updateThemeUseCase;
   StreamSubscription<ThemePreferences>? _accountChanges;
   StreamSubscription<SystemColorSchemes?>? _systemColorChanges;
   Timer? _seasonEndTimer;
+  int _updateGeneration = 0;
+  ThemePreferences _confirmed;
+
+  static bool _sameSelection(ThemeSelection a, ThemeSelection b) =>
+      a.themeId == b.themeId && a.accentColorValue == b.accentColorValue;
+
+  static int _accentAfterThemeChange(
+    List<PrismThemeOption> options,
+    String previousThemeId,
+    int currentAccent,
+    String newThemeId,
+  ) {
+    final int previousDefault = prismThemeById(options, previousThemeId)?.defaultAccentValue ?? prismDefaultAccentValue;
+    final bool legacyAmoledAccent =
+        previousThemeId == prismAmoledDarkThemeId && currentAccent == _legacyAmoledAccentValue;
+    if (currentAccent != previousDefault && !legacyAmoledAccent) return currentAccent;
+    return prismThemeById(options, newThemeId)?.defaultAccentValue ?? prismDefaultAccentValue;
+  }
+
+  static ThemePreferences _computeNextPreferences(ThemeState current, UpdateThemeParams params) {
+    ThemeSelection light = current.light;
+    if (params.lightThemeId != null) {
+      light = ThemeSelection(
+        themeId: params.lightThemeId!,
+        accentColorValue: _accentAfterThemeChange(
+          prismLightThemes,
+          light.themeId,
+          light.accentColorValue,
+          params.lightThemeId!,
+        ),
+      );
+    }
+    if (params.lightAccentColorValue != null) {
+      light = ThemeSelection(themeId: light.themeId, accentColorValue: params.lightAccentColorValue!);
+    }
+
+    ThemeSelection dark = current.dark;
+    if (params.darkThemeId != null) {
+      dark = ThemeSelection(
+        themeId: params.darkThemeId!,
+        accentColorValue: _accentAfterThemeChange(
+          prismDarkThemes,
+          dark.themeId,
+          dark.accentColorValue,
+          params.darkThemeId!,
+        ),
+      );
+    }
+    if (params.darkAccentColorValue != null) {
+      dark = ThemeSelection(themeId: dark.themeId, accentColorValue: params.darkAccentColorValue!);
+    }
+
+    return ThemePreferences(light: light, dark: dark, mode: params.mode ?? current.mode);
+  }
 
   /// Reloads when the next season that reverts ends, so a user on its theme goes back while the app is open.
   void _scheduleSeasonEnd() {
@@ -92,36 +160,69 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
     emit(state.copyWith(status: LoadStatus.loading, failure: null));
     final result = await _loadThemeUseCase(const NoParams());
     result.fold(
-      onSuccess: (preferences) => emit(
-        state.copyWith(
-          status: LoadStatus.success,
-          actionStatus: ActionStatus.idle,
-          light: preferences.light,
-          dark: preferences.dark,
-          mode: preferences.mode,
-          failure: null,
-        ),
-      ),
+      onSuccess: (preferences) {
+        _updateGeneration++;
+        _confirmed = preferences;
+        emit(
+          state.copyWith(
+            status: LoadStatus.success,
+            actionStatus: ActionStatus.idle,
+            light: preferences.light,
+            dark: preferences.dark,
+            mode: preferences.mode,
+            failure: null,
+          ),
+        );
+      },
       onFailure: (failure) =>
           emit(state.copyWith(status: LoadStatus.failure, actionStatus: ActionStatus.failure, failure: failure)),
     );
   }
 
   Future<void> _update(UpdateThemeParams params, Emitter<ThemeState> emit) async {
-    emit(state.copyWith(actionStatus: ActionStatus.inProgress, failure: null));
+    final ThemeState previous = state;
+    final int generation = ++_updateGeneration;
+    final ThemePreferences optimistic = _computeNextPreferences(previous, params);
+    emit(
+      state.copyWith(
+        status: LoadStatus.success,
+        actionStatus: ActionStatus.success,
+        light: optimistic.light,
+        dark: optimistic.dark,
+        mode: optimistic.mode,
+        failure: null,
+      ),
+    );
     final result = await _updateThemeUseCase(params);
+    if (_updateGeneration != generation) return;
     result.fold(
-      onSuccess: (preferences) => emit(
+      onSuccess: (preferences) {
+        _confirmed = preferences;
+        if (_sameSelection(preferences.light, state.light) &&
+            _sameSelection(preferences.dark, state.dark) &&
+            preferences.mode == state.mode) {
+          return;
+        }
+        emit(
+          state.copyWith(
+            status: LoadStatus.success,
+            actionStatus: ActionStatus.success,
+            light: preferences.light,
+            dark: preferences.dark,
+            mode: preferences.mode,
+            failure: null,
+          ),
+        );
+      },
+      onFailure: (failure) => emit(
         state.copyWith(
-          status: LoadStatus.success,
-          actionStatus: ActionStatus.success,
-          light: preferences.light,
-          dark: preferences.dark,
-          mode: preferences.mode,
-          failure: null,
+          light: _confirmed.light,
+          dark: _confirmed.dark,
+          mode: _confirmed.mode,
+          actionStatus: ActionStatus.failure,
+          failure: failure,
         ),
       ),
-      onFailure: (failure) => emit(state.copyWith(actionStatus: ActionStatus.failure, failure: failure)),
     );
   }
 }

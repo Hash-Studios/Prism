@@ -3706,7 +3706,7 @@ class _ChunkedFollowingFirestore extends _EmptyFirestore {
           'id': 'W$i',
           'wallpaper_url': 'https://example.com/$i',
           'review': true,
-          'creatorUid': i % 13 == 0 ? 'c10' : 'c00',
+          'creatorUid': i % 13 == 0 ? 'c30' : 'c00',
           'createdAt': DateTime.utc(2026).subtract(Duration(minutes: sameDate ? 0 : i)).toIso8601String(),
         }, 'doc${i.toString().padLeft(3, '0')}'),
     ];

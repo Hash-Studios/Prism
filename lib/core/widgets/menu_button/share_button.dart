@@ -138,7 +138,21 @@ class _ShareButtonState extends State<ShareButton> {
         ? l10n.coreShareWallpaperGeneric
         : canonicalWallpaperLink(id: itemId, source: source, url: url, thumbUrl: thumbUrl);
 
-    ShareCardContent content({required String link, required String imageUrl, Uri? computerLink}) => ShareCardContent(
+    final Completer<String> resolvedLink = Completer<String>();
+    final Future<Uri?>? computerLinkReady = source == WallpaperSource.prism && !isBundledStarter && itemId.isNotEmpty
+        ? onWebCatalogue.then<Uri?>((bool available) async {
+            if (!available) return null;
+            final String link = await resolvedLink.future;
+            return openOnComputerLink(wallId: itemId, shareLink: link);
+          })
+        : null;
+
+    ShareCardContent content({
+      required String link,
+      required String imageUrl,
+      Uri? computerLink,
+      Future<Uri?>? computerLinkReady,
+    }) => ShareCardContent(
       imageUrl: imageUrl,
       link: link,
       brandName: l10n.appTitle,
@@ -152,6 +166,7 @@ class _ShareButtonState extends State<ShareButton> {
       unfoldedLabel: l10n.duoUnfolded,
       cta: l10n.duoGetOnPrism,
       computerLink: computerLink,
+      computerLinkReady: computerLinkReady,
     );
 
     void trackFailure() => analytics.track(
@@ -164,6 +179,7 @@ class _ShareButtonState extends State<ShareButton> {
     );
 
     /// The final content, or null (with a toast) when the wall cannot be shared. Never throws.
+    /// Does not await [onWebCatalogue]: desktop availability resolves independently via [computerLinkReady].
     Future<ShareCardContent?> resolve() async {
       String link = canonicalLink;
       if (!isBundledStarter) {
@@ -180,6 +196,7 @@ class _ShareButtonState extends State<ShareButton> {
           logger.w('Short link unavailable; sharing canonical wallpaper URL.', error: error, stackTrace: stackTrace);
         }
       }
+      if (!resolvedLink.isCompleted) resolvedLink.complete(link);
       String shareImageUrl = imageUrl;
       if (isBundledStarter) {
         try {
@@ -193,8 +210,7 @@ class _ShareButtonState extends State<ShareButton> {
           return null;
         }
       }
-      final Uri? computerLink = await onWebCatalogue ? openOnComputerLink(wallId: itemId, shareLink: link) : null;
-      return content(link: link, imageUrl: shareImageUrl, computerLink: computerLink);
+      return content(link: link, imageUrl: shareImageUrl, computerLinkReady: computerLinkReady);
     }
 
     analytics.track(const InviteShareTappedEvent(sourceContext: 'wallpaper_screen'));
@@ -202,13 +218,19 @@ class _ShareButtonState extends State<ShareButton> {
     _sharing = true;
     final Future<ShareCardContent?> ready = resolve();
     try {
-      await openSheet(context, content(link: canonicalLink, imageUrl: imageUrl), ready, 'wallpaper_screen');
+      await openSheet(
+        context,
+        content(link: canonicalLink, imageUrl: imageUrl, computerLinkReady: computerLinkReady),
+        ready,
+        'wallpaper_screen',
+      );
       await ready;
     } catch (error, stackTrace) {
       logger.e('Failed to share wallpaper link', error: error, stackTrace: stackTrace);
       trackFailure();
       if (mounted) toasts.error(l10n.coreWallpaperShareRetryFailed);
     } finally {
+      if (!resolvedLink.isCompleted) resolvedLink.complete(canonicalLink);
       _sharing = false;
     }
   }

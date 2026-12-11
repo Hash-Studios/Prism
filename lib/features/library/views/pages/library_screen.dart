@@ -10,6 +10,8 @@ import 'package:Prism/features/folders/folders.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
+import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
+import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/wallpaper_history_list.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
@@ -45,7 +47,9 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProviderStateMixin {
   final List<LibraryTab> _tabs = LibraryTab.values;
   late final TabController _controller;
-  late final WallpaperHistoryBloc _history = getIt<WallpaperHistoryBloc>()..add(const WallpaperHistoryEvent.started());
+  WallpaperHistoryBloc? _history;
+  bool _historyStarted = false;
+  (int, int, int)? _historyRevisions;
   Object? _tabRequest;
   int _lastIndex = 0;
 
@@ -56,6 +60,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _lastIndex = _indexOf(widget.initialTab);
     _controller = TabController(length: _tabs.length, vsync: this, initialIndex: _lastIndex)
       ..addListener(_onTabChanged);
+    if (_currentTab == LibraryTab.history) _ensureHistoryStarted();
     _trackView();
   }
 
@@ -63,10 +68,34 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   LibraryTab get _currentTab => _tabs[_controller.index];
 
+  (int, int, int)? _readHistoryRevisions() {
+    if (!getIt.isRegistered<WallpaperHistoryStore>() ||
+        !getIt.isRegistered<SyncedHistoryStore>() ||
+        !getIt.isRegistered<RecentlyViewedStore>()) {
+      return null;
+    }
+    return (
+      getIt<WallpaperHistoryStore>().revision,
+      getIt<SyncedHistoryStore>().revision,
+      getIt<RecentlyViewedStore>().revision,
+    );
+  }
+
+  WallpaperHistoryBloc _ensureHistoryBloc() => _history ??= getIt<WallpaperHistoryBloc>();
+
+  void _ensureHistoryStarted() {
+    final WallpaperHistoryBloc bloc = _ensureHistoryBloc();
+    final (int, int, int)? revisions = _readHistoryRevisions();
+    if (_historyStarted && revisions != null && revisions == _historyRevisions) return;
+    _historyStarted = true;
+    _historyRevisions = revisions;
+    bloc.add(const WallpaperHistoryEvent.started());
+  }
+
   void _onTabChanged() {
     if (_controller.indexIsChanging || _controller.index == _lastIndex) return;
     _lastIndex = _controller.index;
-    if (_currentTab == LibraryTab.history) _history.add(const WallpaperHistoryEvent.started());
+    if (_currentTab == LibraryTab.history) _ensureHistoryStarted();
     _trackView();
   }
 
@@ -80,6 +109,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _tabRequest = request;
     if (oldWidget.initialTab == widget.initialTab && !newRequest) return;
     _controller.index = _indexOf(widget.initialTab);
+    if (_currentTab == LibraryTab.history) _ensureHistoryStarted();
   }
 
   // Typed navigation creates fresh args even for the same tab; rebuilds and push/pop retain them.
@@ -90,7 +120,8 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _controller
       ..removeListener(_onTabChanged)
       ..dispose();
-    unawaited(_history.close());
+    final WallpaperHistoryBloc? history = _history;
+    if (history != null) unawaited(history.close());
     super.dispose();
   }
 
@@ -98,8 +129,14 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     LibraryTab.favourites => const FavouriteGrid(),
     LibraryTab.folders => const FoldersGrid(),
     LibraryTab.downloads => const DownloadsBody(),
-    LibraryTab.history => const WallpaperHistoryList(),
+    // Defer creating & starting WallpaperHistoryBloc until TabBarView actually mounts the History page.
+    LibraryTab.history => Builder(builder: (_) => _buildHistoryTab()),
   };
+
+  Widget _buildHistoryTab() {
+    if (!_historyStarted) _ensureHistoryStarted();
+    return BlocProvider<WallpaperHistoryBloc>.value(value: _ensureHistoryBloc(), child: const WallpaperHistoryList());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -107,7 +144,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     final ColorScheme cs = theme.colorScheme;
     final Color accent = prismReadableAccent(theme);
     final TextStyle label = PrismTextStyles.rowTitle(context);
-    final Widget page = PrismPage(
+    return PrismPage(
       title: context.l10n.wallpaperLibraryTitle,
       maxContentWidth: double.infinity,
       actions: const <Widget>[OfflineChip()],
@@ -137,7 +174,6 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         children: <Widget>[for (final LibraryTab tab in _tabs) _KeepAlive(child: _body(tab))],
       ),
     );
-    return BlocProvider<WallpaperHistoryBloc>.value(value: _history, child: page);
   }
 }
 

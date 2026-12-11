@@ -68,7 +68,7 @@ void main() {
     await tap(tester, 'Continue');
     expect(find.text('Free spin'), findsOneWidget);
     await tap(tester, 'Take free spin');
-    expect(repository.calls, <String>['refresh', 'chest:20', 'refresh', 'spin:0']);
+    expect(repository.calls, <String>['refresh', 'chest:20', 'spin:0']);
     await tap(tester, 'Continue');
     expect(find.text('Done'), findsOneWidget);
   });

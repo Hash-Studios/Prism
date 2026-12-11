@@ -136,7 +136,7 @@ void main() {
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'markReadRequested publishes the list the use case returns',
+    'markReadRequested emits optimistic state in a single emission without inProgress',
     build: () {
       when(
         () => markUseCase(any()),
@@ -145,35 +145,49 @@ void main() {
     },
     seed: () => seeded,
     act: (bloc) => bloc.add(const InAppNotificationsEvent.markReadRequested(id: 'notif-1')),
-    expect: () => <InAppNotificationsState>[
-      seeded.copyWith(actionStatus: ActionStatus.inProgress),
-      loaded(<InAppNotificationEntity>[markedRead, second]),
+    expect: () => <Matcher>[
+      isA<InAppNotificationsState>()
+          .having((s) => s.status, 'status', LoadStatus.success)
+          .having((s) => s.actionStatus, 'actionStatus', ActionStatus.success)
+          .having((s) => s.unreadCount, 'unreadCount', 0)
+          .having((s) => s.items.map((i) => (i.id, i.read)).toList(), 'items', <(String, bool)>[
+            ('notif-1', true),
+            ('notif-2', true),
+          ]),
     ],
     verify: (_) => verify(
-      () => markUseCase(any(that: isA<MarkNotificationAsReadParams>().having((p) => p.id, 'id', 'notif-1'))),
+      () => markUseCase(
+        any(
+          that: isA<MarkNotificationAsReadParams>()
+              .having((p) => p.id, 'id', 'notif-1')
+              .having((p) => p.reload, 'reload', isFalse),
+        ),
+      ),
     ).called(1),
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'deleteManyRequested removes several ids in one pass',
+    'deleteManyRequested removes several ids optimistically in a single emission',
     build: () {
       when(() => deleteManyUseCase(any())).thenAnswer((_) async => Result.success(const <InAppNotificationEntity>[]));
       return buildBloc();
     },
     seed: () => seeded,
     act: (bloc) => bloc.add(const InAppNotificationsEvent.deleteManyRequested(ids: <String>['notif-1', 'notif-2'])),
-    expect: () => <InAppNotificationsState>[
-      seeded.copyWith(actionStatus: ActionStatus.inProgress),
-      loaded(const <InAppNotificationEntity>[]),
-    ],
+    expect: () => <InAppNotificationsState>[loaded(const <InAppNotificationEntity>[])],
     verify: (_) => verify(
-      () =>
-          deleteManyUseCase(any(that: isA<DeleteNotificationsByIdsParams>().having((p) => p.ids, 'ids', hasLength(2)))),
+      () => deleteManyUseCase(
+        any(
+          that: isA<DeleteNotificationsByIdsParams>()
+              .having((p) => p.ids, 'ids', hasLength(2))
+              .having((p) => p.reload, 'reload', isFalse),
+        ),
+      ),
     ).called(1),
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'clearRequested empties the inbox and zeroes the unread count',
+    'clearRequested empties the inbox optimistically and zeroes the unread count',
     build: () {
       when(
         () => clearUseCase(const NoParams()),
@@ -182,14 +196,11 @@ void main() {
     },
     seed: () => seeded,
     act: (bloc) => bloc.add(const InAppNotificationsEvent.clearRequested()),
-    expect: () => <InAppNotificationsState>[
-      seeded.copyWith(actionStatus: ActionStatus.inProgress),
-      loaded(const <InAppNotificationEntity>[]),
-    ],
+    expect: () => <InAppNotificationsState>[loaded(const <InAppNotificationEntity>[])],
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'deleteRequested keeps the list when the delete fails',
+    'deleteRequested emits optimistic removal immediately and rolls back to previousItems on failure',
     build: () {
       when(() => deleteUseCase(any())).thenAnswer((_) async => Result.error(failure));
       return buildBloc();
@@ -197,13 +208,13 @@ void main() {
     seed: () => seeded,
     act: (bloc) => bloc.add(const InAppNotificationsEvent.deleteRequested(id: 'notif-1')),
     expect: () => <InAppNotificationsState>[
-      seeded.copyWith(actionStatus: ActionStatus.inProgress),
+      loaded(<InAppNotificationEntity>[second]),
       seeded.copyWith(actionStatus: ActionStatus.failure, failure: failure),
     ],
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'markAllReadRequested publishes the list with everything read and a zero unread count',
+    'markAllReadRequested publishes the list with everything read in a single emission',
     build: () {
       when(
         () => markAllUseCase(const NoParams()),
@@ -212,15 +223,19 @@ void main() {
     },
     seed: () => seeded,
     act: (bloc) => bloc.add(const InAppNotificationsEvent.markAllReadRequested()),
-    expect: () => <InAppNotificationsState>[
-      seeded.copyWith(actionStatus: ActionStatus.inProgress),
-      loaded(<InAppNotificationEntity>[markedRead, second]),
+    expect: () => <Matcher>[
+      isA<InAppNotificationsState>()
+          .having((s) => s.status, 'status', LoadStatus.success)
+          .having((s) => s.actionStatus, 'actionStatus', ActionStatus.success)
+          .having((s) => s.unreadCount, 'unreadCount', 0)
+          .having((s) => s.items.every((i) => i.read), 'all read', isTrue)
+          .having((s) => s.items.map((i) => i.id).toList(), 'ids', <String>['notif-1', 'notif-2']),
     ],
     verify: (bloc) => expect(bloc.state.unreadCount, 0),
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'restoreRequested puts removed notifications back',
+    'restoreRequested puts removed notifications back optimistically in a single emission',
     build: () {
       when(
         () => restoreUseCase(any()),
@@ -230,11 +245,16 @@ void main() {
     seed: () => loaded(<InAppNotificationEntity>[second]),
     act: (bloc) => bloc.add(InAppNotificationsEvent.restoreRequested(items: <InAppNotificationEntity>[unread])),
     expect: () => <InAppNotificationsState>[
-      loaded(<InAppNotificationEntity>[second]).copyWith(actionStatus: ActionStatus.inProgress),
       loaded(<InAppNotificationEntity>[unread, second]),
     ],
     verify: (_) => verify(
-      () => restoreUseCase(any(that: isA<RestoreNotificationsParams>().having((p) => p.items, 'items', [unread]))),
+      () => restoreUseCase(
+        any(
+          that: isA<RestoreNotificationsParams>()
+              .having((p) => p.items, 'items', [unread])
+              .having((p) => p.reload, 'reload', isFalse),
+        ),
+      ),
     ).called(1),
   );
 }

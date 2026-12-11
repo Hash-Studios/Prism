@@ -23,6 +23,63 @@ part 'public_profile_event.j.dart';
 part 'public_profile_state.j.dart';
 part 'public_profile_bloc.j.freezed.dart';
 
+EventTransformer<T> _restartable<T>() {
+  return (Stream<T> events, EventMapper<T> mapper) {
+    final StreamController<T> controller = StreamController<T>.broadcast(sync: true);
+    StreamSubscription<T>? outerSub;
+    StreamSubscription<T>? innerSub;
+    bool outerDone = false;
+
+    void closeIfDone() {
+      if (outerDone && innerSub == null && !controller.isClosed) {
+        controller.close();
+      }
+    }
+
+    controller.onListen = () {
+      outerSub = events.listen(
+        (T event) {
+          final StreamSubscription<T>? previous = innerSub;
+          innerSub = null;
+          if (previous != null) {
+            unawaited(previous.cancel());
+          }
+          bool finishedSync = false;
+          late StreamSubscription<T> current;
+          current = mapper(event).listen(
+            controller.add,
+            onError: controller.addError,
+            onDone: () {
+              finishedSync = true;
+              if (identical(innerSub, current)) {
+                innerSub = null;
+              }
+              closeIfDone();
+            },
+          );
+          if (!finishedSync) {
+            innerSub = current;
+          }
+        },
+        onError: controller.addError,
+        onDone: () {
+          outerDone = true;
+          closeIfDone();
+        },
+      );
+    };
+
+    controller.onCancel = () async {
+      await outerSub?.cancel();
+      outerSub = null;
+      await innerSub?.cancel();
+      innerSub = null;
+    };
+
+    return controller.stream;
+  };
+}
+
 @injectable
 class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
   PublicProfileBloc(
@@ -38,7 +95,7 @@ class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
     on<_FetchMoreWallsRequested>(_onFetchMoreWallsRequested);
     on<_RelationPageRequested>(_onRelationPageRequested);
     on<_RelationRefreshRequested>(_onRelationRefreshRequested);
-    on<_RelationSearchRequested>(_onRelationSearchRequested);
+    on<_RelationSearchRequested>(_onRelationSearchRequested, transformer: _restartable());
     on<_RelationSearchCleared>(_onRelationSearchCleared);
     on<_FollowChangeRequested>(_onFollowChangeRequested);
   }

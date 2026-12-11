@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/monitoring/monitoring_runtime.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -45,10 +43,11 @@ class ShakeDetector {
     this.minGap = const Duration(milliseconds: 120),
     this.window = const Duration(milliseconds: 1200),
     this.cooldown = const Duration(seconds: 3),
-  });
+  }) : _thresholdSq = threshold * threshold;
 
   // ponytail: one fixed threshold for every phone; tune it here if real devices fire too easily or too rarely.
   final double threshold;
+  final double _thresholdSq;
   final int jolts;
   final Duration minGap;
   final Duration window;
@@ -63,7 +62,7 @@ class ShakeDetector {
   /// Returns true when this sample completes a shake.
   bool add(double x, double y, double z, DateTime at) {
     if (_quietUntil != null && at.isBefore(_quietUntil!)) return false;
-    if (sqrt(x * x + y * y + z * z) < threshold) return false;
+    if (threshold > 0 && x * x + y * y + z * z < _thresholdSq) return false;
     if (_recent.isNotEmpty && at.difference(_recent.last) < minGap) return false;
     _recent
       ..add(at)

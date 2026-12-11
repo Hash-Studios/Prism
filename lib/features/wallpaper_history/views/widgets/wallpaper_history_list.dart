@@ -39,6 +39,17 @@ List<HistoryDay> groupHistoryByDay(List<AppliedWallpaper> newestFirst) {
   return days;
 }
 
+final Map<String, DateFormat> _sameYearDayFormats = <String, DateFormat>{};
+final Map<String, DateFormat> _otherYearDayFormats = <String, DateFormat>{};
+
+DateFormat _dayFormatFor(String locale, {required bool sameYear}) {
+  final Map<String, DateFormat> cache = sameYear ? _sameYearDayFormats : _otherYearDayFormats;
+  final DateFormat? cached = cache[locale];
+  if (cached != null) return cached;
+  if (cache.length >= 16) cache.clear();
+  return cache[locale] = sameYear ? DateFormat.MMMEd(locale) : DateFormat.yMMMEd(locale);
+}
+
 /// "Today", "Yesterday", a weekday and date this year, or a full date before that.
 String historyDayLabel(AppLocalizations l10n, DateTime day, DateTime now) {
   final DateTime today = DateTime(now.year, now.month, now.day);
@@ -47,9 +58,7 @@ String historyDayLabel(AppLocalizations l10n, DateTime day, DateTime now) {
   if (day.year == yesterday.year && day.month == yesterday.month && day.day == yesterday.day) {
     return l10n.notifYesterday;
   }
-  return day.year == now.year
-      ? DateFormat.MMMEd(l10n.localeName).format(day)
-      : DateFormat.yMMMEd(l10n.localeName).format(day);
+  return _dayFormatFor(l10n.localeName, sameYear: day.year == now.year).format(day);
 }
 
 enum HistorySegment { setAndDownloaded, viewed }
@@ -112,19 +121,54 @@ class WallpaperHistoryList extends StatefulWidget {
 
 class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
   HistorySegment _segment = HistorySegment.setAndDownloaded;
+  List<AppliedWallpaper>? _memoizedItemsSource;
+  List<HistoryDay> _memoizedItemGroups = const <HistoryDay>[];
+  Set<String> _memoizedItemCurrentIds = const <String>{};
+  List<HistoryWall>? _memoizedViewedSource;
+  List<AppliedWallpaper> _memoizedViewedRows = const <AppliedWallpaper>[];
+  List<HistoryDay> _memoizedViewedGroups = const <HistoryDay>[];
+  Set<String> _memoizedViewedCurrentIds = const <String>{};
 
   bool get _canSet => widget.canSetWallpaper ?? !hideSetWallpaperUi;
+
+  ({List<HistoryDay> groups, Set<String> currentIds}) _itemLayoutFor(List<AppliedWallpaper> items) {
+    if (!identical(items, _memoizedItemsSource)) {
+      _memoizedItemsSource = items;
+      _memoizedItemGroups = groupHistoryByDay(items);
+      _memoizedItemCurrentIds = <String>{
+        ?currentWallpaperFor(items, 'home')?.id,
+        ?currentWallpaperFor(items, 'lock')?.id,
+      };
+    }
+    return (groups: _memoizedItemGroups, currentIds: _memoizedItemCurrentIds);
+  }
+
+  ({List<AppliedWallpaper> rows, List<HistoryDay> groups, Set<String> currentIds}) _viewedLayoutFor(
+    List<HistoryWall> viewed,
+  ) {
+    if (!identical(viewed, _memoizedViewedSource)) {
+      _memoizedViewedSource = viewed;
+      final List<AppliedWallpaper> rows = viewed.map(_viewedRow).toList(growable: false);
+      _memoizedViewedRows = rows;
+      _memoizedViewedGroups = groupHistoryByDay(rows);
+      _memoizedViewedCurrentIds = <String>{
+        ?currentWallpaperFor(rows, 'home')?.id,
+        ?currentWallpaperFor(rows, 'lock')?.id,
+      };
+    }
+    return (rows: _memoizedViewedRows, groups: _memoizedViewedGroups, currentIds: _memoizedViewedCurrentIds);
+  }
 
   String _segmentLabel(AppLocalizations l10n, HistorySegment segment) => switch (segment) {
     HistorySegment.setAndDownloaded => _canSet ? l10n.historySetAndDownloaded : l10n.historyDownloaded,
     HistorySegment.viewed => l10n.historyRecentlyViewed,
   };
 
-  static File? _localFile(String path) {
+  static Future<File?> _localFile(String path) async {
     final String filePath = path.startsWith('file://') ? Uri.parse(path).toFilePath() : path;
     if (!filePath.startsWith('/')) return null;
     final File file = File(filePath);
-    return file.existsSync() ? file : null;
+    return await file.exists() ? file : null;
   }
 
   Future<void> _setAgain(BuildContext context, AppliedWallpaper item) async {
@@ -154,7 +198,8 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
       PrismHaptics.tap();
       await router.push(WallpaperDetailRoute(wallId: id, source: source, thumbnailUrl: item.thumbnailUrl));
     } else {
-      final File? file = _localFile(item.fullUrl);
+      final File? file = await _localFile(item.fullUrl);
+      if (!context.mounted) return;
       if (file == null) {
         await _setAgain(context, item);
         return;
@@ -207,42 +252,52 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
             child: KeyedSubtree(
               key: ValueKey<HistorySegment>(_segment),
               child: switch (_segment) {
-                HistorySegment.setAndDownloaded => _list(
-                  context,
-                  rows: state.items,
-                  note: (widget.signedIn ?? app_state.prismUser.loggedIn)
-                      ? context.l10n.historySyncedNote
-                      : context.l10n.historySyncedNoteGuest,
-                  empty: GlintState(
-                    kind: GlintStateKind.empty,
-                    title: context.l10n.wallpaperHistoryEmptyTitle,
-                    body: _canSet ? context.l10n.historyEmptyBodyAndroid : context.l10n.historyEmptyBodyIos,
-                    actionLabel: context.l10n.wallpaperBrowseWallpapers,
-                    onAction: () => _browse(context),
-                  ),
-                ),
-                HistorySegment.viewed => _list(
-                  context,
-                  rows: state.viewed.map(_viewedRow).toList(growable: false),
-                  empty: state.viewingHistoryOn
-                      ? GlintState(
-                          kind: GlintStateKind.empty,
-                          title: context.l10n.historyViewedEmptyTitle,
-                          body: context.l10n.historyViewedEmptyBody,
-                          actionLabel: context.l10n.wallpaperBrowseWallpapers,
-                          onAction: () => _browse(context),
-                        )
-                      : GlintState(
-                          kind: GlintStateKind.empty,
-                          title: context.l10n.historyViewedOffTitle,
-                          body: context.l10n.historyViewedOffBody,
-                          actionLabel: context.l10n.historyViewedOffAction,
-                          onAction: () {
-                            context.read<WallpaperHistoryBloc>().add(const WallpaperHistoryEvent.viewingTurnedOn());
-                            unawaited(analytics.track(const ViewingHistoryToggledEvent(value: true)));
-                          },
-                        ),
-                ),
+                HistorySegment.setAndDownloaded => () {
+                  final layout = _itemLayoutFor(state.items);
+                  return _list(
+                    context,
+                    rows: state.items,
+                    groups: layout.groups,
+                    currentIds: layout.currentIds,
+                    note: (widget.signedIn ?? app_state.prismUser.loggedIn)
+                        ? context.l10n.historySyncedNote
+                        : context.l10n.historySyncedNoteGuest,
+                    empty: GlintState(
+                      kind: GlintStateKind.empty,
+                      title: context.l10n.wallpaperHistoryEmptyTitle,
+                      body: _canSet ? context.l10n.historyEmptyBodyAndroid : context.l10n.historyEmptyBodyIos,
+                      actionLabel: context.l10n.wallpaperBrowseWallpapers,
+                      onAction: () => _browse(context),
+                    ),
+                  );
+                }(),
+                HistorySegment.viewed => () {
+                  final layout = _viewedLayoutFor(state.viewed);
+                  return _list(
+                    context,
+                    rows: layout.rows,
+                    groups: layout.groups,
+                    currentIds: layout.currentIds,
+                    empty: state.viewingHistoryOn
+                        ? GlintState(
+                            kind: GlintStateKind.empty,
+                            title: context.l10n.historyViewedEmptyTitle,
+                            body: context.l10n.historyViewedEmptyBody,
+                            actionLabel: context.l10n.wallpaperBrowseWallpapers,
+                            onAction: () => _browse(context),
+                          )
+                        : GlintState(
+                            kind: GlintStateKind.empty,
+                            title: context.l10n.historyViewedOffTitle,
+                            body: context.l10n.historyViewedOffBody,
+                            actionLabel: context.l10n.historyViewedOffAction,
+                            onAction: () {
+                              context.read<WallpaperHistoryBloc>().add(const WallpaperHistoryEvent.viewingTurnedOn());
+                              unawaited(analytics.track(const ViewingHistoryToggledEvent(value: true)));
+                            },
+                          ),
+                  );
+                }(),
               },
             ),
           ),
@@ -254,7 +309,14 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
   void _browse(BuildContext context) =>
       context.router.navigate(const DashboardRoute(children: <PageRouteInfo>[HomeTabRoute()]));
 
-  Widget _list(BuildContext context, {required List<AppliedWallpaper> rows, required Widget empty, String? note}) {
+  Widget _list(
+    BuildContext context, {
+    required List<AppliedWallpaper> rows,
+    required List<HistoryDay> groups,
+    required Set<String> currentIds,
+    required Widget empty,
+    String? note,
+  }) {
     final WallpaperHistoryBloc bloc = context.read<WallpaperHistoryBloc>();
     Future<void> refresh() async {
       bloc.add(const WallpaperHistoryEvent.started());
@@ -296,10 +358,6 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
         ),
       );
     }
-    final Set<String> currentIds = <String>{
-      ?currentWallpaperFor(rows, 'home')?.id,
-      ?currentWallpaperFor(rows, 'lock')?.id,
-    };
     final DateTime today = (widget.now ?? DateTime.now)();
     final double footer = appliedWallpaperFooterHeight(context);
     return PrismRefresh(
@@ -308,7 +366,7 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: <Widget>[
           SliverToBoxAdapter(child: header),
-          for (final HistoryDay group in groupHistoryByDay(rows)) ...<Widget>[
+          for (final HistoryDay group in groups) ...<Widget>[
             SliverToBoxAdapter(
               child: PrismSectionHeader(
                 title: historyDayLabel(context.l10n, group.day, today),

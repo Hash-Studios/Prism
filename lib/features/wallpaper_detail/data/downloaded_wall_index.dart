@@ -23,6 +23,9 @@ class DownloadedWallIndex {
   final SettingsLocalDataSource _settingsLocal;
   final String Function() _ownerId;
 
+  String? _cachedRaw;
+  _ParsedDownloadedWallIndex? _cachedIndex;
+
   static const String _key = 'downloaded_walls_v1';
   static final RegExp _copySuffix = RegExp(r' \(\d+\)$');
   static final RegExp _historicalTintSuffix = RegExp(r'_tint-[0-9a-f]{6}(?: \(\d+\))?$', caseSensitive: false);
@@ -31,13 +34,97 @@ class DownloadedWallIndex {
 
   String get _currentOwner => _ownerId().trim().isEmpty ? 'guest' : _ownerId().trim();
 
-  Map<String, Object?> _read() {
-    try {
-      final Object? decoded = json.decode(_settingsLocal.get<String>(_key, defaultValue: '{}'));
-      return decoded is Map ? Map<String, Object?>.from(decoded) : <String, Object?>{};
-    } catch (_) {
-      return <String, Object?>{};
+  _ParsedDownloadedWallIndex _ensureIndex() {
+    final String raw = _settingsLocal.get<String>(_key, defaultValue: '{}');
+    final _ParsedDownloadedWallIndex? cached = _cachedIndex;
+    if (cached != null && (identical(raw, _cachedRaw) || raw == _cachedRaw)) {
+      return cached;
     }
+    final _ParsedDownloadedWallIndex parsed = _parseRaw(raw);
+    _cachedRaw = raw;
+    _cachedIndex = parsed;
+    return parsed;
+  }
+
+  _ParsedDownloadedWallIndex _parseRaw(String raw) {
+    try {
+      final Object? decoded = json.decode(raw);
+      return decoded is Map ? _parseMap(Map<String, Object?>.from(decoded)) : _ParsedDownloadedWallIndex.empty;
+    } catch (_) {
+      return _ParsedDownloadedWallIndex.empty;
+    }
+  }
+
+  _ParsedDownloadedWallIndex _parseMap(Map<String, Object?> rawMap) {
+    final Map<(String, String), Set<DownloadedWallRef>> identitiesByOwnerAndLink =
+        <(String, String), Set<DownloadedWallRef>>{};
+    final Set<(String, String, String, WallpaperSource)> acquiredTuples = <(String, String, String, WallpaperSource)>{};
+    final Map<(String, String), Set<DownloadedWallRef>> exactIdentitiesByOwnerAndBaseName =
+        <(String, String), Set<DownloadedWallRef>>{};
+    final Map<(String, String), Set<DownloadedWallRef>> normalizedIdentitiesByOwnerAndBaseName =
+        <(String, String), Set<DownloadedWallRef>>{};
+    final Map<String, Set<DownloadedWallRef>> legacyIdentitiesByNormalizedBaseName = <String, Set<DownloadedWallRef>>{};
+    final Map<String, Set<String>> allIdentityKeysByNormalizedBaseName = <String, Set<String>>{};
+    final Map<(String, String, WallpaperSource), Set<String>> originalBaseNamesByOwnerAndIdentity =
+        <(String, String, WallpaperSource), Set<String>>{};
+    final Map<(String, String, WallpaperSource, String), Set<String>> linksByOwnerIdentityAndNormalizedBaseName =
+        <(String, String, WallpaperSource, String), Set<String>>{};
+
+    for (final MapEntry<String, Object?> entry in rawMap.entries) {
+      final _AcquiredWall? record = _decode(entry.key, entry.value);
+      if (record != null) {
+        final DownloadedWallRef ref = (id: record.id, source: record.source);
+        final String baseName = downloadBaseName(record.link);
+        final String normalizedBaseName = _withoutCopySuffix(baseName);
+        identitiesByOwnerAndLink.putIfAbsent((record.owner, record.link), () => <DownloadedWallRef>{}).add(ref);
+        acquiredTuples.add((record.owner, record.link, record.id, record.source));
+        exactIdentitiesByOwnerAndBaseName.putIfAbsent((record.owner, baseName), () => <DownloadedWallRef>{}).add(ref);
+        normalizedIdentitiesByOwnerAndBaseName
+            .putIfAbsent((record.owner, baseName), () => <DownloadedWallRef>{})
+            .add(ref);
+        normalizedIdentitiesByOwnerAndBaseName
+            .putIfAbsent((record.owner, normalizedBaseName), () => <DownloadedWallRef>{})
+            .add(ref);
+        allIdentityKeysByNormalizedBaseName
+            .putIfAbsent(normalizedBaseName, () => <String>{})
+            .add('${record.id}\u0000${record.source.wireValue}');
+        if (record.original) {
+          originalBaseNamesByOwnerAndIdentity
+              .putIfAbsent((record.owner, record.id, record.source), () => <String>{})
+              .add(baseName);
+        }
+        linksByOwnerIdentityAndNormalizedBaseName
+            .putIfAbsent((record.owner, record.id, record.source, normalizedBaseName), () => <String>{})
+            .add(record.link);
+      }
+      final Object? value = entry.value;
+      if (value is Map) {
+        final Object? id = value['id'];
+        final WallpaperSource source = WallpaperSourceX.fromWire(value['source']);
+        if (id is String && id.isNotEmpty && source != WallpaperSource.unknown) {
+          final String normalizedKey = _withoutCopySuffix(p.basenameWithoutExtension(entry.key));
+          legacyIdentitiesByNormalizedBaseName.putIfAbsent(normalizedKey, () => <DownloadedWallRef>{}).add((
+            id: id,
+            source: source,
+          ));
+          allIdentityKeysByNormalizedBaseName
+              .putIfAbsent(normalizedKey, () => <String>{})
+              .add('$id\u0000${source.wireValue}');
+        }
+      }
+    }
+
+    return _ParsedDownloadedWallIndex(
+      rawMap: rawMap,
+      identitiesByOwnerAndLink: identitiesByOwnerAndLink,
+      acquiredTuples: acquiredTuples,
+      exactIdentitiesByOwnerAndBaseName: exactIdentitiesByOwnerAndBaseName,
+      normalizedIdentitiesByOwnerAndBaseName: normalizedIdentitiesByOwnerAndBaseName,
+      legacyIdentitiesByNormalizedBaseName: legacyIdentitiesByNormalizedBaseName,
+      allIdentityKeysByNormalizedBaseName: allIdentityKeysByNormalizedBaseName,
+      originalBaseNamesByOwnerAndIdentity: originalBaseNamesByOwnerAndIdentity,
+      linksByOwnerIdentityAndNormalizedBaseName: linksByOwnerIdentityAndNormalizedBaseName,
+    );
   }
 
   Future<void> remember({
@@ -50,7 +137,7 @@ class DownloadedWallIndex {
     final String requestedOwner = (ownerId ?? _ownerId()).trim();
     final String owner = requestedOwner.isEmpty ? 'guest' : requestedOwner;
     if (link.trim().isEmpty || id.trim().isEmpty || source == WallpaperSource.unknown) return;
-    final Map<String, Object?> index = _read();
+    final Map<String, Object?> index = Map<String, Object?>.of(_ensureIndex().rawMap);
     final String key = _acquisitionKey(owner: owner, link: link, id: id, source: source);
     final bool alreadyOriginal = _decode(key, index[key])?.original ?? false;
     index[key] = <String, Object?>{
@@ -61,34 +148,31 @@ class DownloadedWallIndex {
       'acquired': true,
       'original': original || alreadyOriginal,
     };
+    final String encoded = json.encode(index);
     try {
-      await _settingsLocal.set(_key, json.encode(index));
+      await _settingsLocal.set(_key, encoded);
+      _cachedRaw = encoded;
+      _cachedIndex = _parseMap(index);
     } catch (error, stackTrace) {
       logger.w('Unable to remember downloaded wallpaper', error: error, stackTrace: stackTrace);
     }
   }
 
-  bool has(String link) {
-    final Set<(String, WallpaperSource)> identities = _records()
-        .where((record) => record.owner == _currentOwner && record.link == link)
-        .map((record) => (record.id, record.source))
-        .toSet();
-    return identities.length == 1;
-  }
+  bool has(String link) => (_ensureIndex().identitiesByOwnerAndLink[(_currentOwner, link)]?.length ?? 0) == 1;
 
-  bool hasAcquired({required String link, required String id, required WallpaperSource source}) => _records().any(
-    (record) => record.owner == _currentOwner && record.link == link && record.id == id && record.source == source,
-  );
+  bool hasAcquired({required String link, required String id, required WallpaperSource source}) =>
+      _ensureIndex().acquiredTuples.contains((_currentOwner, link, id, source));
 
   /// Legacy recovery evidence only. Index metadata must also resolve to a current, decodable native image.
   Future<bool> hasVerifiedLegacyNativeFile(String link) async {
     final String expectedName = downloadBaseName(link);
-    final Object? legacyValue = _read()[expectedName];
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    final Object? legacyValue = index.rawMap[expectedName];
     if (legacyValue is! Map ||
         legacyValue['id'] is! String ||
         (legacyValue['id'] as String).isEmpty ||
         WallpaperSourceX.fromWire(legacyValue['source']) == WallpaperSource.unknown ||
-        _hasAmbiguousBasename(expectedName)) {
+        _hasAmbiguousBasename(expectedName, index: index)) {
       return false;
     }
 
@@ -112,6 +196,8 @@ class DownloadedWallIndex {
   Future<void> clear() async {
     try {
       await _settingsLocal.set(_key, '{}');
+      _cachedRaw = '{}';
+      _cachedIndex = _ParsedDownloadedWallIndex.empty;
     } catch (error, stackTrace) {
       logger.w('Unable to clear the downloaded wallpaper index', error: error, stackTrace: stackTrace);
     }
@@ -119,7 +205,7 @@ class DownloadedWallIndex {
 
   Future<void> clearOwner(String userId) async {
     final String requestedOwner = userId.trim().isEmpty ? 'guest' : userId.trim();
-    final Map<String, Object?> index = _read();
+    final Map<String, Object?> index = Map<String, Object?>.of(_ensureIndex().rawMap);
     final List<String> ownedKeys = index.entries
         .where((entry) => _decode(entry.key, entry.value)?.owner == requestedOwner)
         .map((entry) => entry.key)
@@ -128,8 +214,11 @@ class DownloadedWallIndex {
     for (final String key in ownedKeys) {
       index.remove(key);
     }
+    final String encoded = json.encode(index);
     try {
-      await _settingsLocal.set(_key, json.encode(index));
+      await _settingsLocal.set(_key, encoded);
+      _cachedRaw = encoded;
+      _cachedIndex = _parseMap(index);
     } catch (error, stackTrace) {
       logger.w(
         'Unable to clear downloaded wallpaper acquisitions for an account',
@@ -147,7 +236,7 @@ class DownloadedWallIndex {
     final Set<String> candidates = deletedPaths.map(p.basenameWithoutExtension).expand((name) {
       return <String>{name, _withoutCopySuffix(name)};
     }).toSet()..removeAll(stillUsed);
-    final Map<String, Object?> index = _read();
+    final Map<String, Object?> index = Map<String, Object?>.of(_ensureIndex().rawMap);
     final Iterable<String> removable = index.entries
         .where((entry) {
           final _AcquiredWall? record = _decode(entry.key, entry.value);
@@ -166,8 +255,11 @@ class DownloadedWallIndex {
     final List<String> keys = removable.toList(growable: false);
     if (keys.isEmpty) return;
     keys.forEach(index.remove);
+    final String encoded = json.encode(index);
     try {
-      await _settingsLocal.set(_key, json.encode(index));
+      await _settingsLocal.set(_key, encoded);
+      _cachedRaw = encoded;
+      _cachedIndex = _parseMap(index);
     } catch (error, stackTrace) {
       logger.w('Unable to forget deleted wallpapers', error: error, stackTrace: stackTrace);
     }
@@ -176,43 +268,25 @@ class DownloadedWallIndex {
   static String _withoutCopySuffix(String name) => name.replaceFirst(_copySuffix, '');
 
   DownloadedWallRef? resolve(String filePath) {
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    final String owner = _currentOwner;
     final String name = p.basenameWithoutExtension(filePath);
     final String withoutCopySuffix = _withoutCopySuffix(name);
-    final List<DownloadedWallRef> exact = _records()
-        .where((record) => record.owner == _currentOwner && downloadBaseName(record.link) == name)
-        .map((record) => (id: record.id, source: record.source))
-        .toList(growable: true);
-    final Set<DownloadedWallRef> exactIdentities = exact.toSet();
-    if (exactIdentities.length == 1) return exactIdentities.single;
-    if (exactIdentities.length > 1) return null;
-
-    final List<DownloadedWallRef> identities = _records()
-        .where(
-          (record) =>
-              record.owner == _currentOwner &&
-              <String>{
-                downloadBaseName(record.link),
-                _withoutCopySuffix(downloadBaseName(record.link)),
-              }.contains(withoutCopySuffix),
-        )
-        .map((record) => (id: record.id, source: record.source))
-        .toList(growable: true);
-
-    final Map<String, Object?> legacy = _read();
-    for (final MapEntry<String, Object?> entry in legacy.entries) {
-      if (_withoutCopySuffix(p.basenameWithoutExtension(entry.key)) != withoutCopySuffix || entry.value is! Map) {
-        continue;
-      }
-      final Map value = entry.value! as Map;
-      final Object? id = value['id'];
-      final WallpaperSource source = WallpaperSourceX.fromWire(value['source']);
-      if (id is String && id.isNotEmpty && source != WallpaperSource.unknown) {
-        identities.add((id: id, source: source));
-      }
+    final Set<DownloadedWallRef>? exactIdentities = index.exactIdentitiesByOwnerAndBaseName[(owner, name)];
+    if (exactIdentities != null && exactIdentities.isNotEmpty) {
+      return exactIdentities.length == 1 ? exactIdentities.single : null;
     }
-    final Set<DownloadedWallRef> uniqueIdentities = identities.toSet();
-    if (uniqueIdentities.length == 1) return uniqueIdentities.single;
-    if (uniqueIdentities.length > 1) return null;
+
+    final Set<DownloadedWallRef>? normalized = index.normalizedIdentitiesByOwnerAndBaseName[(owner, withoutCopySuffix)];
+    final Set<DownloadedWallRef>? legacy = index.legacyIdentitiesByNormalizedBaseName[withoutCopySuffix];
+    if ((normalized != null && normalized.isNotEmpty) || (legacy != null && legacy.isNotEmpty)) {
+      final Set<DownloadedWallRef> uniqueIdentities = <DownloadedWallRef>{
+        if (normalized != null) ...normalized,
+        if (legacy != null) ...legacy,
+      };
+      if (uniqueIdentities.length == 1) return uniqueIdentities.single;
+      if (uniqueIdentities.length > 1) return null;
+    }
 
     final String? wallhavenId = _wallhavenName.firstMatch(withoutCopySuffix)?.group(1);
     if (wallhavenId != null) return (id: wallhavenId, source: WallpaperSource.wallhaven);
@@ -227,44 +301,33 @@ class DownloadedWallIndex {
     required String id,
     required WallpaperSource source,
   }) {
-    final name = _withoutCopySuffix(p.basenameWithoutExtension(filePath));
-    if (!File(filePath).existsSync() || _hasAmbiguousBasename(name)) return null;
-    final links = _records()
-        .where(
-          (record) =>
-              record.owner == _currentOwner &&
-              record.id == id &&
-              record.source == source &&
-              _withoutCopySuffix(downloadBaseName(record.link)) == name,
-        )
-        .map((record) => record.link)
-        .toSet();
-    return links.length == 1 ? links.single : null;
+    final String name = _withoutCopySuffix(p.basenameWithoutExtension(filePath));
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    if (!File(filePath).existsSync() || _hasAmbiguousBasename(name, index: index)) return null;
+    final Set<String>? links = index.linksByOwnerIdentityAndNormalizedBaseName[(_currentOwner, id, source, name)];
+    return links != null && links.length == 1 ? links.single : null;
   }
 
   Future<File?> localFileFor({required String link, required String id, required WallpaperSource source}) async {
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
     final String expectedName = downloadBaseName(link);
-    final bool currentIdentity = _records().any(
-      (record) => record.owner == _currentOwner && record.link == link && record.id == id && record.source == source,
-    );
-    final Object? legacyValue = _read()[expectedName];
+    final bool currentIdentity = index.acquiredTuples.contains((_currentOwner, link, id, source));
+    final Object? legacyValue = index.rawMap[expectedName];
     final bool legacyIdentity =
         legacyValue is Map && legacyValue['id'] == id && WallpaperSourceX.fromWire(legacyValue['source']) == source;
-    if ((!currentIdentity && !legacyIdentity) || _hasAmbiguousBasename(expectedName)) return null;
+    if ((!currentIdentity && !legacyIdentity) || _hasAmbiguousBasename(expectedName, index: index)) return null;
 
     return _listedFileForName(expectedName);
   }
 
   Future<File?> localFileForIdentity({required String id, required WallpaperSource source}) async {
-    final owner = _currentOwner;
-    final names = _records()
-        .where((record) => record.owner == owner && record.id == id && record.source == source && record.original)
-        .map((record) => downloadBaseName(record.link))
-        .toSet();
-    final files = <String, File>{};
-    for (final name in names) {
-      if (_hasAmbiguousBasename(name)) continue;
-      final file = await _listedFileForName(name);
+    final String owner = _currentOwner;
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    final Set<String> names = index.originalBaseNamesByOwnerAndIdentity[(owner, id, source)] ?? const <String>{};
+    final Map<String, File> files = <String, File>{};
+    for (final String name in names) {
+      if (_hasAmbiguousBasename(name, index: index)) continue;
+      final File? file = await _listedFileForName(name);
       if (_currentOwner != owner) return null;
       if (file != null) files[file.path] = file;
     }
@@ -272,31 +335,17 @@ class DownloadedWallIndex {
   }
 
   Future<File?> localFileForLink(String link) async {
-    final List<_AcquiredWall> matches = _records()
-        .where((record) => record.owner == _currentOwner && record.link == link)
-        .toList(growable: false);
-    if (matches.isEmpty || matches.map((record) => (record.id, record.source)).toSet().length != 1) return null;
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    if ((index.identitiesByOwnerAndLink[(_currentOwner, link)]?.length ?? 0) != 1) return null;
     final String expectedName = downloadBaseName(link);
-    if (_hasAmbiguousBasename(expectedName)) return null;
+    if (_hasAmbiguousBasename(expectedName, index: index)) return null;
     return _listedFileForName(expectedName);
   }
 
-  bool _hasAmbiguousBasename(String expectedName) {
+  bool _hasAmbiguousBasename(String expectedName, {_ParsedDownloadedWallIndex? index}) {
+    final _ParsedDownloadedWallIndex resolved = index ?? _ensureIndex();
     final String normalizedName = _withoutCopySuffix(expectedName);
-    final Set<String> identities = _records()
-        .where((record) => _withoutCopySuffix(downloadBaseName(record.link)) == normalizedName)
-        .map((record) => '${record.id}\u0000${record.source.wireValue}')
-        .toSet();
-    for (final MapEntry<String, Object?> entry in _read().entries) {
-      if (_withoutCopySuffix(p.basenameWithoutExtension(entry.key)) != normalizedName || entry.value is! Map) continue;
-      final Map value = entry.value! as Map;
-      final Object? id = value['id'];
-      final WallpaperSource source = WallpaperSourceX.fromWire(value['source']);
-      if (id is String && id.isNotEmpty && source != WallpaperSource.unknown) {
-        identities.add('$id\u0000${source.wireValue}');
-      }
-    }
-    return identities.length > 1;
+    return (resolved.allIdentityKeysByNormalizedBaseName[normalizedName]?.length ?? 0) > 1;
   }
 
   Future<File?> _listedFileForName(String expectedName) async {
@@ -317,8 +366,6 @@ class DownloadedWallIndex {
       return null;
     }
   }
-
-  List<_AcquiredWall> _records() => _read().entries.map((entry) => _decode(entry.key, entry.value)).nonNulls.toList();
 
   _AcquiredWall? _decode(String key, Object? value) {
     if (!key.startsWith('acquired:') || value is! Map) return null;
@@ -347,6 +394,42 @@ class DownloadedWallIndex {
     required String id,
     required WallpaperSource source,
   }) => 'acquired:${base64Url.encode(utf8.encode(json.encode(<String>[owner, source.wireValue, id, link])))}';
+}
+
+class _ParsedDownloadedWallIndex {
+  const _ParsedDownloadedWallIndex({
+    required this.rawMap,
+    required this.identitiesByOwnerAndLink,
+    required this.acquiredTuples,
+    required this.exactIdentitiesByOwnerAndBaseName,
+    required this.normalizedIdentitiesByOwnerAndBaseName,
+    required this.legacyIdentitiesByNormalizedBaseName,
+    required this.allIdentityKeysByNormalizedBaseName,
+    required this.originalBaseNamesByOwnerAndIdentity,
+    required this.linksByOwnerIdentityAndNormalizedBaseName,
+  });
+
+  static const _ParsedDownloadedWallIndex empty = _ParsedDownloadedWallIndex(
+    rawMap: <String, Object?>{},
+    identitiesByOwnerAndLink: <(String, String), Set<DownloadedWallRef>>{},
+    acquiredTuples: <(String, String, String, WallpaperSource)>{},
+    exactIdentitiesByOwnerAndBaseName: <(String, String), Set<DownloadedWallRef>>{},
+    normalizedIdentitiesByOwnerAndBaseName: <(String, String), Set<DownloadedWallRef>>{},
+    legacyIdentitiesByNormalizedBaseName: <String, Set<DownloadedWallRef>>{},
+    allIdentityKeysByNormalizedBaseName: <String, Set<String>>{},
+    originalBaseNamesByOwnerAndIdentity: <(String, String, WallpaperSource), Set<String>>{},
+    linksByOwnerIdentityAndNormalizedBaseName: <(String, String, WallpaperSource, String), Set<String>>{},
+  );
+
+  final Map<String, Object?> rawMap;
+  final Map<(String, String), Set<DownloadedWallRef>> identitiesByOwnerAndLink;
+  final Set<(String, String, String, WallpaperSource)> acquiredTuples;
+  final Map<(String, String), Set<DownloadedWallRef>> exactIdentitiesByOwnerAndBaseName;
+  final Map<(String, String), Set<DownloadedWallRef>> normalizedIdentitiesByOwnerAndBaseName;
+  final Map<String, Set<DownloadedWallRef>> legacyIdentitiesByNormalizedBaseName;
+  final Map<String, Set<String>> allIdentityKeysByNormalizedBaseName;
+  final Map<(String, String, WallpaperSource), Set<String>> originalBaseNamesByOwnerAndIdentity;
+  final Map<(String, String, WallpaperSource, String), Set<String>> linksByOwnerIdentityAndNormalizedBaseName;
 }
 
 class _AcquiredWall {

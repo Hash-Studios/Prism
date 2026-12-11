@@ -57,6 +57,7 @@ void main() {
       final Object cacheKey = await ResizeImage(
         CachedNetworkImageProvider(photo, cacheManager: PrismImageCache.instance),
         width: 78,
+        height: 78,
       ).obtainKey(ImageConfiguration.empty);
       PaintingBinding.instance.imageCache.putIfAbsent(cacheKey, () => OneFrameImageStreamCompleter(imageLoad.future));
     }

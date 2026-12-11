@@ -433,8 +433,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(settings.get<bool>(SystemAccentChannel.settingsKey, defaultValue: false), isTrue);
-      verify(() => themeBloc.add(const ThemeEvent.lightAccentChanged(accentColorValue: 0xFF336699))).called(1);
-      verify(() => themeBloc.add(const ThemeEvent.darkAccentChanged(accentColorValue: 0xFF99CCFF))).called(1);
+      verify(
+        () => themeBloc.add(
+          const ThemeEvent.accentsChanged(lightAccentColorValue: 0xFF336699, darkAccentColorValue: 0xFF99CCFF),
+        ),
+      ).called(1);
     });
 
     testWidgets('turning it off leaves the stored accents alone', (tester) async {

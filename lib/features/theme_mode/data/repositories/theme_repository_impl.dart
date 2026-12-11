@@ -19,11 +19,21 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: ThemeRepository)
 class ThemeRepositoryImpl implements ThemeRepository {
-  ThemeRepositoryImpl(this._settingsLocal, this._firestoreClient);
+  ThemeRepositoryImpl(
+    this._settingsLocal,
+    this._firestoreClient, {
+    @ignoreParam Duration pushDebounce = defaultPushDebounce,
+  }) : _pushDebounce = pushDebounce;
+
+  static const Duration defaultPushDebounce = Duration(milliseconds: 350);
 
   final SettingsLocalDataSource _settingsLocal;
   final FirestoreClient _firestoreClient;
+  final Duration _pushDebounce;
   final StreamController<ThemePreferences> _accountChangesController = StreamController<ThemePreferences>.broadcast();
+  Timer? _pushTimer;
+  ({String userId, AccountTheme theme})? _pendingPush;
+  Future<void>? _activePushLoop;
 
   static const int _legacyAmoledAccentValue = 0xff000000;
 
@@ -156,6 +166,55 @@ class ThemeRepositoryImpl implements ThemeRepository {
     return _read();
   }
 
+  void _schedulePush(String userId, AccountTheme theme) {
+    _pendingPush = (userId: userId, theme: theme);
+    _pushTimer?.cancel();
+    if (_pushDebounce <= Duration.zero) {
+      _pushTimer = null;
+      unawaited(_drainPush());
+      return;
+    }
+    _pushTimer = Timer(_pushDebounce, () {
+      _pushTimer = null;
+      unawaited(_drainPush());
+    });
+  }
+
+  /// Flushes any debounced account push immediately and waits for the single-flight upload loop to finish.
+  @visibleForTesting
+  Future<void> flushPendingPush() {
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    return _drainPush();
+  }
+
+  Future<void> _pushImmediately(String userId, AccountTheme theme) {
+    _pendingPush = (userId: userId, theme: theme);
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    return _drainPush();
+  }
+
+  Future<void> _drainPush() {
+    final Future<void>? active = _activePushLoop;
+    if (active != null) return active;
+    if (_pendingPush == null) return Future<void>.value();
+    late final Future<void> loop;
+    loop = _runPushLoop().whenComplete(() {
+      if (identical(_activePushLoop, loop)) _activePushLoop = null;
+    });
+    _activePushLoop = loop;
+    return loop;
+  }
+
+  Future<void> _runPushLoop() async {
+    while (_pendingPush != null) {
+      final ({String userId, AccountTheme theme}) next = _pendingPush!;
+      _pendingPush = null;
+      await _push(next.userId, next.theme);
+    }
+  }
+
   Future<void> _push(String userId, AccountTheme theme) async {
     try {
       await _firestoreClient.updateDoc(FirebaseCollections.usersV2, userId, {
@@ -231,7 +290,7 @@ class ThemeRepositoryImpl implements ThemeRepository {
       if (!sameAsEmitted) _accountChangesController.add(resolved);
       return null;
     });
-    if (upload != null) await _push(userId, upload);
+    if (upload != null) await _pushImmediately(userId, upload);
   }
 
   @override
@@ -287,7 +346,7 @@ class ThemeRepositoryImpl implements ThemeRepository {
       await _settingsLocal.set(_changedAtKey, changedAt);
       final ThemePreferences preferences = _read();
       if (app_state.prismUser.loggedIn) {
-        unawaited(_push(app_state.prismUser.id, AccountTheme(preferences: preferences, changedAt: changedAt)));
+        _schedulePush(app_state.prismUser.id, AccountTheme(preferences: preferences, changedAt: changedAt));
       }
       return Result.success(preferences);
     } catch (error) {

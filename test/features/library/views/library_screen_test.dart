@@ -487,4 +487,67 @@ void main() {
     await tester.pump();
     expect(find.text('Offline'), findsNothing);
   });
+
+  testWidgets('history bloc is lazily created only when History is selected and skips unchanged revisits', (
+    tester,
+  ) async {
+    int historyBlocCreations = 0;
+    int startedEvents = 0;
+    getIt.unregister<WallpaperHistoryBloc>();
+    getIt.registerFactory<WallpaperHistoryBloc>(() {
+      historyBlocCreations++;
+      return _CountingHistoryBloc(
+        getIt<WallpaperHistoryStore>(),
+        getIt<SyncedHistoryStore>(),
+        getIt<RecentlyViewedStore>(),
+        onStarted: () => startedEvents++,
+      );
+    });
+
+    await pumpLibrary(tester);
+    expect(historyBlocCreations, 0);
+    expect(startedEvents, 0);
+
+    await tapTab(tester, 'Downloads');
+    expect(historyBlocCreations, 0);
+    expect(startedEvents, 0);
+
+    await tapTab(tester, 'History');
+    expect(historyBlocCreations, 1);
+    expect(startedEvents, 1);
+
+    // Switching away and back with unchanged stores does not re-dispatch started().
+    await tapTab(tester, 'Favourites');
+    await tapTab(tester, 'History');
+    expect(historyBlocCreations, 1);
+    expect(startedEvents, 1);
+
+    // Recording a new history item bumps store revision so the next visit refreshes.
+    await getIt<WallpaperHistoryStore>().record(
+      AppliedWallpaper(
+        id: 'rev-1',
+        source: 'prism',
+        wallpaperId: 'w-rev',
+        thumbnailUrl: '/nope.jpg',
+        fullUrl: 'https://example.com/w-rev.jpg',
+        target: 'home',
+        appliedAt: DateTime.now(),
+      ),
+    );
+    await tapTab(tester, 'Downloads');
+    await tapTab(tester, 'History');
+    expect(startedEvents, 2);
+  });
+}
+
+class _CountingHistoryBloc extends WallpaperHistoryBloc {
+  _CountingHistoryBloc(super.store, super.synced, super.viewed, {required this.onStarted});
+
+  final VoidCallback onStarted;
+
+  @override
+  void add(WallpaperHistoryEvent event) {
+    if (event == const WallpaperHistoryEvent.started()) onStarted();
+    super.add(event);
+  }
 }

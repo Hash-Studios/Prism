@@ -547,7 +547,7 @@ void main() {
 
     final gate = Completer<void>();
     repo.loadGate = gate;
-    bloc.add(const FoldersEvent.folderOpened(folderId: 'blue'));
+    bloc.add(const FoldersEvent.folderOpened(folderId: 'blue', refreshFolders: true));
     await openSheet(tester, bloc, wall);
     expect(_onPressedOf(tester, 'Done'), isNull);
     expect(find.text('Blue'), findsNothing);
@@ -781,7 +781,7 @@ void main() {
     final gate = Completer<void>();
     repo.loadGate = gate;
     folders.add(_folder('other-night', 'Night').copyWith(updatedAt: DateTime.utc(2100)));
-    bloc.add(const FoldersEvent.folderOpened(folderId: 'blue'));
+    bloc.add(const FoldersEvent.folderOpened(folderId: 'blue', refreshFolders: true));
     await tester.tap(find.text('Create folder'));
     await tester.pump();
     expect(repo.createdFolders, isEmpty);

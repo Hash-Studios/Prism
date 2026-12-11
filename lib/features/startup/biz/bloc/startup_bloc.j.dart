@@ -1,3 +1,4 @@
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/updates/store_update_policy.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -23,7 +24,15 @@ class StartupBloc extends Bloc<StartupEvent, StartupState> {
   Future<void> _onStarted(_Started event, Emitter<StartupState> emit) async {
     emit(state.copyWith(status: LoadStatus.loading));
 
-    final result = await _bootstrapAppUseCase(const NoParams());
+    final bool resolveRuntimeVersion = event.currentVersion == null && event.currentBuild == null;
+    final (result, _) = await (
+      _bootstrapAppUseCase(const NoParams()),
+      resolveRuntimeVersion ? app_state.runtimeAppVersionReady : Future<void>.value(),
+    ).wait;
+
+    final String currentVersion =
+        event.currentVersion ?? (resolveRuntimeVersion ? app_state.currentAppVersion : '0.0.0');
+    final String currentBuild = event.currentBuild ?? (resolveRuntimeVersion ? app_state.currentAppVersionCode : '');
 
     result.fold(
       onSuccess: (config) => emit(
@@ -31,9 +40,9 @@ class StartupBloc extends Bloc<StartupEvent, StartupState> {
           status: LoadStatus.success,
           config: config,
           isObsoleteVersion:
-              isVersionOlder(event.currentVersion ?? '0.0.0', config.obsoleteAppVersion) ||
+              isVersionOlder(currentVersion, config.obsoleteAppVersion) ||
               storeUpdateFor(
-                    currentBuild: event.currentBuild ?? '',
+                    currentBuild: currentBuild,
                     minBuild: config.minStoreBuild,
                     blocking: config.storeUpdateBlocking,
                   ) ==
