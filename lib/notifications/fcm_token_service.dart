@@ -31,6 +31,9 @@ class FcmTokenService {
   String? _activeSyncUserId;
   ({String userId, String token})? _syncedBinding;
   static const String _syncedTokenKey = 'fcmTokenSynced';
+  static const String _syncedTokenAtKey = 'fcmTokenSyncedAt';
+  // Re-writes an unchanged binding once a day, so a session another device overwrote or cleared recovers on its own.
+  static const Duration _syncedTokenTtl = Duration(hours: 24);
   static const String _tokenRotationKey = 'fcmTokenRotationV2';
   static const String _tokenInvalidationPendingKey = 'fcmTokenInvalidationPendingV1';
 
@@ -76,16 +79,6 @@ class FcmTokenService {
       await _trackWrite(() => _persistToken(userId: userId, token: token, client: client));
       if (generation != _generation) return;
       _boundUserId = userId;
-      // Carries switches turned off before sign-in (or on an older build) over to the server.
-      if (getIt.isRegistered<SettingsLocalDataSource>()) {
-        final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-        if (!settings.get<bool>(NotificationPrefKeys.followers, defaultValue: true)) {
-          await saveFollowerAlerts(userId: userId, enabled: false, client: client);
-        }
-        if (!settings.get<bool>(NotificationPrefKeys.recommendations, defaultValue: true)) {
-          await saveMarketingPushes(userId: userId, enabled: false, client: client);
-        }
-      }
     } catch (e, st) {
       logger.w('FcmTokenService: failed to sync token.', error: e, stackTrace: st);
     }
@@ -354,23 +347,40 @@ class FcmTokenService {
     _syncedBinding = null;
     if (!getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-    if (settings.isOpen) await settings.delete(_syncedTokenKey);
+    if (settings.isOpen) {
+      await settings.delete(_syncedTokenKey);
+      await settings.delete(_syncedTokenAtKey);
+    }
   }
 
   Future<void> _persistToken({required String userId, required String token, FirestoreClient? client}) async {
     final SettingsLocalDataSource? settings = getIt.isRegistered<SettingsLocalDataSource>()
         ? getIt<SettingsLocalDataSource>()
         : null;
+    final bool followerAlerts =
+        settings?.isOpen != true || settings!.get<bool>(NotificationPrefKeys.followers, defaultValue: true);
+    final bool marketingPushes =
+        settings?.isOpen != true || settings!.get<bool>(NotificationPrefKeys.recommendations, defaultValue: true);
     final bool postAlerts =
         settings?.isOpen != true ||
-        settings!.get<bool>(NotificationPrefKeys.posts, defaultValue: true) &&
-            settings.get<bool>(NotificationPrefKeys.followers, defaultValue: true);
+        settings!.get<bool>(NotificationPrefKeys.posts, defaultValue: true) && followerAlerts;
     final bool folderAlerts =
         settings?.isOpen != true || settings!.get<bool>(NotificationPrefKeys.folders, defaultValue: true);
     final bool topicAlerts =
         settings?.isOpen != true || settings!.get<bool>(NotificationPrefKeys.topics, defaultValue: true);
-    final String marker = '$userId|$token|digest_v2|posts:$postAlerts|folders:$folderAlerts|topics:$topicAlerts';
+    final String marker =
+        '$userId|$token|digest_v3|followers:$followerAlerts|marketing:$marketingPushes|'
+        'posts:$postAlerts|folders:$folderAlerts|topics:$topicAlerts';
     final bool track = settings != null && settings.isOpen;
+    final int syncedAgoMs =
+        DateTime.now().millisecondsSinceEpoch - (track ? settings.get<int>(_syncedTokenAtKey, defaultValue: 0) : 0);
+    if (track &&
+        settings.get<String>(_syncedTokenKey, defaultValue: '') == marker &&
+        syncedAgoMs >= 0 &&
+        syncedAgoMs < _syncedTokenTtl.inMilliseconds) {
+      _syncedBinding = (userId: userId, token: token);
+      return;
+    }
     await (client ?? firestoreClient).setDoc(
       '${FirebaseCollections.usersV2}/$userId/private',
       'session',
@@ -380,6 +390,8 @@ class FcmTokenService {
         'notificationLocalizationToken': token,
         'fcmTokenBindingVersion': 1,
         'fcmTokenBindingToken': token,
+        if (!followerAlerts) 'followerAlerts': false,
+        if (!marketingPushes) 'marketingPushes': false,
         // This build gets the daily follow digest in place of the per-upload topic pushes. The token marks the device,
         // so an older build that rebinds the account keeps its topic pushes.
         'postAlerts': postAlerts,
@@ -395,7 +407,10 @@ class FcmTokenService {
       sourceTag: 'fcm_token.sync',
     );
     _syncedBinding = (userId: userId, token: token);
-    if (track) await settings.set(_syncedTokenKey, marker);
+    if (track) {
+      await settings.set(_syncedTokenKey, marker);
+      await settings.set(_syncedTokenAtKey, DateTime.now().millisecondsSinceEpoch);
+    }
     logger.d('FcmTokenService: token synced for user $userId');
   }
 

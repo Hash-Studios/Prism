@@ -155,7 +155,7 @@ void main() {
       await _drainToast(tester);
     });
 
-    testWidgets('closes optimistically and surfaces an error toast when the send fails', (tester) async {
+    testWidgets('stays open and surfaces an error toast when the send fails', (tester) async {
       final _FakeReports reports = await openSheet(tester, Result.error(const ServerFailure('Try later')));
 
       await tester.tap(find.text('Other'));
@@ -164,7 +164,7 @@ void main() {
       await _settle(tester);
 
       expect(reports.reasons, <String>['other']);
-      expect(find.text('Report'), findsNothing);
+      expect(find.text('Report'), findsOneWidget);
       expect(
         toasts.any(
           (call) =>

@@ -4,7 +4,7 @@ import 'package:Prism/logger/app_logger.dart';
 import 'package:Prism/logger/log_sink.dart';
 
 class SentryLogSink implements LogSink {
-  SentryLogSink({this.dedupeWindow = const Duration(milliseconds: 1500), DateTime Function()? clock})
+  SentryLogSink({this.dedupeWindow = const Duration(seconds: 30), DateTime Function()? clock})
     : _clock = clock ?? DateTime.now;
 
   final Duration dedupeWindow;

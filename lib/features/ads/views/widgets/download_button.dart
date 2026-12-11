@@ -1049,16 +1049,26 @@ class _DownloadButtonState extends State<DownloadButton> {
     final bool prepared = _preparedSource != null;
     final OfflineAssetStore assetStore = OfflineAssetStore.instance;
     File? cachedOriginal = cachedOriginalForRestore;
-    if (!prepared && cachedOriginal == null && _authorizedSource == null) {
+    if (!prepared && cachedOriginal == null) {
       try {
-        cachedOriginal = await assetStore.lookup(link);
+        final String lookupSource = _authorizedSource ?? link;
+        if (lookupSource.isNotEmpty) {
+          cachedOriginal = await assetStore.lookup(lookupSource);
+        }
+        final String trimmedId = tap.contentId?.trim() ?? '';
+        if (cachedOriginal == null &&
+            tap.desktop == null &&
+            tap.wallpaperSource == WallpaperSource.prism &&
+            trimmedId.isNotEmpty) {
+          cachedOriginal = await assetStore.lookup('${tap.wallpaperSource!.wireValue}:$trimmedId');
+        }
       } catch (error, stackTrace) {
         logger.w('Could not inspect the wallpaper cache before saving', error: error, stackTrace: stackTrace);
       }
     }
-    final String saveLink = _preparedSource ?? cachedOriginal?.path ?? _authorizedSource ?? link;
+    String saveLink = _preparedSource ?? cachedOriginal?.path ?? _authorizedSource ?? link;
     final Uri? sourceUri = Uri.tryParse(saveLink);
-    final bool isLocalFile =
+    bool isLocalFile =
         prepared ||
         cachedOriginal != null ||
         saveLink.startsWith('/') ||
@@ -1086,6 +1096,18 @@ class _DownloadButtonState extends State<DownloadButton> {
       if (!_ownerStillMatches(tap)) {
         _cancelAfterAccountSwitch();
         return false;
+      }
+      if (!isLocalFile) {
+        try {
+          final File? preparedCache = await assetStore.lookup(saveLink);
+          if (preparedCache != null) {
+            cachedOriginal = preparedCache;
+            saveLink = preparedCache.path;
+            isLocalFile = true;
+          }
+        } catch (error, stackTrace) {
+          logger.w('Could not reuse cached original after set prepare', error: error, stackTrace: stackTrace);
+        }
       }
     }
     bool setDesktopSaved = false;

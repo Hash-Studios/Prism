@@ -30,7 +30,11 @@ class _CategoryFeedRepository implements CategoryFeedRepository {
   Future<Result<List<CategoryEntity>>> getCategories() => categories();
 
   @override
-  Future<Result<CategoryFeedPage>> fetchCategoryFeed({required CategoryEntity category, required bool refresh}) =>
+  Future<Result<CategoryFeedPage>> fetchCategoryFeed({
+    required CategoryEntity category,
+    required bool refresh,
+    bool preferCache = false,
+  }) =>
       feed?.call() ??
       Future<Result<CategoryFeedPage>>.value(
         Result.success<CategoryFeedPage>(const CategoryFeedPage(items: [], hasMore: false)),

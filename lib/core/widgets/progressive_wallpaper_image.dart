@@ -338,10 +338,15 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   }
 }
 
-/// Decodes the thumbnail of [display], and downloads and decodes its full picture, with the keys a
-/// [ProgressiveWallpaperImage] for it reads. A widget built afterwards paints from memory, so a switch shows no blank
-/// frame. A failure is ignored: the widget loads the picture itself.
-Future<void> precacheWallpaperDisplay(BuildContext context, WallpaperDisplaySource display, {Size? decodeBox}) async {
+/// Decodes the thumbnail of [display], and optionally downloads and decodes its full picture when [includeFull] is
+/// true, with the keys a [ProgressiveWallpaperImage] for it reads. A widget built afterwards paints from memory, so a
+/// switch shows no blank frame. A failure is ignored: the widget loads the picture itself.
+Future<void> precacheWallpaperDisplay(
+  BuildContext context,
+  WallpaperDisplaySource display, {
+  Size? decodeBox,
+  bool includeFull = true,
+}) async {
   final Size box = decodeBox ?? MediaQuery.sizeOf(context);
   final double ratio = MediaQuery.devicePixelRatioOf(context);
   ImageProvider sized(ImageProvider provider) => sizedWallpaperImage(provider, box, ratio, display.pixelSize);
@@ -353,7 +358,7 @@ Future<void> precacheWallpaperDisplay(BuildContext context, WallpaperDisplaySour
         onError: (_, _) {},
       ),
   ];
-  if (isValidNetworkUrl(display.full)) {
+  if (includeFull && isValidNetworkUrl(display.full)) {
     try {
       final File file = await PrismFullImageCache.instance.getSingleFile(display.full);
       if (context.mounted) work.add(precacheImage(sized(FileImage(file)), context, onError: (_, _) {}));

@@ -192,7 +192,6 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
         text,
         subject: l10n.accountProblemReportShareSubject,
         shareText: l10n.accountProblemReportSharePrompt,
-        alreadyScrubbed: true,
       );
     } catch (error, stackTrace) {
       result = 'failed';

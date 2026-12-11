@@ -7,7 +7,16 @@ import {onWallApproved} from "../onWallApproved";
 import {onWallSubmitted} from "../onWallSubmitted";
 import {imageSignature, type VisionResult} from "../studio/gates";
 import {randomWallId} from "../studio/ids";
-import {humanSize, isStudioWall, processCandidate, type StudioProcessDeps, thumbSize, upcomingDropWeekKey} from "../studio/process";
+import {
+  humanSize,
+  isStudioWall,
+  processCandidate,
+  renderWallpaper,
+  STUDIO_THUMB_QUALITY,
+  type StudioProcessDeps,
+  thumbSize,
+  upcomingDropWeekKey,
+} from "../studio/process";
 import type {WallDepth} from "../wallDepth";
 import {type Doc, installFakeDb} from "./fakeDb";
 import {flatPng, gradientPng, seededRng} from "./studioTestUtil";
@@ -774,4 +783,19 @@ test("a user wall that only claims origin studio still gets approval notificatio
   const {store, send} = walls2(t, studioWall({studioCandidateId: "d20261012-9"}));
   await onWallApproved.run(await approvalEvent(store));
   assert.ok(send.mock.callCount() > 0, "the spoofed Studio wall still sends approval notifications");
+});
+
+test("renderWallpaper encodes thumbnails with mozjpeg for smaller JPEGs without changing dimensions", async () => {
+  const source = await sharp({create: {width: 1440, height: 3200, channels: 3,
+    background: {r: 40, g: 80, b: 140}, noise: {type: "gaussian", mean: 128, sigma: 35}}}).png().toBuffer();
+  const rendered = await renderWallpaper(source);
+  const expectedSize = thumbSize(1440, 3200);
+  const thumbMeta = await sharp(rendered.thumb).metadata();
+  assert.equal(thumbMeta.format, "jpeg");
+  assert.equal(thumbMeta.width, expectedSize.width);
+  assert.equal(thumbMeta.height, expectedSize.height);
+  const baselineThumb = await sharp(source).resize(expectedSize.width, expectedSize.height, {fit: "fill"})
+    .jpeg({quality: STUDIO_THUMB_QUALITY, mozjpeg: false}).toBuffer();
+  assert.ok(rendered.thumb.length < baselineThumb.length,
+    `expected mozjpeg thumb (${rendered.thumb.length}) < baseline (${baselineThumb.length})`);
 });

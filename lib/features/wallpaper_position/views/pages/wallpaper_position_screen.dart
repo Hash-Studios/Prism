@@ -256,15 +256,25 @@ class _ThumbnailPreviewImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final int decodeWidth = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round().clamp(
+      256,
+      1080,
+    );
     final bool isLocal = url.startsWith('/') || url.startsWith('file:');
     if (isLocal) {
       final Uri? uri = Uri.tryParse(url);
       final String filePath = uri?.scheme == 'file' ? uri!.toFilePath() : url;
-      return Image.file(File(filePath), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink());
+      return Image.file(
+        File(filePath),
+        cacheWidth: decodeWidth,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
     }
     return CachedNetworkImage(
       imageUrl: url,
       cacheManager: PrismImageCache.instance,
+      memCacheWidth: decodeWidth,
       fit: BoxFit.cover,
       errorWidget: (_, _, _) => const SizedBox.shrink(),
     );

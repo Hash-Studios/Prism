@@ -8,7 +8,6 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_launcher_compat.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Blocking screen for app builds below the minimum supported version.
@@ -21,8 +20,6 @@ class OldVersion extends StatefulWidget {
 
 class _OldVersionState extends State<OldVersion> {
   late final Future<bool> _apkOffered = apkDownloadOffered();
-
-  String get _storeLink => defaultTargetPlatform == TargetPlatform.iOS ? appStoreUrl : playStoreUrl;
 
   @override
   void initState() {
@@ -90,7 +87,7 @@ class _OldVersionState extends State<OldVersion> {
                     label: context.l10n.wallpaperUpdatePrism,
                     expand: true,
                     onPressed: () {
-                      openPrismLink(context, _storeLink);
+                      openPrismLink(context, storeUrl);
                     },
                   );
                 },

@@ -189,6 +189,26 @@ class _RecordingSentryTransport implements Transport {
   }
 }
 
+class _StatefulChild extends StatefulWidget {
+  const _StatefulChild({required this.onInit});
+
+  final VoidCallback onInit;
+
+  @override
+  State<_StatefulChild> createState() => _StatefulChildState();
+}
+
+class _StatefulChildState extends State<_StatefulChild> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('app-root');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final TestDefaultBinaryMessenger messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -765,15 +785,14 @@ void main() {
       }
     });
 
-    testWidgets('ShakeToReportListener omits root RepaintBoundary when disabled and adds it when enabled', (
-      tester,
-    ) async {
+    testWidgets('ShakeToReportListener keeps child state alive when toggled on and off', (tester) async {
       final bool previous = ShakeToReport.enabled.value;
       addTearDown(() => ShakeToReport.enabled.value = previous);
       ShakeToReport.enabled.value = false;
       final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
       final StreamController<UserAccelerometerEvent> controller = StreamController<UserAccelerometerEvent>.broadcast();
       addTearDown(controller.close);
+      int initCount = 0;
 
       await tester.pumpWidget(
         Directionality(
@@ -781,19 +800,23 @@ void main() {
           child: ShakeToReportListener(
             navigatorKey: navKey,
             accelerometer: () => controller.stream,
-            child: const Text('app-root'),
+            child: _StatefulChild(onInit: () => initCount++),
           ),
         ),
       );
 
+      expect(initCount, 1);
       expect(
         find.descendant(of: find.byType(ShakeToReportListener), matching: find.byType(RepaintBoundary)),
-        findsNothing,
+        findsOneWidget,
       );
 
       ShakeToReport.enabled.value = true;
       await tester.pump();
+      ShakeToReport.enabled.value = false;
+      await tester.pump();
 
+      expect(initCount, 1);
       expect(
         find.descendant(of: find.byType(ShakeToReportListener), matching: find.byType(RepaintBoundary)),
         findsOneWidget,
@@ -801,7 +824,7 @@ void main() {
     });
   });
 
-  group('6. ContentReportSheet optimistic submit, _submitting guard & PackageInfo cache', () {
+  group('6. ContentReportSheet server-confirmed submit, _submitting guard & PackageInfo cache', () {
     const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
     late _ControllableContentReportRepo repo;
     late List<String> toastMessages;
@@ -836,11 +859,11 @@ void main() {
       await getIt.reset();
     });
 
-    testWidgets('pops at 0ms while submitReport is still pending, guards double-tap, and surfaces failure toast', (
+    testWidgets('awaits server acceptance before closing, guards double-tap, and keeps sheet open on failure', (
       tester,
     ) async {
-      final Completer<Result<void>> pending = Completer<Result<void>>();
-      repo.pending = pending;
+      final Completer<Result<void>> firstAttempt = Completer<Result<void>>();
+      repo.pending = firstAttempt;
       int submittedCallbacks = 0;
 
       tester.view.physicalSize = const Size(800, 1600);
@@ -860,6 +883,7 @@ void main() {
                     contentType: 'wall',
                     targetFirestoreDocId: 'wall-42',
                     initialReason: 'spam',
+                    initialDetails: 'Needs review',
                     onSubmitted: () => submittedCallbacks++,
                   ),
                 ),
@@ -873,25 +897,39 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      // Double-tap Send report before route pops; _submitting guard ensures exactly 1 submission!
+      // Double-tap Send report while request is in flight; _submitting guard ensures exactly 1 submission.
       await tester.tap(find.text('Send report'));
-      await tester.tap(find.text('Send report'), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.tap(find.byType(PrismButton), warnIfMissed: false);
+      await tester.pump();
 
-      // Sheet closed immediately, callback fired, success toast shown — while server call is STILL pending!
-      expect(find.byType(ContentReportSheetBody), findsNothing);
-      expect(submittedCallbacks, 1);
-      expect(toastMessages, contains('Report sent. Thank you.'));
-      expect(pending.isCompleted, isFalse);
+      // Sheet stays open and callback does not fire until server accepts.
+      expect(find.byType(ContentReportSheetBody), findsOneWidget);
+      expect(submittedCallbacks, 0);
+      expect(toastMessages, isNot(contains('Report sent. Thank you.')));
       expect(repo.calls, 1);
       expect(repo.appVersions, <String>['3.36.0+381']);
 
-      // Now simulate background server failure — error toast must surface cleanly.
-      pending.complete(Result.error(const ServerFailure('unavailable')));
+      // Server refuses -> sheet stays open with user details intact so they can retry.
+      firstAttempt.complete(Result.error(const ServerFailure('resource-exhausted')));
       await tester.pump();
       await tester.pump();
 
+      expect(find.byType(ContentReportSheetBody), findsOneWidget);
+      expect(find.text('Needs review'), findsOneWidget);
+      expect(submittedCallbacks, 0);
       expect(toastMessages, contains('Could not submit your report. Please try again.'));
+
+      // Retry succeeds -> sheet closes, callback fires, and cached appVersion is reused.
+      repo.pending = null;
+      await tester.tap(find.text('Send report'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ContentReportSheetBody), findsNothing);
+      expect(submittedCallbacks, 1);
+      expect(toastMessages, contains('Report sent. Thank you.'));
+      expect(repo.calls, 2);
+      expect(repo.appVersions, <String>['3.36.0+381', '3.36.0+381']);
       await tester.pump(const Duration(seconds: 5));
     });
   });

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -13,22 +15,36 @@ import 'package:Prism/features/ads/data/ad_sdk.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// State shared by ad formats. Call impression methods only from SDK impression callbacks.
 class AdExperimentService with WidgetsBindingObserver {
-  AdExperimentService();
+  AdExperimentService({
+    String? Function()? currentUserId,
+    DateTime Function()? now,
+    this.freeStatusCacheTtl = const Duration(minutes: 5),
+  }) : _currentUserId = currentUserId ?? _defaultCurrentUserId,
+       _now = now ?? DateTime.now;
+
+  static String? _defaultCurrentUserId() => FirebaseAuth.instance.currentUser?.uid;
 
   static final AdExperimentService instance = AdExperimentService();
   static const String _seedKey = 'ad_experiment.install_seed';
   static const String _fullscreenKey = 'ad_experiment.last_fullscreen';
   static const String _interstitialDayKey = 'ad_experiment.interstitial_day';
   static const String _sessionKey = 'ad_experiment.session';
+
+  final String? Function() _currentUserId;
+  final DateTime Function() _now;
+  final Duration freeStatusCacheTtl;
+
   AdExperimentConfig config = AdExperimentConfig.disabled;
   int nativeImpressions = 0;
   int bannerImpressions = 0;
   bool _successfulWallpaperAction = false;
+  final ValueNotifier<int> _wallpaperActionVersion = ValueNotifier<int>(0);
   Future<String?>? _seed;
   Future<void>? _starting;
   Future<void> _lifecycleWrites = Future<void>.value();
@@ -37,6 +53,48 @@ class AdExperimentService with WidgetsBindingObserver {
   DateTime? _lastFullscreenMemory;
   String? _interstitialDayMemory;
   final Set<AdExperimentFormat> _inlineClaims = <AdExperimentFormat>{};
+
+  String? _cachedFreeUserId;
+  bool? _cachedConfirmedFree;
+  DateTime? _cachedFreeAt;
+  Future<bool>? _freeCheckInFlight;
+  String? _freeCheckUserId;
+  int _freeCacheGeneration = 0;
+  StreamSubscription<PrismUsersV2>? _entitlementSubscription;
+  String? _observedUserId;
+  bool? _observedLoggedIn;
+  bool? _observedPremium;
+  String? _observedSubscriptionTier;
+
+  ValueListenable<int> get wallpaperActionListenable => _wallpaperActionVersion;
+
+  void invalidateFreeStatusCache() {
+    _freeCacheGeneration++;
+    _cachedFreeUserId = null;
+    _cachedConfirmedFree = null;
+    _cachedFreeAt = null;
+    _freeCheckInFlight = null;
+    _freeCheckUserId = null;
+  }
+
+  void _ensureEntitlementListener() {
+    if (_entitlementSubscription != null || !getIt.isRegistered<SessionRepository>()) return;
+    _entitlementSubscription = getIt<SessionRepository>().watchCurrentUser().listen((PrismUsersV2 user) {
+      final bool first = _observedLoggedIn == null;
+      final bool changed =
+          _observedUserId != user.id ||
+          _observedLoggedIn != user.loggedIn ||
+          _observedPremium != user.premium ||
+          _observedSubscriptionTier != user.subscriptionTier;
+      _observedUserId = user.id;
+      _observedLoggedIn = user.loggedIn;
+      _observedPremium = user.premium;
+      _observedSubscriptionTier = user.subscriptionTier;
+      if (!first && changed) {
+        invalidateFreeStatusCache();
+      }
+    });
+  }
 
   bool claimInline(AdExperimentFormat format) {
     if (format == AdExperimentFormat.interstitial) return false;
@@ -53,12 +111,21 @@ class AdExperimentService with WidgetsBindingObserver {
 
   Future<void> start() => _starting ??= _start();
 
-  void dispose() => WidgetsBinding.instance.removeObserver(this);
+  void dispose() {
+    unawaited(_entitlementSubscription?.cancel());
+    _entitlementSubscription = null;
+    _observedUserId = null;
+    _observedLoggedIn = null;
+    _observedPremium = null;
+    _observedSubscriptionTier = null;
+    invalidateFreeStatusCache();
+    WidgetsBinding.instance.removeObserver(this);
+  }
 
   Future<void> _start() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await _completePreviousSession(prefs, DateTime.now());
+      await _completePreviousSession(prefs, _now());
       _storageHealthy = true;
       WidgetsBinding.instance.addObserver(this);
     } catch (_) {
@@ -148,6 +215,52 @@ class AdExperimentService with WidgetsBindingObserver {
 
   Future<void> initializeAds() => initializeMobileAds();
 
+  Future<bool> _confirmFreeStatus(String requestedUserId) {
+    final DateTime now = _now();
+    final DateTime? cachedAt = _cachedFreeAt;
+    if (_cachedFreeUserId == requestedUserId &&
+        _cachedConfirmedFree != null &&
+        cachedAt != null &&
+        !now.isBefore(cachedAt) &&
+        now.difference(cachedAt) < freeStatusCacheTtl) {
+      return Future<bool>.value(_cachedConfirmedFree);
+    }
+    final Future<bool>? inFlight = _freeCheckInFlight;
+    if (inFlight != null && _freeCheckUserId == requestedUserId) {
+      return inFlight;
+    }
+    final int generation = _freeCacheGeneration;
+    final Future<bool> check = getIt<FirestoreClient>()
+        .getById<bool>(
+          FirebaseCollections.usersV2,
+          requestedUserId,
+          (Map<String, dynamic> data, String _) => data['premium'] == false && data['subscriptionTier'] == 'free',
+          sourceTag: 'ad_experiment.eligibility',
+        )
+        .timeout(const Duration(seconds: 3))
+        .then((bool? confirmed) {
+          final bool result = confirmed ?? false;
+          if (_freeCacheGeneration == generation) {
+            _cachedFreeUserId = requestedUserId;
+            _cachedConfirmedFree = result;
+            _cachedFreeAt = _now();
+          }
+          return result;
+        });
+    _freeCheckInFlight = check;
+    _freeCheckUserId = requestedUserId;
+    // The caller handles the error; this tail only clears the in-flight slot and must not raise a zone error.
+    unawaited(
+      check.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+        if (identical(_freeCheckInFlight, check)) {
+          _freeCheckInFlight = null;
+          _freeCheckUserId = null;
+        }
+      }),
+    );
+    return check;
+  }
+
   Future<bool> permits(AdExperimentFormat format, {required bool active, bool action = false}) async {
     if (!active || !config.enabled(format)) return false;
     try {
@@ -160,30 +273,28 @@ class AdExperimentService with WidgetsBindingObserver {
           !getIt.isRegistered<FirestoreClient>()) {
         return false;
       }
+      _ensureEntitlementListener();
       final settings = getIt<SettingsLocalDataSource>();
       if (!settings.isOpen) return false;
-      final String? requestedUserId = FirebaseAuth.instance.currentUser?.uid;
+      final String? requestedUserId = _currentUserId();
       if (requestedUserId == null || requestedUserId.isEmpty) return false;
-      final bool confirmedFree = await getIt<FirestoreClient>()
-          .runTransaction<bool>(
-            (transaction) async {
-              final data = await transaction.getDoc(FirebaseCollections.usersV2, requestedUserId);
-              return data?['premium'] == false && data?['subscriptionTier'] == 'free';
-            },
-            sourceTag: 'ad_experiment.eligibility',
-            collection: FirebaseCollections.usersV2,
-            docId: requestedUserId,
-          )
-          .timeout(const Duration(seconds: 3));
+      final initialUser = app_state.prismUser;
+      if (!initialUser.loggedIn ||
+          initialUser.id != requestedUserId ||
+          initialUser.premium ||
+          initialUser.subscriptionTier != 'free') {
+        return false;
+      }
+      final bool confirmedFree = await _confirmFreeStatus(requestedUserId);
       if (!confirmedFree) return false;
       final int consentGeneration = AdConsent.instance.generation;
       final consent = await AdConsent.instance.canShow();
-      final int? assignment = await bucket();
-      final bool shownToday = await interstitialShownToday();
+      final int? assignment = await bucket(accountId: requestedUserId);
+      final bool shownToday = await interstitialShownToday(at: _now());
       final DateTime? fullscreen = await lastFullscreen();
       if (consentGeneration != AdConsent.instance.generation) return false;
       final user = app_state.prismUser;
-      final String? firebaseUserId = FirebaseAuth.instance.currentUser?.uid;
+      final String? firebaseUserId = _currentUserId();
       return const AdExperimentPolicy().permits(
         config: config,
         format: format,
@@ -205,7 +316,7 @@ class AdExperimentService with WidgetsBindingObserver {
         interstitialShownToday: shownToday,
         successfulWallpaperAction: action,
         lastFullscreen: fullscreen,
-        now: DateTime.now(),
+        now: _now(),
       );
     } catch (_) {
       return false;
@@ -216,7 +327,7 @@ class AdExperimentService with WidgetsBindingObserver {
 
   /// The install seed and account ID determine a stable local assignment.
   Future<int?> bucket({String? accountId}) async {
-    final id = accountId ?? FirebaseAuth.instance.currentUser?.uid;
+    final id = accountId ?? _currentUserId();
     if (config.version.isEmpty || id == null || id.isEmpty) return null;
     final String? seed = await (_seed ??= _loadSeed());
     return seed == null ? null : bucketFor('$seed:$id', config.version);
@@ -248,7 +359,10 @@ class AdExperimentService with WidgetsBindingObserver {
     return hash % 100;
   }
 
-  void recordSuccessfulWallpaperAction() => _successfulWallpaperAction = true;
+  void recordSuccessfulWallpaperAction() {
+    _successfulWallpaperAction = true;
+    _wallpaperActionVersion.value++;
+  }
 
   /// Consume only on a deliberate return to browsing, even if no ad is available.
   bool consumeSuccessfulWallpaperAction() {

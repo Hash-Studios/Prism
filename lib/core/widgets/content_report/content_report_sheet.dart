@@ -165,51 +165,12 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       toasts.error(l10n.coreChooseReportReason);
       return;
     }
-    _submitting = true;
+    setState(() => _submitting = true);
     final String contentType = widget.contentType;
     final String targetFirestoreDocId = widget.targetFirestoreDocId;
     final String details = _details.text;
-    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
-    final VoidCallback? blockCreator = widget.onBlockCreator;
     final ContentReportRepository repo = getIt<ContentReportRepository>();
 
-    widget.onSubmitted?.call();
-    Navigator.of(context).pop();
-    if (messenger == null || blockCreator == null) {
-      toasts.success(l10n.coreReportSent);
-    } else {
-      // The snackbar plays no haptic, unlike toasts.success.
-      PrismHaptics.success();
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(l10n.coreReportSent),
-            action: SnackBarAction(label: l10n.coreBlockCreatorAfterReport, onPressed: blockCreator),
-          ),
-        );
-    }
-
-    unawaited(
-      _submitInBackground(
-        repo: repo,
-        contentType: contentType,
-        targetFirestoreDocId: targetFirestoreDocId,
-        reason: reason,
-        details: details,
-        errorMessage: l10n.coreReportCouldNotSubmit,
-      ),
-    );
-  }
-
-  static Future<void> _submitInBackground({
-    required ContentReportRepository repo,
-    required String contentType,
-    required String targetFirestoreDocId,
-    required String reason,
-    required String details,
-    required String errorMessage,
-  }) async {
     final String appVersion = await _resolveContentReportAppVersion();
     final Result<void> result;
     try {
@@ -222,21 +183,43 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       );
     } catch (error, stackTrace) {
       logger.w('Content report submit threw', error: error, stackTrace: stackTrace);
-      toasts.error(errorMessage);
+      if (mounted) setState(() => _submitting = false);
+      toasts.error(l10n.coreReportCouldNotSubmit);
       return;
     }
+
+    if (!mounted) return;
+    setState(() => _submitting = false);
 
     result.fold(
       onFailure: (f) {
         analytics.track(
           ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.failure, reason: f.message),
         );
-        toasts.error(errorMessage);
+        toasts.error(l10n.coreReportCouldNotSubmit);
       },
       onSuccess: (_) {
         analytics.track(
           ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
         );
+        final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+        final VoidCallback? blockCreator = widget.onBlockCreator;
+        widget.onSubmitted?.call();
+        Navigator.of(context).pop();
+        if (messenger == null || blockCreator == null) {
+          toasts.success(l10n.coreReportSent);
+        } else {
+          // The snackbar plays no haptic, unlike toasts.success.
+          PrismHaptics.success();
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(l10n.coreReportSent),
+                action: SnackBarAction(label: l10n.coreBlockCreatorAfterReport, onPressed: blockCreator),
+              ),
+            );
+        }
       },
     );
   }

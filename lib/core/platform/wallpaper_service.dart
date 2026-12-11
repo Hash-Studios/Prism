@@ -608,6 +608,13 @@ class WallpaperService {
         if (verified != null) return verified;
       }
     }
+    if (wallpaperId != null &&
+        wallpaperId.isNotEmpty &&
+        wallpaperSource == WallpaperSource.prism &&
+        (normalizedSource.startsWith('http://') || normalizedSource.startsWith('https://'))) {
+      final File? retained = await assetStore.lookup('${WallpaperSource.prism.wireValue}:$wallpaperId');
+      if (retained != null) return retained;
+    }
     final Future<File> resolved = assetStore.resolve(normalizedSource, allowNetwork: allowNetwork);
     return allowNetwork ? resolved.timeout(const Duration(seconds: 30)) : resolved;
   }

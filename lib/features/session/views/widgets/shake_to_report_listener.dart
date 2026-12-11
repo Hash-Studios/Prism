@@ -16,7 +16,7 @@ typedef AccelerometerStream = Stream<UserAccelerometerEvent> Function();
 typedef ScreenshotCapture = Future<Uint8List?> Function();
 
 Stream<UserAccelerometerEvent> _deviceAccelerometer() =>
-    userAccelerometerEventStream(samplingPeriod: SensorInterval.uiInterval);
+    userAccelerometerEventStream(samplingPeriod: SensorInterval.gameInterval);
 
 /// Opens the report sheet with a screenshot of the app when the user shakes the phone. It listens only while the
 /// setting is on and the app is in the foreground, and ignores shakes while any Prism sheet is open.
@@ -130,14 +130,8 @@ class _ShakeToReportListenerState extends State<ShakeToReportListener> with Widg
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: ShakeToReport.enabled,
-      child: widget.child,
-      builder: (BuildContext context, bool enabled, Widget? child) {
-        if (!enabled) return child!;
-        return RepaintBoundary(key: _boundary, child: child);
-      },
-    );
+    // Keep a stable RepaintBoundary so toggling Shake-to-Report never unmounts the router subtree.
+    return RepaintBoundary(key: _boundary, child: widget.child);
   }
 }
 

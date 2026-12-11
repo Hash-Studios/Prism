@@ -336,13 +336,13 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a repository that throws surfaces an error toast after optimistic close', (tester) async {
+  testWidgets('a repository that throws keeps the sheet open and surfaces an error toast', (tester) async {
     reports.throws = true;
     await open(tester);
 
     await submit(tester);
 
-    expect(find.widgetWithText(PrismButton, 'Send report'), findsNothing);
+    expect(find.widgetWithText(PrismButton, 'Send report'), findsOneWidget);
     expect(
       toasts.any(
         (call) =>

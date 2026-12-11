@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -144,6 +145,7 @@ class NotificationThumbs extends StatelessWidget {
                   height: h,
                   child: CachedNetworkImage(
                     imageUrl: shown[i],
+                    cacheManager: PrismImageCache.instance,
                     fit: BoxFit.cover,
                     memCacheWidth: cacheWidth,
                     placeholder: (_, _) => ColoredBox(color: cs.surfaceContainerHigh),

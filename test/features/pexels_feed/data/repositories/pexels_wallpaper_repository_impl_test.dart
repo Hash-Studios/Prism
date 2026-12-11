@@ -79,7 +79,7 @@ void main() {
         await repository.fetchFeed(categoryName: 'A', refresh: true);
         old.complete(_page(2));
         await pending;
-        expect((cache.snapshots['pexels/a.portrait']!.payload! as Map)['pages'] as List, hasLength(1));
+        expect((cache.snapshots['pexels/a.portrait.pp24']!.payload! as Map)['pages'] as List, hasLength(1));
         await repository.fetchFeed(categoryName: 'A', refresh: false);
       },
       () => MockClient((request) async {
@@ -141,7 +141,7 @@ void main() {
     final cache = FakeFeedCacheLocalDataSource();
     const detailKey = 'detail:7:pexels';
     // A snapshot an older build or launch left under this visit's scope must never come back.
-    cache.snapshots['pexels/curated_detail_7_pexels.portrait'] = FeedSnapshot(
+    cache.snapshots['pexels/curated_detail_7_pexels.portrait.pp24'] = FeedSnapshot(
       payload: <String, Object?>{
         'pages': <Object?>[jsonDecode(_page(9).body)],
         'nextPage': 10,
@@ -167,7 +167,7 @@ void main() {
       }),
     );
     expect(pages, <int>[1, 1, 2], reason: 'the visit pages from its own cursor in memory');
-    expect(cache.scopes, <String>['pexels/curated.portrait'], reason: 'only the curated feed is written');
+    expect(cache.scopes, <String>['pexels/curated.portrait.pp24'], reason: 'only the curated feed is written');
 
     final relaunched = PexelsWallpaperRepositoryImpl(cache);
     for (final Future<http.Response> Function() fail in <Future<http.Response> Function()>[
@@ -201,11 +201,11 @@ void main() {
     });
   });
 
-  test('the home feed asks Pexels for 30 photos a page and the category grids ask for 80', () async {
+  test('the home feed asks Pexels for 30 photos a page and the category grids ask for 24', () async {
     final List<String> perPage = <String>[];
     final http.Client client = MockClient((http.Request request) async {
       perPage.add(request.url.queryParameters['per_page']!);
-      return http.Response('{"page":1,"per_page":30,"total_results":0,"photos":[]}', 200);
+      return http.Response('{"page":1,"per_page":24,"total_results":0,"photos":[]}', 200);
     });
     final repository = PexelsWallpaperRepositoryImpl(FakeFeedCacheLocalDataSource());
 
@@ -214,7 +214,7 @@ void main() {
       await repository.fetchFeed(categoryName: 'Nature', refresh: true);
     }, () => client);
 
-    expect(perPage, <String>['30', '80']);
+    expect(perPage, <String>['30', '24']);
   });
 
   test('category and personalized searches keep independent pagination', () async {
@@ -331,7 +331,7 @@ void main() {
 
     expect(queries[0]['orientation'], 'portrait');
     expect(queries[1].containsKey('orientation'), isFalse);
-    expect(cache.scopes.toSet(), <String>{'pexels/nature.portrait', 'pexels/nature'});
+    expect(cache.scopes.toSet(), <String>{'pexels/nature.portrait.pp24', 'pexels/nature.pp24'});
   });
 
   testWidgets('a request that never answers fails with a timeout instead of hanging', (tester) async {
@@ -396,6 +396,88 @@ void main() {
       ('forest', 'violet'),
       ('forest', null),
     ]);
+  });
+
+  test('preferFreshCache serves fresh cached snapshots without hitting HTTP, while refresh bypasses cache', () async {
+    final cache = FakeFeedCacheLocalDataSource();
+    int requests = 0;
+    final http.Client client = MockClient((http.Request request) async {
+      requests++;
+      return _page(int.parse(request.url.queryParameters['page']!));
+    });
+    final repository = PexelsWallpaperRepositoryImpl(cache);
+
+    await http.runWithClient(() async {
+      final first = await repository.fetchFeed(categoryName: 'Nature', refresh: true, preferFreshCache: true);
+      final cached = await repository.fetchFeed(categoryName: 'Nature', refresh: true, preferFreshCache: true);
+      final forced = await repository.fetchFeed(categoryName: 'Nature', refresh: true);
+      expect(first.data!.single.id, '1');
+      expect(cached.data!.single.id, '1');
+      expect(forced.data!.single.id, '1');
+    }, () => client);
+
+    expect(requests, 2);
+
+    // Expired snapshot (> freshCacheWindow) triggers a network fetch even with preferFreshCache: true.
+    final FeedSnapshot old = cache.snapshots['pexels/nature.portrait.pp24']!;
+    cache.snapshots['pexels/nature.portrait.pp24'] = FeedSnapshot(
+      payload: old.payload,
+      cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(minutes: 25)),
+      ttlHours: old.ttlHours,
+    );
+    await http.runWithClient(
+      () => repository.fetchFeed(categoryName: 'Nature', refresh: true, preferFreshCache: true),
+      () => client,
+    );
+    expect(requests, 3);
+  });
+
+  test('a snapshot saved under the old 80-per-page scope is never resumed', () async {
+    final cache = FakeFeedCacheLocalDataSource();
+    int requests = 0;
+    final http.Client client = MockClient((http.Request request) async {
+      requests++;
+      return _page(int.parse(request.url.queryParameters['page']!));
+    });
+    await http.runWithClient(
+      () => PexelsWallpaperRepositoryImpl(cache).fetchFeed(categoryName: 'Nature', refresh: true),
+      () => client,
+    );
+    expect(requests, 1);
+
+    // Move the fresh snapshot to the scope an 80-per-page build used.
+    cache.snapshots['pexels/nature.portrait'] = cache.snapshots.remove('pexels/nature.portrait.pp24')!;
+
+    await http.runWithClient(
+      () =>
+          PexelsWallpaperRepositoryImpl(cache).fetchFeed(categoryName: 'Nature', refresh: true, preferFreshCache: true),
+      () => client,
+    );
+    expect(requests, 2, reason: 'the old-size snapshot must not be served');
+  });
+
+  test('concurrent identical fetchFeed calls coalesce into a single HTTP request', () async {
+    final Completer<http.Response> pending = Completer<http.Response>();
+    int requests = 0;
+    final http.Client client = MockClient((http.Request request) {
+      requests++;
+      return pending.future;
+    });
+    final repository = PexelsWallpaperRepositoryImpl(FakeFeedCacheLocalDataSource());
+
+    await http.runWithClient(() async {
+      final Future<Result<List<PexelsWallpaper>>> a = repository.fetchFeed(categoryName: 'Nature', refresh: true);
+      final Future<Result<List<PexelsWallpaper>>> b = repository.fetchFeed(categoryName: 'Nature', refresh: true);
+      pending.complete(_page(1));
+      final List<Result<List<PexelsWallpaper>>> results = await Future.wait(<Future<Result<List<PexelsWallpaper>>>>[
+        a,
+        b,
+      ]);
+      expect(results[0].data!.single.id, '1');
+      expect(results[1].data!.single.id, '1');
+    }, () => client);
+
+    expect(requests, 1);
   });
 }
 
