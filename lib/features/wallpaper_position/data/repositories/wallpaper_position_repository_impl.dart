@@ -18,13 +18,8 @@ class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
   @override
   Future<PlacementSource> load(String url) async {
     final File file = await WallpaperService.resolveToLocalFile(url).timeout(_loadTimeout);
-    final ui.Image image = await decodeCapped(await file.readAsBytes());
-    try {
-      return PlacementSource(image: image, dominantColor: await dominantColorOf(image));
-    } catch (_) {
-      image.dispose();
-      rethrow;
-    }
+    final ui.Image image = await _decodeCappedFromPath(file.path);
+    return PlacementSource(image: image, computeDominantColor: () => dominantColorOf(image));
   }
 
   @override
@@ -34,12 +29,15 @@ class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
       outputSize.height.round(),
       deviceLongSidePx: math.max(outputSize.width, outputSize.height),
     );
+    final ui.Color fillColor = placement.fit == PlacementFit.fitColor
+        ? await source.resolveDominantColor()
+        : source.dominantColor;
     final Uint8List png = await renderPlacementPng(
       source.image,
       placement,
       width: size.width,
       height: size.height,
-      fillColor: source.dominantColor,
+      fillColor: fillColor,
     );
     final Directory base = Directory('${(await getTemporaryDirectory()).path}/prism_edit');
     await base.create(recursive: true);
@@ -55,9 +53,18 @@ class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
   }
 }
 
+Future<ui.Image> _decodeCappedFromPath(String filePath) async {
+  final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromFilePath(filePath);
+  return _decodeCappedBuffer(buffer);
+}
+
 /// Decodes [bytes] so the long side is at most [maxExportLongSide], which keeps a 4K wall cheap to hold.
 Future<ui.Image> decodeCapped(Uint8List bytes) async {
   final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  return _decodeCappedBuffer(buffer);
+}
+
+Future<ui.Image> _decodeCappedBuffer(ui.ImmutableBuffer buffer) async {
   try {
     final ui.ImageDescriptor descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {

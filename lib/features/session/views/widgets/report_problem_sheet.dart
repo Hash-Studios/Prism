@@ -145,6 +145,7 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
     note: _note.text,
     screenshot: _screenshot,
     diagnostics: _includeDiagnostics ? _report : null,
+    diagnosticsScrubbed: _report != null,
   );
 
   Future<void> _send(ReportTopic topic) async {
@@ -191,6 +192,7 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
         text,
         subject: l10n.accountProblemReportShareSubject,
         shareText: l10n.accountProblemReportSharePrompt,
+        alreadyScrubbed: true,
       );
     } catch (error, stackTrace) {
       result = 'failed';

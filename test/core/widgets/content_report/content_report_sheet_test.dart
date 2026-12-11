@@ -336,12 +336,13 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a repository that throws ends the spinner and shows the error', (tester) async {
+  testWidgets('a repository that throws surfaces an error toast after optimistic close', (tester) async {
     reports.throws = true;
     await open(tester);
 
     await submit(tester);
 
+    expect(find.widgetWithText(PrismButton, 'Send report'), findsNothing);
     expect(
       toasts.any(
         (call) =>
@@ -350,8 +351,6 @@ void main() {
       ),
       isTrue,
     );
-    final PrismButton send = tester.widget(find.widgetWithText(PrismButton, 'Send report'));
-    expect(send.loading, isFalse);
     await tester.pump(const Duration(seconds: 5));
   });
 }

@@ -13,7 +13,7 @@ import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -119,6 +119,44 @@ class WallpaperSetResult {
 // ignore: avoid_classes_with_only_static_members
 class WallpaperService {
   static int _historyWriteGeneration = 0;
+  static int _lastHistoryMicros = 0;
+  static aw.WallpaperCapabilities? _cachedCapabilities;
+  static TargetPlatform? _capabilitiesPlatform;
+  static Future<aw.WallpaperCapabilities>? _inFlightCapabilities;
+
+  /// Device wallpaper capabilities, cached for the session so repeated checks avoid MethodChannel IPC.
+  static Future<aw.WallpaperCapabilities> getCapabilities() {
+    final TargetPlatform platform = defaultTargetPlatform;
+    if (_cachedCapabilities != null && _capabilitiesPlatform == platform) {
+      return Future<aw.WallpaperCapabilities>.value(_cachedCapabilities!);
+    }
+    if (_inFlightCapabilities != null && _capabilitiesPlatform == platform) {
+      return _inFlightCapabilities!;
+    }
+    _capabilitiesPlatform = platform;
+    final Future<aw.WallpaperCapabilities> pending = aw.AsyncWallpaper.getCapabilities()
+        .then((aw.WallpaperCapabilities capabilities) {
+          if (_capabilitiesPlatform == platform) {
+            _cachedCapabilities = capabilities;
+          }
+          return capabilities;
+        })
+        .whenComplete(() {
+          if (_capabilitiesPlatform == platform) {
+            _inFlightCapabilities = null;
+          }
+        });
+    _inFlightCapabilities = pending;
+    return pending;
+  }
+
+  /// Clears the cached capabilities snapshot. Tests call this when swapping the mock [aw.AsyncWallpaper] client.
+  @visibleForTesting
+  static void resetCapabilitiesCache() {
+    _cachedCapabilities = null;
+    _inFlightCapabilities = null;
+    _capabilitiesPlatform = null;
+  }
 
   /// How long the app waits for the phone to set a wallpaper before it says the set is still running.
   @visibleForTesting
@@ -220,14 +258,6 @@ class WallpaperService {
       String? originalIdentity = remoteOriginal
           ? '${wallpaperSource!.wireValue}:$wallpaperId'
           : historyOriginalIdentity;
-      if (recordHistory && originalIdentity != null && await _isScratchFile(recordedSource)) {
-        try {
-          final original = await OfflineAssetStore.instance.resolve(recordedSource, allowNetwork: false);
-          recordedSource = (await OfflineAssetStore.instance.retain(originalIdentity, file: original)).path;
-        } catch (error, stackTrace) {
-          logger.w('WallpaperService: could not retain history original', error: error, stackTrace: stackTrace);
-        }
-      }
       if (originalIdentity == null && getIt.isRegistered<WallpaperHistoryStore>()) {
         for (final item in WallpaperHistoryStore.instance.items()) {
           if (item.fullUrl == recordedSource &&
@@ -239,7 +269,10 @@ class WallpaperService {
           }
         }
       }
-      final bool canRecord = recordHistory && await _canRecord(recordedSource);
+      final bool historyRegistered = getIt.isRegistered<WallpaperHistoryStore>();
+      final bool isScratch = recordHistory && historyRegistered && await _isScratchFile(recordedSource);
+      final bool needsRetain = recordHistory && historyRegistered && originalIdentity != null && isScratch;
+      final bool canRecord = recordHistory && historyRegistered && (!isScratch || needsRetain);
       if (!app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim()) {
         return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       }
@@ -250,6 +283,10 @@ class WallpaperService {
       if (!app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim()) {
         return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       }
+      // Overlap scratch-original retention with native apply so retain never delays the critical path of _apply().
+      final Future<String?>? retainFuture = needsRetain
+          ? _retainHistoryOriginal(recordedSource, originalIdentity)
+          : null;
       aw.WallpaperOperationResult result = await _apply(platformSource, target, scaleMode, firstStrategy);
       if (app_state.prismUser.loggedIn &&
           historyOwnerId == app_state.prismUser.id.trim() &&
@@ -286,7 +323,21 @@ class WallpaperService {
           )) {
         return mapped;
       }
-      final String? id = await _record(
+      if (retainFuture != null) {
+        final String? retainedPath = await retainFuture;
+        if (retainedPath == null ||
+            !_historyOwnerIsCurrent(
+              historyWriteGeneration,
+              historyOwnerLoggedIn,
+              historyOwnerId,
+              historyStore,
+              historyStoreSession,
+            )) {
+          return mapped;
+        }
+        recordedSource = retainedPath;
+      }
+      final String? id = _recordNonBlocking(
         recordedSource,
         recordTarget,
         requestedHistoryThumbnail,
@@ -390,9 +441,15 @@ class WallpaperService {
     }
   }
 
-  /// True when history is on and [source] is a wall history can open again.
-  static Future<bool> _canRecord(String source) async =>
-      getIt.isRegistered<WallpaperHistoryStore>() && !await _isScratchFile(source);
+  static Future<String?> _retainHistoryOriginal(String recordedSource, String originalIdentity) async {
+    try {
+      final File original = await OfflineAssetStore.instance.resolve(recordedSource, allowNetwork: false);
+      return (await OfflineAssetStore.instance.retain(originalIdentity, file: original)).path;
+    } catch (error, stackTrace) {
+      logger.w('WallpaperService: could not retain history original', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
 
   /// The history rows now on each screen [target] will change: one entry for home and lock, in that order.
   static List<AppliedWallpaper?> _previousFor(WallpaperTarget target) {
@@ -433,28 +490,38 @@ class WallpaperService {
     ];
   }
 
-  static Future<String?> _record(
+  /// Updates in-memory history immediately and persists to disk without blocking the apply result.
+  static String? _recordNonBlocking(
     String source,
     WallpaperTarget target,
     String? thumbnailUrl, {
     String? wallpaperId,
     WallpaperSource? wallpaperSource,
     String? originalIdentity,
-  }) async {
+  }) {
     try {
-      final DateTime now = DateTime.now();
-      return await WallpaperHistoryStore.instance.record(
-        AppliedWallpaper(
-          id: '${now.microsecondsSinceEpoch}',
-          source: wallpaperSource?.wireValue ?? _historySource(source),
-          wallpaperId: wallpaperId,
-          originalIdentity: originalIdentity,
-          thumbnailUrl: thumbnailUrl ?? (wallpaperSource == WallpaperSource.prism ? '' : source),
-          fullUrl: source,
-          target: target.name,
-          appliedAt: now,
-        ),
+      int micros = DateTime.now().microsecondsSinceEpoch;
+      if (micros <= _lastHistoryMicros) micros = _lastHistoryMicros + 1;
+      _lastHistoryMicros = micros;
+      final DateTime now = DateTime.fromMicrosecondsSinceEpoch(micros);
+      final String id = '$micros';
+      final AppliedWallpaper entry = AppliedWallpaper(
+        id: id,
+        source: wallpaperSource?.wireValue ?? _historySource(source),
+        wallpaperId: wallpaperId,
+        originalIdentity: originalIdentity,
+        thumbnailUrl: thumbnailUrl ?? (wallpaperSource == WallpaperSource.prism ? '' : source),
+        fullUrl: source,
+        target: target.name,
+        appliedAt: now,
       );
+      unawaited(
+        WallpaperHistoryStore.instance.record(entry).catchError((Object error, StackTrace stackTrace) {
+          logger.w('WallpaperService: could not record history', error: error, stackTrace: stackTrace);
+          return id;
+        }),
+      );
+      return id;
     } catch (error, stackTrace) {
       logger.w('WallpaperService: could not record history', error: error, stackTrace: stackTrace);
       return null;
