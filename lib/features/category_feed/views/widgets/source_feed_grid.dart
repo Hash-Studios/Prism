@@ -16,10 +16,12 @@ import 'package:Prism/core/widgets/home/wallpapers/see_more_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
+import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/category_feed_refresh.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
+import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -58,6 +60,8 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
   final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
   WallpaperImpressionSession _impressions = WallpaperImpressionSession();
   int _refreshVersion = 0;
+  final Set<String> _knownItemIds = <String>{};
+  CategoryEntity? _knownCategory;
 
   @override
   void initState() {
@@ -71,6 +75,7 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
     final int refreshVersion = ++_refreshVersion;
     _contentLoadTracker.start();
     _scrollMilestoneTracker.reset();
+    _knownItemIds.clear();
     await refreshCategoryFeed(bloc);
     if (mounted &&
         refreshVersion == _refreshVersion &&
@@ -83,6 +88,31 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
   }
 
   void _loadMore() => context.read<CategoryFeedBloc>().add(const CategoryFeedEvent.fetchMoreRequested());
+
+  void _prefetchNewTiles(
+    BuildContext context,
+    List<FeedItemEntity> walls,
+    CategoryEntity? category,
+    int crossAxisCount,
+    int tileMemCacheHeight,
+  ) {
+    if (_knownCategory != category) {
+      _knownCategory = category;
+      _knownItemIds.clear();
+    }
+    final bool firstBatch = _knownItemIds.isEmpty;
+    final List<FeedItemEntity> added = <FeedItemEntity>[
+      for (final FeedItemEntity item in walls)
+        if (_knownItemIds.add(item.id)) item,
+    ];
+    if (added.isEmpty) return;
+    prefetchTileImages(
+      context,
+      added,
+      memCacheHeight: tileMemCacheHeight,
+      skip: firstBatch ? visibleTileCount(context, crossAxisCount) : 0,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +169,9 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
 
     final bool loadFailed = state.actionStatus == ActionStatus.failure;
     final bool refreshFailed = state.status == LoadStatus.failure;
+    final int crossAxisCount = PrismWallGrid.columns(context);
+    final int tileMemCacheHeight = gridTileDecodeHeight(context, crossAxisCount: crossAxisCount);
+    _prefetchNewTiles(context, walls, state.selectedCategory, crossAxisCount, tileMemCacheHeight);
     return PrismRefresh(
       onRefresh: () {
         return _refresh();
@@ -173,7 +206,7 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
             bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
           ),
           itemCount: walls.length + (state.hasMore ? 1 : 0),
-          gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+          gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight, columns: crossAxisCount),
           itemBuilder: (context, index) {
             if (index == walls.length) {
               return SeeMoreButton(
@@ -201,6 +234,8 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
             final Widget tile = WallpaperTile(
               item: item,
               index: index,
+              crossAxisCount: crossAxisCount,
+              memCacheHeight: tileMemCacheHeight,
               impressionSession: _impressions,
               sourceContext: widget.includePrism && item is PrismFeedItem ? 'category_prism_first' : null,
               feed: walls,

@@ -35,6 +35,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:carousel_slider/carousel_slider.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -109,7 +110,7 @@ class FeedCarousel extends StatefulWidget {
 }
 
 class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver {
-  int _current = 0;
+  final _CarouselPageNotifier _currentPage = _CarouselPageNotifier();
   List<String> _pageIds = const <String>[];
   final CarouselSliderController _controller = CarouselSliderController();
 
@@ -215,6 +216,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     _seasonEndTimer?.cancel();
     _settleTimer?.cancel();
     _wrappedWindowTimer?.cancel();
+    _currentPage.dispose();
     unawaited(_wrappedChanges?.cancel());
     unawaited(_wrappedUserChanges?.cancel());
     WidgetsBinding.instance.removeObserver(this);
@@ -371,9 +373,10 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
       if (seasonsLast)
         for (final SeasonalTheme season in seasons) season.name,
     ];
-    if (_pageIds.isNotEmpty && _current < _pageIds.length) {
-      final int preservedPage = pageIds.indexOf(_pageIds[_current]);
-      if (preservedPage >= 0 && (preservedPage != _current || pageIds.length != _pageIds.length)) {
+    final int currentIndex = _currentPage.value;
+    if (_pageIds.isNotEmpty && currentIndex < _pageIds.length) {
+      final int preservedPage = pageIds.indexOf(_pageIds[currentIndex]);
+      if (preservedPage >= 0 && (preservedPage != currentIndex || pageIds.length != _pageIds.length)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _controller.jumpToPage(preservedPage);
         });
@@ -407,10 +410,9 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
         for (final SeasonalTheme season in seasons) (_) => _seasonCard(season),
     ];
     if (pages.isEmpty) {
-      _current = 0;
+      _currentPage.resetSilently();
       return const SizedBox.shrink();
     }
-    final int current = _current.clamp(0, pages.length - 1);
     final bool moving = pages.length > 1;
     return Stack(
       children: <Widget>[
@@ -429,7 +431,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
             autoPlayAnimationDuration: PrismDurations.base,
             enableInfiniteScroll: moving,
             onPageChanged: (int index, CarouselPageChangedReason reason) {
-              if (mounted) setState(() => _current = index);
+              if (mounted) _currentPage.value = index;
             },
           ),
           itemBuilder: (BuildContext context, int i, int realIndex) =>
@@ -439,7 +441,11 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
           Positioned(
             right: width - width / columns + PrismFeedLayout.gridPadding.right + PrismSpace.sm,
             bottom: PrismSpace.sm,
-            child: FeedCarouselDots(current: current, count: pages.length),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _currentPage,
+              builder: (context, current, _) =>
+                  FeedCarouselDots(current: current.clamp(0, pages.length - 1), count: pages.length),
+            ),
           ),
       ],
     );
@@ -505,6 +511,25 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
         ),
       ),
     );
+  }
+}
+
+/// Tracks the active carousel page without triggering full [FeedCarousel] rebuilds on page turns.
+class _CarouselPageNotifier extends ChangeNotifier implements ValueListenable<int> {
+  int _value = 0;
+
+  @override
+  int get value => _value;
+
+  set value(int next) {
+    if (_value == next) return;
+    _value = next;
+    notifyListeners();
+  }
+
+  /// Resets to 0 during build when the carousel empties and unmounts its dots listener.
+  void resetSilently() {
+    _value = 0;
   }
 }
 

@@ -50,18 +50,52 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
   bool _emptyPageLoadScheduled = false;
   bool _loadMoreFailed = false;
 
+  // Memoized DTO -> domain mapping per source list reference so scroll/rebuild never re-parses JSON.
+  List<Map<String, dynamic>>? _memoEntitySource;
+  int _memoEntitySourceLength = 0;
+  final Map<Map<String, dynamic>, PrismFeedItem> _entityCache = Map<Map<String, dynamic>, PrismFeedItem>.identity();
+
+  List<Map<String, dynamic>>? _memoVisibleSource;
+  int _memoVisibleSourceLength = 0;
+  bool? _memoVisibleShowAi;
+  List<Map<String, dynamic>> _memoVisibleWalls = const <Map<String, dynamic>>[];
+
   Object? _wallValue(Map<String, dynamic> wall, String key) => wall[key];
   String _wallString(Map<String, dynamic> wall, String key) => _wallValue(wall, key)?.toString() ?? '';
 
   /// The wall as the detail screen and the quick actions use it, so no second fetch is needed.
-  FeedItemEntity _entityFor(Map<String, dynamic> wall, String wallId) => PrismFeedItem(
-    id: wallId,
-    wallpaper: PrismWallDocDto.fromJson(wall).toDomain(docId: wallId),
-  );
+  PrismFeedItem _entityFor(Map<String, dynamic> wall, [String? wallId]) {
+    final List<Map<String, dynamic>> source = anyCollectionWalls;
+    if (!identical(source, _memoEntitySource) || source.length < _memoEntitySourceLength) {
+      _entityCache.clear();
+      _memoEntitySource = source;
+    }
+    _memoEntitySourceLength = source.length;
+    return _entityCache.putIfAbsent(wall, () {
+      final String id = wallId ?? _wallString(wall, 'id');
+      return PrismFeedItem(
+        id: id,
+        wallpaper: PrismWallDocDto.fromJson(wall).toDomain(docId: id),
+      );
+    });
+  }
 
-  List<Map<String, dynamic>> _visibleWalls() => AiContentFilter.showsAi(getIt<SettingsLocalDataSource>())
-      ? anyCollectionWalls
-      : anyCollectionWalls.where((wall) => !_isAiWall(wall)).toList(growable: false);
+  List<Map<String, dynamic>> _visibleWalls() {
+    final List<Map<String, dynamic>> source = anyCollectionWalls;
+    final bool showAi = AiContentFilter.showsAi(getIt<SettingsLocalDataSource>());
+    if (identical(source, _memoVisibleSource) &&
+        source.length == _memoVisibleSourceLength &&
+        showAi == _memoVisibleShowAi) {
+      return _memoVisibleWalls;
+    }
+    final List<Map<String, dynamic>> visible = showAi
+        ? source
+        : source.where((wall) => !_isAiWall(wall)).toList(growable: false);
+    _memoVisibleSource = source;
+    _memoVisibleSourceLength = source.length;
+    _memoVisibleShowAi = showAi;
+    return _memoVisibleWalls = visible;
+  }
 
   Set<String> _visibleWallIds() =>
       _visibleWalls().map((wall) => _wallString(wall, 'id')).where((id) => id.isNotEmpty).toSet();
@@ -74,8 +108,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
     return true;
   }
 
-  bool _isAiWall(Map<String, dynamic> wall) =>
-      AiContentFilter.isAi(PrismWallDocDto.fromJson(wall).toDomain(docId: _wallString(wall, 'id')));
+  bool _isAiWall(Map<String, dynamic> wall) => AiContentFilter.isAi(_entityFor(wall).wallpaper);
 
   Future<void> _showAiAgain() async {
     try {

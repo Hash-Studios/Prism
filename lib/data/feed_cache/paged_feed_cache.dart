@@ -62,10 +62,14 @@ class PagedFeedCache {
       }
     }
     if (isCurrent != null && !isCurrent()) return;
-    pages.add(jsonDecode(jsonEncode(payload)));
-    while (pages.length > _maxPages ||
-        _itemCount(pages) > _maxItems ||
-        _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes) {
+    pages.add(_cloneJsonValue(payload));
+    if (pages.length > _maxPages) {
+      pages.removeRange(0, pages.length - _maxPages);
+    }
+    while (pages.length > 1 && _itemCount(pages) > _maxItems) {
+      pages.removeAt(0);
+    }
+    while (_itemCount(pages) > _maxItems || _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes) {
       if (pages.length > 1) {
         pages.removeAt(0);
         continue;
@@ -83,6 +87,22 @@ class PagedFeedCache {
       payload: <String, Object?>{'pages': pages, 'nextPage': nextPage, 'hasMore': hasMore},
     );
     if (isCurrent == null || isCurrent()) advance(key, nextPage: nextPage, hasMore: hasMore);
+  }
+
+  Object? _cloneJsonValue(Object? value) {
+    if (value == null || value is num || value is String || value is bool) {
+      return value;
+    }
+    if (value is Map) {
+      return <String, Object?>{
+        for (final MapEntry<Object?, Object?> entry in value.entries)
+          entry.key.toString(): _cloneJsonValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return <Object?>[for (final Object? element in value) _cloneJsonValue(element)];
+    }
+    return jsonDecode(jsonEncode(value));
   }
 
   int _snapshotBytes(List<Object?> pages, int nextPage, bool hasMore) => utf8

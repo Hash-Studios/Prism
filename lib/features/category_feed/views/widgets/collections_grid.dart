@@ -21,6 +21,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class CollectionsGrid extends StatefulWidget {
@@ -237,6 +238,7 @@ class _CollectionsGridState extends State<CollectionsGrid> {
         return refreshList();
       },
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
         physics: AlwaysScrollableScrollPhysics(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
         slivers: <Widget>[
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),

@@ -275,7 +275,7 @@ void main() {
     }, () => client);
 
     expect(pages, <int>[1, 3, 2, 4]);
-    expect(cache.scopes.toSet(), hasLength(2));
+    expect(cache.scopes.toSet(), hasLength(1));
     expect(repository.hasMoreForCategory('nature'), isTrue);
     expect(repository.hasMoreForCategory('nature', paginationKey: 'personalized:nature'), isFalse);
   });

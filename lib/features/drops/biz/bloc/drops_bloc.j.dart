@@ -37,6 +37,12 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
   final DropsRepository _repository;
   Timer? _timer;
   String? _weekKey;
+  bool _loadVault = true;
+
+  /// Skips loading past vault Drops (up to 52 server reads) for surfaces like [DropCard] that only show the live Drop.
+  void disableVault() {
+    _loadVault = false;
+  }
 
   void _onUnlockedNotifier() => add(DropsEvent.unlockedChanged(CoinsService.instance.dropsUnlockedNotifier.value));
 
@@ -73,12 +79,12 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
       onSuccess: (drop) => emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop)),
       onFailure: (_) => emit(state.copyWith(status: LoadStatus.failure)),
     );
-    if (live.isSuccess) await _fillVault(emit);
+    if (live.isSuccess && _loadVault) await _fillVault(emit);
   }
 
   Future<void> _onUnlockedChanged(_UnlockedChanged event, Emitter<DropsState> emit) async {
     emit(state.copyWith(unlocked: event.unlocked));
-    if (_weekKey == null && state.status == LoadStatus.success) await _fillVault(emit);
+    if (_weekKey == null && _loadVault && state.status == LoadStatus.success) await _fillVault(emit);
   }
 
   /// Loads the Drop of every past week the user owns a wall from. Loaded Drops stay in [DropsState.past].

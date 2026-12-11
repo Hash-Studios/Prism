@@ -118,8 +118,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   late final PersonalizedFeedBloc _bloc;
   final LayoutPrefsStore? _layout = getIt.isRegistered<LayoutPrefsStore>() ? getIt<LayoutPrefsStore>() : null;
   late final DateTime _sessionStart = widget.sessionStartedAt ?? DateTime.now();
-  RecentlyViewedStore? _viewedHistory;
-  SyncedHistoryStore? _syncedHistory;
+  Listenable? _historyListenable;
   late final TrendingBloc _trending;
   // Built in didChangeDependencies, so a tab tap (TabBar animates with the controller's own duration) follows reduce
   // motion. Rebuilt when that setting changes.
@@ -137,6 +136,16 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   final WeeklyChallengesCubit _challenge = getIt<WeeklyChallengesCubit>();
   int _moodLoadVersion = 0;
   bool _moodsReady = false;
+
+  // Memoized For-You feed slices: recomputed only when source lists, AI filter, or boost expiry changes.
+  List<FeedItemEntity>? _memoRawItems;
+  List<PrismWallpaper>? _memoWeekWalls;
+  bool? _memoShowAi;
+  DateTime? _memoNextBoostExpiry;
+  List<FeedItemEntity> _memoFilteredItems = const <FeedItemEntity>[];
+  List<PrismWallpaper> _memoBoostedWalls = const <PrismWallpaper>[];
+  List<PrismFeedItem> _memoPreviewWalls = const <PrismFeedItem>[];
+  List<FeedItemEntity> _memoVisibleItems = const <FeedItemEntity>[];
 
   /// The chip whose content shows.
   late HomeFeedChip _shownChip = _bloc.state.chip;
@@ -181,12 +190,11 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
     personalizedFeedSettingsRevision.addListener(_onFeedSettingsChanged);
-    if (getIt.isRegistered<RecentlyViewedStore>()) {
-      _viewedHistory = getIt<RecentlyViewedStore>()..addListener(_onHistoryChanged);
-    }
-    if (getIt.isRegistered<SyncedHistoryStore>()) {
-      _syncedHistory = getIt<SyncedHistoryStore>()..addListener(_onHistoryChanged);
-    }
+    final List<Listenable> historyListenables = <Listenable>[
+      if (getIt.isRegistered<RecentlyViewedStore>()) getIt<RecentlyViewedStore>(),
+      if (getIt.isRegistered<SyncedHistoryStore>()) getIt<SyncedHistoryStore>(),
+    ];
+    _historyListenable = historyListenables.isEmpty ? null : Listenable.merge(historyListenables);
     _bloc.add(const PersonalizedFeedEvent.started());
   }
 
@@ -209,10 +217,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     );
     // The TabBar still listens to the old controller until this frame rebuilds it.
     if (old != null) WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-  }
-
-  void _onHistoryChanged() {
-    if (mounted) setState(() {});
   }
 
   void _onFeedSettingsChanged() {
@@ -246,8 +250,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   @override
   void dispose() {
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
-    _viewedHistory?.removeListener(_onHistoryChanged);
-    _syncedHistory?.removeListener(_onHistoryChanged);
     _scrollController.dispose();
     _outgoing?.image.dispose();
     _tabSwitchCurve.dispose();
@@ -739,6 +741,46 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     }
   }
 
+  void _updateForYouSlices(List<FeedItemEntity> rawItems, List<PrismWallpaper> weekWalls, bool showAi, DateTime now) {
+    final bool sameInputs =
+        identical(rawItems, _memoRawItems) &&
+        identical(weekWalls, _memoWeekWalls) &&
+        showAi == _memoShowAi &&
+        (_memoNextBoostExpiry == null || now.isBefore(_memoNextBoostExpiry!));
+    if (sameInputs) return;
+
+    final List<FeedItemEntity> filteredItems = AiContentFilter.filterFeedItems(rawItems, showAi: showAi);
+    DateTime? nextExpiry;
+    final List<PrismWallpaper> boostedWalls = <PrismWallpaper>[];
+    for (final PrismWallpaper wall in weekWalls) {
+      final DateTime? until = wall.boostedUntil;
+      if (until != null && until.isAfter(now)) {
+        if (nextExpiry == null || until.isBefore(nextExpiry)) nextExpiry = until;
+        if (showAi || !AiContentFilter.isAi(wall)) boostedWalls.add(wall);
+      }
+    }
+    final List<PrismWallpaper> frozenBoosted = List<PrismWallpaper>.unmodifiable(boostedWalls);
+    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in frozenBoosted) wall.id};
+    final List<PrismFeedItem> previewWalls = filteredItems
+        .whereType<PrismFeedItem>()
+        .where((item) => !boostedIds.contains(item.id))
+        .take(_carouselPreviewCount)
+        .toList(growable: false);
+    final Set<String> shownInCarousel = <String>{...boostedIds, for (final PrismFeedItem item in previewWalls) item.id};
+    final List<FeedItemEntity> visibleItems = filteredItems
+        .where((item) => item is! PrismFeedItem || !shownInCarousel.contains(item.id))
+        .toList(growable: false);
+
+    _memoRawItems = rawItems;
+    _memoWeekWalls = weekWalls;
+    _memoShowAi = showAi;
+    _memoNextBoostExpiry = nextExpiry;
+    _memoFilteredItems = filteredItems;
+    _memoBoostedWalls = frozenBoosted;
+    _memoPreviewWalls = previewWalls;
+    _memoVisibleItems = visibleItems;
+  }
+
   /// The For you tab: the carousel, then the grid. Active boosted walls follow the Wall of the Day in the carousel and
   /// are left out of the grid, so a wall shows once.
   Widget _forYouSliver(
@@ -749,22 +791,13 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     int crossAxisCount,
     int tileMemCacheHeight,
   ) {
-    final List<FeedItemEntity> filteredItems = AiContentFilter.filterFeedItems(state.items, showAi: _showAi);
-    final PersonalizedFeedState visibleState = state.copyWith(items: filteredItems);
-    final DateTime now = DateTime.now();
-    final List<PrismWallpaper> boostedWalls = weekWalls
-        .where((wall) => wall.isBoostedAt(now) && (_showAi || !AiContentFilter.isAi(wall)))
-        .toList(growable: false);
-    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in boostedWalls) wall.id};
-    final List<PrismFeedItem> previewWalls = visibleState.items
-        .whereType<PrismFeedItem>()
-        .where((item) => !boostedIds.contains(item.id))
-        .take(_carouselPreviewCount)
-        .toList(growable: false);
-    final Set<String> shownInCarousel = <String>{...boostedIds, for (final PrismFeedItem item in previewWalls) item.id};
-    final List<FeedItemEntity> visibleItems = visibleState.items
-        .where((item) => item is! PrismFeedItem || !shownInCarousel.contains(item.id))
-        .toList(growable: false);
+    _updateForYouSlices(state.items, weekWalls, _showAi, DateTime.now());
+    final PersonalizedFeedState visibleState = identical(_memoFilteredItems, state.items)
+        ? state
+        : state.copyWith(items: _memoFilteredItems);
+    final List<PrismWallpaper> boostedWalls = _memoBoostedWalls;
+    final List<PrismFeedItem> previewWalls = _memoPreviewWalls;
+    final List<FeedItemEntity> visibleItems = _memoVisibleItems;
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
@@ -872,8 +905,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     }
 
     // The pick-up row sits after the second grid row, so the feed still starts on the first screen.
-    final List<HistoryWall> pickUp = pickUpWallsForSession(now: _sessionStart);
-    final int? pickUpAt = pickUp.isEmpty || visibleItems.isEmpty
+    // Driven by its own ListenableBuilder so tapping a wallpaper never rebuilds the entire Home feed.
+    final Listenable? historyListenable = _historyListenable;
+    final int? pickUpAt = historyListenable == null || visibleItems.isEmpty
         ? null
         : math.min(_pickUpGridRows * crossAxisCount, chunks.first.$2);
     // Leave two wallpaper rows after the second mood row and content after the ad.
@@ -895,7 +929,17 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
         : math.min(_editorsChoiceGridRows * crossAxisCount, visibleItems.length);
     // Rows inside the grid, in tile order. A row at the end of a chunk sits before that chunk's mood row.
     final List<(int at, Widget row)> gridRows = <(int at, Widget row)>[
-      if (pickUpAt != null) (pickUpAt, SliverToBoxAdapter(child: PickUpRow(walls: pickUp))),
+      if (pickUpAt != null)
+        (
+          pickUpAt,
+          SliverToBoxAdapter(
+            child: _PickUpRowSlot(
+              sessionStart: _sessionStart,
+              hasTilesAfter: pickUpAt < chunks.first.$2,
+              listenable: historyListenable!,
+            ),
+          ),
+        ),
       if (editorsChoiceAt != null)
         (
           editorsChoiceAt,
@@ -978,6 +1022,29 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       title: context.l10n.wallpaperFeedCaughtUpTitle,
       body: context.l10n.wallpaperFeedCaughtUpBody,
       padding: EdgeInsets.fromLTRB(PrismSpace.xl, PrismSpace.xl, PrismSpace.xl, 0),
+    );
+  }
+}
+
+/// Isolates "Pick up where you left off" from the outer feed so history updates never rebuild the Home grid.
+class _PickUpRowSlot extends StatelessWidget {
+  const _PickUpRowSlot({required this.sessionStart, required this.hasTilesAfter, required this.listenable});
+
+  final DateTime sessionStart;
+  final bool hasTilesAfter;
+  final Listenable listenable;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final List<HistoryWall> pickUp = pickUpWallsForSession(now: sessionStart);
+        if (pickUp.isEmpty) {
+          return hasTilesAfter ? const SizedBox(height: PrismFeedLayout.gridSpacing) : const SizedBox.shrink();
+        }
+        return PickUpRow(walls: pickUp);
+      },
     );
   }
 }

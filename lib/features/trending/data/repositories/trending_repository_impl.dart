@@ -57,6 +57,8 @@ class TrendingRepositoryImpl implements TrendingRepository {
   @override
   Future<TrendingFetch> fetch() async {
     final Future<bool> initialization = _initializationReady().catchError((Object _) => false);
+    final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+    blockedFuture.ignore();
     try {
       final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
         'trending',
@@ -66,7 +68,7 @@ class TrendingRepositoryImpl implements TrendingRepository {
       );
       final List<String> ids = _wallIds(doc?['wallIds']);
       final List<PrismWallpaper> walls = await _loadWalls(ids);
-      final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
+      final BlockedCreators blocked = await blockedFuture;
       final List<PrismWallpaper> visible = _visible(walls, blocked);
       await _writeCache(walls);
       return TrendingFetch.success(visible);

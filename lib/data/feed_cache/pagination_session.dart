@@ -8,4 +8,10 @@ abstract interface class PaginationSession {
 /// show these pages again.
 const String ephemeralPaginationPrefix = 'detail:';
 
-bool isEphemeralPaginationKey(String paginationKey) => paginationKey.startsWith(ephemeralPaginationPrefix);
+/// Page keys with this prefix belong to the personalized home feed's external candidate pools.
+/// `PersonalizedFeedRepositoryImpl` already caches the merged home feed, so individual pool queries keep cursors in
+/// memory without triggering redundant durable disk flushes.
+const String personalizedPaginationPrefix = 'personalized:';
+
+bool isEphemeralPaginationKey(String paginationKey) =>
+    paginationKey.startsWith(ephemeralPaginationPrefix) || paginationKey.startsWith(personalizedPaginationPrefix);

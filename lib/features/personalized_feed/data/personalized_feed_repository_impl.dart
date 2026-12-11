@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:Prism/core/constants/app_constants.dart';
@@ -82,6 +81,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   static const int _cacheCap = 48;
   static const int _cachedPageSize = 24;
   static const int _popularLimit = 40;
+  static const int _whereInLimit = 30;
   static const int _recommendationCreatorChunkLimit = 30;
   static const int _followingPageSize = 12;
   static const String _popularCollection = 'popular';
@@ -236,18 +236,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   _PrimedPage? _inFlightPageOne;
   int _feedGeneration = 0;
 
-  String _primeKey() {
-    final List<TasteSignal> signals = _tasteSignals.read();
-    final Map<String, int> recentShows = _impressions.recentShows(_now().toUtc());
-    final List<String> impressionKeys = recentShows.keys.toList()..sort();
-    return <Object?>[
-      _primeContextKey(),
-      _tasteSignals.revision,
-      jsonEncode(signals.map((signal) => signal.toJson()).toList(growable: false)),
-      _impressions.revision,
-      jsonEncode(<String>[for (final String key in impressionKeys) '$key:${recentShows[key]}']),
-    ].join('|');
-  }
+  String _primeKey() =>
+      '${_primeContextKey()}|${_tasteSignals.revision}:${_tasteSignals.version}|${_impressions.revision}:${_impressions.version}';
 
   String _primeContextKey() => <Object?>[
     _cacheScope,
@@ -337,6 +327,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           onPrimeKeyChanged: (updatedKey) => entry.key = updatedKey,
           onUnknownBlocks: () => entry.builtWithUnknownBlocks = true,
           operationGeneration: generation,
+          awaitCacheWrite: offer,
         );
         entry.completed = true;
         if (identical(_inFlightPageOne, entry)) _inFlightPageOne = null;
@@ -398,6 +389,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     void Function(String updatedKey)? onPrimeKeyChanged,
     void Function()? onUnknownBlocks,
     int? operationGeneration,
+    bool awaitCacheWrite = false,
   }) async {
     final String userId = app_state.prismUser.id.trim();
     final int tasteRevision = _tasteSignals.revision;
@@ -599,7 +591,15 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       // Pages 1 and 2 fill the cap, so later pages would only rewrite the same items.
       if (blocked is KnownBlockedCreators && (request.refresh || request.page <= 2)) {
-        await _writeCachedItems(scope: cacheScope, cachedItems: merged.take(_cacheCap).toList(growable: false));
+        final Future<void> cacheWrite = _writeCachedItems(
+          scope: cacheScope,
+          cachedItems: merged.take(_cacheCap).toList(growable: false),
+        );
+        if (awaitCacheWrite) {
+          await cacheWrite;
+        } else {
+          unawaited(cacheWrite);
+        }
       }
       if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
@@ -877,7 +877,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       return (items: const <FeedItemEntity>[], hasMore: false);
     }
 
-    final chunks = following.toSet().slices(10).toList(growable: false);
+    final chunks = following.toSet().slices(_whereInLimit).toList(growable: false);
     final int perChunkLimit = ((12 * page) / chunks.length).ceil().clamp(10, _recommendationCreatorChunkLimit);
 
     final chunkedRows = await Future.wait(
@@ -935,9 +935,11 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _cacheScope == owner &&
         const ListEquality<String>().equals(_followingForOwner(owner), following);
     final chunks = resetChunks
-        ? following.slices(10).map((emails) => _CreatorChunk(emails)).toList()
+        ? following.slices(_whereInLimit).map((emails) => _CreatorChunk(emails)).toList()
         : _followingChunks.map((chunk) => chunk.copy()).toList();
     try {
+      final Future<BlockedCreators>? blockedFuture = chunks.isEmpty ? null : _userBlockRepository.loadBlockedCreators();
+      blockedFuture?.ignore();
       final rows = <_WallRow>[];
       while (rows.length < _followingPageSize) {
         await Future.wait(
@@ -978,7 +980,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       final BlockedCreators blocked = rows.isEmpty
           ? KnownBlockedCreators(const <String>{})
-          : await _userBlockRepository.loadBlockedCreators();
+          : await (blockedFuture ?? _userBlockRepository.loadBlockedCreators());
       if (!isCurrent()) return Result.error(const UnknownFailure('Following request was invalidated'));
       // Every Following row has a creator, so an unknown list would hide the page and still advance the cursors.
       if (blocked is UnknownBlockedCreators) {
@@ -1016,6 +1018,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   @override
   Future<Result<PersonalizedFeedPage>> fetchPopular() async {
     try {
+      final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+      blockedFuture.ignore();
       List<String> ids = const <String>[];
       try {
         final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
@@ -1042,7 +1046,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       ids = ids.map((id) => id.toUpperCase()).take(_popularLimit).toList(growable: false);
       final List<List<FeedItemEntity>> chunks = await Future.wait(
         ids
-            .slices(10)
+            .slices(_whereInLimit)
             .mapIndexed(
               (index, chunk) => _queryWalls(
                 FirestoreQuerySpec(
@@ -1052,7 +1056,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: chunk),
                   ],
-                  limit: 10,
+                  limit: _whereInLimit,
                   cachePolicy: FirestoreCachePolicy.memoryFirst,
                 ),
               ),
@@ -1061,7 +1065,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final Map<String, FeedItemEntity> byId = <String, FeedItemEntity>{
         for (final FeedItemEntity item in chunks.expand((chunk) => chunk)) item.id.toUpperCase(): item,
       };
-      final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
+      final BlockedCreators blocked = await blockedFuture;
       final List<FeedItemEntity> items = <FeedItemEntity>[for (final String id in ids) ?byId[id]];
       final List<FeedItemEntity> visible = BlockedCreatorsFilter.filterFeedItems(items, blocked);
       // Popular is one page with no block-list listener, so walls hidden now would not come back without a refresh.

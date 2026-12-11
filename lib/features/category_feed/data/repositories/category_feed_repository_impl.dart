@@ -47,12 +47,16 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   final Map<String, int> _generations = <String, int>{};
 
   static const int _feedTtlHours = 6;
+  static const int _maxCachedItems = 240;
   static const Duration _prismFirstTimeout = Duration(seconds: 10);
   static const int _desktopPageSize = 24;
   static const Duration _desktopCheckTimeout = Duration(seconds: 3);
+  static const Duration _desktopCheckCacheTtl = Duration(minutes: 5);
 
   String? _desktopCursor;
   bool _desktopHasMore = true;
+  ({bool showAi, bool showAnime, bool hasDesktop, DateTime cachedAt})? _desktopWallsCache;
+  ({bool showAi, bool showAnime, Future<bool> future})? _desktopWallsInFlight;
 
   @override
   Future<Result<List<CategoryEntity>>> getCategories() async {
@@ -195,7 +199,34 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   }
 
   /// The Desktop category is listed only when it has enough visible walls. A failure hides it.
-  Future<bool> _hasDesktopWalls() async {
+  /// Cached in memory per (showAi, showAnime) tuple for [_desktopCheckCacheTtl] so repeated calls
+  /// never stall on the 3s Firestore check timeout.
+  Future<bool> _hasDesktopWalls() {
+    final bool showAi = AiContentFilter.showsAi(_settingsLocal);
+    final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
+    final DateTime now = DateTime.now();
+    final cached = _desktopWallsCache;
+    if (cached != null &&
+        cached.showAi == showAi &&
+        cached.showAnime == showAnime &&
+        now.difference(cached.cachedAt) < _desktopCheckCacheTtl) {
+      return Future<bool>.value(cached.hasDesktop);
+    }
+    final inFlight = _desktopWallsInFlight;
+    if (inFlight != null && inFlight.showAi == showAi && inFlight.showAnime == showAnime) {
+      return inFlight.future;
+    }
+    late final Future<bool> pending;
+    pending = _queryHasDesktopWalls(showAi: showAi, showAnime: showAnime).whenComplete(() {
+      if (identical(_desktopWallsInFlight?.future, pending)) {
+        _desktopWallsInFlight = null;
+      }
+    });
+    _desktopWallsInFlight = (showAi: showAi, showAnime: showAnime, future: pending);
+    return pending;
+  }
+
+  Future<bool> _queryHasDesktopWalls({required bool showAi, required bool showAnime}) async {
     try {
       final result = await _prismRepository.fetchDesktopCompanions().timeout(_desktopCheckTimeout);
       final List<PrismWallpaper>? walls = result.data;
@@ -204,10 +235,12 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           .map((wall) => PrismFeedItem(id: wall.id, wallpaper: wall))
           .toList(growable: false);
       final List<FeedItemEntity> visible = AnimeContentFilter.filterFeedItems(
-        AiContentFilter.filterFeedItems(items, showAi: AiContentFilter.showsAi(_settingsLocal)),
-        showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
+        AiContentFilter.filterFeedItems(items, showAi: showAi),
+        showAnime: showAnime,
       );
-      return visible.length >= minimumCategoryWalls;
+      final bool hasDesktop = visible.length >= minimumCategoryWalls;
+      _desktopWallsCache = (showAi: showAi, showAnime: showAnime, hasDesktop: hasDesktop, cachedAt: DateTime.now());
+      return hasDesktop;
     } catch (error) {
       logger.w('[CategoryFeedRepository] Desktop walls check failed; hiding the Desktop category', error: error);
       return false;
@@ -321,29 +354,55 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
       }
     }
     if (!isCurrent()) return;
-    while (items.length > 240 ||
-        utf8
-                .encode(
-                  jsonEncode(<String, Object?>{
-                    'cachedAtUtc': DateTime.now().toUtc().toIso8601String(),
-                    'ttlHours': _feedTtlHours,
-                    'payload': <String, Object?>{
-                      'items': items.map(encodeFeedItem).toList(growable: false),
-                      'hasMore': page.hasMore,
-                    },
-                  }),
-                )
-                .length >
-            FeedCacheLocalDataSource.maxSnapshotBytes) {
-      if (items.isEmpty) break;
-      items = items.skip(1).toList(growable: false);
-    }
+    final List<Map<String, Object?>> encodedItems = trimEncodedCategoryItems(
+      items,
+      hasMore: page.hasMore,
+      ttlHours: _feedTtlHours,
+    );
     return _feedCacheLocal.write(
       source: 'category',
       scope: _scopeFor(category),
       ttlHours: _feedTtlHours,
-      payload: <String, Object?>{'items': items.map(encodeFeedItem).toList(growable: false), 'hasMore': page.hasMore},
+      payload: <String, Object?>{'items': encodedItems, 'hasMore': page.hasMore},
     );
+  }
+
+  /// Encodes kept items from newest to oldest in a single O(K) pass using a running UTF-8 byte sum,
+  /// stopping immediately once adding an older item would exceed [maxSnapshotBytes].
+  static List<Map<String, Object?>> trimEncodedCategoryItems(
+    List<FeedItemEntity> items, {
+    required bool hasMore,
+    required int ttlHours,
+    int maxItems = _maxCachedItems,
+    int maxSnapshotBytes = FeedCacheLocalDataSource.maxSnapshotBytes,
+    DateTime? nowUtc,
+  }) {
+    if (items.isEmpty) return const <Map<String, Object?>>[];
+    final int capStart = items.length > maxItems ? items.length - maxItems : 0;
+    final int envelopeBytes = utf8
+        .encode(
+          jsonEncode(<String, Object?>{
+            'cachedAtUtc': (nowUtc ?? DateTime.now().toUtc()).toIso8601String(),
+            'ttlHours': ttlHours,
+            'payload': <String, Object?>{'items': const <Object?>[], 'hasMore': hasMore},
+          }),
+        )
+        .length;
+    if (envelopeBytes > maxSnapshotBytes) return const <Map<String, Object?>>[];
+    int totalBytes = envelopeBytes;
+    final List<Map<String, Object?>> keptReversed = <Map<String, Object?>>[];
+    for (int i = items.length - 1; i >= capStart; i--) {
+      final Map<String, Object?> encoded = encodeFeedItem(items[i]);
+      final int itemBytes = utf8.encode(jsonEncode(encoded)).length;
+      final int addedBytes = itemBytes + (keptReversed.isEmpty ? 0 : 1);
+      if (totalBytes + addedBytes > maxSnapshotBytes) {
+        break;
+      }
+      totalBytes += addedBytes;
+      keptReversed.add(encoded);
+    }
+    if (keptReversed.isEmpty) return const <Map<String, Object?>>[];
+    return keptReversed.reversed.toList(growable: false);
   }
 
   void _remember(Iterable<FeedItemEntity> items) {
