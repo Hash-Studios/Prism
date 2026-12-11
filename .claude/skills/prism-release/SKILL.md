@@ -130,6 +130,8 @@ doppler secrets set <NAME> --project prism --config prd
   read/write. Never the old classic token that shipped in the app.
 - `REVENUECAT_SECRET_KEY`: RevenueCat, Project settings, API keys, new secret key, **API version V1**
   (`sk_...`). `syncSubscription` calls the v1 API.
+- `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_WEBHOOK_SIGNING_SECRET`: the `revenueCatWebhook` Authorization header
+  value and the webhook signing secret, both set in the RevenueCat webhook settings.
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: Studio posts, also used for an approved release announcement. Never
   print them or put them in argv or logs.
 - R2 routing names (`R2_ACCOUNT_ID`, `R2_PRIVATE_BUCKET`, `R2_PREVIEW_BUCKET`, `R2_PREVIEW_BASE_URL`) are plain
@@ -139,6 +141,7 @@ doppler secrets set <NAME> --project prism --config prd
 After the human's go, pipe them into Firebase (values never printed), then check each is ENABLED:
 ```sh
 make functions-secrets-sync FIREBASE_ACCOUNT=<email>
+make functions-secrets-sync FIREBASE_ACCOUNT=<email> FUNCTIONS_SECRETS="<NAME> <NAME>"   # only these names
 firebase functions:secrets:get <NAME> --project prism-wallpapers --account <email>
 ```
 It stops at the first name with no value in Doppler `prd`: fix Doppler, run again. Plain env settings go into
