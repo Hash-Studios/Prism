@@ -26,6 +26,7 @@ class FavoritesLocalDataSource {
   final Future<List<List<Map<String, Object?>>>> Function(List<Map<String, Object?>> docs)? _snapshotChunker;
   final Map<String, Set<String>> _wallSetCache = <String, Set<String>>{};
   final Set<String> _migratedOpsScopes = <String>{};
+  final Map<String, Future<void>> _opsMigrationInFlight = <String, Future<void>>{};
   final Map<String, Future<void>> _writeTails = <String, Future<void>>{};
   final Map<String, Future<void>> _sendTails = <String, Future<void>>{};
   static int _snapshotGeneration = 0;
@@ -67,9 +68,10 @@ class FavoritesLocalDataSource {
 
   /// [key] is the favourite key, `favouriteKey(source, id)`. Operations below are keyed the same way.
   bool isWallFavourite(String userId, String key) {
-    final Set<String>? cached = _wallSetCache[userId];
+    final String scope = _scope(userId);
+    final Set<String>? cached = _wallSetCache[scope];
     if (cached != null) return cached.contains(key);
-    return _wallSet(_scope(userId)).contains(key);
+    return _wallSet(scope).contains(key);
   }
 
   Future<void> setWallFavourite(String userId, String itemId, bool value) {
@@ -276,8 +278,20 @@ class FavoritesLocalDataSource {
     return chunks;
   }
 
-  Future<void> _ensureLegacyOpsMigrated(String scope) async {
-    if (identical(_opsDurable, _durable) || _migratedOpsScopes.contains(scope)) return;
+  Future<void> _ensureLegacyOpsMigrated(String scope) {
+    if (identical(_opsDurable, _durable) || _migratedOpsScopes.contains(scope)) {
+      return Future<void>.value();
+    }
+    final Future<void>? inFlight = _opsMigrationInFlight[scope];
+    if (inFlight != null) return inFlight;
+    final Future<void> work = _migrateLegacyOpsOnce(scope).whenComplete(() {
+      _opsMigrationInFlight.remove(scope);
+    });
+    _opsMigrationInFlight[scope] = work;
+    return work;
+  }
+
+  Future<void> _migrateLegacyOpsOnce(String scope) async {
     final String markerKey = '$scope::ops_migrated';
     if (await _opsDurable.read(markerKey) != null) {
       _migratedOpsScopes.add(scope);

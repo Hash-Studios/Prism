@@ -36,7 +36,9 @@ class FavouriteWallsAdapter {
       (int id) => FavouriteWallsEvent.toggleRequested(wall: wall, desired: desired, operationId: id),
       optimisticDeltasFor: (FavouriteWallsState state) {
         if (wall.source != WallpaperSource.prism) return const <String, int>{};
-        final bool nextSaved = desired ?? !state.containsKey(wall.key);
+        final bool currentlySaved = state.containsKey(wall.key);
+        final bool nextSaved = desired ?? !currentlySaved;
+        if (nextSaved == currentlySaved) return const <String, int>{};
         return <String, int>{wall.id: nextSaved ? 1 : -1};
       },
     );
@@ -99,7 +101,12 @@ class FavouriteWallsAdapter {
           .toSet();
       if (getIt.isRegistered<FavouriteCountsCubit>()) {
         final FavouriteCountsCubit countsCubit = getIt<FavouriteCountsCubit>();
-        for (final id in before.difference(after).union(after.difference(before))) {
+        final Set<String> changedIds = <String>{
+          ...before.difference(after),
+          ...after.difference(before),
+          ...appliedDeltas.keys,
+        };
+        for (final id in changedIds) {
           countsCubit.refreshAfterChange(id);
         }
       }

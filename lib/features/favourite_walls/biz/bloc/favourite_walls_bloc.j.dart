@@ -147,7 +147,8 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
     return nextGen;
   }
 
-  void _endKeyIntent(String key) {
+  void _endKeyIntent(String key, int accountGeneration) {
+    if (accountGeneration != _accountGeneration) return;
     final int remaining = (_inFlightKeyCount[key] ?? 1) - 1;
     if (remaining <= 0) {
       _inFlightKeyCount.remove(key);
@@ -155,6 +156,31 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
     } else {
       _inFlightKeyCount[key] = remaining;
     }
+  }
+
+  /// Preserves local optimistic state for any keys or pins that still have queued mutations in flight
+  /// so a Firestore sync snapshot or fetch cannot temporarily overwrite pending taps.
+  List<FavouriteWallEntity> _overlayInFlight(List<FavouriteWallEntity> incoming) {
+    if (_inFlightKeyCount.isEmpty && _inFlightPinCount.isEmpty) return incoming;
+    final Map<String, FavouriteWallEntity> byKey = <String, FavouriteWallEntity>{
+      for (final FavouriteWallEntity wall in incoming) wall.key: wall,
+    };
+    for (final String key in _inFlightKeyCount.keys) {
+      final FavouriteWallEntity? local = _findWall(key);
+      if (local == null) {
+        byKey.remove(key);
+      } else {
+        byKey[key] = local;
+      }
+    }
+    for (final String key in _inFlightPinCount.keys) {
+      final FavouriteWallEntity? local = _findWall(key);
+      final FavouriteWallEntity? wall = byKey[key];
+      if (local != null && wall != null) {
+        byKey[key] = wall.withPinnedAt(local.pinnedAt);
+      }
+    }
+    return byKey.values.toList()..sort(compareByCreatedAtDesc);
   }
 
   Future<void> _onStarted(_Started event, Emitter<FavouriteWallsState> emit) async {
@@ -180,11 +206,12 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
       _accountGeneration++;
       _resetIntentTracking();
     }
+    final List<FavouriteWallEntity> incoming = <FavouriteWallEntity>[...event.items]..sort(compareByCreatedAtDesc);
     emit(
       state.copyWith(
         status: LoadStatus.success,
         userId: event.userId,
-        items: <FavouriteWallEntity>[...event.items]..sort(compareByCreatedAtDesc),
+        items: _overlayInFlight(incoming),
         failure: null,
       ),
     );
@@ -205,7 +232,7 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
         state.copyWith(
           status: LoadStatus.success,
           actionStatus: ActionStatus.success,
-          items: items,
+          items: _overlayInFlight(items),
           completedOperationId: operationId ?? state.completedOperationId,
           failure: null,
         ),
@@ -311,11 +338,27 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
       onExceptionRollback: () => _keyGeneration[key] == keyGen && accountGeneration == _accountGeneration
           ? _restoreBaselineForKey(key, _confirmedKeyBaseline[key])
           : state.items,
-      onFinally: () => _endKeyIntent(key),
+      onFinally: () => _endKeyIntent(key, accountGeneration),
     );
   }
 
   Future<void> _onClearRequested(_ClearRequested event, Emitter<FavouriteWallsState> emit) {
+    if (state.status != LoadStatus.success) {
+      return _persistSerial(
+        () async {
+          if (emit.isDone) return;
+          emit(
+            state.copyWith(
+              actionStatus: ActionStatus.failure,
+              completedOperationId: event.operationId,
+              failure: state.failure ?? const ServerFailure('Favourites have not loaded yet.'),
+            ),
+          );
+        },
+        emit,
+        event.operationId,
+      );
+    }
     final List<String> wallIds = state.items.map((item) => item.key).toList(growable: false);
     return _optimisticRemove(wallIds, emit, operationId: event.operationId);
   }
@@ -372,41 +415,42 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
           );
           return;
         }
-        result.fold(
-          onSuccess: (_) {
-            for (final String key in removeSet) {
-              _confirmedKeyBaseline[key] = null;
-            }
-            emit(
-              state.copyWith(
-                status: LoadStatus.success,
-                actionStatus: ActionStatus.success,
-                items: state.items
-                    .where((item) => !removeSet.contains(item.key) || _keyGeneration[item.key] != keyGens[item.key])
-                    .toList(growable: false),
-                completedOperationId: operationId,
-                failure: null,
-              ),
-            );
-          },
-          onFailure: (failure) {
-            emit(
-              state.copyWith(
-                actionStatus: ActionStatus.failure,
-                items: rollbackRemoved(),
-                completedOperationId: operationId,
-                failure: failure,
-              ),
-            );
-          },
-        );
+        if (result.isSuccess) {
+          for (final String key in removeSet) {
+            _confirmedKeyBaseline[key] = null;
+          }
+          emit(
+            state.copyWith(
+              status: LoadStatus.success,
+              actionStatus: ActionStatus.success,
+              items: state.items
+                  .where((item) => !removeSet.contains(item.key) || _keyGeneration[item.key] != keyGens[item.key])
+                  .toList(growable: false),
+              completedOperationId: operationId,
+              failure: null,
+            ),
+          );
+        } else {
+          emit(
+            state.copyWith(
+              actionStatus: ActionStatus.failure,
+              items: rollbackRemoved(),
+              completedOperationId: operationId,
+              failure: result.failure,
+            ),
+          );
+          // Multi-chunk removals (>400 walls) may have partially committed; reconcile with repository.
+          if (removeSet.length > 400 && !emit.isDone && accountGeneration == _accountGeneration) {
+            await _fetch(emit);
+          }
+        }
       },
       emit,
       operationId,
       onExceptionRollback: rollbackRemoved,
       onFinally: () {
         for (final String key in removeSet) {
-          _endKeyIntent(key);
+          _endKeyIntent(key, accountGeneration);
         }
       },
     );
@@ -467,30 +511,31 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
             );
             return;
           }
-          result.fold(
-            onSuccess: (_) {
-              for (final FavouriteWallEntity wall in toRestore) {
-                _confirmedKeyBaseline[wall.key] = wall;
-              }
-              emit(
-                state.copyWith(
-                  actionStatus: ActionStatus.success,
-                  completedOperationId: event.operationId,
-                  failure: null,
-                ),
-              );
-            },
-            onFailure: (failure) {
-              emit(
-                state.copyWith(
-                  items: rollbackKeys(seenKeys),
-                  actionStatus: ActionStatus.failure,
-                  completedOperationId: event.operationId,
-                  failure: failure,
-                ),
-              );
-            },
-          );
+          if (result.isSuccess) {
+            for (final FavouriteWallEntity wall in toRestore) {
+              _confirmedKeyBaseline[wall.key] = wall;
+            }
+            emit(
+              state.copyWith(
+                actionStatus: ActionStatus.success,
+                completedOperationId: event.operationId,
+                failure: null,
+              ),
+            );
+          } else {
+            emit(
+              state.copyWith(
+                items: rollbackKeys(seenKeys),
+                actionStatus: ActionStatus.failure,
+                completedOperationId: event.operationId,
+                failure: result.failure,
+              ),
+            );
+            // Multi-chunk restores (>400 walls) may have partially committed; reconcile with repository.
+            if (toRestore.length > 400 && !emit.isDone && accountGeneration == _accountGeneration) {
+              await _fetch(emit);
+            }
+          }
           return;
         }
 
@@ -508,7 +553,17 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
           }
         }
         if (emit.isDone) return;
-        final bool allRestored = restoredCount == event.walls.length && failedKeys.isEmpty;
+        if (accountGeneration != _accountGeneration || userId != state.userId) {
+          emit(
+            state.copyWith(
+              actionStatus: ActionStatus.failure,
+              completedOperationId: event.operationId,
+              failure: const ValidationFailure('The account changed during this favourite restore.'),
+            ),
+          );
+          return;
+        }
+        final bool allRestored = restoredCount == toRestore.length && failedKeys.isEmpty;
         emit(
           state.copyWith(
             items: failedKeys.isEmpty ? state.items : rollbackKeys(failedKeys),
@@ -523,7 +578,7 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
       onExceptionRollback: () => rollbackKeys(seenKeys),
       onFinally: () {
         for (final String key in keyGens.keys) {
-          _endKeyIntent(key);
+          _endKeyIntent(key, accountGeneration);
         }
       },
     );
@@ -657,6 +712,7 @@ class FavouriteWallsBloc extends Bloc<FavouriteWallsEvent, FavouriteWallsState> 
           ? _withWallPinnedAt(key, _confirmedPinBaseline[key])
           : state.items,
       onFinally: () {
+        if (accountGeneration != _accountGeneration) return;
         final int remaining = (_inFlightPinCount[key] ?? 1) - 1;
         if (remaining <= 0) {
           _inFlightPinCount.remove(key);

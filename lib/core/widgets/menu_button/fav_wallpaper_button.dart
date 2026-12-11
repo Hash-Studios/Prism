@@ -113,10 +113,13 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     );
   }
 
+  int _tapGeneration = 0;
+
   Future<bool> onFav(FavouriteWallEntity? wall, {required bool desired}) async {
     if (wall == null) return false;
     if (!await requireSignedInAction(context) || !mounted) return false;
     final AppLocalizations l10n = context.l10n;
+    final int tapGeneration = ++_tapGeneration;
     // Flip the heart immediately at 0ms without showing a blocking loading spinner.
     setState(() {
       _optimisticFavorite = desired;
@@ -128,11 +131,13 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     } catch (error, stackTrace) {
       logger.w('Favourite toggle failed', error: error, stackTrace: stackTrace);
     }
-    if (mounted) {
+    final bool isLatestTap = tapGeneration == _tapGeneration;
+    if (mounted && isLatestTap) {
       setState(() {
         _optimisticFavorite = null;
       });
     }
+    if (!isLatestTap) return success;
     if (success) {
       // The write already landed. Each follow-up runs on its own, so one failure does not skip the others,
       // hide the save, or leave optimistic state stale.
@@ -141,10 +146,11 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
           FavStatusChangedEvent(wallId: wall.id, provider: wall.source.legacyProviderString, isFavourite: desired),
         ),
       );
-      if (_favoritesLocal.isWallFavourite(app_state.prismUser.id, wall.key)) {
+      final bool isNowFav = _favoritesLocal.isWallFavourite(app_state.prismUser.id, wall.key);
+      if (isNowFav) {
         _followUp(() => widget.onFavourited?.call());
       }
-      if (desired) {
+      if (desired && isNowFav) {
         if (mounted) {
           if (!_favouriteGlintShown) {
             _favouriteGlintShown = true;
