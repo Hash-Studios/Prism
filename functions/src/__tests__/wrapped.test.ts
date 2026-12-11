@@ -583,3 +583,20 @@ test("a restart removes stale Wrapped docs even when no earlier run exists", asy
   assert.equal(Boolean(store.get("wrapped/orphan")?.notifiedAt_2026), true);
   assert.equal(store.get("wrappedRuns/2026")?.removeStale, true);
 });
+
+test("a resumed run with invalid state is rejected before any write advances it", async (t) => {
+  const inWindow = admin.firestore.Timestamp.fromDate(new Date("2026-05-01T00:00:00Z"));
+  const store = installFakeDb(t, {
+    "aiGenerations/g1": {userId: "u1", createdAt: inWindow},
+    "usersv2/u1": {coinState: {}, deleted: false},
+    "wrappedRuns/2026": {phase: "building", cursor: null, endMs: WINDOW.endMs},
+  });
+  await assert.rejects(() => buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined}),
+    /Invalid wrappedRuns\/2026 state/);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "building");
+
+  store.set("wrappedRuns/2026", {phase: "paused", cursor: null, endMs: WINDOW.endMs, runId: "r1"});
+  await assert.rejects(() => buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined}),
+    /Invalid wrappedRuns\/2026 state/);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "paused");
+});

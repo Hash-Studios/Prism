@@ -145,6 +145,11 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
       return fresh;
     });
     if (run.phase === "built") return {phase: "built", cursor: null, scanned: 0, eligible: 0, removed: 0, skipped: 0};
+    if (run.phase !== "building" || typeof run.runId !== "string" || !run.runId ||
+      typeof run.endMs !== "number" || !Number.isFinite(run.endMs) ||
+      (run.cursor !== null && typeof run.cursor !== "string")) {
+      throw new Error(`Invalid ${WRAPPED_RUN} state. Use --restart.`);
+    }
     cursor = run.cursor ?? null;
     endMs = run.endMs;
     runId = run.runId;
@@ -189,7 +194,7 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
             ]);
             if (!account.exists || account.data()?.deleted === true || deletion.data()?.closed === true ||
               currentRun.data()?.phase !== "building" || currentRun.data()?.runId !== runId ||
-              currentRun.data()?.endMs !== endMs || existing.data()?.runId === runId) return;
+              currentRun.data()?.endMs !== endMs || (existing.exists && existing.data()?.runId === runId)) return;
             const notifiedAt = marker.data()?.[`notifiedAt_${WRAPPED_YEAR}`];
             tx.set(ref, {...doc, runId, ...(notifiedAt ? {notifiedAt} : {})}, {merge: true});
           });
