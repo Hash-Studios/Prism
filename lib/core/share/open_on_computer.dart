@@ -172,14 +172,30 @@ class _OpenOnComputerSheetState extends State<OpenOnComputerSheet> {
 const Color _qrLight = Color(0xFFFFFFFF);
 const Color _qrDark = Color(0xFF000000);
 
-class QrTile extends StatelessWidget {
+class QrTile extends StatefulWidget {
   const QrTile({required this.data, super.key});
 
   final String data;
 
   @override
+  State<QrTile> createState() => _QrTileState();
+}
+
+class _QrTileState extends State<QrTile> {
+  late QrImage _image = _buildImage(widget.data);
+
+  static QrImage _buildImage(String data) => QrImage(QrCode(payload: QrPayload.fromString(data)));
+
+  @override
+  void didUpdateWidget(QrTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data) {
+      _image = _buildImage(widget.data);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final QrImage image = QrImage(QrCode(payload: QrPayload.fromString(data)));
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double side = math.min(constraints.maxWidth, 260);
@@ -187,7 +203,7 @@ class QrTile extends StatelessWidget {
           width: side,
           height: side,
           decoration: BoxDecoration(color: _qrLight, borderRadius: BorderRadius.circular(PrismRadius.md)),
-          child: CustomPaint(painter: _QrPainter(image), size: Size.square(side)),
+          child: CustomPaint(painter: _QrPainter(_image), size: Size.square(side)),
         );
       },
     );

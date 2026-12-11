@@ -108,7 +108,9 @@ void main() {
     addTearDown(bloc.close);
     bloc.add(LoadFromEntity(entity: entity));
     return bloc.stream
-        .firstWhere((state) => state is WallpaperDetailError || state is WallpaperDetailLoaded)
+        .firstWhere(
+          (state) => state is WallpaperDetailError || (state is WallpaperDetailLoaded && !state.canonicalRefreshing),
+        )
         .timeout(const Duration(seconds: 5));
   }
 
