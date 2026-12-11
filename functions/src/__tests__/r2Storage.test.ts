@@ -166,3 +166,31 @@ test("blank or inner-whitespace R2 values fail closed without echoing the value"
   process.env.R2_PRIVATE_BUCKET = "private\tassets";
   assert.throws(() => new R2Storage(), /R2_PRIVATE_BUCKET contains whitespace/);
 });
+
+test("R2 getWithMeta returns body and metadata in one GET, null on 404, and rejects server errors", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configure();
+  const bytes = Buffer.from("cached-preview-bytes");
+  const methods: string[] = [];
+  const storage = new R2Storage(async (input, init) => {
+    methods.push(init?.method ?? "GET");
+    const url = String(input);
+    if (url.endsWith("/hit")) {
+      return new Response(bytes, {status: 200, headers: {
+        "content-length": String(bytes.length),
+        "content-type": "image/webp",
+        "x-amz-meta-sha256": "abc123",
+      }});
+    }
+    if (url.endsWith("/miss")) return new Response(null, {status: 404});
+    return new Response(null, {status: 500});
+  }, () => new Date("2025-01-02T03:04:05.000Z"));
+  const hit = await storage.getWithMeta("private", "hit");
+  assert.deepEqual(hit, {bytes, sha256: "abc123", contentType: "image/webp"});
+  assert.equal(await storage.getWithMeta("private", "miss"), null);
+  await assert.rejects(storage.getWithMeta("private", "err"), /R2 GET failed \(500\)/);
+  assert.deepEqual(methods, ["GET", "GET", "GET"]);
+});

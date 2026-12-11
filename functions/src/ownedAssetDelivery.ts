@@ -104,8 +104,7 @@ export async function retainUpload(input: UploadIdentity & {uid: string; bytes: 
   const privateHead = await client.head("private", object);
   if (!privateHead || privateHead.objectId !== objectId || privateHead.sha256 !== digest || privateHead.uid !== input.uid ||
     privateHead.repo !== input.repo || privateHead.path !== input.path || privateHead.gitSha !== input.sha ||
-    privateHead.size !== input.bytes.length || privateHead.uploadId !== (input.uploadId ?? "imported") ||
-    hash(await client.get("private", object)) !== digest) {
+    privateHead.size !== input.bytes.length || privateHead.uploadId !== (input.uploadId ?? "imported")) {
     throw new PermanentOwnedAssetError("Retained upload mismatch");
   }
   let previewObjectId: string | undefined;
@@ -114,8 +113,9 @@ export async function retainUpload(input: UploadIdentity & {uid: string; bytes: 
     await client.put("preview", `previews/${objectId}.img`, input.bytes,
       {sha256: digest, objectid: objectId}, type);
     const preview = await client.head("preview", `previews/${objectId}.img`);
-    if (!preview || preview.sha256 !== digest || preview.objectId !== objectId || preview.size !== input.bytes.length ||
-      hash(await client.get("preview", `previews/${objectId}.img`)) !== digest) throw new PermanentOwnedAssetError("Retained preview mismatch");
+    if (!preview || preview.sha256 !== digest || preview.objectId !== objectId || preview.size !== input.bytes.length) {
+      throw new PermanentOwnedAssetError("Retained preview mismatch");
+    }
   }
   const active = await db.runTransaction(async (tx) => {
     const [current, owner, deletionState] = await Promise.all([
