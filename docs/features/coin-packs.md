@@ -90,7 +90,7 @@ Run this before `coin_packs_enabled` goes on.
 | Play Console | Not checked. No Play service account on the agent's Mac. |
 | RevenueCat | Offering `coins` has the 4 packages on iOS and Android. Webhook URL, Authorization header and HMAC signing are set. Sandbox testing access is "Allowed App User IDs only" for the proof. |
 | Secrets | `REVENUECAT_SECRET_KEY`, `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_WEBHOOK_SIGNING_SECRET` are in Doppler `prd` and Firebase. |
-| Functions | `verifyCoinPurchase` and `revenueCatWebhook` are live in `us-central1`. |
-| Sandbox | `true` in production for the proof. It must go back to `false` before go-live. |
-| Proof | Steps 1 to 4 passed on the iOS Simulator with an Xcode StoreKit file. Step 5 waits for the sandbox-off deploy. Android is not verified. |
+| Functions | `verifyCoinPurchase` and `revenueCatWebhook` are live in `us-central1`, deployed from PR #959. |
+| Sandbox | `false` in production. It was `true` only for the proof. |
+| Proof | Steps 1 to 5 passed on the iOS Simulator with an Xcode StoreKit file. Android is not verified. |
 | Flag | `coin_packs_enabled` is not in the Remote Config template. 3.36.0 (381) and later read it. |
