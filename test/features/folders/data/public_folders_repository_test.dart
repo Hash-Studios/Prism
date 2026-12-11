@@ -168,15 +168,17 @@ void main() {
       final PublicFoldersRepositoryImpl repo = PublicFoldersRepositoryImpl(firestore);
 
       final Result<List<PublicFolderEntity>> followed = await repo.fetchFollowedFolders('u1');
-      await repo.fetchOwnerFolders('o1');
-      await repo.fetchWallIds('f0');
-      await repo.fetchFollowedIds('u1');
 
       expect(followed.isSuccess, isTrue);
       expect(followed.data!.map((f) => f.id).toList(), followedIds);
       // The publicFolders read rule cannot serve a batched `__name__ in` list query to signed-in readers.
       expect(firestore.querySpecs.where((s) => s.collection == 'publicFolders'), isEmpty);
       expect(firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_followed').limit, 500);
+
+      await repo.fetchOwnerFolders('o1');
+      await repo.fetchWallIds('f0');
+      await repo.fetchFollowedIds('u1');
+
       expect(
         firestore.querySpecs.singleWhere((s) => s.sourceTag == 'public_folders.fetch_owner_folders').limit,
         isNotNull,
