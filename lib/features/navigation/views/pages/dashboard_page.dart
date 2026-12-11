@@ -26,6 +26,8 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  static const int _collectionTabIndex = 3;
+
   bool _checkedProfileCompletenessNudge = false;
   bool _categoryFeedStarted = false;
   late final InAppNotificationsBloc _notificationsBloc;
@@ -36,18 +38,25 @@ class _DashboardPageState extends State<DashboardPage> {
     _notificationsBloc = getIt<InAppNotificationsBloc>()..add(const InAppNotificationsEvent.started());
   }
 
+  void _ensureCategoryFeedStarted(int activeIndex) {
+    if (_categoryFeedStarted || activeIndex != _collectionTabIndex) {
+      return;
+    }
+    _categoryFeedStarted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final CategoryFeedBloc bloc = context.read<CategoryFeedBloc>();
+      if (bloc.state.categories.isEmpty) {
+        bloc.add(const CategoryFeedEvent.started());
+      }
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_categoryFeedStarted) {
-      _categoryFeedStarted = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        context.read<CategoryFeedBloc>().add(const CategoryFeedEvent.started());
-      });
-    }
     if (_checkedProfileCompletenessNudge) {
       return;
     }
@@ -77,6 +86,7 @@ class _DashboardPageState extends State<DashboardPage> {
           transitionBuilder: (context, child, animation) => child,
           builder: (context, child) {
             final tabsRouter = AutoTabsRouter.of(context);
+            _ensureCategoryFeedStarted(tabsRouter.activeIndex);
             return PopScope(
               canPop: tabsRouter.activeIndex == 0,
               onPopInvokedWithResult: (didPop, result) {

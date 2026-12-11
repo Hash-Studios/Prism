@@ -312,7 +312,7 @@ void main() {
     expect(store.mayHaveEntry(urlA), isTrue);
     expect(store.lookupSync(urlB)?.path, retainedB.path);
 
-    // A restarted store populates its in-memory index lazily in the background on first sync miss.
+    // A restarted store populates its in-memory index when localPaths/lookup runs.
     final OfflineAssetStore restarted = OfflineAssetStore(directory: assets, cacheManager: cache);
     expect(restarted.lookupSync(urlA), isNull);
     await restarted.localPaths();
@@ -330,5 +330,72 @@ void main() {
     expect(store.lookupSync(urlB), isNull);
     expect(store.mayHaveEntry(urlB), isFalse);
     verifyNever(() => cache.getFileFromCache('https://example.test/never-retained.jpg'));
+  });
+
+  group('presigned R2 stable cache keys', () {
+    test('strips volatile X-Amz-* params while preserving non-Amz params and returns null for plain URLs', () {
+      const String presignedA =
+          'https://bucket.r2.cloudflarestorage.com/originals/wall-42.jpg'
+          '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=credA&X-Amz-Date=20261211T000000Z'
+          '&X-Amz-Expires=300&X-Amz-SignedHeaders=host&X-Amz-Signature=sigA';
+      const String presignedB =
+          'https://bucket.r2.cloudflarestorage.com/originals/wall-42.jpg'
+          '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=credB&X-Amz-Date=20261211T010000Z'
+          '&X-Amz-Expires=300&X-Amz-SignedHeaders=host&X-Amz-Signature=sigB';
+      const String withExtraParam =
+          'https://bucket.r2.cloudflarestorage.com/originals/wall-42.jpg?v=2&x-amz-signature=sigC';
+
+      expect(
+        OfflineAssetStore.stableCacheKey(presignedA),
+        'https://bucket.r2.cloudflarestorage.com/originals/wall-42.jpg',
+      );
+      expect(OfflineAssetStore.stableCacheKey(presignedB), OfflineAssetStore.stableCacheKey(presignedA));
+      expect(
+        OfflineAssetStore.stableCacheKey(withExtraParam),
+        'https://bucket.r2.cloudflarestorage.com/originals/wall-42.jpg?v=2',
+      );
+      expect(OfflineAssetStore.stableCacheKey('https://cdn.example.test/wall.jpg'), isNull);
+      expect(OfflineAssetStore.stableCacheKey('https://cdn.example.test/wall.jpg?w=1440&fm=webp'), isNull);
+      expect(OfflineAssetStore.stableCacheKey('/tmp/local.jpg'), isNull);
+    });
+
+    test('resolve stores presigned R2 URLs under stable key and subsequent presigned URLs hit disk cache', () async {
+      const String stableKey = 'https://bucket.r2.cloudflarestorage.com/originals/wall-99.jpg';
+      const String presignedFirst = '$stableKey?X-Amz-Date=20261211T000000Z&X-Amz-Signature=sig1';
+      const String presignedSecond = '$stableKey?X-Amz-Date=20261211T020000Z&X-Amz-Signature=sig2';
+      final File image = File('${root.path}/wall-99.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      final cache_file.File cached = await cacheFile(image, 'wall-99.jpg');
+
+      when(() => cache.getSingleFile(presignedFirst, key: stableKey)).thenAnswer((_) async => cached);
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+
+      final File first = await store.resolve(presignedFirst);
+      expect(await first.readAsBytes(), <int>[0xff, 0xd8, 0xff, 0xe0]);
+      verify(() => cache.getSingleFile(presignedFirst, key: stableKey)).called(1);
+
+      when(
+        () => cache.getFileFromCache(stableKey),
+      ).thenAnswer((_) async => FileInfo(cached, FileSource.Cache, DateTime(2099), stableKey));
+
+      final File? second = await store.lookup(presignedSecond);
+      expect(second?.path, cached.path);
+      verifyNever(() => cache.getSingleFile(presignedSecond, key: any(named: 'key')));
+    });
+
+    test('lookup falls back to a file cached under the raw presigned URL', () async {
+      const String presigned =
+          'https://bucket.r2.cloudflarestorage.com/originals/wall-7.jpg?X-Amz-Date=20261211T000000Z&X-Amz-Signature=s';
+      final File image = File('${root.path}/wall-7.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      final cache_file.File cached = await cacheFile(image, 'wall-7.jpg');
+      when(
+        () => cache.getFileFromCache(presigned),
+      ).thenAnswer((_) async => FileInfo(cached, FileSource.Cache, DateTime(2099), presigned));
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+
+      final File? found = await store.lookup(presigned);
+
+      expect(found?.path, cached.path);
+      verify(() => cache.getFileFromCache('https://bucket.r2.cloudflarestorage.com/originals/wall-7.jpg')).called(1);
+    });
   });
 }

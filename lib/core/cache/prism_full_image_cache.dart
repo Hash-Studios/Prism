@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' as io;
 
+import 'package:Prism/core/cache/prism_image_file_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/file.dart' as cache_file;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -172,11 +173,17 @@ class PrismFullImageCache {
 
   static IndexedFullImageCacheManager? _shared;
 
+  /// Shares the keep-alive client but sends no `Accept: image/webp`: Download, Set Wallpaper, AI Save and Edit read
+  /// these files, so they must keep the original JPEG or PNG bytes.
+  static HttpFileService createFileService() => HttpFileService(httpClient: PrismImageFileService.sharedHttpClient);
+
   /// Created on first use, so nothing touches the file system before an image loads.
   static BaseCacheManager get instance =>
       testOverride ??
       (_shared ??= IndexedFullImageCacheManager(
-        () => CacheManager(Config(key, stalePeriod: stalePeriod, maxNrOfCacheObjects: maxObjects)),
+        () => CacheManager(
+          Config(key, stalePeriod: stalePeriod, maxNrOfCacheObjects: maxObjects, fileService: createFileService()),
+        ),
       ));
 
   /// Whether [instance] maintains a synchronous in-memory index of cached full URLs.

@@ -4,8 +4,9 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 
 abstract class TrendingRepository {
   /// The Prism wallpapers trending this week, most trending first. Walls that are gone, hidden or from blocked creators
-  /// are left out. When the network fails, it returns the last saved list.
-  Future<TrendingFetch> fetch();
+  /// are left out. Returns a fresh local cache without hitting Firestore unless [forceRefresh] is true; when the
+  /// network fails, it falls back to the last saved list.
+  Future<TrendingFetch> fetch({bool forceRefresh = false});
 
   /// The last saved list, without any network read. Empty when nothing is saved or the save has expired.
   Future<List<PrismWallpaper>> readCached();

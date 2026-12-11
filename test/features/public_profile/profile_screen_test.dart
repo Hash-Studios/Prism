@@ -84,6 +84,9 @@ class _FakeProfileRepository implements PublicProfileRepository {
   }
 
   @override
+  Future<PublicProfileEntity?> fetchProfile(String identifier) => watchProfile(identifier).first;
+
+  @override
   Future<Result<List<String>>> fetchRelationIds({required String profileUid, required UserRelationKind kind}) =>
       throw UnimplementedError();
 

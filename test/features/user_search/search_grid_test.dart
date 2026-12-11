@@ -139,7 +139,7 @@ void main() {
     expect(find.bySemanticsLabel('Wallpaper by Author 0'), findsOneWidget);
   });
 
-  testWidgets('prefetches the thumbnails below the first screen, up to 24', (tester) async {
+  testWidgets('prefetches the thumbnails below the first screen, up to 10', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -193,9 +193,11 @@ void main() {
       await tester.pump();
     }
 
-    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen, so the prefetch ends at tile 9 + 24 - 1.
-    expect(fetched, contains('https://example.com/w32-thumb.jpg'));
-    expect(fetched, isNot(contains('https://example.com/w33-thumb.jpg')));
+    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen and SliverGrid's 1.5-viewport cache extent
+    // mounts through tile 26; with kPrefetchTileCount == 10 (through tile 18), nothing past the cache extent is fetched.
+    expect(fetched, contains('https://example.com/w18-thumb.jpg'));
+    expect(fetched, isNot(contains('https://example.com/w27-thumb.jpg')));
+    expect(fetched, isNot(contains('https://example.com/w32-thumb.jpg')));
   });
 
   testWidgets('does not show See more for an empty first page', (tester) async {

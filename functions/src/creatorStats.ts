@@ -24,10 +24,105 @@ export type CreatorStats = {
   tips: Tips;
   sales: Tips;
 };
+export type MetricTuple = [
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+];
+export type WallStatsV2 = {
+  wallId: string;
+  title: string;
+  thumbnailUrl: string;
+  totals: MetricTuple;
+  weeks: MetricTuple[];
+};
+export type TipsV2 = TipTally & {
+  weeks: Array<[number, number]>;
+  walls: Array<[string, number, number]>;
+};
+export type CreatorStatsV2 = {
+  schemaVersion: 2;
+  generatedAt: string;
+  asOf: string;
+  timezone: "UTC";
+  metricOrder: readonly Metric[];
+  weekIds: string[];
+  weekStarts: string[];
+  approvedWallCount: number;
+  totals: MetricTuple;
+  coverage: Record<Metric, Coverage>;
+  weeks: MetricTuple[];
+  walls: WallStatsV2[];
+  nextCursor: string | null;
+  tips: TipsV2;
+  sales: TipsV2;
+};
+export type CreatorStatsV2Request = {schemaVersion: 2; limit?: number; cursor?: string};
+type ParsedCreatorStatsRequest =
+  | {schemaVersion: 1}
+  | {schemaVersion: 2; limit: number; afterWallId?: string};
 type CachedWall = {at: number; row: WallStats; from: string | null};
 const counts = (value: (metric: Metric) => number | null): Counts => Object.fromEntries(
   METRICS.map((metric) => [metric, value(metric)]),
 ) as Counts;
+const toMetricTuple = (row: Counts): MetricTuple =>
+  METRICS.map((metric) => row[metric]) as MetricTuple;
+const encodeCursor = (afterWallId: string): string =>
+  Buffer.from(JSON.stringify({v: 2, afterWallId}), "utf8").toString("base64url");
+function decodeCursor(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length < 1 || raw.length > 512 || !/^[A-Za-z0-9_-]+$/.test(raw)) {
+    throw new HttpsError("invalid-argument", "Invalid cursor.");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw new HttpsError("invalid-argument", "Invalid cursor.");
+  }
+  if (!parsed || typeof parsed !== "object" || Object.getPrototypeOf(parsed) !== Object.prototype) {
+    throw new HttpsError("invalid-argument", "Invalid cursor.");
+  }
+  const obj = parsed as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length !== 2 || obj.v !== 2 || typeof obj.afterWallId !== "string" ||
+    obj.afterWallId.length < 1 || obj.afterWallId.length > 200 || encodeCursor(obj.afterWallId) !== raw) {
+    throw new HttpsError("invalid-argument", "Invalid cursor.");
+  }
+  return obj.afterWallId;
+}
+function parseCreatorStatsRequest(input: unknown): ParsedCreatorStatsRequest {
+  if (!input || typeof input !== "object" || Object.getPrototypeOf(input) !== Object.prototype) {
+    throw new HttpsError("invalid-argument", "Invalid getCreatorStats request.");
+  }
+  const obj = input as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length === 0) return {schemaVersion: 1};
+  const allowed = new Set(["schemaVersion", "limit", "cursor"]);
+  if (keys.some((key) => !allowed.has(key)) || obj.schemaVersion !== 2) {
+    throw new HttpsError("invalid-argument", "getCreatorStats accepts {} or {schemaVersion: 2, limit?, cursor?}.");
+  }
+  let limit = MAX_WALLS;
+  if ("limit" in obj && obj.limit !== undefined) {
+    if (typeof obj.limit !== "number" || !Number.isSafeInteger(obj.limit) || obj.limit < 1 || obj.limit > MAX_WALLS) {
+      throw new HttpsError("invalid-argument", `limit must be an integer between 1 and ${MAX_WALLS}.`);
+    }
+    limit = obj.limit;
+  }
+  const afterWallId = "cursor" in obj && obj.cursor !== undefined ? decodeCursor(obj.cursor) : undefined;
+  return {schemaVersion: 2, limit, afterWallId};
+}
+function compactTips(tips: Tips): TipsV2 {
+  return {
+    count: tips.count,
+    coins: tips.coins,
+    weeks: tips.weeks.map((week) => [week.count, week.coins]),
+    walls: tips.walls.map((wall) => [wall.wallId, wall.count, wall.coins]),
+  };
+}
 const capacity = () => new HttpsError("resource-exhausted", "Creator stats capacity exceeded. Contact support.");
 function sum(rows: Counts[]): Counts {
   return counts((metric) => {
@@ -104,11 +199,12 @@ async function wallStats(tx: admin.firestore.Transaction, wall: admin.firestore.
   if (Buffer.byteLength(JSON.stringify(cache)) > 12000) throw capacity();
   return {ref, cache, write: true};
 }
-export async function readCreatorStats(uid: string, input: unknown, now = Date.now()): Promise<CreatorStats> {
+export async function readCreatorStats(uid: string, input: CreatorStatsV2Request, now?: number): Promise<CreatorStatsV2>;
+export async function readCreatorStats(uid: string, input: Record<string, never>, now?: number): Promise<CreatorStats>;
+export async function readCreatorStats(uid: string, input: unknown, now?: number): Promise<CreatorStats | CreatorStatsV2>;
+export async function readCreatorStats(uid: string, input: unknown, now = Date.now()): Promise<CreatorStats | CreatorStatsV2> {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to view creator stats.");
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0) {
-    throw new HttpsError("invalid-argument", "getCreatorStats accepts an empty object only.");
-  }
+  const req = parseCreatorStatsRequest(input);
   return db.runTransaction(async (tx) => {
     if (!await activeOwner(tx, uid)) throw new HttpsError("failed-precondition", "The creator account is unavailable.");
     const walls = await tx.get(db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).limit(MAX_WALLS + 1));
@@ -126,12 +222,52 @@ export async function readCreatorStats(uid: string, input: unknown, now = Date.n
       weeklyFrom: from, totalBasis: metric === "saves" || metric === "remixes" ? "currentMembership" :
         metric === "folderAdds" ? "since" : "recordedLifetime", totalFrom: metric === "folderAdds" && from ? froms[0] : null,
     }])) as Record<Metric, Coverage>;
-    const response: CreatorStats = {schemaVersion: 1, generatedAt: new Date(now).toISOString(),
-      asOf: new Date(Math.min(now, ...results.map(({cache}) => cache.at))).toISOString(), timezone: "UTC",
-      approvedWallCount: rows.length, totals: sum(rows.map((row) => row.totals)), coverage,
-      weeks: weekWindows(now).map((window, i) => ({...window, metrics: sum(rows.map((row) => row.weeks[i].metrics))})), walls: rows,
-      tips: tipsOf(tipsSnap.data(), now, rows.map((row) => row.wallId)),
-      sales: tipsOf(salesSnap.data(), now, rows.map((row) => row.wallId))};
+    const windows = weekWindows(now);
+    const generatedAt = new Date(now).toISOString();
+    const asOf = new Date(Math.min(now, ...results.map(({cache}) => cache.at))).toISOString();
+    const accountTotals = sum(rows.map((row) => row.totals));
+    const accountWeeks = windows.map((window, i) => ({...window, metrics: sum(rows.map((row) => row.weeks[i].metrics))}));
+
+    let response: CreatorStats | CreatorStatsV2;
+    if (req.schemaVersion === 1) {
+      response = {schemaVersion: 1, generatedAt, asOf, timezone: "UTC",
+        approvedWallCount: rows.length, totals: accountTotals, coverage,
+        weeks: accountWeeks, walls: rows,
+        tips: tipsOf(tipsSnap.data(), now, rows.map((row) => row.wallId)),
+        sales: tipsOf(salesSnap.data(), now, rows.map((row) => row.wallId))};
+    } else {
+      const sortedRows = [...rows].sort((a, b) => (a.wallId < b.wallId ? -1 : a.wallId > b.wallId ? 1 : 0));
+      const afterWallId = req.afterWallId;
+      const filteredRows = afterWallId === undefined ? sortedRows :
+        sortedRows.filter((row) => row.wallId > afterWallId);
+      const pageRows = filteredRows.slice(0, req.limit);
+      const hasMore = filteredRows.length > req.limit;
+      const nextCursor = hasMore && pageRows.length > 0 ? encodeCursor(pageRows[pageRows.length - 1].wallId) : null;
+      const pageWallIds = pageRows.map((row) => row.wallId);
+      response = {
+        schemaVersion: 2,
+        generatedAt,
+        asOf,
+        timezone: "UTC",
+        metricOrder: METRICS,
+        weekIds: windows.map((window) => window.week),
+        weekStarts: windows.map((window) => window.start),
+        approvedWallCount: rows.length,
+        totals: toMetricTuple(accountTotals),
+        coverage,
+        weeks: accountWeeks.map((week) => toMetricTuple(week.metrics)),
+        walls: pageRows.map((row) => ({
+          wallId: row.wallId,
+          title: row.title,
+          thumbnailUrl: row.thumbnailUrl,
+          totals: toMetricTuple(row.totals),
+          weeks: row.weeks.map((week) => toMetricTuple(week.metrics)),
+        })),
+        nextCursor,
+        tips: compactTips(tipsOf(tipsSnap.data(), now, pageWallIds)),
+        sales: compactTips(tipsOf(salesSnap.data(), now, pageWallIds)),
+      };
+    }
     if (Buffer.byteLength(JSON.stringify(response)) > 3 * 1024 * 1024) throw capacity();
     for (const result of results) {
       if (result.write) {
@@ -200,6 +336,6 @@ export async function sendCreatorWeeklyStats(now: number): Promise<void> {
   if (failures) throw new Error(`Creator stats weekly delivery failed for ${failures} visits.`);
 }
 export const creatorStatsWeekly = onSchedule(
-  {schedule: "0 9 * * 1", timeZone: "UTC", region: REGION, retryCount: 3, timeoutSeconds: 540},
+  {schedule: "0 9 * * 1", timeZone: "UTC", region: REGION, retryCount: 3, timeoutSeconds: 540, cpu: "gcf_gen1"},
   async (event) => sendCreatorWeeklyStats(Date.parse(event.scheduleTime)),
 );

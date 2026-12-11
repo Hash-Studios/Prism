@@ -824,4 +824,40 @@ void main() {
       ),
     );
   });
+
+  test('wallhaven enrichment reuses OfflineWallpaperCatalog author without calling fetchById', () async {
+    final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
+      store: DurableJsonStore('catalog', directory: catalogDirectory),
+    );
+    const WallhavenWallpaper enriched = WallhavenWallpaper(
+      core: WallpaperCore(
+        id: 'wh-cached',
+        source: WallpaperSource.wallhaven,
+        fullUrl: 'https://example.com/wh-cached.jpg',
+        thumbnailUrl: '',
+        authorName: 'CachedUploader',
+      ),
+    );
+    await catalog.remember(const <FeedItemEntity>[WallhavenFeedItem(id: 'wh-cached', wallpaper: enriched)]);
+    bloc = WallpaperDetailBloc(prism, wallhaven, _MockPexelsRepository(), views, palette, setCount, catalog);
+    addTearDown(bloc.close);
+
+    const WallhavenWallpaper unenriched = WallhavenWallpaper(
+      core: WallpaperCore(
+        id: 'wh-cached',
+        source: WallpaperSource.wallhaven,
+        fullUrl: 'https://example.com/wh-cached.jpg',
+        thumbnailUrl: '',
+      ),
+    );
+    bloc.add(
+      const LoadFromEntity(
+        entity: WallhavenFeedItem(id: 'wh-cached', wallpaper: unenriched),
+      ),
+    );
+    await settle();
+
+    expect((bloc.state as WallpaperDetailLoaded).entity.wallpaperCore.authorName, 'CachedUploader');
+    verifyNever(() => wallhaven.fetchById(any()));
+  });
 }

@@ -11,7 +11,8 @@ class FetchTrendingUseCase {
 
   final TrendingRepository _repository;
 
-  Future<TrendingFetch> call(NoParams params) => _repository.fetch();
+  Future<TrendingFetch> call(NoParams params, {bool forceRefresh = false}) =>
+      _repository.fetch(forceRefresh: forceRefresh);
 
   Future<List<PrismWallpaper>> readCached() => _repository.readCached();
 }

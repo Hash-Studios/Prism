@@ -84,6 +84,12 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
   final FirestoreClient _firestoreClient;
   final PublicFolderCallable _call;
 
+  static const int _maxFolderItems = 500;
+  static const int _maxOwnerFolders = 100;
+
+  /// Matches MAX_FOLLOWED_FOLDERS in functions/src/publicFolders.ts.
+  static const int _maxFollowedFolders = 500;
+
   static Future<Object?> _callFunction(String name, Map<String, Object?> data) async =>
       (await appFunctions.httpsCallable(name).call<Object?>(data)).data;
 
@@ -123,6 +129,7 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
             collection: FirebaseCollections.publicFolderItems(folderId),
             sourceTag: 'public_folders.fetch_items',
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'addedAt', descending: true)],
+            limit: _maxFolderItems,
           ),
           (data, docId) => (
             id: parseString(data['id']),
@@ -155,6 +162,7 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
         sourceTag: 'public_folders.fetch_owner_folders',
         filters: <FirestoreFilter>[FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: ownerId)],
         orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'updatedAt', descending: true)],
+        limit: _maxOwnerFolders,
       ),
       publicFolderFromDoc,
     ),
@@ -168,9 +176,12 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
             collection: FirebaseCollections.followedFolders(userId),
             sourceTag: 'public_folders.fetch_followed',
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: _maxFollowedFolders,
           ),
           (data, docId) => docId,
         );
+        // Per-id reads: the publicFolders read rule checks blocks through resource.data.ownerId, which a batched
+        // `__name__ in` list query cannot satisfy for signed-in readers.
         final List<Result<PublicFolderEntity?>> folders = await Future.wait(ids.map(fetchFolder));
         // A private, deleted or blocked folder reads as null and is left out. A failed read fails the whole list.
         final Object? failure = folders.where((folder) => folder.isFailure).firstOrNull?.failure;
@@ -201,6 +212,7 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
       FirestoreQuerySpec(
         collection: FirebaseCollections.followedFolders(userId),
         sourceTag: 'public_folders.followed_ids',
+        limit: _maxFollowedFolders,
       ),
       (data, docId) => docId,
     )).toSet(),

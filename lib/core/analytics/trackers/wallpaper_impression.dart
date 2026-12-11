@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -15,7 +16,12 @@ class WallpaperImpressionSession {
   final String requestId;
   final Set<String> _seen = <String>{};
 
-  bool record(String provider, String itemId) => _seen.add('$provider:$itemId');
+  String _key(String provider, String itemId, String? surface) =>
+      surface == null ? '$provider:$itemId' : '$surface:$provider:$itemId';
+
+  bool contains(String provider, String itemId, {String? surface}) => _seen.contains(_key(provider, itemId, surface));
+
+  bool record(String provider, String itemId, {String? surface}) => _seen.add(_key(provider, itemId, surface));
 
   factory WallpaperImpressionSession.forContext(BuildContext context) {
     final WallpaperImpressionSession? scope = WallpaperImpressionScope.maybeOf(context);
@@ -117,7 +123,8 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session ||
         oldWidget.itemId != widget.itemId ||
-        oldWidget.provider != widget.provider) {
+        oldWidget.provider != widget.provider ||
+        oldWidget.surface != widget.surface) {
       _cancelDwell();
       _recorded = false;
       _session = widget.session ?? WallpaperImpressionSession.forContext(context);
@@ -179,6 +186,11 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
   void _onDwellTimeout() {
     _dwellTimer = null;
     if (!mounted || _recorded) return;
+    final String surfaceWire = widget.surface.wireValue;
+    if (_session.contains(widget.provider, widget.itemId, surface: surfaceWire)) {
+      _recorded = true;
+      return;
+    }
     // A scroll or route update is pending layout on the next frame; defer verification until post-frame geometry settles.
     if (_checkScheduled) {
       _dwellElapsed = true;
@@ -211,14 +223,16 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
   void _record() {
     _cancelDwell();
     _recorded = true;
-    if (!_session.record(widget.provider, widget.itemId)) return;
+    final String surfaceWire = widget.surface.wireValue;
+    if (!_session.record(widget.provider, widget.itemId, surface: surfaceWire)) return;
     widget.onVisible?.call();
+    if (LowDataMode.enabled.value) return;
     unawaited(
       analytics.track(
         WallpaperImpressionEvent(
           itemId: widget.itemId,
           provider: widget.provider,
-          surface: widget.surface.wireValue,
+          surface: surfaceWire,
           requestId: _session.requestId,
           index: widget.index,
           source: widget.source,

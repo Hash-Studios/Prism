@@ -18,6 +18,43 @@ import 'package:flutter/painting.dart';
 /// Longest side, in pixels, that a large surface decodes. A 4K original stays whole; an 8K one is halved.
 const int maxWallpaperDecodeSide = 4096;
 
+/// Target pixel width for Pexels banner/carousel previews: crisp at 3x Retina on a phone-width card (~390 dp).
+const int pexelsBannerWidth = 1170;
+
+/// Rewrites an `images.pexels.com` URL to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative for banner cards.
+/// Never upscales URLs whose effective pixel width is already narrower, and leaves non-Pexels or malformed URLs as-is.
+String pexelsBannerUrl(String url) {
+  final Uri? uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.scheme != 'https' || uri.host != 'images.pexels.com' || uri.path.isEmpty) {
+    return url;
+  }
+  try {
+    final Map<String, String> query = Map<String, String>.from(uri.queryParameters);
+    final int? existingWidth = int.tryParse(query['w'] ?? '');
+    final int parsedDpr = int.tryParse(query['dpr'] ?? '') ?? 1;
+    final int dpr = parsedDpr > 0 ? parsedDpr : 1;
+    final int? effectiveWidth = existingWidth != null && existingWidth > 0 ? existingWidth * dpr : null;
+    final int width = effectiveWidth != null && effectiveWidth < pexelsBannerWidth ? effectiveWidth : pexelsBannerWidth;
+    final int? existingHeight = int.tryParse(query['h'] ?? '');
+    if (query['fit'] == 'crop' && existingHeight != null && existingHeight > 0) {
+      // A crop keeps its aspect only when `h` scales with `w`. Without a width the aspect is unknown, so keep the URL.
+      if (effectiveWidth == null) return url;
+      query['h'] = '${(existingHeight * dpr * width / effectiveWidth).round()}';
+    } else {
+      query.remove('h');
+    }
+    // `w` and `h` are physical pixels now, so `dpr` must not scale them again.
+    query.remove('dpr');
+    query['auto'] = 'compress';
+    query['cs'] = 'tinysrgb';
+    query['fm'] = 'webp';
+    query['w'] = '$width';
+    return uri.replace(queryParameters: query).toString();
+  } on FormatException {
+    return url;
+  }
+}
+
 /// What a large wallpaper surface may draw: the [thumbnail] first, then [full].
 ///
 /// [full] is a network URL, an `assets/` path, a file path, or empty when only the thumbnail may show. For a Prism
@@ -48,7 +85,8 @@ class WallpaperDisplaySource {
   /// The same rules as [WallpaperDisplaySource.of], from the fields a route carries.
   ///
   /// A Prism wall gets the preview derivative, or only its thumbnail when it is [withheld] (streak-exclusive) or
-  /// the preview cannot be addressed. A bundled starter uses its file. Wallhaven and Pexels use their public original.
+  /// the preview cannot be addressed. A bundled starter uses its file. Wallhaven and Pexels use their public original,
+  /// so full-screen surfaces never lose detail.
   /// A [fullUrl] that is not a network URL is never read as a path here: a feed field must not open a local file.
   factory WallpaperDisplaySource.forWall({
     required String id,
@@ -101,6 +139,23 @@ class WallpaperDisplaySource {
   /// original, so a Prism wall with no thumbnail gets none.
   String get placeholder => thumbnail.isNotEmpty || source == WallpaperSource.prism ? thumbnail : full;
 
+  /// Returns a copy right-sized for a Home carousel or WOTD banner card.
+  /// Pexels originals are capped to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative while Detail/Download/Set
+  /// keep the untouched original in [full].
+  WallpaperDisplaySource forBanner() {
+    if (source != WallpaperSource.pexels || full.isEmpty) return this;
+    final String sized = pexelsBannerUrl(full);
+    if (sized == full) return this;
+    return WallpaperDisplaySource(
+      thumbnail: thumbnail,
+      full: sized,
+      id: id,
+      source: source,
+      pixelSize: pixelSize,
+      withheld: withheld,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       other is WallpaperDisplaySource &&
@@ -126,6 +181,44 @@ String prismWallpaperPreviewUrl({required String id, required String thumbnail, 
     'id': id,
     'thumb': thumb,
   }).toString();
+}
+
+/// True when [url] is a server-generated Prism display derivative cached in `PrismFullImageCache`.
+bool isPrismWallpaperPreviewUrl(String url) {
+  final Uri? uri = Uri.tryParse(url.trim());
+  return uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.path == '/wallpaperPreview' &&
+      uri.queryParameters.containsKey('id');
+}
+
+/// Width for Pexels tile previews via Imgix (taste quiz tiles). Sharp on half-width tablet tiles. Full-screen surfaces
+/// keep the raw original.
+const int pexelsTilePreviewWidth = 1200;
+
+/// Returns a tile-sized Pexels preview URL. Only for small display slots; full-screen surfaces use the original.
+String pexelsTilePreviewUrl(String originalUrl, {String? large2x}) {
+  final String trimmed = originalUrl.trim();
+  final Uri? uri = Uri.tryParse(trimmed);
+  if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.toLowerCase() == 'images.pexels.com') {
+    if (uri.queryParameters.containsKey('w') || uri.queryParameters.containsKey('h')) {
+      return trimmed;
+    }
+    return uri
+        .replace(
+          queryParameters: <String, String>{
+            ...uri.queryParameters,
+            'auto': 'compress',
+            'cs': 'tinysrgb',
+            'w': '$pexelsTilePreviewWidth',
+            'fm': 'webp',
+          },
+        )
+        .toString();
+  }
+  final String fallback = large2x?.trim() ?? '';
+  if (isValidNetworkUrl(fallback)) return fallback;
+  return trimmed;
 }
 
 /// [provider] resized for a wall drawn with [BoxFit.cover] in [box] logical pixels: enough pixels to cover the box,

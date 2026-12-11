@@ -7,6 +7,7 @@ import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/monitoring/sentry_user_scope.dart';
@@ -389,6 +390,8 @@ class GoogleAuth {
     if (!operation.finishSignOut(firebaseSucceeded: firebaseSignOutSucceeded, guest: createGuestPrismUser())) {
       return false;
     }
+    // The in-memory Firestore read cache holds the old account's docs (balances, unlocks, favourites).
+    if (getIt.isRegistered<FirestoreClient>()) getIt<FirestoreClient>().invalidateQueryCache();
     try {
       await syncSentryUserScope(loggedIn: false, id: '', email: '');
     } catch (e, st) {

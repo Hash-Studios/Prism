@@ -47,14 +47,13 @@ class OfflineAssetStore {
   final int maxRetainedAssets;
   Future<void> _writeTail = Future<void>.value();
   Future<void>? _ready;
-  Zone? _readyZone;
-  bool _isReady = false;
-  DurableJsonStore? _manifestInstance;
+  Future<DurableJsonStore>? _manifestStore;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
   final Map<String, File> _knownFiles = <String, File>{};
-  bool _indexLoaded = false;
-  bool _warmAttempted = false;
+
+  /// Synchronous hint indicating whether [source] may already exist locally in this store.
+  bool mayHaveLocalFile(String source) => _knownFiles.containsKey(source) || _retains.containsKey(source);
   int _fileId = 0;
 
   static bool _isNetworkUrl(String source) {
@@ -65,29 +64,17 @@ class OfflineAssetStore {
     return prefix.startsWith('http://') || prefix.startsWith('https://');
   }
 
-  void _warmIndexInBackground() {
-    if (_indexLoaded || _warmAttempted) return;
-    _warmAttempted = true;
-    unawaited(_ensureReady().catchError((Object _, StackTrace _) {}));
-  }
-
   /// Synchronous O(1) lookup against the in-memory retained-asset index.
   ///
   /// Returns the retained [File] if known, or `null` on a miss with zero filesystem syscalls,
-  /// zero SHA-256 hashing, and zero SQLite queries. Lazily populates the index in the background once.
-  File? lookupSync(String source) {
-    final File? known = _knownFiles[source];
-    if (known != null) return known;
-    if (!_indexLoaded) _warmIndexInBackground();
-    return null;
-  }
+  /// zero SHA-256 hashing, and zero SQLite queries.
+  File? lookupSync(String source) => _knownFiles[source];
 
   /// Returns `true` when [source] is known in the retained-asset index, or when this store is a custom
   /// subclass overriding [lookup]. Returns `false` in O(1) for unretained network URLs.
   bool mayHaveEntry(String source) {
-    if (_knownFiles.containsKey(source)) return true;
+    if (_knownFiles.containsKey(source) || _retains.containsKey(source)) return true;
     if (runtimeType != OfflineAssetStore) return true;
-    if (!_indexLoaded) _warmIndexInBackground();
     return false;
   }
 
@@ -111,8 +98,12 @@ class OfflineAssetStore {
       await _discardRecord(source, record, retained);
     }
     try {
-      final cached = await _cacheManager.getFileFromCache(source);
-      if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
+      final String? stableKey = stableCacheKey(source);
+      for (final String key in <String>[?stableKey, source]) {
+        final cached = await _cacheManager.getFileFromCache(key);
+        if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      }
     } on Exception {
       return null;
     }
@@ -123,11 +114,39 @@ class OfflineAssetStore {
     final local = await lookup(source);
     if (local != null) return local;
     if (!allowNetwork) throw OfflineAssetUnavailableException(source);
-    final downloaded = await _cacheManager.getSingleFile(source);
+    final String? stableKey = stableCacheKey(source);
+    final downloaded = stableKey == null
+        ? await _cacheManager.getSingleFile(source)
+        : await _cacheManager.getSingleFile(source, key: stableKey);
     if (!await _verifiedFile(downloaded)) {
       throw const FormatException('The downloaded asset is empty, unreadable, or not a supported image.');
     }
     return downloaded;
+  }
+
+  /// Returns a stable cache key for presigned S3/R2 URLs by stripping volatile `X-Amz-*` query parameters so repeat
+  /// lookups for the same object hit disk cache instead of evicting other entries. Returns null for non-presigned URLs.
+  static String? stableCacheKey(String source) {
+    final Uri? uri = Uri.tryParse(source);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.queryParameters.isEmpty) {
+      return null;
+    }
+    final bool hasAmzParams = uri.queryParameters.keys.any((String key) => key.toLowerCase().startsWith('x-amz-'));
+    if (!hasAmzParams) return null;
+    final Map<String, List<String>> kept = <String, List<String>>{};
+    for (final MapEntry<String, List<String>> entry in uri.queryParametersAll.entries) {
+      if (!entry.key.toLowerCase().startsWith('x-amz-')) {
+        kept[entry.key] = entry.value;
+      }
+    }
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: kept.isEmpty ? null : kept,
+    ).toString();
   }
 
   Future<File> retain(String source, {File? file}) {
@@ -191,7 +210,6 @@ class OfflineAssetStore {
       await assets.create(recursive: true);
       await (await _manifest()).clear();
       _knownFiles.clear();
-      _indexLoaded = true;
     });
   }
 
@@ -218,7 +236,6 @@ class OfflineAssetStore {
     final oldFile = oldRecord == null ? null : _fileForRecord(oldRecord);
     if (oldFile != null && suppliedFile.path == oldFile.path && await _matchesRecord(oldFile, oldRecord!)) {
       _knownFiles[source] = oldFile;
-      _indexLoaded = true;
       return oldFile;
     }
     final sourceLength = await _validatedImageLength(suppliedFile);
@@ -256,7 +273,6 @@ class OfflineAssetStore {
       final relativePath = path.join('assets', basename);
       await manifest.write(source, <String, Object?>{'file': relativePath, 'bytes': sourceLength});
       _knownFiles[source] = destination;
-      _indexLoaded = true;
     } catch (_) {
       try {
         if (await part.exists()) await part.delete();
@@ -392,30 +408,14 @@ class OfflineAssetStore {
   }
 
   Future<void> _ensureReady() {
-    if (_isReady) return Future<void>.value();
     final existing = _ready;
-    if (existing != null && identical(_readyZone, Zone.current)) return existing;
-    final Zone zone = Zone.current;
-    late final Future<void> ready;
-    ready = _sweep().then(
-      (_) {
-        _isReady = true;
-        if (identical(_ready, ready)) {
-          _ready = null;
-          _readyZone = null;
-        }
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (identical(_ready, ready)) {
-          _ready = null;
-          _readyZone = null;
-        }
-        Error.throwWithStackTrace(error, stackTrace);
-      },
-    );
+    if (existing != null) return existing;
+    final ready = _sweep();
     _ready = ready;
-    _readyZone = zone;
-    return ready;
+    return ready.catchError((Object error, StackTrace stackTrace) {
+      _ready = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
   }
 
   Future<void> _sweep() async {
@@ -425,7 +425,6 @@ class OfflineAssetStore {
         !await assets.exists() ||
         !await _isConfinedAssetsDirectory(assets)) {
       _knownFiles.clear();
-      _indexLoaded = true;
       return;
     }
     final records = await (await _manifest()).readAll();
@@ -441,7 +440,6 @@ class OfflineAssetStore {
     _knownFiles
       ..clear()
       ..addAll(loaded);
-    _indexLoaded = true;
     var scanned = 0;
     await for (final entity in assets.list(followLinks: false)) {
       if (scanned++ >= maxRetainedAssets * 2) break;
@@ -507,12 +505,8 @@ class OfflineAssetStore {
     }
   }
 
-  Future<DurableJsonStore> _manifest() async {
-    final DurableJsonStore? existing = _manifestInstance;
-    if (existing != null) return existing;
-    final Directory root = await _rootDirectory();
-    return _manifestInstance ??= DurableJsonStore('asset_manifest', directory: root);
-  }
+  Future<DurableJsonStore> _manifest() =>
+      _manifestStore ??= _rootDirectory().then((root) => DurableJsonStore('asset_manifest', directory: root));
 
   BaseCacheManager get _cacheManager => _cacheManagerOverride ?? PrismFullImageCache.instance;
 

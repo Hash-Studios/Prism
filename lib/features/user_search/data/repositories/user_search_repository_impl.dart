@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/user_search/domain/entities/user_search_user.dart';
@@ -25,20 +27,21 @@ class UserSearchRepositoryImpl implements UserSearchRepository {
     }
 
     try {
-      final (results, usernameRows, blockedResult) = await (
+      final (results, usernameRows, blocked) = await (
         Future.wait(<Future<List<({String id, String name, String username, String profilePhoto, int followerCount})>>>[
           _prefixNameQuery(trimmed),
           _prefixUsernameQueries(trimmed),
         ]),
         _usernamePrefixQuery(trimmed.toLowerCase()),
-        _userBlockRepository.fetchBlockedUsersList(),
+        _userBlockRepository.loadBlockedCreators(),
       ).wait;
-      if (blockedResult.isFailure) return Result.error(blockedResult.failure!);
-      final Set<String> blocked = blockedResult.data!.map((row) => row.blockedUid).toSet();
+      if (blocked is UnknownBlockedCreators) {
+        return Result.error(const ServerFailure('Unable to load blocked creators.'));
+      }
 
       final users = <String, UserSearchUser>{};
       for (final row in results.expand((rows) => rows)) {
-        if (blocked.contains(row.id)) continue;
+        if (blocked.blocks(row.id)) continue;
         users.putIfAbsent(
           row.id,
           () => UserSearchUser(
@@ -53,31 +56,42 @@ class UserSearchRepositoryImpl implements UserSearchRepository {
 
       final missingIds = usernameRows
           .map((row) => row.uid)
-          .where((uid) => uid.isNotEmpty && !blocked.contains(uid) && !users.containsKey(uid))
+          .where((uid) => uid.isNotEmpty && !blocked.blocks(uid) && !users.containsKey(uid))
           .toSet()
-          .toList();
-      for (int offset = 0; offset < missingIds.length; offset += 4) {
-        final ids = missingIds.skip(offset).take(4).toList();
-        final profiles = await Future.wait(
-          ids.map(
-            (uid) => _firestoreClient.getById<Map<String, dynamic>>(
-              FirebaseCollections.profiles,
-              uid,
-              (data, _) => data,
-              sourceTag: 'user_search.profile_for_username',
+          .toList(growable: false);
+      if (missingIds.isNotEmpty) {
+        final List<List<UserSearchUser>> fetchedChunks = await Future.wait(<Future<List<UserSearchUser>>>[
+          for (int offset = 0; offset < missingIds.length; offset += 30)
+            _firestoreClient.query<UserSearchUser>(
+              FirestoreQuerySpec(
+                collection: FirebaseCollections.profiles,
+                sourceTag: 'user_search.profile_for_username',
+                filters: <FirestoreFilter>[
+                  FirestoreFilter(
+                    field: firestoreDocumentIdField,
+                    op: FirestoreFilterOp.whereIn,
+                    value: missingIds.sublist(offset, math.min(offset + 30, missingIds.length)),
+                  ),
+                ],
+                limit: math.min(30, missingIds.length - offset),
+                cachePolicy: FirestoreCachePolicy.memoryFirst,
+                dedupeWindowMs: 30000,
+              ),
+              (profile, uid) => UserSearchUser(
+                id: uid,
+                name: profile['name'] is String ? profile['name'] as String : '',
+                username: profile['username'] is String ? profile['username'] as String : '',
+                profilePhoto: profile['profilePhoto'] is String ? profile['profilePhoto'] as String : '',
+                followerCount: profile['followerCount'] is int ? profile['followerCount'] as int : 0,
+              ),
             ),
-          ),
-        );
-        for (int i = 0; i < ids.length; i++) {
-          final profile = profiles[i];
-          if (profile == null) continue;
-          users[ids[i]] = UserSearchUser(
-            id: ids[i],
-            name: profile['name'] is String ? profile['name'] as String : '',
-            username: profile['username'] is String ? profile['username'] as String : '',
-            profilePhoto: profile['profilePhoto'] is String ? profile['profilePhoto'] as String : '',
-            followerCount: profile['followerCount'] is int ? profile['followerCount'] as int : 0,
-          );
+        ]);
+        final Map<String, UserSearchUser> byId = <String, UserSearchUser>{
+          for (final UserSearchUser user in fetchedChunks.expand((rows) => rows)) user.id: user,
+        };
+        for (final String uid in missingIds) {
+          final UserSearchUser? user = byId[uid];
+          if (user != null) users[uid] = user;
         }
       }
 

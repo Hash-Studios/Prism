@@ -40,12 +40,14 @@ Map<String, dynamic> _liveWall({bool? verified, int? durationMs = 4200}) => <Str
 void main() {
   setUp(() {
     LiveWallVideo.createController = (url) => FakeVideoController(url);
+    LiveWallVideo.cachedFile = (_) async => null;
     FakeVideoController.created.clear();
     AnalyticsRuntime.instance = FakeAppAnalytics();
   });
 
   tearDown(() {
     LiveWallVideo.createController = _defaultCreateController;
+    LiveWallVideo.cachedFile = null;
     AnalyticsRuntime.reset();
   });
 

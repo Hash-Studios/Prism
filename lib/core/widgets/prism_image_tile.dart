@@ -320,7 +320,6 @@ class _PrismImageTileState extends State<PrismImageTile> {
           builder: (context, constraints) =>
               _fileImage(file, _decodeHeight(context, constraints), fallbackUrl: fallbackUrl),
         );
-
   Widget _localImage(BuildContext context, String source) => _sizedFileImage(context, File(_filePath(source)));
 
   Widget _retainedOrNetworkImage(BuildContext context, String url) {
@@ -339,6 +338,11 @@ class _PrismImageTileState extends State<PrismImageTile> {
         final File? localFile = snapshot.data;
         if (localFile != null && !_localFileFailed) {
           return _sizedFileImage(context, localFile, fallbackUrl: url);
+        }
+        final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
+        if (OfflineAssetStore.instance.mayHaveLocalFile(_filePath(primary)) &&
+            snapshot.connectionState == ConnectionState.waiting) {
+          return _placeholder();
         }
         return _image(context, url, fallback: widget.fallbackUrl);
       },

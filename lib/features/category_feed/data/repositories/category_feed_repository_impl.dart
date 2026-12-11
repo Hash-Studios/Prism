@@ -45,8 +45,11 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   final WallhavenWallpaperRepository _wallhavenRepository;
   final PexelsWallpaperRepository _pexelsRepository;
   final Map<String, int> _generations = <String, int>{};
+  final Map<String, Future<Result<CategoryFeedPage>>> _inFlightFeeds = <String, Future<Result<CategoryFeedPage>>>{};
+  Future<Result<List<CategoryEntity>>>? _inFlightCategories;
 
   static const int _feedTtlHours = 6;
+  static const Duration freshCacheWindow = Duration(minutes: 20);
   static const Duration _prismFirstTimeout = Duration(seconds: 10);
   static const int _desktopPageSize = 24;
   static const Duration _desktopCheckTimeout = Duration(seconds: 3);
@@ -55,7 +58,20 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   bool _desktopHasMore = true;
 
   @override
-  Future<Result<List<CategoryEntity>>> getCategories() async {
+  Future<Result<List<CategoryEntity>>> getCategories() {
+    final Future<Result<List<CategoryEntity>>>? existing = _inFlightCategories;
+    if (existing != null) return existing;
+    late final Future<Result<List<CategoryEntity>>> request;
+    request = _loadCategories().whenComplete(() {
+      if (identical(_inFlightCategories, request)) {
+        _inFlightCategories = null;
+      }
+    });
+    _inFlightCategories = request;
+    return request;
+  }
+
+  Future<Result<List<CategoryEntity>>> _loadCategories() async {
     final List<CategoryDefinition> definitions = CategoryCatalog.current;
     final bool showDesktop =
         definitions.any((def) => def.searchType == CategorySearchType.desktop) && await _hasDesktopWalls();
@@ -78,9 +94,43 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   }
 
   @override
-  Future<Result<CategoryFeedPage>> fetchCategoryFeed({required CategoryEntity category, required bool refresh}) async {
+  Future<Result<CategoryFeedPage>> fetchCategoryFeed({
+    required CategoryEntity category,
+    required bool refresh,
+    bool preferCache = false,
+  }) {
+    final String scope = _scopeFor(category);
+    if (preferCache || !refresh) {
+      final String inFlightKey = '$scope|$refresh|$preferCache';
+      final Future<Result<CategoryFeedPage>>? existing = _inFlightFeeds[inFlightKey];
+      if (existing != null) return existing;
+      late final Future<Result<CategoryFeedPage>> request;
+      request = _executeFetchCategoryFeed(category: category, refresh: refresh, preferCache: preferCache).whenComplete(
+        () {
+          if (identical(_inFlightFeeds[inFlightKey], request)) {
+            _inFlightFeeds.remove(inFlightKey);
+          }
+        },
+      );
+      _inFlightFeeds[inFlightKey] = request;
+      return request;
+    }
+    return _executeFetchCategoryFeed(category: category, refresh: refresh, preferCache: false);
+  }
+
+  Future<Result<CategoryFeedPage>> _executeFetchCategoryFeed({
+    required CategoryEntity category,
+    required bool refresh,
+    required bool preferCache,
+  }) async {
     final mode = refresh ? 'r' : 'm';
     final String scope = _scopeFor(category);
+    if (preferCache && refresh) {
+      final CategoryFeedPage? fresh = await _readCached(category, maxAge: freshCacheWindow);
+      if (fresh != null && fresh.items.isNotEmpty) {
+        return Result.success(fresh);
+      }
+    }
     final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
         ? getIt<UserBlockRepository>()
         : null;
@@ -93,7 +143,12 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
       final Future<List<FeedItemEntity>> prismFirst = refresh
           ? _fetchPrismFirst(category).timeout(_prismFirstTimeout, onTimeout: () => const <FeedItemEntity>[])
           : Future.value(const <FeedItemEntity>[]);
-      final fetched = await _fetchFromSource(category, refresh: refresh, isCurrent: isCurrent);
+      final fetched = await _fetchFromSource(
+        category,
+        refresh: refresh,
+        preferCache: preferCache,
+        isCurrent: isCurrent,
+      );
       if (!isCurrent()) return Result.error(const UnknownFailure('Category request was invalidated'));
       final CategoryFeedPage? providerPage = fetched.data;
       final page = providerPage == null
@@ -249,6 +304,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   Future<Result<CategoryFeedPage>> _fetchFromSource(
     CategoryEntity category, {
     required bool refresh,
+    required bool preferCache,
     required bool Function() isCurrent,
   }) async {
     switch (category.source) {
@@ -269,6 +325,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           refresh: refresh,
           categories: _settingsLocal.get<int>('WHcategories', defaultValue: 100),
           purity: _settingsLocal.get<int>('WHpurity', defaultValue: 100),
+          preferFreshCache: preferCache,
         );
         return _toPage(
           result,
@@ -277,7 +334,11 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           hasMore: _wallhavenRepository.hasMoreForCategory(category.searchQuery),
         );
       case WallpaperSource.pexels:
-        final result = await _pexelsRepository.fetchFeed(categoryName: category.searchQuery, refresh: refresh);
+        final result = await _pexelsRepository.fetchFeed(
+          categoryName: category.searchQuery,
+          refresh: refresh,
+          preferFreshCache: preferCache,
+        );
         return _toPage(
           result,
           label: 'Pexels',
@@ -378,9 +439,15 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     return Result.error(failure);
   }
 
-  Future<CategoryFeedPage?> _readCached(CategoryEntity category) async {
+  Future<CategoryFeedPage?> _readCached(CategoryEntity category, {Duration? maxAge}) async {
     final snapshot = await _feedCacheLocal.read(source: 'category', scope: _scopeFor(category));
-    final payload = toJsonMap(snapshot?.payload);
+    if (snapshot == null) return null;
+    if (maxAge != null) {
+      if (snapshot.isStale || DateTime.now().toUtc().difference(snapshot.cachedAtUtc) > maxAge) {
+        return null;
+      }
+    }
+    final payload = toJsonMap(snapshot.payload);
     final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
     // A cache written while anime or AI was on may hold those Prism walls.

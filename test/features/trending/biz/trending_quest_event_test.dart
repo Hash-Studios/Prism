@@ -36,7 +36,9 @@ void main() {
 
   test('the bloc only loads data: starting and refreshing it report no quest event', () async {
     final _MockFetchTrending fetch = _MockFetchTrending();
-    when(() => fetch(any())).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
     final TrendingBloc bloc = TrendingBloc(fetch, FakeUserBlockRepository.pending()..completeInitial(<String>{}));
     addTearDown(bloc.close);
 
@@ -45,7 +47,7 @@ void main() {
     bloc.add(const TrendingEvent.refreshRequested());
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
-    verify(() => fetch(any())).called(2);
+    verify(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).called(2);
     expect(events, isEmpty);
   });
 }
