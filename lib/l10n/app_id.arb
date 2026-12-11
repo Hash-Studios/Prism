@@ -2438,6 +2438,8 @@
   "adminSwipeReview": "Tinjauan dengan geser",
   "adminTarget": "Target",
   "adminTelemetryCopied": "Disalin ke papan klip. Tempel di tempat lain untuk menganalisisnya.",
+  "adminTelemetryDisabledRelease": "Telemetri dinonaktifkan di build rilis",
+  "adminTelemetryDisabledReleaseBody": "Perekaman telemetri Firestore dimatikan di build rilis. Gunakan build debug atau profil untuk melihat log langsung.",
   "adminTelemetryReadError": "Telemetri tidak dapat dibaca",
   "adminTitle": "Moderasi admin",
   "adminTitleLabel": "Judul",

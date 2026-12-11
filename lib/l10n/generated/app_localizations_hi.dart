@@ -2035,6 +2035,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get adminTelemetryCopied => 'क्लिपबोर्ड पर कॉपी किया गया। विश्लेषण के लिए कहीं और पेस्ट करें।';
 
   @override
+  String get adminTelemetryDisabledRelease => 'रिलीज़ बिल्ड में टेलीमेट्री बंद है';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'रिलीज़ बिल्ड में Firestore टेलीमेट्री रिकॉर्डिंग बंद रहती है। लाइव लॉग देखने के लिए डीबग या प्रोफ़ाइल बिल्ड का उपयोग करें।';
+
+  @override
   String get adminTelemetryReadError => 'टेलीमेट्री पढ़ी नहीं जा सकी';
 
   @override

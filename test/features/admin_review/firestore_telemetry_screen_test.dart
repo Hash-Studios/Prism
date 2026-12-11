@@ -77,4 +77,26 @@ void main() {
     expect(find.widgetWithText(PrismButton, 'Copy all data'), findsOneWidget);
     expect(find.text('By operation'), findsOneWidget);
   });
+
+  testWidgets('shows explicit disabled state in release mode even when stale logs exist on disk', (tester) async {
+    File('${dir.path}/$firestoreTelemetryFileName').writeAsStringSync(_line('queryGet', 'walls', count: 10));
+    FirestoreTelemetryScreen.telemetryEnabledOverride = false;
+    addTearDown(() => FirestoreTelemetryScreen.telemetryEnabledOverride = null);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) =>
+            MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+        home: const FirestoreTelemetryScreen(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(GlintState), findsOneWidget);
+    expect(find.text('Telemetry disabled in release builds'), findsOneWidget);
+    expect(find.text('Total events'), findsNothing);
+    expect(find.byTooltip('Refresh'), findsNothing);
+  });
 }

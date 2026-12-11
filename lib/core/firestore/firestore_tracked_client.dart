@@ -173,7 +173,8 @@ class _FirestoreBatchBridge implements FirestoreBatch {
 
 class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInvalidator, FirestoreUnaryServerReader {
   FirestoreTrackedClient(FirebaseFirestore firestore, this._telemetry, {DateTime Function()? clock})
-    : _firestoreFactory = (() => firestore),
+    : _telemetryIsNoop = _telemetry.isNoop,
+      _firestoreFactory = (() => firestore),
       _waitUntilReady = null,
       _waitUntilStreamReady = null,
       _now = clock ?? DateTime.now,
@@ -186,7 +187,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     this._telemetry, {
     Future<bool> Function()? waitUntilReady,
     DateTime Function()? clock,
-  }) : _waitUntilReady = waitUntilReady ?? _waitForFirebaseInit,
+  }) : _telemetryIsNoop = _telemetry.isNoop,
+       _waitUntilReady = waitUntilReady ?? _waitForFirebaseInit,
        _waitUntilStreamReady = waitUntilReady ?? _waitForFirebaseStreamInit,
        _now = clock ?? DateTime.now,
        _ready = false;
@@ -207,6 +209,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     }
   }
 
+  final bool _telemetryIsNoop;
   final Future<bool> Function()? _waitUntilReady;
   final Future<bool> Function()? _waitUntilStreamReady;
   final DateTime Function() _now;
@@ -557,6 +560,14 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     String? Function(T result)? docIdOf,
   }) async {
     final bool ready = await _ensureReady();
+    if (_telemetryIsNoop) {
+      try {
+        if (!ready) throw FirestoreNotReadyError();
+        return await body();
+      } catch (error) {
+        throw _reportedError(error, operation: operation, collection: collection, sourceTag: sourceTag);
+      }
+    }
     final Stopwatch sw = Stopwatch()..start();
     try {
       if (!ready) throw FirestoreNotReadyError();

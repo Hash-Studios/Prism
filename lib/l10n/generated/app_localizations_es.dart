@@ -2051,6 +2051,13 @@ class AppLocalizationsEs extends AppLocalizations {
   String get adminTelemetryCopied => 'Copiado al portapapeles. Pégalo en otro lugar para analizarlo.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetría desactivada en compilaciones de producción';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'El registro de telemetría de Firestore está desactivado en compilaciones de producción. Usa una compilación de depuración o perfil para ver registros en vivo.';
+
+  @override
   String get adminTelemetryReadError => 'No se pudo leer la telemetría';
 
   @override

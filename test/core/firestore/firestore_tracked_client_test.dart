@@ -794,19 +794,19 @@ void main() {
     setUp(() => dir = Directory.systemTemp.createTempSync('telemetry_trim'));
     tearDown(() => dir.deleteSync(recursive: true));
 
-    test('keeps the newer half of the lines once past the cap', () {
+    test('keeps the newer half of the lines once past the cap', () async {
       final File file = File('${dir.path}/t.ndjson')
         ..writeAsStringSync('${List.generate(10, (i) => 'l$i').join('\n')}\n');
 
-      trimTelemetryFile(file, maxBytes: 5);
+      await trimTelemetryFile(file, maxBytes: 5);
 
       expect(file.readAsLinesSync(), <String>['l5', 'l6', 'l7', 'l8', 'l9']);
     });
 
-    test('leaves a small file untouched', () {
+    test('leaves a small file untouched', () async {
       final File file = File('${dir.path}/t.ndjson')..writeAsStringSync('a\nb\n');
 
-      trimTelemetryFile(file, maxBytes: 1024);
+      await trimTelemetryFile(file, maxBytes: 1024);
 
       expect(file.readAsStringSync(), 'a\nb\n');
     });
@@ -1487,6 +1487,35 @@ void main() {
 
       expect(() => configureFirestoreInstance(lockedFs), returnsNormally);
     });
+  });
+
+  test('FirestoreQuerySpec recalculates cacheKey and filtersHash when mutable inputs change', () {
+    final List<String> whereInIds = <String>['a', 'b'];
+    final List<FirestoreFilter> filters = <FirestoreFilter>[
+      FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: whereInIds),
+    ];
+    final List<Object?> cursor = <Object?>[10];
+    final spec = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.mutable',
+      filters: filters,
+      startAfterFieldValues: cursor,
+    );
+
+    final String initialKey = spec.cacheKey;
+    final String initialHash = spec.filtersHash;
+
+    whereInIds.add('c');
+    expect(spec.cacheKey, isNot(initialKey));
+    expect(spec.filtersHash, isNot(initialHash));
+
+    final String afterWhereInKey = spec.cacheKey;
+    cursor[0] = 20;
+    expect(spec.cacheKey, isNot(afterWhereInKey));
+
+    final String afterCursorKey = spec.cacheKey;
+    filters.add(const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true));
+    expect(spec.cacheKey, isNot(afterCursorKey));
   });
 }
 

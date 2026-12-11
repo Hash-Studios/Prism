@@ -11,7 +11,6 @@ import 'package:Prism/core/updates/code_push_updater.dart';
 import 'package:Prism/core/updates/ota_update_controller.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
-import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 import 'package:internet_connection_checker/internet_connection_checker.dart';
 import 'package:sentry_flutter/sentry_flutter.dart' show Sentry;
@@ -22,10 +21,7 @@ abstract class AppModule {
   FirebaseFirestore get firebaseFirestore => FirebaseFirestore.instance;
 
   @lazySingleton
-  FirestoreTelemetrySink get firestoreTelemetrySink => CompositeFirestoreTelemetrySink(<FirestoreTelemetrySink>[
-    if (kDebugMode || kProfileMode) const FirestoreConsoleTelemetrySink(),
-    FirestoreFileTelemetrySink(),
-  ]);
+  FirestoreTelemetrySink get firestoreTelemetrySink => buildFirestoreTelemetrySink();
 
   @lazySingleton
   FirestoreClient firestoreClient(FirestoreTelemetrySink telemetrySink) =>

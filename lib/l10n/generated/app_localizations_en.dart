@@ -2035,6 +2035,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminTelemetryCopied => 'Copied to clipboard. Paste elsewhere to analyze.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetry disabled in release builds';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.';
+
+  @override
   String get adminTelemetryReadError => 'Could not read telemetry';
 
   @override

@@ -1,13 +1,20 @@
 import 'package:Prism/core/cache/prism_image_file_service.dart';
 import 'package:Prism/env/env.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 class LegacyThumbnailFileService extends PrismImageFileService {
   LegacyThumbnailFileService({super.httpClient, String? owner, String? repo})
-    : _owner = owner ?? Env.normalize(Env.ghUsername),
+    : _ownerLower = (owner ?? Env.normalize(Env.ghUsername)).toLowerCase(),
       _repo = repo ?? Env.normalize(Env.ghRepoWalls);
 
-  final String _owner;
+  static const String _rawGithubPrefix = 'https://raw.githubusercontent.com/';
+  static final RegExp _rawGithubUrlRe = RegExp(r'^https://raw\.githubusercontent\.com/([^?#]+)$');
+  static final RegExp _refSegmentRe = RegExp(r'^[A-Za-z0-9._-]{1,255}$');
+  static final RegExp _forbiddenSegmentCharsRe = RegExp(r'[/\\%?#\x00-\x1f\x7f]');
+  static final RegExp _invalidPercentEncodingRe = RegExp('%(?![0-9A-Fa-f]{2})');
+
+  final String _ownerLower;
   final String _repo;
 
   @override
@@ -16,20 +23,25 @@ class LegacyThumbnailFileService extends PrismImageFileService {
     return super.get(proxy ?? url, headers: proxy == null ? headers : null);
   }
 
+  /// Resolves a legacy GitHub raw thumbnail URL to the Prism proxy URL, or returns null when unchanged.
+  @visibleForTesting
+  String? resolveProxyUrl(String url) => _proxyUrl(url);
+
   String? _proxyUrl(String url) {
-    if (_owner.isEmpty || _repo.isEmpty) return null;
-    final RegExpMatch? match = RegExp(r'^https://raw\.githubusercontent\.com/([^?#]+)$').firstMatch(url);
+    if (_ownerLower.isEmpty || _repo.isEmpty) return null;
+    if (!url.startsWith(_rawGithubPrefix)) return null;
+    final RegExpMatch? match = _rawGithubUrlRe.firstMatch(url);
     if (match == null) return null;
-    final List<String> encoded = match.group(1)!.split('/');
+    final String rawPath = match.group(1)!;
+    if (_invalidPercentEncodingRe.hasMatch(rawPath)) return null;
+    final List<String> encoded = rawPath.split('/');
     try {
       final List<String> parts = encoded.map(Uri.decodeComponent).toList();
       if (parts.length < 4 ||
-          parts[0].toLowerCase() != _owner.toLowerCase() ||
+          parts[0].toLowerCase() != _ownerLower ||
           parts[1] != _repo ||
-          !RegExp(r'^[A-Za-z0-9._-]{1,255}$').hasMatch(parts[2]) ||
-          parts.any(
-            (part) => part.isEmpty || part == '.' || part == '..' || RegExp(r'[/\\%?#\x00-\x1f\x7f]').hasMatch(part),
-          ) ||
+          !_refSegmentRe.hasMatch(parts[2]) ||
+          parts.any((part) => part.isEmpty || part == '.' || part == '..' || _forbiddenSegmentCharsRe.hasMatch(part)) ||
           !parts.last.startsWith('thumb_') ||
           parts.last == 'thumb_') {
         return null;

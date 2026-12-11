@@ -2033,6 +2033,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get adminTelemetryCopied => 'Disalin ke papan klip. Tempel di tempat lain untuk menganalisisnya.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetri dinonaktifkan di build rilis';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Perekaman telemetri Firestore dimatikan di build rilis. Gunakan build debug atau profil untuk melihat log langsung.';
+
+  @override
   String get adminTelemetryReadError => 'Telemetri tidak dapat dibaca';
 
   @override
