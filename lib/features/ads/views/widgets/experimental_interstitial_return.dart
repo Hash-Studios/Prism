@@ -232,9 +232,6 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
       if (!didPop || _returning) return;
       _returning = true;
       if (_service.consumeSuccessfulWallpaperAction()) {
-        if (!_loading && _ad == null && _service.config.enabled(AdExperimentFormat.interstitial)) {
-          unawaited(_preload());
-        }
         unawaited(_showAfterReturn());
       } else {
         _detachListeners();

@@ -34,7 +34,8 @@ const Duration remoteConfigFreshFor = Duration(hours: 24);
 /// Release builds throttle Remote Config fetches to once per 12 hours.
 const Duration remoteConfigReleaseMinimumFetchInterval = Duration(hours: 12);
 
-/// Applies cached values at once, then skips network fetch while the last fetch is fresh. Otherwise waits at most
+/// Applies cached values at once and always starts a background fetch; the SDK's minimum fetch interval decides
+/// whether it touches the network. The splash skips the wait while the last fetch is fresh. Otherwise it waits at most
 /// [fetchBudget] for fresh values; a slow fetch keeps running and activates on its own.
 @visibleForTesting
 Future<void> prepareRemoteConfig(
@@ -85,9 +86,9 @@ Future<void> prepareRemoteConfig(
   final bool fresh =
       remoteConfig.lastFetchStatus == RemoteConfigFetchStatus.success &&
       now().difference(remoteConfig.lastFetchTime) < remoteConfigFreshFor;
-  if (fresh) return;
   final Future<bool> fetch = remoteConfig.fetchAndActivate();
   unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
+  if (fresh) return;
   try {
     await fetch.timeout(fetchBudget);
   } catch (error) {

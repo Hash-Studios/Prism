@@ -1026,6 +1026,10 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
                 : 'guest';
             getIt<NotificationsLocalDataSource>().setOwner(ownerId);
             context.read<FoldersBloc>().add(const FoldersEvent.cleared());
+            // The iOS Shortcuts folder snapshot syncs only from a loaded folder list, so load it on sign-in there.
+            if (ownerId != 'guest' && defaultTargetPlatform == TargetPlatform.iOS) {
+              context.read<FoldersBloc>().add(FoldersEvent.started(userId: state.session.userId));
+            }
             getIt<NotificationTombstones>().setOwner(ownerId);
             clearInAppNotificationSyncGateAll();
             if (getIt.isRegistered<InAppNotificationsBloc>()) {

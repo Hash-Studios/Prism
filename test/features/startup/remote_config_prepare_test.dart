@@ -106,7 +106,7 @@ void main() {
   group('when the last fetch was good', () {
     final DateTime now = DateTime(2026, 6, 1, 12);
 
-    test('a fetch under 24 h old does not hold the splash and skips fetchAndActivate', () {
+    test('a fetch under 24 h old does not hold the splash, and the throttled background fetch still starts', () {
       fakeAsync((async) {
         when(() => rc.lastFetchStatus).thenReturn(RemoteConfigFetchStatus.success);
         when(() => rc.lastFetchTime).thenReturn(now.subtract(const Duration(hours: 23)));
@@ -117,7 +117,8 @@ void main() {
         async.flushMicrotasks();
 
         expect(done, isTrue);
-        verifyNever(() => rc.fetchAndActivate());
+        // The SDK's 12 h minimum fetch interval decides whether this reaches the network.
+        verify(() => rc.fetchAndActivate()).called(1);
       });
     });
 

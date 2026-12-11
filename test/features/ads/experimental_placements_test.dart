@@ -535,4 +535,48 @@ void main() {
     expect((ad.shows, ad.disposals), (1, 0));
     expect(service.permitsCalls, 1);
   });
+  testWidgets('pop does not start a fresh interstitial load the return window would discard', (tester) async {
+    final service = _EligibleService();
+    int requests = 0;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (grid) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(grid).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (detailContext) => ExperimentalInterstitialReturn(
+                    grid: grid,
+                    service: service,
+                    android: true,
+                    loadAd: (_, _) async => requests++,
+                    child: Scaffold(
+                      body: TextButton(onPressed: () => Navigator.of(detailContext).pop(), child: const Text('Return')),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Browse'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Browse'));
+    await tester.pumpAndSettle();
+
+    // The action lands while the app is in the background, so no preload starts.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    service.recordSuccessfulWallpaperAction();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    await tester.tap(find.text('Return'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(service.permitsCalls, 0);
+    expect(requests, 0);
+    expect(find.text('Browse'), findsOneWidget);
+  });
 }

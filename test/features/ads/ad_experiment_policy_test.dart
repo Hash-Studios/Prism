@@ -26,6 +26,7 @@ class _CountingFirestore extends FakeFirestoreClient {
   _CountingFirestore({super.docs});
 
   int getByIdCalls = 0;
+  Object? getByIdError;
 
   @override
   Future<T?> getById<T>(
@@ -36,6 +37,8 @@ class _CountingFirestore extends FakeFirestoreClient {
     bool preferCacheFirst = false,
   }) {
     getByIdCalls++;
+    final Object? error = getByIdError;
+    if (error != null) return Future<T?>.error(error);
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
 }
@@ -319,6 +322,22 @@ void main() {
 
       clock = clock.add(const Duration(seconds: 2));
       expect(await service.permits(AdExperimentFormat.banner, active: true), isTrue);
+      expect(firestore.getByIdCalls, 2);
+    });
+
+    test('a failed eligibility read fails closed without an uncaught async error', () async {
+      final AdExperimentService service = AdExperimentService(currentUserId: () => 'u1', now: () => clock)
+        ..applyConfig(enabled);
+      addTearDown(service.dispose);
+      firestore.getByIdError = StateError('permission-denied');
+
+      // An uncaught error from the in-flight cleanup tail would fail this test from the zone.
+      expect(await service.permits(AdExperimentFormat.native, active: true), isFalse);
+      await pumpEventQueue();
+
+      // The in-flight slot is cleared, so the next call reads again and recovers.
+      firestore.getByIdError = null;
+      expect(await service.permits(AdExperimentFormat.native, active: true), isTrue);
       expect(firestore.getByIdCalls, 2);
     });
 

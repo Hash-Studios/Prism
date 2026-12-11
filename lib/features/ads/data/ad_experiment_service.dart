@@ -249,8 +249,9 @@ class AdExperimentService with WidgetsBindingObserver {
         });
     _freeCheckInFlight = check;
     _freeCheckUserId = requestedUserId;
+    // The caller handles the error; this tail only clears the in-flight slot and must not raise a zone error.
     unawaited(
-      check.whenComplete(() {
+      check.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
         if (identical(_freeCheckInFlight, check)) {
           _freeCheckInFlight = null;
           _freeCheckUserId = null;
