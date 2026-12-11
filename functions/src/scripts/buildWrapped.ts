@@ -80,7 +80,9 @@ export async function wrappedCandidates(db: admin.firestore.Firestore, window: W
   await Promise.all([
     scanAll(db.collectionGroup("images").select("favouritedAt", "createdAt"), (doc) => {
       const owner = doc.ref.parent.parent;
-      if (owner?.parent.id === "usersv2") add(owner.id, doc.data().favouritedAt ?? doc.data().createdAt);
+      if (owner?.parent.path === "usersv2") {
+        add(owner.id, toMillis(doc.data().favouritedAt) ?? toMillis(doc.data().createdAt));
+      }
     }),
     scanAll(db.collection("aiGenerations").select("userId", "createdAt"),
       (doc) => add(doc.data().userId, doc.data().createdAt)),
@@ -88,8 +90,11 @@ export async function wrappedCandidates(db: admin.firestore.Firestore, window: W
     scanAll(db.collectionGroup("entries").select("creatorUid", "state", "createTime"), (doc) => {
       if (doc.data().state === "approved") add(doc.data().creatorUid, doc.data().createTime);
     }),
-    scanAll(db.collection("coinTransactions").select("userId", "action", "createdAt"), (doc) => {
-      if (doc.data().action === "tipSent") add(doc.data().userId, doc.data().createdAt);
+    scanAll(db.collection("coinTransactions").select("userId", "action", "delta", "createdAt"), (doc) => {
+      const data = doc.data();
+      if (data.action === "tipSent" && typeof data.delta === "number" && data.delta < 0) {
+        add(data.userId, data.createdAt);
+      }
     }),
     withDocs ? scanAll(db.collectionGroup("years").select(), (doc) => {
       const uid = doc.ref.parent.parent?.id ?? "";

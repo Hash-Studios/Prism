@@ -7,7 +7,7 @@ import {db} from "../common";
 import {installFakeDb} from "./fakeDb";
 import {notificationCopyPayload} from "../notificationCatalog";
 import {sendToUser} from "../notificationHelper";
-import {buildWrappedDocs, claimWrappedNotification, notifyWrapped} from "../scripts/buildWrapped";
+import {buildWrappedDocs, claimWrappedNotification, notifyWrapped, wrappedCandidates} from "../scripts/buildWrapped";
 import {
   buildWrapped,
   CreatorProfile,
@@ -479,4 +479,29 @@ test("the yearly notification claim survives deleting and rebuilding an ineligib
     docId: "wrapped_2026_u1", pushOnly: true,
   }, {uid: "u1", email: "", loggedOut: true});
   assert.equal(store.has("notifications/wrapped_2026_u1"), false);
+});
+
+test("wrapped candidates match the signal reads: exact owner path, unparseable favouritedAt falls back, tips need a spend", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  installFakeDb(t, {
+    "usersv2/u-bad-fav/images/W1": {id: "W1", provider: "Prism", favouritedAt: "", createdAt: inWindow},
+    "usersv2/u-old-fav/images/W1": {id: "W1", provider: "Prism",
+      favouritedAt: ts("2025-12-31T00:00:00Z"), createdAt: inWindow},
+    "other/x/usersv2/u-nested/images/W1": {id: "W1", provider: "Prism", favouritedAt: inWindow},
+    "users/u-legacy/images/W1": {id: "W1", provider: "Prism", favouritedAt: inWindow},
+    "aiGenerations/g-in": {userId: "u-ai", createdAt: inWindow},
+    "aiGenerations/g-old": {userId: "u-ai-old", createdAt: ts("2025-06-01T00:00:00Z")},
+    "folders/f-in": {ownerId: "u-folder", createdAt: inWindow},
+    "challenges/ch1/entries/e-approved": {creatorUid: "u-approved", state: "approved", createTime: inWindow},
+    "challenges/ch1/entries/e-pending": {creatorUid: "u-pending", state: "pending", createTime: inWindow},
+    "coinTransactions/tip-zero": {userId: "u-tip-zero", action: "tipSent", delta: 0, createdAt: inWindow},
+    "coinTransactions/tip-gain": {userId: "u-tip-gain", action: "tipSent", delta: 5, createdAt: inWindow},
+    "coinTransactions/tip-spend": {userId: "u-tip-spend", action: "tipSent", delta: -5, createdAt: inWindow},
+    "wrapped/u-existing/years/2026": {uid: "u-existing", year: 2026},
+    "wrapped/u-old-year/years/2025": {uid: "u-old-year", year: 2025},
+  });
+  const without = ["u-ai", "u-approved", "u-bad-fav", "u-folder", "u-tip-spend"];
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), without);
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, true), [...without, "u-existing"].sort());
 });
