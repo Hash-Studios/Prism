@@ -70,6 +70,9 @@ function isValidDocId(uid: string): boolean {
     Buffer.byteLength(uid, "utf8") <= MAX_DOC_ID_BYTES;
 }
 
+/** Firestore orders document ids by UTF-8 bytes; JS string comparison uses UTF-16 code units, which differ. */
+const compareDocIds = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
 /**
  * Every uid with at least one counted action (save, AI wall, folder, challenge entry, tip) in the window, sorted. A
  * user outside this set has zero actions and cannot be eligible, so the job never reads their signals. With
@@ -108,7 +111,7 @@ export async function wrappedCandidates(db: admin.firestore.Firestore, window: W
       if (doc.ref.path === wrappedDocPath(uid)) uids.add(uid);
     }) : Promise.resolve(),
   ]);
-  return [...uids].sort();
+  return [...uids].sort(compareDocIds);
 }
 
 export const USAGE = `Usage: node lib/scripts/buildWrapped.js [--apply] [--restart] [--notify] [--page-size=N] [--max-pages=N] [--concurrency=N]
@@ -152,7 +155,7 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
   const counts: WrappedJobCounts = {scanned: 0, eligible: 0, removed: 0, skipped: 0};
 
   for (let page = 0; page < maxPages; page++) {
-    const ids = candidates.filter((uid) => cursor === null || uid > cursor).slice(0, pageSize);
+    const ids = candidates.filter((uid) => cursor === null || compareDocIds(uid, cursor) > 0).slice(0, pageSize);
     const users = ids.length === 0 ? [] :
       await db.getAll(...ids.map((uid) => db.collection("usersv2").doc(uid)), {fieldMask: ["coinState", "deleted"]});
     await runPool(users, options.concurrency ?? 8, async (user) => {

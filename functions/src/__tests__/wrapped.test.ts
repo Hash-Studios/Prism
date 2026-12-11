@@ -521,3 +521,22 @@ test("wrapped candidates reject uids that are not valid document ids", async (t)
   installFakeDb(t, seed);
   assert.deepEqual(await wrappedCandidates(db, WINDOW, false), ["good-uid"]);
 });
+
+test("wrapped candidates and the resume cursor use Firestore UTF-8 byte order, not UTF-16", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  // UTF-8 (Firestore) puts first (0xEE...) before second (0xF0...). UTF-16 (JS sort) puts second (0xD800) before first (0xE000).
+  const first = "u";
+  const second = "u\u{10000}";
+  installFakeDb(t, {
+    [`aiGenerations/g-${first}`]: {userId: first, createdAt: inWindow},
+    [`aiGenerations/g-${second}`]: {userId: second, createdAt: inWindow},
+    [`usersv2/${first}`]: {coinState: {}, deleted: false},
+    [`usersv2/${second}`]: {coinState: {}, deleted: false},
+    "wrappedRuns/2026": {phase: "building", cursor: first, endMs: WINDOW.endMs, removeStale: false, runId: "run-utf8"},
+  });
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), [first, second]);
+  const resumed = await buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined});
+  assert.equal(resumed.scanned, 1);
+  assert.equal(resumed.phase, "built");
+});
