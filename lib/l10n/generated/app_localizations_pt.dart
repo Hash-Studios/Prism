@@ -2060,7 +2060,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get adminTelemetryDisabledReleaseBody =>
-      'O registo de telemetria do Firestore está desativado em compilações de produção. Usa uma compilação de depuração ou perfil para ver registos em tempo real.';
+      'O registro de telemetria do Firestore está desativado em compilações de produção. Use uma compilação de depuração ou perfil para ver registros ao vivo.';
 
   @override
   String get adminTelemetryReadError => 'Não foi possível ler a telemetria';
