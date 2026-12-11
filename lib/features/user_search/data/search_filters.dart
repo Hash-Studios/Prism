@@ -82,15 +82,24 @@ class SearchFilters {
 
   /// Whether a `<width>x<height>` [resolution] passes these filters. An unknown resolution passes.
   bool acceptsResolution(String? resolution) {
-    final ({int width, int height})? size = _parse(resolution);
+    if (resolution == null || resolution.isEmpty) {
+      return true;
+    }
+    final Match? size = _resolutionPattern.firstMatch(resolution);
     if (size == null) {
       return true;
     }
-    if (portraitOnly && size.height < size.width) {
+    final int width = int.parse(size.group(1)!);
+    final int height = int.parse(size.group(2)!);
+    if (portraitOnly && height < width) {
       return false;
     }
-    final ({int width, int height})? minimum = _parse(minResolution);
-    return minimum == null || (size.width >= minimum.width && size.height >= minimum.height);
+    final String? minRes = minResolution;
+    if (minRes == null || minRes.isEmpty) {
+      return true;
+    }
+    final Match? minimum = _resolutionPattern.firstMatch(minRes);
+    return minimum == null || (width >= int.parse(minimum.group(1)!) && height >= int.parse(minimum.group(2)!));
   }
 
   SearchFilters copyWith({
@@ -142,13 +151,7 @@ class SearchFilters {
     Object.hashAllUnordered(kinds),
   );
 
-  static ({int width, int height})? _parse(String? value) {
-    final Match? match = RegExp(r'^\s*(\d+)\s*[xX]\s*(\d+)\s*$').firstMatch(value ?? '');
-    if (match == null) {
-      return null;
-    }
-    return (width: int.parse(match.group(1)!), height: int.parse(match.group(2)!));
-  }
+  static final RegExp _resolutionPattern = RegExp(r'^\s*(\d+)\s*[xX]\s*(\d+)\s*$');
 }
 
 extension PrismWallKindMatch on PrismWallKind {

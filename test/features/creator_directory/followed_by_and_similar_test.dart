@@ -291,21 +291,9 @@ void main() {
       await settleToasts(tester);
     });
 
-    testWidgets('opening an offer rechecks creators followed or blocked since the toast', (tester) async {
-      repo.similar = [_creator('a', 'Lia')];
-      await pumpApp(tester);
-      showFollowOutcomeToast(context, _outcome(follow: true));
-      await tester.pump();
-      await tester.pump();
-      repo.similar = const <DirectoryCreator>[];
-      await tester.tap(find.text('More like Kai'));
-      await tester.pump();
-      expect(repo.similarCalls, 2);
-      expect(find.byType(PrismSheetBody), findsNothing);
-      await settleToasts(tester);
-    });
-
-    testWidgets('a failed refresh on tap still opens the sheet with the offered creators', (tester) async {
+    testWidgets('tapping an offer opens the sheet immediately with the offered creators without re-fetching', (
+      tester,
+    ) async {
       repo.similar = [_creator('a', 'Lia')];
       repo.failSimilarAfterFirst = true;
       final bloc = _MockPublicProfileBloc();
@@ -320,7 +308,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(repo.similarCalls, 2);
+      expect(repo.similarCalls, 1);
       expect(find.descendant(of: find.byType(PrismSheetBody), matching: find.text('More like Kai')), findsOneWidget);
       expect(find.text('Lia'), findsOneWidget);
       await settleToasts(tester);

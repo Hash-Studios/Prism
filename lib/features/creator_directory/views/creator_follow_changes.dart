@@ -3,7 +3,11 @@ import 'package:flutter/foundation.dart';
 
 class CreatorFollowChanges extends ChangeNotifier {
   String _viewer = '';
+  int _version = 0;
   final Map<String, bool> _following = <String, bool>{};
+
+  /// Monotonically incremented whenever follow state or viewer changes, used to invalidate directory caches.
+  int get version => _version;
 
   bool? following(String uid) =>
       app_state.prismUser.loggedIn && _viewer == app_state.prismUser.id ? _following[uid] : null;
@@ -12,6 +16,7 @@ class CreatorFollowChanges extends ChangeNotifier {
   void resetForViewer(String viewer) {
     if (_viewer == viewer) return;
     _viewer = viewer;
+    _version++;
     _following.clear();
   }
 
@@ -19,6 +24,7 @@ class CreatorFollowChanges extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return;
     resetForViewer(app_state.prismUser.id);
     _following[uid] = following;
+    _version++;
     notifyListeners();
   }
 }

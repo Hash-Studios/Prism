@@ -77,6 +77,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _viewerRevision = 0;
   late String _profileIdentifier = widget.profileIdentifier ?? app_state.prismUser.id;
   late Stream<PublicProfileEntity?> _profileStream = _watchProfile();
+  UserBlockRepository? _blocks;
+  Stream<BlockedCreators>? _blockedCreatorsStream;
 
   String _viewerKeyFor(PrismUsersV2 user) => '${user.loggedIn}:${user.id}';
 
@@ -135,6 +137,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _viewerKey = _viewerKeyFor(app_state.prismUser);
     _contentLoadTracker.start();
+    if (getIt.isRegistered<UserBlockRepository>()) {
+      _blocks = getIt<UserBlockRepository>();
+      _blockedCreatorsStream = _blocks!.watchBlockedCreators();
+    }
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionSubscription = getIt<SessionRepository>().watchCurrentUser().listen(_onSessionChanged);
     }
@@ -255,11 +261,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   );
                 }
-                final UserBlockRepository blocks = getIt<UserBlockRepository>();
+                final UserBlockRepository blocks = _blocks ??= getIt<UserBlockRepository>();
+                final Stream<BlockedCreators> blockedStream = _blockedCreatorsStream ??= blocks.watchBlockedCreators();
                 final bool profileIsCurrent = snapshot.connectionState != ConnectionState.waiting;
                 return StreamBuilder<BlockedCreators>(
                   initialData: blocks.blockedCreators,
-                  stream: blocks.watchBlockedCreators(),
+                  stream: blockedStream,
                   builder: (BuildContext context, AsyncSnapshot<BlockedCreators> snapshot) {
                     final BlockedCreators? blocked = snapshot.data;
                     if (blocked is! KnownBlockedCreators) return const ProfileSkeleton();
@@ -630,14 +637,16 @@ class _ProfileChildState extends State<_ProfileChild> {
         child: Icon(Icons.person_rounded, color: cs.primary, size: 30),
       ),
     );
+    final int avatarCachePx = (78 * MediaQuery.devicePixelRatioOf(context)).round().clamp(78, 312);
     final Widget photo = ClipOval(
       child: hasUserPhoto
           ? CachedNetworkImage(
               imageUrl: safeUserPhoto,
               cacheManager: PrismImageCache.instance,
-              memCacheWidth: (78 * MediaQuery.devicePixelRatioOf(context)).round(),
               width: 78,
               height: 78,
+              memCacheWidth: avatarCachePx,
+              memCacheHeight: avatarCachePx,
               fit: BoxFit.cover,
               errorWidget: (_, _, _) => defaultPhoto,
             )
@@ -1017,22 +1026,53 @@ class _ProfileChildState extends State<_ProfileChild> {
                               child: _StatPill(count: _profile.followingCount, label: context.l10n.accountFollowing),
                             ),
                           ),
-                          Semantics(
-                            excludeSemantics: true,
-                            label: context.l10n.accountFollowersCountLabel(
-                              _compactCount(context, _profile.followerCount),
-                            ),
-                            button: true,
-                            onTap: _openFollowersList,
-                            child: GestureDetector(
-                              excludeFromSemantics: true,
-                              onTap: _openFollowersList,
-                              child: _StatPill(
-                                count: _profile.followerCount,
-                                label: context.l10n.accountFollowersLabel(_profile.followerCount),
+                          if (ownProfile)
+                            Semantics(
+                              excludeSemantics: true,
+                              label: context.l10n.accountFollowersCountLabel(
+                                _compactCount(context, _profile.followerCount),
                               ),
+                              button: true,
+                              onTap: _openFollowersList,
+                              child: GestureDetector(
+                                excludeFromSemantics: true,
+                                onTap: _openFollowersList,
+                                child: _StatPill(
+                                  count: _profile.followerCount,
+                                  label: context.l10n.accountFollowersLabel(_profile.followerCount),
+                                ),
+                              ),
+                            )
+                          else
+                            BlocSelector<PublicProfileBloc, PublicProfileState, bool?>(
+                              bloc: context.read<PublicProfileBloc>(),
+                              selector: (PublicProfileState state) => state.followOverrides[_profile.id],
+                              builder: (BuildContext context, bool? followOverride) {
+                                final int followerCount;
+                                if (followOverride == null) {
+                                  followerCount = _profile.followerCount;
+                                } else {
+                                  final bool baselineFollowing =
+                                      widget.profileIsCurrent && _profile.isFollowedByCurrentUser;
+                                  final int delta = followOverride == baselineFollowing ? 0 : (followOverride ? 1 : -1);
+                                  followerCount = math.max(0, _profile.followerCount + delta);
+                                }
+                                return Semantics(
+                                  excludeSemantics: true,
+                                  label: context.l10n.accountFollowersCountLabel(_compactCount(context, followerCount)),
+                                  button: true,
+                                  onTap: _openFollowersList,
+                                  child: GestureDetector(
+                                    excludeFromSemantics: true,
+                                    onTap: _openFollowersList,
+                                    child: _StatPill(
+                                      count: followerCount,
+                                      label: context.l10n.accountFollowersLabel(followerCount),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
                           RankInfoChip(xp: cosmetics.xp),
                         ],
                       ),
@@ -1389,5 +1429,10 @@ bool _fitsOneLine(BuildContext context, InlineSpan text, double maxWidth) {
   return fits;
 }
 
-String _compactCount(BuildContext context, int count) =>
-    NumberFormat.compact(locale: Localizations.localeOf(context).toString()).format(count);
+final Map<String, NumberFormat> _compactNumberFormats = <String, NumberFormat>{};
+
+String _compactCount(BuildContext context, int count) {
+  final String locale = Localizations.localeOf(context).toString();
+  final NumberFormat format = _compactNumberFormats.putIfAbsent(locale, () => NumberFormat.compact(locale: locale));
+  return format.format(count);
+}

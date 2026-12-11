@@ -6,6 +6,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/creator_directory/data/creator_directory_repository_impl.dart';
 import 'package:Prism/features/creator_directory/domain/creator_directory_entities.dart';
+import 'package:Prism/features/creator_directory/views/creator_follow_changes.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -235,7 +236,7 @@ void main() {
     });
 
     test(
-      'followedBy caches within TTL, coalesces concurrent calls, and revalidates after TTL or invalidation',
+      'followedBy caches within TTL, coalesces concurrent calls, and revalidates after TTL, follow change, or invalidation',
       () async {
         DateTime now = DateTime.utc(2026, 11, 1, 12);
         final List<String> calledNames = <String>[];
@@ -273,16 +274,21 @@ void main() {
         expect(cached.count, 2);
         expect(calls, 1);
 
+        // A follow change invalidates the cache so the next read revalidates.
+        creatorFollowChanges.record('c1', true);
+        await repo.followedBy('c1');
+        expect(calls, 2);
+
         // Revalidates after TTL expiry.
         now = now.add(CreatorDirectoryRepositoryImpl.followedByCacheTtl + const Duration(seconds: 1));
         await repo.followedBy('c1');
-        expect(calls, 2);
+        expect(calls, 3);
 
         // Revalidates immediately after explicit invalidation.
         repo.invalidateFollowedBy('c1');
         await repo.followedBy('c1');
-        expect(calls, 3);
-        expect(calledNames, <String>['getFollowedBy', 'getFollowedBy', 'getFollowedBy']);
+        expect(calls, 4);
+        expect(calledNames, <String>['getFollowedBy', 'getFollowedBy', 'getFollowedBy', 'getFollowedBy']);
       },
     );
 

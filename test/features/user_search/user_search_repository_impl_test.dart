@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/user_search/data/repositories/user_search_repository_impl.dart';
 import 'package:Prism/features/user_search/domain/entities/user_search_user.dart';
-import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
@@ -41,6 +41,7 @@ void main() {
       }
       if (spec.sourceTag == 'user_search.profile_for_username') {
         final List<Object?> ids = spec.filters.single.value! as List<Object?>;
+        // Return in reversed order to verify registry order preservation.
         return <FakeDocRow>[
           for (final Object? id in ids.reversed) (id: id! as String, data: <String, dynamic>{'name': id}),
         ];
