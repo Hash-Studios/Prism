@@ -46,6 +46,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   late final DesktopSubmissionRepository _desktopRepository;
   late Stream<List<FirestoreDocument>> _pendingWallsStream;
   late Stream<List<FirestoreDocument>> _openReportsStream;
+  late Stream<List<DesktopSubmission>> _desktopQueueStream;
   late Stream<(int, int, int)> _pendingCountsStream;
   final Map<String, Future<String?>> _requestTexts = <String, Future<String?>>{};
   EditorsChoiceCubit? _picks;
@@ -60,14 +61,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   }
 
   void _subscribeStreams() {
-    _pendingWallsStream = _repository.watchPendingWalls();
-    _openReportsStream = _repository.watchOpenContentReports();
+    _pendingWallsStream = _repository.watchPendingWalls().shareReplay(maxSize: 1);
+    _openReportsStream = _repository.watchOpenContentReports().shareReplay(maxSize: 1);
+    _desktopQueueStream = _desktopRepository.watchReviewQueue().shareReplay(maxSize: 1);
     _pendingCountsStream = Rx.combineLatest3<int, int, int, (int, int, int)>(
-      _repository.watchPendingWalls().map(
+      _pendingWallsStream.map(
         (List<FirestoreDocument> list) => list.where((wall) => !AdminModerationRepository.awaitsRelease(wall)).length,
       ),
-      _repository.watchOpenContentReports().map((List<FirestoreDocument> list) => list.length),
-      _desktopRepository.watchReviewQueue().map((List<DesktopSubmission> list) => list.length),
+      _openReportsStream.map((List<FirestoreDocument> list) => list.length),
+      _desktopQueueStream.map((List<DesktopSubmission> list) => list.length),
       (int a, int b, int c) => (a, b, c),
     );
   }
@@ -152,7 +154,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             children: <Widget>[
               _buildWallTab(),
               _buildReportsTab(),
-              DesktopSubmissionQueue(repository: _desktopRepository),
+              DesktopSubmissionQueue(
+                repository: _desktopRepository,
+                queueStream: _desktopQueueStream,
+                onRetry: _retryStreams,
+              ),
               const NotificationSenderTab(),
             ],
           ),

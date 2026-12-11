@@ -6,11 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Counts implements FavouriteCountsRepository {
   final calls = <Set<String>>[];
+  final forceFlags = <bool>[];
   final pending = <Completer<Map<String, PrismWallpaperStats>>>[];
 
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) {
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) {
     calls.add(ids);
+    forceFlags.add(forceRefresh);
     final result = Completer<Map<String, PrismWallpaperStats>>();
     pending.add(result);
     return result.future;
@@ -99,7 +101,7 @@ void main() {
     await cubit.close();
   });
 
-  testWidgets('local changes cause only two coalesced delayed refreshes, never a speculative total', (tester) async {
+  testWidgets('local changes cause a single debounced refresh, never a redundant second refetch', (tester) async {
     final repository = _Counts();
     final cubit = FavouriteCountsCubit(repository);
     cubit.refreshAfterChange('A');
@@ -109,19 +111,14 @@ void main() {
     expect(repository.calls, [
       <String>{'A', 'B'},
     ]);
+    expect(repository.forceFlags, <bool>[true]);
     expect(cubit.state, isEmpty);
     repository.pending[0].complete({
       'A': const PrismWallpaperStats(favourites: 7),
       'B': const PrismWallpaperStats(favourites: 0),
     });
-    await tester.pump(const Duration(seconds: 6));
-    expect(repository.calls, hasLength(2));
-    repository.pending[1].complete({
-      'A': const PrismWallpaperStats(favourites: 7),
-      'B': const PrismWallpaperStats(favourites: 0),
-    });
     await tester.pump(const Duration(minutes: 5));
-    expect(repository.calls, hasLength(2));
+    expect(repository.calls, hasLength(1));
     expect(cubit.state, {'A': const PrismWallpaperStats(favourites: 7), 'B': const PrismWallpaperStats(favourites: 0)});
     await cubit.close();
   });

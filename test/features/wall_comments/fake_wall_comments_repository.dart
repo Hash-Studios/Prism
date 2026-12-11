@@ -58,7 +58,6 @@ class FakeWallCommentsRepository implements WallCommentsRepository {
 /// Answers every requested stats id with zero favourites and no comments, so the count cubit has a state to hold.
 class FakeFavouriteCountsRepository implements FavouriteCountsRepository {
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async => <String, PrismWallpaperStats>{
-    for (final String id in ids) id: const PrismWallpaperStats(favourites: 0),
-  };
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async =>
+      <String, PrismWallpaperStats>{for (final String id in ids) id: const PrismWallpaperStats(favourites: 0)};
 }

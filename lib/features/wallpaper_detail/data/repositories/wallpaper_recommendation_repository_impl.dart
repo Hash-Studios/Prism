@@ -125,6 +125,7 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
         PrismFeedItem(:final wallpaper) => await _prism(
           query,
           wallpaper.firestoreDocumentId,
+          wallpaper.core.createdAt,
           cursor as PrismRecommendationCursor?,
           kind,
         ),
@@ -154,13 +155,16 @@ final class WallpaperRecommendationRepositoryImpl implements WallpaperRecommenda
   Future<RecommendationPage> _prism(
     String category,
     String? anchor,
+    DateTime? anchorCreatedAt,
     PrismRecommendationCursor? cursor,
     RecommendationKind kind,
   ) async {
     var start = (anchor?.isEmpty ?? true) ? null : anchor;
     final cursorDocumentId = cursor == null ? start : cursor.documentId;
     List<Object?>? startAfterFieldValues;
-    if (cursorDocumentId != null) {
+    if (cursor == null && cursorDocumentId != null && anchorCreatedAt != null) {
+      startAfterFieldValues = <Object?>[anchorCreatedAt.toUtc(), cursorDocumentId];
+    } else if (cursorDocumentId != null) {
       try {
         final data = await firestore().getById<Map<String, dynamic>>(
           FirebaseCollections.walls,

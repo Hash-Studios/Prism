@@ -82,6 +82,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   static const int _cacheCap = 48;
   static const int _cachedPageSize = 24;
   static const int _popularLimit = 40;
+  static const int _whereInChunkSize = 30;
   static const int _recommendationCreatorChunkLimit = 30;
   static const int _followingPageSize = 12;
   static const String _popularCollection = 'popular';
@@ -877,7 +878,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       return (items: const <FeedItemEntity>[], hasMore: false);
     }
 
-    final chunks = following.toSet().slices(10).toList(growable: false);
+    final chunks = following.toSet().slices(_whereInChunkSize).toList(growable: false);
     final int perChunkLimit = ((12 * page) / chunks.length).ceil().clamp(10, _recommendationCreatorChunkLimit);
 
     final chunkedRows = await Future.wait(
@@ -935,7 +936,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _cacheScope == owner &&
         const ListEquality<String>().equals(_followingForOwner(owner), following);
     final chunks = resetChunks
-        ? following.slices(10).map((emails) => _CreatorChunk(emails)).toList()
+        ? following.slices(_whereInChunkSize).map((emails) => _CreatorChunk(emails)).toList()
         : _followingChunks.map((chunk) => chunk.copy()).toList();
     try {
       final rows = <_WallRow>[];
@@ -1042,7 +1043,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       ids = ids.map((id) => id.toUpperCase()).take(_popularLimit).toList(growable: false);
       final List<List<FeedItemEntity>> chunks = await Future.wait(
         ids
-            .slices(10)
+            .slices(_whereInChunkSize)
             .mapIndexed(
               (index, chunk) => _queryWalls(
                 FirestoreQuerySpec(
@@ -1052,7 +1053,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: chunk),
                   ],
-                  limit: 10,
+                  limit: chunk.length,
                   cachePolicy: FirestoreCachePolicy.memoryFirst,
                 ),
               ),
