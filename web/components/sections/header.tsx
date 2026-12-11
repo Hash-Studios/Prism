@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
 export function Header({ surface = "dark" }: { surface?: "dark" | "light" }) {
@@ -15,21 +14,24 @@ export function Header({ surface = "dark" }: { surface?: "dark" | "light" }) {
         >
           {/* Default: foreground icon on accent bg */}
           <div className="absolute -inset-1 flex items-center justify-center transition-opacity duration-300 group-hover:opacity-0">
-            <Image
+            <img
               src="/assets/ic_foreground.png"
               alt=""
-              fill
-              className="object-cover"
-              sizes="48px"
+              width={48}
+              height={48}
+              decoding="async"
+              className="absolute inset-0 h-full w-full object-cover"
             />
           </div>
           {/* Hover: full app icon */}
-          <Image
+          <img
             src="/assets/ios.png"
             alt="Prism Wallpapers"
-            fill
-            className="object-cover squircle opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-            sizes="48px"
+            width={48}
+            height={48}
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover squircle opacity-0 group-hover:opacity-100 transition-opacity duration-300"
           />
         </a>
       </div>

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-const RELEASES_URL = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=10";
+const RELEASES_URL = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3";
 const CACHE_KEY = "prism.apkRelease.v1";
 const APK_URL = "https://github.com/Hash-Studios/Prism/releases/download/v3.18.2%2B359/prism-3.18.2-359.apk";
 const RELEASES_PAGE_URL = "https://github.com/Hash-Studios/Prism/releases";

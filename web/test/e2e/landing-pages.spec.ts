@@ -181,7 +181,7 @@ test("AMOLED page loads every preview once the page is scrolled", async ({ page 
 
 test("store, download and APK clicks keep the entry page and send no private data", async ({ page }) => {
   const { sent } = await stubNetwork(page);
-  await page.route("https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=10", (route) =>
+  await page.route("https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{
       draft: false, prerelease: false, html_url: `${GITHUB_URL}/releases/tag/v3.24.0%2B366`,
       assets: [{ name: "prism-3.24.0-366.apk", size: 54632448, browser_download_url: APK_URL }],

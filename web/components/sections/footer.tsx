@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { APP_STORE_URL, GITHUB_URL, PLAY_STORE_URL, TELEGRAM_URL, X_URL } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 
@@ -15,11 +14,13 @@ export function Footer({ adaptive = false }: { adaptive?: boolean }) {
     >
       <div className="flex sm:flex-row flex-col sm:justify-between justify-start sm:gap-0 gap-10 w-full max-w-7xl relative z-10">
         <div className="flex flex-col gap-10">
-          <Image
+          <img
             src="/assets/ios.png"
             alt="Prism Wallpapers icon"
             width={48}
             height={48}
+            loading="lazy"
+            decoding="async"
             className="squircle"
           />
           <p className="text-neutral-400">© {year} Hash Studios.</p>

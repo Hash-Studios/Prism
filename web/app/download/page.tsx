@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { ApkDownloadLink, ApkReleaseDetails, PlayStoreLink } from "@/components/download/apk-release-card";
+import { ApkDownloadLink, ApkReleaseDetails } from "@/components/download/apk-release-card";
+import { PlayStoreLink } from "@/components/download/play-store-link";
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { APP_NAME, OG_IMAGE, PLAY_STORE_URL, SITE_URL } from "@/lib/site-config";
