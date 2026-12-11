@@ -154,8 +154,14 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
   const [walls, candidates] = await Promise.all([loadWallIndex(db), wrappedCandidates(db, window, removeStale)]);
   const counts: WrappedJobCounts = {scanned: 0, eligible: 0, removed: 0, skipped: 0};
 
+  const startCursor = cursor;
+  let offset = startCursor === null ? 0 : candidates.findIndex((uid) => compareDocIds(uid, startCursor) > 0);
+  if (offset === -1) offset = candidates.length;
+
   for (let page = 0; page < maxPages; page++) {
-    const ids = candidates.filter((uid) => cursor === null || compareDocIds(uid, cursor) > 0).slice(0, pageSize);
+    const ids = candidates.slice(offset, offset + pageSize);
+    offset += ids.length;
+    const done = offset >= candidates.length;
     const users = ids.length === 0 ? [] :
       await db.getAll(...ids.map((uid) => db.collection("usersv2").doc(uid)), {fieldMask: ["coinState", "deleted"]});
     await runPool(users, options.concurrency ?? 8, async (user) => {
@@ -206,19 +212,19 @@ export async function buildWrappedDocs(db: admin.firestore.Firestore, options: J
         if (removed) counts.removed += 1;
       }
     });
-    const next = ids.length === 0 ? null : ids[ids.length - 1];
+    const next = done ? null : ids[ids.length - 1];
     if (options.apply) {
       const advanced = await db.runTransaction(async (tx) => {
         const current = (await tx.get(runRef)).data();
         // A second runner must not move the checkpoint backwards or reopen a finished build.
         if (current?.phase !== "building" || current.cursor !== cursor || current.endMs !== endMs ||
           current.runId !== runId) return false;
-        tx.update(runRef, ids.length === 0 ? {phase: "built", cursor: null} : {cursor: next});
+        tx.update(runRef, done ? {phase: "built", cursor: null} : {cursor: next});
         return true;
       });
       if (!advanced) return {phase: "superseded", cursor, ...counts};
     }
-    if (ids.length === 0) return {phase: options.apply ? "built" : "dry-run", cursor: null, ...counts};
+    if (done) return {phase: options.apply ? "built" : "dry-run", cursor: null, ...counts};
     cursor = next;
   }
   return {phase: options.apply ? "building" : "dry-run", cursor, ...counts};

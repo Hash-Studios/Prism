@@ -540,3 +540,32 @@ test("wrapped candidates and the resume cursor use Firestore UTF-8 byte order, n
   assert.equal(resumed.scanned, 1);
   assert.equal(resumed.phase, "built");
 });
+
+test("an exact-fit page finishes the build without an empty terminal pass", async (t) => {
+  const inWindow = admin.firestore.Timestamp.fromDate(new Date("2026-05-01T00:00:00Z"));
+  const store = installFakeDb(t, {
+    "aiGenerations/g-u1": {userId: "u1", createdAt: inWindow},
+    "aiGenerations/g-u2": {userId: "u2", createdAt: inWindow},
+    "usersv2/u1": {coinState: {}, deleted: false},
+    "usersv2/u2": {coinState: {}, deleted: false},
+  });
+  const dry = await buildWrappedDocs(db, {apply: false, now: NOW, pageSize: 2, maxPages: 1, log: () => undefined});
+  assert.equal(dry.phase, "dry-run");
+  assert.equal(dry.cursor, null);
+  assert.equal(dry.scanned, 2);
+
+  const built = await buildWrappedDocs(db, {apply: true, now: NOW, pageSize: 2, maxPages: 1, log: () => undefined});
+  assert.equal(built.phase, "built");
+  assert.equal(built.cursor, null);
+  assert.equal(built.scanned, 2);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "built");
+  assert.equal(store.get("wrappedRuns/2026")?.cursor, null);
+});
+
+test("a build with no candidates finishes in one page", async (t) => {
+  installFakeDb(t, {});
+  const result = await buildWrappedDocs(db, {apply: true, restart: true, now: NOW, maxPages: 1, log: () => undefined});
+  assert.equal(result.phase, "built");
+  assert.equal(result.cursor, null);
+  assert.equal(result.scanned, 0);
+});
