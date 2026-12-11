@@ -65,6 +65,11 @@ class _FoldersDiscoverPageState extends State<FoldersDiscoverPage> {
           ),
         ),
         body: BlocBuilder<FolderDiscoverCubit, FolderDiscoverState>(
+          buildWhen: (previous, current) =>
+              previous.status != current.status ||
+              previous.lists != current.lists ||
+              previous.likeYourSaves != current.likeYourSaves ||
+              previous.likeYourSavesFailed != current.likeYourSavesFailed,
           builder: (context, state) =>
               _Body(state: state, tab: _tab, onSeeTrending: () => _select(FolderDiscoverTab.trending)),
         ),

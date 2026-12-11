@@ -68,11 +68,11 @@ class _FoldersGridState extends State<FoldersGrid> {
     }
   }
 
-  Future<void> _open(String folderId) async {
+  Future<void> _open(String folderId, {bool refreshFollowed = false}) async {
     PrismHaptics.tap();
     await context.router.push(FolderRoute(folderId: folderId));
-    // The user may have followed or unfollowed on the folder page.
-    await _loadFollowed();
+    // Only followed public folders can change follow state on the folder page.
+    if (refreshFollowed && mounted) await _loadFollowed();
   }
 
   /// Keeps a message scrollable, like the other Library tabs.
@@ -164,7 +164,7 @@ class _FoldersGridState extends State<FoldersGrid> {
                   covers: folder.covers,
                   itemCount: folder.itemCount,
                   coverSize: cardWidth,
-                  onTap: () => unawaited(_open(folder.id)),
+                  onTap: () => unawaited(_open(folder.id, refreshFollowed: true)),
                 );
               }),
             ],
@@ -187,6 +187,8 @@ class _FoldersGridState extends State<FoldersGrid> {
     if (bloc == null) return const SizedBox.shrink();
     return BlocBuilder<FoldersBloc, FoldersState>(
       bloc: bloc,
+      buildWhen: (previous, current) =>
+          previous.status != current.status || previous.userId != current.userId || previous.folders != current.folders,
       builder: (context, state) {
         if (app_state.prismUser.id.isEmpty) {
           _followedRequestVersion++;

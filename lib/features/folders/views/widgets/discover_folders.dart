@@ -179,6 +179,7 @@ class FoldersDiscoverSection extends StatelessWidget {
     return BlocProvider<FolderDiscoverCubit>(
       create: (_) => getIt<FolderDiscoverCubit>()..load(),
       child: BlocBuilder<FolderDiscoverCubit, FolderDiscoverState>(
+        buildWhen: (previous, current) => previous.status != current.status || previous.lists != current.lists,
         builder: (context, state) {
           final bool trending = state.lists.trending.isNotEmpty;
           final List<DiscoverFolder> row = (trending ? state.lists.trending : state.lists.fresh)
