@@ -1,13 +1,28 @@
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 
 abstract interface class FirestoreQueryCacheInvalidator {
-  void clearQueryCache();
+  void clearQueryCache({String? collection});
 }
 
 extension FirestoreClientCache on FirestoreClient {
-  void invalidateQueryCache() {
-    if (this case final FirestoreQueryCacheInvalidator client) client.clearQueryCache();
+  void invalidateQueryCache({String? collection}) {
+    if (this case final FirestoreQueryCacheInvalidator client) {
+      client.clearQueryCache(collection: collection);
+    }
   }
+}
+
+/// Optional unary `Source.server` fast path implemented by [FirestoreTrackedClient] so server-confirmed
+/// reads avoid Watch-stream framing overhead while keeping legacy [FirestoreClient] test doubles working.
+abstract interface class FirestoreUnaryServerReader {
+  Future<List<T>> queryUnaryServer<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map);
+
+  Future<T?> getByIdUnaryServer<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+  });
 }
 
 abstract class FirestoreTransaction {
@@ -30,6 +45,9 @@ abstract class FirestoreBatch {
 
 abstract class FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map);
+
+  /// Runs a server-side `COUNT(*)` aggregation query without downloading matching document payloads.
+  Future<int> count(FirestoreQuerySpec spec);
 
   Future<T?> getById<T>(
     String collection,

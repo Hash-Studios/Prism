@@ -165,7 +165,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
 
-  test('diskFirst goes to the network when the cache holds fewer docs than the limit', () async {
+  test('diskFirst serves valid disk snapshot even when cache holds fewer docs than limit', () async {
     const limited = FirestoreQuerySpec(
       collection: 'walls',
       sourceTag: 'test.disk_first_limit',
@@ -173,12 +173,52 @@ void main() {
       limit: 3,
     );
     final limitedQuery = _MockLimitedQuery();
+    final server = Completer<QuerySnapshot<Map<String, dynamic>>>();
     when(() => collection.limit(3)).thenReturn(limitedQuery);
     when(
       () => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))),
     ).thenAnswer((_) async => _snapshot(['a', 'b']));
-    when(() => limitedQuery.get()).thenAnswer((_) async => _snapshot(['x', 'y', 'z']));
+    when(() => limitedQuery.get()).thenAnswer((_) => server.future);
 
+    expect(await client.query<String>(limited, (data, id) => id), <String>['a', 'b']);
+    await Future<void>.delayed(Duration.zero);
+    verify(() => limitedQuery.get()).called(1);
+
+    server.complete(_snapshot(['x', 'y', 'z']));
+    await Future<void>.delayed(Duration.zero);
     expect(await client.query<String>(limited, (data, id) => id), <String>['x', 'y', 'z']);
+    verifyNever(() => limitedQuery.get());
+  });
+
+  test('diskFirst skips background refresh while fresh and revalidates once stale', () async {
+    DateTime now = DateTime.utc(2026, 6, 1, 12);
+    final firestore = _MockFirestore();
+    final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+    when(() => firestore.collection('walls')).thenReturn(collection);
+
+    var serverCalls = 0;
+    when(() => collection.get(any(that: predicate<GetOptions?>(_isCache)))).thenAnswer((_) async => snapA);
+    when(() => collection.get()).thenAnswer((_) async {
+      serverCalls++;
+      return serverCalls == 1 ? snapB : snapNet;
+    });
+
+    // Cold read hits disk and triggers one background refresh.
+    expect(await timedClient.query<String>(spec, (data, id) => id), <String>['a']);
+    await Future<void>.delayed(Duration.zero);
+    expect(serverCalls, 1);
+
+    // Fresh memory hit within 30s TTL: no disk read, no background refresh.
+    now = now.add(const Duration(seconds: 10));
+    expect(await timedClient.query<String>(spec, (data, id) => id), <String>['b']);
+    await Future<void>.delayed(Duration.zero);
+    expect(serverCalls, 1);
+
+    // Stale memory hit past 30s TTL: serves stale value immediately and refreshes once in background.
+    now = now.add(const Duration(seconds: 31));
+    expect(await timedClient.query<String>(spec, (data, id) => id), <String>['b']);
+    await Future<void>.delayed(Duration.zero);
+    expect(serverCalls, 2);
+    expect(await timedClient.query<String>(spec, (data, id) => id), <String>['net']);
   });
 }
