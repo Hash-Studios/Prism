@@ -22,6 +22,7 @@ void main() {
       'category': (repo) => repo.fetchByCategory('Nature'),
       'streak shop': (repo) => repo.fetchStreakShopWallpapers(),
       'canonical id': (repo) => repo.fetchCanonicalById('wall-1'),
+      'canonical ids': (repo) => repo.fetchCanonicalByIds(const <String>['wall-1']),
       'canonical document': (repo) => repo.fetchCanonicalByDocumentId('doc-1'),
       'id': (repo) => repo.fetchById('wall-1'),
       'document': (repo) => repo.fetchByDocumentId('doc-1'),
@@ -61,7 +62,10 @@ void main() {
         expect(blockReadStarted, isTrue);
         expect(publishedBeforeBlocks, isFalse);
         expect(result.isSuccess, isTrue);
-        expect(result.data, lookup.key == 'category' || lookup.key == 'streak shop' ? isEmpty : isNull);
+        expect(
+          result.data,
+          lookup.key == 'category' || lookup.key == 'streak shop' || lookup.key == 'canonical ids' ? isEmpty : isNull,
+        );
       });
     }
 
@@ -200,6 +204,90 @@ void main() {
         FakeUserBlockRepository.pending()..completeInitial(<String>{}),
       );
       expect((await repo.fetchCanonicalById('wall-1')).isFailure, isTrue);
+    });
+
+    group('fetchCanonicalByIds', () {
+      test('chunks 65 wall ids into 3 whereIn(30) memoryFirst queries', () async {
+        final docs = _buildWallDocs(count: 65);
+        final firestore = _walls(docs, matchIdField: true);
+        final repo = PrismWallpaperRepositoryImpl(
+          firestore,
+          FakeFeedCacheLocalDataSource(),
+          FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+        );
+
+        final ids = List<String>.generate(65, (int i) => 'wall-${i + 1}');
+        final result = await repo.fetchCanonicalByIds(ids);
+
+        expect(result.isSuccess, isTrue, reason: '${result.failure}');
+        expect(result.data, hasLength(65));
+        expect(result.data!['wall-1']?.firestoreDocumentId, 'doc-1');
+        expect(result.data!['wall-65']?.firestoreDocumentId, 'doc-65');
+        expect(firestore.querySpecs, hasLength(3));
+        final List<int> chunkSizes = firestore.querySpecs.map((spec) {
+          expect(spec.collection, FirebaseCollections.walls);
+          expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+          final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
+          expect(idFilter.op, FirestoreFilterOp.whereIn);
+          return (idFilter.value! as List<Object?>).length;
+        }).toList();
+        expect(chunkSizes, <int>[30, 30, 5]);
+      });
+
+      test('uses serverOnly when forceRefresh is true and skips empty/duplicate ids', () async {
+        final docs = _buildWallDocs(count: 2);
+        final firestore = _walls(docs, matchIdField: true);
+        final repo = PrismWallpaperRepositoryImpl(
+          firestore,
+          FakeFeedCacheLocalDataSource(),
+          FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+        );
+
+        expect((await repo.fetchCanonicalByIds(const <String>['', '  '])).data, isEmpty);
+        expect(firestore.querySpecs, isEmpty);
+
+        final result = await repo.fetchCanonicalByIds(const <String>[
+          'wall-1',
+          'wall-1',
+          ' wall-2 ',
+          '',
+        ], forceRefresh: true);
+        expect(result.isSuccess, isTrue);
+        expect(result.data!.keys, unorderedEquals(<String>['wall-1', 'wall-2']));
+        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
+        final idFilter = firestore.querySpecs.single.filters.singleWhere((f) => f.field == 'id');
+        expect(idFilter.value, <String>['wall-1', 'wall-2']);
+      });
+
+      test('omits ambiguous duplicate identities and blocked creators while returning valid walls', () async {
+        final docs = _buildWallDocs(count: 4);
+        docs[1].data['id'] = 'wall-1'; // duplicate identity for wall-1
+        final firestore = _walls(docs, matchIdField: true);
+        final repo = PrismWallpaperRepositoryImpl(
+          firestore,
+          FakeFeedCacheLocalDataSource(),
+          FakeUserBlockRepository.pending()..completeInitial(<String>{'creator3'}),
+        );
+
+        final result = await repo.fetchCanonicalByIds(const <String>['wall-1', 'wall-3', 'wall-4', 'missing']);
+
+        expect(result.isSuccess, isTrue);
+        expect(result.data!.keys, <String>['wall-4']);
+      });
+
+      test('maps transient Firestore errors to NetworkFailure', () async {
+        final firestore = _walls(_buildWallDocs(count: 1), matchIdField: true)
+          ..queryError = FirestoreError(message: 'offline', code: 'unavailable');
+        final repo = PrismWallpaperRepositoryImpl(
+          firestore,
+          FakeFeedCacheLocalDataSource(),
+          FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+        );
+
+        final result = await repo.fetchCanonicalByIds(const <String>['wall-1']);
+
+        expect(result.failure, isA<NetworkFailure>());
+      });
     });
 
     test('waits for blocked creators and refills filtered pages without skipping visible rows', () async {
@@ -529,8 +617,15 @@ FakeFirestoreClient _walls(List<({String docId, Map<String, dynamic> data})> doc
       final Iterable<({String docId, Map<String, dynamic> data})> rows;
       if (matchIdField) {
         final Object? documentId = spec.filters.where((f) => f.field == firestoreDocumentIdField).firstOrNull?.value;
-        final Object? id = spec.filters.where((f) => f.field == 'id').firstOrNull?.value;
-        rows = docs.where((doc) => documentId == null ? doc.data['id'] == id : doc.docId == documentId);
+        final FirestoreFilter? idFilter = spec.filters.where((f) => f.field == 'id').firstOrNull;
+        rows = docs.where((doc) {
+          if (documentId != null) return doc.docId == documentId;
+          if (idFilter?.op == FirestoreFilterOp.whereIn) {
+            final List<Object?> values = idFilter!.value as List<Object?>? ?? const <Object?>[];
+            return values.contains(doc.data['id']);
+          }
+          return doc.data['id'] == idFilter?.value;
+        });
       } else {
         final int lastIndex = docs.indexWhere((doc) => doc.docId == spec.startAfterDocId);
         rows = docs.skip(lastIndex + 1).take(spec.limit ?? docs.length);

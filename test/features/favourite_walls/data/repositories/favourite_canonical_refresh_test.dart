@@ -97,12 +97,17 @@ void main() {
     expect(wall.fullUrl, isEmpty);
     expect(wall.thumbnailUrl, 'https://example.com/current-thumb.jpg');
     final canonicalQuery = firestore.querySpecs.singleWhere((spec) => spec.collection == 'walls');
-    expect(canonicalQuery.cachePolicy, FirestoreCachePolicy.serverOnly);
+    expect(canonicalQuery.cachePolicy, FirestoreCachePolicy.memoryFirst);
     expect(
       canonicalQuery.filters.any(
-        (filter) => filter.field == 'id' && filter.op == FirestoreFilterOp.isEqualTo && filter.value == 'wall-1',
+        (filter) =>
+            filter.field == 'id' &&
+            filter.op == FirestoreFilterOp.whereIn &&
+            (filter.value! as List<Object?>).contains('wall-1'),
       ),
       isTrue,
     );
+    final favouritesQuery = firestore.querySpecs.singleWhere((spec) => spec.collection == 'usersv2/user-1/images');
+    expect(favouritesQuery.isStream, isFalse);
   });
 }

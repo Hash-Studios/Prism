@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -10,8 +11,10 @@ import 'package:Prism/core/firestore/firestore_sentinels.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
+import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/favourite_walls/data/hydrate_prism_favourites.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
@@ -26,8 +29,6 @@ const int _maxBatchDeletes = 400;
 /// after this long. The SDK keeps the write and sends it when the network returns.
 const Duration _writeTimeout = Duration(seconds: 8);
 const Duration _readTimeout = Duration(seconds: 8);
-const Duration _cachedReadGrace = Duration(milliseconds: 500);
-typedef _FavouriteSnapshot = ({List<FavouriteWallEntity> items, bool isFromCache});
 
 bool _isPermanentFavouriteFailure(Object error) => const <String>{
   'permission-denied',
@@ -38,19 +39,58 @@ bool _isPermanentFavouriteFailure(Object error) => const <String>{
 
 @LazySingleton(as: FavouriteWallsRepository)
 class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
-  FavouriteWallsRepositoryImpl(this._firestoreClient, this._favoritesLocal, this._guestStore, this._prismWallpapers);
+  FavouriteWallsRepositoryImpl(
+    this._firestoreClient,
+    this._favoritesLocal,
+    this._guestStore,
+    this._prismWallpapers, {
+    @ignoreParam FavouritesSyncService? syncService,
+  }) : _syncService = syncService;
 
   final FirestoreClient _firestoreClient;
   final FavoritesLocalDataSource _favoritesLocal;
   final GuestFavouritesStore _guestStore;
   final PrismWallpaperRepository _prismWallpapers;
+  final FavouritesSyncService? _syncService;
+  final PrismFavouriteHydrationCache _localHydrationCache = PrismFavouriteHydrationCache();
+  String? _lastLocalCacheUserId;
 
   String _collectionPath(String userId) => 'usersv2/$userId/images';
 
-  Future<({List<FavouriteWallEntity> items, bool isFromCache})> _read(String userId) async {
+  FavouritesSyncService? get _resolvedSyncService =>
+      _syncService ?? (getIt.isRegistered<FavouritesSyncService>() ? getIt<FavouritesSyncService>() : null);
+
+  FavouritesSyncUpdate? _warmedSyncSnapshot(String userId) {
+    final FavouritesSyncService? sync = _resolvedSyncService;
+    if (sync == null) return null;
+    try {
+      return sync.latestFor(userId);
+    } catch (_) {
+      // Partial Fake FavouritesSyncService instances in unrelated widget tests may not implement latestFor.
+      return null;
+    }
+  }
+
+  PrismFavouriteHydrationCache _effectiveHydrationCache(String userId) {
+    final FavouritesSyncService? sync = _resolvedSyncService;
+    if (sync != null) {
+      try {
+        return sync.hydrationCache;
+      } catch (_) {
+        // Partial Fake FavouritesSyncService instances in unrelated widget tests may not implement hydrationCache.
+      }
+    }
+    if (_lastLocalCacheUserId != null && _lastLocalCacheUserId != userId) {
+      _localHydrationCache.clear();
+    }
+    _lastLocalCacheUserId = userId;
+    return _localHydrationCache;
+  }
+
+  Future<List<FavouriteWallEntity>> _read(String userId) async {
     if (userId.isEmpty) {
       final Map<String, Map<String, Object?>> saved = await _guestStore.readAll();
-      final items =
+      final List<FavouriteWallEntity> items =
           saved.entries
               .map(
                 (entry) =>
@@ -58,94 +98,108 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
               )
               .toList()
             ..sort(compareByCreatedAtDesc);
-      return (items: items, isFromCache: false);
+      return items;
     }
-    List<FavouriteWallEntity>? cachedItems;
-    StreamSubscription<_FavouriteSnapshot>? subscription;
-    final serverSnapshot = Completer<_FavouriteSnapshot?>();
-    final cachedSnapshotReceived = Completer<void>();
-    Timer? cachedReadGraceTimer;
-    var readFinished = false;
-    serverSnapshot.future.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    try {
-      final metadataStream = _firestoreClient.watchQueryWithMetadata<FavouriteWallEntity>(
-        FirestoreQuerySpec(
-          collection: _collectionPath(userId),
-          sourceTag: 'favourite_walls.read',
-          isStream: true,
-          cachePolicy: FirestoreCachePolicy.memoryFirst,
-        ),
-        (data, docId) => mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(data), docId),
-      );
-      subscription = metadataStream.listen(
-        (snapshot) {
-          if (snapshot.isFromCache) {
-            cachedItems = snapshot.items;
-            if (!cachedSnapshotReceived.isCompleted) cachedSnapshotReceived.complete();
-          } else if (!serverSnapshot.isCompleted) {
-            serverSnapshot.complete(snapshot);
+    final List<FavouriteWallEntity> rows = await _firestoreClient
+        .query<FavouriteWallEntity>(
+          FirestoreQuerySpec(
+            collection: _collectionPath(userId),
+            sourceTag: 'favourite_walls.read',
+            cachePolicy: FirestoreCachePolicy.memoryFirst,
+          ),
+          (data, docId) => mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(data), docId),
+        )
+        .timeout(_readTimeout);
+    return rows.toList()..sort(compareByCreatedAtDesc);
+  }
+
+  Future<List<FavouriteWallEntity>> _overlayLocalChanges(
+    String userId,
+    List<FavouriteWallEntity> syncedItems,
+    PrismFavouriteHydrationCache cache,
+  ) async {
+    final List<FavouriteWallEntity> localSnapshot = await _favoritesLocal.readWallSnapshot(userId);
+    final Map<String, Map<String, Object?>> operations = await _favoritesLocal.readFavouriteOperations(userId);
+
+    final Map<String, FavouriteWallEntity> desired = <String, FavouriteWallEntity>{
+      for (final FavouriteWallEntity item in syncedItems)
+        if (!_isBundledStarter(item)) item.key: item,
+    };
+    for (final FavouriteWallEntity starter in localSnapshot.where(_isBundledStarter)) {
+      desired[starter.key] = starter;
+    }
+
+    for (final MapEntry<String, Map<String, Object?>> entry in operations.entries) {
+      final Map<String, Object?> operation = entry.value;
+      if (operation['owner'] != userId) continue;
+      final String? status = operation['status'] as String?;
+      if (status != 'pending' && status != 'rejected') continue;
+      final Object? payload = operation['wall'];
+      final FavouriteWallEntity? opWall = payload is Map && payload.isNotEmpty
+          ? mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, dynamic>.from(payload)), entry.key)
+          : null;
+      final String key = opWall?.key ?? entry.key;
+      if (operation['desired'] == false) {
+        if (status == 'pending') {
+          desired.remove(key);
+        } else if (desired[key] != null) {
+          desired[key] = desired[key]!.withSyncStatus(FavouriteSyncStatus.rejected);
+        }
+      } else if (opWall != null) {
+        FavouriteWallEntity resolved = opWall;
+        final FavouriteWallEntity? existing = desired[key];
+        if (resolved is PrismFavouriteWall) {
+          final PrismWallpaper? cached = cache.contains(resolved.id) ? cache[resolved.id] : null;
+          if (cached != null && cached.id == resolved.id) {
+            resolved = PrismFavouriteWall(
+              id: resolved.id,
+              wallpaper: cached,
+              favouritedAt: resolved.favouritedAt,
+              pinnedAt: resolved.pinnedAt,
+            );
+          } else if (existing is PrismFavouriteWall && existing.wallpaper.review == true) {
+            resolved = PrismFavouriteWall(
+              id: resolved.id,
+              wallpaper: existing.wallpaper,
+              favouritedAt: resolved.favouritedAt,
+              pinnedAt: resolved.pinnedAt,
+            );
           }
-        },
-        onError: (Object error, StackTrace stackTrace) {
-          if (!serverSnapshot.isCompleted) serverSnapshot.completeError(error, stackTrace);
-        },
-        onDone: () {
-          if (cachedItems == null && !serverSnapshot.isCompleted) serverSnapshot.complete(null);
-        },
-      );
-      final snapshot = await Future.any<_FavouriteSnapshot?>(<Future<_FavouriteSnapshot?>>[
-        serverSnapshot.future,
-        cachedSnapshotReceived.future.then((_) async {
-          if (serverSnapshot.isCompleted) return serverSnapshot.future;
-          if (readFinished) return null;
-          final graceElapsed = Completer<_FavouriteSnapshot?>();
-          cachedReadGraceTimer = Timer(_cachedReadGrace, () {
-            if (!graceElapsed.isCompleted) graceElapsed.complete(null);
-          });
-          return Future.any<_FavouriteSnapshot?>(<Future<_FavouriteSnapshot?>>[
-            serverSnapshot.future,
-            graceElapsed.future,
-          ]);
-        }),
-      ]).timeout(_readTimeout, onTimeout: () => null);
-      if (snapshot == null) {
-        return (items: cachedItems ?? const <FavouriteWallEntity>[], isFromCache: true);
-      }
-      final items = snapshot.items.toList()..sort(compareByCreatedAtDesc);
-      return (items: items, isFromCache: snapshot.isFromCache);
-    } catch (_) {
-      if (cachedItems == null) rethrow;
-      final items = cachedItems!..sort(compareByCreatedAtDesc);
-      return (items: items, isFromCache: true);
-    } finally {
-      readFinished = true;
-      cachedReadGraceTimer?.cancel();
-      if (subscription != null) {
-        unawaited(
-          subscription.cancel().catchError((Object error, StackTrace stackTrace) {
-            logger.w('Could not finish the favourite metadata listener cleanup', error: error, stackTrace: stackTrace);
-          }),
+        }
+        desired[key] = resolved.withSyncStatus(
+          status == 'pending' ? FavouriteSyncStatus.pending : FavouriteSyncStatus.rejected,
         );
       }
     }
+
+    return desired.values.toList()..sort(compareByCreatedAtDesc);
   }
 
   @override
   Future<Result<List<FavouriteWallEntity>>> fetchFavourites({required String userId}) async {
+    final PrismFavouriteHydrationCache cache = _effectiveHydrationCache(userId);
     try {
-      final snapshot = await _read(userId);
-      final List<FavouriteWallEntity> items = snapshot.items;
-      final local = userId.isEmpty ? const <FavouriteWallEntity>[] : await _favoritesLocal.readWallSnapshot(userId);
-      final retainedLocal = snapshot.isFromCache && items.isEmpty ? local : local.where(_isBundledStarter);
-      final merged = await _favoritesLocal.mergeServerWallSnapshot(userId, <FavouriteWallEntity>[
-        ...items,
-        ...retainedLocal,
-      ]);
-      return Result.success(await hydratePrismFavourites(merged, _prismWallpapers));
+      if (userId.isNotEmpty) {
+        final FavouritesSyncUpdate? synced = _warmedSyncSnapshot(userId);
+        if (synced != null) {
+          return Result.success(await _overlayLocalChanges(userId, synced.items, cache));
+        }
+      }
+      final List<FavouriteWallEntity> items = await _read(userId);
+      final List<FavouriteWallEntity> local = userId.isEmpty
+          ? const <FavouriteWallEntity>[]
+          : await _favoritesLocal.readWallSnapshot(userId);
+      final List<FavouriteWallEntity> merged = await _favoritesLocal.mergeServerWallSnapshot(
+        userId,
+        <FavouriteWallEntity>[...items, ...local.where(_isBundledStarter)],
+      );
+      return Result.success(await hydratePrismFavourites(merged, _prismWallpapers, cache: cache));
     } catch (error) {
       try {
-        final cached = await _favoritesLocal.readWallSnapshot(userId);
-        if (cached.isNotEmpty) return Result.success(await hydratePrismFavourites(cached, _prismWallpapers));
+        final List<FavouriteWallEntity> cached = await _favoritesLocal.readWallSnapshot(userId);
+        if (cached.isNotEmpty) {
+          return Result.success(await hydratePrismFavourites(cached, _prismWallpapers, cache: cache));
+        }
       } catch (cacheError) {
         return Result.error(ServerFailure('Unable to fetch favourite walls: $error; local read failed: $cacheError'));
       }
@@ -162,6 +216,13 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
     if (userId.isEmpty) return Result.error(const ValidationFailure('Sign in to change favourites.'));
     final bool add = !currentlyFavourited;
     final FavouriteWallEntity savedWall = add ? wall.withPinnedAt(null) : wall;
+    if (add &&
+        savedWall is PrismFavouriteWall &&
+        !_isBundledStarter(savedWall) &&
+        savedWall.wallpaper.review == true &&
+        savedWall.wallpaper.thumbnailUrl.isNotEmpty) {
+      _effectiveHydrationCache(userId).seedCanonical(savedWall.wallpaper);
+    }
     try {
       final String key = wall.key;
       if (_isBundledStarter(wall)) {

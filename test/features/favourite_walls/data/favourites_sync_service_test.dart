@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -17,9 +18,13 @@ import 'package:Prism/features/favourite_walls/data/guest_favourites_merger.dart
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/favourite_walls/data/repositories/favourite_walls_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/prism_feed/data/repositories/prism_wallpaper_repository_impl.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_feed_cache_local_data_source.dart';
+import '../../../support/fake_firestore_client.dart';
+import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../support/canonical_fixture.dart';
 import '../support/fav_fixtures.dart';
@@ -230,7 +235,7 @@ void main() {
     expect(firestore.watched.single.isStream, isTrue);
   });
 
-  test('live and cached snapshots publish current canonical collections on every update', () async {
+  test('live and cached snapshots reuse session canonical cache and refresh on new session', () async {
     canonical.lookup = (_) async => Result.success(_canonical());
     await service.start('u');
     final saved = <String, Map<String, dynamic>>{
@@ -246,15 +251,148 @@ void main() {
     await waitForUpdateCount(1);
     expect((updates.last.items.single as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
     expect(updates.last.items.single.fullUrl, '');
+    expect(canonical.reads, <String>['a']);
+
+    // Subsequent cache and server snapshots reuse cached canonical metadata with 0 redundant reads.
     firestore.emit(saved, fromCache: true);
     await waitForUpdateCount(2);
     expect((updates.last.items.single as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+    expect(canonical.reads, <String>['a']);
+
     canonical.lookup = (_) async => Result.success(_canonical(collections: <String>['free']));
     firestore.emit(saved);
     await waitForUpdateCount(3);
+    expect((updates.last.items.single as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+    expect(canonical.reads, <String>['a']);
+
+    // Stopping and starting a new session clears the cache and hydrates fresh canonical metadata.
+    await service.stop();
+    await service.start('u');
+    firestore.emit(saved);
+    await waitForUpdateCount(4);
     expect((updates.last.items.single as PrismFavouriteWall).wallpaper.collections, <String>['free']);
+    expect(canonical.reads, <String>['a', 'a']);
     expect((await local.readWallSnapshot('u')).single.fullUrl, 'https://example.com/saved.jpg');
   });
+
+  test(
+    'cache snapshot skips network hydration, server snapshot batches 65 walls in 3 queries, and toggles read 0 redundant ids',
+    () async {
+      final wallsById = <String, Map<String, dynamic>>{
+        for (int i = 1; i <= 66; i++)
+          'wall-$i': <String, dynamic>{
+            'id': 'wall-$i',
+            'wallpaper_url': '',
+            'originalProtected': true,
+            'wallpaper_thumb': 'https://example.com/canonical-$i.jpg',
+            'review': true,
+            'collections': <String>['premium'],
+          },
+      };
+      final batchFirestore = _WatchFirestore()
+        ..onQuery = (spec) {
+          if (spec.collection != FirebaseCollections.walls) return const <FakeDocRow>[];
+          final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
+          final List<Object?> ids = idFilter.value! as List<Object?>;
+          return <FakeDocRow>[
+            for (final Object? id in ids)
+              if (wallsById[id] case final Map<String, dynamic> data) (id: 'doc-$id', data: data),
+          ];
+        };
+      final prismRepo = PrismWallpaperRepositoryImpl(
+        batchFirestore,
+        FakeFeedCacheLocalDataSource(),
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+      );
+      final batchedService = FavouritesSyncService(
+        batchFirestore,
+        local,
+        GuestFavouritesMerger(batchFirestore, guests, local),
+        prismRepo,
+      );
+      addTearDown(batchedService.stop);
+
+      final batchedUpdates = <FavouritesSyncUpdate>[];
+      var signal = Completer<void>();
+      final sub = batchedService.listen((update) {
+        batchedUpdates.add(update);
+        if (!signal.isCompleted) signal.complete();
+      });
+      addTearDown(sub.cancel);
+
+      Future<void> waitForBatched(int count) async {
+        while (batchedUpdates.length < count) {
+          final f = signal.future;
+          await f;
+          signal = Completer<void>();
+        }
+      }
+
+      await batchedService.start('u');
+      final initialDocs = <String, Map<String, dynamic>>{
+        for (int i = 1; i <= 65; i++)
+          'wall-$i': <String, dynamic>{
+            'id': 'wall-$i',
+            'provider': 'prism',
+            'url': 'https://example.com/saved-$i.jpg',
+            'thumb': 'https://example.com/saved-thumb-$i.jpg',
+            'collections': <String>['free'],
+          },
+      };
+
+      // 1. Initial cache snapshot publishes immediately with 0 walls queries.
+      batchFirestore.emit(initialDocs, fromCache: true);
+      await waitForBatched(1);
+      expect(batchedUpdates.last.items, hasLength(65));
+      expect(batchFirestore.querySpecs.where((s) => s.collection == FirebaseCollections.walls), isEmpty);
+
+      // 2. Server snapshot hydrates all 65 Prism walls in 3 batched whereIn(30) memoryFirst queries.
+      batchFirestore.emit(initialDocs);
+      await waitForBatched(2);
+      final serverWallQueries = batchFirestore.querySpecs
+          .where((s) => s.collection == FirebaseCollections.walls)
+          .toList();
+      expect(serverWallQueries, hasLength(3));
+      for (final spec in serverWallQueries) {
+        expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+        final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
+        expect(idFilter.op, FirestoreFilterOp.whereIn);
+      }
+      expect((batchedUpdates.last.items.first as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+
+      // 3. Re-emitting the same snapshot performs 0 redundant reads.
+      batchFirestore.emit(initialDocs);
+      await waitForBatched(3);
+      expect(batchFirestore.querySpecs.where((s) => s.collection == FirebaseCollections.walls), hasLength(3));
+
+      // 4. Adding 1 unhydrated wall hydrates ONLY that 1 wall (0 redundant reads for the 65 already-hydrated IDs).
+      final withAdded = <String, Map<String, dynamic>>{
+        ...initialDocs,
+        'wall-66': <String, dynamic>{
+          'id': 'wall-66',
+          'provider': 'prism',
+          'url': 'https://example.com/saved-66.jpg',
+          'thumb': 'https://example.com/saved-thumb-66.jpg',
+        },
+      };
+      batchFirestore.emit(withAdded);
+      await waitForBatched(4);
+      final afterAddQueries = batchFirestore.querySpecs
+          .where((s) => s.collection == FirebaseCollections.walls)
+          .toList();
+      expect(afterAddQueries, hasLength(4));
+      expect(afterAddQueries.last.filters.singleWhere((f) => f.field == 'id').value, <String>['wall-66']);
+      expect(
+        (batchedUpdates.last.items.singleWhere((w) => w.id == 'wall-66') as PrismFavouriteWall).wallpaper.collections,
+        <String>['premium'],
+      );
+
+      // 5. Removing 1 wall performs 0 walls queries.
+      batchFirestore.emit(initialDocs);
+      await waitForBatched(5);
+      expect(batchFirestore.querySpecs.where((s) => s.collection == FirebaseCollections.walls), hasLength(4));
+    },
+  );
 
   for (final outcome in <String>['missing', 'offline', 'throws']) {
     test('$outcome canonical lookup preserves saved reference and metadata', () async {

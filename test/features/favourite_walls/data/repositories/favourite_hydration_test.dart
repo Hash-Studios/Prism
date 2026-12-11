@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -9,13 +10,17 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
+import 'package:Prism/features/favourite_walls/data/hydrate_prism_favourites.dart';
 import 'package:Prism/features/favourite_walls/data/repositories/favourite_walls_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/prism_feed/data/repositories/prism_wallpaper_repository_impl.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/wallpaper_detail/biz/wallpaper_detail_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../support/fake_feed_cache_local_data_source.dart';
 import '../../../../support/fake_firestore_client.dart';
+import '../../../../support/fake_user_block_repository.dart';
 import '../../../../support/in_memory_local_store.dart';
 import '../../support/fav_fixtures.dart';
 import '../../support/guest_store_fixture.dart';
@@ -39,12 +44,10 @@ class _Firestore extends FakeFirestoreClient {
   bool offline = false;
 
   @override
-  Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
-    FirestoreQuerySpec spec,
-    T Function(Map<String, dynamic>, String) map,
-  ) async* {
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
+    querySpecs.add(spec);
     if (offline) throw StateError('offline');
-    yield (items: walls.map((wall) => map(favouriteWallToDoc(wall), wall.id)).toList(), isFromCache: false);
+    return walls.map((wall) => map(favouriteWallToDoc(wall), wall.id)).toList();
   }
 }
 
@@ -83,7 +86,7 @@ void main() {
     local = FavoritesLocalDataSource(InMemoryLocalStore(), durableStore: _MemoryStore());
   });
 
-  test('every fetch hydrates canonical metadata while preserving favourite time and identity', () async {
+  test('first fetch hydrates canonical metadata and reuses session cache on repeat fetches', () async {
     final savedAt = DateTime.utc(2025, 3, 4);
     final DateTime pinnedAt = DateTime.utc(2025, 4, 5);
     firestore.walls = <FavouriteWallEntity>[prismFav('remote', favouritedAt: savedAt).withPinnedAt(pinnedAt)];
@@ -100,9 +103,16 @@ void main() {
     expect(first.wallpaper.firestoreDocumentId, 'canonical-doc');
     expect(first.authorName, 'Current creator');
     expect(first.category, 'Current category');
+
     collection = 'free';
     final second = (await repository.fetchFavourites(userId: 'user')).data!.single as PrismFavouriteWall;
-    expect(second.wallpaper.collections, <String>['free']);
+    expect(second.wallpaper.collections, <String>['premium']);
+    expect(canonical.calls, <String>['remote']);
+
+    // A fresh session re-hydrates and picks up updated canonical metadata.
+    final nextSession = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
+    final refreshed = (await nextSession.fetchFavourites(userId: 'user')).data!.single as PrismFavouriteWall;
+    expect(refreshed.wallpaper.collections, <String>['free']);
     expect(canonical.calls, <String>['remote', 'remote']);
     expect(firestore.writes, isEmpty);
   });
@@ -221,5 +231,139 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
     expect(result, hasLength(40));
     expect(canonical.calls, hasLength(4));
+  });
+
+  test('hydrating 65 Prism favourites performs at most 3 batched whereIn(30) queries', () async {
+    final wallsById = <String, Map<String, dynamic>>{
+      for (int i = 1; i <= 65; i++)
+        'wall-$i': <String, dynamic>{
+          'id': 'wall-$i',
+          'wallpaper_url': '',
+          'originalProtected': true,
+          'wallpaper_thumb': 'https://example.com/canonical-thumb-$i.jpg',
+          'review': true,
+          'collections': <String>['premium'],
+          'by': 'Creator $i',
+        },
+    };
+    final batchFirestore = FakeFirestoreClient(
+      onQuery: (spec) {
+        if (spec.collection != FirebaseCollections.walls) return const <FakeDocRow>[];
+        final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
+        final List<Object?> ids = idFilter.value! as List<Object?>;
+        return <FakeDocRow>[
+          for (final Object? id in ids)
+            if (wallsById[id] case final Map<String, dynamic> data) (id: 'doc-$id', data: data),
+        ];
+      },
+    );
+    final prismRepo = PrismWallpaperRepositoryImpl(
+      batchFirestore,
+      FakeFeedCacheLocalDataSource(),
+      FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+    );
+    final cache = PrismFavouriteHydrationCache();
+    final favourites = List<FavouriteWallEntity>.generate(65, (int i) => prismFav('wall-${i + 1}'));
+
+    final hydrated = await hydratePrismFavourites(favourites, prismRepo, cache: cache);
+
+    expect(hydrated, hasLength(65));
+    for (int i = 0; i < 65; i++) {
+      final wall = hydrated[i] as PrismFavouriteWall;
+      expect(wall.wallpaper.collections, <String>['premium']);
+      expect(wall.wallpaper.firestoreDocumentId, 'doc-wall-${i + 1}');
+      expect(wall.thumbnailUrl, 'https://example.com/canonical-thumb-${i + 1}.jpg');
+    }
+    expect(batchFirestore.querySpecs, hasLength(3));
+    for (final spec in batchFirestore.querySpecs) {
+      expect(spec.cachePolicy, FirestoreCachePolicy.memoryFirst);
+      final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
+      expect(idFilter.op, FirestoreFilterOp.whereIn);
+      expect((idFilter.value! as List<Object?>).length, lessThanOrEqualTo(30));
+    }
+
+    // Re-hydrating the same 65 walls hits the session cache with 0 Firestore queries.
+    final secondPass = await hydratePrismFavourites(favourites, prismRepo, cache: cache);
+    expect(secondPass, hasLength(65));
+    expect((secondPass.first as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+    expect(batchFirestore.querySpecs, hasLength(3));
+  });
+
+  test('already-canonical Prism favourites skip network hydration and seed the cache', () async {
+    final batchFirestore = FakeFirestoreClient();
+    final prismRepo = PrismWallpaperRepositoryImpl(
+      batchFirestore,
+      FakeFeedCacheLocalDataSource(),
+      FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+    );
+    final cache = PrismFavouriteHydrationCache();
+    const alreadyCanonical = PrismFavouriteWall(
+      id: 'wall-1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'wall-1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/canonical-thumb.jpg',
+        ),
+        review: true,
+        collections: <String>['premium'],
+        firestoreDocumentId: 'walls-doc-1',
+      ),
+    );
+
+    final hydrated = await hydratePrismFavourites(<FavouriteWallEntity>[alreadyCanonical], prismRepo, cache: cache);
+
+    expect(hydrated.single.id, 'wall-1');
+    expect(batchFirestore.querySpecs, isEmpty);
+    expect(cache.contains('wall-1'), isTrue);
+  });
+
+  test('confirmed misses are cached while transient lookup errors retry on the next pass', () async {
+    var offline = true;
+    final batchFirestore = FakeFirestoreClient(
+      onQuery: (spec) {
+        if (offline) throw StateError('offline');
+        return <FakeDocRow>[
+          (
+            id: 'doc-found',
+            data: <String, dynamic>{
+              'id': 'found',
+              'wallpaper_url': '',
+              'originalProtected': true,
+              'wallpaper_thumb': 'https://example.com/found-thumb.jpg',
+              'review': true,
+              'collections': <String>['premium'],
+            },
+          ),
+        ];
+      },
+    );
+    final prismRepo = PrismWallpaperRepositoryImpl(
+      batchFirestore,
+      FakeFeedCacheLocalDataSource(),
+      FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+    );
+    final cache = PrismFavouriteHydrationCache();
+    final favourites = <FavouriteWallEntity>[prismFav('found'), prismFav('deleted')];
+
+    // Offline attempt fails: neither ID is cached.
+    final offlineResult = await hydratePrismFavourites(favourites, prismRepo, cache: cache);
+    expect(offlineResult, hasLength(2));
+    expect(cache.contains('found'), isFalse);
+    expect(cache.contains('deleted'), isFalse);
+
+    // Online retry succeeds: found is hydrated, deleted is cached as confirmed miss.
+    offline = false;
+    final onlineResult = await hydratePrismFavourites(favourites, prismRepo, cache: cache);
+    expect((onlineResult[0] as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+    expect(onlineResult[1].thumbnailUrl, 'https://example.com/deleted-thumb.jpg');
+    expect(cache.contains('found'), isTrue);
+    expect(cache.contains('deleted'), isTrue);
+    final queriesAfterOnline = batchFirestore.querySpecs.length;
+
+    // Subsequent pass performs 0 queries for both found and confirmed-missing IDs.
+    await hydratePrismFavourites(favourites, prismRepo, cache: cache);
+    expect(batchFirestore.querySpecs.length, queriesAfterOnline);
   });
 }
