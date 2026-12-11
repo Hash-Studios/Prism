@@ -160,7 +160,9 @@ void main() {
       client: client,
     );
 
-    expect(client.writes.where((w) => w.data?['marketingPushes'] == false), hasLength(1));
+    expect(client.writes, hasLength(1));
+    expect(client.writes.single.data?['marketingPushes'], isFalse);
+    expect(client.writes.single.data?['fcmToken'], 'tok');
   });
 
   test('does not persist a token fetched after sign-out begins', () async {
@@ -251,7 +253,10 @@ void main() {
     expect(client.writes, hasLength(1));
     expect(client.writes.single.data?['notificationLocalizationVersion'], 2);
     expect(client.writes.single.data?['notificationLocalizationToken'], 'same-token');
-    expect(settings.get<String>('fcmTokenSynced'), 'uid1|same-token|digest_v2|posts:true|folders:true|topics:true');
+    expect(
+      settings.get<String>('fcmTokenSynced'),
+      'uid1|same-token|digest_v3|followers:true|marketing:true|posts:true|folders:true|topics:true',
+    );
   });
 
   test('writes localization version two with the current token', () async {
@@ -496,6 +501,8 @@ void main() {
       'notificationLocalizationToken': 'refreshed-token',
       'fcmTokenBindingVersion': 1,
       'fcmTokenBindingToken': 'refreshed-token',
+      'followerAlerts': true,
+      'marketingPushes': true,
       'postAlerts': true,
       'postAlertsToken': 'refreshed-token',
       'folderAlerts': true,
@@ -615,24 +622,37 @@ void main() {
     });
     tearDown(getIt.reset);
 
-    test('the same user and token restore the active binding across launches', () async {
+    test('the same user, token, and notification preferences skip redundant launch writes', () async {
       await sync('uid1', 'tok');
-      client.docs['usersv2/uid1/private']!['session']!['fcmToken'] = 'other-device';
+      expect(tokenWrites(), 1);
+
       await sync('uid1', 'tok');
 
-      expect(client.docs['usersv2/uid1/private']!['session']!['fcmToken'], 'tok');
-      expect(tokenWrites(), 2);
+      expect(tokenWrites(), 1);
+      expect(client.writes, hasLength(1));
     });
 
-    test('same-token sync restores the local topic opt-out after another device changes the session', () async {
+    test('same-token sync re-writes in one merged write when notification preferences change', () async {
       final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await sync('uid1', 'tok');
+      expect(tokenWrites(), 1);
+
       await settings.set('topicsSubscriber', false);
-      await sync('uid1', 'tok');
-      client.docs['usersv2/uid1/private']!['session']!['topicAlerts'] = true;
+      await settings.set('followersSubscriber', false);
+      await settings.set('recommendationsSubscriber', false);
 
       await sync('uid1', 'tok');
 
-      expect(client.docs['usersv2/uid1/private']!['session']!['topicAlerts'], isFalse);
+      expect(tokenWrites(), 2);
+      expect(client.writes, hasLength(2));
+      expect(client.writes.last.data?['topicAlerts'], isFalse);
+      expect(client.writes.last.data?['followerAlerts'], isFalse);
+      expect(client.writes.last.data?['postAlerts'], isFalse);
+      expect(client.writes.last.data?['marketingPushes'], isFalse);
+
+      // A subsequent launch with the same unchanged preferences writes nothing.
+      await sync('uid1', 'tok');
+      expect(client.writes, hasLength(2));
     });
 
     test('sign-out does not clear a different device token bound after this device synced', () async {
@@ -719,9 +739,9 @@ void main() {
       expect(client.writes.map((w) => w.collection), <String>['usersv2/uid1/private', 'usersv2/uid2/private']);
     });
 
-    test('after the synced token is cleared the same token writes again', () async {
+    test('after the synced token marker is cleared the same token writes again', () async {
       await sync('uid1', 'tok');
-      await FcmTokenService.instance.captureSyncedBinding();
+      await getIt<SettingsLocalDataSource>().delete('fcmTokenSynced');
       await sync('uid1', 'tok');
 
       expect(tokenWrites(), 2);
