@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -71,6 +72,7 @@ class ModerationThumb extends StatelessWidget {
             ? missing()
             : CachedNetworkImage(
                 imageUrl: url,
+                cacheManager: PrismImageCache.instance,
                 fit: BoxFit.cover,
                 placeholder: (_, _) => PrismSkeleton(
                   child: PrismBone(width: width, height: height, radius: 0),

@@ -443,7 +443,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                   });
                   app_state.prismUser.coverPhoto = null;
                   app_state.persistPrismUser();
-                  await _updateCurrentUser(<String, dynamic>{"coverPhoto": null}, 'profile.edit.removeCoverPhoto');
+                  await _updateCurrentUser(<String, dynamic>{'coverPhoto': null}, 'profile.edit.removeCoverPhoto');
                 }, l10n.corePopupCoverPhoto),
                 onChangePhoto: () => _pickImage((file) {
                   _pfp = file;
@@ -503,7 +503,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                                   });
                                   app_state.prismUser.bio = '';
                                   app_state.persistPrismUser();
-                                  await _updateCurrentUser(<String, dynamic>{"bio": ""}, 'profile.edit.clearBio');
+                                  await _updateCurrentUser(<String, dynamic>{'bio': ''}, 'profile.edit.clearBio');
                                 },
                                 l10n.coreBio,
                                 title: l10n.coreEditRemoveBioTitle,
@@ -534,7 +534,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                         app_state.prismUser.links = links;
                         app_state.persistPrismUser();
                         await _updateCurrentUser(<String, dynamic>{
-                          "links": app_state.prismUser.links,
+                          'links': app_state.prismUser.links,
                         }, 'profile.edit.removeLink');
                       }, l10n.coreEditProfileLink(_linkDisplayName(_link))),
                     ),

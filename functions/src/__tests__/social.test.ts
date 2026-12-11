@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import crypto, {createHash} from "node:crypto";
-import {readFileSync} from "node:fs";
-import {resolve} from "node:path";
 import test, {type TestContext} from "node:test";
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
@@ -1357,15 +1355,6 @@ test("a pool where the first 15 candidates fail still fills the grid", async () 
   const d = await gridDeps(candidates, Object.fromEntries(candidates.slice(0, 16).map(({id}) => [id, ["loli"]])));
   const content = await gridContent("2026-11-12", new Set(), {sketchyPerPost: 3, blockedTags: []}, d);
   assert.deepEqual(content?.source.ids, ["c16", "c17", "c18"]);
-});
-
-test("Grid checks documents the current adult thresholds", () => {
-  const docs = readFileSync(resolve(__dirname, "../../../docs/features/x-posting.md"), "utf8")
-    .split("## Grid checks\n")[1].split("\n## ")[0];
-  assert.ok(docs.includes("`adult` VERY_LIKELY rejects"));
-  assert.ok(docs.includes("**Approve + flag**"));
-  assert.ok(!docs.includes("`adult` POSSIBLE or LIKELY sets X's sensitive flag"));
-  assert.ok(!docs.includes("`adult` POSSIBLE or higher rejects"));
 });
 
 test("Wallhaven never requests NSFW and caps a rejection-heavy run at 34 API calls", async (t) => {

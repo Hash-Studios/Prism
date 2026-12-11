@@ -108,9 +108,7 @@ export class R2Storage {
       path: Buffer.from(response.headers.get("x-amz-meta-path64") ?? "", "base64url").toString(),
       gitSha: response.headers.get("x-amz-meta-gitsha") ?? "", uploadId: response.headers.get("x-amz-meta-uploadid") ?? ""};
   }
-  async get(kind: BucketKind, object: string) {
-    const response = await this.signed(kind, "GET", object);
-    if (!response.ok) throw new Error(`R2 GET failed (${response.status})`);
+  private async readBody(response: Response): Promise<Buffer> {
     const declaredSize = Number(response.headers.get("content-length"));
     if (!Number.isSafeInteger(declaredSize) || declaredSize < 1 || declaredSize > MAX_OBJECT_BYTES) {
       throw new Error("R2 object size is invalid");
@@ -130,6 +128,22 @@ export class R2Storage {
       chunks.push(value);
     }
     return Buffer.concat(chunks);
+  }
+  async get(kind: BucketKind, object: string) {
+    const response = await this.signed(kind, "GET", object);
+    if (!response.ok) throw new Error(`R2 GET failed (${response.status})`);
+    return this.readBody(response);
+  }
+  async getWithMeta(kind: BucketKind, object: string): Promise<{bytes: Buffer; sha256: string; contentType: string} | null> {
+    const response = await this.signed(kind, "GET", object);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`R2 GET failed (${response.status})`);
+    const bytes = await this.readBody(response);
+    return {
+      bytes,
+      sha256: response.headers.get("x-amz-meta-sha256") ?? "",
+      contentType: response.headers.get("content-type") ?? "",
+    };
   }
   async delete(kind: BucketKind, object: string) {
     const response = await this.signed(kind, "DELETE", object);

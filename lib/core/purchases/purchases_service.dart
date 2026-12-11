@@ -22,6 +22,16 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 
 enum _SubscriptionPersistResult { confirmed, mismatch, failed, stale }
 
+typedef _AppliedCustomerInfoSnapshot = ({
+  String userId,
+  bool loggedIn,
+  int identityRevision,
+  SubscriptionTier tier,
+  String activeEntitlements,
+  ActiveTrial? activeTrial,
+  PurchaseEntitlementStatus status,
+});
+
 /// Local store access is separate from the server confirmation required for paid account actions.
 enum PurchaseEntitlementStatus { serverConfirmed, guestSignInRequired, pending, none }
 
@@ -122,6 +132,18 @@ class PurchasesService {
   String? _lastPersistedUserId;
   String? _lastPersistedTier;
   DateTime? _lastPersistSubscriptionTime;
+  _AppliedCustomerInfoSnapshot? _lastAppliedCustomerInfo;
+
+  /// Forces the next non-forced customer info apply to run even when the snapshot is unchanged.
+  void invalidateAppliedCustomerInfo() => _lastAppliedCustomerInfo = null;
+
+  static bool _sameActiveTrial(ActiveTrial? a, ActiveTrial? b) =>
+      a?.productId == b?.productId && a?.endsAt == b?.endsAt && a?.willRenew == b?.willRenew;
+
+  static String _activeEntitlementsKey(CustomerInfo info) {
+    final List<String> keys = info.entitlements.active.keys.toList()..sort();
+    return keys.join(',');
+  }
 
   static const Set<String> _legacyGrandfatheredEntitlementKeys = <String>{
     PurchaseConstants.entitlementPremium,
@@ -151,6 +173,7 @@ class PurchasesService {
     _configured = true;
     _configuredUserId = userId;
     _identityRevision++;
+    _lastAppliedCustomerInfo = null;
     registerCustomerInfoListener();
   }
 
@@ -229,6 +252,7 @@ class PurchasesService {
       } else if (targetUserId.isNotEmpty && targetUserId != _configuredUserId) {
         _identityTransitionInProgress = true;
         _identityRevision++;
+        _lastAppliedCustomerInfo = null;
         await _clearTrialState(keepUserId: targetUserId);
         try {
           await _logIn(targetUserId);
@@ -480,6 +504,8 @@ class PurchasesService {
   }) async {
     final SubscriptionTier tier = tierFromCustomerInfo(info);
     final bool isPremium = tier.isPaid;
+    final String activeEntitlementsKey = _activeEntitlementsKey(info);
+    final ActiveTrial? nextTrial = activeTrialFrom(info);
     if (!_matchesSubscriptionIdentity(userId, identityRevision, loggedIn)) {
       return _cachedEntitlementStatus(forceSync);
     }
@@ -511,11 +537,26 @@ class PurchasesService {
       }
     }
 
+    final _AppliedCustomerInfoSnapshot? lastApplied = _lastAppliedCustomerInfo;
+    if (!forceSync &&
+        lastApplied != null &&
+        lastApplied.userId == userId &&
+        lastApplied.loggedIn == loggedIn &&
+        lastApplied.identityRevision == identityRevision &&
+        lastApplied.tier == tier &&
+        lastApplied.activeEntitlements == activeEntitlementsKey &&
+        _sameActiveTrial(lastApplied.activeTrial, nextTrial) &&
+        app_state.prismUser.premium == isPremium &&
+        app_state.prismUser.subscriptionTier == tier.name &&
+        _sameActiveTrial(activeTrial.value, nextTrial)) {
+      return lastApplied.status;
+    }
+
     _customerInfoApplies++;
     app_state.prismUser.premium = isPremium;
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
-    activeTrial.value = activeTrialFrom(info);
+    activeTrial.value = nextTrial;
     if (loggedIn && userId.isNotEmpty) {
       unawaited(
         _onCustomerInfo(info, userId: userId).catchError((Object error, StackTrace stackTrace) {
@@ -556,11 +597,25 @@ class PurchasesService {
     if (kDebugMode) {
       logger.d('Premium status: $isPremium');
     }
-    if (!isPremium) return PurchaseEntitlementStatus.none;
-    if (!loggedIn && userId.isEmpty) return PurchaseEntitlementStatus.guestSignInRequired;
-    return syncResult == _SubscriptionPersistResult.confirmed
-        ? PurchaseEntitlementStatus.serverConfirmed
-        : PurchaseEntitlementStatus.pending;
+    final PurchaseEntitlementStatus status = !isPremium
+        ? PurchaseEntitlementStatus.none
+        : (!loggedIn && userId.isEmpty)
+        ? PurchaseEntitlementStatus.guestSignInRequired
+        : (syncResult == _SubscriptionPersistResult.confirmed
+              ? PurchaseEntitlementStatus.serverConfirmed
+              : PurchaseEntitlementStatus.pending);
+    if (syncResult == _SubscriptionPersistResult.confirmed) {
+      _lastAppliedCustomerInfo = (
+        userId: userId,
+        loggedIn: loggedIn,
+        identityRevision: identityRevision,
+        tier: tier,
+        activeEntitlements: activeEntitlementsKey,
+        activeTrial: nextTrial,
+        status: status,
+      );
+    }
+    return status;
   }
 
   /// A paid purchase can sit on another RevenueCat app user ID, for example one an older build created anonymously.
@@ -686,6 +741,7 @@ class PurchasesService {
   Future<void> _logOutConfigured() async {
     _identityTransitionInProgress = true;
     _identityRevision++;
+    _lastAppliedCustomerInfo = null;
     await _clearTrialState();
     try {
       try {

@@ -50,7 +50,7 @@ TARGETS: list[tuple[str, str]] = [
 # config in Prism are hand-copied from the main checkout because Doppler is
 # path-scoped and fails from a worktree -- deleting one costs real human time to
 # restore, unlike everything above. lib/firebase_options.dart is a generated stub
-# (see AGENTS.md) that analysis/tests/debug builds depend on; it is gitignored but
+# (`make get` writes it) that analysis/tests/debug builds depend on; it is gitignored but
 # not a "cache" and regenerating it for real needs `flutterfire configure`.
 NEVER = (
     ".env",

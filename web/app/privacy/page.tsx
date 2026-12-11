@@ -381,7 +381,7 @@ export default function PrivacyPage() {
             <ul className="list-disc space-y-1 pl-5">
               <li>A page was viewed.</li>
               <li>
-                A Google Play, App Store, download page or APK link was clicked, or the Google Play QR code was shown.
+                A Google Play, App Store, download page or APK link was clicked, or the download QR code was shown.
               </li>
               <li>
                 A wallpaper was downloaded from a wallpaper page. Our server sends this count with the wallpaper ID and

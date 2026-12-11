@@ -1,5 +1,5 @@
 import { QrButton } from "@/components/ui/qr-button";
-import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
+import { APP_STORE_URL, PLAY_STORE_URL, SITE_URL } from "@/lib/site-config";
 
 function PlayStoreIcon() {
   return (
@@ -61,7 +61,7 @@ export function Hero() {
         </a>
 
         <QrButton
-          url={PLAY_STORE_URL}
+          url={`${SITE_URL}/download`}
           className="flex items-center text-lg justify-center font-semibold gap-2.5 py-2.5 px-5 rounded-xl sm:rounded-3xl transition-all shrink-0 cursor-pointer mx-0.5 bg-white/60 hover:bg-white text-black border-t-2 border-white shadow-lg shadow-black/5"
         />
       </div>

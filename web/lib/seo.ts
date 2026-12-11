@@ -19,7 +19,7 @@ export function getSoftwareApplicationSchema() {
     description:
       "Discover high-quality wallpapers and curated collections with Prism Wallpapers, a premium wallpaper app for Android and iOS.",
     downloadUrl: [PLAY_STORE_URL, APP_STORE_URL],
-    installUrl: PLAY_STORE_URL,
+    installUrl: `${SITE_URL}/download`,
     url: SITE_URL,
     offers: {
       "@type": "Offer",

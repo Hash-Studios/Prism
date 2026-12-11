@@ -1003,6 +1003,20 @@ void main() {
       await WallpaperService.setWallpaper('/tmp/wall.png', WallpaperTarget.lock, recordHistory: false);
       expect(store.items(), isEmpty);
     });
+
+    test('resolveToLocalFile reuses a retained prism original without touching the network', () async {
+      final File image = await assets.createImage('retained-prism.png');
+      final File retained = await OfflineAssetStore.instance.retain('prism:wall-retained', file: image);
+
+      final File resolved = await WallpaperService.resolveToLocalFile(
+        'https://bucket.r2.cloudflarestorage.com/originals/wall-retained.jpg?X-Amz-Signature=new',
+        allowNetwork: false,
+        wallpaperId: 'wall-retained',
+        wallpaperSource: WallpaperSource.prism,
+      );
+
+      expect(resolved.path, retained.path);
+    });
   });
 }
 

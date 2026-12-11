@@ -7,14 +7,21 @@ import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 
-/// How many tiles of a new page get their image fetched before the user scrolls to them.
-const int kPrefetchTileCount = 24;
+/// How many tiles of a new page get their image fetched before the user scrolls to them (~1 screen ahead).
+const int kPrefetchTileCount = 10;
 
 /// At most this many prefetch downloads run at once, across every grid.
 const int kPrefetchMaxConcurrent = 4;
 
 final Queue<Future<void> Function()> _pending = Queue<Future<void> Function()>();
 int _inFlight = 0;
+int _prefetchGeneration = 0;
+
+/// Cancels any queued or scheduled tile prefetches from earlier queries, tabs, or pages.
+void cancelPendingTilePrefetches() {
+  _prefetchGeneration++;
+  _pending.clear();
+}
 
 void _pump() {
   while (_inFlight < kPrefetchMaxConcurrent && _pending.isNotEmpty) {
@@ -42,8 +49,15 @@ int visibleTileCount(BuildContext context, int columns) {
 
 /// After the current frame, starts loading the thumbnails of [items] (skipping the first [skip], at most
 /// [kPrefetchTileCount]) at the decode height the grid uses, so they are in the image cache when their tiles build.
+/// When [cancelPrevious] is true (default), queued prefetches from earlier queries or tabs are cancelled first.
 /// Does nothing in Data saver mode.
-void prefetchTileImages(BuildContext context, List<FeedItemEntity> items, {required int memCacheHeight, int skip = 0}) {
+void prefetchTileImages(
+  BuildContext context,
+  List<FeedItemEntity> items, {
+  required int memCacheHeight,
+  int skip = 0,
+  bool cancelPrevious = true,
+}) {
   if (LowDataMode.enabled.value) {
     return;
   }
@@ -56,11 +70,15 @@ void prefetchTileImages(BuildContext context, List<FeedItemEntity> items, {requi
   if (urls.isEmpty) {
     return;
   }
+  if (cancelPrevious) {
+    cancelPendingTilePrefetches();
+  }
+  final int generation = _prefetchGeneration;
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!context.mounted || LowDataMode.enabled.value) return;
+    if (!context.mounted || LowDataMode.enabled.value || generation != _prefetchGeneration) return;
     for (final String url in urls) {
       _pending.add(() {
-        if (!context.mounted || LowDataMode.enabled.value) {
+        if (!context.mounted || LowDataMode.enabled.value || generation != _prefetchGeneration) {
           return Future<void>.value();
         }
         return precacheImage(tileImageProvider(url, memCacheHeight: memCacheHeight), context, onError: (_, _) {});

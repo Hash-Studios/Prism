@@ -40,7 +40,7 @@ void main() {
   testWidgets('a failed bootstrap shows a try again button that starts bootstrap again', (tester) async {
     await pumpSplash(tester, LoadStatus.failure);
 
-    expect(find.text("Prism could not start"), findsOneWidget);
+    expect(find.text('Prism could not start'), findsOneWidget);
     await tester.tap(find.text('Try again'));
 
     verify(

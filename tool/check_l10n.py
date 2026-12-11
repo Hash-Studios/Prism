@@ -41,6 +41,16 @@ def check():
         for key in catalog:
             if key.startswith('@') and not key.startswith('@@') and key[1:] not in keys:
                 raise ValueError(f'{path.name}: metadata without a message: {key}')
+    if 'preferred-supported-locales: [en]' not in (root / 'l10n.yaml').read_text():
+        raise ValueError('l10n.yaml must keep preferred-supported-locales: [en]')
+    for path in catalogs:
+        locale = path.stem.removeprefix('app_')
+        if locale == 'en':
+            continue
+        # Android folder names: id -> values-in, pt_BR -> values-pt-rBR.
+        android = {'id': 'in'}.get(locale, locale.replace('_', '-r'))
+        if not (root / f'android/app/src/main/res/values-{android}/strings.xml').is_file():
+            raise ValueError(f'{path.name}: missing android/app/src/main/res/values-{android}/strings.xml')
     print(f'Localization catalogs passed: {len(keys)} messages, {len(catalogs)} locales.')
 
 

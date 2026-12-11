@@ -27,7 +27,7 @@ class SharePrismScreen extends StatefulWidget {
 }
 
 class _SharePrismScreenState extends State<SharePrismScreen> {
-  String link = "";
+  String link = '';
   String? _linkOwner;
   bool _loading = false;
   bool _failed = false;

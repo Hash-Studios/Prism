@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { ApkDownloadLink, ApkReleaseDetails } from "@/components/download/apk-release-card";
-import { PlayStoreLink } from "@/components/download/play-store-link";
+import { AppStoreLink, PlayStoreLink } from "@/components/download/play-store-link";
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
-import { APP_NAME, OG_IMAGE, PLAY_STORE_URL, SITE_URL } from "@/lib/site-config";
+import { APP_NAME, APP_STORE_URL, OG_IMAGE, PLAY_STORE_URL, SITE_URL } from "@/lib/site-config";
 
-const title = `Download Prism for Android | ${APP_NAME}`;
+const title = `Download Prism for iPhone and Android | ${APP_NAME}`;
 const description =
-  "Get Prism on Google Play, or download the APK. The APK is the same app, signed by Google Play, with its SHA-256 for checking.";
+  "Get Prism on the App Store for iPhone or on Google Play for Android. On Android you can also download the APK, with its SHA-256 for checking.";
 
 export const metadata: Metadata = {
   title,
@@ -32,19 +32,31 @@ export default function DownloadPage() {
       <main className="min-h-screen bg-neutral-100 pt-32 pb-24 dark:bg-base-900">
         <div className="mx-auto w-full max-w-2xl px-4 sm:px-6">
           <h1 className="text-balance text-4xl font-bold tracking-tight text-black sm:text-5xl dark:text-white">
-            Get Prism for Android
+            Get Prism for iPhone and Android
           </h1>
           <p className="mt-4 max-w-xl text-pretty text-lg leading-relaxed text-neutral-600 dark:text-neutral-300">
-            Google Play is the easiest way to install Prism and keep it up to date. No Play Store on your phone? Download
-            the APK. It is the same app, signed by Google Play.
+            The App Store and Google Play are the easiest way to install Prism and keep it up to date. On Android with no
+            Play Store? Download the APK. It is the same app, signed by Google Play.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <AppStoreLink href={APP_STORE_URL} />
             <PlayStoreLink href={PLAY_STORE_URL} />
-            <ApkDownloadLink />
           </div>
 
           <div className="mt-12 grid gap-6">
+            <section aria-labelledby="apk-android-heading" className="px-1">
+              <h2 id="apk-android-heading" className="text-lg font-semibold text-black dark:text-white">
+                APK for Android only
+              </h2>
+              <p className="mt-2 leading-relaxed text-neutral-600 dark:text-neutral-300">
+                iPhone users install from the App Store. The APK works on Android phones only.
+              </p>
+              <div className="mt-4 flex">
+                <ApkDownloadLink />
+              </div>
+            </section>
+
             <ApkReleaseDetails />
 
             <section aria-labelledby="install-heading" className="px-1">

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
@@ -212,6 +213,7 @@ class _MonitorPreview extends StatelessWidget {
                   aspectRatio: 16 / 10,
                   child: CachedNetworkImage(
                     imageUrl: url,
+                    cacheManager: PrismImageCache.instance,
                     fit: BoxFit.cover,
                     fadeInDuration: const Duration(milliseconds: 150),
                     placeholder: (_, _) => ColoredBox(color: scheme.surfaceContainer),

@@ -4,7 +4,7 @@ import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
 import { seoMetadata } from "@/lib/seo-pages";
-import { GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
+import { APP_STORE_URL, GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
 export const metadata = seoMetadata("open-source-android-wallpaper-app");
 
@@ -24,7 +24,7 @@ const facts: Array<[string, React.ReactNode]> = [
     </>,
   ],
   ["Price", "Free to download. Prism Pro is optional."],
-  ["Get it", "Google Play, or the APK from GitHub Releases"],
+  ["Get it", "Google Play, the App Store, or the APK from GitHub Releases"],
   ["Built with", "Flutter and Dart, with Firebase"],
 ];
 
@@ -55,7 +55,7 @@ export default function OpenSourceAppPage() {
             </h1>
             <p className="mt-5 text-pretty text-lg leading-relaxed text-neutral-600 dark:text-neutral-300">
               Prism&apos;s code is public on GitHub under the BSD 3-Clause licence. The app is free to download from Google
-              Play, and Prism Pro is an optional subscription.
+              Play and the App Store, and Prism Pro is an optional subscription.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <PlayStoreLink href={PLAY_STORE_URL} />
@@ -73,6 +73,10 @@ export default function OpenSourceAppPage() {
               No Play Store?{" "}
               <a href="/download" className={link}>
                 Download the APK
+              </a>
+              . Also on iPhone:{" "}
+              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>
+                App Store
               </a>
             </p>
           </div>
