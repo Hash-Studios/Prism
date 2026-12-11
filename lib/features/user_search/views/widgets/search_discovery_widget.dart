@@ -8,6 +8,7 @@ import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart
 import 'package:Prism/features/user_search/views/widgets/search_discovery_sections.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -22,6 +23,9 @@ class SearchDiscoveryWidget extends StatelessWidget {
     required this.onTagPressed,
     this.header,
     this.dimmed = false,
+    this.focusNode,
+    this.selectedTagListenable,
+    this.primary,
     this.recentSearches = const <String>[],
     this.onRecentPressed,
     this.onClearRecents,
@@ -44,6 +48,15 @@ class SearchDiscoveryWidget extends StatelessWidget {
   /// Dims everything below [header] a little, while the search field has focus.
   final bool dimmed;
 
+  /// When provided, drives dimming locally via [ListenableBuilder] without rebuilding the parent screen on focus.
+  final FocusNode? focusNode;
+
+  /// When provided, drives selected tag highlighting locally via [ValueListenableBuilder] without rebuilding on typing.
+  final ValueListenable<TextEditingValue>? selectedTagListenable;
+
+  /// Forwarded to [SingleChildScrollView.primary] so an offstage discovery view detaches from [PrimaryScrollController].
+  final bool? primary;
+
   /// Called with the swatch the user taps in "Browse by colour". Without it the section is hidden.
   final void Function(PrismPaletteColor color)? onColorPressed;
 
@@ -58,48 +71,77 @@ class SearchDiscoveryWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Widget chips = selectedTagListenable != null
+        ? ValueListenableBuilder<TextEditingValue>(
+            valueListenable: selectedTagListenable!,
+            builder: (context, value, _) => _QueryChips(
+              recents: recentSearches,
+              onRecentPressed: onRecentPressed,
+              onClearRecents: onClearRecents,
+              tags: tags,
+              selectedTag: value.text,
+              onTagPressed: onTagPressed,
+            ),
+          )
+        : _QueryChips(
+            recents: recentSearches,
+            onRecentPressed: onRecentPressed,
+            onClearRecents: onClearRecents,
+            tags: tags,
+            selectedTag: selectedTag,
+            onTagPressed: onTagPressed,
+          );
+
+    final Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        chips,
+        const TrendingSection(),
+        const CategorySection(),
+        if (onColorPressed != null) ColourSection(onPressed: onColorPressed!),
+        const CreatorsSection(source: 'search'),
+        const FoldersDiscoverSection(),
+        const SizedBox(height: PrismSpace.xl),
+        Padding(
+          padding: PrismSpace.pageInsets,
+          child: PrismGroup(
+            children: <Widget>[
+              const _FindCreatorsRow(),
+              const _WallRequestsRow(),
+              if (onLiveWallsPressed != null) _LiveWallsRow(onPressed: onLiveWallsPressed!),
+              if (onDepthPressed != null) _DepthEffectRow(onPressed: onDepthPressed!),
+              if (onSpatialPressed != null) _SpatialSceneRow(onPressed: onSpatialPressed!),
+            ],
+          ),
+        ),
+        const SizedBox(height: PrismSpace.bottomBarClearance),
+      ],
+    );
+
     return SingleChildScrollView(
+      primary: primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           ?header,
-          AnimatedOpacity(
-            opacity: dimmed ? 0.55 : 1,
-            duration: context.motion(PrismDurations.fast),
-            curve: PrismCurves.enter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _QueryChips(
-                  recents: recentSearches,
-                  onRecentPressed: onRecentPressed,
-                  onClearRecents: onClearRecents,
-                  tags: tags,
-                  selectedTag: selectedTag,
-                  onTagPressed: onTagPressed,
-                ),
-                const TrendingSection(),
-                const CategorySection(),
-                if (onColorPressed != null) ColourSection(onPressed: onColorPressed!),
-                const CreatorsSection(source: 'search'),
-                const FoldersDiscoverSection(),
-                const SizedBox(height: PrismSpace.xl),
-                Padding(
-                  padding: PrismSpace.pageInsets,
-                  child: PrismGroup(
-                    children: <Widget>[
-                      const _FindCreatorsRow(),
-                      const _WallRequestsRow(),
-                      if (onLiveWallsPressed != null) _LiveWallsRow(onPressed: onLiveWallsPressed!),
-                      if (onDepthPressed != null) _DepthEffectRow(onPressed: onDepthPressed!),
-                      if (onSpatialPressed != null) _SpatialSceneRow(onPressed: onSpatialPressed!),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: PrismSpace.bottomBarClearance),
-              ],
+          if (focusNode != null)
+            ListenableBuilder(
+              listenable: focusNode!,
+              builder: (context, child) => AnimatedOpacity(
+                opacity: focusNode!.hasFocus ? 0.55 : 1,
+                duration: context.motion(PrismDurations.fast),
+                curve: PrismCurves.enter,
+                child: child,
+              ),
+              child: content,
+            )
+          else
+            AnimatedOpacity(
+              opacity: dimmed ? 0.55 : 1,
+              duration: context.motion(PrismDurations.fast),
+              curve: PrismCurves.enter,
+              child: content,
             ),
-          ),
         ],
       ),
     );

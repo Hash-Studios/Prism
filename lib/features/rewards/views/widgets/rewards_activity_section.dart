@@ -10,6 +10,7 @@ import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism/prism_section.dart';
 import 'package:Prism/core/widgets/prism/prism_skeleton.dart';
+import 'package:Prism/features/rewards/data/coin_history_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
@@ -40,6 +41,14 @@ class _RewardsActivitySectionState extends State<RewardsActivitySection> {
   @override
   void initState() {
     super.initState();
+    final List<CoinTransactionEntry>? cached = CoinHistoryRepository.cachedRecent(
+      user: app_state.prismUser,
+      balance: CoinsService.instance.balanceNotifier.value,
+    );
+    if (cached != null && cached.isNotEmpty) {
+      _items = cached;
+      _loading = false;
+    }
     CoinsService.instance.balanceNotifier.addListener(_load);
     _load();
   }
@@ -68,7 +77,11 @@ class _RewardsActivitySectionState extends State<RewardsActivitySection> {
         fresh: true,
       );
       if (!mounted || !identical(user, app_state.prismUser)) return;
-      setState(() => _items = rows.where((CoinTransactionEntry e) => e.delta != 0).toList(growable: false));
+      final List<CoinTransactionEntry> visible = rows
+          .where((CoinTransactionEntry e) => e.delta != 0)
+          .toList(growable: false);
+      CoinHistoryRepository.cacheRecent(visible, user: user, balance: CoinsService.instance.balanceNotifier.value);
+      setState(() => _items = visible);
     } catch (_) {
       if (!mounted) return;
       setState(() => _failed = true);
@@ -181,6 +194,20 @@ class _ActivityRow extends StatelessWidget {
   }
 }
 
+const int _maxActivityDateFormatCacheEntries = 32;
+final Map<String, DateFormat> _activityDateFormats = <String, DateFormat>{};
+
+DateFormat _activityDateFormat(String locale) {
+  final DateFormat? cached = _activityDateFormats[locale];
+  if (cached != null) return cached;
+  if (_activityDateFormats.length >= _maxActivityDateFormatCacheEntries) {
+    _activityDateFormats.remove(_activityDateFormats.keys.first);
+  }
+  final DateFormat created = DateFormat.yMMMd(locale);
+  _activityDateFormats[locale] = created;
+  return created;
+}
+
 String _relativeDate(AppLocalizations l10n, DateTime when, {required String locale, DateTime? now}) {
   final DateTime local = when.toLocal();
   final DateTime today = now ?? DateTime.now();
@@ -192,7 +219,7 @@ String _relativeDate(AppLocalizations l10n, DateTime when, {required String loca
   if (days <= 0) return l10n.economyToday;
   if (days == 1) return l10n.economyYesterday;
   if (days < 7) return l10n.economyDaysAgo(days);
-  return DateFormat.yMMMd(locale).format(local);
+  return _activityDateFormat(locale).format(local);
 }
 
 class _ActivitySkeleton extends StatelessWidget {

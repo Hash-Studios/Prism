@@ -1,7 +1,6 @@
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/features/shop/domain/shop_catalog.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:intl/intl.dart';
 
 /// A catalog reward stays pending until the server confirms it in inventory.
 class RankRewardProgress {
@@ -21,6 +20,30 @@ class RankRewardProgress {
       }}';
 }
 
+class _RankIndex {
+  _RankIndex(List<RankDef> ranks) : ranksById = <String, RankDef>{for (final RankDef r in ranks) r.id: r} {
+    final List<({ShopItem item, RankDef rank})> entries = <({ShopItem item, RankDef rank})>[];
+    for (final ShopItem item in shopCatalog) {
+      final String? rankId = item.rankReward;
+      if (rankId == null) continue;
+      final RankDef? milestone = ranksById[rankId];
+      if (milestone == null) continue;
+      entries.add((item: item, rank: milestone));
+    }
+    entries.sort(
+      (({ShopItem item, RankDef rank}) a, ({ShopItem item, RankDef rank}) b) => a.rank.min.compareTo(b.rank.min),
+    );
+    sortedRewards = List<({ShopItem item, RankDef rank})>.unmodifiable(entries);
+  }
+
+  final Map<String, RankDef> ranksById;
+  late final List<({ShopItem item, RankDef rank})> sortedRewards;
+}
+
+final Expando<_RankIndex> _rankIndexCache = Expando<_RankIndex>('rankProgressIndex');
+
+_RankIndex _rankIndexFor(List<RankDef> ranks) => _rankIndexCache[ranks] ??= _RankIndex(ranks);
+
 class RankProgress {
   RankProgress({required this.xp, required Set<String> owned, required this.config})
     : rank = config.rankFor(xp),
@@ -36,19 +59,19 @@ class RankProgress {
   int get remainingXp => nextRank == null ? 0 : (nextRank!.min - xp).clamp(0, nextRank!.min);
 
   static List<RankRewardProgress> _rewards(int xp, Set<String> owned, EconomyConfig config) {
-    final List<RankRewardProgress> result = <RankRewardProgress>[];
-    for (final ShopItem item in shopCatalog) {
-      final RankDef? milestone = config.xp.ranks.where((RankDef rank) => rank.id == item.rankReward).firstOrNull;
-      if (item.rankReward == null || milestone == null) continue;
-      result.add(
-        RankRewardProgress(item: item, rank: milestone, earned: xp >= milestone.min, owned: owned.contains(item.id)),
-      );
-    }
-    result.sort((RankRewardProgress a, RankRewardProgress b) => a.rank.min.compareTo(b.rank.min));
-    return List<RankRewardProgress>.unmodifiable(result);
+    final List<({ShopItem item, RankDef rank})> indexed = _rankIndexFor(config.xp.ranks).sortedRewards;
+    return List<RankRewardProgress>.unmodifiable(<RankRewardProgress>[
+      for (final ({ShopItem item, RankDef rank}) entry in indexed)
+        RankRewardProgress(
+          item: entry.item,
+          rank: entry.rank,
+          earned: xp >= entry.rank.min,
+          owned: owned.contains(entry.item.id),
+        ),
+    ]);
   }
 }
 
 String rankTitle(String id, AppLocalizations l10n) => shopRankName(id, l10n);
 
-String groupedXp(int value, AppLocalizations l10n) => NumberFormat.decimalPattern(l10n.localeName).format(value);
+String groupedXp(int value, AppLocalizations l10n) => formatLocalizedNumber(value, l10n);

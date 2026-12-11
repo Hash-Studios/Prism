@@ -185,6 +185,28 @@ void main() {
     expect(find.text(DashboardRoute.name), findsNothing);
   });
 
+  testWidgets('fast-path returning user navigates to dashboard on the first post-frame callback without double defer', (
+    tester,
+  ) async {
+    await storeOnboarded();
+    await storeObsoleteVersion('1.0.0');
+    await tester.pumpWidget(
+      BlocProvider<StartupBloc>.value(
+        value: bloc,
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+          builder: (context, child) => ObsoleteVersionGate(router: router, child: child!),
+        ),
+      ),
+    );
+    // Single frame after router initial match: SplashWidget mounts and navigates on its first post-frame callback.
+    await tester.pump();
+
+    expect(router.topRoute.name, DashboardRoute.name);
+  });
+
   testWidgets('an obsolete result before the scheduled fast-path navigation keeps the update screen', (tester) async {
     await storeOnboarded();
     await storeObsoleteVersion('1.0.0');
@@ -199,7 +221,6 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
     expect(router.topRoute.name, SplashWidgetRoute.name);
 
     await finishBootstrap(tester, Result.success(_config('99.0.0')));

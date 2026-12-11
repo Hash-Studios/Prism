@@ -18,7 +18,10 @@ final class WallRequestSheetEditing extends WallRequestSheetState {
 }
 
 final class WallRequestSheetBusy extends WallRequestSheetState {
-  const WallRequestSheetBusy();
+  const WallRequestSheetBusy({this.duplicate});
+
+  /// Set while upvoting a duplicate so the sheet stays on the duplicate card instead of flashing back to the form.
+  final WallRequestSheetDuplicate? duplicate;
 }
 
 /// A close open request exists. The sheet offers "Upvote this instead".
@@ -79,7 +82,14 @@ class WallRequestSheetCubit extends Cubit<WallRequestSheetState> {
       emit(WallRequestSheetDone(request, upvoted: request.voted));
       return;
     }
-    emit(const WallRequestSheetBusy());
+    emit(
+      WallRequestSheetBusy(
+        duplicate: WallRequestSheetDuplicate(
+          request.copyWith(voted: true, voteCount: request.voteCount + 1),
+          exact: current.exact,
+        ),
+      ),
+    );
     try {
       final int count = await _repository.setVote(request.id, vote: true);
       analytics.track(WallRequestDuplicateUpvotedEvent(exact: current.exact));

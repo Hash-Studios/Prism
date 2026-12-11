@@ -96,7 +96,6 @@ class _FolderSheetState extends State<FolderSheet> {
 
   /// Folders made in this sheet, newest first. They show above the other folders.
   final List<String> _createdIds = <String>[];
-  bool _creating = false;
   String? _createError;
 
   String get _key => folderItemKey(widget.wall);
@@ -182,10 +181,10 @@ class _FolderSheetState extends State<FolderSheet> {
     });
   }
 
-  Future<void> _create() async {
+  void _create() {
     final String? name = normalizeFolderName(_name.text);
-    if (name == null || _creating || _closing || _page != _FolderSheetPage.create) return;
-    final route = ModalRoute.of(context);
+    if (name == null || _closing || _page != _FolderSheetPage.create) return;
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
     if (route == null || !route.isCurrent) return;
     final FoldersBloc bloc = context.read<FoldersBloc>();
     if (!_isOwner(bloc)) {
@@ -194,32 +193,51 @@ class _FolderSheetState extends State<FolderSheet> {
     }
     final AppLocalizations l10n = context.l10n;
     final String folderId = newFolderId();
-    setState(() => _creating = true);
-    final bool ok = await bloc.run(
+    final Future<bool> pending = bloc.run(
       (id) => FoldersEvent.createRequested(name: name, folderId: folderId, operationId: id),
     );
-    if (ok) unawaited(analytics.track(const FolderCreatedEvent(source: 'sheet', withWall: false)));
-    if (!mounted || _closing || !route.isActive) return;
+    PrismHaptics.success();
+    _name.clear();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _createdIds.insert(0, folderId);
+      _ticks[folderId] = true;
+      _page = _FolderSheetPage.folders;
+      _createError = null;
+    });
+    unawaited(_reconcileCreate(pending, bloc: bloc, route: route, folderId: folderId, name: name, l10n: l10n));
+  }
+
+  Future<void> _reconcileCreate(
+    Future<bool> pending, {
+    required FoldersBloc bloc,
+    required ModalRoute<Object?> route,
+    required String folderId,
+    required String name,
+    required AppLocalizations l10n,
+  }) async {
+    final bool ok = await pending;
+    if (ok) {
+      unawaited(analytics.track(const FolderCreatedEvent(source: 'sheet', withWall: false)));
+      return;
+    }
+    if (!mounted || _closing || !route.isActive) {
+      if (_isOwner(bloc)) toasts.error(l10n.foldersCreateFailed);
+      return;
+    }
     if (!_isOwner(bloc)) {
       _close();
       return;
     }
-    if (!ok) {
-      PrismHaptics.error();
-      setState(() {
-        _creating = false;
-        _createError = l10n.foldersCreateFailed;
-      });
-      return;
-    }
-    PrismHaptics.success();
-    _name.clear();
+    PrismHaptics.error();
+    _name.text = name;
+    _name.selection = TextSelection.collapsed(offset: name.length);
     setState(() {
-      _creating = false;
-      _createdIds.insert(0, folderId);
-      _ticks[folderId] = true;
+      _createdIds.remove(folderId);
+      _ticks.remove(folderId);
+      _page = _FolderSheetPage.create;
+      _createError = l10n.foldersCreateFailed;
     });
-    _showPage(_FolderSheetPage.folders);
   }
 
   Future<void> _done() async {
@@ -344,7 +362,6 @@ class _FolderSheetState extends State<FolderSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _FolderSheetHeader(title: l10n.foldersAddToFolder, onClose: _close),
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
@@ -377,12 +394,6 @@ class _FolderSheetState extends State<FolderSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _FolderSheetHeader(
-          title: l10n.foldersNewFolder,
-          subpage: true,
-          onBack: _creating ? null : () => _showPage(_FolderSheetPage.folders),
-          onClose: _close,
-        ),
         Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(PrismSpace.xl, PrismSpace.md, PrismSpace.xl, 0),
@@ -396,13 +407,12 @@ class _FolderSheetState extends State<FolderSheet> {
                   controller: _name,
                   hint: l10n.foldersNameHint,
                   autofocus: true,
-                  enabled: !_creating,
                   error: _createError,
                   inputFormatters: <TextInputFormatter>[LengthLimitingTextInputFormatter(folderNameMaxLength)],
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => unawaited(_create()),
-                  suffix: _name.text.isEmpty || _creating
+                  onSubmitted: (_) => _create(),
+                  suffix: _name.text.isEmpty
                       ? null
                       : PrismIconButton(
                           icon: Icons.cancel_rounded,
@@ -421,9 +431,8 @@ class _FolderSheetState extends State<FolderSheet> {
           child: PrismButton(
             label: l10n.foldersCreateFolder,
             expand: true,
-            loading: _creating,
             haptic: false,
-            onPressed: hasName ? () => unawaited(_create()) : null,
+            onPressed: hasName ? _create : null,
           ),
         ),
       ],
@@ -432,7 +441,9 @@ class _FolderSheetState extends State<FolderSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = context.l10n;
     final Duration duration = context.motion(PrismDurations.base);
+    final bool onCreate = _page == _FolderSheetPage.create;
     return BlocConsumer<FoldersBloc, FoldersState>(
       listenWhen: (previous, current) =>
           previous.userId != current.userId ||
@@ -448,30 +459,44 @@ class _FolderSheetState extends State<FolderSheet> {
       },
       builder: (context, state) => Material(
         type: MaterialType.transparency,
-        child: AnimatedSize(
-          duration: duration,
-          curve: PrismCurves.sheet,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: duration,
-            switchInCurve: PrismCurves.enter,
-            switchOutCurve: PrismCurves.exit,
-            layoutBuilder: (current, previous) =>
-                Stack(alignment: Alignment.topCenter, children: <Widget>[...previous, ?current]),
-            transitionBuilder: (child, animation) {
-              final bool incoming = child.key == ValueKey<_FolderSheetPage>(_page);
-              final bool forward = _page == _FolderSheetPage.create;
-              final double dx = incoming == forward ? 0.25 : -0.25;
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(animation),
-                  child: child,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _FolderSheetHeader(
+              title: onCreate ? l10n.foldersNewFolder : l10n.foldersAddToFolder,
+              subpage: onCreate,
+              onBack: onCreate ? () => _showPage(_FolderSheetPage.folders) : null,
+              onClose: _close,
+            ),
+            Flexible(
+              child: AnimatedSize(
+                duration: duration,
+                curve: PrismCurves.sheet,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: PrismCurves.enter,
+                  switchOutCurve: PrismCurves.exit,
+                  layoutBuilder: (current, previous) =>
+                      Stack(alignment: Alignment.topCenter, children: <Widget>[...previous, ?current]),
+                  transitionBuilder: (child, animation) {
+                    final bool incoming = child.key == ValueKey<_FolderSheetPage>(_page);
+                    final bool forward = _page == _FolderSheetPage.create;
+                    final double dx = incoming == forward ? 0.25 : -0.25;
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: onCreate ? _createPage(context) : _foldersPage(context, state),
                 ),
-              );
-            },
-            child: _page == _FolderSheetPage.folders ? _foldersPage(context, state) : _createPage(context),
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );

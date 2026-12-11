@@ -143,6 +143,7 @@ void main() {
     await getIt.reset();
     AnalyticsRuntime.reset();
     aw.AsyncWallpaper.debugResetClient();
+    WallpaperService.resetCapabilitiesCache();
     await assets.dispose();
   });
 

@@ -244,18 +244,21 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
     // An unknown list would drop every follower notification from the cache for good. Sync again later.
     if (!isCurrentSession() || blocked is! KnownBlockedCreators) return false;
 
-    if (blocked.uids.isNotEmpty) {
-      await notificationsLocal.removeWhere(
-        (InAppNotificationEntity item) => _isNotificationFromBlockedCreator(item, blocked),
-      );
-    }
-    if (!isCurrentSession()) return false;
     if (!force &&
         lastFetchTime != null &&
         !lastFetchTime.isAfter(nowUtc) &&
         nowUtc.difference(lastFetchTime) < _persistedSyncCooldown) {
-      return true;
+      if (blocked.uids.isNotEmpty) {
+        await notificationsLocal.removeWhere(
+          (InAppNotificationEntity item) => _isNotificationFromBlockedCreator(item, blocked),
+        );
+      }
+      return isCurrentSession();
     }
+
+    final bool Function(InAppNotificationEntity item)? prunePredicate = blocked.uids.isEmpty
+        ? null
+        : (InAppNotificationEntity item) => _isNotificationFromBlockedCreator(item, blocked);
 
     if (force || lastFetchTime == null || lastFetchTime.isAfter(nowUtc)) {
       final DateTime fetchFloor = await tombstones.fetchFloor(nowUtc.subtract(const Duration(days: 30)));
@@ -269,13 +272,14 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
         _filterBlockedActors(snap.map(toJsonMap).map(_toEntity).toList(growable: false), blocked),
       );
       if (!isCurrentSession()) return false;
-      await notificationsLocal.replaceAllPreservingReadState(
-        entities,
+      await notificationsLocal.applySyncResult(
+        incoming: entities,
+        replaceAll: true,
+        fetchedAtUtc: nowUtc,
+        prunePredicate: prunePredicate,
         filterRemoved: tombstones.withoutRemoved,
         isCurrentSession: isCurrentSession,
       );
-      if (!isCurrentSession()) return false;
-      await notificationsLocal.setLastFetchAtUtc(nowUtc);
       if (!isCurrentSession()) return false;
       return true;
     }
@@ -289,11 +293,13 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
       _filterBlockedActors(snap.map(toJsonMap).map(_toEntity).toList(growable: false), blocked),
     );
     if (!isCurrentSession()) return false;
-    if (entities.isNotEmpty) {
-      await notificationsLocal.upsertAll(entities);
-    }
-    if (!isCurrentSession()) return false;
-    await notificationsLocal.setLastFetchAtUtc(nowUtc);
+    await notificationsLocal.applySyncResult(
+      incoming: entities,
+      replaceAll: false,
+      fetchedAtUtc: nowUtc,
+      prunePredicate: prunePredicate,
+      isCurrentSession: isCurrentSession,
+    );
     if (!isCurrentSession()) return false;
     return true;
   } on FirestoreError catch (e) {

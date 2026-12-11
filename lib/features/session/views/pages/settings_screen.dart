@@ -64,7 +64,7 @@ import 'package:Prism/main.dart' as main;
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, visibleForTesting;
+import 'package:flutter/foundation.dart' show compute, defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -110,18 +110,22 @@ String formatStorageBytes(AppLocalizations l10n, int bytes) {
   return l10n.accountStorageSizeGigabytes(number.format(bytes / (1024 * 1024 * 1024)));
 }
 
+int _computeImageCacheBytesInIsolate(String tempPath) {
+  int total = 0;
+  for (final String name in const <String>['libCachedImageData', 'prism_images', 'prism_full', tintedWallpaperFolder]) {
+    final Directory dir = Directory(path.join(tempPath, name));
+    if (!dir.existsSync()) continue;
+    for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
+      if (entry is File) total += entry.lengthSync();
+    }
+  }
+  return total;
+}
+
 Future<int?> _imageCacheBytes() async {
   try {
     final Directory temp = await getTemporaryDirectory();
-    int total = 0;
-    for (final String name in <String>['libCachedImageData', 'prism_images', 'prism_full', tintedWallpaperFolder]) {
-      final Directory dir = Directory(path.join(temp.path, name));
-      if (!await dir.exists()) continue;
-      await for (final FileSystemEntity entry in dir.list(recursive: true, followLinks: false)) {
-        if (entry is File) total += await entry.length();
-      }
-    }
-    return total;
+    return await compute(_computeImageCacheBytesInIsolate, temp.path);
   } catch (_) {
     return null;
   }
@@ -162,6 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _iosShortcuts = false;
   bool _dayNight = false;
   bool _iosWidgets = false;
+  bool _capabilitiesRebuildScheduled = false;
   int? _imageCacheSize;
   int? _downloads;
   int? _savedOfflineSize;
@@ -189,59 +194,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showAi = AiContentFilter.showsAi(_settingsLocal);
     final String storedTarget = _settingsLocal.get<String>(PersistenceKeys.defaultApplyTarget, defaultValue: 'ask');
     _defaultApplyTarget = _applyTargetKeys.contains(storedTarget) ? storedTarget : 'ask';
-    _loadStorageStats();
-    unawaited(_loadAdPrivacyChoices());
-    if (defaultTargetPlatform == TargetPlatform.iOS) unawaited(_loadIosShortcutsSupport());
-    unawaited(_loadDayNightSupport());
-    unawaited(_loadIosWidgetsSupport());
+    unawaited(_loadStorageStats());
+    _loadCapabilities();
   }
 
-  Future<void> _loadDayNightSupport() async {
-    final bool supported = await dayNightSupported();
-    if (!mounted || !supported) return;
-    setState(() => _dayNight = true);
-  }
-
-  Future<void> _loadIosWidgetsSupport() async {
-    final bool supported = await iosSupportsWidgets();
-    if (!mounted || !supported) return;
-    setState(() => _iosWidgets = true);
-  }
-
-  Future<void> _loadIosShortcutsSupport() async {
-    final bool supported = await iosSupportsShortcuts();
-    if (!mounted || !supported) return;
-    setState(() => _iosShortcuts = true);
-  }
-
-  Future<void> _loadAdPrivacyChoices() async {
-    final bool required = await AdConsent.instance.privacyOptionsRequired();
-    if (!mounted || !required) return;
-    setState(() => _adPrivacyChoices = true);
-  }
-
-  void _loadStorageStats() {
-    unawaited(_loadImageAndDownloadStats());
-    unawaited(_loadSavedOfflineSize());
-  }
-
-  Future<void> _loadImageAndDownloadStats() async {
-    final int? images = await _imageCacheBytes();
-    final int? downloads = await _downloadsCount();
-    if (!mounted) return;
-    setState(() {
-      _imageCacheSize = images;
-      _downloads = downloads;
+  void _scheduleCapabilitiesRebuild() {
+    if (_capabilitiesRebuildScheduled || !mounted) return;
+    _capabilitiesRebuildScheduled = true;
+    scheduleMicrotask(() {
+      _capabilitiesRebuildScheduled = false;
+      if (mounted) setState(() {});
     });
   }
 
-  Future<void> _loadSavedOfflineSize() async {
+  void _loadCapabilities() {
+    void load(Future<bool> check, void Function() onSupported) {
+      unawaited(
+        check.then((bool supported) {
+          if (!mounted || !supported) return;
+          onSupported();
+          _scheduleCapabilitiesRebuild();
+        }, onError: (Object _) {}),
+      );
+    }
+
+    load(AdConsent.instance.privacyOptionsRequired(), () => _adPrivacyChoices = true);
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      load(iosSupportsShortcuts(), () => _iosShortcuts = true);
+    }
+    load(dayNightSupported(), () => _dayNight = true);
+    load(iosSupportsWidgets(), () => _iosWidgets = true);
+  }
+
+  Future<void> _loadStorageStats() async {
+    final List<int?> results = await Future.wait<int?>(<Future<int?>>[
+      _imageCacheBytes(),
+      _downloadsCount(),
+      _readSavedOfflineSize(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _imageCacheSize = results[0];
+      _downloads = results[1];
+      _savedOfflineSize = results[2];
+    });
+  }
+
+  Future<int?> _readSavedOfflineSize() async {
     try {
-      final int savedOffline = await _cacheMaintenance.retainedAssetBytes();
-      if (!mounted) return;
-      setState(() => _savedOfflineSize = savedOffline);
+      return await _cacheMaintenance.retainedAssetBytes();
     } catch (error, stackTrace) {
       logger.w('Could not read saved offline storage size.', error: error, stackTrace: stackTrace);
+      return null;
     }
   }
 

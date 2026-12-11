@@ -32,6 +32,9 @@ class _LocalHistoryList {
   List<HistoryWall>? _cache;
   Future<void>? _tail;
   int _clearVersion = 0;
+  int _revision = 0;
+
+  int get revision => _revision;
 
   List<HistoryWall> read() {
     final List<HistoryWall>? cached = _cache;
@@ -54,6 +57,7 @@ class _LocalHistoryList {
 
   Future<void> clear({Future<void> Function()? afterClear}) {
     _clearVersion++;
+    _revision++;
     _cache = const <HistoryWall>[];
     return serialize(() async {
       try {
@@ -75,6 +79,7 @@ class _LocalHistoryList {
       final List<HistoryWall> next = transform(read());
       await _settings.set(_key, jsonEncode(next.map((item) => item.toJson()).toList(growable: false)));
       if (!current()) return null;
+      _revision++;
       return _cache = List<HistoryWall>.unmodifiable(next);
     });
   }
@@ -87,6 +92,9 @@ class RecentlyViewedStore extends ChangeNotifier {
 
   final SettingsLocalDataSource _settings;
   final _LocalHistoryList _list;
+  int _settingsRevision = 0;
+
+  int get revision => _list.revision + _settingsRevision;
 
   /// The Save viewing history setting. On by default.
   bool get enabled => _settings.get<bool>(PersistenceKeys.viewedHistoryEnabled, defaultValue: true);
@@ -94,6 +102,7 @@ class RecentlyViewedStore extends ChangeNotifier {
   /// Turning it off also clears the list.
   Future<void> setEnabled(bool value) async {
     await _settings.set(PersistenceKeys.viewedHistoryEnabled, value);
+    _settingsRevision++;
     if (!value) {
       await clear();
     } else {
@@ -144,6 +153,8 @@ class SyncedHistoryStore extends ChangeNotifier {
 
   /// Capture before an asynchronous action, then compare before recording its completion.
   (String, int) get recordingSession => (_ownerId(), _accountEpoch);
+
+  int get revision => _list.revision;
 
   List<HistoryWall> items() => _list.read();
 
@@ -314,29 +325,33 @@ class SyncedHistoryStore extends ChangeNotifier {
     required String sourceTag,
   }) async {
     final String path = collectionFor(uid);
-    final List<void Function(FirestoreBatch batch)> writes = <void Function(FirestoreBatch batch)>[
-      for (final HistoryWall entry in upserts)
-        (batch) {
-          final HistoryWall? latest = items().where((item) => item.key == entry.key).firstOrNull;
-          if (latest != null) batch.setDoc(path, latest.key, latest.toDoc());
-        },
-      for (final String key in deletes)
-        (batch) {
-          if (!items().any((item) => item.key == key)) batch.deleteDoc(path, key);
-        },
-    ];
+    final List<void Function(FirestoreBatch batch, Map<String, HistoryWall> byKey)> writes =
+        <void Function(FirestoreBatch batch, Map<String, HistoryWall> byKey)>[
+          for (final HistoryWall entry in upserts)
+            (batch, byKey) {
+              final HistoryWall? latest = byKey[entry.key];
+              if (latest != null) batch.setDoc(path, latest.key, latest.toDoc());
+            },
+          for (final String key in deletes)
+            (batch, byKey) {
+              if (!byKey.containsKey(key)) batch.deleteDoc(path, key);
+            },
+        ];
     final List<Future<void>> pending = <Future<void>>[];
     for (int start = 0; start < writes.length; start += _maxBatchWrites) {
       if (!_current(uid, epoch)) break;
-      final Iterable<void Function(FirestoreBatch batch)> chunk = writes.sublist(
+      final List<void Function(FirestoreBatch batch, Map<String, HistoryWall> byKey)> chunk = writes.sublist(
         start,
         math.min(start + _maxBatchWrites, writes.length),
       );
       pending.add(
         _firestore.runBatch((batch) async {
           if (!_current(uid, epoch)) return;
+          final Map<String, HistoryWall> byKey = <String, HistoryWall>{
+            for (final HistoryWall item in items()) item.key: item,
+          };
           for (final write in chunk) {
-            write(batch);
+            write(batch, byKey);
           }
         }, sourceTag: sourceTag),
       );

@@ -1075,4 +1075,58 @@ void main() {
     expect(latest?['revision'], 2);
     expect(latest?['status'], 'synced');
   });
+
+  test('a permanently rejected blockUser immediately rolls back blockedCreatorsSubject', () async {
+    final repo = createRepository();
+    sessionUsers.add(profileUser(id: 'me'));
+    await client.watchStarted.future;
+    client.snapshots.add(<FakeDocRow>[_blocked('existing-blocked', '')]);
+    await _knownUids(repo).firstWhere((uids) => uids.contains('existing-blocked'));
+
+    final Completer<void> callStarted = Completer<void>();
+    final Completer<void> rejectCall = Completer<void>();
+    fakeFunctions.onCall = (name, parameters) async {
+      callStarted.complete();
+      await rejectCall.future;
+      throw cf.FirebaseFunctionsException(code: 'permission-denied', message: 'Cannot block');
+    };
+
+    final Future<Result<void>> pending = repo.blockUser(targetUserId: 'target-user');
+    await callStarted.future;
+    // Optimistically hidden while server call is in flight.
+    expect(_uids(repo.blockedCreators), <String>{'existing-blocked', 'target-user'});
+
+    rejectCall.complete();
+    final Result<void> result = await pending;
+    expect(result.isFailure, isTrue);
+    // Must immediately roll back _blockedCreatorsSubject so target-user is NOT stuck hidden!
+    expect(_uids(repo.blockedCreators), <String>{'existing-blocked'});
+  });
+
+  test('a permanently rejected unblockUser immediately rolls back blockedCreatorsSubject', () async {
+    final repo = createRepository();
+    sessionUsers.add(profileUser(id: 'me'));
+    await client.watchStarted.future;
+    client.snapshots.add(<FakeDocRow>[_blocked('target-user', '')]);
+    await _knownUids(repo).firstWhere((uids) => uids.contains('target-user'));
+
+    final Completer<void> callStarted = Completer<void>();
+    final Completer<void> rejectCall = Completer<void>();
+    fakeFunctions.onCall = (name, parameters) async {
+      callStarted.complete();
+      await rejectCall.future;
+      throw cf.FirebaseFunctionsException(code: 'invalid-argument', message: 'Rejected unblock');
+    };
+
+    final Future<Result<void>> pending = repo.unblockUser(targetUserId: 'target-user');
+    await callStarted.future;
+    // Optimistically unblocked while server call is in flight.
+    expect(_uids(repo.blockedCreators), isEmpty);
+
+    rejectCall.complete();
+    final Result<void> result = await pending;
+    expect(result.isFailure, isTrue);
+    // Must immediately roll back _blockedCreatorsSubject so target-user stays blocked!
+    expect(_uids(repo.blockedCreators), <String>{'target-user'});
+  });
 }

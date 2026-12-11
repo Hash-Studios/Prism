@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
@@ -20,13 +22,19 @@ class _RowsRepository extends FakeUserBlockRepository {
 
   Result<List<BlockedUserListRow>> result;
   final List<String> unblocked = <String>[];
+  int fetchCalls = 0;
+  Future<Result<void>> Function(String targetUserId)? onUnblock;
 
   @override
-  Future<Result<List<BlockedUserListRow>>> fetchBlockedUsersList() async => result;
+  Future<Result<List<BlockedUserListRow>>> fetchBlockedUsersList() async {
+    fetchCalls++;
+    return result;
+  }
 
   @override
   Future<Result<void>> unblockUser({required String targetUserId}) async {
     unblocked.add(targetUserId);
+    if (onUnblock != null) return onUnblock!(targetUserId);
     result = Result.success(const <BlockedUserListRow>[]);
     return Result.success(null);
   }
@@ -200,6 +208,69 @@ void main() {
     expect(played, <Object?>['tap', 'success']);
     expect(repo.unblocked, <String>['u9']);
     expect(toasts, contains('Unblocked'));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('unblock removes row at 0ms without refetching fetchBlockedUsersList', (tester) async {
+    final Completer<Result<void>> pending = Completer<Result<void>>();
+    final repo = await pumpScreen(
+      tester,
+      Result.success(const <BlockedUserListRow>[
+        BlockedUserListRow(blockedUid: 'u1', blockedUsername: 'maya'),
+        BlockedUserListRow(blockedUid: 'u2', blockedUsername: 'sam_k'),
+      ]),
+    );
+    repo.onUnblock = (_) => pending.future;
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repo.fetchCalls, 1);
+
+    await tester.tap(find.text('Unblock').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.descendant(of: find.byType(PrismSheetBody), matching: find.text('Unblock')));
+    await tester.pump();
+
+    // Removed immediately at 0ms while unblockUser is still pending on network!
+    expect(find.text('@maya'), findsNothing);
+    expect(find.text('@sam_k'), findsOneWidget);
+    expect(repo.fetchCalls, 1, reason: 'must never refetch list on unblock');
+
+    pending.complete(Result.success(null));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repo.fetchCalls, 1, reason: 'still zero refetches after server confirms');
+    expect(find.text('@maya'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('permanent unblock rejection rolls back row to its original index and shows error toast', (tester) async {
+    final Completer<Result<void>> pending = Completer<Result<void>>();
+    final repo = await pumpScreen(
+      tester,
+      Result.success(const <BlockedUserListRow>[
+        BlockedUserListRow(blockedUid: 'u1', blockedUsername: 'first_user'),
+        BlockedUserListRow(blockedUid: 'u2', blockedUsername: 'middle_user'),
+        BlockedUserListRow(blockedUid: 'u3', blockedUsername: 'last_user'),
+      ]),
+    );
+    repo.onUnblock = (_) => pending.future;
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Unblock').at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.descendant(of: find.byType(PrismSheetBody), matching: find.text('Unblock')));
+    await tester.pump();
+
+    expect(find.text('@middle_user'), findsNothing);
+
+    pending.complete(Result.error(const ServerFailure('Rejected by server')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('@middle_user'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('@first_user')).dy, lessThan(tester.getTopLeft(find.text('@middle_user')).dy));
+    expect(tester.getTopLeft(find.text('@middle_user')).dy, lessThan(tester.getTopLeft(find.text('@last_user')).dy));
+    expect(toasts, isNotEmpty);
+    expect(repo.fetchCalls, 1);
     await tester.pump(const Duration(seconds: 2));
   });
 }

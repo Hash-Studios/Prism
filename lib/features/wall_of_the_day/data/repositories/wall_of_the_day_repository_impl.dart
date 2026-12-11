@@ -27,6 +27,7 @@ import 'package:Prism/features/wall_of_the_day/domain/entities/wotd_past_pick.da
 import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: WallOfTheDayRepository)
@@ -56,30 +57,46 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
 
   @override
   Future<Result<WallOfTheDayEntity?>> fetchToday({bool forceRefresh = false}) async {
-    final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
-    if (blocked is! KnownBlockedCreators) return Result.success(null);
+    final DateTime todayUtc = DateTime.now().toUtc();
+    final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
     if (!forceRefresh) {
-      final DateTime todayUtc = DateTime.now().toUtc();
       final _CachedPick? mem = _cached;
       if (mem != null && _isSameCalendarDayUtc(mem.featuredDayUtc, todayUtc)) {
+        final BlockedCreators blocked = await blockedFuture;
+        if (blocked is! KnownBlockedCreators) return Result.success(null);
         if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
         return Result.success(_visibleForCaller(mem.entity, mem.authorUid, blocked));
       }
       final _CachedPick? disk = await _readCachedTodayEntry(todayUtc);
-      if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
       if (disk != null) {
+        final BlockedCreators blocked = await blockedFuture;
+        if (blocked is! KnownBlockedCreators) return Result.success(null);
+        if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
         _cached = disk;
         return Result.success(_visibleForCaller(disk.entity, disk.authorUid, blocked));
       }
     }
+    final Future<({WallOfTheDayFirestorePointer? pointer, Object? error})> pointerFuture = _firestoreClient
+        .getById<WallOfTheDayFirestorePointer>(
+          FirebaseCollections.wallOfTheDay,
+          'current',
+          (data, _) => WallOfTheDayFirestorePointer.fromMap(data),
+          // Refresh the pointer while retaining Firestore's offline cache fallback.
+          sourceTag: 'wotd.fetchToday.pointer',
+        )
+        .then<({WallOfTheDayFirestorePointer? pointer, Object? error})>(
+          (WallOfTheDayFirestorePointer? pointer) => (pointer: pointer, error: null),
+          onError: (Object error) => (pointer: null, error: error),
+        );
+    final BlockedCreators blocked = await blockedFuture;
+    if (blocked is! KnownBlockedCreators) {
+      unawaited(pointerFuture);
+      return Result.success(null);
+    }
     try {
-      final WallOfTheDayFirestorePointer? pointer = await _firestoreClient.getById<WallOfTheDayFirestorePointer>(
-        FirebaseCollections.wallOfTheDay,
-        'current',
-        (data, _) => WallOfTheDayFirestorePointer.fromMap(data),
-        // Refresh the pointer while retaining Firestore's offline cache fallback.
-        sourceTag: 'wotd.fetchToday.pointer',
-      );
+      final ({WallOfTheDayFirestorePointer? pointer, Object? error}) pointerOutcome = await pointerFuture;
+      if (pointerOutcome.error != null) throw pointerOutcome.error!;
+      final WallOfTheDayFirestorePointer? pointer = pointerOutcome.pointer;
 
       if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
       if (pointer == null || pointer.wallDocumentId.isEmpty || pointer.featuredAt == null) {
@@ -118,7 +135,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
             featuredDayUtc: featuredUtc,
             authorUid: wallpaper.core.authorUid,
           );
-          await _rememberToday(featuredUtc, pointer.wallDocumentId, wallpaper);
+          unawaited(_rememberToday(featuredUtc, pointer.wallDocumentId, wallpaper));
           if (_userBlockRepository.blockedCreators != blocked) return Result.success(null);
           return Result.success(_visibleForCaller(entity, wallpaper.core.authorUid, blocked));
         },
@@ -152,6 +169,15 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
 
   @override
   Future<WallOfTheDayEntity?> readCachedToday() => _readCachedToday(DateTime.now().toUtc(), null);
+
+  @override
+  Future<List<WotdPastPick>?> readCachedRecent() async {
+    final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
+    if (blocked is! KnownBlockedCreators) return null;
+    final List<WotdPastPick>? cached = await _readArchive();
+    if (cached == null || _userBlockRepository.blockedCreators != blocked) return null;
+    return _visiblePicks(cached);
+  }
 
   @override
   Future<Result<List<WotdPastPick>>> fetchRecent({int limit = 30}) async {
@@ -391,24 +417,45 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return available;
   }
 
+  // Exact UTF-8 envelope size for `{"cachedAtUtc":"9999-12-31T23:59:59.999999Z","ttlHours":24,"payload":{"picks":[]}}`.
+  // Using a max-length microsecond ISO-8601 timestamp ensures byte accounting never underestimates the real wrapper.
+  static final int _archiveEnvelopeBytes = utf8
+      .encode(
+        jsonEncode(<String, Object?>{
+          'cachedAtUtc': '9999-12-31T23:59:59.999999Z',
+          'ttlHours': 24,
+          'payload': <String, Object?>{'picks': const <Object?>[]},
+        }),
+      )
+      .length;
+
+  /// Encodes up to 100 archive picks in a single O(N) pass, keeping each pick whose UTF-8 JSON representation fits
+  /// within [maxBytes] (including envelope overhead and JSON comma separators).
+  @visibleForTesting
+  static List<Map<String, Object?>> selectArchiveEntriesWithinBudget(
+    List<WotdPastPick> picks, {
+    int maxBytes = FeedCacheLocalDataSource.maxSnapshotBytes,
+  }) {
+    final List<Map<String, Object?>> cachedPicks = <Map<String, Object?>>[];
+    int usedBytes = _archiveEnvelopeBytes;
+    for (final WotdPastPick pick in picks.take(100)) {
+      final Map<String, Object?> entry = <String, Object?>{
+        'dateUtc': pick.date.toUtc().toIso8601String(),
+        'item': encodeFeedItem(PrismFeedItem(id: pick.wallpaper.id, wallpaper: pick.wallpaper)),
+      };
+      final int entryBytes = utf8.encode(jsonEncode(entry)).length;
+      final int separatorBytes = cachedPicks.isEmpty ? 0 : 1;
+      if (usedBytes + separatorBytes + entryBytes <= maxBytes) {
+        cachedPicks.add(entry);
+        usedBytes += separatorBytes + entryBytes;
+      }
+    }
+    return cachedPicks;
+  }
+
   Future<void> _writeArchive(List<WotdPastPick> picks) async {
     try {
-      final List<Map<String, Object?>> cachedPicks = <Map<String, Object?>>[];
-      for (final WotdPastPick pick in picks.take(100)) {
-        final Map<String, Object?> entry = <String, Object?>{
-          'dateUtc': pick.date.toUtc().toIso8601String(),
-          'item': encodeFeedItem(PrismFeedItem(id: pick.wallpaper.id, wallpaper: pick.wallpaper)),
-        };
-        final List<Map<String, Object?>> candidate = <Map<String, Object?>>[...cachedPicks, entry];
-        final Map<String, Object?> wrappedSnapshot = <String, Object?>{
-          'cachedAtUtc': DateTime.now().toUtc().toIso8601String(),
-          'ttlHours': 24,
-          'payload': <String, Object?>{'picks': candidate},
-        };
-        if (utf8.encode(jsonEncode(wrappedSnapshot)).length <= FeedCacheLocalDataSource.maxSnapshotBytes) {
-          cachedPicks.add(entry);
-        }
-      }
+      final List<Map<String, Object?>> cachedPicks = selectArchiveEntriesWithinBudget(picks);
       await _feedCacheLocal.write(
         source: 'wotd',
         scope: 'archive',

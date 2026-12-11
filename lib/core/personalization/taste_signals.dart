@@ -137,27 +137,58 @@ class TasteSignalStore {
   /// [TasteAction.scrolledPast] comes in bulk, so it may fill at most this many of the [_cap] places.
   static const int scrolledPastCap = 60;
   int _revision = 0;
+  int _version = 0;
+  String? _cachedRaw;
+  List<TasteSignal>? _cachedSignals;
   late Future<void> _pendingWrite = Future<void>.value();
 
   int get revision => _revision;
 
+  /// Monotonic mutation counter incremented on every write, clear, or external change to the underlying key.
+  int get version {
+    _syncExternalMutation();
+    return _version;
+  }
+
+  void _syncExternalMutation() {
+    final String raw = _settingsLocal.get<String>(_key, defaultValue: '');
+    if (identical(raw, _cachedRaw)) return;
+    if (_cachedRaw != null && raw != _cachedRaw) {
+      _version++;
+      _cachedSignals = null;
+    }
+    _cachedRaw = raw;
+  }
+
   List<TasteSignal> read() {
     final String raw = _settingsLocal.get<String>(_key, defaultValue: '');
+    if (_cachedSignals != null && identical(raw, _cachedRaw)) {
+      return _cachedSignals!;
+    }
+    if (_cachedSignals != null && raw == _cachedRaw) {
+      _cachedRaw = raw;
+      return _cachedSignals!;
+    }
+    if (_cachedRaw != null && raw != _cachedRaw) {
+      _version++;
+    }
+    _cachedRaw = raw;
     if (raw.isEmpty) {
-      return const <TasteSignal>[];
+      return _cachedSignals = const <TasteSignal>[];
     }
     try {
       final Object? decoded = json.decode(raw);
       if (decoded is! List) {
-        return const <TasteSignal>[];
+        return _cachedSignals = const <TasteSignal>[];
       }
-      return decoded
-          .whereType<Map>()
-          .map((e) => TasteSignal.fromJson(Map<String, dynamic>.from(e)))
-          .whereType<TasteSignal>()
-          .toList(growable: false);
+      return _cachedSignals = List<TasteSignal>.unmodifiable(
+        decoded
+            .whereType<Map>()
+            .map((e) => TasteSignal.fromJson(Map<String, dynamic>.from(e)))
+            .whereType<TasteSignal>(),
+      );
     } catch (_) {
-      return const <TasteSignal>[];
+      return _cachedSignals = const <TasteSignal>[];
     }
   }
 
@@ -165,8 +196,8 @@ class TasteSignalStore {
 
   Future<void> recordAll(List<TasteSignal> signals, {int? expectedRevision}) {
     final int revision = expectedRevision ?? _revision;
-    return _enqueue(() {
-      if (revision != _revision) return Future<void>.value();
+    return _enqueue(() async {
+      if (revision != _revision) return;
       final List<TasteSignal> existing = read();
       final Set<String> signaled = <String>{
         for (final TasteSignal signal in existing)
@@ -192,8 +223,16 @@ class TasteSignalStore {
         for (final (int, TasteSignal) entry in ordered)
           if (entry.$2.action != TasteAction.scrolledPast || skipDrops-- <= 0) entry.$2,
       ];
-      final List<TasteSignal> kept = trimmed.length > _cap ? trimmed.sublist(trimmed.length - _cap) : trimmed;
-      return _settingsLocal.set(_key, json.encode(kept.map((s) => s.toJson()).toList(growable: false)));
+      final List<TasteSignal> kept = List<TasteSignal>.unmodifiable(
+        trimmed.length > _cap ? trimmed.sublist(trimmed.length - _cap) : trimmed,
+      );
+      final String encoded = json.encode(kept.map((s) => s.toJson()).toList(growable: false));
+      await _settingsLocal.set(_key, encoded);
+      if (revision == _revision) {
+        _cachedRaw = encoded;
+        _cachedSignals = kept;
+        _version++;
+      }
     });
   }
 
@@ -221,10 +260,20 @@ class TasteSignalStore {
   /// Without it, a user who cleared their history is not re-learned from favourites.
   Future<void> clear({bool allowReseed = false}) {
     _revision++;
+    _version++;
+    _cachedRaw = null;
+    _cachedSignals = null;
     _feedTerms.clear();
-    return _enqueue(
-      () =>
-          Future.wait<void>(<Future<void>>[_settingsLocal.delete(_key), _settingsLocal.set(_seededKey, !allowReseed)]),
-    );
+    return _enqueue(() async {
+      try {
+        await Future.wait<void>(<Future<void>>[
+          _settingsLocal.delete(_key),
+          _settingsLocal.set(_seededKey, !allowReseed),
+        ]);
+      } finally {
+        _cachedRaw = null;
+        _cachedSignals = null;
+      }
+    });
   }
 }

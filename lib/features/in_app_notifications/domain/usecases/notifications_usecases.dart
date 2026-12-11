@@ -23,9 +23,10 @@ class FetchNotificationsUseCase implements UseCase<List<InAppNotificationEntity>
 }
 
 class MarkNotificationAsReadParams {
-  const MarkNotificationAsReadParams({required this.id});
+  const MarkNotificationAsReadParams({required this.id, this.reload = true});
 
   final String id;
+  final bool reload;
 }
 
 @lazySingleton
@@ -36,14 +37,15 @@ class MarkNotificationAsReadUseCase implements UseCase<List<InAppNotificationEnt
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(MarkNotificationAsReadParams params) {
-    return _repository.markAsRead(id: params.id);
+    return _repository.markAsRead(id: params.id, reload: params.reload);
   }
 }
 
 class DeleteNotificationParams {
-  const DeleteNotificationParams({required this.id});
+  const DeleteNotificationParams({required this.id, this.reload = true});
 
   final String id;
+  final bool reload;
 }
 
 @lazySingleton
@@ -54,7 +56,7 @@ class DeleteNotificationUseCase implements UseCase<List<InAppNotificationEntity>
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(DeleteNotificationParams params) {
-    return _repository.deleteById(id: params.id);
+    return _repository.deleteById(id: params.id, reload: params.reload);
   }
 }
 
@@ -71,9 +73,10 @@ class ClearNotificationsUseCase implements UseCase<List<InAppNotificationEntity>
 }
 
 class DeleteNotificationsByIdsParams {
-  const DeleteNotificationsByIdsParams({required this.ids});
+  const DeleteNotificationsByIdsParams({required this.ids, this.reload = true});
 
   final List<String> ids;
+  final bool reload;
 }
 
 @lazySingleton
@@ -85,7 +88,7 @@ class DeleteNotificationsByIdsUseCase
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(DeleteNotificationsByIdsParams params) {
-    return _repository.deleteByIds(ids: params.ids);
+    return _repository.deleteByIds(ids: params.ids, reload: params.reload);
   }
 }
 
@@ -97,14 +100,15 @@ class MarkAllNotificationsAsReadUseCase implements UseCase<List<InAppNotificatio
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(NoParams params) {
-    return _repository.markAllAsRead();
+    return _repository.markAllAsRead(reload: false);
   }
 }
 
 class RestoreNotificationsParams {
-  const RestoreNotificationsParams({required this.items});
+  const RestoreNotificationsParams({required this.items, this.reload = true});
 
   final List<InAppNotificationEntity> items;
+  final bool reload;
 }
 
 @lazySingleton
@@ -115,6 +119,6 @@ class RestoreNotificationsUseCase implements UseCase<List<InAppNotificationEntit
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(RestoreNotificationsParams params) {
-    return _repository.restore(items: params.items);
+    return _repository.restore(items: params.items, reload: params.reload);
   }
 }

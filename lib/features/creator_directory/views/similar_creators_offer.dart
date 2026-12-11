@@ -30,11 +30,9 @@ Future<void> showFollowToastWithSimilarOffer(
       label: label,
       onPressed: () async {
         if (!app_state.prismUser.loggedIn || app_state.prismUser.id != viewer) return;
-        final List<DirectoryCreator> similar = await session.refresh(uid, offered);
-        if (similar.isEmpty || !app_state.prismUser.loggedIn || app_state.prismUser.id != viewer) return;
         if (!context.mounted) return;
-        analytics.track(SimilarCreatorsShownEvent(creatorId: uid, count: similar.length));
-        await showSimilarCreatorsSheet(context, name: name, creators: similar);
+        analytics.track(SimilarCreatorsShownEvent(creatorId: uid, count: offered.length));
+        await showSimilarCreatorsSheet(context, name: name, creators: offered);
       },
     ),
   );

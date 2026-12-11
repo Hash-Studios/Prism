@@ -298,4 +298,32 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('duplicate upvoteInstead stays on duplicate card while busy instead of flashing back to the form', (
+    tester,
+  ) async {
+    final StreamController<WallRequestSheetState> states = StreamController<WallRequestSheetState>.broadcast();
+    final WallRequest dup = _request();
+    final WallRequestSheetDuplicate dupState = WallRequestSheetDuplicate(dup, exact: false);
+    when(() => cubit.state).thenReturn(dupState);
+    whenListen(cubit, states.stream, initialState: dupState);
+    addTearDown(states.close);
+
+    await openSheet(tester);
+    expect(find.text('Someone asked for this already'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    final WallRequestSheetBusy busyDup = WallRequestSheetBusy(
+      duplicate: WallRequestSheetDuplicate(dup.copyWith(voted: true, voteCount: 5), exact: false),
+    );
+    when(() => cubit.state).thenReturn(busyDup);
+    states.add(busyDup);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Must remain on the duplicate card with updated optimistic count and ZERO flash to TextField form!
+    expect(find.text('Someone asked for this already'), findsOneWidget);
+    expect(find.text('5 votes'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
 }

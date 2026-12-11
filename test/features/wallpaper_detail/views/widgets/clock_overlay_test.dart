@@ -1380,6 +1380,7 @@ void main() {
 
     tearDown(() async {
       aw.AsyncWallpaper.debugResetClient();
+      WallpaperService.resetCapabilitiesCache();
       await getIt.reset();
       app_state.prismUser = app_constants.createGuestPrismUser();
     });
@@ -2038,6 +2039,7 @@ void main() {
 
     tearDown(() async {
       aw.AsyncWallpaper.debugResetClient();
+      WallpaperService.resetCapabilitiesCache();
       AnalyticsRuntime.reset();
       await getIt.reset();
       await assets.dispose();

@@ -35,8 +35,15 @@ class UserSearch extends StatefulWidget {
 class _UserSearchState extends State<UserSearch> {
   final TextEditingController searchController = TextEditingController();
   final UserSearchBloc _bloc = getIt<UserSearchBloc>();
+  CreatorDirectoryCubit? _suggestedCreatorsCubit;
+  PublicProfileBloc? _suggestedFollowBloc;
   Timer? _debounce;
   String? _searchId;
+
+  CreatorDirectoryCubit _ensureSuggestedCreatorsCubit() =>
+      _suggestedCreatorsCubit ??= getIt<CreatorDirectoryCubit>()..loadRow();
+
+  PublicProfileBloc _ensureSuggestedFollowBloc() => _suggestedFollowBloc ??= getIt<PublicProfileBloc>();
 
   void _search(String text, {required String sourceContext}) {
     _debounce?.cancel();
@@ -71,6 +78,8 @@ class _UserSearchState extends State<UserSearch> {
     _debounce?.cancel();
     searchController.dispose();
     unawaited(_bloc.close());
+    unawaited(_suggestedCreatorsCubit?.close());
+    unawaited(_suggestedFollowBloc?.close());
     super.dispose();
   }
 
@@ -93,8 +102,12 @@ class _UserSearchState extends State<UserSearch> {
             )
           : null,
       body: loggedIn
-          ? BlocProvider.value(
-              value: _bloc,
+          ? MultiBlocProvider(
+              providers: <BlocProvider<dynamic>>[
+                BlocProvider<UserSearchBloc>.value(value: _bloc),
+                BlocProvider<CreatorDirectoryCubit>.value(value: _ensureSuggestedCreatorsCubit()),
+                BlocProvider<PublicProfileBloc>.value(value: _ensureSuggestedFollowBloc()),
+              ],
               child: _UserSearchLoader(searchId: _searchId),
             )
           : SignInPrompt(feature: context.l10n.coreSignInCreatorSearchFeature),
@@ -153,48 +166,42 @@ class _SuggestedCreators extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: <BlocProvider<dynamic>>[
-        BlocProvider<CreatorDirectoryCubit>(create: (_) => getIt<CreatorDirectoryCubit>()..loadRow()),
-        BlocProvider<PublicProfileBloc>(create: (_) => getIt<PublicProfileBloc>()),
-      ],
-      child: BlocListener<PublicProfileBloc, PublicProfileState>(
-        listenWhen: (prev, curr) => curr.followOutcome != null && prev.followOutcome != curr.followOutcome,
-        listener: (context, state) => showFollowOutcomeToast(context, state.followOutcome!),
-        child: BlocBuilder<CreatorDirectoryCubit, CreatorDirectoryState>(
-          builder: (context, state) {
-            if (state.status == CreatorDirectoryStatus.loading) return PrismSkeleton.rows();
-            if (state.status == CreatorDirectoryStatus.failed || state.creators.isEmpty) return const _SearchHint();
-            final List<DirectoryCreator> creators = state.creators.take(_maxCards).toList(growable: false);
-            return ListView(
-              padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
-              children: <Widget>[
-                // Past 1.6x the title breaks inside "Creators" next to See all.
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.6,
-                  child: PrismSectionHeader(
-                    title: context.l10n.creatorsToFollow,
-                    actionLabel: context.l10n.creatorsSeeAll,
-                    onAction: () {
-                      analytics.track(const CreatorsSeeAllOpenedEvent(source: 'search'));
-                      _openCreators(context);
-                    },
-                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.sm),
+    return BlocListener<PublicProfileBloc, PublicProfileState>(
+      listenWhen: (prev, curr) => curr.followOutcome != null && prev.followOutcome != curr.followOutcome,
+      listener: (context, state) => showFollowOutcomeToast(context, state.followOutcome!),
+      child: BlocBuilder<CreatorDirectoryCubit, CreatorDirectoryState>(
+        builder: (context, state) {
+          if (state.status == CreatorDirectoryStatus.loading) return PrismSkeleton.rows();
+          if (state.status == CreatorDirectoryStatus.failed || state.creators.isEmpty) return const _SearchHint();
+          final List<DirectoryCreator> creators = state.creators.take(_maxCards).toList(growable: false);
+          return ListView(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
+            children: <Widget>[
+              // Past 1.6x the title breaks inside "Creators" next to See all.
+              MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.6,
+                child: PrismSectionHeader(
+                  title: context.l10n.creatorsToFollow,
+                  actionLabel: context.l10n.creatorsSeeAll,
+                  onAction: () {
+                    analytics.track(const CreatorsSeeAllOpenedEvent(source: 'search'));
+                    _openCreators(context);
+                  },
+                  padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.sm),
+                ),
+              ),
+              for (final DirectoryCreator creator in creators)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.sm),
+                  child: CreatorDirectoryCard(
+                    creator: creator,
+                    followed: state.followed.contains(creator.uid),
+                    source: 'search',
                   ),
                 ),
-                for (final DirectoryCreator creator in creators)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.sm),
-                    child: CreatorDirectoryCard(
-                      creator: creator,
-                      followed: state.followed.contains(creator.uid),
-                      source: 'search',
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

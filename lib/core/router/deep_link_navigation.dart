@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -14,11 +16,25 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:http/http.dart' as http;
 
-/// Keeps the inviter of a referral link and claims the reward when the user is signed in.
+/// Keeps the inviter of a referral link and claims the reward in the background when the user is signed in so
+/// navigation to Rewards is never stalled on a Cloud Function RTT.
 Future<void> acceptReferralLink(String inviterId) async {
   await CoinsService.instance.setPendingReferralInviterId(inviterId);
   if (app_state.prismUser.loggedIn) {
-    await CoinsService.instance.processPendingReferralIfEligible(inviterUserId: inviterId);
+    unawaited(
+      CoinsService.instance
+          .processPendingReferralIfEligible(inviterUserId: inviterId)
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stackTrace) {
+              CoinsService.instance.logCoinError(
+                sourceTag: 'coins.deep_link.referral',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            },
+          ),
+    );
   } else {
     final l10n = await loadDeviceAppLocalizations();
     toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
@@ -67,9 +83,28 @@ class DeepLinkNavigation {
     return scheme == 'prism';
   }
 
+  static final ShortLinkResolver _defaultShortLinkResolver = ShortLinkResolver();
+  static final Expando<ShortLinkResolver> _clientShortLinkResolvers = Expando<ShortLinkResolver>();
+
+  ShortLinkResolver _shortLinkResolver() {
+    final http.Client? client = httpClient;
+    if (client == null && parser == const DeepLinkParser()) return _defaultShortLinkResolver;
+    if (client != null && parser == const DeepLinkParser()) {
+      return _clientShortLinkResolvers[client] ??= ShortLinkResolver(client: client, parser: parser);
+    }
+    return ShortLinkResolver(client: client, parser: parser);
+  }
+
+  /// Warms only the HTTP short-link lookup cache without triggering target side effects (e.g. referrals or toasts).
+  void prefetchShortCode(String code) {
+    unawaited(
+      _shortLinkResolver().resolve(code).catchError((Object _) => const ShortLinkFailed(AnalyticsReasonValue.error)),
+    );
+  }
+
   Future<DeepLinkRouteResolution> resolveAction(DeepLinkActionEntity action) async {
     if (action is ShortCodeIntent) {
-      final result = await ShortLinkResolver(client: httpClient, parser: parser).resolve(action.code);
+      final result = await _shortLinkResolver().resolve(action.code);
       return switch (result) {
         ShortLinkResolved(:final action) => resolveAction(action),
         ShortLinkFailed(:final reason, :final isNetwork) => DeepLinkRouteResolution.failure(

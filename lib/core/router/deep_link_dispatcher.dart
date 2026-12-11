@@ -190,7 +190,11 @@ class DeepLinkDispatcher {
       );
     }
     // Save a referral before sign-in can claim it, even if another target is waiting on onboarding.
-    final Future<DeepLinkRouteResolution>? referral = action is ReferLinkIntent
+    // Warm the HTTP short-link cache in parallel with startup readiness without executing target side effects early.
+    if (action is ShortCodeIntent && loadAction == null) {
+      navigation.prefetchShortCode(action.code);
+    }
+    final Future<DeepLinkRouteResolution>? preResolved = action is ReferLinkIntent
         ? _saveReferral(action, cancellation)
         : null;
     final Future<DeepLinkDispatchResult> result = _tail
@@ -199,7 +203,7 @@ class DeepLinkDispatcher {
             action,
             source: source,
             isRetry: isRetry,
-            resolved: referral,
+            resolved: preResolved,
             cancellation: cancellation,
             loadAction: loadAction,
             receivedTargetType: targetType,

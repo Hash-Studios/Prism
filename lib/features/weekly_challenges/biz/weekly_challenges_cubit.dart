@@ -73,7 +73,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
   }
 
   Future<void> load(String id, {ChallengeSort? sort}) async {
-    final changed = _challengeId != id;
+    final bool changed = _challengeId != id;
     if (changed) {
       _challengeId = id;
       _challengeVersion++;
@@ -85,10 +85,37 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
     final int version = ++_load;
     final int votes = _voteVersion;
     final ChallengeSort selected = sort ?? (changed ? ChallengeSort.top : state.sort);
-    emit(WeeklyChallengesState(sort: selected));
+    final bool isSortSwitch = sort != null && !changed && state.detail != null && state.sort != sort;
+    final List<WeeklyChallenge> preservedPast = state.past;
+    final bool reusePast = isSortSwitch && preservedPast.isNotEmpty;
+    if (isSortSwitch) {
+      // Preserve existing detail and past rows while resorting so the page does not flash back to a skeleton.
+      emit(
+        WeeklyChallengesState(
+          detail: state.detail,
+          current: state.current,
+          past: preservedPast,
+          loading: false,
+          sort: selected,
+        ),
+      );
+    } else {
+      emit(WeeklyChallengesState(sort: selected));
+    }
     try {
-      final detail = await _repository.get(id, selected);
-      final past = await _repository.list(past: true);
+      final Future<ChallengeDetail> detailFuture = _repository.get(id, selected);
+      final Future<({List<WeeklyChallenge>? rows, Object? error})> pastFuture = reusePast
+          ? Future<({List<WeeklyChallenge>? rows, Object? error})>.value((rows: preservedPast, error: null))
+          : _repository
+                .list(past: true)
+                .then<({List<WeeklyChallenge>? rows, Object? error})>(
+                  (List<WeeklyChallenge> rows) => (rows: rows, error: null),
+                  onError: (Object error) => (rows: null, error: error),
+                );
+      final ChallengeDetail detail = await detailFuture;
+      final ({List<WeeklyChallenge>? rows, Object? error}) pastOutcome = await pastFuture;
+      if (pastOutcome.error != null) throw pastOutcome.error!;
+      final List<WeeklyChallenge> past = pastOutcome.rows!;
       final WeeklyChallenge? next = detail.challenge.isOpenAt(DateTime.now().toUtc()) ? null : await _openOther(id);
       if (isClosed || version != _load) return;
       final entries = detail.entries

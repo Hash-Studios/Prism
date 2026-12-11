@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -49,6 +50,29 @@ class PlacementPreview extends StatefulWidget {
 class _PlacementPreviewState extends State<PlacementPreview> {
   int? _syncedToken;
   Size? _syncedFrame;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureDominantColor();
+  }
+
+  @override
+  void didUpdateWidget(PlacementPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source || oldWidget.placement.fit != widget.placement.fit) {
+      _ensureDominantColor();
+    }
+  }
+
+  void _ensureDominantColor() {
+    if (widget.placement.fit != PlacementFit.fitColor || widget.source.hasDominantColor) return;
+    unawaited(
+      widget.source.resolveDominantColor().then((_) {
+        if (mounted) setState(() {});
+      }, onError: (Object _) {}),
+    );
+  }
 
   Size get _image => Size(widget.source.image.width.toDouble(), widget.source.image.height.toDouble());
 
