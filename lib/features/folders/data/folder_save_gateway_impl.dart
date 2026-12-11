@@ -10,6 +10,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -467,12 +468,15 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
       return FolderSaveFailure.unavailable;
     }
+    final HttpClient client = PrismHttpClient.ioClient;
     for (int attempt = 0; attempt < 2; attempt++) {
-      final HttpClient client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+      HttpClientRequest? request;
+      bool done = false;
       try {
-        final HttpClientRequest request = await client.getUrl(uri);
+        request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
         final HttpClientResponse response = await request.close().timeout(const Duration(seconds: 30));
         if (response.statusCode != HttpStatus.ok) {
+          unawaited(response.listen((_) {}).cancel());
           throw _HttpStatusException(response.statusCode);
         }
         final IOSink sink = _openDownloadSink(file);
@@ -487,6 +491,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
             if (streamed) rethrow;
           }
         }
+        done = true;
         return null;
       } on _HttpStatusException catch (error) {
         if (!error.retryable) return FolderSaveFailure.unavailable;
@@ -495,7 +500,8 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
       } on TimeoutException catch (_) {
       } on HandshakeException catch (_) {
       } finally {
-        client.close(force: true);
+        // The shared client stays open, so a failed or timed-out transfer must drop its own socket.
+        if (!done) request?.abort();
       }
     }
     return FolderSaveFailure.network;

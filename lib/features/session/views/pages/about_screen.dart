@@ -21,7 +21,6 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:auto_route/auto_route.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:github/github.dart';
@@ -110,8 +109,6 @@ class _AboutScreenState extends State<AboutScreen> {
 
   late Future<List<Contributor>> _contributors = _fetchContributors();
   bool _showsApkLink = false;
-
-  String get _storeLink => defaultTargetPlatform == TargetPlatform.iOS ? appStoreUrl : playStoreUrl;
 
   String get _version => '${app_state.currentAppVersion}+${app_state.currentAppVersionCode}';
 
@@ -232,7 +229,7 @@ class _AboutScreenState extends State<AboutScreen> {
       children: <Widget>[
         PrismGroup(
           children: <Widget>[
-            ActionButton(icon: Icons.star_rounded, text: context.l10n.accountRateApp, link: _storeLink),
+            ActionButton(icon: Icons.star_rounded, text: context.l10n.accountRateApp, link: storeUrl),
             ActionButton(
               icon: Icons.mail_outline_rounded,
               text: context.l10n.accountFeedback,

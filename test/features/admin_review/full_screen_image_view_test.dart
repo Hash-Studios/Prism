@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/features/admin_review/views/widgets/full_screen_image_view.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -23,9 +24,11 @@ void main() {
       return Stream<FileResponse>.error(StateError('offline'));
     });
     CachedNetworkImageProvider.defaultCacheManager = cache;
+    PrismFullImageCache.testOverride = cache;
   });
   tearDown(() {
     CachedNetworkImageProvider.defaultCacheManager = original;
+    PrismFullImageCache.testOverride = null;
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   });

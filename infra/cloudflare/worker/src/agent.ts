@@ -1,3 +1,5 @@
+import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, utf8ByteLength, weakEtagSync } from './http_cache';
+
 interface AgentEnv {
   FIREBASE_PROJECT_ID?: string;
   CATALOG_FIRESTORE_ORIGIN?: string;
@@ -59,33 +61,57 @@ const PRICING = {
 };
 
 const MAX_BATCH = 10;
+const STATIC_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
+const CATALOG_FRESH_SECONDS = 300;
+const CATALOG_STALE_SECONDS = 3600;
+const CATALOG_CACHE_CONTROL = `public, max-age=${CATALOG_FRESH_SECONDS}, stale-while-revalidate=${CATALOG_STALE_SECONDS}`;
+const AGENT_STORED_AT = 'x-agent-stored-at';
+const WALL_LIST_FIELDS = ['state', 'title', 'category', 'categorySlug', 'tags', 'width', 'height', 'creator', 'thumb'] as const;
+const WALL_DETAIL_FIELDS = [
+  'state', 'title', 'description', 'category', 'categorySlug', 'tags', 'colors',
+  'width', 'height', 'createdAt', 'updatedAt', 'creatorName', 'creator', 'thumb', 'desktop',
+] as const;
+const LIST_PAGE_FIELDS = ['items', 'page', 'pages', 'total'] as const;
+const CATEGORIES_PAGE_FIELDS = ['categories'] as const;
+
+const staticJsonCache = new WeakMap<object, { text: string; etag: string; length: string }>();
+const activeAgentRefreshes = new WeakMap<Cache, Map<string, Promise<void>>>();
 
 class AgentReadError extends Error {}
 
-export async function handleAgentRequest(request: Request, url: URL, env: AgentEnv, _ctx: ExecutionContext): Promise<Response | null> {
+export async function handleAgentRequest(request: Request, url: URL, env: AgentEnv, ctx?: ExecutionContext): Promise<Response | null> {
   const path = url.pathname;
   if (path === '/api/v1' || path.startsWith('/api/v1/')) {
     if (request.method !== 'GET') return errorResponse(405, 'method_not_allowed', 'Only GET is supported.', 'Use GET for this endpoint.', { allow: 'GET' });
     try {
-      if (path === '/api/v1/wallpapers') return json(await listWallpapers(url, env));
+      if (path === '/api/v1/wallpapers') {
+        const parsed = parseListQuery(url);
+        const key = `wallpapers?page=${parsed.pageNumber}&category=${encodeURIComponent(parsed.category ?? '')}`
+          + `&q=${encodeURIComponent(parsed.query ?? '')}&sort=${parsed.popular ? 'popular' : 'latest'}`;
+        return await cachedAgentJson(request, key, ctx, async () => json(await listWallpapersParsed(parsed, env)));
+      }
       if (path.startsWith('/api/v1/wallpapers/')) {
         const id = path.slice('/api/v1/wallpapers/'.length);
         if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) return errorResponse(404, 'not_found', 'Wallpaper not found.', 'Check the wallpaper id.');
-        const wall = await readDoc<Wall>(env, `webWalls/${id}`);
-        if (!isPublicWall(wall)) return errorResponse(404, 'not_found', 'Wallpaper not found.', 'Only public wallpapers are available.');
-        return json({ data: publicWall(id, wall, true) });
+        return await cachedAgentJson(request, `wallpaper/${encodeURIComponent(id)}`, ctx, async () => {
+          const wall = await readDoc<Wall>(env, `webWalls/${id}`, WALL_DETAIL_FIELDS);
+          if (!isPublicWall(wall)) return errorResponse(404, 'not_found', 'Wallpaper not found.', 'Only public wallpapers are available.');
+          return json({ data: publicWall(id, wall, true) });
+        });
       }
       if (path === '/api/v1/categories') {
-        const page = await readDoc<PageDoc>(env, 'webPages/latest~1');
-        return json({ data: publicCategories(page) });
+        return await cachedAgentJson(request, 'categories', ctx, async () => {
+          const page = await readDoc<PageDoc>(env, 'webPages/latest~1', CATEGORIES_PAGE_FIELDS);
+          return json({ data: publicCategories(page) });
+        });
       }
-      if (path === '/api/v1/pricing') return json(PRICING);
+      if (path === '/api/v1/pricing') return staticJson(request, PRICING);
       if (path === '/api/v1/me') {
         return errorResponse(401, 'unauthorized', 'Authentication is required.', 'Agent authentication is not available. Public catalogue endpoints need no authentication.', {
           'www-authenticate': `Bearer resource_metadata="${AUTH_METADATA}"`,
         });
       }
-      if (path === '/api/v1/sandbox/wallpapers') return json({ sandbox: true, data: sampleWalls, page: 1, pages: 1, total: sampleWalls.length });
+      if (path === '/api/v1/sandbox/wallpapers') return staticJson(request, sandboxWallpapersResponse);
       return errorResponse(404, 'not_found', 'API endpoint not found.', 'See /openapi.json for supported endpoints.');
     } catch (error) {
       if (error instanceof RpcError) return errorResponse(400, 'invalid_query', error.message, 'Use a category slug.');
@@ -93,14 +119,14 @@ export async function handleAgentRequest(request: Request, url: URL, env: AgentE
     }
   }
 
-  if (path === '/openapi.json' && request.method === 'GET') return json(openApi);
+  if (path === '/openapi.json' && request.method === 'GET') return staticJson(request, openApi);
   if (path === '/ask' && request.method === 'POST') return handleAsk(request, env);
   if (path === '/mcp' || path === '/mcp/docs') return handleMcp(request, url, env);
   if ((path === '/mcp/server-card' || path === '/.well-known/mcp/server-card.json') && request.method === 'GET') {
-    return json(serverCard);
+    return staticJson(request, serverCard);
   }
   if (path.startsWith('/.well-known/')) {
-    const documents: Record<string, unknown> = {
+    const documents: Record<string, object> = {
       '/.well-known/agent-card.json': agentCard,
       '/.well-known/ard.json': directory,
       '/.well-known/ai-catalog.json': directory,
@@ -111,8 +137,8 @@ export async function handleAgentRequest(request: Request, url: URL, env: AgentE
       '/.well-known/http-message-signatures-directory': signaturesDirectory,
     };
     if (Object.hasOwn(documents, path) && request.method === 'GET') {
-      if (path === '/.well-known/api-catalog') return json(documents[path], 200, { 'content-type': 'application/linkset+json;profile="https://www.rfc-editor.org/info/rfc9727"' });
-      return json(documents[path]);
+      if (path === '/.well-known/api-catalog') return staticJson(request, documents[path], { 'content-type': 'application/linkset+json;profile="https://www.rfc-editor.org/info/rfc9727"' });
+      return staticJson(request, documents[path]);
     }
   }
   if (['/agent/identity', '/agent/claim', '/agent/events'].includes(path)) {
@@ -125,7 +151,15 @@ export async function handleAgentRequest(request: Request, url: URL, env: AgentE
   return null;
 }
 
-async function listWallpapers(url: URL, env: AgentEnv) {
+interface ParsedListQuery {
+  pageNumber: number;
+  category: string | undefined;
+  query: string | undefined;
+  popular: boolean;
+  key: string;
+}
+
+function parseListQuery(url: URL): ParsedListQuery {
   const requestedPage = Number(url.searchParams.get('page') ?? '1');
   let pageNumber = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const category = url.searchParams.get('category')?.toLowerCase();
@@ -134,10 +168,18 @@ async function listWallpapers(url: URL, env: AgentEnv) {
   if (query) pageNumber = 1;
   const popular = !query && !category && url.searchParams.get('sort') === 'popular';
   const key = query ? (category ? `category~${category}~1` : 'latest~1') : category ? `category~${category}~${pageNumber}` : popular ? `popular~${pageNumber}` : `latest~${pageNumber}`;
-  const page = await readDoc<PageDoc>(env, `webPages/${key}`);
+  return { pageNumber, category, query, popular, key };
+}
+
+async function listWallpapers(url: URL, env: AgentEnv) {
+  return listWallpapersParsed(parseListQuery(url), env);
+}
+
+async function listWallpapersParsed({ pageNumber, query, key }: ParsedListQuery, env: AgentEnv) {
+  const page = await readDoc<PageDoc>(env, `webPages/${key}`, LIST_PAGE_FIELDS);
   if (!page) return { data: [], page: pageNumber, pages: 0, total: 0 };
   const rows = await Promise.all((page.items ?? []).map(async (item) => {
-    const wall = await readDoc<Wall>(env, `webWalls/${item.id}`);
+    const wall = await readDoc<Wall>(env, `webWalls/${item.id}`, WALL_LIST_FIELDS);
     if (!isPublicWall(wall)) return null;
     return { ...publicWall(item.id, wall, false), thumb: wall.state === 'gated' ? undefined : wall.thumb ?? item.thumb, url: `${SITE}/wallpaper/${encodeURIComponent(item.id)}` };
   }));
@@ -178,15 +220,20 @@ function isPublicWall(wall: Wall | null): wall is Wall {
   return wall != null && ['live', 'gated'].includes(wall.state ?? '');
 }
 
-async function readDoc<T>(env: AgentEnv, path: string): Promise<T | null> {
+async function readDoc<T>(env: AgentEnv, path: string, fieldPaths?: readonly string[]): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new AgentReadError('FIREBASE_PROJECT_ID is not configured');
   const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
-  const url = `${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
-    + path.split('/').map(encodeURIComponent).join('/');
+  const url = new URL(`${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
+    + path.split('/').map(encodeURIComponent).join('/'));
+  if (fieldPaths) {
+    for (const field of fieldPaths) {
+      url.searchParams.append('mask.fieldPaths', field);
+    }
+  }
   let response: Response;
   try {
     // Cache catalogue pages, but always re-check wall visibility and asset fields against Firestore.
-    response = await fetch(url, {
+    response = await fetch(url.toString(), {
       signal: AbortSignal.timeout(4000),
       ...(path.startsWith('webPages/')
         ? { cf: { cacheTtlByStatus: { '200-299': 300, '400-599': -1 }, cacheEverything: true } }
@@ -306,11 +353,11 @@ async function dispatchRpc(method: string, params: Record<string, unknown>, env:
     }
     if (name === 'get_wallpaper' && typeof args.id === 'string') {
       if (!/^[A-Za-z0-9_-]{1,200}$/.test(args.id)) throw new RpcError(-32602, 'Invalid wallpaper id');
-      const wall = await readDoc<Wall>(env, `webWalls/${args.id}`);
+      const wall = await readDoc<Wall>(env, `webWalls/${args.id}`, WALL_DETAIL_FIELDS);
       if (!isPublicWall(wall)) throw new RpcError(-32004, 'Wallpaper not found');
       return { content: [{ type: 'text', text: JSON.stringify(publicWall(args.id, wall, true)) }], _meta: { ui: { resourceUri: UI_RESOURCE } } };
     }
-    if (name === 'list_categories') return { content: [{ type: 'text', text: JSON.stringify(publicCategories(await readDoc<PageDoc>(env, 'webPages/latest~1'))) }] };
+    if (name === 'list_categories') return { content: [{ type: 'text', text: JSON.stringify(publicCategories(await readDoc<PageDoc>(env, 'webPages/latest~1', CATEGORIES_PAGE_FIELDS))) }] };
     if (name === 'get_pricing') return { content: [{ type: 'text', text: JSON.stringify(PRICING) }] };
   }
   throw new RpcError(-32602, 'Unknown tool or invalid arguments');
@@ -367,6 +414,105 @@ const authorizationServer = { issuer: SITE, authorization_endpoint: `${SITE}/age
 const signaturesDirectory = { keys: [] };
 const wallpaperCardHtml = '<!doctype html><html><head><meta charset="utf-8"><title>Prism wallpaper</title></head><body><article><h1>Prism wallpaper</h1><p>Public wallpaper details from Prism.</p></article></body></html>';
 const sampleWalls = [{ id: 'sandbox-wall-1', title: 'Quiet Dunes', category: 'Nature', categorySlug: 'nature', tags: ['sand', 'minimal'], width: 1080, height: 2340, thumb: 'https://prismwalls.com/assets/og/home.jpg', url: `${SITE}/wallpaper/sandbox-wall-1`, creator: null }];
+const sandboxWallpapersResponse = { sandbox: true, data: sampleWalls, page: 1, pages: 1, total: sampleWalls.length };
+
+function staticJson(request: Request, body: object, extraHeaders: Record<string, string> = {}): Response {
+  let cached = staticJsonCache.get(body);
+  if (!cached) {
+    const text = JSON.stringify(body);
+    cached = { text, etag: weakEtagSync(text), length: `${utf8ByteLength(text)}` };
+    staticJsonCache.set(body, cached);
+  }
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': STATIC_CACHE_CONTROL,
+    etag: cached.etag,
+    'content-length': cached.length,
+    ...extraHeaders,
+  });
+  if (etagMatches(request.headers.get('if-none-match'), cached.etag)) {
+    return notModifiedResponse(headers);
+  }
+  return new Response(cached.text, { status: 200, headers });
+}
+
+async function prepareAgentResponse(response: Response): Promise<Response> {
+  if (response.status !== 200) return response;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const headers = new Headers(response.headers);
+  headers.set('etag', await computeWeakEtag(bytes));
+  headers.set('content-length', `${bytes.byteLength}`);
+  headers.set('cache-control', CATALOG_CACHE_CONTROL);
+  return new Response(bytes, { status: 200, headers });
+}
+
+function agentStorable(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set(AGENT_STORED_AT, `${Date.now()}`);
+  headers.set('cache-control', `public, max-age=${CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS}`);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function agentForClient(response: Response, request: Request): Response {
+  const headers = new Headers(response.headers);
+  const storedAt = Number(headers.get(AGENT_STORED_AT));
+  const age = Number.isFinite(storedAt) && storedAt > 0 ? Math.max(0, Math.floor((Date.now() - storedAt) / 1000)) : 0;
+  headers.delete(AGENT_STORED_AT);
+  const fresh = Math.max(0, CATALOG_FRESH_SECONDS - age);
+  const stale = Math.max(0, CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS - age - fresh);
+  headers.set('cache-control', `public, max-age=${fresh}, stale-while-revalidate=${stale}`);
+  if (etagMatches(request.headers.get('if-none-match'), headers.get('etag'))) {
+    response.body?.cancel().catch(() => undefined);
+    return notModifiedResponse(headers);
+  }
+  return new Response(response.body, { status: response.status, headers });
+}
+
+async function cachedAgentJson(
+  request: Request, key: string, ctx: ExecutionContext | undefined, produce: () => Promise<Response>,
+): Promise<Response> {
+  const cache = edgeCache();
+  const cacheKey = new Request(`${SITE}/__agent/v1/${key}`);
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  const age = hit ? (Date.now() - Number(hit.headers.get(AGENT_STORED_AT) ?? 0)) / 1000 : -1;
+  const store = async (response: Response) => {
+    if (!cache) return;
+    if (response.status === 200) {
+      await cache.put(cacheKey, agentStorable(response.clone()));
+    } else if (response.status === 404) {
+      await cache.delete(cacheKey);
+    }
+  };
+  if (hit && hit.status === 200) {
+    if (age <= CATALOG_FRESH_SECONDS) return agentForClient(hit, request);
+    if (age <= CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS) {
+      if (cache) {
+        let inFlight = activeAgentRefreshes.get(cache);
+        if (!inFlight) {
+          inFlight = new Map();
+          activeAgentRefreshes.set(cache, inFlight);
+        }
+        let refresh = inFlight.get(key);
+        if (!refresh) {
+          refresh = produce().then(prepareAgentResponse).then(store)
+            .catch((error) => console.warn('[agent] revalidate_failed', `${error}`))
+            .finally(() => inFlight?.delete(key));
+          inFlight.set(key, refresh);
+        }
+        ctx?.waitUntil(refresh);
+      }
+      return agentForClient(hit, request);
+    }
+  }
+  const produced = await produce();
+  if (produced.status !== 200) return produced;
+  const prepared = await prepareAgentResponse(produced);
+  if (cache) {
+    const putPromise = store(prepared.clone()).catch((error) => console.warn('[agent] cache_put_failed', `${error}`));
+    ctx?.waitUntil(putPromise);
+  }
+  return agentForClient(prepared, request);
+}
 
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return Response.json(body, { status, headers: { 'content-type': 'application/json; charset=utf-8', ...extraHeaders } });

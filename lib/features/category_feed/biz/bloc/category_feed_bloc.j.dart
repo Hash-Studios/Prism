@@ -68,7 +68,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
         return;
       }
       _blockRecoveryDuringLoad = false;
-      await _onCategorySelected(_CategorySelected(category: selected), emit);
+      await _selectCategory(selected, emit, preferCache: false);
     }
   }
 
@@ -86,24 +86,30 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     );
   }
 
-  Future<void> _onCategorySelected(_CategorySelected event, Emitter<CategoryFeedState> emit) async {
+  Future<void> _onCategorySelected(_CategorySelected event, Emitter<CategoryFeedState> emit) =>
+      _selectCategory(event.category, emit, preferCache: true);
+
+  Future<void> _selectCategory(
+    CategoryEntity category,
+    Emitter<CategoryFeedState> emit, {
+    required bool preferCache,
+  }) async {
     final int generation = ++_generation;
     final CategoryEntity? previous = state.selectedCategory;
-    final bool sameCategory =
-        previous != null && previous.name == event.category.name && previous.source == event.category.source;
+    final bool sameCategory = previous != null && previous.name == category.name && previous.source == category.source;
     emit(
       state.copyWith(
         status: LoadStatus.loading,
         actionStatus: ActionStatus.inProgress,
         isFetchingMore: false,
-        selectedCategory: event.category,
+        selectedCategory: category,
         items: sameCategory ? state.items : const <FeedItemEntity>[],
         hasMore: sameCategory && state.hasMore,
         failure: null,
       ),
     );
 
-    final result = await _fetchPage(event.category, refresh: true, generation: generation);
+    final result = await _fetchPage(category, refresh: true, preferCache: preferCache, generation: generation);
     if (generation != _generation || emit.isDone) return;
 
     result.fold(
@@ -173,7 +179,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     _blockRecoveryDuringLoad = false;
     final CategoryEntity? selected = state.selectedCategory;
     if (selected != null) {
-      await _onCategorySelected(_CategorySelected(category: selected), emit);
+      await _selectCategory(selected, emit, preferCache: false);
     }
   }
 
@@ -183,9 +189,10 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     CategoryEntity category, {
     required bool refresh,
     required int generation,
+    bool preferCache = false,
   }) async {
     Result<CategoryFeedPage> result = await _fetchCategoryFeedUseCase(
-      FetchCategoryFeedParams(category: category, refresh: refresh),
+      FetchCategoryFeedParams(category: category, refresh: refresh, preferCache: preferCache),
     );
     for (int empty = 1; empty < _maxEmptyPages; empty++) {
       final CategoryFeedPage? page = result.data;
@@ -200,6 +207,6 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     if (selected == null) {
       return;
     }
-    await _onCategorySelected(_CategorySelected(category: selected), emit);
+    await _selectCategory(selected, emit, preferCache: false);
   }
 }
