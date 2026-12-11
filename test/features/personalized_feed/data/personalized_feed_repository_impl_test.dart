@@ -1640,6 +1640,21 @@ void main() {
     expect(_itemIds(result.data?.items ?? const <FeedItemEntity>[]), <String>['visible-doc', 'wall-doc']);
   });
 
+  test('a whereIn(30) creator chunk keeps the recommendation budget of each 10 followed creators', () async {
+    app_state.prismUser = _signedInUser();
+    final _ManyFollowsFirestore firestore = _ManyFollowsFirestore(25);
+    final PersonalizedFeedRepository repository = _repository(
+      firestore: firestore,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+      favourites: _CountingFavourites(),
+    );
+
+    await repository.fetch(_firstPage);
+
+    // 25 creators were 3 slices of 10 with a limit of 10 each, so one whereIn(30) chunk asks for 30.
+    expect(firestore.creatorChunkLimits, <int?>[30]);
+  });
+
   test('following feed does not use the session email graph', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     final _RecordingFirestore firestore = _RecordingFirestore();
@@ -2955,7 +2970,7 @@ void main() {
 
     test('equal timestamps use document identity as a stable global tie breaker', () async {
       app_state.prismUser = _signedInUser(
-        following: List<String>.generate(11, (i) => 'c${i.toString().padLeft(2, '0')}'),
+        following: List<String>.generate(31, (i) => 'c${i.toString().padLeft(2, '0')}'),
       );
       final repository = _repository(
         firestore: _ChunkedFollowingFirestore(sameDate: true),
@@ -2971,7 +2986,7 @@ void main() {
       expect(ids, List<String>.generate(62, (i) => 'W${61 - i}'));
     });
     test('uneven creator chunks merge globally ordered bounded pages without losing buffered rows', () async {
-      final uids = List<String>.generate(11, (i) => 'c${i.toString().padLeft(2, '0')}');
+      final uids = List<String>.generate(31, (i) => 'c${i.toString().padLeft(2, '0')}');
       app_state.prismUser = _signedInUser(following: uids);
       final firestore = _ChunkedFollowingFirestore();
       final repository = _repository(
@@ -2993,6 +3008,11 @@ void main() {
       expect(wallSpecs.every((spec) => spec.limit == 12), isTrue);
       expect(wallSpecs.skip(2).every((spec) => spec.startAfterDocId != null), isTrue);
       expect(wallSpecs.every((spec) => spec.orderBy.last.field == firestoreDocumentIdField), isTrue);
+      final List<int> initialChunkSizes = wallSpecs
+          .take(2)
+          .map((spec) => (spec.filters.firstWhere((f) => f.field == 'creatorUid').value! as List<String>).length)
+          .toList();
+      expect(initialChunkSizes, <int>[30, 1]);
     });
 
     test('a late first Following page cannot replace refreshed chunk cursors', () async {
@@ -3428,8 +3448,8 @@ void main() {
       expect((await repository.fetchPopular()).data!.items.map((item) => item.id), <String>['AAA']);
     });
 
-    test('looks walls up ten ids at a time and upper-cases the ids', () async {
-      final List<String> ids = <String>[for (int i = 0; i < 25; i++) 'W${i.toString().padLeft(2, '0')}'];
+    test('looks walls up 30 ids at a time and upper-cases the ids', () async {
+      final List<String> ids = <String>[for (int i = 0; i < 35; i++) 'W${i.toString().padLeft(2, '0')}'];
       final _PopularFirestore firestore = _PopularFirestore(
         popularIds: ids.map((id) => id.toLowerCase()).toList(),
         walls: ids,
@@ -3442,8 +3462,8 @@ void main() {
 
       final result = await repository.fetchPopular();
 
-      expect(result.data!.items, hasLength(25));
-      expect(firestore.whereInSizes, <int>[10, 10, 5]);
+      expect(result.data!.items, hasLength(35));
+      expect(firestore.whereInSizes, <int>[30, 5]);
     });
 
     test('reports a failure when no source answers', () async {
@@ -3566,6 +3586,22 @@ class _BlocksLoadedLater extends _EmptyBlocks {
   Future<BlockedCreators> loadBlockedCreators() async => blockedCreators;
 }
 
+class _ManyFollowsFirestore extends _EmptyFirestore {
+  _ManyFollowsFirestore(this.followCount);
+
+  final int followCount;
+  final List<int?> creatorChunkLimits = <int?>[];
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == 'profiles/feed-test-user/following') {
+      return <T>[for (int i = 0; i < followCount; i++) map(<String, dynamic>{}, 'creator-$i')];
+    }
+    if (spec.sourceTag.startsWith('personalized.creator_chunk_')) creatorChunkLimits.add(spec.limit);
+    return <T>[];
+  }
+}
+
 class _FollowingGraphFirestore extends _EmptyFirestore {
   String? followedUid = 'creator-uid';
   int followGraphReads = 0;
@@ -3654,12 +3690,12 @@ class _ChunkedFollowingFirestore extends _EmptyFirestore {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
     specs.add(spec);
     if (spec.collection == 'profiles/feed-test-user/following') {
-      return <T>[for (int i = 0; i < 11; i++) map(<String, dynamic>{}, 'c${i.toString().padLeft(2, '0')}')];
+      return <T>[for (int i = 0; i < 31; i++) map(<String, dynamic>{}, 'c${i.toString().padLeft(2, '0')}')];
     }
     final uids = spec.filters.firstWhere((filter) => filter.field == 'creatorUid').value! as List<String>;
     final all = <int>[
       for (int i = 0; i < 62; i++)
-        if (uids.contains(i % 13 == 0 ? 'c10' : 'c00')) i,
+        if (uids.contains(i % 13 == 0 ? 'c30' : 'c00')) i,
     ];
     if (sameDate) all.sort((a, b) => b.compareTo(a));
     final cursor = spec.startAfterDocId == null ? null : int.parse(spec.startAfterDocId!.substring(3));

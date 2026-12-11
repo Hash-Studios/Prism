@@ -28,7 +28,7 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
     @ignoreParam SessionRepository? sessionRepository,
   }) : super(TrendingState.initial()) {
     on<_Started>(_onStarted);
-    on<_RefreshRequested>((event, emit) => _load(emit));
+    on<_RefreshRequested>((event, emit) => _load(emit, forceRefresh: true));
     on<_StartupRetryRequested>((event, emit) async {
       if (event.requestId != _latestRequestId ||
           event.generation != _startupGeneration ||
@@ -161,10 +161,15 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
   }
 
   /// Keeps the walls on screen while a refresh runs, and when it fails. [pending] is a fetch already under way.
-  Future<void> _load(Emitter<TrendingState> emit, {Future<TrendingFetch>? pending, _TrendingRequest? request}) async {
+  Future<void> _load(
+    Emitter<TrendingState> emit, {
+    Future<TrendingFetch>? pending,
+    _TrendingRequest? request,
+    bool forceRefresh = false,
+  }) async {
     final active = request ?? _beginRequest();
     emit(state.copyWith(status: LoadStatus.loading, failure: null));
-    final result = await (pending ?? _fetchTrendingUseCase(const NoParams()));
+    final result = await (pending ?? _fetchTrendingUseCase(const NoParams(), forceRefresh: forceRefresh));
     if (emit.isDone || !_ownsRequest(active)) return;
     result.result.fold(
       onSuccess: (walls) => emit(state.copyWith(status: LoadStatus.success, walls: _withoutBlocked(walls))),

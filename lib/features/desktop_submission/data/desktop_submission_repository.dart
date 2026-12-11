@@ -103,6 +103,8 @@ class DesktopSubmissionRepository {
         .map((List<String> ids) => ids.isNotEmpty);
   }
 
+  static const int _reviewQueueLimit = 100;
+
   Stream<List<DesktopSubmission>> watchReviewQueue() {
     return _client
         .watchQuery<DesktopSubmission?>(
@@ -113,6 +115,7 @@ class DesktopSubmissionRepository {
               FirestoreFilter(field: 'state', op: FirestoreFilterOp.isEqualTo, value: 'pending'),
             ],
             orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: _reviewQueueLimit,
             isStream: true,
           ),
           (Map<String, dynamic> data, String id) => DesktopSubmission.fromData(id, data),

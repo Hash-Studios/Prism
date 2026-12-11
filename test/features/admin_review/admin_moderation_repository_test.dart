@@ -93,6 +93,7 @@ void main() {
     expect(query.orderBy, hasLength(1));
     expect(query.orderBy.single.field, 'createdAt');
     expect(query.orderBy.single.descending, isTrue);
+    expect(query.limit, 100);
   });
 
   test('reject moves the wall to rejectedWalls and notifies its creator', () async {

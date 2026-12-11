@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 
 class _Firestore extends Mock implements FirestoreClient {
   final batches = <List<String>>[];
+  final policies = <FirestoreCachePolicy>[];
   final docs = <String, Map<String, dynamic>>{};
   bool fail = false;
   Future<void>? gate;
@@ -17,9 +18,10 @@ class _Firestore extends Mock implements FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
     expect(spec.collection, 'wallpaper_stats');
     expect(spec.sourceTag, 'favourite_counts.grid');
-    expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
+    expect(spec.cachePolicy, isNot(FirestoreCachePolicy.serverOnly));
     expect(spec.filters.single.field, firestoreDocumentIdField);
     expect(spec.filters.single.op, FirestoreFilterOp.whereIn);
+    policies.add(spec.cachePolicy);
     final ids = spec.filters.single.value! as List<String>;
     batches.add(ids);
     await gate;
@@ -97,5 +99,18 @@ void main() {
   test('read failure throws instead of manufacturing zero', () async {
     final firestore = _Firestore()..fail = true;
     await expectLater(FavouriteCountsRepositoryImpl(firestore).fetch({'A'}), throwsStateError);
+  });
+
+  test('uses memoryFirst for grid batches and networkOnly on forceRefresh without serverOnly', () async {
+    final firestore = _Firestore()..docs['A'] = {'favs': 5};
+    final repository = FavouriteCountsRepositoryImpl(firestore);
+
+    await repository.fetch({'A'});
+    await repository.fetch({'A'}, forceRefresh: true);
+
+    expect(firestore.policies, <FirestoreCachePolicy>[
+      FirestoreCachePolicy.memoryFirst,
+      FirestoreCachePolicy.networkOnly,
+    ]);
   });
 }

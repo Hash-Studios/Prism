@@ -64,6 +64,24 @@ class _GatedWallsClient extends FakeFirestoreClient {
   }
 }
 
+class _CountingMoodClient extends FakeFirestoreClient {
+  _CountingMoodClient({required this.onGetById, super.docs});
+
+  final void Function() onGetById;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic>, String) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) {
+    onGetById();
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
+}
+
 class _TrackingBlocks extends FakeUserBlockRepository {
   _TrackingBlocks() : super.pending();
 
@@ -165,29 +183,49 @@ void main() {
       expect(await repository.fetchMoods(), isEmpty);
     });
 
-    test('hides the Duo chip when all walls are missing or filtered', () async {
-      client.docs['moods'] = <String, Map<String, dynamic>>{
-        'current': <String, dynamic>{
-          'moods': <Object?>[
-            <String, Object?>{
-              'id': 'duo_reveal',
-              'wallIds': <String>['MISSING', 'BLOCKED', 'AI'],
+    test('returns Duo mood ids without eagerly fetching full wall docs, and caches briefly', () async {
+      DateTime now = DateTime.utc(2026, 10, 28, 12);
+      int docReads = 0;
+      final _CountingMoodClient countingClient = _CountingMoodClient(
+        onGetById: () => docReads++,
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          'moods': <String, Map<String, dynamic>>{
+            'current': <String, dynamic>{
+              'moods': <Object?>[
+                <String, Object?>{
+                  'id': 'duo_reveal',
+                  'wallIds': <String>['W1', 'W2'],
+                },
+              ],
             },
-          ],
+          },
         },
-      };
-      blocks.completeInitial(<String>{'blocked'});
-      await settings.set('showAiWallpapers', false);
-      walls = <String, Map<String, dynamic>>{
-        'BLOCKED': _wall('BLOCKED', creatorUid: 'blocked'),
-        'AI': <String, dynamic>{
-          ..._wall('AI'),
-          'aiMetadata': <String, Object?>{'prompt': 'cat'},
-        },
-      };
-      expect(await repository.fetchMoods(), isEmpty);
-      walls['MISSING'] = _wall('MISSING');
-      expect((await repository.fetchMoods()).single.wallIds, <String>['MISSING']);
+      );
+      final MoodRepositoryImpl cachedRepo = MoodRepositoryImpl(
+        countingClient,
+        blocks,
+        settings,
+        feed,
+        random: Random(1),
+        now: () => now,
+      );
+
+      final List<MoodList> first = await cachedRepo.fetchMoods();
+      expect(first.single.mood, WallMood.duoReveal);
+      expect(first.single.wallIds, <String>['W1', 'W2']);
+      expect(countingClient.querySpecs, isEmpty, reason: 'Duo wall docs must not be fetched eagerly on Home mount');
+      expect(docReads, 1);
+
+      // Second read within 5m TTL hits the in-memory cache.
+      now = now.add(const Duration(minutes: 2));
+      final List<MoodList> second = await cachedRepo.fetchMoods();
+      expect(second, same(first));
+      expect(docReads, 1);
+
+      // Read after 5m TTL refreshes moods/current.
+      now = now.add(const Duration(minutes: 4));
+      await cachedRepo.fetchMoods();
+      expect(docReads, 2);
     });
   });
 
