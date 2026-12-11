@@ -249,7 +249,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
 
   Future<void> checkConnection() async {
     final bool isOnline = await getIt<ConnectivityService>().hasConnection();
-    if (!mounted) return;
+    if (!mounted || isOnline == _isOnline) return;
     setState(() => _isOnline = isOnline);
   }
 
@@ -269,7 +269,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
     _startFavouritesSync();
     unawaited(checkConnection());
     _connectivitySubscription = getIt<ConnectivityService>().onConnectionChange.listen((bool isOnline) {
-      if (mounted) setState(() => _isOnline = isOnline);
+      if (mounted && isOnline != _isOnline) setState(() => _isOnline = isOnline);
     });
     unawaited(_startMessaging());
   }

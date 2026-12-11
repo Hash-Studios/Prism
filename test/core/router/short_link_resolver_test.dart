@@ -142,4 +142,60 @@ void main() {
 
     expect(((await resolver.resolve('abc')) as ShortLinkFailed).isNetwork, isFalse);
   });
+
+  test('caches resolved short codes within TTL, deduplicates concurrent lookups, and expires after TTL', () async {
+    DateTime currentTime = DateTime(2026, 11, 1, 12);
+    int calls = 0;
+    final Completer<http.Response> gate = Completer<http.Response>();
+    final ShortLinkResolver resolver = ShortLinkResolver(
+      client: MockClient((_) {
+        calls++;
+        if (calls == 1) return gate.future;
+        return Future<http.Response>.value(
+          http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/updated'}), 200),
+        );
+      }),
+      cacheTtl: const Duration(minutes: 5),
+      now: () => currentTime,
+    );
+
+    // Concurrent calls for the same code share a single HTTP request.
+    final Future<ShortLinkResult> first = resolver.resolve('sameCode');
+    final Future<ShortLinkResult> second = resolver.resolve('sameCode');
+    gate.complete(
+      http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/akshay'}), 200),
+    );
+    final List<ShortLinkResult> results = await Future.wait(<Future<ShortLinkResult>>[first, second]);
+    expect(calls, 1);
+    expect((results[0] as ShortLinkResolved).action, isA<PageLinkIntent>());
+    expect((results[1] as ShortLinkResolved).action, isA<PageLinkIntent>());
+
+    // Subsequent call within TTL hits memory cache with zero HTTP calls.
+    currentTime = currentTime.add(const Duration(minutes: 4));
+    final ShortLinkResult cached = await resolver.resolve('sameCode');
+    expect(calls, 1);
+    expect((cached as ShortLinkResolved).action, isA<PageLinkIntent>().having((a) => a.path, 'path', '/user/akshay'));
+
+    // After TTL expires, refreshes from network.
+    currentTime = currentTime.add(const Duration(minutes: 2));
+    final ShortLinkResult refreshed = await resolver.resolve('sameCode');
+    expect(calls, 2);
+    expect(
+      (refreshed as ShortLinkResolved).action,
+      isA<PageLinkIntent>().having((a) => a.path, 'path', '/user/updated'),
+    );
+  });
+
+  test('failed short-link resolutions are never cached so retries hit the server', () async {
+    int calls = 0;
+    final ShortLinkResolver resolver = _resolverFor((_) async {
+      calls++;
+      if (calls == 1) return http.Response('', 503);
+      return http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/ok'}), 200);
+    });
+
+    expect(await resolver.resolve('retryCode'), isA<ShortLinkFailed>());
+    expect(await resolver.resolve('retryCode'), isA<ShortLinkResolved>());
+    expect(calls, 2);
+  });
 }

@@ -15,9 +15,11 @@ class _RepairStore extends InMemoryLocalStore {
   Completer<void>? normalizationGate;
   final Completer<void> normalizationStarted = Completer<void>();
   final List<String> deletes = <String>[];
+  int setCount = 0;
 
   @override
   Future<void> set(String key, Object? value) async {
+    setCount++;
     if (key == 'session.current_user.corrupt_payload') {
       archiveStarted.complete();
       await archiveGate?.future;
@@ -68,7 +70,8 @@ void main() {
     for (final bool clear in <bool>[false, true]) {
       test('a delayed normalization cannot overwrite a later ${clear ? 'clear' : 'write'}', () async {
         final store = _RepairStore()..normalizationGate = Completer<void>();
-        store.data[PersistenceKeys.sessionCurrentUser] = createGuestPrismUser().toJson();
+        // Missing field forces read-repair normalization to run.
+        store.data[PersistenceKeys.sessionCurrentUser] = createGuestPrismUser().toJson()..remove('uploadsThisWeek');
         final source = SessionLocalDataSource(store);
         final oldUser = source.readCurrentUser();
         await store.normalizationStarted.future;
@@ -89,7 +92,7 @@ void main() {
 
     test('a read during a pending user write cannot queue the previous user back into storage', () async {
       final store = _RepairStore()..normalizationGate = Completer<void>();
-      store.data[PersistenceKeys.sessionCurrentUser] = createGuestPrismUser().toJson();
+      store.data[PersistenceKeys.sessionCurrentUser] = createGuestPrismUser().toJson()..remove('uploadsThisWeek');
       final source = SessionLocalDataSource(store);
       final user = createGuestPrismUser()..id = 'new-owner';
       final saving = source.writeCurrentUser(user);
@@ -105,7 +108,7 @@ void main() {
 
     test('a failed asynchronous normalization keeps the decoded user without uncaught errors', () async {
       final store = _RepairStore()..failSet = true;
-      final payload = createGuestPrismUser().toJson();
+      final payload = createGuestPrismUser().toJson()..remove('uploadsThisWeek');
       store.data[PersistenceKeys.sessionCurrentUser] = payload;
 
       final errors = await _repairErrors(() {
@@ -114,6 +117,29 @@ void main() {
 
       expect(errors, isEmpty);
       expect(store.get(PersistenceKeys.sessionCurrentUser), same(payload));
+    });
+
+    test('already-normalized session triggers zero repair writes across repeated cold-start reads', () async {
+      final store = _RepairStore();
+      final payload =
+          (createGuestPrismUser()
+                ..id = 'user-42'
+                ..username = 'alice'
+                ..email = 'alice@example.com'
+                ..loggedIn = true)
+              .toJson();
+      store.data[PersistenceKeys.sessionCurrentUser] = payload;
+      final source = SessionLocalDataSource(store);
+
+      for (int i = 0; i < 4; i++) {
+        final user = source.readCurrentUser();
+        expect(user.id, 'user-42');
+        expect(user.loggedIn, isTrue);
+      }
+      await Future<void>.delayed(Duration.zero);
+
+      expect(store.setCount, 0);
+      expect(store.deletes, isEmpty);
     });
 
     test('a failed corrupt-payload archive leaves the original and does not attempt deletion', () async {

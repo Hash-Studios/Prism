@@ -240,6 +240,7 @@ class NotificationRouteMapper {
       wallId,
       (Map<String, dynamic> data, String _) => data,
       sourceTag: sourceTag,
+      preferCacheFirst: true,
     );
     if (wall == null || (wall['review'] != true && !app_state.isAdminUser())) {
       return null;

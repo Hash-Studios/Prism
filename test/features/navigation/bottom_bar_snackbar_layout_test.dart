@@ -408,4 +408,46 @@ void main() {
     expect(cardRect(tester).bottom, closeTo(tester.getRect(find.byType(PrismBottomNav)).top - 8, 0.01));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('crossing the two-viewport scroll threshold does not rebuild the tab child subtree', (tester) async {
+    int childBuilds = 0;
+    final ScrollController controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: kDarkTheme,
+        home: TabsRouterScope(
+          controller: tabs,
+          stateHash: 0,
+          child: BottomBar(
+            child: Builder(
+              builder: (BuildContext context) {
+                childBuilds++;
+                return Scaffold(
+                  body: ListView.builder(
+                    controller: controller,
+                    itemCount: 100,
+                    itemBuilder: (_, int index) => SizedBox(height: 80, child: Text('row $index')),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final int buildsAfterMount = childBuilds;
+
+    // Cross the 2-viewport scroll-to-top threshold downward and back upward.
+    await tester.drag(find.byType(ListView), const Offset(0, -2400));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 2400));
+    await tester.pumpAndSettle();
+
+    expect(childBuilds, buildsAfterMount);
+  });
 }

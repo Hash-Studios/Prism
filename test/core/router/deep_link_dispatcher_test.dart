@@ -967,4 +967,41 @@ void main() {
     expect(events.whereType<WidgetTappedEvent>(), isEmpty);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  testWidgets('short links start resolving eagerly in parallel with cold-start readiness', (tester) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> ready = Completer<bool>();
+    final Completer<DeepLinkRouteResolution> resolution = Completer<DeepLinkRouteResolution>();
+    int resolveCalls = 0;
+    dispatcher = create(
+      whenReady: () => ready.future,
+      navigation: _ResolvingNavigation((DeepLinkActionEntity action) {
+        resolveCalls++;
+        expect(action, isA<ShortCodeIntent>());
+        return resolution.future;
+      }),
+    );
+
+    final Future<DeepLinkDispatchResult> pending = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/l/fast123'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    // Network resolution started immediately even though startup readiness has not completed yet.
+    expect(resolveCalls, 1);
+    expect(router.topRoute.name, HomeTabRoute.name);
+
+    resolution.complete(const DeepLinkRouteResolution.route(DownloadRoute()));
+    await tester.pump();
+    // Still does not navigate until startup is ready.
+    expect(router.topRoute.name, HomeTabRoute.name);
+
+    ready.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(await pending, DeepLinkDispatchResult.navigated);
+    expect(resolveCalls, 1);
+    expect(router.topRoute.name, DownloadRoute.name);
+  });
 }

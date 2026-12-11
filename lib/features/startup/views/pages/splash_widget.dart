@@ -58,13 +58,13 @@ class _SplashWidgetState extends State<SplashWidget> {
     super.initState();
     // If startup already succeeded (e.g. returning from onboarding), the
     // BlocConsumer listener won't fire because there's no state change.
-    // Schedule an immediate check so navigation still happens.
+    // Schedule an immediate check so navigation still happens on the first post-frame callback.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final s = context.read<StartupBloc>().state;
       final bool bootstrapDone = s.status == LoadStatus.success || s.status == LoadStatus.failure;
       if (bootstrapDone ? s.status == LoadStatus.success && !s.isObsoleteVersion : _canSkipBootstrap()) {
-        _navigatePostBootstrap(context);
+        _performPostBootstrapNavigation(context);
       }
     });
   }
@@ -98,42 +98,52 @@ class _SplashWidgetState extends State<SplashWidget> {
       if (!mounted) {
         return;
       }
-      final startup = context.read<StartupBloc>().state;
-      if (startup.isObsoleteVersion) {
-        _navigated = false;
+      _performPostBootstrapNavigation(context, alreadyClaimed: true);
+    });
+  }
+
+  void _performPostBootstrapNavigation(BuildContext context, {bool alreadyClaimed = false}) {
+    if (!alreadyClaimed) {
+      if (_navigated) {
         return;
       }
-      final effectiveDebugForce = OnboardingV2Config.debugForceOnboarding && !_debugOnboardingShownThisSession;
-      final isOnboarded =
-          !effectiveDebugForce && _settingsLocal.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false);
-      final v2Enabled = effectiveDebugForce || (startup.config?.onboardingV2Enabled ?? false);
-      final bool showOnboarding = shouldShowOnboarding(
-        isLoggedIn: app_state.prismUser.loggedIn,
-        isOnboarded: isOnboarded,
-        v2Enabled: v2Enabled,
-        guestBrowsingAllowed: guestBrowsingAllowed,
-      );
-      if (showOnboarding) {
-        _debugOnboardingShownThisSession = true;
-        if (!kReleaseMode) {
-          PerformanceProbe.emit(
-            kind: 'startup',
-            name: 'time_to_onboarding',
-            durationMs: PerformanceProbe.sinceProcess.elapsedMilliseconds,
-          );
-        }
-        context.router.replaceAll([OnboardingV2ShellRoute()]);
-      } else {
-        if (!kReleaseMode) {
-          PerformanceProbe.emit(
-            kind: 'startup',
-            name: 'time_to_home',
-            durationMs: PerformanceProbe.sinceProcess.elapsedMilliseconds,
-          );
-        }
-        context.router.replaceAll([const DashboardRoute()]);
+      _navigated = true;
+    }
+    final startup = context.read<StartupBloc>().state;
+    if (startup.isObsoleteVersion) {
+      _navigated = false;
+      return;
+    }
+    final effectiveDebugForce = OnboardingV2Config.debugForceOnboarding && !_debugOnboardingShownThisSession;
+    final isOnboarded =
+        !effectiveDebugForce && _settingsLocal.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false);
+    final v2Enabled = effectiveDebugForce || (startup.config?.onboardingV2Enabled ?? false);
+    final bool showOnboarding = shouldShowOnboarding(
+      isLoggedIn: app_state.prismUser.loggedIn,
+      isOnboarded: isOnboarded,
+      v2Enabled: v2Enabled,
+      guestBrowsingAllowed: guestBrowsingAllowed,
+    );
+    if (showOnboarding) {
+      _debugOnboardingShownThisSession = true;
+      if (!kReleaseMode) {
+        PerformanceProbe.emit(
+          kind: 'startup',
+          name: 'time_to_onboarding',
+          durationMs: PerformanceProbe.sinceProcess.elapsedMilliseconds,
+        );
       }
-    });
+      context.router.replaceAll([OnboardingV2ShellRoute()]);
+    } else {
+      if (!kReleaseMode) {
+        PerformanceProbe.emit(
+          kind: 'startup',
+          name: 'time_to_home',
+          durationMs: PerformanceProbe.sinceProcess.elapsedMilliseconds,
+        );
+      }
+      context.router.replaceAll([const DashboardRoute()]);
+    }
   }
 
   @override
