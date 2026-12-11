@@ -1,6 +1,7 @@
 import 'package:Prism/auth/badge_model.dart';
 import 'package:Prism/auth/transaction_model.dart';
 import 'package:Prism/auth/user_model.dart';
+import 'package:flutter/foundation.dart';
 
 const String defaultProfilePhotoUrl =
     'https://firebasestorage.googleapis.com/v0/b/prism-wallpapers.appspot.com/o/Replacement%20Thumbnails%2Fpost%20bg.png?alt=media&token=d708b5e3-a7ee-421b-beae-3b10946678c4';
@@ -13,6 +14,9 @@ const String defaultObsoleteAppVersion = '2.6.0';
 const String defaultBannerText = '';
 const String appStoreUrl = 'https://apps.apple.com/app/id6670200846';
 const String playStoreUrl = 'https://play.google.com/store/apps/details?id=com.hash.prism';
+
+/// The store listing for this platform: the App Store on iOS, Google Play elsewhere.
+String get storeUrl => defaultTargetPlatform == TargetPlatform.iOS ? appStoreUrl : playStoreUrl;
 const String apkDownloadUrl = 'https://prismwalls.com/download';
 const String shortLinkApiUrl = 'https://prismwalls.com/api/links';
 
