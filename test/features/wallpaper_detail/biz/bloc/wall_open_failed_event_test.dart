@@ -78,7 +78,9 @@ void main() {
   Future<WallpaperDetailState> load(WallpaperDetailEvent event) {
     bloc.add(event);
     return bloc.stream
-        .firstWhere((state) => state is WallpaperDetailError || state is WallpaperDetailLoaded)
+        .firstWhere(
+          (state) => state is WallpaperDetailError || (state is WallpaperDetailLoaded && !state.canonicalRefreshing),
+        )
         .timeout(const Duration(seconds: 5));
   }
 
@@ -114,9 +116,11 @@ void main() {
     expect(failure.homeTab, HomeFeedChip.latest);
     expect(failure.idKind, WallIdKindValue.documentId);
     expect(failure.error, WallOpenErrorValue.notFound);
-    expect(failure.fallbackRan, isTrue);
+    expect(failure.fallbackRan, isFalse);
     expect(failure.wallId, documentId);
     expect(failure.source, 'prism');
+    verifyNever(() => prism.fetchCanonicalById(documentId));
+    verify(() => prism.fetchCanonicalByDocumentId(documentId)).called(1);
   });
 
   test('a link wall with an ambiguous id sends one open failure without the document fallback', () async {

@@ -72,6 +72,7 @@ import 'package:Prism/features/desktop_submission/desktop_submission.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
+import 'package:Prism/features/favourite_walls/biz/favourite_counts_cubit.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_pin_toggle.dart';
@@ -104,6 +105,7 @@ import 'package:Prism/features/wallpaper_detail/data/wallpaper_tint_renderer.dar
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/variant_group.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/wall_credit.dart';
+import 'package:Prism/features/wallpaper_detail/domain/repositories/palette_repository.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/accent_contrast.dart';
@@ -608,14 +610,44 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
   late int _target = widget.start;
   late (int, int) _span = (widget.start, widget.start);
   double _width = 1;
+  final Set<String> _prefetched = <String>{};
 
   List<WallpaperFeedTile> get _tiles => widget.feed.tiles;
   double get _sign => Directionality.of(context) == TextDirection.rtl ? -1 : 1;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _prefetchNeighbours(_target);
+    });
+  }
+
+  @override
   void dispose() {
     _position.dispose();
     super.dispose();
+  }
+
+  void _prefetchNeighbours(int target) {
+    if (!mounted) return;
+    final int length = _tiles.length;
+    for (final int index in <int>[target - 1, target + 1, target + 2]) {
+      if (index < 0 || index >= length) continue;
+      final FeedItemEntity item = _tiles[index].item;
+      if (!_prefetched.add('${item.source.name}:${item.id}')) continue;
+      final WallpaperDisplaySource display = WallpaperDisplaySource.of(item);
+      unawaited(WallpaperDetailScreen.precacheVariant(context, display).catchError((Object _) {}));
+      final String thumb = item.thumbnailUrl.trim();
+      if (thumb.isNotEmpty && getIt.isRegistered<PaletteRepository>()) {
+        unawaited(getIt<PaletteRepository>().generatePalette(thumb).then<void>((_) {}, onError: (Object _) {}));
+      }
+      if (item.source == WallpaperSource.prism &&
+          !BundledWallpapers.isStarter(item) &&
+          getIt.isRegistered<FavouriteCountsCubit>()) {
+        getIt<FavouriteCountsCubit>().request(item.id);
+      }
+    }
   }
 
   void _onMove() {
@@ -652,6 +684,7 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
     if (next != _target) {
       PrismHaptics.selection();
       setState(() => _target = next);
+      _prefetchNeighbours(next);
     }
     if (context.reduceMotion) {
       _position.value = next.toDouble();
@@ -669,7 +702,14 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
 
   @override
   Widget build(BuildContext context) {
-    final List<int> shown = <int>{_span.$1, _span.$2, _target}.toList()..sort();
+    final int last = _tiles.length - 1;
+    final List<int> shown = <int>{
+      _span.$1,
+      _span.$2,
+      if (_target > 0) _target - 1,
+      _target,
+      if (_target < last) _target + 1,
+    }.toList()..sort();
     return PopScope(
       // A back swipe shows the grid as it is, so moving it under the finger would jump.
       onPopInvokedWithResult: (didPop, _) {
@@ -688,32 +728,41 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
     final WallpaperFeedTile tile = _tiles[index];
     final WallpaperDetailScreen screen = widget.screen;
     final bool active = index == _target;
-    return AnimatedBuilder(
+    final bool visible = active || index == _span.$1 || index == _span.$2;
+    return Offstage(
       key: ValueKey<int>(index),
-      animation: _position,
-      builder: (context, child) =>
-          FractionalTranslation(translation: Offset((index - _position.value) * _sign, 0), child: child),
-      child: HeroMode(
-        enabled: active,
-        child: ExcludeSemantics(
-          excluding: !active,
-          child: IgnorePointer(
-            ignoring: !active,
-            child: _FeedStep(
-              browser: this,
-              active: active,
-              hasPrevious: index > 0,
-              hasNext: index < _tiles.length - 1,
-              child: BlocProvider<WallpaperDetailBloc>(
-                create: (_) => getIt<WallpaperDetailBloc>(),
-                child: WallpaperDetailScreen(
-                  entity: tile.item,
-                  analyticsSurface: screen.analyticsSurface,
-                  requestId: screen.requestId,
-                  heroTag: tile.heroTag,
-                  aspectRatio: index == widget.start ? screen.aspectRatio : null,
-                  desktopDownload: screen.desktopDownload,
-                  entry: screen.entry,
+      offstage: !visible,
+      child: AnimatedBuilder(
+        animation: _position,
+        builder: (context, child) =>
+            FractionalTranslation(translation: Offset((index - _position.value) * _sign, 0), child: child),
+        child: RepaintBoundary(
+          child: TickerMode(
+            enabled: active,
+            child: HeroMode(
+              enabled: active,
+              child: ExcludeSemantics(
+                excluding: !active,
+                child: IgnorePointer(
+                  ignoring: !active,
+                  child: _FeedStep(
+                    browser: this,
+                    active: active,
+                    hasPrevious: index > 0,
+                    hasNext: index < _tiles.length - 1,
+                    child: BlocProvider<WallpaperDetailBloc>(
+                      create: (_) => getIt<WallpaperDetailBloc>(),
+                      child: WallpaperDetailScreen(
+                        entity: tile.item,
+                        analyticsSurface: screen.analyticsSurface,
+                        requestId: screen.requestId,
+                        heroTag: tile.heroTag,
+                        aspectRatio: index == widget.start ? screen.aspectRatio : null,
+                        desktopDownload: screen.desktopDownload,
+                        entry: screen.entry,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -806,6 +855,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Size? _deferredCardTarget;
   bool _morphPaused = false;
   Animation<double>? _routeAnimation;
+  Animation<double>? _chromeOpacity;
   final Object _recommendationHeroScope = Object();
 
   /// Scroll offsets between which the card is under the status bar icons. Past the end the solid header is under
@@ -821,10 +871,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// Set when the viewer opens the details, so the page scrolls to them once they build.
   bool _revealDetails = false;
   final GlobalKey _summaryKey = GlobalKey();
-
-  /// Back, Preview and the action bar land after the card: they fade in over this once the opening settles.
-  static const Duration _chromeFade = Duration(milliseconds: 120);
-  bool _chromeLanded = false;
+  bool _panelScrollInProgress = false;
 
   /// An upward release past this share of the screen, or faster than [_similarFling], from a drag that started at the
   /// top of the page snaps to "More like this".
@@ -852,7 +899,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       return;
     }
     if (!mounted) return;
-    if (!_chromeLanded) setState(() => _chromeLanded = true);
     final Size? deferredTarget = _deferredCardTarget;
     if (deferredTarget != null) {
       _deferredCardTarget = null;
@@ -1182,10 +1228,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
       _routeAnimation = animation;
       _routeAnimation?.addStatusListener(_onRouteAnimationStatus);
-    }
-    // A pushed route first builds offstage, where its animation reads as complete. The chrome waits for the real one.
-    if (animation == null || (animation.isCompleted && !(ModalRoute.of(context)?.offstage ?? false))) {
-      _chromeLanded = true;
+      _chromeOpacity = animation?.drive(CurveTween(curve: const Interval(0.35, 1.0, curve: PrismCurves.enter)));
     }
     final bool immersive = _Immersion.maybeOf(context)?.on ?? false;
     if (immersive && !_immersive) {
@@ -1692,19 +1735,12 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     ];
   }
 
-  /// [child] once the opening has landed: it fades in over [_chromeFade] after the card settles.
-  Widget _landed(Widget child) => IgnorePointer(
-    ignoring: !_chromeLanded,
-    child: ExcludeSemantics(
-      excluding: !_chromeLanded,
-      child: AnimatedOpacity(
-        opacity: _chromeLanded ? 1 : 0,
-        duration: context.motion(_chromeFade),
-        curve: PrismCurves.enter,
-        child: child,
-      ),
-    ),
-  );
+  /// Chrome fades in smoothly with the route animation without locking out taps during entrance.
+  Widget _landed(Widget child) {
+    final Animation<double>? opacity = context.reduceMotion ? null : _chromeOpacity;
+    if (opacity == null) return child;
+    return FadeTransition(opacity: opacity, child: child);
+  }
 
   /// The wall as a small rounded square for the solid header, or null with no picture to show.
   Widget? _headerThumb(WallpaperDetailState state) {
@@ -1917,9 +1953,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       _snapTarget = null;
                     }
                     if (notification is ScrollStartNotification) {
-                      context.read<WallpaperDetailBloc>().add(const OnPanelScrollStart());
+                      _panelScrollInProgress = true;
                     } else if (notification is ScrollEndNotification) {
-                      context.read<WallpaperDetailBloc>().add(const OnPanelScrollEnd());
+                      _panelScrollInProgress = false;
                     }
                     return false;
                   },
@@ -2523,7 +2559,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }
 
   void _toggleDetails(BuildContext context, WallpaperDetailLoaded state) {
-    if (state.panelScrollInProgress) return;
+    if (_panelScrollInProgress || state.panelScrollInProgress) return;
     PrismHaptics.selection();
     _trackAction(state, AnalyticsActionValue.panelCollapseTapped);
     state.panelCollapsed ? _handlePanelOpened(context, state) : _handlePanelClosed(context, state);
@@ -2645,20 +2681,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           context,
           state,
           localFile: !pending && retained != null && retained.existsSync() ? retained : null,
-          withholdThumbnail: pending,
         );
       },
     );
   }
 
-  Widget _buildColorBarWithImage(
-    BuildContext context,
-    WallpaperDetailLoaded state, {
-    required File? localFile,
-    bool withholdThumbnail = false,
-  }) {
+  Widget _buildColorBarWithImage(BuildContext context, WallpaperDetailLoaded state, {required File? localFile}) {
     final colors = state.colors;
-    final thumbnailUrl = withholdThumbnail ? '' : WallpaperDisplaySource.of(state.entity).thumbnail;
+    final thumbnailUrl = WallpaperDisplaySource.of(state.entity).thumbnail;
 
     // Build the default (no-filter) swatch + one swatch per palette color.
     final swatches = <Widget>[

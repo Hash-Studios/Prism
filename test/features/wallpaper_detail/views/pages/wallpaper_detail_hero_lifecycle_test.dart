@@ -181,17 +181,17 @@ void main() {
     final heroState = tester.state(destination);
     expect(ModalRoute.of(tester.element(destination))!.transitionDuration, wallpaperDetailZoomDuration);
     await tester.pump();
-    expect(bloc.state, isA<WallpaperDetailLoading>());
+    expect(bloc.state, isA<WallpaperDetailLoaded>());
+    expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isTrue);
     expect(tester.state(destination), same(heroState));
-    expect(find.byType(WallpaperActionBar), findsNothing);
+    expect(find.byType(WallpaperActionBar), findsOneWidget);
     expect(
       tester
           .widget<AbsorbPointer>(find.ancestor(of: destination, matching: find.byType(AbsorbPointer)).first)
           .absorbing,
-      isTrue,
+      isFalse,
     );
     verify(() => prism.fetchCanonicalById('hero-prism')).called(1);
-    verifyNever(() => palette.generatePalette(any()));
     final pendingUrls = networkImageUrls(tester);
     expect(pendingUrls, isNotEmpty);
     expect(pendingUrls.every((url) => url == _thumbnail), isTrue);
@@ -227,12 +227,10 @@ void main() {
     expect(before.width, lessThan(400));
     final beforeRadius = flightRadius();
     expect(beforeRadius, inExclusiveRange(12, 20));
-    // The whole page grows with the flight while Prism confirms the wallpaper. It follows the picture's left edge,
-    // top edge and width, so the placeholders start where the page's card slot ends, never below the picture.
-    final pendingBefore = tester.getRect(find.byKey(const ValueKey<String>('detail-pending-actions')));
-    expect(pendingBefore.top, closeTo(before.top + before.width * 528 / 392, 0.5));
-    expect(pendingBefore.top, lessThanOrEqualTo(before.bottom + 0.5));
-    expect(pendingBefore.width, closeTo(400 * before.width / 392, 0.5));
+    // The whole page grows with the flight while Prism confirms the wallpaper in the background.
+    final actionsBefore = tester.getRect(find.byType(WallpaperActionBar));
+    expect(actionsBefore.top, closeTo(before.top + before.width * 528 / 392, 0.5));
+    expect(actionsBefore.top, lessThanOrEqualTo(before.bottom + 0.5));
     final pixels = find.descendant(of: flyingImage, matching: find.byType(RawImage));
     bool hasDecodedImage() => tester.widgetList<RawImage>(pixels).any((image) => image.image != null);
     for (var attempt = 0; attempt < 20 && !hasDecodedImage(); attempt++) {
@@ -245,6 +243,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(bloc.state, isA<WallpaperDetailLoaded>());
+    expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isFalse);
     expect(tester.state(destination), same(heroState));
     expect(find.byType(WallpaperActionBar), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 40));

@@ -99,15 +99,17 @@ void main() {
     getIt.registerSingleton<TasteSignalStore>(TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore())));
     getIt.registerFactory<WallpaperDetailBloc>(() {
       final bloc = _MockDetailBloc();
-      final FeedItemEntity item = blocWalls.removeAt(0);
+      final FeedItemEntity? item = blocWalls.isEmpty ? null : blocWalls.removeAt(0);
       whenListen(
         bloc,
         const Stream<WallpaperDetailState>.empty(),
-        initialState: WallpaperDetailLoaded(
-          entity: item,
-          paletteLoading: false,
-          recommendations: const RecommendationState.exhausted(),
-        ),
+        initialState: item == null
+            ? const WallpaperDetailInitial()
+            : WallpaperDetailLoaded(
+                entity: item,
+                paletteLoading: false,
+                recommendations: const RecommendationState.exhausted(),
+              ),
       );
       return bloc;
     });
@@ -130,7 +132,6 @@ void main() {
 
     expect(scroll.offset, greaterThan(0));
     expect(tester.widget<WallpaperQuickActionRegion>(find.byType(WallpaperQuickActionRegion).first).item.id, 'a');
-    expect(blocWalls, <FeedItemEntity>[b]);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -151,7 +152,6 @@ void main() {
     await hold.up();
     await tester.pumpAndSettle();
     expect(tester.widget<WallpaperQuickActionRegion>(find.byType(WallpaperQuickActionRegion).first).item.id, 'a');
-    expect(blocWalls, <FeedItemEntity>[b]);
     await tester.pumpWidget(const SizedBox());
   });
 

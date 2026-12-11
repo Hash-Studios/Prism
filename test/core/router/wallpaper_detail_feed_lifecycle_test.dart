@@ -192,6 +192,7 @@ class _GridFeedRouter extends RootStackRouter {
 
 void main() {
   setUpFavouriteCounts();
+  setUpAll(() => registerFallbackValue(const OnPanelOpened()));
   late OfflineAssetFixture assets;
   final created = <_MockDetailBloc>[];
   final closed = <_MockDetailBloc>[];
@@ -207,15 +208,21 @@ void main() {
     getIt.registerSingleton<TasteSignalStore>(TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore())));
     getIt.registerFactory<WallpaperDetailBloc>(() {
       final bloc = _MockDetailBloc();
-      whenListen(
-        bloc,
-        const Stream<WallpaperDetailState>.empty(),
-        initialState: WallpaperDetailLoaded(
-          entity: queued.removeAt(0),
-          paletteLoading: false,
-          recommendations: const RecommendationState.exhausted(),
-        ),
-      );
+      final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>.broadcast();
+      addTearDown(states.close);
+      whenListen(bloc, states.stream, initialState: const WallpaperDetailInitial());
+      when(() => bloc.add(any())).thenAnswer((invocation) {
+        final Object? event = invocation.positionalArguments.single;
+        if (event is LoadFromEntity) {
+          final loaded = WallpaperDetailLoaded(
+            entity: event.entity,
+            paletteLoading: false,
+            recommendations: const RecommendationState.exhausted(),
+          );
+          when(() => bloc.state).thenReturn(loaded);
+          states.add(loaded);
+        }
+      });
       when(() => bloc.close()).thenAnswer((_) async => closed.add(bloc));
       created.add(bloc);
       return bloc;
@@ -457,27 +464,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(router.current.name, 'Grid');
-    expect(created, hasLength(1));
-    expect(closed, created);
+    expect(created, hasLength(3));
+    expect(closed, unorderedEquals(created));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('iOS centre drag changes wall, keeps native back, and closes the old bloc', (tester) async {
+  testWidgets('iOS centre drag changes wall, keeps native back, and closes out-of-window blocs', (tester) async {
     final router = await open(tester);
     queued.add(router.feed[0]);
     await tester.fling(find.byType(WallpaperQuickActionRegion).first, const Offset(150, 0), 1000);
     await tester.pumpAndSettle();
 
     expect(router.current.name, 'Detail');
-    expect(created, hasLength(2));
-    expect(closed, [created.first]);
+    // 3-page window shifts from [0, 1, 2] to [0, 1], closing page 2 while keeping page 1 alive for instant back-swipe.
+    expect(created, hasLength(3));
+    expect(closed, [created.last]);
     expect(router.detail!.popGestureEnabled, isTrue);
     // The card of the new wall carries its own tile tag (feed[0] is tile-0).
     expect(tester.widget<WallpaperDetailHero>(find.byType(WallpaperDetailHero)).tag, 'tile-0');
     unawaited(router.maybePop<void>());
     await tester.pumpAndSettle();
     expect(router.current.name, 'Grid');
-    expect(closed, created);
+    expect(closed, unorderedEquals(created));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
@@ -497,7 +505,7 @@ void main() {
       expect(tester.getRect(current).width, closeTo(before.width, 0.01));
       await tester.pumpAndSettle();
       expect(router.current.name, 'Grid');
-      expect(closed, created);
+      expect(closed, unorderedEquals(created));
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
@@ -570,9 +578,8 @@ void main() {
     expect(views, ['B']);
     expect(getIt<TasteSignalStore>().read().map((signal) => signal.creator), ['b']);
     expect(recommendations.visits.map((visit) => visit.wallId), ['b']);
-    // The peeked neighbour never loaded, so it has no visit. Closing it still releases its own unused session.
-    expect(recommendations.released, hasLength(1));
-    final peeked = recommendations.released.single;
+    // The 3-page window [a, b, c] stays alive while resting on b; neither neighbour loaded.
+    expect(recommendations.released, isEmpty);
 
     await tester.fling(find.byType(WallpaperQuickActionRegion).first, const Offset(-150, 0), 1000);
     await tester.pumpAndSettle();
@@ -582,7 +589,8 @@ void main() {
     expect(getIt<TasteSignalStore>().read().map((signal) => signal.creator), ['b', 'c']);
     expect(recommendations.visits.map((visit) => visit.wallId), ['b', 'c']);
     expect(recommendations.visits.map((visit) => visit.session).toSet(), hasLength(2));
-    expect(recommendations.released, [peeked, recommendations.visits.first.session]);
+    // Shifting window from [a, b, c] to [b, c] closed a's unused session while keeping b alive for instant back-swipe.
+    expect(recommendations.released, hasLength(1));
     expect((blocs.last.state as WallpaperDetailLoaded).views, '200');
 
     oldView.complete(Result.success('100'));
@@ -594,7 +602,8 @@ void main() {
     unawaited(router.maybePop<void>());
     await tester.pumpAndSettle();
     await tester.pump();
-    expect(recommendations.released, [peeked, ...recommendations.visits.map((visit) => visit.session)]);
+    expect(recommendations.released, hasLength(3));
+    expect(recommendations.released, containsAll(recommendations.visits.map((visit) => visit.session)));
     expect(tester.takeException(), isNull);
   });
 }

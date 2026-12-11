@@ -78,6 +78,7 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
   final String _recommendationSession = '${_nextVisit++}';
   bool _closing = false;
   int _metadataRefreshGeneration = 0;
+  int _loadGeneration = 0;
 
   Future<void> _onRefreshWallMetadata(RefreshWallMetadata event, Emitter<WallpaperDetailState> emit) async {
     final WallpaperDetailState initial = state;
@@ -200,47 +201,106 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
   }
 
   Future<void> _onLoadFromEntity(LoadFromEntity event, Emitter<WallpaperDetailState> emit) async {
-    if (event.entity.source == WallpaperSource.prism &&
+    if (_closing) return;
+    final int generation = ++_loadGeneration;
+    final bool needsCanonicalRefresh =
+        event.entity.source == WallpaperSource.prism &&
         !BundledWallpapers.isStarter(event.entity) &&
-        !OriginalAccessService.isUnlockedDropUrl(event.entity.fullUrl, event.entity.id, event.entity.source)) {
+        !OriginalAccessService.isUnlockedDropUrl(event.entity.fullUrl, event.entity.id, event.entity.source);
+
+    // Emit the already-fetched feed entity immediately (stale-while-revalidate) so the detail screen is
+    // interactive on frame 0 without blocking behind a canonical network round-trip.
+    emit(WallpaperDetailLoaded(entity: event.entity, canonicalRefreshing: needsCanonicalRefresh));
+    _fetchAndUpdateViews(event.entity);
+
+    if (needsCanonicalRefresh) {
       final bool documentId = switch (event.entity) {
         PrismFeedItem(:final wallpaper) => wallpaper.firestoreDocumentId == event.entity.id,
         _ => false,
       };
-      await _onLoadFromId(
-        LoadFromId(
-          wallId: event.entity.id,
-          source: event.entity.source,
-          thumbnailUrl: event.entity.thumbnailUrl,
-          localFilePath: event.localFilePath,
-          origin: event.origin,
-        ),
-        emit,
-        allowDocumentIdFallback: documentId,
-        idKind: documentId ? WallIdKindValue.documentId : WallIdKindValue.id,
-      );
+      await Future.wait([
+        _loadPalette(event.entity, emit, event.localFilePath),
+        _revalidatePrismEntity(event: event, emit: emit, generation: generation, documentId: documentId),
+      ]);
       return;
     }
-    emit(WallpaperDetailLoaded(entity: event.entity));
-    _fetchAndUpdateViews(event.entity);
+
     await Future.wait([
       _loadPalette(event.entity, emit, event.localFilePath),
       _enrichWallhavenFromFeedIfNeeded(event.entity, emit),
     ]);
   }
 
+  Future<void> _revalidatePrismEntity({
+    required LoadFromEntity event,
+    required Emitter<WallpaperDetailState> emit,
+    required int generation,
+    required bool documentId,
+  }) async {
+    bool documentIdFallbackRan = false;
+    final result = await _fetchWallpaper(
+      wallId: event.entity.id,
+      source: event.entity.source,
+      preferDocumentId: documentId,
+      allowDocumentIdFallback: documentId,
+      onDocumentIdFallback: () => documentIdFallbackRan = true,
+    );
+    final failure = result.failure;
+    if (failure != null) {
+      FieldDiagnostics.track(
+        WallOpenFailedEvent(
+          entry: event.origin.entry,
+          homeTab: event.origin.homeTab,
+          source: event.entity.source.name,
+          wallId: event.origin.entry == WallOpenEntryValue.link ? null : event.entity.id,
+          idKind: documentId ? WallIdKindValue.documentId : WallIdKindValue.id,
+          error: _openError(failure),
+          fallbackRan: documentIdFallbackRan,
+        ),
+      );
+      if (!emit.isDone && !_closing && generation == _loadGeneration) {
+        emit(WallpaperDetailError(failure: _loadErrorKind(failure), thumbnailUrl: event.entity.thumbnailUrl));
+      }
+      return;
+    }
+    if (emit.isDone || _closing || generation != _loadGeneration) return;
+    final FeedItemEntity canonical = result.data!;
+    final WallpaperDetailState latest = state;
+    if (latest is! WallpaperDetailLoaded || !_sameVisit(latest, event.entity)) return;
+    final bool hadVariants = switch (event.entity) {
+      PrismFeedItem(:final wallpaper) => wallpaper.variantGroupId != null,
+      _ => false,
+    };
+    emit(latest.copyWith(entity: canonical, canonicalRefreshing: false));
+    if (canonical case PrismFeedItem(
+      :final wallpaper,
+    ) when !hadVariants && wallpaper.variantGroupId != null && latest.variants == null) {
+      add(const LoadVariants());
+    }
+    if (event.entity.thumbnailUrl.trim().isEmpty &&
+        (event.localFilePath?.trim().isEmpty ?? true) &&
+        canonical.thumbnailUrl.trim().isNotEmpty &&
+        latest.colors == null) {
+      await _loadPalette(canonical, emit, event.localFilePath);
+    }
+  }
+
   Future<void> _onLoadFromId(
     LoadFromId event,
     Emitter<WallpaperDetailState> emit, {
+    bool preferDocumentId = false,
     bool allowDocumentIdFallback = true,
     WallIdKindValue idKind = WallIdKindValue.id,
   }) async {
+    if (_closing) return;
+    final int generation = ++_loadGeneration;
     emit(WallpaperDetailLoading(thumbnailUrl: event.thumbnailUrl));
     bool documentIdFallbackRan = false;
 
     final result = await _fetchWallpaper(
       wallId: event.wallId,
       source: event.source,
+      preferDocumentId: preferDocumentId || idKind == WallIdKindValue.documentId,
       allowDocumentIdFallback: allowDocumentIdFallback,
       onDocumentIdFallback: () => documentIdFallbackRan = true,
     );
@@ -257,12 +317,12 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
           fallbackRan: documentIdFallbackRan,
         ),
       );
-      if (!_closing) {
+      if (!emit.isDone && !_closing && generation == _loadGeneration) {
         emit(WallpaperDetailError(failure: _loadErrorKind(failure), thumbnailUrl: event.thumbnailUrl));
       }
       return;
     }
-    if (_closing) return;
+    if (emit.isDone || _closing || generation != _loadGeneration) return;
 
     final entity = result.data!;
     emit(WallpaperDetailLoaded(entity: entity));
@@ -435,6 +495,7 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
   Future<Result<FeedItemEntity>> _fetchWallpaper({
     required String wallId,
     required WallpaperSource source,
+    bool preferDocumentId = false,
     bool allowDocumentIdFallback = false,
     void Function()? onDocumentIdFallback,
   }) async {
@@ -456,6 +517,9 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     }
 
     Future<Result<PrismWallpaper?>> fetchPrism() async {
+      if (preferDocumentId) {
+        return _prismRepository.fetchCanonicalByDocumentId(wallId);
+      }
       final canonical = await _prismRepository.fetchCanonicalById(wallId);
       if (canonical.isFailure || canonical.data != null || !allowDocumentIdFallback) return canonical;
       onDocumentIdFallback?.call();

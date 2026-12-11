@@ -157,6 +157,8 @@ void main() {
     );
     initialStates.addAll([
       aState,
+      // Route B opens from a recommendation feed, so _FeedBrowser keeps its 3-page window [first-11, B, second-0] alive.
+      const WallpaperDetailInitial(),
       WallpaperDetailLoaded(
         entity: b,
         paletteLoading: false,
@@ -166,6 +168,7 @@ void main() {
           status: RecommendationStatus.exhausted,
         ),
       ),
+      const WallpaperDetailInitial(),
       WallpaperDetailLoaded(entity: a, paletteLoading: false, recommendations: const RecommendationState.exhausted()),
     ]);
     final router = await pumpRouter(tester);
@@ -204,8 +207,10 @@ void main() {
         .heroTag;
     await tester.tap(bTile);
     await tester.pumpAndSettle();
-    expect(blocs, hasLength(2));
-    expect((blocs[1].state as WallpaperDetailLoaded).entity.id, 'B');
+    final _MockDetailBloc bBloc = blocs.firstWhere(
+      (bloc) => bloc.state is WallpaperDetailLoaded && (bloc.state as WallpaperDetailLoaded).entity.id == 'B',
+    );
+    expect((bBloc.state as WallpaperDetailLoaded).entity.id, 'B');
     expect(router.current.argsAs<WallpaperDetailRouteArgs>().heroTag, bHero);
     final secondController = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
     await tester.scrollUntilVisible(
@@ -218,9 +223,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey((WallpaperSource.wallhaven, 'A'))));
     await tester.pumpAndSettle();
-    expect(blocs, hasLength(3));
-    expect(blocs[2], isNot(same(firstVisit)));
-    expect((blocs[2].state as WallpaperDetailLoaded).tint, isNull);
+    final _MockDetailBloc secondA = blocs.lastWhere(
+      (bloc) => bloc.state is WallpaperDetailLoaded && (bloc.state as WallpaperDetailLoaded).entity.id == 'A',
+    );
+    expect(secondA, isNot(same(firstVisit)));
+    expect((secondA.state as WallpaperDetailLoaded).tint, isNull);
     expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.offset, 0);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
