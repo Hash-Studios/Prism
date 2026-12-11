@@ -703,47 +703,48 @@ class _SearchScreenState extends State<SearchScreen> {
           bottom: false,
           child: BlocProvider<SearchDiscoveryBloc>.value(
             value: _discoveryBloc,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Stack(
+              fit: StackFit.expand,
               children: <Widget>[
-                _header(context),
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      // Kept alive across search submit -> back so returning to Discover is 0ms with 0 re-fetches.
-                      Offstage(
-                        offstage: isSubmitted,
-                        child: TickerMode(
-                          enabled: !isSubmitted,
-                          child: SearchDiscoveryWidget(
-                            focusNode: _focus,
-                            selectedTagListenable: searchController,
-                            primary: false,
-                            tags: curatedSearchTags,
-                            selectedTag: '',
-                            recentSearches: _recentSearches,
-                            onClearRecents: () => unawaited(_clearRecents()),
-                            onColorPressed: _searchByColor,
-                            onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
-                            onSpatialPressed: _searchBySpatial,
-                            onLiveWallsPressed: _searchLiveWalls,
-                            onRecentPressed: (query) {
-                              searchController.text = query;
-                              _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
-                            },
-                            onTagPressed: (tag) {
-                              analytics.track(
-                                SearchTagSelectedEvent(provider: SearchProviderValue.wallhaven, tag: tag.toLowerCase()),
-                              );
-                              searchController.text = tag;
-                              _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
-                            },
-                          ),
-                        ),
-                      ),
-                      if (isSubmitted)
-                        Positioned.fill(
+                // Kept alive across search submit -> back so returning to Discover is 0ms with 0 re-fetches.
+                Offstage(
+                  offstage: isSubmitted,
+                  child: TickerMode(
+                    enabled: !isSubmitted,
+                    child: SearchDiscoveryWidget(
+                      header: isSubmitted ? null : _header(context),
+                      focusNode: _focus,
+                      selectedTagListenable: searchController,
+                      primary: false,
+                      tags: curatedSearchTags,
+                      selectedTag: '',
+                      recentSearches: _recentSearches,
+                      onClearRecents: () => unawaited(_clearRecents()),
+                      onColorPressed: _searchByColor,
+                      onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
+                      onSpatialPressed: _searchBySpatial,
+                      onLiveWallsPressed: _searchLiveWalls,
+                      onRecentPressed: (query) {
+                        searchController.text = query;
+                        _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
+                      },
+                      onTagPressed: (tag) {
+                        analytics.track(
+                          SearchTagSelectedEvent(provider: SearchProviderValue.wallhaven, tag: tag.toLowerCase()),
+                        );
+                        searchController.text = tag;
+                        _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
+                      },
+                    ),
+                  ),
+                ),
+                if (isSubmitted)
+                  Positioned.fill(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        _header(context),
+                        Expanded(
                           child: LayoutBuilder(
                             builder: (context, constraints) => Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -789,9 +790,9 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
