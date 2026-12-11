@@ -819,6 +819,25 @@ test("sandbox off: the lookup never asks RevenueCat for sandbox purchases", asyn
   assert.equal(coinsOf(store, "u"), 50);
 });
 
+test("the sandbox lookup stays on the buyer's account and a signed refund debits that receipt's owner", async (t) => {
+  const {store} = setup(t, {allowSandbox: true, seed: {"usersv2/v": {coins: 10}}});
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    const buyer = new URL(url).pathname === "/v1/subscribers/v";
+    const sandbox = new Headers(init?.headers).get("X-Is-Sandbox") === "true";
+    return Response.json(customerWith("prism_coins_300", buyer && sandbox ? [entry({is_sandbox: true})] : []));
+  });
+  assert.deepEqual(await callVerify("u", "1000000111"), {status: "not_found"});
+  assert.deepEqual(await callVerify("v", "1000000111"), {status: "granted", coins: 330, balance: 340});
+  for (const type of ["CANCELLATION", "REFUND"]) {
+    const event = purchaseEvent({type, app_user_id: "u", environment: "SANDBOX"});
+    assert.equal(await postWebhook("Bearer hook-secret", {event}, "POST", true), 200);
+  }
+  assert.equal(coinsOf(store, "v"), 10);
+  assert.equal(coinsOf(store, "u"), 50);
+  assert.equal(store.get("coinTransactions/ctx_coinpack_refund_1000000111")?.userId, "v");
+  assert.equal(ledgerRows(store).length, 2);
+});
+
 test("sandbox on: a purchase the normal read finds needs no sandbox read", async (t) => {
   const {sandboxHeaders} = setup(t, {allowSandbox: true});
   assert.deepEqual(await callVerify("u", "1000000111"), {status: "granted", coins: 330, balance: 380});
