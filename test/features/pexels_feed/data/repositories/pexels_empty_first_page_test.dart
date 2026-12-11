@@ -138,7 +138,7 @@ void main() {
     test('an empty random start preserves the snapshot when the first-page retry returns $status', () async {
       final cache = FakeFeedCacheLocalDataSource();
       final repository = PexelsWallpaperRepositoryImpl(cache);
-      const key = 'personalized:Nature';
+      const key = 'custom:Nature';
       final pages = <int>[];
       await http.runWithClient(
         () async {
@@ -166,6 +166,18 @@ void main() {
       expect(pages, <int>[1, 4, 1]);
     });
   }
+
+  test('personalized pagination keys stay ephemeral and skip durable cache writes', () async {
+    final cache = FakeFeedCacheLocalDataSource();
+    final repository = PexelsWallpaperRepositoryImpl(cache);
+    const key = 'personalized:Nature';
+    await http.runWithClient(() async {
+      final first = await repository.fetchFeed(categoryName: 'Nature', refresh: true, paginationKey: key);
+      expect(first.data!.single.id, '7');
+    }, () => MockClient((_) async => _curatedPage(<int>[7])));
+    expect(cache.snapshots, isEmpty);
+    expect(cache.scopes, isEmpty);
+  });
 
   for (final hasMore in <bool>[true, false]) {
     test('empty refresh restores cached cursor and hasMore=$hasMore without writing', () async {

@@ -65,10 +65,12 @@ class DropWallGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int price = drop.wallPrice(isPro: app_state.prismUser.premium);
+    final int columns = largeTileGridColumns(MediaQuery.sizeOf(context).width);
+    final int memCacheHeight = gridTileDecodeHeight(context, crossAxisCount: columns);
     return SliverPadding(
       padding: PrismWallGrid.padding,
       sliver: SliverGrid.builder(
-        gridDelegate: PrismWallGrid.delegate(context, columns: largeTileGridColumns(MediaQuery.sizeOf(context).width)),
+        gridDelegate: PrismWallGrid.delegate(context, columns: columns),
         itemCount: drop.walls.length,
         itemBuilder: (context, index) {
           final DropWall wall = drop.walls[index];
@@ -82,6 +84,7 @@ class DropWallGrid extends StatelessWidget {
             busy: busyKey == wall.id,
             quickActionItem: unlock == null ? null : dropWallFeedItem(wall, unlock),
             heroTag: unlock == null ? null : heroTag,
+            memCacheHeight: memCacheHeight,
             unlocked: unlock != null,
             missed: unlock == null && !canBuy,
             onTap: unlock != null
@@ -108,6 +111,7 @@ class DropWallTile extends StatelessWidget {
     required this.onTap,
     this.quickActionItem,
     this.heroTag,
+    this.memCacheHeight,
   });
 
   final DropWall wall;
@@ -123,6 +127,7 @@ class DropWallTile extends StatelessWidget {
   /// Set on an unlocked wall: the tile gets the hold menu and the favourite heart.
   final FeedItemEntity? quickActionItem;
   final String? heroTag;
+  final int? memCacheHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +152,7 @@ class DropWallTile extends StatelessWidget {
           );
     final Widget tile = PrismWallTile(
       url: wall.thumb,
+      memCacheHeight: memCacheHeight,
       semanticLabel: label,
       heroTag: heroTag,
       onTap: onTap,

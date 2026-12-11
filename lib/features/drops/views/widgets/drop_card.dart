@@ -23,7 +23,10 @@ class DropCard extends StatefulWidget {
 }
 
 class _DropCardState extends State<DropCard> {
-  late final DropsBloc _bloc = getIt<DropsBloc>()..add(const DropsEvent.started());
+  // DropCard never displays the vault; skip loading up to 52 past drop documents.
+  late final DropsBloc _bloc = getIt<DropsBloc>()
+    ..disableVault()
+    ..add(const DropsEvent.started());
 
   @override
   void dispose() {
@@ -116,6 +119,7 @@ class _WallFan extends StatelessWidget {
     const List<double> turns = <double>[-0.17, 0, 0.17];
     const List<double> shifts = <double>[0, 22, 44];
     final Color edge = Theme.of(context).colorScheme.outlineVariant;
+    final int memCacheHeight = (_height * MediaQuery.devicePixelRatioOf(context)).round();
     return ExcludeSemantics(
       child: SizedBox(
         width: _width + 44 + 6,
@@ -137,7 +141,7 @@ class _WallFan extends StatelessWidget {
                       borderRadius: BorderRadius.circular(PrismRadius.xs),
                       border: Border.all(color: edge, width: 0.8),
                     ),
-                    child: PrismImageTile(url: wall.thumb),
+                    child: PrismImageTile(url: wall.thumb, memCacheHeight: memCacheHeight),
                   ),
                 ),
               ),

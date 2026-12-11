@@ -25,49 +25,62 @@ class DropVault extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     if (drops.isEmpty) return const SizedBox.shrink();
+    final int memCacheHeight = (_tileHeight * MediaQuery.devicePixelRatioOf(context)).round();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _SectionHeader(title: l10n.economyDropYourVault),
-        for (final DropEntity drop in drops) ...<Widget>[
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(PrismWallGrid.margin + 4, PrismSpace.xxs, 0, PrismSpace.xxs),
-            child: Text(drop.displayTitle(context.l10n), style: PrismTextStyles.caption(context)),
-          ),
-          SizedBox(
-            height: _tileHeight + favouriteFooterHeight,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: PrismWallGrid.padding,
-              itemCount: drop.walls.where((w) => unlocked.containsKey(w.id)).length,
-              separatorBuilder: (_, _) => const SizedBox(width: PrismWallGrid.spacing),
-              itemBuilder: (context, index) {
-                final DropWall wall = drop.walls.where((w) => unlocked.containsKey(w.id)).elementAt(index);
-                final String heroTag = prismHeroTag(
-                  Scrollable.maybeOf(context) ?? context,
-                  index,
-                  'drop-vault-${drop.weekKey}-${wall.id}',
-                );
-                return SizedBox(
-                  width: _tileWidth,
-                  child: FavouriteWallpaperCard(
-                    item: dropWallFeedItem(wall, unlocked[wall.id]!),
-                    child: PrismWallTile(
-                      url: wall.thumb,
-                      heroTag: heroTag,
-                      semanticLabel: wall.by.isEmpty
-                          ? l10n.economyDropUnlockedWall
-                          : l10n.economyDropUnlockedWallBy(wall.by),
-                      onTap: () => openDropWall(context, wall, unlocked[wall.id]!, heroTag: heroTag),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+        for (final DropEntity drop in drops) ..._buildDropStrip(context, l10n, drop, memCacheHeight: memCacheHeight),
       ],
     );
+  }
+
+  List<Widget> _buildDropStrip(
+    BuildContext context,
+    AppLocalizations l10n,
+    DropEntity drop, {
+    required int memCacheHeight,
+  }) {
+    final List<DropWall> owned = drop.walls.where((w) => unlocked.containsKey(w.id)).toList(growable: false);
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(PrismWallGrid.margin + 4, PrismSpace.xxs, 0, PrismSpace.xxs),
+        child: Text(drop.displayTitle(context.l10n), style: PrismTextStyles.caption(context)),
+      ),
+      SizedBox(
+        height: _tileHeight + favouriteFooterHeight,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: PrismWallGrid.padding,
+          itemCount: owned.length,
+          separatorBuilder: (_, _) => const SizedBox(width: PrismWallGrid.spacing),
+          itemBuilder: (context, index) {
+            final DropWall wall = owned[index];
+            final DropUnlock unlock = unlocked[wall.id]!;
+            final String heroTag = prismHeroTag(
+              Scrollable.maybeOf(context) ?? context,
+              index,
+              'drop-vault-${drop.weekKey}-${wall.id}',
+            );
+            return SizedBox(
+              width: _tileWidth,
+              child: FavouriteWallpaperCard(
+                item: dropWallFeedItem(wall, unlock),
+                child: PrismWallTile(
+                  url: wall.thumb,
+                  memCacheHeight: memCacheHeight,
+                  heroTag: heroTag,
+                  semanticLabel: wall.by.isEmpty
+                      ? l10n.economyDropUnlockedWall
+                      : l10n.economyDropUnlockedWallBy(wall.by),
+                  onTap: () => openDropWall(context, wall, unlock, heroTag: heroTag),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ];
   }
 }
 
