@@ -211,9 +211,6 @@ class _ShortLinkMemoStore {
   }
 }
 
-@visibleForTesting
-void clearDynamicLinkCache() => _ShortLinkService.clearCache();
-
 const _CanonicalLinkBuilder _canonicalLinkBuilder = _CanonicalLinkBuilder();
 const _ShortLinkService _shortLinkService = _ShortLinkService();
 
