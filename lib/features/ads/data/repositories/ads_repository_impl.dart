@@ -11,6 +11,7 @@ import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
 import 'package:Prism/features/ads/data/ad_journey.dart';
+import 'package:Prism/features/ads/data/ad_sdk.dart';
 import 'package:Prism/features/ads/data/rewarded_ad_unit.dart';
 import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
 import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
@@ -210,7 +211,7 @@ class AdsRepositoryImpl implements AdsRepository {
           return;
         }
         unawaited(
-          MobileAds.instance.initialize().then<void>(
+          initializeMobileAds().then<void>(
             (_) {},
             onError: (Object error, StackTrace stackTrace) {
               logger.w('Mobile ads initialization failed.', tag: 'Ads', error: error, stackTrace: stackTrace);
