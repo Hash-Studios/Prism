@@ -722,5 +722,57 @@ void main() {
       expect(next.data!.items.map((item) => item.id), <String>['d49']);
       verify(() => prism.fetchDesktopCompanions(startAfterDocId: 'doc-d48')).called(1);
     });
+
+    test('preferCache serves a fresh category snapshot without calling the provider and coalesces misses', () async {
+      final Completer<Result<List<WallhavenWallpaper>>> pending = Completer<Result<List<WallhavenWallpaper>>>();
+      int providerCalls = 0;
+      when(
+        () => wallhaven.fetchFeed(
+          categoryName: any(named: 'categoryName'),
+          refresh: any(named: 'refresh'),
+          categories: any(named: 'categories'),
+          purity: any(named: 'purity'),
+          preferFreshCache: any(named: 'preferFreshCache'),
+        ),
+      ).thenAnswer((_) {
+        providerCalls++;
+        return providerCalls == 1
+            ? pending.future
+            : Future<Result<List<WallhavenWallpaper>>>.value(Result.success(<WallhavenWallpaper>[_wall('fresh-2')]));
+      });
+
+      final Future<Result<CategoryFeedPage>> a = repository.fetchCategoryFeed(
+        category: _cyberpunk,
+        refresh: true,
+        preferCache: true,
+      );
+      final Future<Result<CategoryFeedPage>> b = repository.fetchCategoryFeed(
+        category: _cyberpunk,
+        refresh: true,
+        preferCache: true,
+      );
+      pending.complete(Result.success(<WallhavenWallpaper>[_wall('fresh-1')]));
+      final List<Result<CategoryFeedPage>> results = await Future.wait(<Future<Result<CategoryFeedPage>>>[a, b]);
+      expect(results[0].data!.items.single.id, 'fresh-1');
+      expect(results[1].data!.items.single.id, 'fresh-1');
+      expect(providerCalls, 1);
+
+      // Re-opening the same category hits fresh cache with 0 provider calls.
+      final Result<CategoryFeedPage> cached = await repository.fetchCategoryFeed(
+        category: _cyberpunk,
+        refresh: true,
+        preferCache: true,
+      );
+      expect(cached.data!.items.single.id, 'fresh-1');
+      expect(providerCalls, 1);
+
+      // Explicit refresh (preferCache: false) bypasses fresh cache.
+      final Result<CategoryFeedPage> refreshed = await repository.fetchCategoryFeed(
+        category: _cyberpunk,
+        refresh: true,
+      );
+      expect(refreshed.data!.items.single.id, 'fresh-2');
+      expect(providerCalls, 2);
+    });
   });
 }

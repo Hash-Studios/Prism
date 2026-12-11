@@ -173,7 +173,7 @@ class _CollectionsGridState extends State<CollectionsGrid> {
 
   Future<void> refreshList() async {
     try {
-      await c_data.getCollections();
+      await c_data.getCollections(forceRefresh: true);
     } catch (error, stackTrace) {
       logger.w('Failed to refresh collections.', error: error, stackTrace: stackTrace);
     }

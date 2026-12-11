@@ -122,4 +122,54 @@ void main() {
       ),
     );
   });
+
+  testWidgets('uses PrismFullImageCache with DPR-matched memCache bounds for tiles and sheet previews', (tester) async {
+    final StreamController<FileResponse> response = StreamController<FileResponse>.broadcast();
+    addTearDown(response.close);
+    OfflineAssetStore.testOverride = _PendingOfflineAssetStore(Future<File?>.value());
+    when(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => response.stream);
+
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(devicePixelRatio: 3),
+        child: MaterialApp(
+          home: Scaffold(
+            body: AiDecodedImage(url: 'https://img.prismwalls.com/ai/tile.png', logicalWidth: 44, logicalHeight: 78),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final CachedNetworkImage tile = tester.widget<CachedNetworkImage>(find.byType(CachedNetworkImage));
+    expect(tile.cacheManager, same(fullCache));
+    expect(tile.memCacheWidth, 132);
+    expect(tile.memCacheHeight, 234);
+
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(devicePixelRatio: 3),
+        child: MaterialApp(
+          home: Scaffold(
+            body: AiDecodedImage(url: 'https://img.prismwalls.com/ai/sheet.png', logicalWidth: 64, logicalHeight: 112),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final CachedNetworkImage sheet = tester.widget<CachedNetworkImage>(find.byType(CachedNetworkImage));
+    expect(sheet.cacheManager, same(fullCache));
+    expect(sheet.memCacheWidth, 192);
+    expect(sheet.memCacheHeight, 336);
+  });
 }

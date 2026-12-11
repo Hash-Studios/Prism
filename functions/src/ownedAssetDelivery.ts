@@ -5,7 +5,7 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {defineSecret} from "firebase-functions/params";
 import {AI_LEGACY_UID, AI_STORAGE_REPO, aiUploadId, isAiPreview, parseAiSource} from "./aiWallSource";
 import {db, REGION} from "./common";
-import {R2Storage, r2Env, r2ObjectId, r2Secrets} from "./r2Storage";
+import {R2SourceChangedError, R2Storage, r2Env, r2ObjectId, r2Secrets} from "./r2Storage";
 import {STUDIO_ACCOUNT} from "./studio/account";
 import {STUDIO_ASSET_BASE, verifiedStudioSource} from "./studio/assetSource";
 import {isLiveFramePath, isLiveVideoPath} from "./liveVideo";
@@ -142,6 +142,123 @@ export async function retainUpload(input: UploadIdentity & {uid: string; bytes: 
     bucket, object, objectId, sha256: digest, ...(input.uploadId ? {uploadId: input.uploadId} : {}),
     ...(previewObjectId ? {previewObjectId} : {})};
 }
+export type PromoteStagedUploadInput = UploadIdentity & {
+  uid: string;
+  sourceKind: "owned";
+  uploadId: string;
+  stagingObject: string;
+  /** ETag of the staged object read before validation; the copy fails if the object was replaced since. */
+  stagingEtag: string;
+  size: number;
+  sha256: string;
+  contentType: string;
+  client?: R2Storage;
+};
+/**
+ * Promotes a server-verified staged object in the private R2 bucket to its final `private-originals/{objectId}`
+ * key (and public `previews/{objectId}.img` when applicable), matching all `retainUpload` security invariants
+ * without re-uploading full bytes from Cloud Functions.
+ */
+export async function promoteStagedUpload(input: PromoteStagedUploadInput): Promise<StoredUpload> {
+  if (!validId(input.uid) || !Number.isSafeInteger(input.size) || input.size < 1 ||
+    !/^[a-f0-9]{64}$/.test(input.sha256) || !/^[A-Za-z0-9_-]{1,80}$/.test(input.uploadId) ||
+    !input.stagingObject || !/^staging-uploads\/[A-Za-z0-9_-]{1,80}$/.test(input.stagingObject) ||
+    !input.stagingEtag) {
+    throw new Error("Invalid staged upload");
+  }
+  const client = input.client ?? new R2Storage();
+  const digest = input.sha256;
+  const objectId = r2ObjectId(input, digest);
+  const object = objectName({...input, digest});
+  const bucket = r2Env("R2_PRIVATE_BUCKET");
+  if (!bucket) throw new Error("R2 private bucket is not configured");
+  const registry = db.collection("r2ObjectRegistry").doc(objectId);
+  const ownerRef = db.collection("usersv2").doc(input.uid);
+  const deletionStateRef = db.collection("creatorDeletionState").doc(input.uid);
+  const needsPreview = previewId(input);
+  const registryData = await db.runTransaction(async (tx) => {
+    const [current, owner, deletionState] = await Promise.all([
+      tx.get(registry),
+      tx.get(ownerRef),
+      tx.get(deletionStateRef),
+    ]);
+    if (!isActiveContentOwner(owner, deletionState)) {
+      throw new PermanentOwnedAssetError("Creator account is closed");
+    }
+    if (current.exists && current.data()?.status === "tombstoned") {
+      throw new PermanentOwnedAssetError("Retained object was deleted");
+    }
+    if (current.exists && (current.data()?.object !== object || current.data()?.uid !== input.uid ||
+      current.data()?.sha256 !== digest)) {
+      throw new PermanentOwnedAssetError("Retained object identity conflict");
+    }
+    if (!current.exists) {
+      tx.create(registry, {
+        status: "writing", bucket, object, objectId, sha256: digest, uid: input.uid,
+        repo: input.repo, path: input.path, sha: input.sha, sourceKind: input.sourceKind,
+        uploadId: input.uploadId, ...(needsPreview ? {previewObjectId: objectId} : {}),
+      });
+    }
+    return current.data();
+  });
+  if (registryData?.status === "tombstoned") throw new PermanentOwnedAssetError("Retained object was deleted");
+  try {
+    await client.copyObject("private", input.stagingObject, "private", object, {
+      sha256: digest, uid: input.uid, objectid: objectId,
+      repo64: Buffer.from(input.repo).toString("base64url"), path64: Buffer.from(input.path).toString("base64url"),
+      gitsha: input.sha, uploadid: input.uploadId,
+    }, input.contentType, input.stagingEtag);
+  } catch (error) {
+    if (error instanceof R2SourceChangedError) {
+      throw new PermanentOwnedAssetError("Staged upload changed after validation");
+    }
+    throw error;
+  }
+  const privateHead = await client.head("private", object);
+  if (!privateHead || privateHead.objectId !== objectId || privateHead.sha256 !== digest ||
+    privateHead.uid !== input.uid || privateHead.repo !== input.repo || privateHead.path !== input.path ||
+    privateHead.gitSha !== input.sha || privateHead.size !== input.size || privateHead.uploadId !== input.uploadId) {
+    throw new PermanentOwnedAssetError("Retained upload mismatch");
+  }
+  let previewObjectId: string | undefined;
+  if (needsPreview) {
+    previewObjectId = objectId;
+    await client.copyObject("private", object, "preview", `previews/${objectId}.img`,
+      {sha256: digest, objectid: objectId}, input.contentType);
+    const preview = await client.head("preview", `previews/${objectId}.img`);
+    if (!preview || preview.sha256 !== digest || preview.objectId !== objectId || preview.size !== input.size) {
+      throw new PermanentOwnedAssetError("Retained preview mismatch");
+    }
+  }
+  const active = await db.runTransaction(async (tx) => {
+    const [current, owner, deletionState] = await Promise.all([
+      tx.get(registry),
+      tx.get(ownerRef),
+      tx.get(deletionStateRef),
+    ]);
+    const data = current.data();
+    if (!data || data.status === "tombstoned" || data.object !== object || data.sha256 !== digest) return false;
+    if (!isActiveContentOwner(owner, deletionState)) {
+      tx.update(registry, {
+        status: "tombstoned", cleanupNotBeforeMs: Date.now(),
+        deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return false;
+    }
+    if (data.status === "writing") tx.update(registry, {status: "active"});
+    return true;
+  });
+  if (!active) {
+    await client.delete("private", object);
+    if (previewObjectId) await client.delete("preview", `previews/${previewObjectId}.img`);
+    throw new PermanentOwnedAssetError("Retained object was deleted during upload");
+  }
+  return {
+    repo: input.repo, path: input.path, sha: input.sha, uid: input.uid, sourceKind: input.sourceKind,
+    bucket, object, objectId, sha256: digest, uploadId: input.uploadId,
+    ...(previewObjectId ? {previewObjectId} : {}),
+  };
+}
 export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: FirebaseFirestore.Transaction): Promise<void> {
   if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
   const registryRef = db.collection("r2ObjectRegistry").doc(asset.objectId);
@@ -202,13 +319,25 @@ export async function deleteRetainedUpload(input: UploadIdentity & {expected?: S
   await client.delete("private", expected.object);
   if (expected.previewObjectId) await client.delete("preview", `previews/${expected.previewObjectId}.img`);
 }
+export function isProfileAssetPath(path: string): boolean {
+  const name = path.split("/").pop() ?? "";
+  return name.startsWith("profile_") || path.startsWith("profile/");
+}
 function previewId(input: UploadIdentity) {
   if (input.sourceKind === "ai") return input.repo === AI_STORAGE_REPO && isAiPreview(input.path, input.uploadId);
   const name = input.path.split("/").pop() ?? "";
   if (input.sourceKind === "studio") return input.repo === STUDIO_STORAGE_REPO && name.startsWith("thumb_");
-  // A live wall's video and moderation frames are served from the public preview bucket like a thumbnail.
+  // Live videos, moderation frames, and profile avatars/covers are served from the public preview bucket like thumbnails.
+  // Profile assets publish only from a direct profile upload: a legacy githubPutFile wallpaper named profile_* stays private.
   return input.repo === process.env.GH_REPO_WALLS &&
-    (name.startsWith("thumb_") || (input.sourceKind === "owned" && (isLiveVideoPath(name) || isLiveFramePath(name))));
+    (name.startsWith("thumb_") || (input.sourceKind === "owned" &&
+      (isLiveVideoPath(name) || isLiveFramePath(name) ||
+        (isProfileAssetPath(input.path) && isDirectProfileUploadId(input.uploadId)))));
+}
+/** Upload id prefix for finalizeOwnedUpload profile uploads. Legacy githubPutFile ids are bare UUIDs. */
+export const DIRECT_PROFILE_UPLOAD_ID_PREFIX = "dprofile_";
+export function isDirectProfileUploadId(uploadId: string | undefined): boolean {
+  return typeof uploadId === "string" && uploadId.startsWith(DIRECT_PROFILE_UPLOAD_ID_PREFIX);
 }
 export function stored(value: unknown): value is StoredUpload {
   if (!value || typeof value !== "object") return false;
@@ -239,6 +368,34 @@ export function stored(value: unknown): value is StoredUpload {
     (!("previewObjectId" in value) || (value.previewObjectId === value.objectId && typeof asset.path === "string" &&
       previewId({repo: asset.repo as string, path: asset.path, sha: asset.sha as string, ...(kind ? {sourceKind: kind} : {}),
         ...(asset.uploadId ? {uploadId: asset.uploadId} : {})}) === true));
+}
+const MP4_SNIFF_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "M4VP",
+  "dash", "msnv", "3gp4", "3gp5", "3gp6"]);
+
+/** Strict magic-byte media sniffer; returns null when the header does not match an allowed image or MP4 signature. */
+export function sniffMediaContentType(bytes: Buffer): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return "image/png";
+  }
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString("latin1"))) return "image/gif";
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString("latin1") === "RIFF" &&
+    bytes.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && bytes.subarray(4, 8).toString("latin1") === "ftyp") {
+    const brand = bytes.subarray(8, 12).toString("latin1");
+    if (brand === "avif") return "image/avif";
+    if (["heic", "heix", "hevc", "heim", "heis"].includes(brand)) return "image/heic";
+    if (["mif1", "msf1"].includes(brand)) return "image/heif";
+    if (brand !== "qt  ") {
+      if (MP4_SNIFF_BRANDS.has(brand)) return "video/mp4";
+      const boxSize = bytes.readUInt32BE(0);
+      const limit = Math.min(bytes.length, boxSize >= 16 ? boxSize : bytes.length);
+      for (let at = 16; at + 4 <= limit; at += 4) {
+        if (MP4_SNIFF_BRANDS.has(bytes.subarray(at, at + 4).toString("latin1"))) return "video/mp4";
+      }
+    }
+  }
+  return null;
 }
 function contentType(bytes: Buffer): string {
   if (bytes.subarray(4, 8).toString("latin1") === "ftyp") {

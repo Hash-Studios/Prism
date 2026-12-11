@@ -252,7 +252,9 @@ void main() {
       () => fetchUseCase(any()),
     ).thenAnswer((_) async => Result.success(_page(<String>['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], hasMore: true)));
     fetchTrending = _MockFetchTrending();
-    when(() => fetchTrending(any())).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
+    when(
+      () => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
     app_state.prismUser = _user(loggedIn: true);
     getIt.registerFactory<WeeklyChallengesCubit>(() => WeeklyChallengesCubit(const EmptyWeeklyChallengesRepository()));
     getIt
@@ -547,7 +549,7 @@ void main() {
         _wall('latest-metadata', aiMetadata: const <String, Object?>{'model': 'legacy'}),
       ]);
     });
-    when(() => fetchTrending(any())).thenAnswer((_) async {
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return TrendingFetch.error(const NetworkFailure('offline'));
       }
@@ -1003,7 +1005,7 @@ void main() {
 
   testWidgets('a failed Trending load offers Try again and loads again', (tester) async {
     int calls = 0;
-    when(() => fetchTrending(any())).thenAnswer(
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
       (_) async => ++calls == 1
           ? TrendingFetch.error(const NetworkFailure('offline'))
           : TrendingFetch.success(<PrismWallpaper>[_wall('hot1')]),
@@ -1026,7 +1028,7 @@ void main() {
     await _settle(tester);
     verify(() => fetchTrending(any())).called(1);
     final Completer<TrendingFetch> pending = Completer<TrendingFetch>();
-    when(() => fetchTrending(any())).thenAnswer((_) => pending.future);
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) => pending.future);
 
     bool refreshed = false;
     final Future<void> refresh = tester
@@ -1035,7 +1037,7 @@ void main() {
         .then((_) => refreshed = true);
     await tester.pump();
 
-    verify(() => fetchTrending(any())).called(1);
+    verify(() => fetchTrending(any(), forceRefresh: true)).called(1);
     expect(refreshed, isFalse, reason: 'the spinner lasts as long as the load');
 
     pending.complete(TrendingFetch.success(<PrismWallpaper>[_wall('hot1')]));
@@ -1061,7 +1063,7 @@ void main() {
     }
 
     verify(() => prismRepository.fetchFeed(refresh: true)).called(1);
-    verifyNever(() => fetchTrending(any()));
+    verifyNever(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')));
   });
 
   testWidgets('pull to refresh on For you reloads the feed and the trending list that feeds the carousel', (

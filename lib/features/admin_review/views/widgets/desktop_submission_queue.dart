@@ -15,9 +15,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// The Desktop tab: pending desktop versions, each approved or rejected from its card.
 class DesktopSubmissionQueue extends StatefulWidget {
-  const DesktopSubmissionQueue({super.key, required this.repository});
+  const DesktopSubmissionQueue({super.key, required this.repository, this.queueStream, this.onRetry});
 
   final DesktopSubmissionRepository repository;
+  final Stream<List<DesktopSubmission>>? queueStream;
+  final VoidCallback? onRetry;
 
   @override
   State<DesktopSubmissionQueue> createState() => _DesktopSubmissionQueueState();
@@ -29,7 +31,15 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
   @override
   void initState() {
     super.initState();
-    _queue = DesktopReviewQueueCubit(widget.repository)..start();
+    _queue = DesktopReviewQueueCubit(widget.repository, queueStream: widget.queueStream)..start();
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopSubmissionQueue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.queueStream != widget.queueStream) {
+      _queue.updateStream(widget.queueStream);
+    }
   }
 
   @override
@@ -40,7 +50,12 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
 
   void _retry() {
     PrismHaptics.tap();
-    _queue.retry();
+    final VoidCallback? onRetry = widget.onRetry;
+    if (onRetry != null) {
+      onRetry();
+    } else {
+      _queue.retry();
+    }
   }
 
   Future<void> _approve(DesktopSubmission submission) async {

@@ -239,7 +239,7 @@ void main() {
       }),
     );
     final malformed = await http.runWithClient(
-      () => repository.fetchById('abc123'),
+      () => repository.fetchById('bad123'),
       () => MockClient((_) async => http.Response('invalid json', 200)),
     );
     expect(malformed.failure, isA<ServerFailure>());
@@ -486,6 +486,80 @@ void main() {
 
       expect(cache.scopes.toSet(), hasLength(3));
     });
+  });
+
+  test('fetchById memoizes successful responses case-insensitively and coalesces concurrent calls', () async {
+    int requests = 0;
+    final Completer<http.Response> pending = Completer<http.Response>();
+    final http.Client client = MockClient((http.Request request) {
+      requests++;
+      return pending.future;
+    });
+    final repository = WallhavenWallpaperRepositoryImpl(FakeFeedCacheLocalDataSource());
+
+    await http.runWithClient(() async {
+      final Future<Result<WallhavenWallpaper?>> a = repository.fetchById('ABC123');
+      final Future<Result<WallhavenWallpaper?>> b = repository.fetchById('abc123');
+      pending.complete(
+        http.Response(
+          jsonEncode(<String, Object>{
+            'data': <String, Object>{
+              'id': 'abc123',
+              'path': 'https://example.com/full.jpg',
+              'uploader': <String, Object>{'username': 'artist'},
+            },
+          }),
+          200,
+        ),
+      );
+      final List<Result<WallhavenWallpaper?>> concurrent = await Future.wait(<Future<Result<WallhavenWallpaper?>>>[
+        a,
+        b,
+      ]);
+      expect(concurrent[0].data!.core.authorName, 'artist');
+      expect(concurrent[1].data!.core.authorName, 'artist');
+
+      // Subsequent lookup hits in-memory LRU cache without another HTTP request.
+      final Result<WallhavenWallpaper?> memoized = await repository.fetchById('abc123');
+      expect(memoized.data!.id, 'abc123');
+    }, () => client);
+
+    expect(requests, 1);
+  });
+
+  test('fetchToplist reuses fresh cache, bypasses on forceRefresh, and coalesces concurrent calls', () async {
+    final cache = FakeFeedCacheLocalDataSource();
+    int requests = 0;
+    final Completer<http.Response> firstPending = Completer<http.Response>();
+    final http.Client client = MockClient((http.Request request) {
+      requests++;
+      if (requests == 1) return firstPending.future;
+      return Future<http.Response>.value(_page(2));
+    });
+    final repository = WallhavenWallpaperRepositoryImpl(cache);
+
+    await http.runWithClient(() async {
+      final Future<Result<List<WallhavenWallpaper>>> a = repository.fetchToplist();
+      final Future<Result<List<WallhavenWallpaper>>> b = repository.fetchToplist();
+      firstPending.complete(_page(1));
+      final List<Result<List<WallhavenWallpaper>>> first = await Future.wait(<Future<Result<List<WallhavenWallpaper>>>>[
+        a,
+        b,
+      ]);
+      expect(first[0].data!.single.id, 'wall-1');
+      expect(first[1].data!.single.id, 'wall-1');
+      expect(requests, 1);
+
+      // Fresh cache hit: 0 HTTP requests.
+      final Result<List<WallhavenWallpaper>> cached = await repository.fetchToplist();
+      expect(cached.data!.single.id, 'wall-1');
+      expect(requests, 1);
+
+      // Pull-to-refresh bypasses fresh cache.
+      final Result<List<WallhavenWallpaper>> refreshed = await repository.fetchToplist(forceRefresh: true);
+      expect(refreshed.data!.single.id, 'wall-2');
+      expect(requests, 2);
+    }, () => client);
   });
 }
 

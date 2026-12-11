@@ -412,6 +412,7 @@ class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[]);
 }
 
@@ -428,6 +429,7 @@ class _HangingWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<WallhavenWallpaper>>>().future;
 }
 
@@ -450,6 +452,7 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.success(<PexelsWallpaper>[]);
 }
 
@@ -466,6 +469,7 @@ class _InterestWallhaven extends _EmptyWallhaven {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[
     WallhavenWallpaper(
       core: WallpaperCore(
@@ -495,6 +499,7 @@ class _ToggleWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async {
     queries.add(categoryName);
     return fail ? Result.error(const UnknownFailure('offline')) : Result.success(<WallhavenWallpaper>[]);
@@ -512,6 +517,7 @@ class _TogglePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => fail ? Result.error(const UnknownFailure('offline')) : Result.success(<PexelsWallpaper>[]);
 }
 
@@ -528,6 +534,7 @@ class _OfflineWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -540,6 +547,7 @@ class _OfflinePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -567,6 +575,7 @@ class _HangingPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<PexelsWallpaper>>>().future;
 }
 
@@ -1629,6 +1638,21 @@ void main() {
     final result = await repository.fetch(_firstPage).timeout(const Duration(seconds: 9));
 
     expect(_itemIds(result.data?.items ?? const <FeedItemEntity>[]), <String>['visible-doc', 'wall-doc']);
+  });
+
+  test('a whereIn(30) creator chunk keeps the recommendation budget of each 10 followed creators', () async {
+    app_state.prismUser = _signedInUser();
+    final _ManyFollowsFirestore firestore = _ManyFollowsFirestore(25);
+    final PersonalizedFeedRepository repository = _repository(
+      firestore: firestore,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+      favourites: _CountingFavourites(),
+    );
+
+    await repository.fetch(_firstPage);
+
+    // 25 creators were 3 slices of 10 with a limit of 10 each, so one whereIn(30) chunk asks for 30.
+    expect(firestore.creatorChunkLimits, <int?>[30]);
   });
 
   test('following feed does not use the session email graph', () async {
@@ -2984,6 +3008,11 @@ void main() {
       expect(wallSpecs.every((spec) => spec.limit == 12), isTrue);
       expect(wallSpecs.skip(2).every((spec) => spec.startAfterDocId != null), isTrue);
       expect(wallSpecs.every((spec) => spec.orderBy.last.field == firestoreDocumentIdField), isTrue);
+      final List<int> initialChunkSizes = wallSpecs
+          .take(2)
+          .map((spec) => (spec.filters.firstWhere((f) => f.field == 'creatorUid').value! as List<String>).length)
+          .toList();
+      expect(initialChunkSizes, <int>[30, 1]);
     });
 
     test('a late first Following page cannot replace refreshed chunk cursors', () async {
@@ -3419,7 +3448,7 @@ void main() {
       expect((await repository.fetchPopular()).data!.items.map((item) => item.id), <String>['AAA']);
     });
 
-    test('looks walls up thirty ids at a time and upper-cases the ids', () async {
+    test('looks walls up 30 ids at a time and upper-cases the ids', () async {
       final List<String> ids = <String>[for (int i = 0; i < 35; i++) 'W${i.toString().padLeft(2, '0')}'];
       final _PopularFirestore firestore = _PopularFirestore(
         popularIds: ids.map((id) => id.toLowerCase()).toList(),
@@ -3555,6 +3584,22 @@ class _BlocksLoadedLater extends _EmptyBlocks {
 
   @override
   Future<BlockedCreators> loadBlockedCreators() async => blockedCreators;
+}
+
+class _ManyFollowsFirestore extends _EmptyFirestore {
+  _ManyFollowsFirestore(this.followCount);
+
+  final int followCount;
+  final List<int?> creatorChunkLimits = <int?>[];
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == 'profiles/feed-test-user/following') {
+      return <T>[for (int i = 0; i < followCount; i++) map(<String, dynamic>{}, 'creator-$i')];
+    }
+    if (spec.sourceTag.startsWith('personalized.creator_chunk_')) creatorChunkLimits.add(spec.limit);
+    return <T>[];
+  }
 }
 
 class _FollowingGraphFirestore extends _EmptyFirestore {

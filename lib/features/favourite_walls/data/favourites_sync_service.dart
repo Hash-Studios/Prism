@@ -45,6 +45,19 @@ class FavouritesSyncService {
   Future<void> _preparation = Future<void>.value();
   FavouritesSyncUpdate? _latest;
   final Set<int> _retryingSessions = <int>{};
+  final PrismFavouriteHydrationCache _hydrationCache = PrismFavouriteHydrationCache();
+
+  /// Session-scoped canonical wallpaper cache shared with [FavouriteWallsRepositoryImpl].
+  PrismFavouriteHydrationCache get hydrationCache => _hydrationCache;
+
+  /// The most recent hydrated snapshot for [userId], if this listener is active and warmed for that account.
+  FavouritesSyncUpdate? latestFor(String userId) {
+    final String uid = userId.trim();
+    if (uid.isEmpty || _activeUserId != uid || app_state.prismUser.id != uid) return null;
+    final FavouritesSyncUpdate? latest = _latest;
+    if (latest == null || latest.userId != uid) return null;
+    return latest;
+  }
 
   bool _isCurrent(String uid, int session) =>
       _session == session && _activeUserId == uid && app_state.prismUser.id == uid;
@@ -111,6 +124,7 @@ class FavouritesSyncService {
     _subscription = null;
     _activeUserId = null;
     _latest = null;
+    _hydrationCache.clear();
     await subscription?.cancel();
   }
 
@@ -129,7 +143,13 @@ class FavouritesSyncService {
       (local) => <FavouriteWallEntity>[...items, ...local.where(_isBundledStarter)],
     );
     if (merged == null || !_canPublish(uid, session, revision)) return;
-    final hydrated = await hydratePrismFavourites(merged, _prismWallpapers);
+    final hydrated = await hydratePrismFavourites(
+      merged,
+      _prismWallpapers,
+      cache: _hydrationCache,
+      fetchMissing: !isFromCache,
+      canCommitCache: () => _canPublish(uid, session, revision),
+    );
     if (!_canPublish(uid, session, revision)) return;
     final FavouritesSyncUpdate update = FavouritesSyncUpdate(userId: uid, items: hydrated);
     _latest = update;
@@ -281,7 +301,12 @@ class FavouritesSyncService {
       ],
     );
     if (items == null || !_canPublish(uid, session, revision)) return;
-    final hydrated = await hydratePrismFavourites(items, _prismWallpapers);
+    final hydrated = await hydratePrismFavourites(
+      items,
+      _prismWallpapers,
+      cache: _hydrationCache,
+      canCommitCache: () => _canPublish(uid, session, revision),
+    );
     if (!_canPublish(uid, session, revision)) return;
     final update = FavouritesSyncUpdate(userId: uid, items: hydrated);
     _latest = update;

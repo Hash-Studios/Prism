@@ -90,9 +90,34 @@ class _DeniedPointerFirestoreClient extends FakeFirestoreClient {
 }
 
 class _WotdMetadataFirestoreClient extends FakeFirestoreClient {
-  _WotdMetadataFirestoreClient({super.onQuery, this.cacheOnly = false});
+  _WotdMetadataFirestoreClient({super.onQuery, super.docs, this.cacheOnly = false, this.onWallsQuery});
 
   final bool cacheOnly;
+  final List<FakeDocRow> Function(FirestoreQuerySpec spec)? onWallsQuery;
+  Object? wallsQueryError;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == FirebaseCollections.walls) {
+      querySpecs.add(spec);
+      final Object? error = wallsQueryError;
+      if (error != null) throw error;
+      if (onWallsQuery != null) {
+        return onWallsQuery!(spec).map((row) => map(row.data, row.id)).toList(growable: false);
+      }
+      final FirestoreFilter? inFilter = spec.filters
+          .where((filter) => filter.field == firestoreDocumentIdField && filter.op == FirestoreFilterOp.whereIn)
+          .firstOrNull;
+      final List<Object?> ids = (inFilter?.value as List<Object?>?) ?? const <Object?>[];
+      final Map<String, Map<String, dynamic>> wallDocs = docs[FirebaseCollections.walls] ?? const {};
+      return <T>[
+        for (final Object? rawId in ids)
+          if (wallDocs[rawId] case final Map<String, dynamic> data when data['review'] == true)
+            map(data, rawId! as String),
+      ];
+    }
+    return super.query(spec, map);
+  }
 
   @override
   Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
@@ -117,6 +142,24 @@ class _ControlledWotdMetadataClient extends FakeFirestoreClient {
   Future<void> cancelFuture = Future<void>.value();
 
   @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == FirebaseCollections.walls) {
+      querySpecs.add(spec);
+      final FirestoreFilter? inFilter = spec.filters
+          .where((filter) => filter.field == firestoreDocumentIdField && filter.op == FirestoreFilterOp.whereIn)
+          .firstOrNull;
+      final List<Object?> ids = (inFilter?.value as List<Object?>?) ?? const <Object?>[];
+      final Map<String, Map<String, dynamic>> wallDocs = docs[FirebaseCollections.walls] ?? const {};
+      return <T>[
+        for (final Object? rawId in ids)
+          if (wallDocs[rawId] case final Map<String, dynamic> data when data['review'] == true)
+            map(data, rawId! as String),
+      ];
+    }
+    return super.query(spec, map);
+  }
+
+  @override
   Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
     FirestoreQuerySpec spec,
     T Function(Map<String, dynamic> data, String docId) map,
@@ -136,6 +179,23 @@ class _ControlledWotdMetadataClient extends FakeFirestoreClient {
     return controller.stream;
   }
 }
+
+Map<String, dynamic> _wallDoc(
+  String id, {
+  String? url,
+  String? thumbnailUrl,
+  String? authorUid,
+  String title = '',
+  bool review = true,
+}) => <String, dynamic>{
+  'id': id,
+  'wallpaper_url': url ?? 'https://example.com/$id.jpg',
+  'wallpaper_thumb': thumbnailUrl ?? 'https://example.com/$id-thumb.jpg',
+  'wallpaper_provider': 'Prism',
+  'creatorUid': authorUid ?? '',
+  'title': title,
+  'review': review,
+};
 
 class _DelayedBlockRepository extends FakeUserBlockRepository {
   _DelayedBlockRepository() : super.pending();
@@ -311,7 +371,7 @@ void main() {
       prismRepository,
       blocks,
       feedCacheLocal: cache,
-    ).fetchToday();
+    ).fetchToday(forceRefresh: true);
     await wallLookupStarted.future;
     blocks.emitUnknown();
     wallLookup.complete(null);
@@ -337,12 +397,14 @@ void main() {
       id: '2026-01-04',
       data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
     );
-    when(
-      () => prismRepository.fetchByDocumentId('doc-a'),
-    ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
     final FakeUserBlockRepository known = FakeUserBlockRepository.pending()..completeInitial(<String>{});
     await WallOfTheDayRepositoryImpl(
-      _WotdMetadataFirestoreClient(onQuery: (_) => <FakeDocRow>[row]),
+      _WotdMetadataFirestoreClient(
+        onQuery: (_) => <FakeDocRow>[row],
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')},
+        },
+      ),
       prismRepository,
       known,
       feedCacheLocal: cache,
@@ -374,19 +436,20 @@ void main() {
       id: '2026-01-04',
       data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
     );
-    when(
-      () => prismRepository.fetchByDocumentId('doc-a'),
-    ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
     final FakeUserBlockRepository blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
     await WallOfTheDayRepositoryImpl(
-      _WotdMetadataFirestoreClient(onQuery: (_) => <FakeDocRow>[row]),
+      _WotdMetadataFirestoreClient(
+        onQuery: (_) => <FakeDocRow>[row],
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')},
+        },
+      ),
       prismRepository,
       blocks,
       feedCacheLocal: cache,
     ).fetchRecent();
     final Object? savedSnapshot = cache.snapshots['wotd/archive']!.payload;
 
-    when(() => prismRepository.fetchByDocumentId('doc-a')).thenAnswer((_) async => Result.success(null));
     final _ControlledWotdMetadataClient controlled = _ControlledWotdMetadataClient();
     final Future<Result<List<WotdPastPick>>> pending = WallOfTheDayRepositoryImpl(
       controlled,
@@ -476,6 +539,9 @@ void main() {
     firestoreClient.docs[FirebaseCollections.wallOfTheDay]!['current'] = <String, dynamic>{
       'wallId': 'wall-doc-1',
       'date': today.toIso8601String(),
+    };
+    firestoreClient.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+      'wall-doc-1': _wallDoc('wall-1', url: '', thumbnailUrl: thumb),
     };
     firestoreClient.onQuery = (_) => <FakeDocRow>[
       (id: 'today', data: <String, dynamic>{'wallId': 'wall-doc-1', 'date': today.toIso8601String()}),
@@ -676,7 +742,7 @@ void main() {
     expect((await first.fetchToday()).data?.wallId, 'wall-1');
 
     firestoreClient.docs[FirebaseCollections.wallOfTheDay]!.remove('current');
-    expect((await first.fetchToday()).data, isNull);
+    expect((await first.fetchToday(forceRefresh: true)).data, isNull);
 
     final restarted = WallOfTheDayRepositoryImpl(
       _OfflinePointerFirestoreClient(),
@@ -717,7 +783,7 @@ void main() {
       prismRepository,
       blockRepo,
       feedCacheLocal: cache,
-    ).fetchToday();
+    ).fetchToday(forceRefresh: true);
     expect(changedPointer.isFailure, isTrue, reason: 'a different pointer must not reuse the prior pick');
 
     firestoreClient.docs[FirebaseCollections.wallOfTheDay]!['current'] = <String, dynamic>{
@@ -732,7 +798,7 @@ void main() {
       prismRepository,
       blockRepo,
       feedCacheLocal: cache,
-    ).fetchToday();
+    ).fetchToday(forceRefresh: true);
     expect(matchingPointer.data?.wallId, 'wall-1');
   });
 
@@ -787,7 +853,7 @@ void main() {
           prismRepository,
           blockRepo,
           feedCacheLocal: cache,
-        ).fetchToday()).data,
+        ).fetchToday(forceRefresh: true)).data,
         isNull,
       );
 
@@ -799,7 +865,7 @@ void main() {
         prismRepository,
         blockRepo,
         feedCacheLocal: cache,
-      ).fetchToday();
+      ).fetchToday(forceRefresh: true);
       expect(retry.isFailure, isTrue, reason: 'the old pick must not be revived after restart');
     });
   }
@@ -877,7 +943,7 @@ void main() {
     final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
     final cache = _DelayedFeedCache();
     final repo = WallOfTheDayRepositoryImpl(firestoreClient, prismRepository, blockRepo, feedCacheLocal: cache);
-    expect((await repo.fetchToday()).data, isNotNull);
+    expect((await repo.fetchToday(forceRefresh: true)).data, isNotNull);
 
     final pending = repo.readCachedToday();
     blockRepo.completeInitial(<String>{'creator-uid'});
@@ -949,7 +1015,7 @@ void main() {
       prismRepository,
       blockRepo,
       feedCacheLocal: cache,
-    ).fetchToday();
+    ).fetchToday(forceRefresh: true);
     expect(denied.isFailure, isTrue);
     expect(denied.failure?.code, 'permission-denied');
 
@@ -990,19 +1056,17 @@ void main() {
   }
 
   group('fetchRecent', () {
-    PrismWallpaper reviewed(String id, {bool review = true, String url = '', String title = ''}) => PrismWallpaper(
-      core: WallpaperCore(
-        id: id,
-        source: WallpaperSource.prism,
-        fullUrl: url.isEmpty ? 'https://example.com/$id.jpg' : url,
-        thumbnailUrl: 'https://example.com/$id-thumb.jpg',
-      ),
-      title: title,
-      review: review,
-    );
-
-    WallOfTheDayRepositoryImpl repoWith(List<FakeDocRow> rows) {
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(onQuery: (_) => rows);
+    WallOfTheDayRepositoryImpl repoWith(
+      List<FakeDocRow> rows, {
+      Map<String, Map<String, dynamic>> wallDocs = const <String, Map<String, dynamic>>{},
+      Object? wallsError,
+      List<FakeDocRow> Function(FirestoreQuerySpec spec)? onWallsQuery,
+    }) {
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => rows,
+        docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+        onWallsQuery: onWallsQuery,
+      )..wallsQueryError = wallsError;
       return WallOfTheDayRepositoryImpl(
         client,
         prismRepository,
@@ -1107,15 +1171,13 @@ void main() {
     });
 
     test('identical cache and server rows before grace still resolve and rewrite the archive', () async {
-      final _ControlledWotdMetadataClient client = _ControlledWotdMetadataClient();
+      final _ControlledWotdMetadataClient client = _ControlledWotdMetadataClient()
+        ..docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')};
       final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
       final FakeDocRow row = (
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
       final WallOfTheDayRepositoryImpl repo = WallOfTheDayRepositoryImpl(
         client,
         prismRepository,
@@ -1130,7 +1192,8 @@ void main() {
       final Result<List<WotdPastPick>> result = await pending;
 
       expect(result.data?.map((pick) => pick.wallpaper.id), <String>['wall-a']);
-      verify(() => prismRepository.fetchByDocumentId('doc-a')).called(1);
+      verifyNever(() => prismRepository.fetchByDocumentId(any()));
+      expect(client.querySpecs.where((s) => s.collection == FirebaseCollections.walls), hasLength(1));
       expect(cache.scopes, contains('wotd/archive'));
       expect(client.cancelled, isTrue);
     });
@@ -1162,14 +1225,16 @@ void main() {
           data: <String, dynamic>{'wallId': 'doc-$index', 'date': DateTime.utc(2026, 1, 10 - index)},
         ),
       );
-      for (var index = 0; index < 10; index++) {
-        when(
-          () => prismRepository.fetchByDocumentId('doc-$index'),
-        ).thenAnswer((_) async => Result.success(reviewed('wall-$index', title: 'x' * (index == 0 ? 600000 : 70000))));
-      }
+      final Map<String, Map<String, dynamic>> wallDocs = <String, Map<String, dynamic>>{
+        for (var index = 0; index < 10; index++)
+          'doc-$index': _wallDoc('wall-$index', title: 'x' * (index == 0 ? 600000 : 70000)),
+      };
       final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
       final WallOfTheDayRepositoryImpl repo = WallOfTheDayRepositoryImpl(
-        _WotdMetadataFirestoreClient(onQuery: (_) => rows),
+        _WotdMetadataFirestoreClient(
+          onQuery: (_) => rows,
+          docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+        ),
         prismRepository,
         FakeUserBlockRepository.pending()..completeInitial(<String>{}),
         feedCacheLocal: cache,
@@ -1208,13 +1273,14 @@ void main() {
           for (final String id in <String>['doc-a', 'doc-b'])
             (id: id, data: <String, dynamic>{'wallId': id, 'date': DateTime.utc(2026, 1, 4)}),
         ];
-        for (final String id in <String>['doc-a', 'doc-b']) {
-          when(
-            () => prismRepository.fetchByDocumentId(id),
-          ).thenAnswer((_) async => Result.success(_wall('wall-$id', documentId: id)));
-        }
+        final Map<String, Map<String, dynamic>> wallDocs = <String, Map<String, dynamic>>{
+          for (final String id in <String>['doc-a', 'doc-b']) id: _wallDoc('wall-$id'),
+        };
         final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-        final _WotdMetadataFirestoreClient authoritative = _WotdMetadataFirestoreClient()..onQuery = (_) => serverRows;
+        final _WotdMetadataFirestoreClient authoritative = _WotdMetadataFirestoreClient(
+          onQuery: (_) => serverRows,
+          docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+        );
         final WallOfTheDayRepositoryImpl writer = WallOfTheDayRepositoryImpl(
           authoritative,
           prismRepository,
@@ -1224,8 +1290,11 @@ void main() {
         expect((await writer.fetchRecent()).data, hasLength(2));
         final Object? savedPayload = cache.snapshots['wotd/archive']!.payload;
 
-        final _WotdMetadataFirestoreClient cacheOnly = _WotdMetadataFirestoreClient(cacheOnly: true)
-          ..onQuery = (_) => cacheCase.rows;
+        final _WotdMetadataFirestoreClient cacheOnly = _WotdMetadataFirestoreClient(
+          cacheOnly: true,
+          onQuery: (_) => cacheCase.rows,
+          docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+        );
         final Result<List<WotdPastPick>> stale = await WallOfTheDayRepositoryImpl(
           cacheOnly,
           prismRepository,
@@ -1252,12 +1321,14 @@ void main() {
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
       final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
       await WallOfTheDayRepositoryImpl(
-        _WotdMetadataFirestoreClient(onQuery: (_) => <FakeDocRow>[row]),
+        _WotdMetadataFirestoreClient(
+          onQuery: (_) => <FakeDocRow>[row],
+          docs: <String, Map<String, Map<String, dynamic>>>{
+            FirebaseCollections.walls: <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')},
+          },
+        ),
         prismRepository,
         blockRepo,
         feedCacheLocal: cache,
@@ -1285,13 +1356,16 @@ void main() {
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
       final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
 
       final Result<List<WotdPastPick>> cachedRows = await WallOfTheDayRepositoryImpl(
-        _WotdMetadataFirestoreClient(cacheOnly: true, onQuery: (_) => <FakeDocRow>[row]),
+        _WotdMetadataFirestoreClient(
+          cacheOnly: true,
+          onQuery: (_) => <FakeDocRow>[row],
+          docs: <String, Map<String, Map<String, dynamic>>>{
+            FirebaseCollections.walls: <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')},
+          },
+        ),
         prismRepository,
         blockRepo,
         feedCacheLocal: cache,
@@ -1310,18 +1384,19 @@ void main() {
     });
 
     test('resolves each pick to its wall, keeps the order, and skips walls that are gone or not reviewed', () async {
-      when(() => prismRepository.fetchByDocumentId('doc-a')).thenAnswer((_) async => Result.success(reviewed('a')));
-      when(() => prismRepository.fetchByDocumentId('doc-gone')).thenAnswer((_) async => Result.success(null));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-hidden'),
-      ).thenAnswer((_) async => Result.success(reviewed('hidden', review: false)));
-      when(() => prismRepository.fetchByDocumentId('doc-b')).thenAnswer((_) async => Result.success(reviewed('b')));
-      final repo = repoWith(<FakeDocRow>[
-        (id: '2026-01-04', data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)}),
-        (id: '2026-01-03', data: <String, dynamic>{'wallId': 'doc-gone', 'date': DateTime.utc(2026, 1, 3)}),
-        (id: '2026-01-02', data: <String, dynamic>{'wallId': 'doc-hidden', 'date': DateTime.utc(2026, 1, 2)}),
-        (id: '2026-01-01', data: <String, dynamic>{'wallId': 'doc-b'}),
-      ]);
+      final repo = repoWith(
+        <FakeDocRow>[
+          (id: '2026-01-04', data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)}),
+          (id: '2026-01-03', data: <String, dynamic>{'wallId': 'doc-gone', 'date': DateTime.utc(2026, 1, 3)}),
+          (id: '2026-01-02', data: <String, dynamic>{'wallId': 'doc-hidden', 'date': DateTime.utc(2026, 1, 2)}),
+          (id: '2026-01-01', data: <String, dynamic>{'wallId': 'doc-b'}),
+        ],
+        wallDocs: <String, Map<String, dynamic>>{
+          'doc-a': _wallDoc('a'),
+          'doc-hidden': _wallDoc('hidden', review: false),
+          'doc-b': _wallDoc('b'),
+        },
+      );
 
       final picks = (await repo.fetchRecent()).data!;
 
@@ -1331,12 +1406,20 @@ void main() {
     });
 
     test('a pointer with no wall id or no usable date is skipped without a lookup', () async {
-      final repo = repoWith(<FakeDocRow>[
-        (id: '2026-01-04', data: <String, dynamic>{'wallId': '', 'date': DateTime.utc(2026, 1, 4)}),
-        (id: 'not-a-date', data: <String, dynamic>{'wallId': 'doc-a'}),
-      ]);
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => <FakeDocRow>[
+          (id: '2026-01-04', data: <String, dynamic>{'wallId': '', 'date': DateTime.utc(2026, 1, 4)}),
+          (id: 'not-a-date', data: <String, dynamic>{'wallId': 'doc-a'}),
+        ],
+      );
+      final repo = WallOfTheDayRepositoryImpl(
+        client,
+        prismRepository,
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+      );
 
       expect((await repo.fetchRecent()).data, isEmpty);
+      expect(client.querySpecs.where((s) => s.collection == FirebaseCollections.walls), isEmpty);
       verifyNever(() => prismRepository.fetchByDocumentId(any()));
     });
 
@@ -1355,27 +1438,34 @@ void main() {
     });
 
     test('when every wall lookup fails the archive reports the failure instead of an empty list', () async {
-      when(
-        () => prismRepository.fetchByDocumentId(any()),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
       final repo = repoWith(<FakeDocRow>[
         (id: '2026-01-04', data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)}),
-      ]);
+      ], wallsError: FirestoreError(code: 'unavailable', message: 'offline'));
 
       expect((await repo.fetchRecent()).isFailure, isTrue);
     });
 
-    test('one failed lookup among good ones only drops that pick', () async {
-      when(() => prismRepository.fetchByDocumentId('doc-a')).thenAnswer((_) async => Result.success(reviewed('a')));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-b'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      final repo = repoWith(<FakeDocRow>[
-        (id: '2026-01-04', data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)}),
-        (id: '2026-01-03', data: <String, dynamic>{'wallId': 'doc-b', 'date': DateTime.utc(2026, 1, 3)}),
-      ]);
+    test('one failed batch among good ones only drops picks from the failing batch', () async {
+      final List<FakeDocRow> rows = <FakeDocRow>[
+        for (int i = 0; i < 31; i++)
+          (
+            id: '2026-01-${(31 - i).toString().padLeft(2, '0')}',
+            data: <String, dynamic>{'wallId': 'doc-$i', 'date': DateTime.utc(2026, 1, 31 - i)},
+          ),
+      ];
+      final repo = repoWith(
+        rows,
+        onWallsQuery: (spec) {
+          final List<Object?> ids =
+              spec.filters.singleWhere((filter) => filter.op == FirestoreFilterOp.whereIn).value! as List<Object?>;
+          if (ids.contains('doc-30')) throw FirestoreError(code: 'unavailable', message: 'offline');
+          return <FakeDocRow>[for (final Object? id in ids) (id: id! as String, data: _wallDoc('w-$id'))];
+        },
+      );
 
-      expect((await repo.fetchRecent()).data!.map((pick) => pick.wallpaper.id), <String>['a']);
+      final List<WotdPastPick> picks = (await repo.fetchRecent(limit: 31)).data!;
+      expect(picks, hasLength(30));
+      expect(picks.first.wallpaper.id, 'w-doc-0');
     });
 
     test('transient lookup failures retain matching archive rows and remove confirmed missing rows', () async {
@@ -1385,132 +1475,52 @@ void main() {
         store: DurableJsonStore('wotd_archive_test', directory: directory),
       );
       final List<FakeDocRow> initialRows = <FakeDocRow>[
-        for (final String id in <String>['doc-good', 'doc-retry', 'doc-deleted'])
-          (id: id, data: <String, dynamic>{'wallId': id, 'date': DateTime.utc(2026, 1, 4)}),
+        for (int i = 0; i < 31; i++)
+          (id: 'row-$i', data: <String, dynamic>{'wallId': 'doc-$i', 'date': DateTime.utc(2026, 1, 4)}),
       ];
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => initialRows;
-      for (final String id in <String>['doc-good', 'doc-retry', 'doc-deleted']) {
-        when(
-          () => prismRepository.fetchByDocumentId(id),
-        ).thenAnswer((_) async => Result.success(_wall('wall-$id', documentId: id, review: true)));
-      }
-      WallOfTheDayRepositoryImpl createRepository() => WallOfTheDayRepositoryImpl(
-        client,
+      final Map<String, Map<String, dynamic>> wallDocs = <String, Map<String, dynamic>>{
+        for (int i = 0; i < 31; i++) 'doc-$i': _wallDoc('wall-doc-$i'),
+      };
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => initialRows,
+        docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+      );
+      WallOfTheDayRepositoryImpl createRepository(_WotdMetadataFirestoreClient c) => WallOfTheDayRepositoryImpl(
+        c,
         prismRepository,
         FakeUserBlockRepository.pending()..completeInitial(<String>{}),
         feedCacheLocal: cache,
       );
-      final WallOfTheDayRepositoryImpl repo = createRepository();
-      expect((await repo.fetchRecent()).data, hasLength(3));
+      expect((await createRepository(client).fetchRecent(limit: 31)).data, hasLength(31));
       final FeedSnapshot archivedBefore = (await cache.read(source: 'wotd', scope: 'archive'))!;
 
-      client.onQuery = (_) => <FakeDocRow>[initialRows[0], initialRows[1], initialRows[2]];
-      when(
-        () => prismRepository.fetchByDocumentId('doc-good'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-doc-good', documentId: 'doc-good')));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-retry'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      when(() => prismRepository.fetchByDocumentId('doc-deleted')).thenAnswer((_) async => Result.success(null));
-
-      final List<WotdPastPick> picks = (await createRepository().fetchRecent()).data!;
+      // Delete doc-1 in batch 1 and fail batch 2 (doc-30) transiently.
+      final _WotdMetadataFirestoreClient partialClient = _WotdMetadataFirestoreClient(
+        onQuery: (_) => initialRows,
+        onWallsQuery: (spec) {
+          final List<Object?> ids =
+              spec.filters.singleWhere((filter) => filter.op == FirestoreFilterOp.whereIn).value! as List<Object?>;
+          if (ids.contains('doc-30')) throw FirestoreError(code: 'unavailable', message: 'offline');
+          return <FakeDocRow>[
+            for (final Object? id in ids)
+              if (id != 'doc-1') (id: id! as String, data: _wallDoc('wall-$id')),
+          ];
+        },
+      );
+      final List<WotdPastPick> picks = (await createRepository(partialClient).fetchRecent(limit: 31)).data!;
       final FeedSnapshot archivedAfter = (await cache.read(source: 'wotd', scope: 'archive'))!;
 
-      expect(picks.map((pick) => pick.wallpaper.id), <String>['wall-doc-good', 'wall-doc-retry']);
+      expect(picks, hasLength(30));
+      expect(picks.any((pick) => pick.wallpaper.id == 'wall-doc-1'), isFalse);
+      expect(picks.any((pick) => pick.wallpaper.id == 'wall-doc-30'), isTrue);
       expect(archivedAfter.payload, isNot(archivedBefore.payload));
-      expect(
-        (archivedAfter.payload! as Map<String, dynamic>)['picks'],
-        hasLength(2),
-        reason: 'the confirmed missing row is removed while the transient row is retained',
-      );
 
-      when(
-        () => prismRepository.fetchByDocumentId(any()),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      final List<WotdPastPick> afterRestart = (await createRepository().fetchRecent()).data!;
-      expect(afterRestart.map((pick) => pick.wallpaper.id), <String>['wall-doc-good', 'wall-doc-retry']);
-    });
-
-    test('mixed failures prune confirmed missing rows and retain only transient archive fallbacks', () async {
-      final Directory directory = Directory.systemTemp.createTempSync('wotd_mixed_errors_test');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
-        store: DurableJsonStore('wotd_mixed_errors_test', directory: directory),
-      );
-      final List<FakeDocRow> rows = <FakeDocRow>[
-        for (final String id in <String>['doc-good', 'doc-retry', 'doc-deleted', 'doc-denied'])
-          (id: id, data: <String, dynamic>{'wallId': id, 'date': DateTime.utc(2026, 1, 4)}),
-      ];
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => rows;
-      final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-      for (final String id in <String>['doc-good', 'doc-retry', 'doc-deleted', 'doc-denied']) {
-        when(
-          () => prismRepository.fetchByDocumentId(id),
-        ).thenAnswer((_) async => Result.success(_wall('wall-$id', documentId: id)));
-      }
-      WallOfTheDayRepositoryImpl createRepository() =>
-          WallOfTheDayRepositoryImpl(client, prismRepository, blockRepo, feedCacheLocal: cache);
-      await createRepository().fetchRecent();
-
-      when(
-        () => prismRepository.fetchByDocumentId('doc-good'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-good-new', documentId: 'doc-good', review: true)));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-retry'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      when(() => prismRepository.fetchByDocumentId('doc-deleted')).thenAnswer((_) async => Result.success(null));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-denied'),
-      ).thenAnswer((_) async => Result.error(const ServerFailure('permission denied')));
-
-      final Result<List<WotdPastPick>> mixed = await createRepository().fetchRecent();
-      expect(mixed.data?.map((pick) => pick.wallpaper.id), <String>['wall-good-new']);
-
-      when(
-        () => prismRepository.fetchByDocumentId(any()),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      final Result<List<WotdPastPick>> offline = await createRepository().fetchRecent();
-      expect(offline.data?.map((pick) => pick.wallpaper.id), <String>['wall-good-new', 'wall-doc-retry']);
-    });
-
-    test('a denied row is pruned and stays pruned across restart without a successful null row', () async {
-      final Directory directory = Directory.systemTemp.createTempSync('wotd_denied_archive_test');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
-        store: DurableJsonStore('wotd_denied_archive_test', directory: directory),
-      );
-      final List<FakeDocRow> rows = <FakeDocRow>[
-        for (final String id in <String>['doc-good', 'doc-denied'])
-          (id: id, data: <String, dynamic>{'wallId': id, 'date': DateTime.utc(2026, 1, 4)}),
-      ];
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => rows;
-      final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-      for (final String id in <String>['doc-good', 'doc-denied']) {
-        when(
-          () => prismRepository.fetchByDocumentId(id),
-        ).thenAnswer((_) async => Result.success(_wall('wall-$id', documentId: id)));
-      }
-      WallOfTheDayRepositoryImpl repository() =>
-          WallOfTheDayRepositoryImpl(client, prismRepository, blockRepo, feedCacheLocal: cache);
-      await repository().fetchRecent();
-
-      when(
-        () => prismRepository.fetchByDocumentId('doc-good'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-good-new', documentId: 'doc-good')));
-      when(
-        () => prismRepository.fetchByDocumentId('doc-denied'),
-      ).thenAnswer((_) async => Result.error(const ServerFailure('permission denied')));
-      expect((await repository().fetchRecent()).data?.map((pick) => pick.wallpaper.id), <String>['wall-good-new']);
-      expect(
-        ((await cache.read(source: 'wotd', scope: 'archive'))!.payload! as Map<String, dynamic>)['picks'],
-        hasLength(1),
-      );
-
-      when(
-        () => prismRepository.fetchByDocumentId('doc-good'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
-      final Result<List<WotdPastPick>> afterRestart = await repository().fetchRecent();
-      expect(afterRestart.data?.map((pick) => pick.wallpaper.id), <String>['wall-good-new']);
+      final _WotdMetadataFirestoreClient offlineClient = _WotdMetadataFirestoreClient(onQuery: (_) => initialRows)
+        ..wallsQueryError = FirestoreError(code: 'unavailable', message: 'offline');
+      final List<WotdPastPick> afterRestart = (await createRepository(offlineClient).fetchRecent(limit: 31)).data!;
+      expect(afterRestart, hasLength(30));
+      expect(afterRestart.any((pick) => pick.wallpaper.id == 'wall-doc-1'), isFalse);
+      expect(afterRestart.any((pick) => pick.wallpaper.id == 'wall-doc-30'), isTrue);
     });
 
     test('all transient lookup failures reuse the matching durable archive rows', () async {
@@ -1523,15 +1533,15 @@ void main() {
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => <FakeDocRow>[row];
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.success(_wall('wall-a', documentId: 'doc-a')));
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => <FakeDocRow>[row],
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{'doc-a': _wallDoc('wall-a')},
+        },
+      );
       final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
       await WallOfTheDayRepositoryImpl(client, prismRepository, blockRepo, feedCacheLocal: cache).fetchRecent();
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+      client.wallsQueryError = FirestoreError(code: 'unavailable', message: 'offline');
 
       final Result<List<WotdPastPick>> result = await WallOfTheDayRepositoryImpl(
         client,
@@ -1549,10 +1559,8 @@ void main() {
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => <FakeDocRow>[row];
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.error(const ServerFailure('permission denied')));
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(onQuery: (_) => <FakeDocRow>[row])
+        ..wallsQueryError = FirestoreError(code: 'permission-denied', message: 'permission denied');
       final repo = WallOfTheDayRepositoryImpl(
         client,
         prismRepository,
@@ -1570,21 +1578,13 @@ void main() {
         id: '2026-01-04',
         data: <String, dynamic>{'wallId': 'doc-a', 'date': DateTime.utc(2026, 1, 4)},
       );
-      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient()..onQuery = (_) => <FakeDocRow>[row];
-      when(() => prismRepository.fetchByDocumentId('doc-a')).thenAnswer(
-        (_) async => Result.success(
-          const PrismWallpaper(
-            core: WallpaperCore(
-              id: 'wall-a',
-              source: WallpaperSource.prism,
-              fullUrl: 'https://example.com/wall-a.jpg',
-              thumbnailUrl: 'https://example.com/wall-a-thumb.jpg',
-              authorUid: 'creator-uid',
-            ),
-            review: true,
-            firestoreDocumentId: 'doc-a',
-          ),
-        ),
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => <FakeDocRow>[row],
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{
+            'doc-a': _wallDoc('wall-a', authorUid: 'creator-uid'),
+          },
+        },
       );
       final _DelayedBlockRepository hydratedBlocks = _DelayedBlockRepository();
       final WallOfTheDayRepositoryImpl cachedWriter = WallOfTheDayRepositoryImpl(
@@ -1594,9 +1594,7 @@ void main() {
         feedCacheLocal: cache,
       );
       await cachedWriter.fetchRecent();
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+      client.wallsQueryError = FirestoreError(code: 'unavailable', message: 'offline');
       final Future<Result<List<WotdPastPick>>> pending = WallOfTheDayRepositoryImpl(
         client,
         prismRepository,
@@ -1616,9 +1614,6 @@ void main() {
       expect((await pending).data, isEmpty);
       expect(((cache.snapshots['wotd/archive']!.payload! as Map<String, dynamic>)['picks'] as List), hasLength(1));
 
-      when(
-        () => prismRepository.fetchByDocumentId('doc-a'),
-      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
       final Result<List<WotdPastPick>> unblockedRestart = await WallOfTheDayRepositoryImpl(
         client,
         prismRepository,
@@ -1627,6 +1622,88 @@ void main() {
       ).fetchRecent();
       expect(unblockedRestart.data?.single.wallpaper.id, 'wall-a');
     });
+
+    test('batches 30 past picks into 1 whereIn(30) query on documentId without calling fetchByDocumentId', () async {
+      final List<FakeDocRow> rows = List<FakeDocRow>.generate(
+        30,
+        (i) => (
+          id: '2026-01-${(30 - i).toString().padLeft(2, '0')}',
+          data: <String, dynamic>{'wallId': 'doc-$i', 'date': DateTime.utc(2026, 1, 30 - i)},
+        ),
+      );
+      final Map<String, Map<String, dynamic>> wallDocs = <String, Map<String, dynamic>>{
+        for (int i = 0; i < 30; i++) 'doc-$i': _wallDoc('wall-$i'),
+      };
+      final _WotdMetadataFirestoreClient client = _WotdMetadataFirestoreClient(
+        onQuery: (_) => rows,
+        docs: <String, Map<String, Map<String, dynamic>>>{FirebaseCollections.walls: wallDocs},
+      );
+      final repo = WallOfTheDayRepositoryImpl(
+        client,
+        prismRepository,
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+      );
+
+      final Result<List<WotdPastPick>> result = await repo.fetchRecent();
+
+      expect(result.data, hasLength(30));
+      expect(result.data!.first.wallpaper.id, 'wall-0');
+      expect(result.data!.last.wallpaper.id, 'wall-29');
+      verifyNever(() => prismRepository.fetchByDocumentId(any()));
+      final List<FirestoreQuerySpec> wallQueries = client.querySpecs
+          .where((spec) => spec.collection == FirebaseCollections.walls)
+          .toList();
+      expect(wallQueries, hasLength(1));
+      final FirestoreFilter inFilter = wallQueries.single.filters.singleWhere(
+        (filter) => filter.op == FirestoreFilterOp.whereIn,
+      );
+      expect(inFilter.field, firestoreDocumentIdField);
+      expect(inFilter.value, hasLength(30));
+    });
+  });
+
+  test('fetchToday returns today UTC disk cache without hitting Firestore and bypasses on forceRefresh', () async {
+    final DateTime today = DateTime.now().toUtc();
+    firestoreClient.docs[FirebaseCollections.wallOfTheDay]!['current'] = <String, dynamic>{
+      'wallId': 'wall-doc-1',
+      'date': today.toIso8601String(),
+    };
+    when(
+      () => prismRepository.fetchByDocumentId('wall-doc-1'),
+    ).thenAnswer((_) async => Result.success(_wall('wall-1', documentId: 'wall-doc-1')));
+    final FeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
+    final blockRepo = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+
+    final first = WallOfTheDayRepositoryImpl(firestoreClient, prismRepository, blockRepo, feedCacheLocal: cache);
+    expect((await first.fetchToday()).data?.wallId, 'wall-1');
+    verify(() => prismRepository.fetchByDocumentId('wall-doc-1')).called(1);
+
+    // Cold-start instance backed by the same disk cache returns today's pick without hitting Firestore at all.
+    final coldStart = WallOfTheDayRepositoryImpl(
+      _OfflinePointerFirestoreClient(),
+      prismRepository,
+      blockRepo,
+      feedCacheLocal: cache,
+    );
+    expect((await coldStart.fetchToday()).data?.wallId, 'wall-1');
+    verifyNever(() => prismRepository.fetchByDocumentId(any()));
+
+    // Explicit forceRefresh bypasses the disk cache and hits the network pointer (which fails on offline client).
+    expect(
+      (await coldStart.fetchToday(forceRefresh: true)).isFailure,
+      isFalse,
+      reason: 'transient fallback still applies',
+    );
+    // Force refresh against an authoritative live client hits Firestore again.
+    when(
+      () => prismRepository.fetchByDocumentId('wall-doc-2'),
+    ).thenAnswer((_) async => Result.success(_wall('wall-2', documentId: 'wall-doc-2')));
+    firestoreClient.docs[FirebaseCollections.wallOfTheDay]!['current'] = <String, dynamic>{
+      'wallId': 'wall-doc-2',
+      'date': today.toIso8601String(),
+    };
+    expect((await first.fetchToday(forceRefresh: true)).data?.wallId, 'wall-2');
+    verify(() => prismRepository.fetchByDocumentId('wall-doc-2')).called(1);
   });
 
   test("today's pick carries the loaded wall, so the detail screen needs no second fetch", () async {

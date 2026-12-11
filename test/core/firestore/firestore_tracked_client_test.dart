@@ -31,6 +31,12 @@ class _MockQueryDoc extends Mock implements QueryDocumentSnapshot<Map<String, dy
 
 class _MockSnapshotMetadata extends Mock implements SnapshotMetadata {}
 
+class _MockAggregateQuery extends Mock implements AggregateQuery {}
+
+class _MockAggregateQuerySnapshot extends Mock implements AggregateQuerySnapshot {}
+
+class _MockTransaction extends Mock implements Transaction {}
+
 class _TestAppModule extends AppModule {}
 
 class _RecordingSink implements FirestoreTelemetrySink {
@@ -41,6 +47,9 @@ class _RecordingSink implements FirestoreTelemetrySink {
     events.add(event);
   }
 }
+
+/// Opt-in memory window for tests that exercise the doc cache.
+const Duration _docWindow = Duration(seconds: 20);
 
 FirebaseException _permissionDenied() => FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
 
@@ -59,6 +68,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(SetOptions(merge: false));
     registerFallbackValue(<String, dynamic>{});
+    registerFallbackValue(const Settings());
+    registerFallbackValue((Transaction _) => Future<void>.value());
   });
 
   setUp(() {
@@ -277,6 +288,8 @@ void main() {
   });
 
   test('a failed stale-while-revalidate refresh is recorded and does not escape as an unhandled error', () async {
+    DateTime now = DateTime.utc(2026, 6, 1, 12);
+    final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
     final snapshot = _MockQuerySnapshot();
     when(() => snapshot.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
     var calls = 0;
@@ -290,8 +303,16 @@ void main() {
       cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
     );
 
-    await client.query<String>(spec, (data, id) => id);
-    expect(await client.query<String>(spec, (data, id) => id), isEmpty);
+    await timedClient.query<String>(spec, (data, id) => id);
+    // Fresh hit within 30s TTL must NOT trigger a background refresh.
+    now = now.add(const Duration(seconds: 10));
+    expect(await timedClient.query<String>(spec, (data, id) => id), isEmpty);
+    await pumpEventQueue();
+    expect(calls, 1);
+
+    // Past 30s TTL (stale): serves cached result immediately and triggers a background refresh.
+    now = now.add(const Duration(seconds: 25));
+    expect(await timedClient.query<String>(spec, (data, id) => id), isEmpty);
     await pumpEventQueue();
 
     expect(calls, 2);
@@ -788,6 +809,683 @@ void main() {
       trimTelemetryFile(file, maxBytes: 1024);
 
       expect(file.readAsStringSync(), 'a\nb\n');
+    });
+  });
+
+  group('cacheKey coalescing and cross-sourceTag sharing', () {
+    test('cacheKey ignores sourceTag, cachePolicy, dedupeWindowMs, and isStream while filtersHash preserves them', () {
+      const a = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'feature.a',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'cat', op: FirestoreFilterOp.isEqualTo, value: 'amoled')],
+        limit: 20,
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 5000,
+      );
+      const b = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'feature.b',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'cat', op: FirestoreFilterOp.isEqualTo, value: 'amoled')],
+        limit: 20,
+        cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
+        dedupeWindowMs: 30000,
+        isStream: true,
+      );
+      const differentFilter = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'feature.a',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'cat', op: FirestoreFilterOp.isEqualTo, value: 'minimal')],
+        limit: 20,
+      );
+
+      expect(a.cacheKey, b.cacheKey);
+      expect(a.filtersHash, isNot(b.filtersHash));
+      expect(a.cacheKey, isNot(differentFilter.cacheKey));
+    });
+
+    test('concurrent and sequential identical queries from different sourceTags coalesce and share cache', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> pending = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final docSnap = _MockQueryDoc();
+      when(() => docSnap.id).thenReturn('w1');
+      when(() => docSnap.exists).thenReturn(true);
+      when(() => docSnap.data()).thenReturn(<String, dynamic>{'title': 'Neon'});
+      final snapshot = _MockQuerySnapshot();
+      when(() => snapshot.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[docSnap]);
+      when(() => collection.get()).thenAnswer((_) => pending.future);
+
+      const specA = FirestoreQuerySpec(collection: 'walls', sourceTag: 'home.feed');
+      const specB = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'explore.feed',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      final Future<List<String>> first = client.query<String>(specA, (d, id) => '${d['title']}:$id');
+      final Future<List<String>> second = client.query<String>(specB, (d, id) => id);
+      pending.complete(snapshot);
+
+      expect(await first, <String>['Neon:w1']);
+      expect(await second, <String>['w1']);
+      // Subsequent memoryFirst read with a third sourceTag hits the shared cache without hitting Firestore.
+      const specC = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'detail.related',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+      expect(await client.query<String>(specC, (d, id) => '${d['title']}:$id'), <String>['Neon:w1']);
+      verify(() => collection.get()).called(1);
+    });
+
+    test('serverOnly never coalesces onto an in-flight non-serverOnly query', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> nonServer = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final serverDoc = _MockQueryDoc();
+      when(() => serverDoc.id).thenReturn('srv');
+      when(() => serverDoc.exists).thenReturn(true);
+      when(() => serverDoc.data()).thenReturn(<String, dynamic>{});
+      final serverSnap = _MockQuerySnapshot();
+      when(() => serverSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[serverDoc]);
+
+      when(() => collection.get()).thenAnswer((_) => nonServer.future);
+      when(() => collection.get(const GetOptions(source: Source.server))).thenAnswer((_) async => serverSnap);
+
+      final Future<List<String>> normalRead = client.query<String>(
+        const FirestoreQuerySpec(collection: 'walls', sourceTag: 'feed', cachePolicy: FirestoreCachePolicy.memoryFirst),
+        (_, id) => id,
+      );
+      final List<String> serverResult = await client.query<String>(
+        const FirestoreQuerySpec(
+          collection: 'walls',
+          sourceTag: 'canonical',
+          cachePolicy: FirestoreCachePolicy.serverOnly,
+        ),
+        (_, id) => id,
+      );
+
+      expect(serverResult, <String>['srv']);
+      verify(() => collection.get(const GetOptions(source: Source.server))).called(1);
+
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      nonServer.complete(emptySnap);
+      expect(await normalRead, isEmpty);
+    });
+  });
+
+  group('getById deduplication, TTL LRU cache, and write-through invalidation', () {
+    _MockSnapshot docSnap(String id, Map<String, dynamic> data) {
+      final snap = _MockSnapshot();
+      when(() => snap.exists).thenReturn(true);
+      when(() => snap.id).thenReturn(id);
+      when(() => snap.data()).thenReturn(data);
+      return snap;
+    }
+
+    test('coalesces concurrent getById calls by default but never serves a completed read from memory', () async {
+      final Completer<DocumentSnapshot<Map<String, dynamic>>> pending =
+          Completer<DocumentSnapshot<Map<String, dynamic>>>();
+      var calls = 0;
+      when(() => doc.get()).thenAnswer((_) {
+        calls++;
+        return calls == 1
+            ? pending.future
+            : Future<DocumentSnapshot<Map<String, dynamic>>>.value(docSnap('a', <String, dynamic>{'v': 2}));
+      });
+
+      final Future<Map<String, dynamic>?> r1 = client.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'reader.one',
+      );
+      final Future<int?> r2 = client.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.two');
+      pending.complete(docSnap('a', <String, dynamic>{'v': 1}));
+
+      expect((await r1)?['v'], 1);
+      expect(await r2, 1);
+      expect(calls, 1);
+
+      // Server-owned docs (balances, unlocks) must be re-read once the shared read completes.
+      expect(await client.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.three'), 2);
+      expect(calls, 2);
+    });
+
+    test('an explicit cacheWindow serves completed reads from memory until it expires or a write lands', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      var calls = 0;
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++calls}));
+      when(() => doc.update(any())).thenAnswer((_) async {});
+      Future<int?> read() => timedClient.getById<int>(
+        'walls',
+        'a',
+        (data, _) => data['v'] as int,
+        sourceTag: 'r',
+        cacheWindow: _docWindow,
+      );
+
+      final Map<String, dynamic>? firstMap = await timedClient.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'r',
+        cacheWindow: _docWindow,
+      );
+      expect(firstMap?['v'], 1);
+      // Mutating caller map must not corrupt cached doc.
+      firstMap!['v'] = 999;
+
+      now = now.add(const Duration(seconds: 15));
+      expect(await read(), 1);
+      expect(calls, 1);
+
+      now = now.add(const Duration(seconds: 6));
+      expect(await read(), 2);
+      expect(calls, 2);
+
+      await timedClient.updateDoc('walls', 'a', <String, dynamic>{'v': 0}, sourceTag: 'w');
+      expect(await read(), 3);
+      expect(calls, 3);
+    });
+
+    test('cache-first disk hits are never stored in memory or shared with network readers', () async {
+      var serverReads = 0;
+      when(
+        () => doc.get(const GetOptions(source: Source.cache)),
+      ).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'disk'}));
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'server${++serverReads}'}));
+      String v(Map<String, dynamic> d, String _) => d['v'] as String;
+
+      final Future<String?> diskRead = client.getById<String>(
+        'walls',
+        'a',
+        v,
+        sourceTag: 'disk',
+        preferCacheFirst: true,
+        cacheWindow: _docWindow,
+      );
+      final Future<String?> networkRead = client.getById<String>('walls', 'a', v, sourceTag: 'net');
+      expect(await diskRead, 'disk');
+      expect(await networkRead, 'server1');
+
+      // The memory entry is the network answer, never the disk answer.
+      expect(await client.getById<String>('walls', 'a', v, sourceTag: 'net2', cacheWindow: _docWindow), 'server1');
+      expect(serverReads, 1);
+    });
+
+    test('forceServer bypasses memory cache and uses Source.server', () async {
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'old'}));
+      when(
+        () => doc.get(const GetOptions(source: Source.server)),
+      ).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'fresh'}));
+
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'warm',
+          cacheWindow: _docWindow,
+        ),
+        'old',
+      );
+      expect(
+        await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'srv', forceServer: true),
+        'fresh',
+      );
+      // Fresh server read also updates memory cache for subsequent normal readers.
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'after',
+          cacheWindow: _docWindow,
+        ),
+        'fresh',
+      );
+      verify(() => doc.get()).called(1);
+      verify(() => doc.get(const GetOptions(source: Source.server))).called(1);
+    });
+
+    test('LRU evicts oldest unused doc while keeping recently touched hot doc cached', () async {
+      final Map<String, _MockDoc> docsById = <String, _MockDoc>{};
+      final Map<String, int> getCalls = <String, int>{};
+      when(() => collection.doc(any())).thenAnswer((invocation) {
+        final String id = invocation.positionalArguments.first as String;
+        return docsById.putIfAbsent(id, () {
+          final d = _MockDoc();
+          when(() => d.get()).thenAnswer((_) async {
+            getCalls[id] = (getCalls[id] ?? 0) + 1;
+            return docSnap(id, <String, dynamic>{'id': id});
+          });
+          return d;
+        });
+      });
+
+      // Populate doc-0 (hot) and doc-1 (cold).
+      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
+      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
+
+      // Populate 198 more docs (total 200), touching doc-0 midway so doc-1 becomes LRU.
+      for (int i = 2; i < 200; i++) {
+        await client.getById<String>('walls', 'doc-$i', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
+        if (i == 100) {
+          await client.getById<String>(
+            'walls',
+            'doc-0',
+            (_, id) => id,
+            sourceTag: 'lru.touch',
+            cacheWindow: _docWindow,
+          );
+        }
+      }
+      // Insert 201st doc -> evicts doc-1, NOT doc-0.
+      await client.getById<String>('walls', 'doc-200', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
+
+      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru.check', cacheWindow: _docWindow);
+      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru.check', cacheWindow: _docWindow);
+
+      expect(getCalls['doc-0'], 1, reason: 'recently touched hot doc must stay cached');
+      expect(getCalls['doc-1'], 2, reason: 'least recently used doc must be evicted past 200 entries');
+    });
+
+    test(
+      'setDoc, updateDoc, and deleteDoc invalidate target doc and collection queries but keep sibling docs',
+      () async {
+        final docB = _MockDoc();
+        when(() => collection.doc('b')).thenReturn(docB);
+        var aReads = 0;
+        var bReads = 0;
+        var queryReads = 0;
+        when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++aReads}));
+        when(() => docB.get()).thenAnswer((_) async => docSnap('b', <String, dynamic>{'v': ++bReads}));
+        final qSnap = _MockQuerySnapshot();
+        when(() => qSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+        when(() => collection.get()).thenAnswer((_) async {
+          queryReads++;
+          return qSnap;
+        });
+        when(() => doc.set(any(), any())).thenAnswer((_) async {});
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        when(() => doc.delete()).thenAnswer((_) async {});
+
+        const querySpec = FirestoreQuerySpec(
+          collection: 'walls',
+          sourceTag: 'walls.list',
+          cachePolicy: FirestoreCachePolicy.memoryFirst,
+        );
+
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
+        await client.query<String>(querySpec, (_, id) => id);
+        expect(queryReads, 1);
+
+        await client.setDoc('walls', 'a', <String, dynamic>{'v': 2}, sourceTag: 'w.set');
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          2,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
+        await client.query<String>(querySpec, (_, id) => id);
+        expect(queryReads, 2);
+
+        await client.updateDoc('walls', 'a', <String, dynamic>{'v': 3}, sourceTag: 'w.upd');
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          3,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
+
+        await client.deleteDoc('walls', 'a', sourceTag: 'w.del');
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          4,
+        );
+        expect(bReads, 1, reason: 'writes to walls/a must not evict sibling walls/b');
+      },
+    );
+
+    test('runTransaction and runBatch invalidate written docs and collections', () async {
+      final usersCol = _MockCollection();
+      final userDoc = _MockDoc();
+      when(() => firestore.collection('usersv2')).thenReturn(usersCol);
+      when(() => usersCol.doc('u1')).thenReturn(userDoc);
+      var wallReads = 0;
+      var userReads = 0;
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++wallReads}));
+      when(() => userDoc.get()).thenAnswer((_) async => docSnap('u1', <String, dynamic>{'v': ++userReads}));
+
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
+
+      // Transaction updates walls/a only.
+      final tx = _MockTransaction();
+      when(() => tx.update(doc, any())).thenReturn(tx);
+      when(() => firestore.runTransaction<void>(any())).thenAnswer((invocation) async {
+        final handler = invocation.positionalArguments.first as Future<void> Function(Transaction);
+        await handler(tx);
+      });
+      await client.runTransaction<void>(
+        (t) async => t.updateDoc('walls', 'a', <String, dynamic>{'v': 2}),
+        sourceTag: 'tx',
+        collection: 'walls',
+        docId: 'a',
+      );
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
+
+      // Batch updates usersv2/u1 only.
+      final batch = _MockBatch();
+      when(() => firestore.batch()).thenReturn(batch);
+      when(() => batch.update(userDoc, any())).thenReturn(null);
+      when(() => batch.commit()).thenAnswer((_) async {});
+      await client.runBatch((b) async => b.updateDoc('usersv2', 'u1', <String, dynamic>{'v': 2}), sourceTag: 'batch');
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+    });
+
+    test('concurrent updateDoc prevents an older in-flight getById from caching stale data', () async {
+      final oldReadCompleter = Completer<DocumentSnapshot<Map<String, dynamic>>>();
+      var reads = 0;
+      when(() => doc.get()).thenAnswer((_) {
+        reads++;
+        return reads == 1
+            ? oldReadCompleter.future
+            : Future<DocumentSnapshot<Map<String, dynamic>>>.value(docSnap('a', <String, dynamic>{'v': 'new'}));
+      });
+      when(() => doc.update(any())).thenAnswer((_) async {});
+
+      final Future<String?> oldRead = client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'r1');
+      await pumpEventQueue();
+      await client.updateDoc('walls', 'a', <String, dynamic>{'v': 'new'}, sourceTag: 'w1');
+      oldReadCompleter.complete(docSnap('a', <String, dynamic>{'v': 'old'}));
+
+      expect(await oldRead, 'old');
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'r2',
+          cacheWindow: _docWindow,
+        ),
+        'new',
+      );
+      expect(reads, 2);
+    });
+  });
+
+  group('write invalidation before the write resolves', () {
+    test('a pending (offline) updateDoc already hides the pre-write cached doc and query', () async {
+      var reads = 0;
+      final snap = _MockSnapshot();
+      when(() => snap.exists).thenReturn(true);
+      when(() => snap.id).thenReturn('a');
+      when(() => snap.data()).thenAnswer((_) => <String, dynamic>{'v': ++reads});
+      when(() => doc.get()).thenAnswer((_) async => snap);
+      final qSnap = _MockQuerySnapshot();
+      when(() => qSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      when(() => collection.get()).thenAnswer((_) async => qSnap);
+      final Completer<void> offlineWrite = Completer<void>();
+      when(() => doc.update(any())).thenAnswer((_) => offlineWrite.future);
+      const querySpec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.list',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow);
+      await client.query<String>(querySpec, (_, id) => id);
+
+      final Future<void> write = client.updateDoc('walls', 'a', <String, dynamic>{'v': 9}, sourceTag: 'w');
+      await pumpEventQueue();
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      await client.query<String>(querySpec, (_, id) => id);
+      verify(() => collection.get()).called(2);
+
+      offlineWrite.complete();
+      await write;
+    });
+  });
+
+  group('stale-while-revalidate ceiling and networkOnly dedupe', () {
+    test('SWR does not serve an entry older than 10 TTLs', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      final Completer<QuerySnapshot<Map<String, dynamic>>> refetch = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap) : refetch.future);
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'swr.ceiling',
+        cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
+      );
+
+      await timedClient.query<String>(spec, (_, id) => id);
+      now = now.add(const Duration(minutes: 6));
+      var resolved = false;
+      final Future<List<String>> pendingRead = timedClient.query<String>(spec, (_, id) => id).whenComplete(() {
+        resolved = true;
+      });
+      await pumpEventQueue();
+      expect(resolved, isFalse, reason: 'an entry past 10x TTL must wait for the network');
+      refetch.complete(emptySnap);
+      expect(await pendingRead, isEmpty);
+      expect(calls, 2);
+    });
+
+    test('networkOnly never joins an in-flight memoryFirst read', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> first = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap));
+
+      final Future<List<String>> memoryRead = client.query<String>(
+        const FirestoreQuerySpec(collection: 'walls', sourceTag: 'mem', cachePolicy: FirestoreCachePolicy.memoryFirst),
+        (_, id) => id,
+      );
+      await pumpEventQueue();
+      expect(
+        await client.query<String>(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'), (_, id) => id),
+        isEmpty,
+      );
+      expect(calls, 2);
+      first.complete(emptySnap);
+      await memoryRead;
+    });
+  });
+
+  group('scoped cache invalidation', () {
+    test('invalidateQueryCache(collection: walls) preserves other collections caches and cursor docs', () async {
+      final usersCol = _MockCollection();
+      final userCursorDoc = _MockQueryDoc();
+      when(() => userCursorDoc.id).thenReturn('u-cursor');
+      when(() => userCursorDoc.exists).thenReturn(true);
+      when(() => userCursorDoc.data()).thenReturn(<String, dynamic>{'name': 'Ana'});
+      final usersSnap = _MockQuerySnapshot();
+      when(() => usersSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[userCursorDoc]);
+      final usersPagedQuery = _MockQuery();
+      final usersPagedSnap = _MockQuerySnapshot();
+      when(() => usersPagedSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+
+      when(() => firestore.collection('usersv2')).thenReturn(usersCol);
+      when(() => usersCol.get()).thenAnswer((_) async => usersSnap);
+      when(() => usersCol.startAfterDocument(userCursorDoc)).thenReturn(usersPagedQuery);
+      when(() => usersPagedQuery.get()).thenAnswer((_) async => usersPagedSnap);
+
+      final wallsSnap = _MockQuerySnapshot();
+      when(() => wallsSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      when(() => collection.get()).thenAnswer((_) async => wallsSnap);
+
+      const wallsSpec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.feed',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+      const usersSpec = FirestoreQuerySpec(
+        collection: 'usersv2',
+        sourceTag: 'users.list',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      await client.query<String>(wallsSpec, (_, id) => id);
+      await client.query<String>(usersSpec, (_, id) => id);
+
+      // Scoped invalidation for walls only.
+      client.invalidateQueryCache(collection: 'walls');
+
+      await client.query<String>(wallsSpec, (_, id) => id);
+      await client.query<String>(usersSpec, (_, id) => id);
+
+      // Pagination on usersv2 must reuse cached cursor doc without fetching usersv2/u-cursor from Firestore.
+      await client.query<String>(
+        const FirestoreQuerySpec(collection: 'usersv2', sourceTag: 'users.page2', startAfterDocId: 'u-cursor'),
+        (_, id) => id,
+      );
+
+      verify(() => collection.get()).called(2);
+      verify(() => usersCol.get()).called(1);
+      verify(() => usersCol.startAfterDocument(userCursorDoc)).called(1);
+      verifyNever(() => usersCol.doc('u-cursor'));
+    });
+  });
+
+  group('count() aggregation query', () {
+    test('executes query.count().get() with filters and walls redaction, coalesces, caches, and invalidates', () async {
+      final query = _MockQuery();
+      final aggQuery = _MockAggregateQuery();
+      final aggSnap = _MockAggregateQuerySnapshot();
+      when(() => collection.where('review', isEqualTo: true)).thenReturn(query);
+      when(() => query.where('originalProtected', isEqualTo: true)).thenReturn(query);
+      for (final field in const <String>[
+        'wallpaper_url',
+        'wallpaper_path',
+        'wallpaper_sha',
+        'thumb_path',
+        'thumb_sha',
+      ]) {
+        when(() => query.where(field, isEqualTo: '')).thenReturn(query);
+      }
+      when(() => query.count()).thenReturn(aggQuery);
+      var countValue = 42;
+      when(() => aggQuery.get()).thenAnswer((_) async {
+        when(() => aggSnap.count).thenReturn(countValue);
+        return aggSnap;
+      });
+      when(() => doc.delete()).thenAnswer((_) async {});
+
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.count',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true)],
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      expect(await client.count(spec), 42);
+      // Cached hit within TTL.
+      expect(await client.count(spec), 42);
+      verify(() => aggQuery.get()).called(1);
+      verifyNever(() => query.get());
+      expect(sink.events.single.resultCount, 42);
+      expect(sink.events.single.success, isTrue);
+
+      // Write to walls invalidates count cache.
+      countValue = 41;
+      await client.deleteDoc('walls', 'a', sourceTag: 'walls.delete');
+      expect(await client.count(spec), 41);
+      verify(() => aggQuery.get()).called(1);
+    });
+
+    test('serverOnly count always hits server and never reuses cached count', () async {
+      final aggQuery = _MockAggregateQuery();
+      final aggSnap = _MockAggregateQuerySnapshot();
+      when(() => collection.count()).thenReturn(aggQuery);
+      when(() => aggSnap.count).thenReturn(7);
+      when(() => aggQuery.get()).thenAnswer((_) async => aggSnap);
+
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.count.server',
+        cachePolicy: FirestoreCachePolicy.serverOnly,
+      );
+
+      expect(await client.count(spec), 7);
+      expect(await client.count(spec), 7);
+      verify(() => aggQuery.get()).called(2);
+    });
+  });
+
+  group('configureFirestoreInstance', () {
+    test('configures 100 MB persistent cache once when defaults are active', () {
+      final fs = _MockFirestore();
+      when(() => fs.settings).thenReturn(const Settings());
+
+      configureFirestoreInstance(fs);
+      configureFirestoreInstance(fs);
+
+      verify(
+        () => fs.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: firestoreDiskCacheSizeBytes),
+      ).called(1);
+    });
+
+    test('does not override explicit persistenceEnabled: false or emulator host', () {
+      final disabledFs = _MockFirestore();
+      when(() => disabledFs.settings).thenReturn(const Settings(persistenceEnabled: false));
+      configureFirestoreInstance(disabledFs);
+      verifyNever(() => disabledFs.settings = any());
+
+      final emulatorFs = _MockFirestore();
+      when(() => emulatorFs.settings).thenReturn(const Settings(host: '127.0.0.1:8080', sslEnabled: false));
+      configureFirestoreInstance(emulatorFs);
+      verifyNever(() => emulatorFs.settings = any());
+    });
+
+    test('swallows errors when Firestore settings are locked', () {
+      final lockedFs = _MockFirestore();
+      when(() => lockedFs.settings).thenReturn(const Settings());
+      when(() => lockedFs.settings = any()).thenThrow(StateError('settings locked'));
+
+      expect(() => configureFirestoreInstance(lockedFs), returnsNormally);
     });
   });
 }

@@ -81,7 +81,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   static const int _cacheCap = 48;
   static const int _cachedPageSize = 24;
   static const int _popularLimit = 40;
-  static const int _whereInLimit = 30;
+  static const int _whereInChunkSize = 30;
   static const int _recommendationCreatorChunkLimit = 30;
   static const int _followingPageSize = 12;
   static const String _popularCollection = 'popular';
@@ -879,8 +879,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       return (items: const <FeedItemEntity>[], hasMore: false);
     }
 
-    final chunks = following.toSet().slices(_whereInLimit).toList(growable: false);
-    final int perChunkLimit = ((12 * page) / chunks.length).ceil().clamp(10, _recommendationCreatorChunkLimit);
+    final List<String> creators = following.toSet().toList(growable: false);
+    final chunks = creators.slices(_whereInChunkSize).toList(growable: false);
+    // Budget per 10 creators, as before whereIn(30) batching, so 11-30 follows keep the full candidate pool.
+    final int perTenLimit = ((12 * page) / (creators.length / 10).ceil()).ceil().clamp(
+      10,
+      _recommendationCreatorChunkLimit,
+    );
+    int chunkLimit(List<String> chunk) => perTenLimit * (chunk.length / 10).ceil();
 
     final chunkedRows = await Future.wait(
       chunks.mapIndexed(
@@ -893,7 +899,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
               FirestoreFilter(field: 'creatorUid', op: FirestoreFilterOp.whereIn, value: chunk),
             ],
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-            limit: perChunkLimit,
+            limit: chunkLimit(chunk),
             cachePolicy: FirestoreCachePolicy.memoryFirst,
           ),
           _toWallRow,
@@ -906,7 +912,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     return (
       items: _dedupeByCanonicalKey(allRows),
       hasMore:
-          perChunkLimit < _recommendationCreatorChunkLimit && chunkedRows.any((rows) => rows.length >= perChunkLimit),
+          perTenLimit < _recommendationCreatorChunkLimit &&
+          chunkedRows.mapIndexed((index, rows) => rows.length >= chunkLimit(chunks[index])).any((full) => full),
     );
   }
 
@@ -937,7 +944,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _cacheScope == owner &&
         const ListEquality<String>().equals(_followingForOwner(owner), following);
     final chunks = resetChunks
-        ? following.slices(_whereInLimit).map((emails) => _CreatorChunk(emails)).toList()
+        ? following.slices(_whereInChunkSize).map((emails) => _CreatorChunk(emails)).toList()
         : _followingChunks.map((chunk) => chunk.copy()).toList();
     try {
       final Future<BlockedCreators>? blockedFuture = chunks.isEmpty ? null : _userBlockRepository.loadBlockedCreators();
@@ -1048,7 +1055,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       ids = ids.map((id) => id.toUpperCase()).take(_popularLimit).toList(growable: false);
       final List<List<FeedItemEntity>> chunks = await Future.wait(
         ids
-            .slices(_whereInLimit)
+            .slices(_whereInChunkSize)
             .mapIndexed(
               (index, chunk) => _queryWalls(
                 FirestoreQuerySpec(
@@ -1058,7 +1065,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: chunk),
                   ],
-                  limit: _whereInLimit,
+                  limit: chunk.length,
                   cachePolicy: FirestoreCachePolicy.memoryFirst,
                 ),
               ),
