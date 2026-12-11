@@ -86,7 +86,8 @@ void main() {
         return querySnap;
       });
 
-      final client = FirestoreTrackedClient(firestore, const NoopFirestoreTelemetrySink());
+      final DateTime fixedNow = DateTime.utc(2026, 1, 1);
+      final client = FirestoreTrackedClient(firestore, const NoopFirestoreTelemetrySink(), clock: () => fixedNow);
 
       // Baseline: 40 uncached getById calls (preferCacheFirst: false, dedupeWindowMs: 0).
       const int iterations = 40;
@@ -222,7 +223,12 @@ void main() {
       final int beforeProbes = probeCalls;
 
       // Optimized: InternetConnectivityService with single-flight + TTL cache.
-      final service = InternetConnectivityService.forTesting(observeLifecycle: false, httpClient: httpClient);
+      final DateTime fixedNow = DateTime.utc(2026, 1, 1);
+      final service = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        httpClient: httpClient,
+        clock: () => fixedNow,
+      );
       addTearDown(service.dispose);
       probeCalls = 0;
       final swAfter = Stopwatch()..start();

@@ -7,6 +7,7 @@ import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +15,9 @@ import 'package:path_provider/path_provider.dart';
 @RoutePage()
 class FirestoreTelemetryScreen extends StatefulWidget {
   const FirestoreTelemetryScreen({super.key});
+
+  @visibleForTesting
+  static bool? telemetryEnabledOverride;
 
   @override
   State<FirestoreTelemetryScreen> createState() => _FirestoreTelemetryScreenState();
@@ -30,10 +34,16 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
   List<MapEntry<String, int>> _bySourceTag = <MapEntry<String, int>>[];
   String _rawContent = '';
 
+  bool get _telemetryEnabled => FirestoreTelemetryScreen.telemetryEnabledOverride ?? !kReleaseMode;
+
   @override
   void initState() {
     super.initState();
-    _loadTelemetry();
+    if (_telemetryEnabled) {
+      _loadTelemetry();
+    } else {
+      _loading = false;
+    }
   }
 
   Future<void> _loadTelemetry() async {
@@ -116,14 +126,23 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
   Widget build(BuildContext context) {
     return PrismPage(
       title: context.l10n.adminFirestoreTelemetry,
-      actions: <Widget>[
-        PrismIconButton(
-          icon: Icons.refresh_rounded,
-          tooltip: context.l10n.adminRefresh,
-          onPressed: _loading ? null : _loadTelemetry,
-        ),
-      ],
-      body: _loading
+      actions: _telemetryEnabled
+          ? <Widget>[
+              PrismIconButton(
+                icon: Icons.refresh_rounded,
+                tooltip: context.l10n.adminRefresh,
+                onPressed: _loading ? null : _loadTelemetry,
+              ),
+            ]
+          : const <Widget>[],
+      body: !_telemetryEnabled
+          ? const GlintState(
+              kind: GlintStateKind.empty,
+              title: 'Telemetry disabled in release builds',
+              body:
+                  'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.',
+            )
+          : _loading
           ? PrismSkeleton.cards(height: 140)
           : _error != null
           ? GlintState(

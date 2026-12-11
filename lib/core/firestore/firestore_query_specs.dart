@@ -53,9 +53,6 @@ class FirestoreQuerySpec {
     this.dedupeWindowMs = 0,
   });
 
-  static final Expando<String> _filtersHashMemo = Expando<String>('FirestoreQuerySpec.filtersHash');
-  static final Expando<String> _cacheKeyMemo = Expando<String>('FirestoreQuerySpec.cacheKey');
-
   final String collection;
   final String sourceTag;
   final List<FirestoreFilter> filters;
@@ -92,7 +89,7 @@ class FirestoreQuerySpec {
   /// Structural query identity for in-memory caching and in-flight coalescing.
   /// Excludes telemetry and cache-policy metadata (`sourceTag`, `cachePolicy`, `dedupeWindowMs`, `isStream`)
   /// so identical queries from different features share cached entries and in-flight requests.
-  String get cacheKey => _cacheKeyMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(_toCacheKeyJson())));
+  String get cacheKey => base64Url.encode(utf8.encode(jsonEncode(_toCacheKeyJson())));
 
-  String get filtersHash => _filtersHashMemo[this] ??= base64Url.encode(utf8.encode(jsonEncode(toJson())));
+  String get filtersHash => base64Url.encode(utf8.encode(jsonEncode(toJson())));
 }

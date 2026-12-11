@@ -1488,6 +1488,35 @@ void main() {
       expect(() => configureFirestoreInstance(lockedFs), returnsNormally);
     });
   });
+
+  test('FirestoreQuerySpec recalculates cacheKey and filtersHash when mutable inputs change', () {
+    final List<String> whereInIds = <String>['a', 'b'];
+    final List<FirestoreFilter> filters = <FirestoreFilter>[
+      FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: whereInIds),
+    ];
+    final List<Object?> cursor = <Object?>[10];
+    final spec = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.mutable',
+      filters: filters,
+      startAfterFieldValues: cursor,
+    );
+
+    final String initialKey = spec.cacheKey;
+    final String initialHash = spec.filtersHash;
+
+    whereInIds.add('c');
+    expect(spec.cacheKey, isNot(initialKey));
+    expect(spec.filtersHash, isNot(initialHash));
+
+    final String afterWhereInKey = spec.cacheKey;
+    cursor[0] = 20;
+    expect(spec.cacheKey, isNot(afterWhereInKey));
+
+    final String afterCursorKey = spec.cacheKey;
+    filters.add(const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true));
+    expect(spec.cacheKey, isNot(afterCursorKey));
+  });
 }
 
 class _MockBatch extends Mock implements WriteBatch {}
