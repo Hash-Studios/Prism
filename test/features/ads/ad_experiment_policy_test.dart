@@ -1,8 +1,81 @@
+import 'dart:async';
+
+import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/constants/app_constants.dart' as constants;
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_policy.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
+import 'package:Prism/features/session/domain/entities/session_entity.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/fake_firestore_client.dart';
+import '../../support/in_memory_local_store.dart';
+import '../../support/profile_user_fixture.dart';
+
+class _CountingFirestore extends FakeFirestoreClient {
+  _CountingFirestore({super.docs});
+
+  int getByIdCalls = 0;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) {
+    getByIdCalls++;
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
+}
+
+class _FakeSessionRepository extends Fake implements SessionRepository {
+  _FakeSessionRepository(this._current);
+
+  PrismUsersV2 _current;
+  final StreamController<PrismUsersV2> _controller = StreamController<PrismUsersV2>.broadcast();
+
+  @override
+  PrismUsersV2 get currentUser => _current;
+
+  @override
+  Future<Result<SessionEntity>> replaceCurrentUser(PrismUsersV2 user) async {
+    _current = user;
+    if (!_controller.isClosed) _controller.add(user);
+    return Result.success(
+      SessionEntity(
+        userId: user.id,
+        loggedIn: user.loggedIn,
+        premium: user.premium,
+        subscriptionTier: user.subscriptionTier,
+      ),
+    );
+  }
+
+  void emit(PrismUsersV2 user) {
+    _current = user;
+    if (!_controller.isClosed) _controller.add(user);
+  }
+
+  @override
+  Stream<PrismUsersV2> watchCurrentUser() async* {
+    yield _current;
+    yield* _controller.stream;
+  }
+
+  Future<void> close() => _controller.close();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -174,5 +247,112 @@ void main() {
     service.releaseInline(AdExperimentFormat.native);
     expect(service.claimInline(AdExperimentFormat.native), isFalse);
     expect(service.claimInline(AdExperimentFormat.banner), isTrue);
+  });
+
+  group('session-cached getById eligibility check', () {
+    late AdConsent originalConsent;
+    late PrismUsersV2 originalUser;
+    late _CountingFirestore firestore;
+    late _FakeSessionRepository sessionRepo;
+    late SettingsLocalDataSource settings;
+    late DateTime clock;
+
+    setUp(() async {
+      await getIt.reset();
+      originalConsent = AdConsent.instance;
+      originalUser = app_state.prismUser;
+      clock = DateTime(2026, 12, 11, 12);
+      // Seed chosen so bucketFor('$seed:u1', 'v1') >= 20 (out of holdout).
+      String winningSeed = 'seed0';
+      for (int i = 0; i < 100; i++) {
+        final String candidate = 'seed$i';
+        if (AdExperimentService.bucketFor('$candidate:u1', 'v1') >= 20) {
+          winningSeed = candidate;
+          break;
+        }
+      }
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'ad_experiment.install_seed': winningSeed,
+        'ad_experiment.session': '{"count":2,"background":null,"native":0,"banner":0}',
+      });
+      AdConsent.instance = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async {},
+        requestTracking: () async => true,
+        canRequestAds: () async => true,
+      );
+      app_state.prismUser = profileUser();
+      settings = SettingsLocalDataSource(InMemoryLocalStore());
+      await settings.set(OnboardingV2Keys.onboardedNew, true);
+      firestore = _CountingFirestore(
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.usersV2: <String, Map<String, dynamic>>{
+            'u1': <String, dynamic>{'premium': false, 'subscriptionTier': 'free'},
+          },
+        },
+      );
+      sessionRepo = _FakeSessionRepository(app_state.prismUser);
+      getIt
+        ..registerSingleton<FirestoreClient>(firestore)
+        ..registerSingleton<SettingsLocalDataSource>(settings)
+        ..registerSingleton<SessionRepository>(sessionRepo);
+    });
+
+    tearDown(() async {
+      await sessionRepo.close();
+      AdConsent.instance = originalConsent;
+      app_state.prismUser = originalUser;
+      await getIt.reset();
+    });
+
+    test('uses getById without runTransaction, caches within TTL, and refreshes after TTL', () async {
+      final AdExperimentService service = AdExperimentService(currentUserId: () => 'u1', now: () => clock)
+        ..applyConfig(enabled);
+      addTearDown(service.dispose);
+
+      expect(await service.permits(AdExperimentFormat.native, active: true), isTrue);
+      expect(firestore.getByIdCalls, 1);
+
+      clock = clock.add(const Duration(minutes: 4, seconds: 59));
+      expect(await service.permits(AdExperimentFormat.banner, active: true), isTrue);
+      expect(firestore.getByIdCalls, 1);
+
+      clock = clock.add(const Duration(seconds: 2));
+      expect(await service.permits(AdExperimentFormat.banner, active: true), isTrue);
+      expect(firestore.getByIdCalls, 2);
+    });
+
+    test('invalidates cached free status on entitlement change and skips Firestore for Pro users', () async {
+      final AdExperimentService service = AdExperimentService(currentUserId: () => 'u1', now: () => clock)
+        ..applyConfig(enabled);
+      addTearDown(service.dispose);
+
+      expect(await service.permits(AdExperimentFormat.native, active: true), isTrue);
+      expect(firestore.getByIdCalls, 1);
+
+      // Upgrade to Pro -> invalidates cache and fails fast without hitting Firestore.
+      final PrismUsersV2 proUser = profileUser(premium: true)..subscriptionTier = 'pro';
+      app_state.prismUser = proUser;
+      sessionRepo.emit(proUser);
+      await pumpEventQueue();
+      expect(await service.permits(AdExperimentFormat.native, active: true), isFalse);
+      expect(firestore.getByIdCalls, 1);
+
+      // Downgrade back to free -> cache was invalidated so Firestore is re-queried via getById.
+      final PrismUsersV2 freeAgain = profileUser();
+      app_state.prismUser = freeAgain;
+      sessionRepo.emit(freeAgain);
+      await pumpEventQueue();
+      expect(await service.permits(AdExperimentFormat.native, active: true), isTrue);
+      expect(firestore.getByIdCalls, 2);
+
+      // Sign out -> fails closed without hitting Firestore.
+      final PrismUsersV2 guest = constants.createGuestPrismUser();
+      app_state.prismUser = guest;
+      sessionRepo.emit(guest);
+      await pumpEventQueue();
+      expect(await service.permits(AdExperimentFormat.native, active: true), isFalse);
+      expect(firestore.getByIdCalls, 2);
+    });
   });
 }

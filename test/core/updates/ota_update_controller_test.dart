@@ -6,6 +6,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/updates/code_push_updater.dart';
 import 'package:Prism/core/updates/ota_update_controller.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
@@ -90,20 +91,58 @@ void main() {
     expect(started.single.toWireParameters()['trigger'], 'launch');
   });
 
-  test('a check within 15 minutes of the last one does nothing', () async {
+  test('a check within 4 hours of the last one does nothing', () async {
     final FakeCodePushUpdater updater = FakeCodePushUpdater();
     final OtaUpdateController c = controller(updater);
 
     await c.check(trigger: 'launch');
     expect(updater.checkCalls, 1);
 
-    now = now.add(const Duration(minutes: 14));
+    now = now.add(const Duration(hours: 3, minutes: 59));
     await c.check(trigger: 'resume');
     expect(updater.checkCalls, 1);
 
     now = now.add(const Duration(minutes: 1));
     await c.check(trigger: 'resume');
     expect(updater.checkCalls, 2);
+  });
+
+  test('persists last check timestamp across restarts and respects 4-hour cooldown', () async {
+    final FakeCodePushUpdater firstUpdater = FakeCodePushUpdater();
+    final OtaUpdateController first = controller(firstUpdater);
+
+    await first.check(trigger: 'launch');
+    expect(firstUpdater.checkCalls, 1);
+    expect(settings.get<int?>(OtaUpdateController.lastCheckKey), now.millisecondsSinceEpoch);
+
+    now = now.add(const Duration(hours: 2));
+    final FakeCodePushUpdater secondUpdater = FakeCodePushUpdater();
+    final OtaUpdateController second = controller(secondUpdater);
+    await second.check(trigger: 'launch');
+    expect(secondUpdater.checkCalls, 0);
+
+    now = now.add(const Duration(hours: 2));
+    await second.check(trigger: 'resume');
+    expect(secondUpdater.checkCalls, 1);
+  });
+
+  test('skips background patch download when LowDataMode is enabled', () async {
+    final bool originalLowData = LowDataMode.enabled.value;
+    LowDataMode.enabled.value = true;
+    addTearDown(() => LowDataMode.enabled.value = originalLowData);
+
+    final FakeCodePushUpdater updater = FakeCodePushUpdater()
+      ..status = CodePushStatus.outdated
+      ..current = 0
+      ..nextAfterDownload = 1;
+    final OtaUpdateController c = controller(updater);
+
+    await c.check(trigger: 'launch');
+
+    expect(updater.checkCalls, 1);
+    expect(updater.downloadCalls, 0);
+    expect(eventsNamed('ota_update_available'), hasLength(1));
+    expect(eventsNamed('ota_download_done'), isEmpty);
   });
 
   test('an offline check fails quietly with check_failed', () async {
@@ -134,7 +173,7 @@ void main() {
     final OtaUpdateController c = controller(updater, checkTimeout: const Duration(milliseconds: 20));
 
     await c.check(trigger: 'launch');
-    now = now.add(const Duration(minutes: 16));
+    now = now.add(const Duration(hours: 4, minutes: 1));
     await c.check(trigger: 'resume');
 
     expect(updater.checkCalls, 1);
@@ -152,7 +191,7 @@ void main() {
     final OtaUpdateController c = controller(updater, checkTimeout: const Duration(milliseconds: 20));
 
     await c.check(trigger: 'launch');
-    now = now.add(const Duration(minutes: 16));
+    now = now.add(const Duration(hours: 4, minutes: 1));
     await c.check(trigger: 'resume');
 
     expect(updater.currentCalls, 1);

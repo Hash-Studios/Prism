@@ -121,8 +121,54 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 
 late LocalNotification localNotification;
 final LaunchLinkBuffer _launchLinks = LaunchLinkBuffer();
-const double _sentryReplaySessionSampleRate = 0.1;
-const double _sentryReplayOnErrorSampleRate = 1.0;
+const double _sentryReplaySessionSampleRate = 0.0;
+const double _sentryReplayOnErrorSampleRate = 0.0;
+const double _sentryTracesSampleRate = 0.02;
+const int _sentryMaxBreadcrumbs = 30;
+
+@visibleForTesting
+void configureSentryOptions(SentryFlutterOptions options, SentryConfig config) {
+  options.dsn = config.dsn;
+  options.environment = config.environment;
+  if (config.release.isNotEmpty) {
+    options.release = config.release;
+  }
+  if (config.dist.isNotEmpty) {
+    options.dist = config.dist;
+  }
+  options.sendDefaultPii = false;
+  options.tracesSampleRate = _sentryTracesSampleRate;
+  options.reportPackages = false;
+  options.maxBreadcrumbs = _sentryMaxBreadcrumbs;
+  options.attachStacktrace = true;
+  options.enableAutoNativeBreadcrumbs = true;
+  options.replay.sessionSampleRate = _sentryReplaySessionSampleRate;
+  options.replay.onErrorSampleRate = _sentryReplayOnErrorSampleRate;
+  options.privacy.maskAllText = true;
+  options.privacy.maskAllImages = true;
+  // Sentry turns on debug in debug builds, and then the iOS hang tracker
+  // symbolicates with every thread suspended and can deadlock the app on
+  // launch (getsentry/sentry-cocoa#5609). Release builds keep it.
+  options.enableAppHangTracking = !kDebugMode;
+  applyNetworkNoiseFilters(options);
+}
+
+@visibleForTesting
+Future<void> ensureAdsSdkInitialized({
+  required bool isPremium,
+  Future<bool> Function()? ensureConsent,
+  Future<void> Function()? initializeAds,
+}) async {
+  if (isPremium) return;
+  final bool canRequestAds = await (ensureConsent ?? AdConsent.instance.ensure)();
+  if (canRequestAds) {
+    unawaited((initializeAds ?? initializeMobileAds)());
+  }
+}
+
+@visibleForTesting
+bool shouldTriggerResumeThrottledTask({required DateTime lastRun, required DateTime now, required Duration throttle}) =>
+    !now.isBefore(lastRun) && now.difference(lastRun) >= throttle;
 
 @visibleForTesting
 Future<void> runAppWithRuntimeVersion(Future<void> versionReady, Widget app) async {
@@ -430,11 +476,7 @@ Future<void> _setIfChanged(SettingsLocalDataSource settings, String key, Object 
 }
 
 Future<void> _deferredStartup({required bool firebaseInitialized}) async {
-  unawaited(
-    AdConsent.instance.ensure().then((bool canRequestAds) {
-      if (canRequestAds) unawaited(initializeMobileAds());
-    }),
-  );
+  unawaited(ensureAdsSdkInitialized(isPremium: app_state.prismUser.premium));
   await _configureAnalyticsRuntime(firebaseInitialized: firebaseInitialized);
 }
 
@@ -455,29 +497,7 @@ Future<void> _initializeMonitoring(SentryConfig config) async {
   }
 
   try {
-    await SentryFlutter.init((options) {
-      options.dsn = config.dsn;
-      options.environment = config.environment;
-      if (config.release.isNotEmpty) {
-        options.release = config.release;
-      }
-      if (config.dist.isNotEmpty) {
-        options.dist = config.dist;
-      }
-      options.sendDefaultPii = false;
-      options.tracesSampleRate = 0.1;
-      options.attachStacktrace = true;
-      options.enableAutoNativeBreadcrumbs = true;
-      options.replay.sessionSampleRate = _sentryReplaySessionSampleRate;
-      options.replay.onErrorSampleRate = _sentryReplayOnErrorSampleRate;
-      options.privacy.maskAllText = true;
-      options.privacy.maskAllImages = true;
-      // Sentry turns on debug in debug builds, and then the iOS hang tracker
-      // symbolicates with every thread suspended and can deadlock the app on
-      // launch (getsentry/sentry-cocoa#5609). Release builds keep it.
-      options.enableAppHangTracking = !kDebugMode;
-      applyNetworkNoiseFilters(options);
-    });
+    await SentryFlutter.init((options) => configureSentryOptions(options, config));
     MonitoringRuntime.reporter = const SentryErrorReporter();
     await MonitoringRuntime.reporter.addBreadcrumb(
       message: 'Sentry initialized',
@@ -690,11 +710,11 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
 
   /// Minimum time between coin syncs triggered by app resume to reduce Firestore reads/writes.
   static const Duration _coinSyncResumeThrottle = Duration(minutes: 10);
-  DateTime? _lastCoinSyncResume;
+  DateTime _lastCoinSyncResume = DateTime.now();
 
   /// Throttle getNotifs on resume to avoid repeated queries with 0 results.
   static const Duration _getNotifsResumeThrottle = Duration(minutes: 5);
-  DateTime? _lastGetNotifsResume;
+  DateTime _lastGetNotifsResume = DateTime.now();
   DateTime? _lastWotdRefresh = DateTime.now();
 
   void _reloadInAppNotificationsFromCache() {
@@ -721,10 +741,12 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       await CoinsService.instance.bootstrapForCurrentUser();
       if (authenticatedUserId != userId) return;
       _lastCoinSyncAt = now;
+      _lastCoinSyncResume = DateTime.now();
       // Skip redundant refreshBalance: bootstrap already reads usersv2 and applies balance locally.
       await CoinsService.instance.claimDailyLoginAndStreakIfEligible();
       await CoinsService.instance.processPendingReferralIfEligible();
       await getIt<BadgeRepository>().check();
+      _lastCoinSyncResume = DateTime.now();
     } catch (error, stackTrace) {
       CoinsService.instance.logCoinError(sourceTag: 'coins.main.$sourceTag', error: error, stackTrace: stackTrace);
     } finally {
@@ -929,11 +951,15 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       unawaited(getIt<SystemColorSchemesSource>().refresh());
       unawaited(NotificationSignals.instance.onResumed());
       unawaited(_shortLinkRetry.onResumed());
-      if (_lastCoinSyncResume == null || now.difference(_lastCoinSyncResume!) >= _coinSyncResumeThrottle) {
+      if (shouldTriggerResumeThrottledTask(lastRun: _lastCoinSyncResume, now: now, throttle: _coinSyncResumeThrottle)) {
         _lastCoinSyncResume = now;
         unawaited(_syncCoinEconomy(sourceTag: 'app_resumed'));
       }
-      if (_lastGetNotifsResume == null || now.difference(_lastGetNotifsResume!) >= _getNotifsResumeThrottle) {
+      if (shouldTriggerResumeThrottledTask(
+        lastRun: _lastGetNotifsResume,
+        now: now,
+        throttle: _getNotifsResumeThrottle,
+      )) {
         _lastGetNotifsResume = now;
         unawaited(syncInAppNotificationsFromRemote().then((_) => _reloadInAppNotificationsFromCache()));
       }
@@ -973,6 +999,13 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
           },
         ),
         BlocListener<SessionBloc, SessionState>(
+          listenWhen: (previous, current) => previous.session.premium && !current.session.premium,
+          listener: (context, state) {
+            if (CreatorStatsEmulator.enabled || Env.localQa) return;
+            unawaited(ensureAdsSdkInitialized(isPremium: false));
+          },
+        ),
+        BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) =>
               previous.session.loggedIn &&
               (!current.session.loggedIn || previous.session.userId != current.session.userId),
@@ -993,9 +1026,6 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
                 : 'guest';
             getIt<NotificationsLocalDataSource>().setOwner(ownerId);
             context.read<FoldersBloc>().add(const FoldersEvent.cleared());
-            if (ownerId != 'guest') {
-              context.read<FoldersBloc>().add(FoldersEvent.started(userId: state.session.userId));
-            }
             getIt<NotificationTombstones>().setOwner(ownerId);
             clearInAppNotificationSyncGateAll();
             if (getIt.isRegistered<InAppNotificationsBloc>()) {

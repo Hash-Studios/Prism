@@ -1,6 +1,8 @@
+import 'package:Prism/core/monitoring/sentry_config.dart';
 import 'package:Prism/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 class _Counter extends StatefulWidget {
   const _Counter({required this.onDispose});
@@ -47,5 +49,124 @@ void main() {
       expect(find.text('Count 1'), findsNothing);
       expect(disposals, restart);
     }
+  });
+
+  test('configureSentryOptions applies wire-diet sampling and breadcrumb limits', () {
+    final SentryFlutterOptions options = SentryFlutterOptions();
+    const SentryConfig config = SentryConfig(
+      dsn: 'https://key@example.ingest.sentry.io/123',
+      environment: 'production',
+      release: 'Prism@3.14.0+353',
+      dist: '353',
+      enabled: true,
+    );
+
+    configureSentryOptions(options, config);
+
+    expect(options.dsn, config.dsn);
+    expect(options.environment, 'production');
+    expect(options.release, 'Prism@3.14.0+353');
+    expect(options.dist, '353');
+    expect(options.sendDefaultPii, isFalse);
+    expect(options.tracesSampleRate, 0.02);
+    expect(options.reportPackages, isFalse);
+    expect(options.maxBreadcrumbs, 30);
+    expect(options.replay.sessionSampleRate, 0.0);
+    expect(options.replay.onErrorSampleRate, 0.0);
+  });
+
+  test('ensureAdsSdkInitialized skips UMP and AdMob for premium users and runs for free users', () async {
+    int consentCalls = 0;
+    int initCalls = 0;
+
+    await ensureAdsSdkInitialized(
+      isPremium: true,
+      ensureConsent: () async {
+        consentCalls++;
+        return true;
+      },
+      initializeAds: () async {
+        initCalls++;
+      },
+    );
+    expect(consentCalls, 0);
+    expect(initCalls, 0);
+
+    await ensureAdsSdkInitialized(
+      isPremium: false,
+      ensureConsent: () async {
+        consentCalls++;
+        return false;
+      },
+      initializeAds: () async {
+        initCalls++;
+      },
+    );
+    expect(consentCalls, 1);
+    expect(initCalls, 0);
+
+    await ensureAdsSdkInitialized(
+      isPremium: false,
+      ensureConsent: () async {
+        consentCalls++;
+        return true;
+      },
+      initializeAds: () async {
+        initCalls++;
+      },
+    );
+    expect(consentCalls, 2);
+    expect(initCalls, 1);
+  });
+
+  test('shouldTriggerResumeThrottledTask blocks early resumes after boot and allows after throttle window', () {
+    final DateTime boot = DateTime(2026, 12, 11, 10);
+
+    // 35 seconds after boot must not trigger either 5m or 10m resume throttles.
+    final DateTime earlyResume = boot.add(const Duration(seconds: 35));
+    expect(
+      shouldTriggerResumeThrottledTask(lastRun: boot, now: earlyResume, throttle: const Duration(minutes: 10)),
+      isFalse,
+    );
+    expect(
+      shouldTriggerResumeThrottledTask(lastRun: boot, now: earlyResume, throttle: const Duration(minutes: 5)),
+      isFalse,
+    );
+
+    // Just before / at threshold.
+    expect(
+      shouldTriggerResumeThrottledTask(
+        lastRun: boot,
+        now: boot.add(const Duration(minutes: 4, seconds: 59)),
+        throttle: const Duration(minutes: 5),
+      ),
+      isFalse,
+    );
+    expect(
+      shouldTriggerResumeThrottledTask(
+        lastRun: boot,
+        now: boot.add(const Duration(minutes: 5)),
+        throttle: const Duration(minutes: 5),
+      ),
+      isTrue,
+    );
+    expect(
+      shouldTriggerResumeThrottledTask(
+        lastRun: boot,
+        now: boot.add(const Duration(minutes: 10)),
+        throttle: const Duration(minutes: 10),
+      ),
+      isTrue,
+    );
+
+    // Backward clock jump never triggers early.
+    expect(
+      shouldTriggerResumeThrottledTask(
+        lastRun: boot,
+        now: boot.subtract(const Duration(minutes: 1)),
+        throttle: const Duration(minutes: 5),
+      ),
+      isFalse,
+    );
   });
 }

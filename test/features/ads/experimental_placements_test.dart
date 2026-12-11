@@ -22,6 +22,15 @@ class _EligibleService extends AdExperimentService {
 
   final bool checkConsent;
   int initializeCalls = 0;
+  int permitsCalls = 0;
+  int claimCalls = 0;
+  bool allowClaim = true;
+
+  @override
+  bool claimInline(AdExperimentFormat format) {
+    claimCalls++;
+    return allowClaim && super.claimInline(format);
+  }
 
   @override
   Future<void> initializeAds() {
@@ -33,9 +42,11 @@ class _EligibleService extends AdExperimentService {
   Completer<bool>? eligibility;
 
   @override
-  Future<bool> permits(AdExperimentFormat format, {required bool active, bool action = false}) async =>
-      (await (eligibility?.future ?? Future<bool>.value(allowed))) &&
-      (!checkConsent || await AdConsent.instance.canShow());
+  Future<bool> permits(AdExperimentFormat format, {required bool active, bool action = false}) async {
+    permitsCalls++;
+    return (await (eligibility?.future ?? Future<bool>.value(allowed))) &&
+        (!checkConsent || await AdConsent.instance.canShow());
+  }
 
   @override
   Future<int?> bucket({String? accountId}) async => 42;
@@ -126,11 +137,58 @@ void main() {
     expect(service.initializeCalls, 0);
     expect(requests, isEmpty);
 
+    service.recordSuccessfulWallpaperAction();
+    await tester.pump();
+    expect(service.initializeCalls, 0);
+    expect(requests, isEmpty);
+
     tracking.complete(true);
     await tester.pump();
     expect(service.initializeCalls, 1);
     expect(requests, [service.config.unitId(AdExperimentFormat.interstitial, android: true)]);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('detail open and back without a wallpaper action never checks eligibility or loads an interstitial', (
+    tester,
+  ) async {
+    final service = _EligibleService();
+    int requests = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (grid) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(grid).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (detailContext) => ExperimentalInterstitialReturn(
+                    grid: grid,
+                    service: service,
+                    android: true,
+                    loadAd: (_, _) async => requests++,
+                    child: Scaffold(
+                      body: TextButton(onPressed: () => Navigator.of(detailContext).pop(), child: const Text('Back')),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Browse'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Browse'));
+    await tester.pumpAndSettle();
+    expect(service.permitsCalls, 0);
+    expect(service.initializeCalls, 0);
+    expect(requests, 0);
+
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(service.permitsCalls, 0);
+    expect(service.initializeCalls, 0);
+    expect(requests, 0);
   });
 
   for (final allowed in [true, false]) {
@@ -191,6 +249,8 @@ void main() {
       ),
     );
     await tester.pump();
+    service.recordSuccessfulWallpaperAction();
+    await tester.pump();
     unawaited(
       navigation.currentState!.push<void>(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Cover')))),
     );
@@ -198,6 +258,32 @@ void main() {
     service.eligibility!.complete(true);
     await tester.pump();
     expect(requests, 0);
+  });
+
+  testWidgets('inline ad calls permits only once per ad slot across load and onAdLoaded', (tester) async {
+    final service = _EligibleService()..allowClaim = false;
+    NativeAd? requested;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ExperimentalInlineAd(
+            format: AdExperimentFormat.native,
+            active: true,
+            android: true,
+            service: service,
+            loadAd: (ad) async => requested = ad as NativeAd,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(requested, isNotNull);
+    expect(service.permitsCalls, 1);
+    requested!.listener.onAdLoaded!(requested!);
+    await tester.pump();
+    expect(service.claimCalls, 1);
+    expect(service.permitsCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('deep ad slot does not request until scrolling approaches it', (tester) async {
@@ -447,5 +533,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 600));
     expect((ad.shows, ad.disposals), (1, 0));
+    expect(service.permitsCalls, 1);
   });
 }

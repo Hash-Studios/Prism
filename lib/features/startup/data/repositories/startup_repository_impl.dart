@@ -31,8 +31,11 @@ const Duration remoteConfigFetchBudget = Duration(seconds: 3);
 /// A successful fetch newer than this is fresh enough that the splash does not wait for the next one.
 const Duration remoteConfigFreshFor = Duration(hours: 24);
 
-/// Applies cached values at once, then waits at most [fetchBudget] for fresh ones. A slow fetch keeps running and
-/// activates on its own. Splash never waits on the network for long, and not at all when the last fetch is fresh.
+/// Release builds throttle Remote Config fetches to once per 12 hours.
+const Duration remoteConfigReleaseMinimumFetchInterval = Duration(hours: 12);
+
+/// Applies cached values at once, then skips network fetch while the last fetch is fresh. Otherwise waits at most
+/// [fetchBudget] for fresh values; a slow fetch keeps running and activates on its own.
 @visibleForTesting
 Future<void> prepareRemoteConfig(
   FirebaseRemoteConfig remoteConfig, {
@@ -43,7 +46,7 @@ Future<void> prepareRemoteConfig(
   await remoteConfig.setConfigSettings(
     RemoteConfigSettings(
       fetchTimeout: remoteConfigFetchBudget,
-      minimumFetchInterval: release ? const Duration(hours: 1) : Duration.zero,
+      minimumFetchInterval: release ? remoteConfigReleaseMinimumFetchInterval : Duration.zero,
     ),
   );
   await remoteConfig.setDefaults(<String, dynamic>{
@@ -79,12 +82,12 @@ Future<void> prepareRemoteConfig(
     logger.w('Remote Config activate failed; using defaults.', tag: 'StartupRepository', error: error);
   }
   FieldDiagnostics.configureSampling(remoteConfig.getDouble(FieldDiagnostics.sampleRateKey));
-  final Future<bool> fetch = remoteConfig.fetchAndActivate();
-  unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
   final bool fresh =
       remoteConfig.lastFetchStatus == RemoteConfigFetchStatus.success &&
       now().difference(remoteConfig.lastFetchTime) < remoteConfigFreshFor;
   if (fresh) return;
+  final Future<bool> fetch = remoteConfig.fetchAndActivate();
+  unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
   try {
     await fetch.timeout(fetchBudget);
   } catch (error) {

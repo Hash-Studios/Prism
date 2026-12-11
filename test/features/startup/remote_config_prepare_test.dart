@@ -71,7 +71,7 @@ void main() {
     expect(defaults['bannerText'], isEmpty);
   });
 
-  test('release builds use a 3 s timeout and a 1 h minimum interval, debug builds fetch every time', () async {
+  test('release builds use a 3 s timeout and a 12 h minimum interval, debug builds fetch every time', () async {
     when(() => rc.fetchAndActivate()).thenAnswer((_) async => true);
 
     await prepareRemoteConfig(rc, release: true);
@@ -79,7 +79,7 @@ void main() {
 
     final settings = verify(() => rc.setConfigSettings(captureAny())).captured.cast<RemoteConfigSettings>();
     expect(settings[0].fetchTimeout, const Duration(seconds: 3));
-    expect(settings[0].minimumFetchInterval, const Duration(hours: 1));
+    expect(settings[0].minimumFetchInterval, const Duration(hours: 12));
     expect(settings[1].minimumFetchInterval, Duration.zero);
   });
 
@@ -106,7 +106,7 @@ void main() {
   group('when the last fetch was good', () {
     final DateTime now = DateTime(2026, 6, 1, 12);
 
-    test('a fetch under 24 h old does not hold the splash, and the fetch still runs', () {
+    test('a fetch under 24 h old does not hold the splash and skips fetchAndActivate', () {
       fakeAsync((async) {
         when(() => rc.lastFetchStatus).thenReturn(RemoteConfigFetchStatus.success);
         when(() => rc.lastFetchTime).thenReturn(now.subtract(const Duration(hours: 23)));
@@ -117,7 +117,7 @@ void main() {
         async.flushMicrotasks();
 
         expect(done, isTrue);
-        verify(() => rc.fetchAndActivate()).called(1);
+        verifyNever(() => rc.fetchAndActivate());
       });
     });
 
