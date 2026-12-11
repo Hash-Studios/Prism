@@ -207,6 +207,21 @@ The script only reads. It uses the stored rules for an existing week. It prints 
 
 The pool stays 0 until step 5, so steps 1 to 4 pay nothing.
 
+## Where the coins come from
+
+The fund mints new coins. It does not take coins from buyers, sales or other users. Each paid coin is new supply, so the pool adds to weekly issuance.
+
+| Week (prod ledger) | Coins credited to all users | Coins spent |
+|---|---|---|
+| 2026-W48 | 2,225 | 842 |
+| 2026-W49 | 1,726 | 770 |
+
+About 47,000 coins were in all balances on 2026-12-11. The target in `docs/features/coin-economy-v2.md` is spent / earned from 0.7 to 0.9. It was 0.38 and 0.45 in these weeks. Thus keep the pool small. A 500-coin pool adds about 25% to weekly issuance. A 2,000-coin pool doubles it.
+
+## A lone qualifier
+
+When only one creator qualifies, that creator gets `min(pool, perCreatorCap)`. With the default cap of 1,000, one creator with five trusted users takes the full pool. Five verified accounts that are 7 days old are enough for this. Set `perCreatorCap` below the pool to limit the payout to one creator. Unpaid coins are not minted.
+
 ## Known limits
 
 - The first full week of events starts on the Monday after the functions deploy.

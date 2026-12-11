@@ -144,6 +144,20 @@ Keep both flags off during rollout:
 
 1. Deploy the rules and index. Wait for the collection-group index to be ready before enabling refunds or sales.
 2. Deploy the purchase, delivery, refund, eligibility, public catalog, preview, creator stats and account deletion functions together.
-3. Resolve the Cloudflare Worker preview cache before enabling sales. The Firebase preview origin refuses priced walls and sends `no-store`, but the Worker can serve a cached phone rendition from when the wall was free. Its desktop-image and download routes already bypass this cache. Update that cache path to enforce current eligibility and invalidate previously cached renditions. The Worker change is outside this feature.
-4. Release the app and allow time for adoption. Older clients cannot show the unlock flow.
+3. Deploy the Cloudflare Worker. Its phone preview route (`/api/catalog/preview/{id}.jpg`) reads `webWalls/{id}` before it serves a cached image. A priced wall is not `live` in that projection, so the route returns 404 with `no-store` and deletes the cached copy. The desktop-image and download routes do not use the cache.
+4. Release the app and allow time for adoption. Older clients cannot show the unlock flow (see below).
 5. Enable `economyConfig/current.flags.creatorWallsEnabled`, then Remote Config `creator_premium_walls_enabled`.
+
+Both switches are necessary. With only the server switch on, no app shows the price picker. With only the Remote Config switch on, `setWallPrice` and `unlockCreatorWall` return `creator_wall_disabled`.
+
+### Older builds
+
+Builds before 3.36.0 do not know `creator_locked`. On these builds:
+
+| Action on a priced wall | Result |
+|---|---|
+| Tile, detail and thumbnail | Shown as a normal wall. No price chip. |
+| Download, set, edit | `resolveOriginalAccess` returns `creator_locked`. The old client shows its generic "Original access unavailable" error. No coins move. |
+| Price a wall | Not possible. The picker is only in 3.36.0 and later. |
+
+Thus the number of users on 3.36.0 or later is the gate for step 5. Check it in Sentry release health (unique users per release, last 7 days). 3.35.0 is a Shorebird release on Android and iOS, so a Shorebird patch can teach it to show an "update Prism to unlock" message.
