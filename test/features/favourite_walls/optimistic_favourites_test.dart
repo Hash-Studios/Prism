@@ -175,9 +175,10 @@ class _FakeCountsRepo implements FavouriteCountsRepository {
   };
 
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async => <String, PrismWallpaperStats>{
-    for (final String id in ids) id: values[id] ?? const PrismWallpaperStats(favourites: 0),
-  };
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async =>
+      <String, PrismWallpaperStats>{
+        for (final String id in ids) id: values[id] ?? const PrismWallpaperStats(favourites: 0),
+      };
 }
 
 FeedItemEntity _feedItem(String id) => PrismFeedItem(
