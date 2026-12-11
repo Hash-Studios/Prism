@@ -569,6 +569,213 @@ void main() {
       expect(payloads[1]['requestId'], 'req-00000001');
     });
 
+    test('dropped connection returns succeeded result from getPhotoWallpaper without re-uploading base64', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'balance-owner'
+        ..loggedIn = true;
+      addTearDown(() {
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        CoinsService.instance.resetSession();
+      });
+      int calls = 0;
+      final List<Map<String, Object?>> lookups = <Map<String, Object?>>[];
+      final List<int> balances = <int>[];
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) {
+          calls++;
+          throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'timeout');
+        },
+        (Map<String, Object?> payload) async {
+          lookups.add(payload);
+          return <String, Object?>{..._successMap, 'balance': 420};
+        },
+        null,
+        null,
+        balances.add,
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000101',
+        targetSize: _phone,
+      );
+
+      expect(result, isA<PhotoJobSucceeded>());
+      expect(calls, 1);
+      expect(lookups, <Map<String, Object?>>[
+        <String, Object?>{'requestId': 'req-00000101'},
+      ]);
+      expect(balances, <int>[420]);
+    });
+
+    test('dropped connection returns failed result from getPhotoWallpaper without re-uploading base64', () async {
+      int calls = 0;
+      int lookupCount = 0;
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) {
+          calls++;
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'dropped');
+        },
+        (Map<String, Object?> payload) async {
+          lookupCount++;
+          return <String, Object?>{'state': 'failed', 'reason': 'unsafe_output', 'refunded': true, 'cost': 10};
+        },
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000102',
+        targetSize: _phone,
+      );
+
+      expect(calls, 1);
+      expect(lookupCount, 1);
+      expect(
+        result,
+        isA<PhotoJobFailed>()
+            .having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.unsafeOutput)
+            .having((PhotoJobFailed f) => f.charged, 'charged', isTrue)
+            .having((PhotoJobFailed f) => f.refunded, 'refunded', isTrue),
+      );
+    });
+
+    test('dropped connection returns inProgress when getPhotoWallpaper says running without re-uploading', () async {
+      int calls = 0;
+      int lookupCount = 0;
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) {
+          calls++;
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'dropped');
+        },
+        (Map<String, Object?> payload) async {
+          lookupCount++;
+          return <String, Object?>{'jobId': 'pj_1', 'state': 'running'};
+        },
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000103',
+        targetSize: _phone,
+      );
+
+      expect(calls, 1);
+      expect(lookupCount, 1);
+      expect(
+        result,
+        isA<PhotoJobFailed>()
+            .having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.inProgress)
+            .having((PhotoJobFailed f) => f.charged, 'charged', isFalse),
+      );
+    });
+
+    test(
+      'dropped connection retries with a fresh requestId and updates pending storage when lookup closes original',
+      () async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'u-retry'
+          ..loggedIn = true;
+        addTearDown(() {
+          app_state.prismUser = app_constants.createGuestPrismUser();
+          CoinsService.instance.resetSession();
+        });
+        String? stored;
+        final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
+        final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+          null,
+          null,
+          (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+          (Map<String, Object?> payload) async {
+            payloads.add(payload);
+            if (payloads.length == 1) {
+              throw FirebaseFunctionsException(code: 'unavailable', message: 'dropped');
+            }
+            return _successMap;
+          },
+          (Map<String, Object?> payload) async => <String, Object?>{'state': 'unknown'},
+          () async => stored,
+          (String? value) async => stored = value,
+          null,
+          () => 'req-00000104-retry',
+        );
+        await repo.savePending(
+          const PendingPhotoJob(
+            userId: 'u-retry',
+            requestId: 'req-00000104',
+            mode: PhotoJobMode.upscale,
+            target: PhotoJobTarget.phone,
+          ),
+        );
+
+        final PhotoJobState result = await repo.run(
+          _job(mode: PhotoJobMode.upscale),
+          requestId: 'req-00000104',
+          targetSize: _phone,
+        );
+
+        expect(result, isA<PhotoJobSucceeded>());
+        expect(payloads, hasLength(2));
+        expect(payloads[0]['requestId'], 'req-00000104');
+        expect(payloads[1]['requestId'], 'req-00000104-retry');
+        expect((await repo.readPending(userId: 'u-retry'))?.requestId, 'req-00000104-retry');
+
+        // Clearing with the original requestId clears the replaced pending record cleanly.
+        await repo.clearPending(userId: 'u-retry', requestId: 'req-00000104');
+        expect(await repo.readPending(userId: 'u-retry'), isNull);
+      },
+    );
+
+    test('aborts retry after unknown lookup if updating the persisted pending job fails', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'u-retry-disk'
+        ..loggedIn = true;
+      addTearDown(() {
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        CoinsService.instance.resetSession();
+      });
+      int calls = 0;
+      final String stored = jsonEncode(
+        const PendingPhotoJob(
+          userId: 'u-retry-disk',
+          requestId: 'req-00000105',
+          mode: PhotoJobMode.upscale,
+          target: PhotoJobTarget.phone,
+        ).toJson(),
+      );
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) {
+          calls++;
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'dropped');
+        },
+        (Map<String, Object?> payload) async => <String, Object?>{'state': 'unknown'},
+        () async => stored,
+        (String? value) async => throw StateError('disk full'),
+        null,
+        () => 'req-00000105-retry',
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000105',
+        targetSize: _phone,
+      );
+
+      expect(calls, 1);
+      expect(result, isA<PhotoJobFailed>().having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.network));
+    });
+
     test('a refusal is not retried', () async {
       int calls = 0;
       final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
