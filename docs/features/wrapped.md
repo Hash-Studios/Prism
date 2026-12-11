@@ -40,7 +40,7 @@ It builds the candidates in uid order, a page at a time, and moves its checkpoin
 6. Run the job with `--notify --apply`, after the owner's OK.
 7. To count all of December, run `--apply --restart` on or after 1 January 2027, before the window ends. The restart keeps `notifiedAt`, so it sends no second push.
 
-Steps 1 to 5 were done on 11 December 2026 (Remote Config version 100). Step 4: 523 candidates, 21 Wrapped docs, 4 minutes 14 seconds.
+Steps 1 to 6 were done on 11 December 2026 (Remote Config version 100). Step 4: 523 candidates, 21 Wrapped docs, 4 minutes 14 seconds. Step 6: 21 inbox items, 14 pushes delivered.
 
 ## Testing tricks
 
