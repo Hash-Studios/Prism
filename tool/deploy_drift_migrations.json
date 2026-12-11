@@ -112,7 +112,7 @@
   "functions/src/scripts/qualifyFavouriteKeys.ts": {
     "npm": "migrate:favourite-keys",
     "pr": "#843",
-    "note": "2026-12-11 dry run: 28,680 of 103,822 docs to move (22,348 Wallhaven, 6,332 Pexels), 0 collisions, 0 odd, 127 already keyed. 97.7% of 7-day Sentry users run 3.25.0 or newer (first build with #843). Not applied: waits for the owner's OK."
+    "note": "2026-12-11: --apply with owner OK moved 28,680 docs (22,348 Wallhaven, 6,332 Pexels), 0 failed, in 2 passes (Mac 7,712; us-central1 VM 20,968). Dry run after: toMove=0, 28,807 keyed of 103,822. Done; #524 closed."
   },
   "functions/src/scripts/reserveDrop.ts": {
     "npm": "drops:reserve",

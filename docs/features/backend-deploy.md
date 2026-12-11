@@ -121,6 +121,7 @@ This is the result of a deploy catch-up against master `22938e93d` (release 3.32
 | `backfillWallColors --apply` | 5 walls | #480 |
 | `backfillWallSignatures --apply` | 3 walls | #608 |
 | `backfillWallCollections --apply` | 8 walls filed | #517 |
+| `qualifyFavouriteKeys --apply` | 2026-12-11: 28,680 docs moved, 0 failed. Dry run after: 0 left | #843 |
 | `firestore.indexes.json` | Adds the live `walls` index (`review`, `editorsChoiceAt`). Older clients use it. No deploy. | none |
 
 The colours and smart folder scripts read `R2_PREVIEW_BASE_URL`. Set it in the shell from Doppler `prd` before you run them. Without it, R2 preview images are refused.
@@ -130,7 +131,6 @@ The colours and smart folder scripts read `R2_PREVIEW_BASE_URL`. Set it in the s
 | Item | Why | PR |
 |---|---|---|
 | `studioConfig.desktopCompanions = true` | The owner did not approve it. Each new approval would cost fal money. | #783 |
-| `qualifyFavouriteKeys --apply` (28,680 docs) | 2026-12-11: 97.7% of 7-day users run 3.25.0 or newer. Waits for the owner's OK | #843 |
 | `backfillWallDepth --apply` (57 walls) | fal returns 403 (exhausted balance). Top up fal first. The dry run also calls fal and costs money | #514 |
 | Remote Config `wrapped_2026_enabled = true` | Set on 1 December, after `buildWrapped --apply`. The 2026-11-19 dry run read 55,433 users and found 16 eligible. Check the eligibility rules before launch. | #786 |
 | `seriesWeights.winter-light = 0` | Set on 1 January 2027 | #888 |
