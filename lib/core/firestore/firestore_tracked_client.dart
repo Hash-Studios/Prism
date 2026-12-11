@@ -318,9 +318,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     if (docId != null && docId.isNotEmpty) {
       final String docKey = _docCacheKey(collection, docId);
       _docCache.remove(docKey);
-      final _InflightDoc? inflightDoc = _inflightDocs.remove(docKey);
-      if (inflightDoc != null) {
-        inflightDoc.invalidated = true;
+      for (final bool cacheFirst in const <bool>[false, true]) {
+        _inflightDocs.remove(_inflightDocKey(docKey, preferCacheFirst: cacheFirst))?.invalidated = true;
       }
       _cursorDocCache.remove(docKey);
     }
@@ -330,7 +329,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       <String, DocumentSnapshot<Map<String, dynamic>>>{};
 
   static const int _defaultCacheWindowMs = 30000;
-  static const int _docCacheWindowMs = 20000;
+
+  /// Stale-while-revalidate serves an expired entry only up to this many TTLs old; older entries refetch.
+  static const int _maxStaleTtlMultiplier = 10;
   static const int _maxQueryCacheEntries = 200;
   static const int _maxDocCacheEntries = 200;
   static const int _maxCountCacheEntries = 200;
@@ -399,6 +400,10 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   String _docCacheKey(String collection, String docId) => '$collection::$docId';
 
+  /// Cache-first and network reads never share an in-flight future, so a network caller never gets a disk-cache answer.
+  String _inflightDocKey(String docKey, {required bool preferCacheFirst}) =>
+      preferCacheFirst ? '$docKey::cacheFirst' : docKey;
+
   String _cursorDocKey(String collection, String docId) => '$collection::$docId';
 
   int _cacheWindowMs(FirestoreQuerySpec spec) {
@@ -429,7 +434,10 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     return _now().difference(entry.cachedAt).inMilliseconds <= ttlMs;
   }
 
-  bool _isDocCacheFresh(_DocCacheEntry entry) => _now().difference(entry.cachedAt).inMilliseconds <= _docCacheWindowMs;
+  bool _isDocCacheFresh(_DocCacheEntry entry, Duration window) => _now().difference(entry.cachedAt) <= window;
+
+  bool _isStaleUsable(DateTime cachedAt, FirestoreQuerySpec spec) =>
+      _now().difference(cachedAt).inMilliseconds <= _cacheWindowMs(spec) * _maxStaleTtlMultiplier;
 
   bool _isCountCacheFresh(_CountCacheEntry entry, FirestoreQuerySpec spec) {
     final int ttlMs = _cacheWindowMs(spec);
@@ -673,7 +681,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         query = query.startAfterDocument(cursor);
       }
       final QuerySnapshot<Map<String, dynamic>> result = await query.get(const GetOptions(source: Source.cache));
-      if (result.docs.isEmpty) {
+      final int? limit = spec.limit;
+      // A partial disk page may be a truncated cache, not the end of the data; let the server answer it.
+      if (result.docs.isEmpty || (limit != null && result.docs.length < limit)) {
         return null;
       }
       if (cacheGeneration == _cacheGenerationFor(spec.collection)) {
@@ -720,8 +730,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         _touchQueryCache(key);
         return _mapCachedDocs(cached, map);
       }
-      if (spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate ||
-          spec.cachePolicy == FirestoreCachePolicy.diskFirst) {
+      if ((spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate ||
+              spec.cachePolicy == FirestoreCachePolicy.diskFirst) &&
+          _isStaleUsable(cached.cachedAt, spec)) {
         _touchQueryCache(key);
         _refreshInBackground(spec);
         return _mapCachedDocs(cached, map);
@@ -743,7 +754,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         return _mapCachedDocs(fromDisk, map);
       }
     }
-    final _InflightQuery? inflight = _inflightQueries[key];
+    // A plain networkOnly read must not join an in-flight memoryFirst/SWR read that may predate its call.
+    final _InflightQuery? inflight = _canUseCache(spec) ? _inflightQueries[key] : null;
     if (inflight != null) {
       final _QueryCacheEntry shared = await inflight.future;
       return _mapCachedDocs(shared, map);
@@ -817,14 +829,15 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         _touchCountCache(key);
         return cached.count;
       }
-      if (spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate ||
-          spec.cachePolicy == FirestoreCachePolicy.diskFirst) {
+      if ((spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate ||
+              spec.cachePolicy == FirestoreCachePolicy.diskFirst) &&
+          _isStaleUsable(cached.cachedAt, spec)) {
         _touchCountCache(key);
         _refreshCountInBackground(spec);
         return cached.count;
       }
     }
-    final _InflightCount? inflight = _inflightCounts[key];
+    final _InflightCount? inflight = _canUseCache(spec) ? _inflightCounts[key] : null;
     if (inflight != null) {
       return (await inflight.future).count;
     }
@@ -871,16 +884,13 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
               ),
             ),
           );
-          final _DocCacheEntry entry = _DocCacheEntry(
+          // Disk hits are not stored in memory: they may be arbitrarily old and must not look freshly fetched.
+          return _DocCacheEntry(
             collection: collection,
             id: cached.id,
             data: Map<String, dynamic>.from(cached.data()!),
             cachedAt: _now(),
           );
-          if (isValid() && cacheGeneration == _cacheGenerationFor(collection)) {
-            _saveDocCache(key, entry);
-          }
-          return entry;
         }
       } catch (_) {
         // Cache miss or persistence unavailable — fall through to default get.
@@ -919,6 +929,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     required String sourceTag,
     bool preferCacheFirst = false,
     bool forceServer = false,
+    Duration? cacheWindow,
   }) async {
     final String key = _docCacheKey(collection, id);
     if (forceServer) {
@@ -933,13 +944,17 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       return _mapCachedDoc(resolved, map);
     }
 
-    final _DocCacheEntry? cached = _docCache[key];
-    if (cached != null && _isDocCacheFresh(cached)) {
-      _touchDocCache(key);
-      return _mapCachedDoc(cached, map);
+    // Memory reuse after completion is opt-in: server-owned docs (balances, unlocks) must not be served stale.
+    if (cacheWindow != null) {
+      final _DocCacheEntry? cached = _docCache[key];
+      if (cached != null && _isDocCacheFresh(cached, cacheWindow)) {
+        _touchDocCache(key);
+        return _mapCachedDoc(cached, map);
+      }
     }
 
-    final _InflightDoc? inflight = _inflightDocs[key];
+    final String inflightKey = _inflightDocKey(key, preferCacheFirst: preferCacheFirst);
+    final _InflightDoc? inflight = _inflightDocs[inflightKey];
     if (inflight != null) {
       final _DocCacheEntry shared = await inflight.future;
       return _mapCachedDoc(shared, map);
@@ -958,13 +973,13 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         isValid: () => !token.invalidated,
       ),
     );
-    _inflightDocs[key] = token;
+    _inflightDocs[inflightKey] = token;
     try {
       final _DocCacheEntry resolved = await token.future;
       return _mapCachedDoc(resolved, map);
     } finally {
-      if (identical(_inflightDocs[key], token)) {
-        _inflightDocs.remove(key);
+      if (identical(_inflightDocs[inflightKey], token)) {
+        _inflightDocs.remove(inflightKey);
       }
     }
   }
@@ -1004,6 +1019,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       filtersHash: collection,
       docIdOf: (id) => id,
       body: () async {
+        _invalidateAfterWrite(collection: collection);
         final String id = (await _firestore.collection(collection).add(data)).id;
         _invalidateAfterWrite(collection: collection, docId: id);
         return id;
@@ -1026,6 +1042,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       filtersHash: '$collection:$id',
       docId: id,
       body: () async {
+        // Also invalidate before awaiting: offline writes may not resolve until reconnect.
+        _invalidateAfterWrite(collection: collection, docId: id);
         await _firestore.collection(collection).doc(id).set(data, SetOptions(merge: merge));
         _invalidateAfterWrite(collection: collection, docId: id);
       },
@@ -1041,6 +1059,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       filtersHash: '$collection:$id',
       docId: id,
       body: () async {
+        // Also invalidate before awaiting: offline writes may not resolve until reconnect.
+        _invalidateAfterWrite(collection: collection, docId: id);
         await _firestore.collection(collection).doc(id).update(data);
         _invalidateAfterWrite(collection: collection, docId: id);
       },
@@ -1056,6 +1076,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       filtersHash: '$collection:$id',
       docId: id,
       body: () async {
+        // Also invalidate before awaiting: offline writes may not resolve until reconnect.
+        _invalidateAfterWrite(collection: collection, docId: id);
         await _firestore.collection(collection).doc(id).delete();
         _invalidateAfterWrite(collection: collection, docId: id);
       },
@@ -1076,6 +1098,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       filtersHash: docId == null ? collection : '$collection:$docId',
       docId: docId,
       body: () async {
+        _invalidateAfterWrite(collection: collection, docId: docId);
         int attempt = 0;
         while (true) {
           _FirestoreTransactionBridge? lastBridge;
@@ -1122,6 +1145,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         final WriteBatch batch = _firestore.batch();
         final _FirestoreBatchBridge bridge = _FirestoreBatchBridge(batch, _firestore);
         await action(bridge);
+        for (final ({String collection, String? id}) write in bridge.writtenDocs) {
+          _invalidateAfterWrite(collection: write.collection, docId: write.id);
+        }
         await batch.commit();
         for (final ({String collection, String? id}) write in bridge.writtenDocs) {
           _invalidateAfterWrite(collection: write.collection, docId: write.id);

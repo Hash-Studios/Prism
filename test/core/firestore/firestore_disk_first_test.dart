@@ -133,9 +133,8 @@ void main() {
     final secondDisk = Completer<QuerySnapshot<Map<String, dynamic>>>();
     final server = Completer<QuerySnapshot<Map<String, dynamic>>>();
     var diskReads = 0;
-    when(
-      () => collection.get(any(that: predicate<GetOptions?>(_isCache))),
-    ).thenAnswer((_) => diskReads++ == 0 ? firstDisk.future : secondDisk.future);
+    when(() => collection.get(any(that: predicate<GetOptions?>(_isCache))))
+        .thenAnswer((_) => diskReads++ == 0 ? firstDisk.future : secondDisk.future);
     when(() => collection.get()).thenAnswer((_) => server.future);
 
     final first = client.query<String>(spec, (data, id) => id);
@@ -165,7 +164,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
 
-  test('diskFirst serves valid disk snapshot even when cache holds fewer docs than limit', () async {
+  test('diskFirst goes to the network when the cache holds fewer docs than the limit', () async {
     const limited = FirestoreQuerySpec(
       collection: 'walls',
       sourceTag: 'test.disk_first_limit',
@@ -173,21 +172,12 @@ void main() {
       limit: 3,
     );
     final limitedQuery = _MockLimitedQuery();
-    final server = Completer<QuerySnapshot<Map<String, dynamic>>>();
     when(() => collection.limit(3)).thenReturn(limitedQuery);
-    when(
-      () => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))),
-    ).thenAnswer((_) async => _snapshot(['a', 'b']));
-    when(() => limitedQuery.get()).thenAnswer((_) => server.future);
+    when(() => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))))
+        .thenAnswer((_) async => _snapshot(['a', 'b']));
+    when(() => limitedQuery.get()).thenAnswer((_) async => _snapshot(['x', 'y', 'z']));
 
-    expect(await client.query<String>(limited, (data, id) => id), <String>['a', 'b']);
-    await Future<void>.delayed(Duration.zero);
-    verify(() => limitedQuery.get()).called(1);
-
-    server.complete(_snapshot(['x', 'y', 'z']));
-    await Future<void>.delayed(Duration.zero);
     expect(await client.query<String>(limited, (data, id) => id), <String>['x', 'y', 'z']);
-    verifyNever(() => limitedQuery.get());
   });
 
   test('diskFirst skips background refresh while fresh and revalidates once stale', () async {

@@ -48,6 +48,9 @@ class _RecordingSink implements FirestoreTelemetrySink {
   }
 }
 
+/// Opt-in memory window for tests that exercise the doc cache.
+const Duration _docWindow = Duration(seconds: 20);
+
 FirebaseException _permissionDenied() => FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
 
 void main() {
@@ -267,9 +270,8 @@ void main() {
   });
 
   test('watchQuery surfaces a stream failure as FirestoreError and records it', () async {
-    when(
-      () => collection.snapshots(includeMetadataChanges: false),
-    ).thenAnswer((_) => Stream<QuerySnapshot<Map<String, dynamic>>>.error(_permissionDenied()));
+    when(() => collection.snapshots(includeMetadataChanges: false))
+        .thenAnswer((_) => Stream<QuerySnapshot<Map<String, dynamic>>>.error(_permissionDenied()));
 
     final Stream<List<String>> stream = client.watchQuery<String>(
       const FirestoreQuerySpec(collection: 'walls', sourceTag: 'test.watch', isStream: true),
@@ -917,9 +919,7 @@ void main() {
       return snap;
     }
 
-    test('coalesces concurrent getById calls across sourceTags and serves subsequent calls from TTL cache', () async {
-      DateTime now = DateTime.utc(2026, 6, 1, 12);
-      final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+    test('coalesces concurrent getById calls by default but never serves a completed read from memory', () async {
       final Completer<DocumentSnapshot<Map<String, dynamic>>> pending =
           Completer<DocumentSnapshot<Map<String, dynamic>>>();
       var calls = 0;
@@ -930,52 +930,116 @@ void main() {
             : Future<DocumentSnapshot<Map<String, dynamic>>>.value(docSnap('a', <String, dynamic>{'v': 2}));
       });
 
-      final Future<Map<String, dynamic>?> r1 = timedClient.getById<Map<String, dynamic>>(
+      final Future<Map<String, dynamic>?> r1 = client.getById<Map<String, dynamic>>(
         'walls',
         'a',
         (data, _) => data,
         sourceTag: 'reader.one',
       );
-      final Future<int?> r2 = timedClient.getById<int>(
-        'walls',
-        'a',
-        (data, _) => data['v'] as int,
-        sourceTag: 'reader.two',
-      );
+      final Future<int?> r2 = client.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.two');
       pending.complete(docSnap('a', <String, dynamic>{'v': 1}));
 
-      final Map<String, dynamic>? firstMap = await r1;
-      expect(firstMap?['v'], 1);
+      expect((await r1)?['v'], 1);
       expect(await r2, 1);
       expect(calls, 1);
 
+      // Server-owned docs (balances, unlocks) must be re-read once the shared read completes.
+      expect(await client.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.three'), 2);
+      expect(calls, 2);
+    });
+
+    test('an explicit cacheWindow serves completed reads from memory until it expires or a write lands', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      var calls = 0;
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++calls}));
+      when(() => doc.update(any())).thenAnswer((_) async {});
+      Future<int?> read() => timedClient.getById<int>(
+        'walls',
+        'a',
+        (data, _) => data['v'] as int,
+        sourceTag: 'r',
+        cacheWindow: _docWindow,
+      );
+
+      final Map<String, dynamic>? firstMap = await timedClient.getById<Map<String, dynamic>>(
+        'walls',
+        'a',
+        (data, _) => data,
+        sourceTag: 'r',
+        cacheWindow: _docWindow,
+      );
+      expect(firstMap?['v'], 1);
       // Mutating caller map must not corrupt cached doc.
       firstMap!['v'] = 999;
 
-      // Within 20s TTL: cache hit, 0 extra reads.
       now = now.add(const Duration(seconds: 15));
-      expect(await timedClient.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.three'), 1);
+      expect(await read(), 1);
       expect(calls, 1);
 
-      // Past 20s TTL: cache miss, fetches fresh doc.
       now = now.add(const Duration(seconds: 6));
-      expect(await timedClient.getById<int>('walls', 'a', (data, _) => data['v'] as int, sourceTag: 'reader.four'), 2);
+      expect(await read(), 2);
       expect(calls, 2);
+
+      await timedClient.updateDoc('walls', 'a', <String, dynamic>{'v': 0}, sourceTag: 'w');
+      expect(await read(), 3);
+      expect(calls, 3);
+    });
+
+    test('cache-first disk hits are never stored in memory or shared with network readers', () async {
+      var serverReads = 0;
+      when(() => doc.get(const GetOptions(source: Source.cache)))
+          .thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'disk'}));
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'server${++serverReads}'}));
+      String v(Map<String, dynamic> d, String _) => d['v'] as String;
+
+      final Future<String?> diskRead = client.getById<String>(
+        'walls',
+        'a',
+        v,
+        sourceTag: 'disk',
+        preferCacheFirst: true,
+        cacheWindow: _docWindow,
+      );
+      final Future<String?> networkRead = client.getById<String>('walls', 'a', v, sourceTag: 'net');
+      expect(await diskRead, 'disk');
+      expect(await networkRead, 'server1');
+
+      // The memory entry is the network answer, never the disk answer.
+      expect(await client.getById<String>('walls', 'a', v, sourceTag: 'net2', cacheWindow: _docWindow), 'server1');
+      expect(serverReads, 1);
     });
 
     test('forceServer bypasses memory cache and uses Source.server', () async {
       when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'old'}));
-      when(
-        () => doc.get(const GetOptions(source: Source.server)),
-      ).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'fresh'}));
+      when(() => doc.get(const GetOptions(source: Source.server)))
+          .thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': 'fresh'}));
 
-      expect(await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'warm'), 'old');
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'warm',
+          cacheWindow: _docWindow,
+        ),
+        'old',
+      );
       expect(
         await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'srv', forceServer: true),
         'fresh',
       );
       // Fresh server read also updates memory cache for subsequent normal readers.
-      expect(await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'after'), 'fresh');
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'after',
+          cacheWindow: _docWindow,
+        ),
+        'fresh',
+      );
       verify(() => doc.get()).called(1);
       verify(() => doc.get(const GetOptions(source: Source.server))).called(1);
     });
@@ -996,21 +1060,27 @@ void main() {
       });
 
       // Populate doc-0 (hot) and doc-1 (cold).
-      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru');
-      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru');
+      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
+      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
 
       // Populate 198 more docs (total 200), touching doc-0 midway so doc-1 becomes LRU.
       for (int i = 2; i < 200; i++) {
-        await client.getById<String>('walls', 'doc-$i', (_, id) => id, sourceTag: 'lru');
+        await client.getById<String>('walls', 'doc-$i', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
         if (i == 100) {
-          await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru.touch');
+          await client.getById<String>(
+            'walls',
+            'doc-0',
+            (_, id) => id,
+            sourceTag: 'lru.touch',
+            cacheWindow: _docWindow,
+          );
         }
       }
       // Insert 201st doc -> evicts doc-1, NOT doc-0.
-      await client.getById<String>('walls', 'doc-200', (_, id) => id, sourceTag: 'lru');
+      await client.getById<String>('walls', 'doc-200', (_, id) => id, sourceTag: 'lru', cacheWindow: _docWindow);
 
-      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru.check');
-      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru.check');
+      await client.getById<String>('walls', 'doc-0', (_, id) => id, sourceTag: 'lru.check', cacheWindow: _docWindow);
+      await client.getById<String>('walls', 'doc-1', (_, id) => id, sourceTag: 'lru.check', cacheWindow: _docWindow);
 
       expect(getCalls['doc-0'], 1, reason: 'recently touched hot doc must stay cached');
       expect(getCalls['doc-1'], 2, reason: 'least recently used doc must be evicted past 200 entries');
@@ -1042,23 +1112,44 @@ void main() {
           cachePolicy: FirestoreCachePolicy.memoryFirst,
         );
 
-        expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
-        expect(await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
         await client.query<String>(querySpec, (_, id) => id);
         expect(queryReads, 1);
 
         await client.setDoc('walls', 'a', <String, dynamic>{'v': 2}, sourceTag: 'w.set');
-        expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 2);
-        expect(await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          2,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
         await client.query<String>(querySpec, (_, id) => id);
         expect(queryReads, 2);
 
         await client.updateDoc('walls', 'a', <String, dynamic>{'v': 3}, sourceTag: 'w.upd');
-        expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 3);
-        expect(await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          3,
+        );
+        expect(
+          await client.getById<int>('walls', 'b', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          1,
+        );
 
         await client.deleteDoc('walls', 'a', sourceTag: 'w.del');
-        expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 4);
+        expect(
+          await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+          4,
+        );
         expect(bReads, 1, reason: 'writes to walls/a must not evict sibling walls/b');
       },
     );
@@ -1073,8 +1164,14 @@ void main() {
       when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++wallReads}));
       when(() => userDoc.get()).thenAnswer((_) async => docSnap('u1', <String, dynamic>{'v': ++userReads}));
 
-      expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
-      expect(await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
 
       // Transaction updates walls/a only.
       final tx = _MockTransaction();
@@ -1089,8 +1186,14 @@ void main() {
         collection: 'walls',
         docId: 'a',
       );
-      expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 2);
-      expect(await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r'), 1);
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        1,
+      );
 
       // Batch updates usersv2/u1 only.
       final batch = _MockBatch();
@@ -1098,8 +1201,14 @@ void main() {
       when(() => batch.update(userDoc, any())).thenReturn(null);
       when(() => batch.commit()).thenAnswer((_) async {});
       await client.runBatch((b) async => b.updateDoc('usersv2', 'u1', <String, dynamic>{'v': 2}), sourceTag: 'batch');
-      expect(await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r'), 2);
-      expect(await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r'), 2);
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      expect(
+        await client.getById<int>('usersv2', 'u1', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
     });
 
     test('concurrent updateDoc prevents an older in-flight getById from caching stale data', () async {
@@ -1119,8 +1228,107 @@ void main() {
       oldReadCompleter.complete(docSnap('a', <String, dynamic>{'v': 'old'}));
 
       expect(await oldRead, 'old');
-      expect(await client.getById<String>('walls', 'a', (d, _) => d['v'] as String, sourceTag: 'r2'), 'new');
+      expect(
+        await client.getById<String>(
+          'walls',
+          'a',
+          (d, _) => d['v'] as String,
+          sourceTag: 'r2',
+          cacheWindow: _docWindow,
+        ),
+        'new',
+      );
       expect(reads, 2);
+    });
+  });
+
+  group('write invalidation before the write resolves', () {
+    test('a pending (offline) updateDoc already hides the pre-write cached doc and query', () async {
+      var reads = 0;
+      final snap = _MockSnapshot();
+      when(() => snap.exists).thenReturn(true);
+      when(() => snap.id).thenReturn('a');
+      when(() => snap.data()).thenAnswer((_) => <String, dynamic>{'v': ++reads});
+      when(() => doc.get()).thenAnswer((_) async => snap);
+      final qSnap = _MockQuerySnapshot();
+      when(() => qSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      when(() => collection.get()).thenAnswer((_) async => qSnap);
+      final Completer<void> offlineWrite = Completer<void>();
+      when(() => doc.update(any())).thenAnswer((_) => offlineWrite.future);
+      const querySpec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.list',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow);
+      await client.query<String>(querySpec, (_, id) => id);
+
+      final Future<void> write = client.updateDoc('walls', 'a', <String, dynamic>{'v': 9}, sourceTag: 'w');
+      await pumpEventQueue();
+      expect(
+        await client.getById<int>('walls', 'a', (d, _) => d['v'] as int, sourceTag: 'r', cacheWindow: _docWindow),
+        2,
+      );
+      await client.query<String>(querySpec, (_, id) => id);
+      verify(() => collection.get()).called(2);
+
+      offlineWrite.complete();
+      await write;
+    });
+  });
+
+  group('stale-while-revalidate ceiling and networkOnly dedupe', () {
+    test('SWR does not serve an entry older than 10 TTLs', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final timedClient = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      final Completer<QuerySnapshot<Map<String, dynamic>>> refetch = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap) : refetch.future);
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'swr.ceiling',
+        cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
+      );
+
+      await timedClient.query<String>(spec, (_, id) => id);
+      now = now.add(const Duration(minutes: 6));
+      var resolved = false;
+      final Future<List<String>> pendingRead = timedClient.query<String>(spec, (_, id) => id).whenComplete(() {
+        resolved = true;
+      });
+      await pumpEventQueue();
+      expect(resolved, isFalse, reason: 'an entry past 10x TTL must wait for the network');
+      refetch.complete(emptySnap);
+      expect(await pendingRead, isEmpty);
+      expect(calls, 2);
+    });
+
+    test('networkOnly never joins an in-flight memoryFirst read', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> first = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap));
+
+      final Future<List<String>> memoryRead = client.query<String>(
+        const FirestoreQuerySpec(collection: 'walls', sourceTag: 'mem', cachePolicy: FirestoreCachePolicy.memoryFirst),
+        (_, id) => id,
+      );
+      await pumpEventQueue();
+      expect(
+        await client.query<String>(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'), (_, id) => id),
+        isEmpty,
+      );
+      expect(calls, 2);
+      first.complete(emptySnap);
+      await memoryRead;
     });
   });
 
@@ -1252,9 +1460,8 @@ void main() {
       configureFirestoreInstance(fs);
       configureFirestoreInstance(fs);
 
-      verify(
-        () => fs.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: firestoreDiskCacheSizeBytes),
-      ).called(1);
+      verify(() => fs.settings = const Settings(persistenceEnabled: true, cacheSizeBytes: firestoreDiskCacheSizeBytes))
+          .called(1);
     });
 
     test('does not override explicit persistenceEnabled: false or emulator host', () {
