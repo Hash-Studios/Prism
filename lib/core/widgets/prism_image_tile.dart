@@ -281,9 +281,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
         );
       }
       final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
-      final bool mayHaveLocal =
-          (widget.cachedFullUrl?.trim().isNotEmpty ?? false) ||
-          OfflineAssetStore.instance.mayHaveLocalFile(_filePath(primary));
+      final bool mayHaveLocal = OfflineAssetStore.instance.mayHaveLocalFile(_filePath(primary));
       if (mayHaveLocal && snapshot.connectionState == ConnectionState.waiting) return _placeholder();
       return _image(context, url, fallback: widget.fallbackUrl);
     },

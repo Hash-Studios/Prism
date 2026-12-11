@@ -53,8 +53,7 @@ class OfflineAssetStore {
   final Set<String> _knownRetainedSources = <String>{};
 
   /// Synchronous hint indicating whether [source] may already exist locally in this store.
-  bool mayHaveLocalFile(String source) =>
-      _testOverride != null || _knownRetainedSources.contains(source) || _retains.containsKey(source);
+  bool mayHaveLocalFile(String source) => _knownRetainedSources.contains(source) || _retains.containsKey(source);
   int _fileId = 0;
 
   Future<File?> lookup(String source) async {
@@ -145,6 +144,7 @@ class OfflineAssetStore {
     for (final entry in records.entries.take(maxRetainedAssets)) {
       final file = _fileForRecord(entry.value);
       if (file != null && await _matchesRecord(file, entry.value)) {
+        _knownRetainedSources.add(entry.key);
         result[entry.key] = file.path;
       } else {
         await _discardRecord(entry.key, entry.value, file);
@@ -155,6 +155,7 @@ class OfflineAssetStore {
 
   Future<void> remove(String source) async {
     _retains.remove(source)?.cancelled = true;
+    _knownRetainedSources.remove(source);
     await _ensureReady();
     await _serialize(() async {
       final manifest = await _manifest();
@@ -170,6 +171,7 @@ class OfflineAssetStore {
       operation.cancelled = true;
     }
     _retains.clear();
+    _knownRetainedSources.clear();
     await _ensureReady();
     await _serialize(() async {
       final assets = await _assetsDirectory(create: true);
@@ -237,6 +239,7 @@ class OfflineAssetStore {
       await part.rename(destination.path);
       final relativePath = path.join('assets', basename);
       await manifest.write(source, <String, Object?>{'file': relativePath, 'bytes': sourceLength});
+      _knownRetainedSources.add(source);
     } catch (_) {
       try {
         if (await part.exists()) await part.delete();

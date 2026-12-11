@@ -54,10 +54,11 @@ void main() {
   Future<void> pumpProfile(WidgetTester tester, String photo, {Object? imageError}) async {
     final imageLoad = Completer<ImageInfo>();
     if (imageError != null) {
-      PaintingBinding.instance.imageCache.putIfAbsent(
+      final Object cacheKey = await ResizeImage(
         CachedNetworkImageProvider(photo, cacheManager: PrismImageCache.instance),
-        () => OneFrameImageStreamCompleter(imageLoad.future),
-      );
+        width: 78,
+      ).obtainKey(ImageConfiguration.empty);
+      PaintingBinding.instance.imageCache.putIfAbsent(cacheKey, () => OneFrameImageStreamCompleter(imageLoad.future));
     }
     app_state.prismUser = profileUser(id: 'me', profilePhoto: photo);
     tester.view.physicalSize = const Size(800, 2400);

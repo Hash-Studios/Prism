@@ -25,6 +25,9 @@ class _PendingOfflineAssetStore extends OfflineAssetStore {
   final Future<File?> lookupResult;
 
   @override
+  bool mayHaveLocalFile(String source) => source.isNotEmpty && source == retainedSource;
+
+  @override
   Future<File?> lookup(String source) => source == retainedSource ? lookupResult : Future<File?>.value();
 }
 
