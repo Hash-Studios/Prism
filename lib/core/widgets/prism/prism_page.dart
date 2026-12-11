@@ -111,7 +111,8 @@ class PrismPage extends StatefulWidget {
 }
 
 class _PrismPageState extends State<PrismPage> {
-  bool _scrolled = false;
+  final ValueNotifier<bool> _scrolled = ValueNotifier<bool>(false);
+  bool _hasBuilt = false;
   TabController? _tabController;
   List<bool> _tabScroll = <bool>[];
 
@@ -123,24 +124,33 @@ class _PrismPageState extends State<PrismPage> {
     controller?.addListener(_onTabChanged);
   }
 
+  void _syncScrolledDuringBuild(bool scrolled) {
+    if (_scrolled.value == scrolled) return;
+    if (_hasBuilt) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrolled.value = scrolled;
+      });
+    } else {
+      _scrolled.value = scrolled;
+    }
+  }
+
   void _onTabChanged() {
     final int index = _tabController!.index;
-    final bool scrolled = index < _tabScroll.length && _tabScroll[index];
-    if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    _scrolled.value = index < _tabScroll.length && _tabScroll[index];
   }
 
   bool _onTabScroll(int index, ScrollMetrics metrics) {
     if (metrics.axis != Axis.vertical) return false;
     final bool scrolled = metrics.pixels > 2;
     _tabScroll[index] = scrolled;
-    if (_tabController?.index == index && scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    if (_tabController?.index == index) _scrolled.value = scrolled;
     return false;
   }
 
   bool _onScroll(ScrollMetrics metrics) {
     if (metrics.axis != Axis.vertical) return false;
-    final bool scrolled = metrics.pixels > 2;
-    if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    _scrolled.value = metrics.pixels > 2;
     return false;
   }
 
@@ -150,7 +160,7 @@ class _PrismPageState extends State<PrismPage> {
       final TabController? controller = body.controller ?? DefaultTabController.maybeOf(context);
       _setTabController(controller, body.children.length);
       final int activeIndex = controller?.index ?? 0;
-      _scrolled = activeIndex < _tabScroll.length && _tabScroll[activeIndex];
+      _syncScrolledDuringBuild(activeIndex < _tabScroll.length && _tabScroll[activeIndex]);
       return TabBarView(
         key: body.key,
         controller: body.controller,
@@ -180,6 +190,7 @@ class _PrismPageState extends State<PrismPage> {
   @override
   void dispose() {
     _tabController?.removeListener(_onTabChanged);
+    _scrolled.dispose();
     super.dispose();
   }
 
@@ -187,6 +198,7 @@ class _PrismPageState extends State<PrismPage> {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget body = _buildBody();
+    _hasBuilt = true;
     return Scaffold(
       backgroundColor: cs.surface,
       resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
@@ -219,10 +231,14 @@ class _PrismPageState extends State<PrismPage> {
                 titleWidget: widget.titleWidget,
               ),
               if (widget.headerBottom != null) widget.headerBottom!,
-              AnimatedOpacity(
-                opacity: _scrolled ? 1 : 0,
-                duration: context.motion(PrismDurations.fast),
+              ValueListenableBuilder<bool>(
+                valueListenable: _scrolled,
                 child: Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
+                builder: (BuildContext context, bool scrolled, Widget? child) => AnimatedOpacity(
+                  opacity: scrolled ? 1 : 0,
+                  duration: context.motion(PrismDurations.fast),
+                  child: child,
+                ),
               ),
               Expanded(child: body),
             ],

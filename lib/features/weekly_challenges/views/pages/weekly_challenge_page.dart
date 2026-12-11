@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
@@ -40,9 +42,26 @@ class WeeklyChallengePage extends StatefulWidget {
 class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsBindingObserver {
   late final WeeklyChallengesCubit _cubit = widget.cubit ?? getIt<WeeklyChallengesCubit>();
   static const int _maxChallengeEntries = 3;
+  static const int _maxDateFormatCacheEntries = 32;
+  static final Map<String, DateFormat> _closeDateFormats = <String, DateFormat>{};
+
+  static DateFormat _closeDateFormat(String localeName) {
+    final DateFormat? cached = _closeDateFormats[localeName];
+    if (cached != null) return cached;
+    if (_closeDateFormats.length >= _maxDateFormatCacheEntries) {
+      _closeDateFormats.remove(_closeDateFormats.keys.first);
+    }
+    final DateFormat created = DateFormat.MMMEd(localeName).add_jm();
+    _closeDateFormats[localeName] = created;
+    return created;
+  }
+
   Timer? _closeTimer;
   bool _picking = false;
   String? _winnerViewed;
+  List<WeeklyChallenge>? _cachedLastWeekPast;
+  String? _cachedLastWeekCurrentId;
+  WeeklyChallenge? _cachedLastWeekResult;
   @override
   void initState() {
     super.initState();
@@ -222,9 +241,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                   const SizedBox(height: PrismSpace.sm),
                   Text(l10n.challengeRules, style: PrismTextStyles.body(context)),
                   Text(
-                    l10n.challengeVotingRules(
-                      DateFormat.MMMEd(l10n.localeName).add_jm().format(challenge.closesAt.toLocal()),
-                    ),
+                    l10n.challengeVotingRules(_closeDateFormat(l10n.localeName).format(challenge.closesAt.toLocal())),
                     style: PrismTextStyles.body(context),
                   ),
                   const SizedBox(height: PrismSpace.md),
@@ -341,12 +358,28 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
 
   /// The most recent finished challenge that is not this one.
   WeeklyChallenge? _lastWeek(List<WeeklyChallenge> past, String currentId) {
-    final rows = past.where((row) => row.id != currentId).toList()..sort((a, b) => b.closesAt.compareTo(a.closesAt));
-    return rows.firstOrNull;
+    if (identical(_cachedLastWeekPast, past) && _cachedLastWeekCurrentId == currentId) {
+      return _cachedLastWeekResult;
+    }
+    WeeklyChallenge? latest;
+    for (final WeeklyChallenge row in past) {
+      if (row.id == currentId) continue;
+      if (latest == null || row.closesAt.isAfter(latest.closesAt)) {
+        latest = row;
+      }
+    }
+    _cachedLastWeekPast = past;
+    _cachedLastWeekCurrentId = currentId;
+    _cachedLastWeekResult = latest;
+    return latest;
   }
 
   Widget _entry(ChallengeEntry entry, List<ChallengeEntry> entries, int index, bool open) {
     final l10n = context.l10n;
+    final double logicalWidth = math.min(MediaQuery.sizeOf(context).width, PrismLayout.readableWidth);
+    final double dpr = MediaQuery.devicePixelRatioOf(context);
+    final int memCacheWidth = (logicalWidth * dpr).round().clamp(1, 1440);
+    final int memCacheHeight = (memCacheWidth * 3 / 4).round().clamp(1, 1080);
     return Padding(
       padding: const EdgeInsets.only(bottom: PrismSpace.md),
       child: Column(
@@ -362,7 +395,13 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
                 child: AspectRatio(
                   aspectRatio: 4 / 3,
-                  child: CachedNetworkImage(imageUrl: entry.thumbUrl, fit: BoxFit.cover),
+                  child: CachedNetworkImage(
+                    imageUrl: entry.thumbUrl,
+                    cacheManager: PrismImageCache.instance,
+                    memCacheWidth: memCacheWidth,
+                    memCacheHeight: memCacheHeight,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
             ),
@@ -439,11 +478,23 @@ class _LastWeekState extends State<_LastWeek> {
                     image: true,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(PrismRadius.sm),
-                      child: CachedNetworkImage(
-                        imageUrl: entry.thumbUrl,
-                        fit: BoxFit.cover,
-                        errorWidget: (context, _, _) =>
-                            ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest),
+                      child: Builder(
+                        builder: (BuildContext context) {
+                          final double tileWidth =
+                              math.min(MediaQuery.sizeOf(context).width, PrismLayout.readableWidth) / 2;
+                          final double dpr = MediaQuery.devicePixelRatioOf(context);
+                          final int? cacheW = entry.thumbUrl.isEmpty ? null : (tileWidth * dpr).round().clamp(1, 720);
+                          final int? cacheH = cacheW == null ? null : (cacheW * 4 / 3).round().clamp(1, 960);
+                          return CachedNetworkImage(
+                            imageUrl: entry.thumbUrl,
+                            cacheManager: entry.thumbUrl.isEmpty ? null : PrismImageCache.instance,
+                            memCacheWidth: cacheW,
+                            memCacheHeight: cacheH,
+                            fit: BoxFit.cover,
+                            errorWidget: (context, _, _) =>
+                                ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest),
+                          );
+                        },
                       ),
                     ),
                   ),

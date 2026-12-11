@@ -28,7 +28,7 @@ void main() {
     expect(cubit.state.coins, 10);
     await cubit.primary();
     expect(cubit.state.done, isTrue);
-    expect(repository.calls, <String>['refresh', 'chest:20', 'refresh', 'spin:0']);
+    expect(repository.calls, <String>['refresh', 'chest:20', 'spin:0']);
   });
 
   test('late ad settlement updates balance without changing the displayed receipt', () async {

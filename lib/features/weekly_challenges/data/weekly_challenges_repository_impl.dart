@@ -61,8 +61,15 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     return challenge.withWinner(challenge.winner == null ? null : await _hydrate(challenge.winner!, blocked));
   }
 
+  Future<({BlockedCreators? blocked, Object? error})> _startBlockedCreatorsLoad() =>
+      _walls.loadBlockedCreators().then<({BlockedCreators? blocked, Object? error})>(
+        (BlockedCreators blocked) => (blocked: blocked, error: null),
+        onError: (Object error) => (blocked: null, error: error),
+      );
+
   @override
   Future<List<WeeklyChallenge>> list({required bool past}) async {
+    final Future<({BlockedCreators? blocked, Object? error})> blockedFuture = _startBlockedCreatorsLoad();
     final rows = <Object?>[];
     final cursors = <String>{};
     String? cursor;
@@ -75,7 +82,9 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       cursor = body['nextCursor'] as String?;
       if (cursor != null && !cursors.add(cursor)) throw const ChallengeException(ChallengeError.unknown);
     } while (cursor != null);
-    final blocked = await _walls.loadBlockedCreators();
+    final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+    if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
+    final BlockedCreators blocked = blockedOutcome.blocked!;
     final challenges = await Future.wait(rows.map((Object? row) => _challenge(row, blocked)));
     if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
     return challenges;
@@ -83,6 +92,8 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
   @override
   Future<ChallengeDetail> get(String challengeId, ChallengeSort sort) async {
+    // Overlap block-list hydration with the Cloud Function callable to eliminate a sequential round-trip.
+    final Future<({BlockedCreators? blocked, Object? error})> blockedFuture = _startBlockedCreatorsLoad();
     final allEntries = <Object?>[];
     final cursors = <String>{};
     Map<String, Object?> body;
@@ -98,14 +109,17 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       if (cursor != null && !cursors.add(cursor)) throw const ChallengeException(ChallengeError.unknown);
     } while (cursor != null);
     final admitted = (body['myAdmittedWallIds'] as List?)?.whereType<String>().toList() ?? <String>[];
-    try {
-      await _admission.confirm(challengeId, admitted);
-    } catch (_) {}
-    final blocked = await _walls.loadBlockedCreators();
-    final entries = await Future.wait(
+    final Future<void> admissionFuture = _admission.confirm(challengeId, admitted).catchError((Object _) {});
+    final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+    if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
+    final BlockedCreators blocked = blockedOutcome.blocked!;
+    final Future<List<ChallengeEntry?>> entriesFuture = Future.wait(
       allEntries.map((Object? row) => _hydrate(ChallengeEntry.fromMap(_map(row)), blocked)),
     );
-    final challenge = await _challenge(body['challenge'], blocked);
+    final Future<WeeklyChallenge> challengeFuture = _challenge(body['challenge'], blocked);
+    final List<ChallengeEntry?> entries = await entriesFuture;
+    final WeeklyChallenge challenge = await challengeFuture;
+    await admissionFuture;
     if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
     return ChallengeDetail(
       challenge: challenge,

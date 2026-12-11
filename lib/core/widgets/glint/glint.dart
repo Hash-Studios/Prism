@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/widgets/glint/glint_data.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -61,9 +62,9 @@ class Glint extends StatefulWidget {
 
 class _GlintState extends State<Glint> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_onTick);
-  Duration _now = Duration.zero;
+  final ValueNotifier<double> _seconds = ValueNotifier<double>(0);
 
-  void _onTick(Duration elapsed) => setState(() => _now = elapsed);
+  void _onTick(Duration elapsed) => _seconds.value = elapsed.inMicroseconds / Duration.microsecondsPerSecond;
 
   @override
   void didChangeDependencies() {
@@ -71,7 +72,7 @@ class _GlintState extends State<Glint> with SingleTickerProviderStateMixin {
     final bool still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (still && _ticker.isActive) _ticker.stop();
     if (!still && !_ticker.isActive) {
-      _now = Duration.zero;
+      _seconds.value = 0;
       _ticker.start();
     }
   }
@@ -81,7 +82,7 @@ class _GlintState extends State<Glint> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(oldWidget);
     // A new mood starts its loop from the top.
     if (oldWidget.mood != widget.mood && _ticker.isActive) {
-      _now = Duration.zero;
+      _seconds.value = 0;
       _ticker
         ..stop()
         ..start();
@@ -91,17 +92,13 @@ class _GlintState extends State<Glint> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _ticker.dispose();
+    _seconds.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: GlintPose(
-      mood: widget.mood,
-      size: widget.size,
-      seconds: _now.inMicroseconds / Duration.microsecondsPerSecond,
-      still: !_ticker.isActive,
-    ),
+    child: GlintPose._live(mood: widget.mood, size: widget.size, secondsListenable: _seconds, still: !_ticker.isActive),
   );
 }
 
@@ -109,10 +106,23 @@ class _GlintState extends State<Glint> with SingleTickerProviderStateMixin {
 ///
 /// [Glint] drives this from a ticker. It is a picture, so it has no semantics.
 class GlintPose extends StatelessWidget {
-  const GlintPose({super.key, required this.mood, required this.seconds, this.size = 96, this.still = false});
+  const GlintPose({super.key, required this.mood, required double seconds, this.size = 96, this.still = false})
+    : _seconds = seconds,
+      _secondsListenable = null;
+
+  const GlintPose._live({
+    required this.mood,
+    required ValueListenable<double> secondsListenable,
+    this.size = 96,
+    this.still = false,
+  }) : _seconds = 0,
+       _secondsListenable = secondsListenable;
 
   final GlintMood mood;
-  final double seconds;
+  final double _seconds;
+  final ValueListenable<double>? _secondsListenable;
+
+  double get seconds => _secondsListenable?.value ?? _seconds;
 
   /// Width and height of the drawing.
   final double size;
@@ -123,12 +133,18 @@ class GlintPose extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final GlintMoodSpec spec = glintSpecOf(mood);
-    final double at = still ? spec.stillAt : seconds;
-    final double fraction = (at % spec.period) / spec.period;
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: size,
-        child: CustomPaint(painter: _GlintPainter(spec, fraction, love: mood == GlintMood.love)),
+        child: CustomPaint(
+          painter: _GlintPainter(
+            spec,
+            seconds: _seconds,
+            secondsListenable: _secondsListenable,
+            still: still,
+            love: mood == GlintMood.love,
+          ),
+        ),
       ),
     );
   }
@@ -206,21 +222,36 @@ _Pose _poseOf(GlintMoodSpec spec, String name, double p) {
 // ---------------------------------------------------------------- painter
 
 const double _box = 160;
-const Rect _layerBounds = Rect.fromLTWH(-_box, -_box, _box * 3, _box * 3);
+const Rect _boxBounds = Rect.fromLTWH(0, 0, _box, _box);
+const Rect _ringLayerBounds = Rect.fromLTRB(16, 16, 144, 146);
+const Rect _sheenLayerBounds = Rect.fromLTRB(50, 38, 84, 127);
 
 class _GlintPainter extends CustomPainter {
-  const _GlintPainter(this.spec, this.p, {required this.love});
+  _GlintPainter(
+    this.spec, {
+    required double seconds,
+    required ValueListenable<double>? secondsListenable,
+    required this.still,
+    required this.love,
+  }) : _seconds = seconds,
+       _secondsListenable = secondsListenable,
+       super(repaint: secondsListenable);
 
   final GlintMoodSpec spec;
-
-  /// Loop fraction, 0 to 1.
-  final double p;
+  final double _seconds;
+  final ValueListenable<double>? _secondsListenable;
+  final bool still;
 
   /// The love mood warms the ring.
   final bool love;
 
+  double _currentFraction() {
+    final double at = still ? spec.stillAt : (_secondsListenable?.value ?? _seconds);
+    return (at % spec.period) / spec.period;
+  }
+
   /// Draws [draw] moved by part [name], at [origin], and faded by its opacity.
-  void _part(Canvas canvas, String name, Offset origin, VoidCallback draw) {
+  void _part(Canvas canvas, double p, String name, Offset origin, VoidCallback draw, {Rect layerBounds = _boxBounds}) {
     final _Pose pose = _poseOf(spec, name, p);
     final double op = pose.op.clamp(0.0, 1.0);
     if (op == 0) return;
@@ -231,7 +262,7 @@ class _GlintPainter extends CustomPainter {
     canvas.translate(-origin.dx, -origin.dy);
     if (op < 1) {
       _opacityPaint.color = Color.fromRGBO(0, 0, 0, op);
-      canvas.saveLayer(_layerBounds, _opacityPaint);
+      canvas.saveLayer(layerBounds, _opacityPaint);
     }
     draw();
     if (op < 1) canvas.restore();
@@ -240,17 +271,18 @@ class _GlintPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final double p = _currentFraction();
     canvas.save();
     canvas.scale(size.width / _box);
-    _part(canvas, 'scene', glintPartOrigin['scene']!, () {
-      _part(canvas, 'ring', glintPartOrigin['ring']!, () => _drawRing(canvas));
+    _part(canvas, p, 'scene', glintPartOrigin['scene']!, () {
+      _part(canvas, p, 'ring', glintPartOrigin['ring']!, () => _drawRing(canvas), layerBounds: _ringLayerBounds);
       for (final GlintFx fx in spec.fx) {
-        if (fx.behind) _drawFx(canvas, fx);
+        if (fx.behind) _drawFx(canvas, p, fx);
       }
-      _part(canvas, 'body', glintPartOrigin['body']!, () => _drawBody(canvas));
-      _part(canvas, 'fx', glintPartOrigin['fx']!, () {
+      _part(canvas, p, 'body', glintPartOrigin['body']!, () => _drawBody(canvas, p));
+      _part(canvas, p, 'fx', glintPartOrigin['fx']!, () {
         for (final GlintFx fx in spec.fx) {
-          if (!fx.behind) _drawFx(canvas, fx);
+          if (!fx.behind) _drawFx(canvas, p, fx);
         }
       });
     });
@@ -264,7 +296,7 @@ class _GlintPainter extends CustomPainter {
     }
   }
 
-  void _drawBody(Canvas canvas) {
+  void _drawBody(Canvas canvas, double p) {
     canvas.drawPath(glintCrystalPath, _crystalRightPaint);
     canvas.save();
     canvas.clipPath(glintCrystalPath);
@@ -272,7 +304,7 @@ class _GlintPainter extends CustomPainter {
     canvas.restore();
     canvas.drawLine(glintCrystalHighlight[0], glintCrystalHighlight[1], _crystalHighlightPaint);
     canvas.drawPath(glintCrystalPath, _crystalRimPaint);
-    if (spec.parts.containsKey('fx:sheen')) _drawSheen(canvas);
+    if (spec.parts.containsKey('fx:sheen')) _drawSheen(canvas, p);
     if (spec.face.cheeks) {
       for (final GlintShape cheek in glintCheeks) {
         _drawShape(canvas, cheek);
@@ -284,32 +316,45 @@ class _GlintPainter extends CustomPainter {
     for (final GlintShape mouth in spec.face.mouth) {
       _drawShape(canvas, mouth);
     }
-    _part(canvas, 'eyes', glintPartOrigin['eyes']!, () {
+    _part(canvas, p, 'eyes', glintPartOrigin['eyes']!, () {
       for (final GlintShape s in spec.face.eyes) {
         _drawShape(canvas, s);
       }
     });
   }
 
-  void _drawSheen(Canvas canvas) {
+  void _drawSheen(Canvas canvas, double p) {
     canvas.save();
     canvas.clipPath(glintCrystalPath);
-    _part(canvas, 'fx:sheen', Offset.zero, () {
+    _part(canvas, p, 'fx:sheen', Offset.zero, () {
       canvas.drawPath(_sheenWidePath, _sheenWidePaint);
       canvas.drawPath(_sheenNarrowPath, _sheenNarrowPaint);
-    });
+    }, layerBounds: _sheenLayerBounds);
     canvas.restore();
   }
 
-  void _drawFx(Canvas canvas, GlintFx fx) {
+  void _drawFx(Canvas canvas, double p, GlintFx fx) {
+    final String partName = _fxPartNames.putIfAbsent(fx, () => 'fx:${fx.name}');
+    final _Pose pose = _poseOf(spec, partName, p);
+    final double op = pose.op.clamp(0.0, 1.0);
+    if (op == 0) return;
     canvas.save();
-    canvas.translate(fx.x, fx.y);
-    _part(canvas, _fxPartNames.putIfAbsent(fx, () => 'fx:${fx.name}'), Offset.zero, () => _drawFxShape(canvas, fx));
+    canvas.translate(fx.x + pose.tx, fx.y + pose.ty);
+    canvas.rotate(pose.rot * math.pi / 180);
+    canvas.scale(pose.sx, pose.sy);
+    // Every FX kind consists of non-overlapping primitives, so multiplying paint alpha directly
+    // avoids an offscreen saveLayer pass on every animated frame.
+    _drawFxShape(canvas, fx, op);
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_GlintPainter old) => old.spec != spec || old.p != p || old.love != love;
+  bool shouldRepaint(_GlintPainter old) =>
+      old.spec != spec ||
+      old.love != love ||
+      old.still != still ||
+      old._secondsListenable != _secondsListenable ||
+      (_secondsListenable == null && old._seconds != _seconds);
 }
 
 // ---------------------------------------------------------------- shapes
@@ -404,6 +449,11 @@ final Paint _crystalRimPaint = Paint()
   ..strokeWidth = glintCrystalRimWidth
   ..strokeJoin = StrokeJoin.round;
 final Paint _opacityPaint = Paint();
+final Paint _fxAlphaFillPaint = Paint();
+final Paint _fxAlphaStrokePaint = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeCap = StrokeCap.round
+  ..strokeJoin = StrokeJoin.round;
 
 final Map<GlintShape, Path> _shapePaths = {};
 final Map<GlintFx, Path> _fxPaths = {};
@@ -449,11 +499,20 @@ Paint _stroke(Color color, double width) => Paint()
   ..strokeCap = StrokeCap.round
   ..strokeJoin = StrokeJoin.round;
 
+Paint _fxFill(Color color, double op) =>
+    op >= 1 ? _fill(color) : (_fxAlphaFillPaint..color = color.withValues(alpha: color.a * op));
+
+Paint _fxStroke(Color color, double width, double op) => op >= 1
+    ? _cachedStroke(color, width)
+    : (_fxAlphaStrokePaint
+        ..color = color.withValues(alpha: color.a * op)
+        ..strokeWidth = width);
+
 /// An effect at the origin, at size [GlintFx.size].
-void _drawFxShape(Canvas canvas, GlintFx fx) {
+void _drawFxShape(Canvas canvas, GlintFx fx, double op) {
   final double s = fx.size;
   final Color color = fx.color ?? glintWhite;
-  final Paint fill = _fill(color);
+  final Paint fill = _fxFill(color, op);
   switch (fx.kind) {
     case GlintFxKind.spark:
       canvas.drawPath(
@@ -493,7 +552,7 @@ void _drawFxShape(Canvas canvas, GlintFx fx) {
             ..relativeLineTo(-2 * a, 2 * b)
             ..relativeLineTo(2 * a, 0),
         ),
-        _cachedStroke(color, 2),
+        _fxStroke(color, 2, op),
       );
     case GlintFxKind.drop:
       canvas.save();
@@ -512,14 +571,14 @@ void _drawFxShape(Canvas canvas, GlintFx fx) {
       );
       canvas.restore();
     case GlintFxKind.bang:
-      canvas.drawLine(Offset(s * -1.2, -3.6), Offset(s * .8, 5), _cachedStroke(color, 2.6));
+      canvas.drawLine(Offset(s * -1.2, -3.6), Offset(s * .8, 5), _fxStroke(color, 2.6, op));
       canvas.drawCircle(Offset(s * 1.4, 10.4), 1.5, fill);
     case GlintFxKind.rays:
       for (int i = 0; i < glintRayColors.length; i++) {
         final double a = (-50 + 20 * i) * math.pi / 180;
         final double dx = math.sin(a);
         final double dy = math.cos(a);
-        canvas.drawLine(Offset(dx * 12, dy * 12), Offset(dx * 48, dy * 48), _cachedStroke(glintRayColors[i], 3));
+        canvas.drawLine(Offset(dx * 12, dy * 12), Offset(dx * 48, dy * 48), _fxStroke(glintRayColors[i], 3, op));
       }
   }
 }
