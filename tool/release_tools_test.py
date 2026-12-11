@@ -359,29 +359,74 @@ pathlib.Path(os.environ['CAPTURE']).write_text(os.environ['SENTRY_PROJECT'])
                 self.assertEqual(Path(self.env['CAPTURE']).read_text(), expected)
 
 
-class FunctionsEnvTest(unittest.TestCase):
-    """`make functions-env` writes the coin pack sandbox switch. No Doppler keys, so no Doppler call."""
+class FunctionsEnvTest(ReleaseFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        (self.work / 'functions').mkdir()
+        self.out = self.work / 'functions/.env'
 
-    def run_make(self, *args):
-        out = Path(tempfile.mkdtemp()) / '.env'
-        result = subprocess.run(['make', '-s', 'functions-env', 'FUNCTIONS_ENV_KEYS=', f'FUNCTIONS_ENV_FILE={out}', *args],
-                                cwd=ROOT, capture_output=True, text=True)
-        return result, out
+    def make(self, target, *args):
+        return self.run_tool('make', '-s', '-f', str(ROOT / 'Makefile'), target, *args)
+
+    def assert_production_default(self):
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=false\n')
 
     def test_production_default_is_sandbox_off(self):
-        result, out = self.run_make()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=false\n')
+        self.assert_production_default()
+
+    def test_inherited_environment_cannot_turn_it_on(self):
+        self.env.update(COIN_PACKS_ALLOW_SANDBOX='true', MAKEFLAGS='-e')
+        self.assert_production_default()
 
     def test_sandbox_proof_deploy_can_turn_it_on(self):
-        result, out = self.run_make('COIN_PACKS_ALLOW_SANDBOX=true')
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=', 'COIN_PACKS_ALLOW_SANDBOX=true')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=true\n')
+        self.assertEqual(self.out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=true\n')
 
     def test_any_other_value_stops_before_writing(self):
-        result, out = self.run_make('COIN_PACKS_ALLOW_SANDBOX=yes')
+        for value in ('yes', '"true"', '', 'True'):
+            with self.subTest(value=value):
+                result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=', f'COIN_PACKS_ALLOW_SANDBOX={value}')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.out.exists())
+
+    def test_sandbox_proof_file_is_overwritten_by_normal_release(self):
+        self.out.write_text('COIN_PACKS_ALLOW_SANDBOX=true\n')
+        self.env['FUNCTIONS_ENV_FILE'] = str(self.work / 'alternate')
+        self.assert_production_default()
+
+    def test_missing_doppler_value_keeps_existing_env(self):
+        self.executable('doppler', '#!/bin/sh\nexit 0\n')
+        self.out.write_text('GH_USERNAME=previous\n')
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=GH_USERNAME')
         self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(out.exists())
+        self.assertEqual(self.out.read_text(), 'GH_USERNAME=previous\n')
+        self.assertEqual(list(self.out.parent.iterdir()), [self.out])
+
+    def test_failed_doppler_read_keeps_diagnostics_private(self):
+        self.env['DOPPLER_FAIL'] = '23'
+        for target in ('functions-env', 'functions-secrets-sync'):
+            result = self.make(target, 'FUNCTIONS_ENV_KEYS=GH_USERNAME', 'FUNCTIONS_SECRETS=REVENUECAT_WEBHOOK_AUTH')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('untrusted credential output', result.stdout + result.stderr)
+
+    def test_secret_sync_uses_stdin_and_does_not_repeat_cli_diagnostics(self):
+        self.executable('doppler', '#!/bin/sh\nprintf %s fixture-input\n')
+        self.executable('firebase', """#!/usr/bin/env python3
+import os, sys
+if sys.stdin.read() != 'fixture-input' or '--data-file=-' not in sys.argv or 'fixture-input' in sys.argv:
+    sys.exit(19)
+if os.environ.get('FAIL_SYNC'):
+    sys.stderr.write('fixture-input')
+    sys.exit(23)
+""")
+        for fail in ('', '1'):
+            self.env['FAIL_SYNC'] = fail
+            result = self.make('functions-secrets-sync', 'FUNCTIONS_SECRETS=REVENUECAT_WEBHOOK_AUTH')
+            self.assertEqual(result.returncode == 0, not fail)
+            self.assertNotIn('fixture-input', result.stdout + result.stderr)
 
 
 if __name__ == '__main__':
