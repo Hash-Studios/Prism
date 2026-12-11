@@ -1827,4 +1827,71 @@ void main() {
       expect(events.single.result, SubscriptionEntitlementRefreshResultValue.failure);
     });
   });
+
+  group('customer info apply deduplication', () {
+    late FakeAppAnalytics fakeAnalytics;
+
+    setUp(() {
+      fakeAnalytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = fakeAnalytics;
+      app_state.prismUser = profileUser();
+    });
+
+    tearDown(AnalyticsRuntime.reset);
+
+    test('dedupes unchanged tier, activeEntitlements, and activeTrial on non-forced refreshes', () async {
+      int customerInfoCallbacks = 0;
+      CustomerInfo current = _trialCustomer;
+      final PurchasesService service = PurchasesService.forTesting(
+        addCustomerInfoListener: listeners.add,
+        configurePurchases: (_) async {},
+        logIn: (_) async {},
+        getCustomerInfo: () async => current,
+        onCustomerInfo: (_, {required String userId}) async => customerInfoCallbacks++,
+        syncSubscription: () async {
+          syncCalls++;
+          return <String, dynamic>{
+            'premium': app_state.prismUser.premium,
+            'subscriptionTier': app_state.prismUser.subscriptionTier,
+          };
+        },
+      );
+
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 1);
+      expect(syncCalls, 1);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(1));
+
+      // Identical CustomerInfo via both polling and SDK listener must be deduped.
+      expect(await service.checkAndPersistPremium(), isTrue);
+      listeners.single(_trialCustomer);
+      await pumpEventQueue();
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 1);
+      expect(syncCalls, 1);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(1));
+
+      // Forced sync always bypasses dedupe.
+      expect(await service.checkAndPersistPremium(forceSync: true), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 2);
+      expect(syncCalls, 2);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(2));
+
+      // Change in activeTrial / activeEntitlements (trial -> paid Pro) bypasses dedupe.
+      current = _proCustomer;
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 3);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(3));
+
+      // Explicit invalidation allows re-applying the same snapshot (e.g., after notification permission grant).
+      service.invalidateAppliedCustomerInfo();
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 4);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(4));
+    });
+  });
 }
