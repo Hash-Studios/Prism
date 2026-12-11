@@ -76,13 +76,6 @@ class _CreatorsSectionState extends State<CreatorsSection> {
       });
     }
     final double cardWidth = math.min(MediaQuery.sizeOf(context).width * 0.82, 340.0);
-    final double textScale = MediaQuery.textScalerOf(context).scale(1);
-    final double tileWidth = (cardWidth - PrismSpace.sm * 2 - PrismFeedLayout.gridSpacing * 3) / 4;
-    final double stripHeight = tileWidth / PrismFeedLayout.gridTileAspectRatio;
-    final double identityHeight = textScale > 1.4
-        ? (math.max(44.0, 62.0 * textScale) + PrismSpace.xs + 44.0 * textScale)
-        : math.max(52.0, 56.0 * textScale);
-    final double cardHeight = PrismSpace.sm * 2 + stripHeight + PrismSpace.sm + identityHeight + 4;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -96,28 +89,25 @@ class _CreatorsSectionState extends State<CreatorsSection> {
             padding: _sectionHeaderPadding,
           ),
         ),
-        SizedBox(
-          height: cardHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: PrismSpace.pageInsets,
-            clipBehavior: Clip.none,
-            itemCount: state.creators.length,
-            separatorBuilder: (_, _) => const SizedBox(width: PrismSpace.sm),
-            itemBuilder: (context, index) {
-              final creator = state.creators[index];
-              return Align(
-                alignment: Alignment.topCenter,
-                child: SizedBox(
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: PrismSpace.pageInsets,
+          clipBehavior: Clip.none,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (int index = 0; index < state.creators.length; index++) ...<Widget>[
+                if (index > 0) const SizedBox(width: PrismSpace.sm),
+                SizedBox(
                   width: cardWidth,
                   child: CreatorDirectoryCard(
-                    creator: creator,
-                    followed: state.followed.contains(creator.uid),
+                    creator: state.creators[index],
+                    followed: state.followed.contains(state.creators[index].uid),
                     source: widget.source,
                   ),
                 ),
-              );
-            },
+              ],
+            ],
           ),
         ),
       ],

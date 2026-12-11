@@ -592,19 +592,17 @@ void main() {
     });
   });
 
-  group('CreatorStatsRepositoryImpl 3-min TTL cache', () {
-    test('caches per ownerUid within TTL, isolates accounts, and expires after 3 minutes', () async {
+  group('CreatorStatsRepositoryImpl TTL cache', () {
+    tearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    test('caches per ownerUid within TTL, isolates accounts, and expires after TTL', () async {
       int calls = 0;
-      String currentOwner = 'alice';
+      app_state.prismUser = profileUser(id: 'alice');
       DateTime clock = DateTime.utc(2026, 10, 21, 12);
-      final repo = CreatorStatsRepositoryImpl.withCaller(
-        () async {
-          calls++;
-          return _statsPayload(views: calls * 10);
-        },
-        ownerUid: () => currentOwner,
-        now: () => clock,
-      );
+      final repo = CreatorStatsRepositoryImpl.withCaller(() async {
+        calls++;
+        return _statsPayload(views: calls * 10);
+      }, clock: () => clock);
 
       final CreatorStats first = await repo.fetch();
       final CreatorStats second = await repo.fetch();
@@ -613,13 +611,13 @@ void main() {
       expect(second.totals[StatsMetric.views], 10);
 
       // Switching accounts misses the cache.
-      currentOwner = 'bob';
+      app_state.prismUser = profileUser(id: 'bob');
       final CreatorStats bobStats = await repo.fetch();
       expect(calls, 2);
       expect(bobStats.totals[StatsMetric.views], 20);
 
-      // Advancing past 3-minute TTL expires bob's cache.
-      clock = clock.add(const Duration(minutes: 3, seconds: 1));
+      // Advancing past TTL expires bob's cache.
+      clock = clock.add(CreatorStatsRepositoryImpl.cacheTtl + const Duration(seconds: 1));
       final CreatorStats bobRefreshed = await repo.fetch();
       expect(calls, 3);
       expect(bobRefreshed.totals[StatsMetric.views], 30);

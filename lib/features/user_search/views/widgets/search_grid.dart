@@ -220,6 +220,7 @@ class _SearchGridState extends State<SearchGrid> {
 
   @override
   void dispose() {
+    cancelPendingTilePrefetches();
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
     super.dispose();
   }

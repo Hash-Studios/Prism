@@ -536,7 +536,6 @@ class _SearchScreenState extends State<SearchScreen> {
                   curve: PrismCurves.enter,
                   alignment: AlignmentDirectional.centerStart,
                   child: AnimatedSwitcher(
-                    key: ValueKey<bool>(isSubmitted),
                     duration: context.motion(const Duration(milliseconds: 220)),
                     reverseDuration: context.motion(const Duration(milliseconds: 100)),
                     switchInCurve: const Interval(100 / 220, 1, curve: PrismCurves.enter),

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -59,6 +60,7 @@ class ProfileCover extends StatelessWidget {
               child: hasCover(artUrl)
                   ? CachedNetworkImage(
                       imageUrl: artUrl!.trim(),
+                      cacheManager: PrismImageCache.instance,
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: double.infinity,
@@ -81,6 +83,7 @@ class ProfileCover extends StatelessWidget {
     final int coverCacheHeight = (screen.height * 0.25 * dpr).round().clamp(240, 720);
     return CachedNetworkImage(
       imageUrl: url!.trim(),
+      cacheManager: PrismImageCache.instance,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,

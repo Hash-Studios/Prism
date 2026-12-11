@@ -33,6 +33,7 @@ export {projectUserProfile, setFollow} from "./profiles";
 export {buildCreatorDirectory, getFollowedBy} from "./creatorDirectory";
 export {onWallAuthoredContentWritten, onSetupAuthoredContentWritten} from "./authoredContentUid";
 export {githubPutFile, githubDeleteFile} from "./githubContent";
+export {requestOwnedUploadUrl, finalizeOwnedUpload} from "./ownedDirectUpload";
 export {onOwnedWallWritten, onR2TombstoneCleanup} from "./ownedAssetDelivery";
 export {awardCoins, spendCoins, processReferral, buyStreakFreeze, unlockPremiumPreview, restoreStreak, claimProSpin, spinWheel} from "./coinsCallables";
 export {progressQuest, openQuestChest, openDailyChest} from "./quests";

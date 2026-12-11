@@ -1891,6 +1891,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "ownedUploadStaging",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "creatorMemberRateDaily",
       "fieldPath": "expireAt",
       "ttl": true,

@@ -536,8 +536,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         _wallGenerationByUid[cursorKey] == generation;
     final String snapshotKey = 'v2::$owner::walls:$uid';
 
-    // Fast-path: if the creator is already known to be blocked, skip firing the Firestore walls query.
+    // Fast-path: if the creator is already known to be blocked, verify once without firing the walls query.
     final BlockedCreators knownBlocked = _userBlockRepository.blockedCreators;
+    Result<List<BlockedUserListRow>>? verifiedBlocked;
     if (knownBlocked is KnownBlockedCreators && knownBlocked.uids.contains(uid)) {
       final blockedResult = await _userBlockRepository.fetchBlockedUsersList();
       if (blockedResult.isFailure) {
@@ -550,10 +551,13 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
       if (blocked.contains(uid)) {
         return Result.success((items: const <PublicProfileWallEntity>[], hasMore: false));
       }
+      verifiedBlocked = blockedResult;
     }
 
-    // Overlap blocked-users verification with the Firestore walls query.
-    final Future<Result<List<BlockedUserListRow>>> blockedFuture = _userBlockRepository.fetchBlockedUsersList();
+    // Overlap blocked-users verification with the Firestore walls query (reusing the verified result if already read).
+    final Future<Result<List<BlockedUserListRow>>> blockedFuture = verifiedBlocked != null
+        ? Future<Result<List<BlockedUserListRow>>>.value(verifiedBlocked)
+        : _userBlockRepository.fetchBlockedUsersList();
     String? queryError;
     List<_WallRow>? fetchedRows;
     final Future<void> queryFuture = _firestoreClient

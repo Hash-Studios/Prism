@@ -6,42 +6,64 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: CreatorStatsRepository)
 class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
-  CreatorStatsRepositoryImpl() : _call = _defaultCall, _ownerUid = _defaultOwnerUid, _now = DateTime.now;
+  CreatorStatsRepositoryImpl() : _call = _callable, _clock = DateTime.now;
 
   @visibleForTesting
-  CreatorStatsRepositoryImpl.withCaller(this._call, {String Function()? ownerUid, DateTime Function()? now})
-    : _ownerUid = ownerUid ?? _defaultOwnerUid,
-      _now = now ?? DateTime.now;
+  CreatorStatsRepositoryImpl.withCaller(this._call, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
-  static const Duration _cacheTtl = Duration(minutes: 3);
+  /// Matches the server-side 5-minute snapshot cache (`CACHE_MS = 5 * 60000`).
+  static const Duration cacheTtl = Duration(minutes: 5);
 
   final Future<Object?> Function() _call;
-  final String Function() _ownerUid;
-  final DateTime Function() _now;
-  final Map<String, ({CreatorStats stats, DateTime expiresAt})> _cache =
-      <String, ({CreatorStats stats, DateTime expiresAt})>{};
+  final DateTime Function() _clock;
+  final Map<String, _CachedCreatorStats> _cache = <String, _CachedCreatorStats>{};
+  final Map<String, Future<CreatorStats>> _inFlight = <String, Future<CreatorStats>>{};
 
-  static Future<Object?> _defaultCall() async =>
+  static Future<Object?> _callable() async =>
       (await appFunctions.httpsCallable('getCreatorStats').call<Object?>(<String, Object?>{})).data;
 
-  static String _defaultOwnerUid() => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   @override
-  Future<CreatorStats> fetch() async {
-    final String owner = _ownerUid();
-    if (owner.isNotEmpty) {
-      final ({CreatorStats stats, DateTime expiresAt})? hit = _cache[owner];
-      if (hit != null && _now().isBefore(hit.expiresAt)) {
-        return hit.stats;
+  Future<CreatorStats> fetch({bool forceRefresh = false}) {
+    final String uid = _viewerUid;
+    final DateTime now = _clock();
+    if (!forceRefresh) {
+      final _CachedCreatorStats? cached = _cache[uid];
+      if (cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
+        return Future<CreatorStats>.value(cached.stats);
       }
-      _cache.remove(owner);
     }
+    final Future<CreatorStats>? existing = _inFlight[uid];
+    if (existing != null) return existing;
+
+    late final Future<CreatorStats> request;
+    request = _fetchRemote(uid).whenComplete(() {
+      if (identical(_inFlight[uid], request)) {
+        _inFlight.remove(uid);
+      }
+    });
+    _inFlight[uid] = request;
+    return request;
+  }
+
+  Future<CreatorStats> _fetchRemote(String uid) async {
     final CreatorStats stats = parseCreatorStats(await _call());
-    if (owner.isNotEmpty && _ownerUid() == owner) {
-      _cache[owner] = (stats: stats, expiresAt: _now().add(_cacheTtl));
+    if (_viewerUid == uid) {
+      _cache[uid] = _CachedCreatorStats(stats: stats, cachedAt: _clock());
     }
     return stats;
   }
+
+  @visibleForTesting
+  void clearCache() => _cache.clear();
+}
+
+class _CachedCreatorStats {
+  const _CachedCreatorStats({required this.stats, required this.cachedAt});
+
+  final CreatorStats stats;
+  final DateTime cachedAt;
 }
 
 T _read<T>(Object? value) {

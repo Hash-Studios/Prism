@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -17,22 +19,26 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: CreatorDirectoryRepository)
 class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
-  CreatorDirectoryRepositoryImpl(this._firestore, this._blocks) : _call = _callable;
+  CreatorDirectoryRepositoryImpl(this._firestore, this._blocks) : _call = _callable, _clock = DateTime.now;
 
   @visibleForTesting
-  CreatorDirectoryRepositoryImpl.withCaller(this._firestore, this._blocks, this._call);
+  CreatorDirectoryRepositoryImpl.withCaller(this._firestore, this._blocks, this._call, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   static const String _collection = 'creatorDirectory';
   static const int _inLimit = 30;
   static const Duration _cacheTtl = Duration(minutes: 5);
-  static const int _followedByCacheSize = 64;
+  static const Duration followedByCacheTtl = Duration(minutes: 3);
+  static const int _maxFollowedByEntries = 64;
   static const int _similarCacheSize = 32;
   static const int _defaultPageCacheSize = 8;
 
   final FirestoreClient _firestore;
   final UserBlockRepository _blocks;
   final Future<Object?> Function(String name, Map<String, Object?> data) _call;
-  final Map<String, _CachedEntry<FollowedBy>> _followedByCache = <String, _CachedEntry<FollowedBy>>{};
+  final DateTime Function() _clock;
+  final LinkedHashMap<String, _CachedFollowedBy> _followedByCache = LinkedHashMap<String, _CachedFollowedBy>();
+  final Map<String, Future<FollowedBy>> _inFlightFollowedBy = <String, Future<FollowedBy>>{};
   final Map<String, _CachedEntry<List<DirectoryCreator>>> _similarCache =
       <String, _CachedEntry<List<DirectoryCreator>>>{};
   final Map<String, _CachedPage> _defaultPageCache = <String, _CachedPage>{};
@@ -200,15 +206,10 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     );
     if (visible.isEmpty) return const <DirectoryCreator>[];
 
-    // Overlap followed-state check with wall hydration.
-    final (Set<String> followed, List<DirectoryCreator> hydrated) = await (
-      followedAmong(visible.map((e) => e.uid).toList(growable: false)),
-      _withWalls(visible),
-    ).wait;
-    final List<DirectoryCreator> creators = hydrated
-        .where((c) => !followed.contains(c.uid))
-        .take(limit)
-        .toList(growable: false);
+    final Set<String> followed = await followedAmong(visible.map((e) => e.uid).toList(growable: false));
+    final List<DirectoryCreator> creators = await _withWalls(
+      visible.where((e) => !followed.contains(e.uid)).take(limit).toList(growable: false),
+    );
     if (!_sameViewer(viewer)) return const <DirectoryCreator>[];
     if (creatorFollowChanges.version == followVersion) {
       _writeCache(_similarCache, cacheKey, creators, _similarCacheSize);
@@ -217,31 +218,78 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
   }
 
   @override
-  Future<FollowedBy> followedBy(String creatorUid) async {
+  Future<FollowedBy> followedBy(String creatorUid, {bool forceRefresh = false}) {
     final String viewer = _viewer;
-    if (viewer.isEmpty || creatorUid.isEmpty || creatorUid == viewer) return FollowedBy.none;
+    if (viewer.isEmpty || creatorUid.isEmpty || creatorUid == viewer) {
+      return Future<FollowedBy>.value(FollowedBy.none);
+    }
+    final String key = '$viewer|$creatorUid';
     final int followVersion = creatorFollowChanges.version;
-    final String cacheKey = '$viewer::$creatorUid::$followVersion';
-    final FollowedBy? cached = _readCache(_followedByCache, cacheKey);
-    if (cached != null) return cached;
+    final DateTime now = _clock();
+    if (!forceRefresh) {
+      final _CachedFollowedBy? cached = _followedByCache[key];
+      if (cached != null) {
+        if (cached.followVersion == followVersion && now.difference(cached.cachedAt) <= followedByCacheTtl) {
+          _followedByCache.remove(key);
+          _followedByCache[key] = cached;
+          return Future<FollowedBy>.value(cached.value);
+        }
+        _followedByCache.remove(key);
+      }
+    }
+    final Future<FollowedBy>? existing = _inFlightFollowedBy[key];
+    if (existing != null) return existing;
 
+    late final Future<FollowedBy> request;
+    request = _loadFollowedBy(viewer: viewer, creatorUid: creatorUid, key: key, followVersion: followVersion)
+        .whenComplete(() {
+          if (identical(_inFlightFollowedBy[key], request)) {
+            _inFlightFollowedBy.remove(key);
+          }
+        });
+    _inFlightFollowedBy[key] = request;
+    return request;
+  }
+
+  void invalidateFollowedBy([String? creatorUid]) {
+    if (creatorUid == null) {
+      _followedByCache.clear();
+      return;
+    }
+    _followedByCache.removeWhere((String key, _) => key.endsWith('|$creatorUid'));
+  }
+
+  Future<FollowedBy> _loadFollowedBy({
+    required String viewer,
+    required String creatorUid,
+    required String key,
+    required int followVersion,
+  }) async {
     final Object? raw = await _call('getFollowedBy', <String, Object?>{'creatorUid': creatorUid});
     if (!_sameViewer(viewer)) return FollowedBy.none;
-    if (raw is! Map) return FollowedBy.none;
-    final Object? count = raw['count'];
-    final Object? people = raw['people'];
-    final FollowedBy result = FollowedBy(
-      count: count is num ? count.toInt() : 0,
-      people: people is List
-          ? <FollowedByPerson>[
-              for (final Object? p in people)
-                if (p is Map && p['name'] is String && (p['name']! as String).isNotEmpty)
-                  (name: p['name']! as String, photoUrl: p['photo'] is String ? p['photo']! as String : ''),
-            ]
-          : const <FollowedByPerson>[],
-    );
+    final FollowedBy result;
+    if (raw is! Map) {
+      result = FollowedBy.none;
+    } else {
+      final Object? count = raw['count'];
+      final Object? people = raw['people'];
+      result = FollowedBy(
+        count: count is num ? count.toInt() : 0,
+        people: people is List
+            ? <FollowedByPerson>[
+                for (final Object? p in people)
+                  if (p is Map && p['name'] is String && (p['name']! as String).isNotEmpty)
+                    (name: p['name']! as String, photoUrl: p['photo'] is String ? p['photo']! as String : ''),
+              ]
+            : const <FollowedByPerson>[],
+      );
+    }
     if (creatorFollowChanges.version == followVersion) {
-      _writeCache(_followedByCache, cacheKey, result, _followedByCacheSize);
+      _followedByCache.remove(key);
+      if (_followedByCache.length >= _maxFollowedByEntries) {
+        _followedByCache.remove(_followedByCache.keys.first);
+      }
+      _followedByCache[key] = _CachedFollowedBy(value: result, cachedAt: _clock(), followVersion: followVersion);
     }
     return result;
   }
@@ -348,4 +396,12 @@ class _CachedPage {
   final CreatorPage page;
   final Set<String>? blockedUids;
   final DateTime expiresAt;
+}
+
+class _CachedFollowedBy {
+  const _CachedFollowedBy({required this.value, required this.cachedAt, required this.followVersion});
+
+  final FollowedBy value;
+  final DateTime cachedAt;
+  final int followVersion;
 }

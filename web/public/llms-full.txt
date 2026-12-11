@@ -4,7 +4,7 @@ Prism Wallpapers is an open-source wallpaper discovery and personalization app f
 
 ## Website and product
 
-The homepage introduces the product and links into wallpaper discovery. The About page describes the project; Contact lists email and community channels; Privacy and Terms explain user-facing policies. Pricing information is published at [/pricing.md](/pricing.md).
+The homepage introduces the product and links into wallpaper discovery. The About page describes the project; Contact lists email and community channels; Privacy and Terms explain user-facing policies. Download links for the App Store, Google Play, and the Android APK are at [/download](/download). Pricing information is published at [/pricing.md](/pricing.md).
 
 ## Developers and agents
 

@@ -15,6 +15,7 @@ import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
+import 'package:Prism/data/upload/upload_image_encoder.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/public_profile/views/widgets/edit_profile_header.dart';
 import 'package:Prism/features/public_profile/views/widgets/edit_profile_link_field.dart';
@@ -23,7 +24,6 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -34,6 +34,32 @@ import 'package:path/path.dart' as path;
 @visibleForTesting
 String uploadFileName(String uid, String basename, {int? epochMs}) =>
     '${uid}_${epochMs ?? DateTime.now().millisecondsSinceEpoch}_$basename';
+
+/// Encodes and uploads a profile avatar or cover as EXIF-stripped WebP under a unique path with `purpose: 'profile'`.
+@visibleForTesting
+Future<String> uploadProfileImage({
+  required File file,
+  required int minWidth,
+  required String ownerId,
+  required bool Function() ownsSession,
+  Future<EncodedUploadImage> Function(File file, {required int minWidth}) encode = encodeUploadWebpFile,
+  GitHubContentApi? githubApi,
+  int? epochMs,
+}) async {
+  final EncodedUploadImage encoded = await encode(file, minWidth: minWidth);
+  if (!ownsSession()) throw StateError('The profile session changed during image compression.');
+  final String rawBasename = path.basename(file.path);
+  final String basename = encoded.format == CompressFormat.webp ? webpUploadBasename(rawBasename) : rawBasename;
+  final String fileName = uploadFileName(ownerId, basename, epochMs: epochMs);
+  final GitHubContent value = await (githubApi ?? GitHubContentApi()).putFile(
+    repo: Env.normalize(Env.ghRepoWalls),
+    message: fileName,
+    contentBase64: base64Encode(encoded.bytes),
+    path: fileName,
+    purpose: 'profile',
+  );
+  return value.downloadUrl!;
+}
 
 /// The photo on the signed-in Firebase user. Google sign-in keeps it equal to the Google account photo.
 @visibleForTesting
@@ -117,29 +143,13 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     }
   }
 
-  Future<Uint8List> compressFile(File file, {required int minWidth}) async {
-    final result = await FlutterImageCompress.compressWithFile(file.absolute.path, minWidth: minWidth, quality: 85);
-    return result!;
-  }
-
   /// Uploads [file] under a name no other user or upload can share and returns its download URL.
   Future<String> _uploadImage(
     File file, {
     required int minWidth,
     required String ownerId,
     required bool Function() ownsSession,
-  }) async {
-    final Uint8List compressed = await compressFile(file, minWidth: minWidth);
-    if (!ownsSession()) throw StateError('The profile session changed during image compression.');
-    final String fileName = uploadFileName(ownerId, path.basename(file.path));
-    final value = await GitHubContentApi().putFile(
-      repo: Env.normalize(Env.ghRepoWalls),
-      message: fileName,
-      contentBase64: base64Encode(compressed),
-      path: fileName,
-    );
-    return value.downloadUrl!;
-  }
+  }) => uploadProfileImage(file: file, minWidth: minWidth, ownerId: ownerId, ownsSession: ownsSession);
 
   /// Asks before removing [removeWhat], then runs [remove].
   Future<void> _confirmRemove(Future<void> Function() remove, String removeWhat, {String? title}) async {
@@ -156,7 +166,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
 
   /// Runs a field removal optimistically at 0ms, serializes the Firestore write, and rolls back on failure.
   Future<void> _runOptimisticRemoval({
-    required Map<String, dynamic> firestoreData,
+    required Map<String, dynamic> Function() buildFirestoreData,
     required String sourceTag,
     required VoidCallback applyOptimistic,
     required VoidCallback rollback,
@@ -178,7 +188,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     try {
       await previous;
       if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
-      await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, firestoreData, sourceTag: sourceTag);
+      await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, buildFirestoreData(), sourceTag: sourceTag);
     } catch (e) {
       logger.d(e.toString());
       if (identical(app_state.prismUser, user) && user.id == ownerId) {
@@ -201,10 +211,14 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     final String previousPhoto = app_state.prismUser.profilePhoto;
     final String photo = photoOrPlaceholder(signedInAccountPhoto());
     return _runOptimisticRemoval(
-      firestoreData: <String, dynamic>{'profilePhoto': photo},
+      buildFirestoreData: () => <String, dynamic>{'profilePhoto': photo},
       sourceTag: 'profile.edit.removePhoto',
       applyOptimistic: () => app_state.prismUser.profilePhoto = photo,
-      rollback: () => app_state.prismUser.profilePhoto = previousPhoto,
+      rollback: () {
+        if (app_state.prismUser.profilePhoto == photo) {
+          app_state.prismUser.profilePhoto = previousPhoto;
+        }
+      },
     );
   }
 
@@ -213,7 +227,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     final File? previousFile = _cover;
     final bool previousEdit = coverEdit;
     return _runOptimisticRemoval(
-      firestoreData: <String, dynamic>{'coverPhoto': null},
+      buildFirestoreData: () => <String, dynamic>{'coverPhoto': null},
       sourceTag: 'profile.edit.removeCoverPhoto',
       applyOptimistic: () {
         _cover = null;
@@ -221,9 +235,11 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         app_state.prismUser.coverPhoto = null;
       },
       rollback: () {
-        _cover = previousFile;
-        coverEdit = previousEdit;
-        app_state.prismUser.coverPhoto = previousCover;
+        if (app_state.prismUser.coverPhoto == null) {
+          _cover = previousFile;
+          coverEdit = previousEdit;
+          app_state.prismUser.coverPhoto = previousCover;
+        }
       },
     );
   }
@@ -233,7 +249,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     final String previousText = bioController.text;
     final bool previousEdit = bioEdit;
     return _runOptimisticRemoval(
-      firestoreData: <String, dynamic>{'bio': ''},
+      buildFirestoreData: () => <String, dynamic>{'bio': ''},
       sourceTag: 'profile.edit.clearBio',
       applyOptimistic: () {
         bioController.text = '';
@@ -241,39 +257,50 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         app_state.prismUser.bio = '';
       },
       rollback: () {
-        bioController.text = previousText;
-        bioEdit = previousEdit;
-        app_state.prismUser.bio = previousBio;
+        if (app_state.prismUser.bio.isEmpty) {
+          if (bioController.text.isEmpty) bioController.text = previousText;
+          bioEdit = previousEdit;
+          app_state.prismUser.bio = previousBio;
+        }
       },
     );
   }
 
   Future<void> _removeLink() {
     final String linkName = _link.name;
-    final Map<String, String> previousLinks = Map<String, String>.from(app_state.prismUser.links);
+    final String? previousSavedLink = app_state.prismUser.links[linkName];
     final String previousValue = _linkValues[linkName] ?? '';
     final String? previousInvalid = _invalidLinks[linkName];
     final String previousText = linkController.text;
-    final bool previousEdit = linkEdit;
-    final Map<String, String> nextLinks = Map<String, String>.from(app_state.prismUser.links)..remove(linkName);
     return _runOptimisticRemoval(
-      firestoreData: <String, dynamic>{'links': nextLinks},
+      // Build the payload right before sending so any earlier failed removal rollback is reflected.
+      buildFirestoreData: () => <String, dynamic>{'links': Map<String, String>.from(app_state.prismUser.links)},
       sourceTag: 'profile.edit.removeLink',
       applyOptimistic: () {
         linkController.text = '';
         _linkValues[linkName] = '';
         _invalidLinks.remove(linkName);
+        final Map<String, String> nextLinks = Map<String, String>.from(app_state.prismUser.links)..remove(linkName);
         app_state.prismUser.links = nextLinks;
         linkEdit = _linkValues.entries.any(
           (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
         );
       },
       rollback: () {
-        app_state.prismUser.links = previousLinks;
-        _linkValues[linkName] = previousValue;
-        if (previousInvalid != null) _invalidLinks[linkName] = previousInvalid;
-        if (_link.name == linkName) linkController.text = previousText;
-        linkEdit = previousEdit;
+        // Restore only this key so concurrent removals of other links stay intact.
+        if (previousSavedLink != null && !app_state.prismUser.links.containsKey(linkName)) {
+          final Map<String, String> restored = Map<String, String>.from(app_state.prismUser.links)
+            ..[linkName] = previousSavedLink;
+          app_state.prismUser.links = restored;
+        }
+        if ((_linkValues[linkName] ?? '').isEmpty) {
+          _linkValues[linkName] = previousValue;
+          if (previousInvalid != null) _invalidLinks[linkName] = previousInvalid;
+          if (_link.name == linkName) linkController.text = previousText;
+        }
+        linkEdit = _linkValues.entries.any(
+          (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
+        );
       },
     );
   }
@@ -329,13 +356,18 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         return;
       }
 
+      final String? optimisticBio = updates['bio'] as String?;
+      final String? optimisticName = updates['name'] as String?;
+      final Map<String, String>? optimisticLinks = updates['links'] == null
+          ? null
+          : Map<String, String>.from(updates['links'] as Map<String, String>);
       final String previousName = user.name;
       final String previousBio = user.bio;
       final Map<String, String> previousLinks = Map<String, String>.from(user.links);
 
-      if (updates['bio'] != null) user.bio = updates['bio'] as String;
-      if (updates['name'] != null) user.name = updates['name'] as String;
-      if (updates['links'] != null) user.links = Map<String, String>.from(updates['links'] as Map<String, String>);
+      if (optimisticBio != null) user.bio = optimisticBio;
+      if (optimisticName != null) user.name = optimisticName;
+      if (optimisticLinks != null) user.links = Map<String, String>.from(optimisticLinks);
       unawaited(app_state.persistPrismUser());
 
       if (mounted) {
@@ -357,9 +389,27 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         } catch (e) {
           logger.d(e.toString());
           if (identical(app_state.prismUser, user) && user.id == ownerId) {
-            user.name = previousName;
-            user.bio = previousBio;
-            user.links = previousLinks;
+            // Roll back only keys written by this save whose current value still matches our optimistic value.
+            if (optimisticName != null && user.name == optimisticName) {
+              user.name = previousName;
+            }
+            if (optimisticBio != null && user.bio == optimisticBio) {
+              user.bio = previousBio;
+            }
+            if (optimisticLinks != null) {
+              final Map<String, String> mergedLinks = Map<String, String>.from(user.links);
+              optimisticLinks.forEach((String key, String value) {
+                if (mergedLinks[key] == value) {
+                  final String? prev = previousLinks[key];
+                  if (prev == null) {
+                    mergedLinks.remove(key);
+                  } else {
+                    mergedLinks[key] = prev;
+                  }
+                }
+              });
+              user.links = mergedLinks;
+            }
             unawaited(app_state.persistPrismUser());
             toasts.error(l10n.coreProfileSaveFailed);
           }

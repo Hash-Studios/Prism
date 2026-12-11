@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -34,6 +35,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
   bool _hasMore = true;
   int _feedGeneration = 0;
   static const int _pageSize = 24;
+  static const int _whereInLimit = 30;
+  static const int _maxConcurrentCanonicalBatches = 4;
   static const int _feedTtlHours = 6;
   static const Duration _queryTimeout = Duration(seconds: 10);
 
@@ -301,6 +304,79 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       return Result.success(wall);
     } catch (error, stackTrace) {
       logger.e('[PrismWallpaperRepository] canonical lookup failed', error: error, stackTrace: stackTrace);
+      return Result.error(_lookupFailure(error));
+    }
+  }
+
+  /// Loads canonical reviewed walls for [wallIds] in `whereIn(30)` batches.
+  ///
+  /// Uses [FirestoreCachePolicy.serverOnly] like [fetchCanonicalById], so an offline SDK cache read
+  /// never reports a wall as missing. Hides blocked creators and omits any wall id whose identity is
+  /// ambiguous (multiple docs sharing one `id`).
+  Future<Result<Map<String, PrismWallpaper>>> fetchCanonicalByIds(Iterable<String> wallIds) async {
+    final List<String> uniqueIds = wallIds
+        .map((String id) => id.trim())
+        .where((String id) => id.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    if (uniqueIds.isEmpty) return Result.success(const <String, PrismWallpaper>{});
+    final Set<String> requestedIds = uniqueIds.toSet();
+
+    try {
+      final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+      blockedFuture.ignore();
+
+      final List<List<String>> chunks = <List<String>>[
+        for (int start = 0; start < uniqueIds.length; start += _whereInLimit)
+          uniqueIds.sublist(start, math.min(start + _whereInLimit, uniqueIds.length)),
+      ];
+
+      final List<List<_PrismRow>> batches = List<List<_PrismRow>>.filled(chunks.length, const <_PrismRow>[]);
+      int nextChunk = 0;
+      Future<void> runWorker() async {
+        while (nextChunk < chunks.length) {
+          final int chunkIndex = nextChunk++;
+          final List<String> batch = chunks[chunkIndex];
+          batches[chunkIndex] = await _firestoreClient
+              .query<_PrismRow>(
+                FirestoreQuerySpec(
+                  collection: FirebaseCollections.walls,
+                  sourceTag: 'PrismWallpaperRepository.fetchCanonicalByIds',
+                  filters: <FirestoreFilter>[
+                    FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),
+                    const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+                  ],
+                  cachePolicy: FirestoreCachePolicy.serverOnly,
+                ),
+                (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
+              )
+              .timeout(_queryTimeout);
+        }
+      }
+
+      await Future.wait(
+        List<Future<void>>.generate(math.min(_maxConcurrentCanonicalBatches, chunks.length), (_) => runWorker()),
+      );
+
+      final BlockedCreators blocked = await blockedFuture;
+      final Map<String, List<_PrismRow>> rowsById = <String, List<_PrismRow>>{};
+      for (final _PrismRow row in batches.expand((List<_PrismRow> b) => b)) {
+        final String resolvedId = row.doc.id.isNotEmpty ? row.doc.id : row.docId;
+        if (!requestedIds.contains(resolvedId)) continue;
+        (rowsById[resolvedId] ??= <_PrismRow>[]).add(row);
+      }
+
+      final Map<String, PrismWallpaper> resolved = <String, PrismWallpaper>{};
+      for (final MapEntry<String, List<_PrismRow>> entry in rowsById.entries) {
+        if (entry.value.length != 1) continue;
+        final _PrismRow row = entry.value.single;
+        final PrismWallpaper wall = row.doc.toDomain(docId: row.docId);
+        if (BlockedCreatorsFilter.hidesCreatorUid(wall.core.authorUid, blocked)) continue;
+        resolved[entry.key] = wall;
+      }
+      return Result.success(resolved);
+    } catch (error, stackTrace) {
+      logger.e('[PrismWallpaperRepository] batched canonical lookup failed', error: error, stackTrace: stackTrace);
       return Result.error(_lookupFailure(error));
     }
   }

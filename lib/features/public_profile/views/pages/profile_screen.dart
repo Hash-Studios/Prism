@@ -7,6 +7,7 @@ import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/profile_links.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -641,6 +642,7 @@ class _ProfileChildState extends State<_ProfileChild> {
       child: hasUserPhoto
           ? CachedNetworkImage(
               imageUrl: safeUserPhoto,
+              cacheManager: PrismImageCache.instance,
               width: 78,
               height: 78,
               memCacheWidth: avatarCachePx,

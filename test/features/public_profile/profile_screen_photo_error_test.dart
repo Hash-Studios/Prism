@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -53,12 +54,12 @@ void main() {
   Future<void> pumpProfile(WidgetTester tester, String photo, {Object? imageError}) async {
     final imageLoad = Completer<ImageInfo>();
     if (imageError != null) {
-      final Object key = await ResizeImage(
-        CachedNetworkImageProvider(photo),
+      final Object cacheKey = await ResizeImage(
+        CachedNetworkImageProvider(photo, cacheManager: PrismImageCache.instance),
         width: 78,
         height: 78,
       ).obtainKey(ImageConfiguration.empty);
-      PaintingBinding.instance.imageCache.putIfAbsent(key, () => OneFrameImageStreamCompleter(imageLoad.future));
+      PaintingBinding.instance.imageCache.putIfAbsent(cacheKey, () => OneFrameImageStreamCompleter(imageLoad.future));
     }
     app_state.prismUser = profileUser(id: 'me', profilePhoto: photo);
     tester.view.physicalSize = const Size(800, 2400);

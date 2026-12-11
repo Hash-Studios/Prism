@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/logger/logger.dart';
@@ -30,7 +32,16 @@ Future<File> renderShareCardFile(
       if (wallpaperProvider != null) {
         provider = wallpaperProvider;
       } else {
-        final File source = await WallpaperService.resolveToLocalFile(content.imageUrl);
+        File? cached = await OfflineAssetStore.instance.lookup(content.imageUrl);
+        if (cached == null && content.imageUrl.startsWith('http')) {
+          try {
+            final File? thumbCached = (await PrismImageCache.instance.getFileFromCache(content.imageUrl))?.file;
+            if (thumbCached != null && await thumbCached.exists() && await thumbCached.length() > 0) {
+              cached = thumbCached;
+            }
+          } catch (_) {}
+        }
+        final File source = cached ?? await WallpaperService.resolveToLocalFile(content.imageUrl);
         provider = FileImage(source);
       }
       return resolveImage(

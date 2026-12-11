@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
@@ -11,6 +12,7 @@ import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
@@ -20,6 +22,19 @@ const String _restartMessage = 'Close and reopen Prism to finish updating.';
 const String _sheetMessage = 'A new version of Prism is available.';
 const String _updateLabel = 'Update Prism';
 const String _notNowLabel = 'Not now';
+const MethodChannel _urlLauncherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+final List<String> _launchedUrls = <String>[];
+
+void _mockUrlLauncher() {
+  _launchedUrls.clear();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_urlLauncherChannel, (
+    MethodCall call,
+  ) async {
+    final Object? url = (call.arguments as Map<Object?, Object?>?)?['url'];
+    if (call.method == 'launch' && url is String) _launchedUrls.add(url);
+    return true;
+  });
+}
 
 class _NestedDashboard extends StatelessWidget {
   const _NestedDashboard({required this.controller, required this.storeUpdate});
@@ -109,6 +124,7 @@ void main() {
   late StoreUpdate storeUpdate;
 
   setUp(() {
+    _mockUrlLauncher();
     StartupModalSlot.reset();
     updater = _FakeCodePushUpdater();
     settings = SettingsLocalDataSource(InMemoryLocalStore());
@@ -120,6 +136,13 @@ void main() {
     );
     paywall = ValueNotifier<bool>(false);
     storeUpdate = StoreUpdate.none;
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _urlLauncherChannel,
+      null,
+    );
   });
 
   Future<void> pumpApp(WidgetTester tester) async {
@@ -261,4 +284,26 @@ void main() {
       expect(StartupModalSlot.shown.value, isFalse);
     }
   });
+
+  testWidgets('tapping Update Prism launches Play Store on Android', (tester) async {
+    storeUpdate = StoreUpdate.suggested;
+    await pumpApp(tester);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(_updateLabel));
+    await tester.pumpAndSettle();
+
+    expect(_launchedUrls, <String>[playStoreUrl]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('tapping Update Prism launches App Store on iOS', (tester) async {
+    storeUpdate = StoreUpdate.suggested;
+    await pumpApp(tester);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(_updateLabel));
+    await tester.pumpAndSettle();
+
+    expect(_launchedUrls, <String>[appStoreUrl]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

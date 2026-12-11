@@ -1,6 +1,6 @@
 import { GITHUB_URL } from "@/lib/site-config";
 
-export const RELEASES_API = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=10";
+export const RELEASES_API = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3";
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const LATEST_RELEASE_URL = `${GITHUB_URL}/releases/latest`;
 export const CACHE_KEY = "prism.apkRelease.v1";

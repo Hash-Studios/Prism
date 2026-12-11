@@ -209,27 +209,10 @@ class PaywallOrchestrator {
     try {
       await PurchasesService.instance.ensureConfigured(requestedUserId).timeout(_loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
-      final (placementOffering, offerings) = await (
-        PurchasesService.instance.getCurrentOfferingForPlacement(placement).timeout(_loadTimeout),
-        PurchasesService.instance.getOfferings().timeout(_loadTimeout),
-      ).wait;
+      final Offerings? offerings = await PurchasesService.instance.getOfferings().timeout(_loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
       // Never substitute legacy pricing when the v3 catalog is unavailable.
       final Offering? offering = offerings?.all[PurchaseConstants.offeringV3Default];
-      if (offering != null &&
-          placementOffering != null &&
-          placementOffering.identifier != PurchaseConstants.offeringV3Default) {
-        analytics.track(
-          PaywallResultEvent(
-            source: source,
-            placement: placement,
-            result: PaywallResultValue.placementOverriddenToV3,
-            placementOffering: placementOffering.identifier,
-            selectedOffering: offering.identifier,
-            rcOrFallback: RcOrFallbackValue.rc,
-          ),
-        );
-      }
       if (offering == null) {
         analytics.track(
           PaywallResultEvent(
@@ -569,6 +552,7 @@ class PaywallOrchestrator {
       permissionRequest
           .then((_) async {
             if (!isCurrentAccount()) return;
+            PurchasesService.instance.invalidateAppliedCustomerInfo();
             await PurchasesService.instance.checkAndPersistPremium();
           })
           .catchError((Object error, StackTrace stackTrace) {
