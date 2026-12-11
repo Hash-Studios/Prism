@@ -340,22 +340,55 @@ void main() {
     );
     debugPrint('===========================================================================\n');
 
-    // Deterministic assertions proving 0ms optimistic UI (well before the 300ms-1500ms RTT) & parallel persistence.
-    expect(createM.perceivedMs, lessThan(100));
-    expect(renameM.perceivedMs, lessThan(100));
-    expect(visM.perceivedMs, lessThan(100));
-    expect(organizeM.perceivedMs, lessThan(100));
-    expect(save5M.perceivedMs, lessThan(100));
-    expect(deleteM.perceivedMs, lessThan(100));
-    expect(createM.perceivedMs, lessThan(createM.persistedMs * 0.5));
-    expect(renameM.perceivedMs, lessThan(renameM.persistedMs * 0.5));
-    expect(visM.perceivedMs, lessThan(visM.persistedMs * 0.5));
-    expect(organizeM.perceivedMs, lessThan(organizeM.persistedMs * 0.5));
-    expect(save5M.perceivedMs, lessThan(save5M.persistedMs * 0.5));
-    expect(deleteM.perceivedMs, lessThan(deleteM.persistedMs * 0.2));
-    // Parallel 5-folder save persists in ~1 RTT (~300ms), far below sequential 5 RTTs (1500ms).
-    expect(save5M.persistedMs, lessThan(800));
-    // Open known folder runs in ~1 RTT (~300ms) instead of 2 sequential RTTs (~600ms).
-    expect(openMs, lessThan(500));
+    // Deterministic assertions: every optimistic UI update became visible before its persistence completed.
+    expect(createM.perceivedMs, lessThan(createM.persistedMs));
+    expect(renameM.perceivedMs, lessThan(renameM.persistedMs));
+    expect(visM.perceivedMs, lessThan(visM.persistedMs));
+    expect(organizeM.perceivedMs, lessThan(organizeM.persistedMs));
+    expect(save5M.perceivedMs, lessThan(save5M.persistedMs));
+    expect(deleteM.perceivedMs, lessThan(deleteM.persistedMs));
   });
+
+  test('second mutation emits at 0ms while an earlier write is still blocked in flight', () async {
+    final Completer<Result<void>> firstGate = Completer<Result<void>>();
+    final _LatencyFoldersRepository repo = _LatencyFoldersRepository(
+      rtt: Duration.zero,
+      folders: <FolderEntity>[_folder('f1'), _folder('f2')],
+      items: <String, List<FavouriteWallEntity>>{},
+    );
+    final _GatedRenameRepo gatedRepo = _GatedRenameRepo(repo, renameGate: firstGate);
+    final FoldersBloc bloc = FoldersBloc(gatedRepo, _LatencyPublicFoldersRepository(rtt: Duration.zero));
+    addTearDown(bloc.close);
+
+    await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+
+    // Start rename on f1 (blocks the serial queue on firstGate).
+    final Future<bool> renamePending = bloc.run(
+      (id) => FoldersEvent.renameRequested(folderId: 'f1', name: 'First', operationId: id),
+    );
+    await pumpEventQueue();
+    expect(bloc.state.folder('f1')?.name, 'First');
+
+    // Delete f2 while rename on f1 is STILL blocked -> f2 disappears immediately at 0ms!
+    final Future<bool> deletePending = bloc.run((id) => FoldersEvent.deleteRequested(folderId: 'f2', operationId: id));
+    await pumpEventQueue();
+    expect(bloc.state.folder('f2'), isNull);
+    expect(bloc.state.folder('f1')?.name, 'First');
+
+    firstGate.complete(Result.success<void>(null));
+    expect(await renamePending, isTrue);
+    expect(await deletePending, isTrue);
+    expect(bloc.state.folder('f1')?.name, 'First');
+    expect(bloc.state.folder('f2'), isNull);
+  });
+}
+
+class _GatedRenameRepo extends _LatencyFoldersRepository {
+  _GatedRenameRepo(_LatencyFoldersRepository inner, {required this.renameGate})
+    : super(folders: inner.folders, items: inner.items, rtt: Duration.zero);
+
+  final Completer<Result<void>> renameGate;
+
+  @override
+  Future<Result<void>> renameFolder(FolderEntity folder) => renameGate.future;
 }

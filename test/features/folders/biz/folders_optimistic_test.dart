@@ -585,8 +585,8 @@ void main() {
 
     expect(await bloc.run((id) => FoldersEvent.smartFolderUpserted(folder: smartFolder, operationId: id)), isTrue);
 
-    // Zero fetchFolders calls, other folder cache preserved, smart folder items loaded!
-    expect(repo.fetchFoldersCalls, fetchFoldersBefore);
+    // Reconciles server-normalised folder metadata while preserving other folder caches!
+    expect(repo.fetchFoldersCalls, fetchFoldersBefore + 1);
     expect(bloc.state.folder('smart-1')?.itemCount, 2);
     expect(bloc.state.items['smart-1']?.map((w) => w.id), <String>['s1', 's2']);
     expect(bloc.state.items['other']?.map((w) => w.id), <String>['w-other']);
