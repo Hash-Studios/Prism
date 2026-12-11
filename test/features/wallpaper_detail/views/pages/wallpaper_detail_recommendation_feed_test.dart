@@ -66,7 +66,7 @@ void main() {
     getIt.registerSingleton<TasteSignalStore>(TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore())));
     getIt.registerFactory<WallpaperDetailBloc>(() {
       final bloc = _MockDetailBloc();
-      final initialState = initialStates.removeAt(0);
+      final initialState = initialStates.isEmpty ? const WallpaperDetailInitial() : initialStates.removeAt(0);
       whenListen(bloc, bloc.states.stream, initialState: initialState);
       blocs.add(bloc);
       return bloc;

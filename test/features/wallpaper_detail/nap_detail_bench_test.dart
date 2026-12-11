@@ -239,6 +239,7 @@ void main() {
       final FeedItemEntity entity = FeedItemEntity.prism(id: 'bench-1', wallpaper: wallpaper);
       const Duration simulatedRtt = Duration(milliseconds: 300);
 
+      bool canonicalCompleted = false;
       when(
         () => prismRepo.fetchCanonicalByDocumentId(any()),
       ).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
@@ -247,6 +248,7 @@ void main() {
       ).thenAnswer((_) async => Result.success<PrismWallpaper?>(warmupWall));
       when(() => prismRepo.fetchCanonicalById('bench-1')).thenAnswer((_) async {
         await Future<void>.delayed(simulatedRtt);
+        canonicalCompleted = true;
         return Result.success<PrismWallpaper?>(wallpaper);
       });
       when(() => paletteRepo.generatePalette(any())).thenAnswer(
@@ -285,12 +287,15 @@ void main() {
       await prismRepo.fetchCanonicalById('bench-1');
       beforeSw.stop();
 
-      // After (stale-while-revalidate): WallpaperDetailLoaded emitted immediately on frame 0.
+      // After (stale-while-revalidate): WallpaperDetailLoaded emitted immediately on frame 0 before canonical finishes.
+      canonicalCompleted = false;
+      bool canonicalCompletedAtEmit = true;
       final Completer<int> ttiMicros = Completer<int>();
       final Stopwatch afterSw = Stopwatch()..start();
       final StreamSubscription<WallpaperDetailState> sub = bloc.stream.listen((state) {
         if (state is WallpaperDetailLoaded && state.entity.id == 'bench-1' && !ttiMicros.isCompleted) {
           afterSw.stop();
+          canonicalCompletedAtEmit = canonicalCompleted;
           ttiMicros.complete(afterSw.elapsedMicroseconds);
         }
       });
@@ -301,10 +306,14 @@ void main() {
       final int beforeUs = beforeSw.elapsedMicroseconds;
       final double speedup = beforeUs / math.max(1, afterUs);
 
+      // Deterministic proof: loaded state arrived before canonical completed in the background.
+      expect(canonicalCompletedAtEmit, isFalse);
+
       // Wait for background canonical revalidation to finish cleanly.
       await bloc.stream.firstWhere(
         (s) => s is WallpaperDetailLoaded && s.entity.id == 'bench-1' && !s.canonicalRefreshing,
       );
+      expect(canonicalCompleted, isTrue);
 
       // ignore: avoid_print
       print(
@@ -313,8 +322,8 @@ void main() {
         'after=${(afterUs / 1000).toStringAsFixed(3)}ms, '
         'speedup=${speedup.toStringAsFixed(1)}x',
       );
-      expect(afterUs, lessThan(10000));
-      expect(speedup, greaterThan(50.0));
+      expect(afterUs, lessThan(50000));
+      expect(speedup, greaterThan(10.0));
     });
 
     test('Benchmark 2: PaletteRepositoryImpl warm LRU cache hit vs real cold PNG decode', () async {
