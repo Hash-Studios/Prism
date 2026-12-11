@@ -91,22 +91,23 @@ class UserSearchRepositoryImpl implements UserSearchRepository {
     }
 
     try {
-      final (results, usernameRows, blockedResult) = await (
+      final (results, usernameRows, blocked) = await (
         Future.wait(<Future<({List<_ProfileSearchRow> rows, bool saturated})>>[
           _prefixNameQuery(trimmed),
           _prefixUsernameQueries(trimmed),
         ]),
         _usernamePrefixQuery(trimmed.toLowerCase()),
-        _userBlockRepository.fetchBlockedUsersList(),
+        _userBlockRepository.loadBlockedCreators(),
       ).wait;
-      if (blockedResult.isFailure) return Result.error(blockedResult.failure!);
-      final Set<String> blocked = blockedResult.data!.map((row) => row.blockedUid).toSet();
+      if (blocked is UnknownBlockedCreators) {
+        return Result.error(const ServerFailure('Unable to load blocked creators.'));
+      }
 
       final bool saturated = results.any((batch) => batch.saturated) || usernameRows.length >= _queryLimit;
 
       final users = <String, UserSearchUser>{};
       for (final row in results.expand((batch) => batch.rows)) {
-        if (blocked.contains(row.id)) continue;
+        if (blocked.blocks(row.id)) continue;
         users.putIfAbsent(
           row.id,
           () => UserSearchUser(
@@ -121,57 +122,51 @@ class UserSearchRepositoryImpl implements UserSearchRepository {
 
       final missingIds = usernameRows
           .map((row) => row.uid)
-          .where((uid) => uid.isNotEmpty && !blocked.contains(uid) && !users.containsKey(uid))
+          .where((uid) => uid.isNotEmpty && !blocked.blocks(uid) && !users.containsKey(uid))
           .toSet()
           .toList(growable: false);
       if (missingIds.isNotEmpty) {
-        final List<List<_ProfileSearchRow>> batches = await Future.wait<List<_ProfileSearchRow>>(
-          <Future<List<_ProfileSearchRow>>>[
-            for (int offset = 0; offset < missingIds.length; offset += _whereInChunkSize)
-              _firestoreClient.query<_ProfileSearchRow>(
-                FirestoreQuerySpec(
-                  collection: FirebaseCollections.profiles,
-                  sourceTag: 'user_search.profile_for_username',
-                  filters: <FirestoreFilter>[
-                    FirestoreFilter(
-                      field: firestoreDocumentIdField,
-                      op: FirestoreFilterOp.whereIn,
-                      value: missingIds.sublist(offset, math.min(offset + _whereInChunkSize, missingIds.length)),
-                    ),
-                  ],
-                  limit: math.min(_whereInChunkSize, missingIds.length - offset),
-                  cachePolicy: FirestoreCachePolicy.memoryFirst,
-                ),
-                (data, docId) => (
-                  id: docId,
-                  name: data['name'] is String ? data['name'] as String : '',
-                  username: data['username'] is String ? data['username'] as String : '',
-                  profilePhoto: data['profilePhoto'] is String ? data['profilePhoto'] as String : '',
-                  followerCount: data['followerCount'] is int ? data['followerCount'] as int : 0,
-                ),
+        final List<List<UserSearchUser>> fetchedChunks = await Future.wait(<Future<List<UserSearchUser>>>[
+          for (int offset = 0; offset < missingIds.length; offset += _whereInChunkSize)
+            _firestoreClient.query<UserSearchUser>(
+              FirestoreQuerySpec(
+                collection: FirebaseCollections.profiles,
+                sourceTag: 'user_search.profile_for_username',
+                filters: <FirestoreFilter>[
+                  FirestoreFilter(
+                    field: firestoreDocumentIdField,
+                    op: FirestoreFilterOp.whereIn,
+                    value: missingIds.sublist(offset, math.min(offset + _whereInChunkSize, missingIds.length)),
+                  ),
+                ],
+                limit: math.min(_whereInChunkSize, missingIds.length - offset),
+                cachePolicy: FirestoreCachePolicy.memoryFirst,
+                dedupeWindowMs: 30000,
               ),
-          ],
-        );
-        final Map<String, _ProfileSearchRow> byId = <String, _ProfileSearchRow>{
-          for (final _ProfileSearchRow row in batches.expand((rows) => rows)) row.id: row,
+              (profile, uid) => UserSearchUser(
+                id: uid,
+                name: profile['name'] is String ? profile['name'] as String : '',
+                username: profile['username'] is String ? profile['username'] as String : '',
+                profilePhoto: profile['profilePhoto'] is String ? profile['profilePhoto'] as String : '',
+                followerCount: profile['followerCount'] is int ? profile['followerCount'] as int : 0,
+              ),
+            ),
+        ]);
+        final Map<String, UserSearchUser> byId = <String, UserSearchUser>{
+          for (final UserSearchUser user in fetchedChunks.expand((rows) => rows)) user.id: user,
         };
         for (final String uid in missingIds) {
-          final _ProfileSearchRow? profile = byId[uid];
-          if (profile == null) continue;
-          users[uid] = UserSearchUser(
-            id: profile.id,
-            name: profile.name,
-            username: profile.username,
-            profilePhoto: profile.profilePhoto,
-            followerCount: profile.followerCount,
-          );
+          final UserSearchUser? user = byId[uid];
+          if (user != null) users[uid] = user;
         }
       }
 
       final List<UserSearchUser> list = users.values.toList(growable: false);
       if (_viewerScope() == viewer) {
-        final String resolvedBlockedSig = (blocked.toList()..sort()).join(',');
-        _putCached('$viewer::$resolvedBlockedSig::$trimmed', list, saturated: saturated);
+        final String? resolvedBlockedSig = _blockedKey(blocked);
+        if (resolvedBlockedSig != null) {
+          _putCached('$viewer::$resolvedBlockedSig::$trimmed', list, saturated: saturated);
+        }
       }
       return Result.success(list);
     } catch (error) {

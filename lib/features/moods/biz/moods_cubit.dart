@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
 import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
@@ -13,17 +11,7 @@ import 'package:injectable/injectable.dart';
 class MoodsCubit extends Cubit<List<MoodList>> {
   MoodsCubit(this._repository, {@ignoreParam Future<int?> Function()? iosMajor})
     : _iosMajor = iosMajor ?? deviceIosMajor,
-      super(const <MoodList>[]) {
-    _visibility = _repository.watchVisibilityChanges().listen((_) => unawaited(load()));
-  }
-
-  late final StreamSubscription<void> _visibility;
-
-  @override
-  Future<void> close() async {
-    await _visibility.cancel();
-    return super.close();
-  }
+      super(const <MoodList>[]);
 
   final MoodRepository _repository;
   final Future<int?> Function() _iosMajor;

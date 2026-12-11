@@ -126,7 +126,7 @@ class _WotdCardContent extends StatelessWidget {
     final FeedItemEntity? item = _quickActionItem;
     final WallpaperDisplaySource display = item == null
         ? WallpaperDisplaySource(thumbnail: entity.thumbnailUrl, full: '')
-        : WallpaperDisplaySource.of(item);
+        : WallpaperDisplaySource.of(item).forBanner();
     final Widget image = ProgressiveWallpaperImage(
       display: display,
       errorBuilder: (context, retry) => ColoredBox(

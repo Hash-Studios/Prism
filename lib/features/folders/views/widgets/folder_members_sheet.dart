@@ -49,20 +49,20 @@ class FolderMemberProfile extends StatefulWidget {
 }
 
 class _FolderMemberProfileState extends State<FolderMemberProfile> {
-  Stream<PublicProfileEntity?>? _profileStream;
+  Future<PublicProfileEntity?>? _profileFuture;
   Timer? _timeout;
   bool _timedOut = false;
 
   @override
   void initState() {
     super.initState();
-    _watchProfile();
+    _loadProfile();
   }
 
   @override
   void didUpdateWidget(covariant FolderMemberProfile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.uid != widget.uid) _watchProfile();
+    if (oldWidget.uid != widget.uid) _loadProfile();
   }
 
   @override
@@ -71,23 +71,23 @@ class _FolderMemberProfileState extends State<FolderMemberProfile> {
     super.dispose();
   }
 
-  void _watchProfile() {
+  void _loadProfile() {
     _timeout?.cancel();
     _timedOut = false;
     _timeout = Timer(widget.timeout, () {
       if (mounted) setState(() => _timedOut = true);
     });
-    _profileStream = getIt.isRegistered<PublicProfileRepository>()
-        ? getIt<PublicProfileRepository>().watchProfile(widget.uid)
+    _profileFuture = getIt.isRegistered<PublicProfileRepository>()
+        ? getIt<PublicProfileRepository>().fetchProfile(widget.uid)
         : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_profileStream == null) return widget.builder(context, null);
-    return StreamBuilder<PublicProfileEntity?>(
+    if (_profileFuture == null) return widget.builder(context, null);
+    return FutureBuilder<PublicProfileEntity?>(
       key: ValueKey<String>(widget.uid),
-      stream: _profileStream,
+      future: _profileFuture,
       builder: (context, snapshot) =>
           snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData && !_timedOut
           ? widget.placeholder
