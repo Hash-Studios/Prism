@@ -50,6 +50,10 @@ class OfflineAssetStore {
   Future<DurableJsonStore>? _manifestStore;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
+  final Set<String> _knownRetainedSources = <String>{};
+
+  /// Synchronous hint indicating whether [source] may already exist locally in this store.
+  bool mayHaveLocalFile(String source) => _knownRetainedSources.contains(source) || _retains.containsKey(source);
   int _fileId = 0;
 
   Future<File?> lookup(String source) async {
@@ -60,12 +64,19 @@ class OfflineAssetStore {
     final record = await manifest.read(source);
     if (record != null) {
       final retained = _fileForRecord(record);
-      if (retained != null && await _matchesRecord(retained, record)) return retained;
+      if (retained != null && await _matchesRecord(retained, record)) {
+        _knownRetainedSources.add(source);
+        return retained;
+      }
       await _discardRecord(source, record, retained);
     }
     try {
-      final cached = await _cacheManager.getFileFromCache(source);
-      if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
+      final String? stableKey = stableCacheKey(source);
+      for (final String key in <String>[?stableKey, source]) {
+        final cached = await _cacheManager.getFileFromCache(key);
+        if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      }
     } on Exception {
       return null;
     }
@@ -76,11 +87,39 @@ class OfflineAssetStore {
     final local = await lookup(source);
     if (local != null) return local;
     if (!allowNetwork) throw OfflineAssetUnavailableException(source);
-    final downloaded = await _cacheManager.getSingleFile(source);
+    final String? stableKey = stableCacheKey(source);
+    final downloaded = stableKey == null
+        ? await _cacheManager.getSingleFile(source)
+        : await _cacheManager.getSingleFile(source, key: stableKey);
     if (!await _verifiedFile(downloaded)) {
       throw const FormatException('The downloaded asset is empty, unreadable, or not a supported image.');
     }
     return downloaded;
+  }
+
+  /// Returns a stable cache key for presigned S3/R2 URLs by stripping volatile `X-Amz-*` query parameters so repeat
+  /// lookups for the same object hit disk cache instead of evicting other entries. Returns null for non-presigned URLs.
+  static String? stableCacheKey(String source) {
+    final Uri? uri = Uri.tryParse(source);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.queryParameters.isEmpty) {
+      return null;
+    }
+    final bool hasAmzParams = uri.queryParameters.keys.any((String key) => key.toLowerCase().startsWith('x-amz-'));
+    if (!hasAmzParams) return null;
+    final Map<String, List<String>> kept = <String, List<String>>{};
+    for (final MapEntry<String, List<String>> entry in uri.queryParametersAll.entries) {
+      if (!entry.key.toLowerCase().startsWith('x-amz-')) {
+        kept[entry.key] = entry.value;
+      }
+    }
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: kept.isEmpty ? null : kept,
+    ).toString();
   }
 
   Future<File> retain(String source, {File? file}) {
@@ -108,6 +147,7 @@ class OfflineAssetStore {
     for (final entry in records.entries.take(maxRetainedAssets)) {
       final file = _fileForRecord(entry.value);
       if (file != null && await _matchesRecord(file, entry.value)) {
+        _knownRetainedSources.add(entry.key);
         result[entry.key] = file.path;
       } else {
         await _discardRecord(entry.key, entry.value, file);
@@ -118,6 +158,7 @@ class OfflineAssetStore {
 
   Future<void> remove(String source) async {
     _retains.remove(source)?.cancelled = true;
+    _knownRetainedSources.remove(source);
     await _ensureReady();
     await _serialize(() async {
       final manifest = await _manifest();
@@ -133,6 +174,7 @@ class OfflineAssetStore {
       operation.cancelled = true;
     }
     _retains.clear();
+    _knownRetainedSources.clear();
     await _ensureReady();
     await _serialize(() async {
       final assets = await _assetsDirectory(create: true);
@@ -200,6 +242,7 @@ class OfflineAssetStore {
       await part.rename(destination.path);
       final relativePath = path.join('assets', basename);
       await manifest.write(source, <String, Object?>{'file': relativePath, 'bytes': sourceLength});
+      _knownRetainedSources.add(source);
     } catch (_) {
       try {
         if (await part.exists()) await part.delete();

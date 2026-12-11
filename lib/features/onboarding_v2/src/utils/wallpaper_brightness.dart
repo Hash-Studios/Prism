@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/utils/image_colors.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -5,7 +6,10 @@ import 'package:flutter/material.dart';
 /// Brightness of the dominant colour of the image at [url], or null when it cannot be read.
 Future<Brightness?> wallpaperBrightness(String url) async {
   try {
-    final image = await decodeImageProvider(CachedNetworkImageProvider(url), side: 64);
+    final image = await decodeImageProvider(
+      CachedNetworkImageProvider(url, cacheManager: PrismFullImageCache.instance),
+      side: 64,
+    );
     final List<Color> colors;
     try {
       colors = await imageColors(image, maxColors: 8);
