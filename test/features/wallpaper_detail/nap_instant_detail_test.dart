@@ -76,7 +76,8 @@ class _MockDetailBloc extends MockBloc<WallpaperDetailEvent, WallpaperDetailStat
 
 class _FakeFavouriteCountsRepository implements FavouriteCountsRepository {
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async => const <String, PrismWallpaperStats>{};
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async =>
+      const <String, PrismWallpaperStats>{};
 }
 
 class _FakeFavouriteCountsCubit extends FavouriteCountsCubit {

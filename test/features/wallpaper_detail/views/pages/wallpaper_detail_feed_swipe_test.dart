@@ -159,35 +159,18 @@ void main() {
     getIt.registerFactory<WallpaperDetailBloc>(() {
       final bloc = _MockDetailBloc();
       createdBlocs.add(bloc);
-      final Stream<WallpaperDetailState> customStream = blocStreams.isEmpty
-          ? const Stream<WallpaperDetailState>.empty()
-          : blocStreams.removeAt(0);
-      final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>.broadcast();
-      addTearDown(states.close);
-      final StreamSubscription<WallpaperDetailState> sub = customStream.listen(states.add);
-      addTearDown(sub.cancel);
-      final WallpaperDetailState initialState;
-      final bool autoLoadOnEntity;
-      if (blocInitialStates.isNotEmpty) {
-        initialState = blocInitialStates.removeAt(0);
-        autoLoadOnEntity = false;
-      } else {
-        initialState = const WallpaperDetailInitial();
-        autoLoadOnEntity = true;
-      }
-      whenListen(bloc, states.stream, initialState: initialState);
-      if (autoLoadOnEntity) {
-        when(() => bloc.add(any(that: isA<LoadFromEntity>()))).thenAnswer((invocation) {
-          final LoadFromEntity event = invocation.positionalArguments.single as LoadFromEntity;
-          final loaded = WallpaperDetailLoaded(
-            entity: event.entity,
-            paletteLoading: false,
-            recommendations: const RecommendationState.exhausted(),
-          );
-          when(() => bloc.state).thenReturn(loaded);
-          states.add(loaded);
-        });
-      }
+      final WallpaperDetailState initialState = blocInitialStates.isEmpty
+          ? WallpaperDetailLoaded(
+              entity: blocWalls.removeAt(0),
+              paletteLoading: false,
+              recommendations: const RecommendationState.exhausted(),
+            )
+          : blocInitialStates.removeAt(0);
+      whenListen(
+        bloc,
+        blocStreams.isEmpty ? const Stream<WallpaperDetailState>.empty() : blocStreams.removeAt(0),
+        initialState: initialState,
+      );
       return bloc;
     });
   });
@@ -345,6 +328,7 @@ void main() {
     // The card of c carries c's tile tag, so it can fly back to that tile.
     expect(find.byType(Hero), findsOneWidget);
     expect(tester.widget<Hero>(find.byType(Hero)).tag, 'tile-2');
+    expect(blocWalls, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -462,6 +446,7 @@ void main() {
     await tester.pumpAndSettle();
     final urls = networkImageUrls(tester);
     expect(urls, contains('https://example.com/c-thumb.jpg'));
+    expect(blocWalls, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -499,6 +484,7 @@ void main() {
 
     expect(tester.getRect(bCard).left, closeTo(startLeft, 1));
     expect(cScreen, findsNothing);
+    expect(blocWalls, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -516,9 +502,8 @@ void main() {
     await gesture.moveBy(const Offset(-180, 0));
     await tester.pump();
 
-    // All 3 window pages [a, b, c] are kept alive; index 2 is c and has not loaded yet.
-    expect(createdBlocs, hasLength(3));
-    final _MockDetailBloc cBloc = createdBlocs[2];
+    expect(createdBlocs, hasLength(2));
+    final _MockDetailBloc cBloc = createdBlocs[1];
     verifyNever(() => cBloc.add(any(that: isA<LoadFromEntity>())));
 
     // Pass the halfway point, then hold still so the release carries no fling velocity.
@@ -723,6 +708,7 @@ void main() {
       await tester.fling(find.byType(WallpaperQuickActionRegion).first, const Offset(-300, 0), 1000);
       await tester.pumpAndSettle();
     }
+    expect(blocWalls, isEmpty);
     final Finder targetTile = find.byKey(const ValueKey<String>('tile-30'));
     expect(targetTile, findsNothing);
 

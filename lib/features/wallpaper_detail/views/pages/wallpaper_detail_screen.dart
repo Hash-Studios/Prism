@@ -1035,6 +1035,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   EditorsChoiceCubit? _picks;
 
   void _recordTaste(TasteAction action, FeedItemEntity entity) {
+    if (!getIt.isRegistered<TasteSignalStore>()) return;
     final TasteSignal signal = entity.when(
       prism: (_, w) => TasteSignal.forWallpaper(action, w.core, tags: w.tags, collections: w.collections),
       wallhaven: (_, w) => TasteSignal.forWallpaper(action, w.core, tags: w.tags),
