@@ -47,10 +47,26 @@ class OfflineAssetStore {
   final int maxRetainedAssets;
   Future<void> _writeTail = Future<void>.value();
   Future<void>? _ready;
+  bool _isReady = false;
+  bool _warmRequested = false;
   Future<DurableJsonStore>? _manifestStore;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
   final Map<String, File> _knownFiles = <String, File>{};
+  final ValueNotifier<int> _indexVersion = ValueNotifier<int>(0);
+
+  /// Whether the persisted retained-asset manifest has finished loading into the in-memory index.
+  bool get isIndexReady => _isReady;
+
+  /// Notifies listeners when the persisted retained-asset index finishes loading.
+  ValueListenable<int> get indexVersion => _indexVersion;
+
+  /// Starts loading the persisted retained-asset manifest once in the background without blocking the caller.
+  void warmIndex() {
+    if (_isReady || _warmRequested) return;
+    _warmRequested = true;
+    unawaited(_ensureReady().catchError((Object _) {}));
+  }
 
   /// Synchronous hint indicating whether [source] may already exist locally in this store.
   bool mayHaveLocalFile(String source) => _knownFiles.containsKey(source) || _retains.containsKey(source);
@@ -410,10 +426,13 @@ class OfflineAssetStore {
   Future<void> _ensureReady() {
     final existing = _ready;
     if (existing != null) return existing;
-    final ready = _sweep();
+    final Future<void> ready = _sweep().then((_) {
+      _isReady = true;
+      _indexVersion.value++;
+    });
     _ready = ready;
     return ready.catchError((Object error, StackTrace stackTrace) {
-      _ready = null;
+      if (identical(_ready, ready)) _ready = null;
       Error.throwWithStackTrace(error, stackTrace);
     });
   }

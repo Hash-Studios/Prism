@@ -77,6 +77,8 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
   bool _dwellElapsed = false;
   bool _recorded = false;
   bool _checkScheduled = false;
+  bool _passiveFrameWatchArmed = false;
+  bool _recheckAfterVisibilityLoss = false;
   late WallpaperImpressionSession _session;
 
   @override
@@ -136,6 +138,48 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
     _dwellTimer?.cancel();
     _dwellTimer = null;
     _dwellElapsed = false;
+    _recheckAfterVisibilityLoss = false;
+  }
+
+  void _startDwell() {
+    if (_dwellTimer != null) return;
+    _recheckAfterVisibilityLoss = false;
+    _dwellTimer = Timer(_dwellDuration, _onDwellTimeout);
+    _armPassiveFrameWatch();
+  }
+
+  /// Passively observes rendered frames during active dwell (or after a non-scroll visibility loss) without
+  /// scheduling any frames of its own, so idle screens stay at 0 scheduled frames while layout shifts still reset dwell.
+  void _armPassiveFrameWatch() {
+    if (_recorded || _passiveFrameWatchArmed) return;
+    _passiveFrameWatchArmed = true;
+    WidgetsBinding.instance.addPostFrameCallback(_onRenderedFrame);
+  }
+
+  void _onRenderedFrame(Duration _) {
+    _passiveFrameWatchArmed = false;
+    if (!mounted || _recorded) return;
+    if (_dwellTimer == null && !_recheckAfterVisibilityLoss) return;
+    if (!_isVisible()) {
+      if (_dwellTimer != null) {
+        _cancelDwell();
+        _recheckAfterVisibilityLoss = true;
+      }
+      final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
+      final bool canReappear =
+          TickerMode.valuesOf(context).enabled &&
+          (ModalRoute.isCurrentOf(context) ?? true) &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+      if (canReappear) {
+        _armPassiveFrameWatch();
+      }
+      return;
+    }
+    if (_dwellTimer == null && _recheckAfterVisibilityLoss) {
+      _startDwell();
+      return;
+    }
+    _armPassiveFrameWatch();
   }
 
   bool _isVisible() {
@@ -217,7 +261,7 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
       _record();
       return;
     }
-    _dwellTimer ??= Timer(_dwellDuration, _onDwellTimeout);
+    _startDwell();
   }
 
   void _record() {
@@ -266,7 +310,7 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
     if (state != AppLifecycleState.resumed || !mounted || _recorded) return;
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle && !_checkScheduled) {
       if (_isVisible()) {
-        _dwellTimer ??= Timer(_dwellDuration, _onDwellTimeout);
+        _startDwell();
       }
       return;
     }

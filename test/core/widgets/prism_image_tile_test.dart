@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -496,6 +497,166 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('cold tile adopts retained original from disk once OfflineAssetStore index warms', (tester) async {
+      const String thumbnail = 'https://example.com/cold-retained-thumb.jpg';
+      const String original = 'https://example.com/cold-retained-original.jpg';
+      final List<int> gifBytes = base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
+      final Directory assetsDir = Directory('${directory.path}${Platform.pathSeparator}assets')
+        ..createSync(recursive: true);
+      final File saved = File('${assetsDir.path}${Platform.pathSeparator}cold.asset')..writeAsBytesSync(gifBytes);
+      final String manifestId = sha256.convert(utf8.encode(original)).toString();
+      File('${directory.path}${Platform.pathSeparator}$manifestId.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'key': original,
+          'value': <String, Object?>{'file': 'assets${Platform.pathSeparator}cold.asset', 'bytes': gifBytes.length},
+        }),
+      );
+      // Fresh cold store: index is NOT pre-warmed yet.
+      final OfflineAssetStore coldStore = OfflineAssetStore(directory: directory, cacheManager: cache);
+      OfflineAssetStore.testOverride = coldStore;
+      when(
+        () => cache.getFileStream(thumbnail, withProgress: true),
+      ).thenAnswer((_) => const Stream<FileResponse>.empty());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: PrismImageTile(url: thumbnail, fallbackUrl: original, memCacheHeight: 300),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(FutureBuilder<File?>), findsNothing);
+      await _pumpUntilRetainedImage(tester);
+
+      final Image image = tester.widget<Image>(find.byWidgetPredicate(_isRetainedFileImage));
+      final ResizeImage resized = image.image as ResizeImage;
+      expect((resized.imageProvider as FileImage).file.path, saved.path);
+      expect(find.byType(CachedNetworkImage), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('cold tile adopts persisted full image once IndexedFullImageCacheManager index warms', (tester) async {
+      const String thumbnail = 'https://example.com/cold-full-thumb.jpg';
+      const String full = 'https://example.com/cold-full.jpg';
+      final File fullFile = File('${directory.path}${Platform.pathSeparator}cold-full.gif')
+        ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+      final Directory indexDir = Directory('${directory.path}${Platform.pathSeparator}full_index')
+        ..createSync(recursive: true);
+      final DurableJsonStore indexStore = DurableJsonStore('prism_full_index_test', directory: indexDir);
+      final String entriesRecordId = sha256.convert(utf8.encode('entries')).toString();
+      File('${indexDir.path}${Platform.pathSeparator}$entriesRecordId.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'key': 'entries',
+          'value': <String, Object?>{full: fullFile.path},
+        }),
+      );
+
+      var delegateCreations = 0;
+      final IndexedFullImageCacheManager coldFullCache = IndexedFullImageCacheManager(() {
+        delegateCreations++;
+        return _MockCacheManager();
+      }, indexStore: indexStore);
+      PrismFullImageCache.testOverride = coldFullCache;
+      final OfflineAssetStore warmedEmptyStore = OfflineAssetStore(directory: directory, cacheManager: cache);
+      await tester.runAsync(() => warmedEmptyStore.localPaths());
+      OfflineAssetStore.testOverride = warmedEmptyStore;
+      when(
+        () => cache.getFileStream(thumbnail, withProgress: true),
+      ).thenAnswer((_) => const Stream<FileResponse>.empty());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: PrismImageTile(url: thumbnail, cachedFullUrl: full, memCacheHeight: 300),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(FutureBuilder<File?>), findsNothing);
+      await _pumpUntilRetainedImage(tester);
+
+      final Image image = tester.widget<Image>(find.byWidgetPredicate(_isRetainedFileImage));
+      final ResizeImage resized = image.image as ResizeImage;
+      expect((resized.imageProvider as FileImage).file.path, fullFile.path);
+      expect(delegateCreations, 0);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('stale local hit preserves fallbackUrl when thumbnail also fails', (tester) async {
+      const String thumbnail = 'https://example.com/broken-thumb.jpg';
+      const String fallbackFull = 'https://example.com/working-fallback.jpg';
+      final File corruptLocal = File('${directory.path}${Platform.pathSeparator}corrupt-local.jpg')
+        ..writeAsStringSync('not-an-image');
+      final _MockCacheManager fullDelegate = _MockCacheManager();
+      final IndexedFullImageCacheManager indexedFull = IndexedFullImageCacheManager(() => fullDelegate);
+      when(
+        () => fullDelegate.getSingleFile(fallbackFull),
+      ).thenAnswer((_) async => const local.LocalFileSystem().file(corruptLocal.path));
+      await indexedFull.getSingleFile(fallbackFull);
+      PrismFullImageCache.testOverride = indexedFull;
+      final OfflineAssetStore warmedEmptyStore = OfflineAssetStore(directory: directory, cacheManager: cache);
+      await tester.runAsync(() => warmedEmptyStore.localPaths());
+      OfflineAssetStore.testOverride = warmedEmptyStore;
+
+      when(
+        () => cache.getFileStream(thumbnail, withProgress: true),
+      ).thenAnswer((_) => Stream<FileResponse>.error(Exception('thumb 404')));
+      when(
+        () => cache.getFileStream(fallbackFull, withProgress: true),
+      ).thenAnswer((_) => const Stream<FileResponse>.empty());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: PrismImageTile(
+                url: thumbnail,
+                fallbackUrl: fallbackFull,
+                cachedFullUrl: fallbackFull,
+                memCacheHeight: 240,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await _pumpUntil(
+        tester,
+        find.byWidgetPredicate((Widget w) => w is CachedNetworkImage && w.imageUrl == fallbackFull),
+      );
+
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      verify(() => cache.getFileStream(fallbackFull, withProgress: true)).called(1);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     });
   });
 }

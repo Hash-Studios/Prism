@@ -10,6 +10,7 @@ import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/monitoring/error_reporter.dart';
 import 'package:Prism/core/monitoring/monitoring_runtime.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
@@ -191,6 +192,10 @@ void main() {
     wallCache = _WallCache(directory);
     PrismImageCache.testOverride = wallCache.manager;
     PrismFullImageCache.testOverride = wallCache.manager;
+    OfflineAssetStore.testOverride = OfflineAssetStore(
+      directory: Directory('${directory.path}${Platform.pathSeparator}offline'),
+      cacheManager: wallCache.manager,
+    );
     reporter = _BreadcrumbReporter();
     previousReporter = MonitoringRuntime.reporter;
     MonitoringRuntime.reporter = reporter;
@@ -200,9 +205,14 @@ void main() {
     ProgressiveWallpaperImage.offlineCopyOverride = null;
     PrismImageCache.testOverride = null;
     PrismFullImageCache.testOverride = null;
+    OfflineAssetStore.testOverride = null;
     MonitoringRuntime.reporter = previousReporter;
     PaintingBinding.instance.imageCache.clear();
-    await directory.delete(recursive: true);
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException {
+      // Windows can hold an image-decode handle briefly after dispose tests.
+    }
   });
 
   testWidgets('shows the thumbnail first, then the full picture, and drops the thumbnail', (tester) async {

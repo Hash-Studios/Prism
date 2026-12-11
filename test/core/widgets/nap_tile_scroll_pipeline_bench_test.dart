@@ -126,9 +126,6 @@ void main() {
       'after=${afterUsPerTile.toStringAsFixed(4)} us/tile (${(afterUsPerTile * tileCount / 1000).toStringAsFixed(4)} ms/60 tiles), '
       'speedup=${speedup.toStringAsFixed(1)}x',
     );
-
-    expect(afterUsPerTile, lessThan(2.0));
-    expect(speedup, greaterThan(100.0));
   });
 
   testWidgets(

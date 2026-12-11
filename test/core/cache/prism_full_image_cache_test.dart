@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:flutter_cache_manager/file.dart' as cache_file;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,5 +81,31 @@ void main() {
 
     await manager.emptyCache();
     expect(PrismFullImageCache.getCachedFileSync('https://example.test/a.jpg'), isNull);
+  });
+
+  test('IndexedFullImageCacheManager restores persisted live files and prunes missing ones without delegate', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('prism-full-index-test-');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final File liveFile = File('${tempDir.path}/live.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
+    final String gonePath = '${tempDir.path}/gone.jpg';
+
+    final DurableJsonStore store = DurableJsonStore('prism_full_index_unit', directory: tempDir);
+    await store.write('entries', <String, Object?>{
+      'https://example.test/live.jpg': liveFile.path,
+      'https://example.test/gone.jpg': gonePath,
+    });
+
+    var delegateCreations = 0;
+    final IndexedFullImageCacheManager restarted = IndexedFullImageCacheManager(() {
+      delegateCreations++;
+      return _MockCacheManager();
+    }, indexStore: store);
+
+    expect(restarted.isIndexLoaded, isFalse);
+    await restarted.warmIndex();
+    expect(restarted.isIndexLoaded, isTrue);
+    expect(restarted.getCachedFileSync('https://example.test/live.jpg')?.path, liveFile.path);
+    expect(restarted.getCachedFileSync('https://example.test/gone.jpg'), isNull);
+    expect(delegateCreations, 0);
   });
 }

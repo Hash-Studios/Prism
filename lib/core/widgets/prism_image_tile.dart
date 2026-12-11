@@ -74,11 +74,63 @@ class _PrismImageTileState extends State<PrismImageTile> {
   final Stopwatch? _loadWatch = kReleaseMode ? null : (Stopwatch()..start());
   File? _syncLocalFile;
   Future<File?>? _localFileFuture;
+  ValueListenable<int>? _watchedAssetIndex;
+  ValueListenable<int>? _watchedFullIndex;
 
   @override
   void initState() {
     super.initState();
     _initLocalLookup();
+  }
+
+  @override
+  void dispose() {
+    _detachIndexListeners();
+    super.dispose();
+  }
+
+  void _detachIndexListeners() {
+    _watchedAssetIndex?.removeListener(_onIndexUpdated);
+    _watchedAssetIndex = null;
+    _watchedFullIndex?.removeListener(_onIndexUpdated);
+    _watchedFullIndex = null;
+  }
+
+  void _onIndexUpdated() {
+    if (!mounted || _localFileFailed) {
+      _detachIndexListeners();
+      return;
+    }
+    final String url = _effectiveUrl;
+    if (url.isEmpty || _isLocalSource(url)) {
+      _detachIndexListeners();
+      return;
+    }
+    final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
+    final OfflineAssetStore assetStore = OfflineAssetStore.instance;
+    final File? retainedSync = assetStore.lookupSync(primary);
+    if (retainedSync != null) {
+      _detachIndexListeners();
+      setState(() => _syncLocalFile = retainedSync);
+      return;
+    }
+    final String full = widget.cachedFullUrl?.trim() ?? '';
+    if (isValidNetworkUrl(full)) {
+      final File? cachedFullSync = PrismFullImageCache.getCachedFileSync(full);
+      if (cachedFullSync != null) {
+        _detachIndexListeners();
+        setState(() => _syncLocalFile = cachedFullSync);
+        return;
+      }
+    }
+    if (assetStore.isIndexReady) {
+      _watchedAssetIndex?.removeListener(_onIndexUpdated);
+      _watchedAssetIndex = null;
+    }
+    if (PrismFullImageCache.isIndexLoaded) {
+      _watchedFullIndex?.removeListener(_onIndexUpdated);
+      _watchedFullIndex = null;
+    }
   }
 
   @override
@@ -99,6 +151,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
   }
 
   void _initLocalLookup() {
+    _detachIndexListeners();
     _syncLocalFile = null;
     _localFileFuture = null;
     final String url = _effectiveUrl;
@@ -129,6 +182,22 @@ class _PrismImageTileState extends State<PrismImageTile> {
 
     if (assetStore.mayHaveEntry(primary) || (hasValidFull && !PrismFullImageCache.hasSyncIndex)) {
       _localFileFuture = _lookupLocalFile();
+      return;
+    }
+
+    if (!assetStore.isIndexReady) {
+      final ValueListenable<int> assetIndex = assetStore.indexVersion;
+      _watchedAssetIndex = assetIndex;
+      assetIndex.addListener(_onIndexUpdated);
+      assetStore.warmIndex();
+    }
+    if (hasValidFull && !PrismFullImageCache.isIndexLoaded) {
+      final ValueListenable<int>? fullIndex = PrismFullImageCache.indexVersion;
+      if (fullIndex != null) {
+        _watchedFullIndex = fullIndex;
+        fullIndex.addListener(_onIndexUpdated);
+        PrismFullImageCache.warmIndex();
+      }
     }
   }
 
@@ -285,7 +354,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
   Widget _placeholder() =>
       widget.placeholderColor == null ? PulseFill(borderRadius: widget.borderRadius) : const SizedBox.expand();
 
-  Widget _fileImage(File file, int? decodeHeight, {String? fallbackUrl}) => Image.file(
+  Widget _fileImage(File file, int? decodeHeight, {String? fallbackUrl, String? secondaryFallbackUrl}) => Image.file(
     file,
     fit: BoxFit.cover,
     cacheHeight: decodeHeight,
@@ -309,23 +378,28 @@ class _PrismImageTileState extends State<PrismImageTile> {
         if (full.isNotEmpty) PrismFullImageCache.evictFromSyncIndex(full);
       }
       return fallbackUrl != null && isValidNetworkUrl(fallbackUrl)
-          ? _network(context, fallbackUrl, decodeHeight)
+          ? _network(context, fallbackUrl, decodeHeight, fallback: secondaryFallbackUrl)
           : ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const SizedBox.expand());
     },
   );
 
-  Widget _sizedFileImage(BuildContext context, File file, {String? fallbackUrl}) => _hasExplicitDecodeSize
-      ? _fileImage(file, widget.memCacheHeight, fallbackUrl: fallbackUrl)
+  Widget _sizedFileImage(BuildContext context, File file, {String? fallbackUrl, String? secondaryFallbackUrl}) =>
+      _hasExplicitDecodeSize
+      ? _fileImage(file, widget.memCacheHeight, fallbackUrl: fallbackUrl, secondaryFallbackUrl: secondaryFallbackUrl)
       : LayoutBuilder(
-          builder: (context, constraints) =>
-              _fileImage(file, _decodeHeight(context, constraints), fallbackUrl: fallbackUrl),
+          builder: (context, constraints) => _fileImage(
+            file,
+            _decodeHeight(context, constraints),
+            fallbackUrl: fallbackUrl,
+            secondaryFallbackUrl: secondaryFallbackUrl,
+          ),
         );
   Widget _localImage(BuildContext context, String source) => _sizedFileImage(context, File(_filePath(source)));
 
   Widget _retainedOrNetworkImage(BuildContext context, String url) {
     final File? syncFile = _syncLocalFile;
     if (syncFile != null && !_localFileFailed) {
-      return _sizedFileImage(context, syncFile, fallbackUrl: url);
+      return _sizedFileImage(context, syncFile, fallbackUrl: url, secondaryFallbackUrl: widget.fallbackUrl);
     }
     final Future<File?>? pendingLookup = _localFileFuture;
     if (pendingLookup == null) {
@@ -337,7 +411,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
       builder: (context, snapshot) {
         final File? localFile = snapshot.data;
         if (localFile != null && !_localFileFailed) {
-          return _sizedFileImage(context, localFile, fallbackUrl: url);
+          return _sizedFileImage(context, localFile, fallbackUrl: url, secondaryFallbackUrl: widget.fallbackUrl);
         }
         final String primary = widget.fallbackUrl?.trim().isNotEmpty == true ? widget.fallbackUrl!.trim() : url;
         if (OfflineAssetStore.instance.mayHaveLocalFile(_filePath(primary)) &&

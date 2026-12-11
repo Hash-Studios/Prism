@@ -220,4 +220,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
   });
+
+  testWidgets('non-scroll layout shift moving tile offscreen and back resets continuous 500 ms dwell', (tester) async {
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'layout-shift');
+    final ValueNotifier<double> topInset = ValueNotifier<double>(0);
+    addTearDown(topInset.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: ValueListenableBuilder<double>(
+          valueListenable: topInset,
+          builder: (_, double inset, Widget? child) => OverflowBox(
+            alignment: Alignment.topLeft,
+            maxHeight: double.infinity,
+            child: Column(
+              children: <Widget>[
+                SizedBox(height: inset),
+                child!,
+              ],
+            ),
+          ),
+          child: tile(session),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // Visible for 250 ms, then pushed offscreen by a layout change, then returned at 350 ms.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+
+    topInset.value = 1200;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    topInset.value = 0;
+    await tester.pump();
+
+    // At t = 550 ms total (only 200 ms since returning onscreen), must NOT record yet.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // After full 500 ms of continuous visibility since returning, records once.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+  });
 }
