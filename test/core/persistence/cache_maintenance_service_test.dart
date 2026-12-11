@@ -301,4 +301,24 @@ void main() {
     expect(await FileSystemEntity.type(brokenLink.path, followLinks: false), FileSystemEntityType.link);
     expect(await wrongType.exists(), isTrue);
   });
+
+  test('runs independent cache clear steps concurrently rather than sequentially', () async {
+    var active = 0;
+    var maxConcurrent = 0;
+    Future<void> slowStep() async {
+      active++;
+      if (active > maxConcurrent) maxConcurrent = active;
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      active--;
+    }
+
+    when(() => imageCache.emptyCache()).thenAnswer((_) => slowStep());
+    when(() => thumbnailCache.emptyCache()).thenAnswer((_) => slowStep());
+    when(() => fullImageCache.emptyCache()).thenAnswer((_) => slowStep());
+    when(() => icons.clear()).thenAnswer((_) => slowStep());
+
+    await service.clearTransientCache();
+
+    expect(maxConcurrent, greaterThanOrEqualTo(4));
+  });
 }

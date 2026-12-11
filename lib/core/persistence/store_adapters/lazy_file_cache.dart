@@ -20,9 +20,19 @@ class LazyFileCache {
   Map<String, Object?> _data = {};
   bool _loaded = false;
   Completer<void>? _loadCompleter;
+  Future<Directory>? _dirFuture;
   Future<void> _lastWrite = Future<void>.value();
   bool _dirty = false;
+  bool _writeScheduled = false;
   int _writeCount = 0;
+
+  Future<Directory> _directory() {
+    final Future<Directory> future = _dirFuture ??= getApplicationSupportDirectory();
+    return future.catchError((Object error, StackTrace stackTrace) {
+      if (identical(_dirFuture, future)) _dirFuture = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+  }
 
   Future<void> _ensureLoaded() async {
     if (_loaded) return;
@@ -33,7 +43,7 @@ class LazyFileCache {
     final completer = Completer<void>();
     _loadCompleter = completer;
     try {
-      final dir = await getApplicationSupportDirectory();
+      final dir = await _directory();
       final file = File('${dir.path}/$_fileName.json');
       if (await file.exists()) {
         final contents = await file.readAsString();
@@ -79,6 +89,38 @@ class LazyFileCache {
     unawaited(_persist());
   }
 
+  /// Clears all entries and removes the backing file directly without loading
+  /// from disk if this cache has not been loaded yet.
+  Future<void> clearAll() async {
+    final Completer<void>? pendingLoad = _loadCompleter;
+    if (!_loaded && pendingLoad != null) {
+      await pendingLoad.future;
+    }
+    _data = <String, Object?>{};
+    _loaded = true;
+    _dirty = false;
+    final Future<void> next = _lastWrite.then((_) async {
+      _writeScheduled = false;
+      if (_dirty) {
+        await _write();
+        return;
+      }
+      try {
+        final Directory dir = await _directory();
+        final File finalFile = File('${dir.path}/$_fileName.json');
+        final File tempFile = File('${dir.path}/$_fileName.json.tmp');
+        await Future.wait(<Future<void>>[
+          finalFile.exists().then((bool exists) => exists ? finalFile.delete() : Future<void>.value()),
+          tempFile.exists().then((bool exists) => exists ? tempFile.delete() : Future<void>.value()),
+        ]);
+      } catch (_) {
+        // Ignore delete errors; in-memory state is already cleared.
+      }
+    });
+    _lastWrite = next;
+    await next;
+  }
+
   @visibleForTesting
   Future<void> flush() => _lastWrite;
 
@@ -89,14 +131,23 @@ class LazyFileCache {
   /// Marks the data changed and queues a write. Changes made before the queued write runs share that one write.
   Future<void> _persist() {
     _dirty = true;
-    final Future<void> next = _lastWrite.then((_) => _dirty ? _write() : null);
+    if (_writeScheduled) {
+      return _lastWrite;
+    }
+    _writeScheduled = true;
+    final Future<void> next = _lastWrite.then((_) async {
+      _writeScheduled = false;
+      if (_dirty) {
+        await _write();
+      }
+    });
     _lastWrite = next;
     return next;
   }
 
   Future<void> _write() async {
     try {
-      final dir = await getApplicationSupportDirectory();
+      final dir = await _directory();
       final tempPath = '${dir.path}/$_fileName.json.tmp';
       final finalPath = '${dir.path}/$_fileName.json';
       final tempFile = File(tempPath);
