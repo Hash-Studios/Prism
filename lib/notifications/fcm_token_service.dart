@@ -379,8 +379,8 @@ class FcmTokenService {
         'notificationLocalizationToken': token,
         'fcmTokenBindingVersion': 1,
         'fcmTokenBindingToken': token,
-        'followerAlerts': followerAlerts,
-        'marketingPushes': marketingPushes,
+        if (!followerAlerts) 'followerAlerts': false,
+        if (!marketingPushes) 'marketingPushes': false,
         // This build gets the daily follow digest in place of the per-upload topic pushes. The token marks the device,
         // so an older build that rebinds the account keeps its topic pushes.
         'postAlerts': postAlerts,

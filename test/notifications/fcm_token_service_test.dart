@@ -501,8 +501,6 @@ void main() {
       'notificationLocalizationToken': 'refreshed-token',
       'fcmTokenBindingVersion': 1,
       'fcmTokenBindingToken': 'refreshed-token',
-      'followerAlerts': true,
-      'marketingPushes': true,
       'postAlerts': true,
       'postAlertsToken': 'refreshed-token',
       'folderAlerts': true,
