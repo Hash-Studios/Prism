@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/startup/notification_channels.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
@@ -9,7 +10,33 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-import '../../support/in_memory_local_store.dart';
+class _MemoryLocalStore implements LocalStore {
+  final Map<String, Object?> _values = <String, Object?>{};
+
+  @override
+  bool get isReady => true;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Object? get(String key) => _values[key];
+
+  @override
+  Future<void> set(String key, Object? value) async => _values[key] = value;
+
+  @override
+  Future<void> delete(String key) async => _values.remove(key);
+
+  @override
+  Future<List<String>> keys() async => _values.keys.toList(growable: false);
+
+  @override
+  Future<void> clearPrefix(String prefix) async => _values.removeWhere((String k, Object? _) => k.startsWith(prefix));
+
+  @override
+  Future<void> clearAll() async => _values.clear();
+}
 
 class _MockPlugin extends Mock implements FlutterLocalNotificationsPlugin {}
 
@@ -71,7 +98,7 @@ void main() async {
 
     test('skips all 12 Binder IPCs on repeat launch with unchanged version and locale, re-runs on change', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(_MemoryLocalStore());
       final _MockPlugin plugin = _MockPlugin();
       final _MockAndroidPlugin android = _MockAndroidPlugin();
       when(
