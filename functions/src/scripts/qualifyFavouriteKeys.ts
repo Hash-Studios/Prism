@@ -7,7 +7,7 @@ export const USAGE = `Usage: node lib/scripts/qualifyFavouriteKeys.js [--apply]
 
 Moves Wallhaven and Pexels favourites in usersv2/{uid}/images from the raw wall id to the key that new builds
 write, <provider>_<id> (#524). The two sources can share an id. Prism favourites keep the raw id.
-A dry run is the default. It reads only and prints counts, collisions and 10 sample ids.
+A dry run is the default. It reads only and prints aggregate counts.
 --apply copies each doc to its new key, or fills missing pin/favourite timestamps on a matching existing key, then
 deletes the raw doc in one transaction per doc. A key for a different favourite is left untouched; a stopped run can
 run again. Builds before #524 cannot delete a moved favourite, so run --apply only after most users run a build with
@@ -24,7 +24,6 @@ export type FavouriteKeyCounts = {
   moved: number;
   failed: number;
   bySource: Record<string, number>;
-  samples: string[];
 };
 
 /** The new doc id for a favourite doc, or why it stays. */
@@ -33,12 +32,11 @@ export function planFavouriteKey(docId: string, data: admin.firestore.DocumentDa
   const id = typeof data.id === "string" ? data.id : "";
   const provider = typeof data.provider === "string" ? data.provider.toLowerCase() : "";
   if (!QUALIFIED.has(provider)) return "keep";
+  if (!id) return "odd";
   if (docId === `${provider}_${id}`) return "qualified";
-  if (!id || docId !== id) return "odd";
+  if (docId !== id) return "odd";
   return {target: `${provider}_${id}`};
 }
-
-const uidPrefix = (uid: string) => `${uid.slice(0, 4)}…`;
 
 /** Walks every favourite doc in path order. Logs counts only, never a whole uid or doc data. */
 export async function qualifyFavouriteKeys(
@@ -47,15 +45,15 @@ export async function qualifyFavouriteKeys(
   log: (line: string) => void = console.log,
 ): Promise<FavouriteKeyCounts> {
   const counts: FavouriteKeyCounts = {scanned: 0, rawKept: 0, alreadyQualified: 0, toMove: 0, collisions: 0, odd: 0,
-    moved: 0, failed: 0, bySource: {}, samples: []};
+    moved: 0, failed: 0, bySource: {}};
   let last: admin.firestore.QueryDocumentSnapshot | undefined;
   let pages = 0;
 
   for (;;) {
     // Planning needs only the id and provider; --apply reads the whole doc in its transaction.
-    // Other collections named images sort before usersv2, so the scan starts at usersv2 and stops after it.
+    // Start before the root collection, independent of the first character of any uid.
     const query = db.collectionGroup("images").orderBy(admin.firestore.FieldPath.documentId())
-      .select("id", "provider").limit(PAGE_SIZE).startAfter(last ?? db.doc("usersv2/!/images/!"));
+      .select("id", "provider").limit(PAGE_SIZE).startAfter(last ?? db.doc("usersv/!"));
     const snapshot = await query.get();
     if (snapshot.empty) break;
     pages += 1;
@@ -65,6 +63,7 @@ export async function qualifyFavouriteKeys(
     for (const doc of snapshot.docs) {
       last = doc;
       const parts = doc.ref.path.split("/");
+      if (parts[0] < "usersv2") continue;
       if (parts[0] !== "usersv2") {
         pastUsers = true;
         break;
@@ -96,9 +95,6 @@ export async function qualifyFavouriteKeys(
       const targetRef = db.doc(`usersv2/${uid}/images/${target}`);
       const collides = targets[index].exists;
       if (collides) counts.collisions += 1;
-      if (counts.samples.length < 10) {
-        counts.samples.push(`${uidPrefix(uid)}/${doc.id} -> ${target}${collides ? " (key exists)" : ""}`);
-      }
       if (!options.apply) continue;
       try {
         const moved = await db.runTransaction(async (tx) => {
@@ -112,7 +108,7 @@ export async function qualifyFavouriteKeys(
             if (existing.id !== data.id || typeof existing.provider !== "string" ||
               existing.provider.toLowerCase() !== data.provider.toLowerCase()) return false;
             const timestamps = Object.fromEntries(["pinnedAt", "favouritedAt"]
-              .filter((field) => existing[field] === undefined && data[field] !== undefined)
+              .filter((field) => existing[field] == null && data[field] != null)
               .map((field) => [field, data[field]]));
             if (Object.keys(timestamps).length > 0) tx.set(targetRef, timestamps, {merge: true});
           } else {
@@ -131,7 +127,6 @@ export async function qualifyFavouriteKeys(
   }
 
   for (const [source, n] of Object.entries(counts.bySource)) log(`to move ${source}: ${n}`);
-  log(`samples:\n  ${counts.samples.join("\n  ")}`);
   log(`done scanned=${counts.scanned} rawKept=${counts.rawKept} alreadyQualified=${counts.alreadyQualified} ` +
     `toMove=${counts.toMove} collisions=${counts.collisions} odd=${counts.odd} moved=${counts.moved} ` +
     `failed=${counts.failed} applied=${options.apply}`);
