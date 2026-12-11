@@ -113,102 +113,90 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
         }
         final ranked = data.ranked(state.metric, period);
         final List<WallStats> shown = showAllWalls ? ranked : ranked.take(_topWallCount).toList(growable: false);
-        return CustomScrollView(
-          slivers: <Widget>[
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.page, PrismSpace.page, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    StatsOverview(
-                      weeks: data.weeks,
-                      totals: data.totals,
-                      metric: state.metric,
-                      period: period,
-                      onPeriod: (value) => setState(() => period = value),
-                      onMetric: (metric) {
-                        context.read<CreatorStatsBloc>().add(CreatorStatsEvent.select(metric));
-                        analytics.track(CreatorStatsMetricSwitchedEvent(metric: metric.name));
-                      },
-                    ),
-                    const SizedBox(height: PrismSpace.xxl),
-                    Text(context.l10n.statsTopWalls, style: PrismTextStyles.sectionTitle(context)),
-                    const SizedBox(height: PrismSpace.xs),
-                  ],
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpace.page),
-              sliver: SliverList.builder(
-                itemCount: shown.length,
-                itemBuilder: (context, index) {
-                  final WallStats wall = shown[index];
-                  return _TopWallRow(
-                    wall: wall,
+        return ListView.builder(
+          padding: const EdgeInsets.all(PrismSpace.page),
+          itemCount: shown.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  StatsOverview(
+                    weeks: data.weeks,
+                    totals: data.totals,
                     metric: state.metric,
                     period: period,
-                    onTap: () {
-                      analytics.track(CreatorWallStatsOpenedEvent(wallId: wall.wallId));
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => WallStatsPage(
-                            ownerUid: widget.ownerUid,
-                            wall: wall,
-                            initialMetric: state.metric,
-                            initialPeriod: period,
-                          ),
-                        ),
-                      );
+                    onPeriod: (value) => setState(() => period = value),
+                    onMetric: (metric) {
+                      context.read<CreatorStatsBloc>().add(CreatorStatsEvent.select(metric));
+                      analytics.track(CreatorStatsMetricSwitchedEvent(metric: metric.name));
                     },
+                  ),
+                  const SizedBox(height: PrismSpace.xxl),
+                  Text(context.l10n.statsTopWalls, style: PrismTextStyles.sectionTitle(context)),
+                  const SizedBox(height: PrismSpace.xs),
+                ],
+              );
+            }
+            if (index <= shown.length) {
+              final WallStats wall = shown[index - 1];
+              return _TopWallRow(
+                wall: wall,
+                metric: state.metric,
+                period: period,
+                onTap: () {
+                  analytics.track(CreatorWallStatsOpenedEvent(wallId: wall.wallId));
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WallStatsPage(
+                        ownerUid: widget.ownerUid,
+                        wall: wall,
+                        initialMetric: state.metric,
+                        initialPeriod: period,
+                      ),
+                    ),
                   );
                 },
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.page),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    if (ranked.length > _topWallCount)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: PrismButton(
-                          label: showAllWalls
-                              ? context.l10n.statsShowFewerWalls
-                              : context.l10n.statsShowAllWalls(statsNumber(context, ranked.length)),
-                          variant: PrismButtonVariant.ghost,
-                          size: PrismButtonSize.compact,
-                          onPressed: () => setState(() => showAllWalls = !showAllWalls),
-                        ),
-                      ),
-                    const SizedBox(height: PrismSpace.xxl),
-                    _TipsSummary(tips: data.tips, walls: data.walls),
-                    const SizedBox(height: PrismSpace.md),
-                    if (CreatorWallsFlag.enabled || data.sales.count > 0) ...[
-                      _SalesSummary(sales: data.sales, walls: data.walls),
-                      const SizedBox(height: PrismSpace.md),
-                    ],
-                    const CreatorFundRow(),
-                    const SizedBox(height: PrismSpace.xxl),
-                    _AboutNumbers(
-                      notes: [
-                        context.l10n.statsWeekNote,
-                        context.l10n.statsHistoryNote,
-                        context.l10n.statsCountingNote,
-                        context.l10n.statsUpdated(
-                          DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).add_Hm().format(data.asOf),
-                        ),
-                      ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (ranked.length > _topWallCount)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: PrismButton(
+                      label: showAllWalls
+                          ? context.l10n.statsShowFewerWalls
+                          : context.l10n.statsShowAllWalls(statsNumber(context, ranked.length)),
+                      variant: PrismButtonVariant.ghost,
+                      size: PrismButtonSize.compact,
+                      onPressed: () => setState(() => showAllWalls = !showAllWalls),
                     ),
-                    const SizedBox(height: PrismSpace.xxl),
+                  ),
+                const SizedBox(height: PrismSpace.xxl),
+                _TipsSummary(tips: data.tips, walls: data.walls),
+                const SizedBox(height: PrismSpace.md),
+                if (CreatorWallsFlag.enabled || data.sales.count > 0) ...[
+                  _SalesSummary(sales: data.sales, walls: data.walls),
+                  const SizedBox(height: PrismSpace.md),
+                ],
+                const CreatorFundRow(),
+                const SizedBox(height: PrismSpace.xxl),
+                _AboutNumbers(
+                  notes: [
+                    context.l10n.statsWeekNote,
+                    context.l10n.statsHistoryNote,
+                    context.l10n.statsCountingNote,
+                    context.l10n.statsUpdated(
+                      DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).add_Hm().format(data.asOf),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: PrismSpace.xxl),
+              ],
+            );
+          },
         );
       },
     ),
