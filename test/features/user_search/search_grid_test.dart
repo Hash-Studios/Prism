@@ -139,7 +139,7 @@ void main() {
     expect(find.bySemanticsLabel('Wallpaper by Author 0'), findsOneWidget);
   });
 
-  testWidgets('prefetches the thumbnails below the first screen, up to 24', (tester) async {
+  testWidgets('prefetches the thumbnails below the first screen, up to 10', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -193,9 +193,9 @@ void main() {
       await tester.pump();
     }
 
-    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen, so the prefetch ends at tile 9 + 24 - 1.
-    expect(fetched, contains('https://example.com/w32-thumb.jpg'));
-    expect(fetched, isNot(contains('https://example.com/w33-thumb.jpg')));
+    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen, so the prefetch ends at tile 9 + 10 - 1.
+    expect(fetched, contains('https://example.com/w18-thumb.jpg'));
+    expect(fetched, isNot(contains('https://example.com/w19-thumb.jpg')));
   });
 
   testWidgets('does not show See more for an empty first page', (tester) async {
@@ -284,9 +284,8 @@ void main() {
     when(
       () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: false, filters: any(named: 'filters')),
     ).thenAnswer((_) => nextPage.future);
-    when(
-      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
-    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
+    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
+        .thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(
@@ -320,9 +319,8 @@ void main() {
   });
 
   testWidgets('failed refresh retains impression deduplication for the same search request', (tester) async {
-    when(
-      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
-    ).thenThrow(StateError('offline'));
+    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
+        .thenThrow(StateError('offline'));
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(
@@ -454,9 +452,8 @@ void main() {
     when(
       () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: false, filters: any(named: 'filters')),
     ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(100)]);
-    when(
-      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
-    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(200), _wallpaper(201)]);
+    when(() => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')))
+        .thenAnswer((_) async => <FeedItemEntity>[_wallpaper(200), _wallpaper(201)]);
     await tester.pumpWidget(
       _compactGrid(
         MaterialApp(

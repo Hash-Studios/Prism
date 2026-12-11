@@ -1,4 +1,5 @@
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_row.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_visuals.dart';
@@ -30,14 +31,15 @@ void main() {
     AnalyticsRuntime.instance = analytics;
     original = CachedNetworkImageProvider.defaultCacheManager;
     final cache = _Cache();
-    when(
-      () => cache.getFileStream(any(), withProgress: true),
-    ).thenAnswer((_) => Stream<FileResponse>.error(StateError('offline')));
+    when(() => cache.getFileStream(any(), withProgress: true))
+        .thenAnswer((_) => Stream<FileResponse>.error(StateError('offline')));
     CachedNetworkImageProvider.defaultCacheManager = cache;
+    PrismImageCache.testOverride = cache;
   });
   tearDown(() {
     AnalyticsRuntime.reset();
     CachedNetworkImageProvider.defaultCacheManager = original;
+    PrismImageCache.testOverride = null;
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   });

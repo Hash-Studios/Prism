@@ -50,6 +50,11 @@ class OfflineAssetStore {
   Future<DurableJsonStore>? _manifestStore;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
+  final Set<String> _knownRetainedSources = <String>{};
+
+  /// Synchronous hint indicating whether [source] may already exist locally in this store.
+  bool mayHaveLocalFile(String source) =>
+      _testOverride != null || _knownRetainedSources.contains(source) || _retains.containsKey(source);
   int _fileId = 0;
 
   Future<File?> lookup(String source) async {
@@ -60,7 +65,10 @@ class OfflineAssetStore {
     final record = await manifest.read(source);
     if (record != null) {
       final retained = _fileForRecord(record);
-      if (retained != null && await _matchesRecord(retained, record)) return retained;
+      if (retained != null && await _matchesRecord(retained, record)) {
+        _knownRetainedSources.add(source);
+        return retained;
+      }
       await _discardRecord(source, record, retained);
     }
     try {

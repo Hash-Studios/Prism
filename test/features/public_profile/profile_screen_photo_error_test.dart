@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -54,7 +55,7 @@ void main() {
     final imageLoad = Completer<ImageInfo>();
     if (imageError != null) {
       PaintingBinding.instance.imageCache.putIfAbsent(
-        CachedNetworkImageProvider(photo),
+        CachedNetworkImageProvider(photo, cacheManager: PrismImageCache.instance),
         () => OneFrameImageStreamCompleter(imageLoad.future),
       );
     }
