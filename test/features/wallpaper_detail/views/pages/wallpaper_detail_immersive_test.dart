@@ -31,7 +31,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/fake_app_analytics.dart';
 import '../../../../support/favourite_test_scope.dart';
@@ -87,7 +86,6 @@ bool _controlsShown(WidgetTester tester) => find.byTooltip('Back').hitTestable()
 
 void main() {
   setUpFavouriteCounts();
-  setUpAll(() => registerFallbackValue(const OnPanelOpened()));
   late OfflineAssetFixture offlineAssets;
   late List<String> modes;
   late FakeAppAnalytics events;
@@ -114,25 +112,13 @@ void main() {
     getIt.registerSingleton<TasteSignalStore>(TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore())));
     getIt.registerFactory<WallpaperDetailBloc>(() {
       final bloc = _MockDetailBloc();
-      final FeedItemEntity? item = blocWalls.isEmpty ? null : blocWalls.removeAt(0);
+      final FeedItemEntity item = blocWalls.removeAt(0);
       final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>.broadcast();
       blocStates.add(states);
-      if (!startLoading) {
-        when(() => bloc.add(any(that: isA<LoadFromEntity>()))).thenAnswer((invocation) {
-          final LoadFromEntity event = invocation.positionalArguments.single as LoadFromEntity;
-          states.add(
-            WallpaperDetailLoaded(
-              entity: event.entity,
-              paletteLoading: false,
-              recommendations: const RecommendationState.exhausted(),
-            ),
-          );
-        });
-      }
       whenListen(
         bloc,
         states.stream,
-        initialState: startLoading || item == null
+        initialState: startLoading
             ? const WallpaperDetailInitial()
             : WallpaperDetailLoaded(
                 entity: item,
