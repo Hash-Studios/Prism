@@ -301,13 +301,16 @@ class _FolderScreenState extends State<FolderScreen> {
           return;
         }
         final StackRouter router = context.router;
-        final bool ok = await bloc.run((id) => FoldersEvent.deleteRequested(folderId: folder.id, operationId: id));
+        final Future<bool> deleting = bloc.run(
+          (id) => FoldersEvent.deleteRequested(folderId: folder.id, operationId: id),
+        );
+        unawaited(router.maybePop());
+        final bool ok = await deleting;
         if (!ok) {
           toasts.error(l10n.foldersUpdateFailed);
           return;
         }
         toasts.success(l10n.foldersDeleted);
-        await router.maybePop();
     }
   }
 
@@ -441,6 +444,13 @@ class _FolderScreenState extends State<FolderScreen> {
           unawaited(_load());
         }
       },
+      buildWhen: (previous, current) =>
+          previous.userId != current.userId ||
+          previous.status != current.status ||
+          previous.folder(widget.folderId) != current.folder(widget.folderId) ||
+          previous.items[widget.folderId] != current.items[widget.folderId] ||
+          previous.itemsStatus[widget.folderId] != current.itemsStatus[widget.folderId] ||
+          previous.itemSections[widget.folderId] != current.itemSections[widget.folderId],
       builder: (context, state) {
         // A guest has no folders of their own, so a folder link shows its public projection, if it has one.
         if (!app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty) {
