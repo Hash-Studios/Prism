@@ -470,8 +470,10 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     }
     final HttpClient client = PrismHttpClient.ioClient;
     for (int attempt = 0; attempt < 2; attempt++) {
+      HttpClientRequest? request;
+      bool done = false;
       try {
-        final HttpClientRequest request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+        request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
         final HttpClientResponse response = await request.close().timeout(const Duration(seconds: 30));
         if (response.statusCode != HttpStatus.ok) {
           unawaited(response.listen((_) {}).cancel());
@@ -489,13 +491,18 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
             if (streamed) rethrow;
           }
         }
+        done = true;
         return null;
       } on _HttpStatusException catch (error) {
         if (!error.retryable) return FolderSaveFailure.unavailable;
       } on SocketException catch (_) {
       } on HttpException catch (_) {
       } on TimeoutException catch (_) {
-      } on HandshakeException catch (_) {}
+      } on HandshakeException catch (_) {
+      } finally {
+        // The shared client stays open, so a failed or timed-out transfer must drop its own socket.
+        if (!done) request?.abort();
+      }
     }
     return FolderSaveFailure.network;
   }

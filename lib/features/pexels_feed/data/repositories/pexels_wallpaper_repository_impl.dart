@@ -335,7 +335,9 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     final String slug = feedCacheSlug(
       paginationKey == null || paginationKey == categoryName ? categoryName : '$categoryName.$paginationKey',
     );
-    return portraitOnly ? '$slug.portrait' : slug;
+    // The page size is part of the scope: a snapshot saved with another size would resume at overlapping pages.
+    final int perPage = (paginationKey ?? '').startsWith(_personalizedKeyPrefix) ? _personalizedPerPage : _perPage;
+    return '${portraitOnly ? '$slug.portrait' : slug}.pp$perPage';
   }
 
   void _remember(Iterable<PexelsWallpaper> walls) {

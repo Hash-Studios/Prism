@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -248,6 +250,42 @@ void main() {
       now = now.add(const Duration(minutes: 3));
       await cachedRepo.list(WallRequestTab.top);
       expect(calls.where((String c) => c == 'listWallRequests'), hasLength(5));
+    });
+
+    test('a list read from before create can neither fill the cache nor be joined after it', () async {
+      final Completer<Object?> staleList = Completer<Object?>();
+      int lists = 0;
+      final WallRequestsRepositoryImpl repo = WallRequestsRepositoryImpl.withCaller((
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        if (name == 'createWallRequest') {
+          return <Object?, Object?>{'status': 'created', 'request': _requestMap(id: 'new')};
+        }
+        lists++;
+        if (lists == 1) return staleList.future;
+        return <Object?, Object?>{
+          'requests': <Object?>[_requestMap(id: 'new'), _requestMap()],
+        };
+      });
+
+      final Future<List<WallRequest>> before = repo.list(WallRequestTab.top);
+      await repo.create(text: 'New prompt', tags: const <String>[]);
+
+      // The read after create makes its own call instead of joining the stale one.
+      final List<WallRequest> after = await repo.list(WallRequestTab.top);
+      expect(lists, 2);
+      expect(after.map((WallRequest r) => r.id), <String>['new', 'r1']);
+
+      staleList.complete(<Object?, Object?>{
+        'requests': <Object?>[_requestMap()],
+      });
+      await before;
+
+      // The stale response did not overwrite the post-create cache.
+      final List<WallRequest> cached = await repo.list(WallRequestTab.top);
+      expect(lists, 2);
+      expect(cached.map((WallRequest r) => r.id), <String>['new', 'r1']);
     });
   });
 }

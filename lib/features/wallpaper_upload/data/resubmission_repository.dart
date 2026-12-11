@@ -85,8 +85,10 @@ class ResubmissionRepository {
     final Stopwatch stopwatch = Stopwatch()..start();
     const Duration overallTimeout = Duration(seconds: 30);
     File? destination;
+    HttpClientRequest? request;
+    bool drained = false;
     try {
-      final HttpClientRequest request = await client.getUrl(url).timeout(const Duration(seconds: 10));
+      request = await client.getUrl(url).timeout(const Duration(seconds: 10));
       final HttpClientResponse response = await request.close().timeout(const Duration(seconds: 10));
       if (response.statusCode != HttpStatus.ok || response.contentLength > maxUploadBytes) {
         unawaited(response.listen((_) {}).cancel());
@@ -97,6 +99,7 @@ class ResubmissionRepository {
         bytes.addAll(chunk);
         if (bytes.length > maxUploadBytes || stopwatch.elapsed > overallTimeout) return null;
       }
+      drained = true;
       if (bytes.isEmpty) return null;
       final codec = await instantiateImageCodec(Uint8List.fromList(bytes));
       final frame = await codec.getNextFrame();
@@ -109,6 +112,9 @@ class ResubmissionRepository {
     } catch (_) {
       if (destination != null && await destination.exists()) await destination.delete();
       return null;
+    } finally {
+      // The shared client stays open, so an early exit or timeout must drop this request's socket.
+      if (!drained) request?.abort();
     }
   }
 

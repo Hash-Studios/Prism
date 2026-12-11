@@ -22,7 +22,14 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 
   String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
-  void _invalidateAll() => _cache.clear();
+  int _generation = 0;
+
+  /// A list read that started before a write must neither fill the cache nor be joined by a later read.
+  void _invalidateAll() {
+    _generation++;
+    _cache.clear();
+    _inFlight.clear();
+  }
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async {
     final cf.HttpsCallableResult<Object?> result = await appFunctions
@@ -46,7 +53,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     if (existing != null) return existing;
 
     late final Future<List<WallRequest>> request;
-    request = _listRemote(tab: tab, viewer: viewer, key: key).whenComplete(() {
+    request = _listRemote(tab: tab, viewer: viewer, key: key, generation: _generation).whenComplete(() {
       if (identical(_inFlight[key], request)) {
         _inFlight.remove(key);
       }
@@ -59,6 +66,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     required WallRequestTab tab,
     required String viewer,
     required String key,
+    required int generation,
   }) async {
     final Map<String, Object?> body = _asMap(await _invoke('listWallRequests', <String, Object?>{'tab': tab.wire}));
     final Object? requests = body['requests'];
@@ -66,7 +74,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     final List<WallRequest> parsed = requests
         .map((Object? item) => WallRequest.fromMap(_asMap(item)))
         .toList(growable: false);
-    if (_viewerUid == viewer) {
+    if (_viewerUid == viewer && _generation == generation) {
       _cache[key] = _CachedWallRequests(requests: parsed, cachedAt: _clock());
     }
     return parsed;

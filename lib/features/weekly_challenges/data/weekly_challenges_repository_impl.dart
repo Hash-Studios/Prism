@@ -13,10 +13,14 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: WeeklyChallengesRepository)
 class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
-  WeeklyChallengesRepositoryImpl(this._walls, this._admission) : _call = _callable, _clock = DateTime.now;
+  WeeklyChallengesRepositoryImpl(this._walls, this._admission) : _call = _callable, _clock = DateTime.now {
+    _admission.submissionListeners.add(_invalidateChallenge);
+  }
   @visibleForTesting
   WeeklyChallengesRepositoryImpl.withCaller(this._walls, this._admission, this._call, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+    : _clock = clock ?? DateTime.now {
+    _admission.submissionListeners.add(_invalidateChallenge);
+  }
 
   static const Duration cacheTtl = Duration(minutes: 2);
 

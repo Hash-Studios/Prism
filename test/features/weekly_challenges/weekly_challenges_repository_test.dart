@@ -291,4 +291,26 @@ void main() {
     expect(callableCalls, hasLength(5));
     expect(firestore.querySpecs, hasLength(4));
   });
+  test('an entry submission drops the cached detail of that challenge', () async {
+    final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+    final tracker = ChallengeAdmissionTracker(InMemoryLocalStore());
+    int gets = 0;
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(FakeFirestoreClient(), blocks),
+      tracker,
+      (name, args) async {
+        gets++;
+        return <String, Object?>{'challenge': challengeMap(), 'entries': <Object?>[], 'myEntryCount': gets - 1};
+      },
+    );
+
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 0);
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 0);
+    expect(gets, 1);
+
+    await tracker.submitted(uid: 'u1', challengeId: '2026-10-26', wallId: 'w9', source: ChallengeEntrySource.upload);
+
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 1);
+    expect(gets, 2);
+  });
 }
