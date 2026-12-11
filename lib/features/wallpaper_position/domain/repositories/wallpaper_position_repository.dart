@@ -15,7 +15,7 @@ class PlacementSource {
   Future<ui.Color>? _dominantColorFuture;
 
   /// Fills the bars in [PlacementFit.fitColor]. Falls back to black until [resolveDominantColor] completes.
-  ui.Color get dominantColor => _dominantColor ?? const ui.Color(0xFF000000);
+  ui.Color get dominantColor => _dominantColor ?? const ui.Color.fromARGB(255, 0, 0, 0);
 
   /// True once [dominantColor] is known without running [resolveDominantColor].
   bool get hasDominantColor => _dominantColor != null;
