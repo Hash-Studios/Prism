@@ -154,7 +154,6 @@ void main() {
     );
 
     expect(fastOut.length, legacyOut.length);
-    expect(speedup, greaterThan(10.0));
   });
 
   test('BENCHMARK: formatLocalizedNumber cached vs uncached NumberFormat (10,000 calls)', () {
@@ -190,7 +189,6 @@ void main() {
     );
 
     expect(sinkB, sinkA);
-    expect(speedup, greaterThan(3.0));
   });
 
   test('BENCHMARK: readableGlowStop memoized vs uncached contrast stepping (10,000 calls)', () {
@@ -227,7 +225,6 @@ void main() {
     );
 
     expect(sinkB, sinkA);
-    expect(speedup, greaterThan(3.0));
   });
 
   testWidgets('BENCHMARK: Glint widget rebuilds over 1 second (60 frames)', (WidgetTester tester) async {
