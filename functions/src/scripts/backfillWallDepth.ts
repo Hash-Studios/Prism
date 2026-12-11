@@ -113,31 +113,50 @@ export async function backfillWallDepth(
 }
 
 export function parseDepthBackfillArgs(argv: string[]): DepthBackfillOptions {
-  const valueOf = (name: string): string | undefined =>
-    argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const batchSize = Number(valueOf("batch") ?? 100);
-  const limit = valueOf("limit") === undefined ? undefined : Number(valueOf("limit"));
-  if (argv.includes("--limit") || (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0))) {
-    throw new Error("--limit must be a positive integer");
+  let apply = false;
+  let force = false;
+  let batchSize = 100;
+  let startAfter: string | undefined;
+  let limit: number | undefined;
+  for (const arg of argv) {
+    if (arg === "--apply") {
+      apply = true;
+    } else if (arg === "--force") {
+      force = true;
+    } else if (arg === "--help") {
+      continue;
+    } else if (arg.startsWith("--batch=")) {
+      const parsed = Number(arg.slice("--batch=".length));
+      batchSize = Number.isInteger(parsed) && parsed > 0 && parsed <= 500 ? parsed : 100;
+    } else if (arg.startsWith("--start-after=")) {
+      startAfter = arg.slice("--start-after=".length) || undefined;
+    } else if (arg === "--limit" || arg.startsWith("--limit=")) {
+      if (limit !== undefined || arg === "--limit") {
+        throw new Error("--limit must be a positive integer");
+      }
+      const raw = arg.slice("--limit=".length);
+      const parsed = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+        throw new Error("--limit must be a positive integer");
+      }
+      limit = parsed;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
   }
-  return {
-    apply: argv.includes("--apply"),
-    force: argv.includes("--force"),
-    batchSize: Number.isInteger(batchSize) && batchSize > 0 && batchSize <= 500 ? batchSize : 100,
-    startAfter: valueOf("start-after") || undefined,
-    limit,
-  };
+  return {apply, force, batchSize, startAfter, limit};
 }
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
   console.log(USAGE);
   if (!argv.includes("--help")) {
+    const options = parseDepthBackfillArgs(argv);
     if (!admin.apps.length) {
       admin.initializeApp();
     }
     const deps: WallDepthDeps = {annotate: annotateForDepth, fetch, key: () => process.env.FAL_API_KEY ?? ""};
-    backfillWallDepth(admin.firestore(), parseDepthBackfillArgs(argv), deps).catch((err) => {
+    backfillWallDepth(admin.firestore(), options, deps).catch((err) => {
       console.error(err);
       process.exitCode = 1;
     });

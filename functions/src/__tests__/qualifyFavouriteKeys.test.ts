@@ -22,6 +22,8 @@ test("planFavouriteKey qualifies only raw Wallhaven and Pexels docs", () => {
   assert.equal(planFavouriteKey("AB1C", {id: "AB1C", provider: "Prism"}), "keep");
   assert.equal(planFavouriteKey("pexels_777", {id: "777", provider: "Pexels"}), "qualified");
   assert.equal(planFavouriteKey("alias", {id: "other", provider: "Pexels"}), "odd");
+  assert.equal(planFavouriteKey("pexels_", {id: "", provider: "Pexels"}), "odd");
+  assert.equal(planFavouriteKey("wallhaven_", {provider: "WallHaven"}), "odd");
 });
 
 test("the favourite key migration is a dry run by default and writes nothing", async (t) => {
@@ -62,6 +64,20 @@ test("collision preserves source pin and favourite timestamps without overwritin
 
   assert.deepEqual(store.get("usersv2/u1/images/pexels_777"), {id: "777", provider: "Pexels",
     pinnedAt: "target-pin", favouritedAt: "source-fav"});
+  assert.equal(store.has("usersv2/u1/images/777"), false);
+});
+
+test("collision does not copy null timestamps onto an existing key document", async (t) => {
+  const store = installFakeDb(t, {
+    "usersv2/u1/images/777": {id: "777", provider: "Pexels", pinnedAt: null, favouritedAt: null},
+    "usersv2/u1/images/pexels_777": {id: "777", provider: "Pexels", favouritedAt: "target-fav"},
+  });
+
+  await qualifyFavouriteKeys(db, {apply: true}, () => undefined);
+
+  assert.deepEqual(store.get("usersv2/u1/images/pexels_777"), {id: "777", provider: "Pexels",
+    favouritedAt: "target-fav"});
+  assert.equal("pinnedAt" in (store.get("usersv2/u1/images/pexels_777") ?? {}), false);
   assert.equal(store.has("usersv2/u1/images/777"), false);
 });
 

@@ -334,6 +334,12 @@ test("depth backfill arguments fall back to safe values", () => {
   assert.throws(() => parseDepthBackfillArgs(["--limit=0"]), /limit/);
   assert.throws(() => parseDepthBackfillArgs(["--limit=x"]), /limit/);
   assert.throws(() => parseDepthBackfillArgs(["--limit", "50"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=1e2"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=50", "--limit=0"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=50", "--limit=10"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limt=50"]), /Unknown argument/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit:50"]), /Unknown argument/);
+  assert.throws(() => parseDepthBackfillArgs(["--start-after", "W1"]), /Unknown argument/);
   assert.equal(parseDepthBackfillArgs(["--batch=9999"]).batchSize, 100);
 });
 

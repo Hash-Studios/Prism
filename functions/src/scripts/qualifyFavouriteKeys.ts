@@ -32,8 +32,9 @@ export function planFavouriteKey(docId: string, data: admin.firestore.DocumentDa
   const id = typeof data.id === "string" ? data.id : "";
   const provider = typeof data.provider === "string" ? data.provider.toLowerCase() : "";
   if (!QUALIFIED.has(provider)) return "keep";
+  if (!id) return "odd";
   if (docId === `${provider}_${id}`) return "qualified";
-  if (!id || docId !== id) return "odd";
+  if (docId !== id) return "odd";
   return {target: `${provider}_${id}`};
 }
 
@@ -107,7 +108,7 @@ export async function qualifyFavouriteKeys(
             if (existing.id !== data.id || typeof existing.provider !== "string" ||
               existing.provider.toLowerCase() !== data.provider.toLowerCase()) return false;
             const timestamps = Object.fromEntries(["pinnedAt", "favouritedAt"]
-              .filter((field) => existing[field] === undefined && data[field] !== undefined)
+              .filter((field) => existing[field] == null && data[field] != null)
               .map((field) => [field, data[field]]));
             if (Object.keys(timestamps).length > 0) tx.set(targetRef, timestamps, {merge: true});
           } else {
