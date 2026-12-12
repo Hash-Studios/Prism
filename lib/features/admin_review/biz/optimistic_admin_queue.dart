@@ -93,9 +93,18 @@ class OptimisticAdminQueue extends ChangeNotifier {
     };
     _hiddenIds.removeWhere((String id) => !_hasInFlight(id) && !liveById.containsKey(id));
     final List<String> emptyPatchIds = <String>[];
+    final List<String> rebuildIds = <String>[];
     _patches.forEach((String id, Map<String, Object?> patch) {
       final FirestoreDocument? liveDoc = liveById[id];
       if (_hasInFlight(id)) {
+        // A later observation may have a different value. Retire acknowledged fields now,
+        // so a failed pending intent exposes the live value rather than reviving this overlay.
+        final confirmed = _confirmedPatches[id];
+        if (liveDoc != null && confirmed != null && confirmed.isNotEmpty) {
+          final int before = confirmed.length;
+          confirmed.removeWhere((key, value) => _valueMatchesPatch(liveDoc.payload[key], value));
+          if (confirmed.length != before) rebuildIds.add(id);
+        }
         _liveDuringWrite[id] = liveDoc;
         return;
       }
@@ -108,6 +117,9 @@ class OptimisticAdminQueue extends ChangeNotifier {
         emptyPatchIds.add(id);
       }
     });
+    for (final String id in rebuildIds) {
+      _rebuildPatch(id);
+    }
     for (final String id in emptyPatchIds) {
       _patches.remove(id);
     }

@@ -139,6 +139,31 @@ void main() {
       expect(queue.inFlightCount, 0);
     });
 
+    test('a failed Unreserve exposes the latest live value after Reserve was acknowledged', () async {
+      final queue = OptimisticAdminQueue();
+      addTearDown(queue.dispose);
+      final reserve = Completer<void>();
+      final unreserve = Completer<void>();
+      final first = queue.runOptimisticPatch(id: 'w1', patch: {'dropReserved': true}, commit: () => reserve.future);
+      final second = queue.runOptimisticPatch(id: 'w1', patch: {'dropReserved': false}, commit: () => unreserve.future);
+
+      reserve.complete();
+      await first;
+      queue.reconcileWalls([
+        _wall('w1', {'dropReserved': true}),
+      ]);
+      final live = [
+        _wall('w1', {'dropReserved': false}),
+      ];
+      queue.reconcileWalls(live);
+      expect(queue.patchFor('w1'), {'dropReserved': false});
+      unreserve.completeError(StateError('offline'));
+      await second;
+
+      expect(queue.applyToWalls(live).single.payload['dropReserved'], isFalse);
+      expect(queue.patchFor('w1'), isNull);
+    });
+
     test('runs operations for different IDs concurrently', () async {
       final OptimisticAdminQueue queue = OptimisticAdminQueue();
       final Completer<void> c1 = Completer<void>();
