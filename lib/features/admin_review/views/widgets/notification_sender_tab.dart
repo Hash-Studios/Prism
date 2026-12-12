@@ -57,6 +57,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   _Audience _audience = _Audience.all;
   String _route = 'announcement';
   bool _confirming = false;
+  int _draftVersion = 0;
   String? _titleError;
   String? _bodyError;
   String? _emailError;
@@ -72,12 +73,6 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   };
 
   bool get _isCustomTarget => _audience == _Audience.custom;
-
-  bool get _isFormEmpty =>
-      _titleController.text.isEmpty &&
-      _bodyController.text.isEmpty &&
-      _imageUrlController.text.isEmpty &&
-      _targetEmailController.text.isEmpty;
 
   @override
   void dispose() {
@@ -146,7 +141,16 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     });
     toasts.success(l10n.adminNotificationQueued);
 
-    unawaited(_queueNotification(draft: draft, modifier: modifier, requestedBy: requestedBy, l10n: l10n));
+    final int clearedVersion = ++_draftVersion;
+    unawaited(
+      _queueNotification(
+        draft: draft,
+        modifier: modifier,
+        requestedBy: requestedBy,
+        l10n: l10n,
+        clearedVersion: clearedVersion,
+      ),
+    );
   }
 
   Future<void> _queueNotification({
@@ -154,6 +158,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     required String modifier,
     required String requestedBy,
     required AppLocalizations l10n,
+    required int clearedVersion,
   }) async {
     try {
       await firestoreClient.addDoc(FirebaseCollections.notificationRequests, <String, dynamic>{
@@ -168,7 +173,8 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     } catch (e, st) {
       logger.e('Admin notification send failed', tag: 'AdminNotif', error: e, stackTrace: st);
       toasts.error(l10n.adminNotificationQueueFailed);
-      if (mounted && _isFormEmpty) {
+      if (mounted && _draftVersion == clearedVersion) {
+        _draftVersion++;
         _titleController.text = draft.title;
         _bodyController.text = draft.body;
         _imageUrlController.text = draft.imageUrl;
@@ -201,7 +207,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   maxLength: 65,
                   error: _titleError,
                   textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() => _titleError = null),
+                  onChanged: (_) => setState(() {
+                    _draftVersion++;
+                    _titleError = null;
+                  }),
                 ),
                 const SizedBox(height: PrismSpace.sm),
                 PrismTextField(
@@ -212,7 +221,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   maxLength: 200,
                   error: _bodyError,
                   textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() => _bodyError = null),
+                  onChanged: (_) => setState(() {
+                    _draftVersion++;
+                    _bodyError = null;
+                  }),
                 ),
                 const SizedBox(height: PrismSpace.sm),
                 PrismTextField(
@@ -221,6 +233,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   hint: 'https://',
                   keyboardType: TextInputType.url,
                   autocorrect: false,
+                  onChanged: (_) => _draftVersion++,
                 ),
               ],
             ),
@@ -236,6 +249,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   icon: opt.icon,
                   selected: opt == _audience,
                   onTap: () => setState(() {
+                    if (_audience != opt) _draftVersion++;
                     _audience = opt;
                     _emailError = null;
                   }),
@@ -251,7 +265,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
               error: _emailError,
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
-              onChanged: (_) => setState(() => _emailError = null),
+              onChanged: (_) => setState(() {
+                _draftVersion++;
+                _emailError = null;
+              }),
             ),
           ],
           PrismSectionHeader(title: context.l10n.accountOpens, small: true, padding: _sectionPadding),
@@ -263,7 +280,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                 PrismChip(
                   label: _routeLabel(opt, context.l10n),
                   selected: opt == _route,
-                  onTap: () => setState(() => _route = opt),
+                  onTap: () => setState(() {
+                    if (_route != opt) _draftVersion++;
+                    _route = opt;
+                  }),
                 ),
             ],
           ),

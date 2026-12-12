@@ -186,4 +186,31 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField).at(1)).controller?.text, isEmpty);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  testWidgets('does not overwrite audience and route edits in an otherwise empty draft', (tester) async {
+    mockToasts(tester);
+    final gate = Completer<void>();
+    firestore
+      ..addGate = gate
+      ..addError = StateError('write failed');
+    await pumpTab(tester);
+    await tester.tap(find.text('Specific user (email)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'First Title');
+    await tester.enterText(find.byType(TextField).at(1), 'First Body');
+    await tester.enterText(find.byType(TextField).at(3), 'user@prism.test');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismChip, 'Premium users'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismChip, 'Followers screen'));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<PrismChip>(find.widgetWithText(PrismChip, 'Premium users')).selected, isTrue);
+    expect(tester.widget<PrismChip>(find.widgetWithText(PrismChip, 'Followers screen')).selected, isTrue);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+  });
 }
