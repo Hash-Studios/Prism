@@ -143,6 +143,52 @@ void main() {
     );
   }
 
+  for (final notEligible in [false, true]) {
+    testWidgets('a queued unpick after ${notEligible ? 'an ineligible' : 'an uncertain'} first pick '
+        '${notEligible ? 'leaves canonical metadata in charge' : 'is still sent'}', (tester) async {
+      app_state.prismUser.email = adminEmails.first;
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = MethodChannel('PonnamKarthik/fluttertoast');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final updates = StreamController<WallpaperDetailState>.broadcast();
+      addTearDown(updates.close);
+      final write = Completer<void>();
+      final repository = _MockPicks();
+      when(repository.watchPickChanges).thenAnswer((_) => const Stream<void>.empty());
+      when(() => repository.setPick(wallDocId: 'doc-1', picked: true)).thenAnswer((_) => write.future);
+      when(() => repository.setPick(wallDocId: 'doc-1', picked: false)).thenAnswer((_) async {});
+      getIt.registerFactory<EditorsChoiceCubit>(() => EditorsChoiceCubit(repository));
+
+      await pumpScreen(tester, _wall(review: true), updates: updates.stream);
+      final pick = find.widgetWithText(PrismButton, "Add to Editors' Choice");
+      final unpick = find.widgetWithText(PrismButton, "Remove from Editors' Choice");
+      await tester.ensureVisible(pick);
+      await tester.tap(pick);
+      await tester.pump();
+      await tester.tap(unpick);
+      await tester.pump();
+      expect(pick, findsOneWidget);
+      // A timeout can arrive after the server already saved the pick.
+      write.completeError(notEligible ? const EditorsChoiceNotEligible() : StateError('deadline-exceeded'));
+      await tester.pumpAndSettle();
+      expect(pick, findsOneWidget);
+      if (!notEligible) {
+        verify(() => repository.setPick(wallDocId: 'doc-1', picked: false)).called(1);
+      } else {
+        verifyNever(() => repository.setPick(wallDocId: 'doc-1', picked: false));
+        updates.add(stateOf(_wall(review: true, editorsChoiceAt: DateTime(2026))));
+        await tester.pumpAndSettle();
+        expect(unpick, findsOneWidget);
+      }
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
+
   testWidgets('a Studio wall names Hash Studios in the summary, and the credit says Prism exclusive', (tester) async {
     await pumpScreen(tester, _wall(byStudio: true));
 

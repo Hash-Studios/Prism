@@ -3469,6 +3469,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final bool current = _isPick(wall);
     final bool next = !current;
     bool confirmed = current;
+    bool confirmationKnown = true;
     bool? confirmedOverride = _pickOverrides[docId];
     setState(() => _pickOverrides[docId] = next);
     toasts.success(next ? l10n.editorsChoicePicked : l10n.editorsChoiceUnpicked);
@@ -3489,10 +3490,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     try {
       while (_desiredPicks.containsKey(docId)) {
         final bool target = _desiredPicks.remove(docId)!;
-        if (target == confirmed) break;
+        if (confirmationKnown && target == confirmed) {
+          restoreOverride();
+          break;
+        }
         try {
           await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: docId, picked: target);
           confirmed = target;
+          confirmationKnown = true;
           confirmedOverride = target;
           unawaited(analytics.track(EditorsChoicePickChangedEvent(picked: target, surface: 'detail')));
         } on EditorsChoiceNotEligible {
@@ -3501,6 +3506,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             toasts.error(l10n.editorsChoiceNotEligible);
           }
         } catch (error, stackTrace) {
+          // A timeout can arrive after the server saved the pick, so the next queued value must be sent.
+          confirmationKnown = false;
           logger.w("Editors' Choice pick did not save", error: error, stackTrace: stackTrace);
           if (!_desiredPicks.containsKey(docId)) {
             restoreOverride();
