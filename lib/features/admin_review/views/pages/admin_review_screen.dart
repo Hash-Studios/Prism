@@ -36,10 +36,12 @@ import 'package:rxdart/rxdart.dart';
 
 @RoutePage()
 class AdminReviewScreen extends StatefulWidget {
-  const AdminReviewScreen({super.key, this.repository, this.desktopRepository});
+  const AdminReviewScreen({super.key, this.repository, this.desktopRepository, this.scheduleThumbnailPrecache});
 
   final AdminModerationRepository? repository;
   final DesktopSubmissionRepository? desktopRepository;
+  @visibleForTesting
+  final void Function(void Function(Duration))? scheduleThumbnailPrecache;
 
   @override
   State<AdminReviewScreen> createState() => _AdminReviewScreenState();
@@ -63,6 +65,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   late Stream<(List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)> _liveListsStream;
   final Map<String, Future<String?>> _requestTexts = <String, Future<String?>>{};
   final Set<String> _precachedUrls = <String>{};
+  final Map<String, RejectReasonDraft> _wallRejectionDrafts = {};
+  final Map<String, RejectReasonDraft> _desktopRejectionDrafts = {};
   EditorsChoiceCubit? _picks;
 
   @override
@@ -129,7 +133,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
       }
     }
     if (toPrecache.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    final schedule = widget.scheduleThumbnailPrecache ?? WidgetsBinding.instance.addPostFrameCallback;
+    schedule((_) {
       if (!mounted) return;
       for (final String url in toPrecache) {
         unawaited(
@@ -257,6 +262,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                     repository: _desktopRepository,
                     cubit: _desktopQueueCubit,
                     onRetry: _retryStreams,
+                    rejectionDrafts: _desktopRejectionDrafts,
                   ),
                   const NotificationSenderTab(),
                 ],
@@ -472,12 +478,17 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             },
       onReject: () => _confirmReject(
         context,
-        onSubmit: (String reason, RejectReason? _) {
+        draft: _wallRejectionDrafts[wall.id],
+        onSubmit: (String reason, RejectReason? picked) {
+          _wallRejectionDrafts[wall.id] = (reason: reason, picked: picked);
           toasts.success(l10n.adminWallpaperRejected);
           unawaited(
             _wallQueue.runOptimisticHide(
               id: wall.id,
-              commit: () => _repository.rejectWall(wall, reason: reason),
+              commit: () async {
+                await _repository.rejectWall(wall, reason: reason);
+                _wallRejectionDrafts.remove(wall.id);
+              },
               onError: (Object error, StackTrace stackTrace) {
                 logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
                 toasts.error(l10n.adminRejectSaveFailed);
@@ -631,7 +642,14 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     required Future<void> Function(String reason, RejectReason? picked) onSubmit,
     String? dialogTitle,
     String? confirmButtonLabel,
+    RejectReasonDraft? draft,
   }) {
-    return showRejectReasonSheet(context, title: dialogTitle, confirmLabel: confirmButtonLabel, onSubmit: onSubmit);
+    return showRejectReasonSheet(
+      context,
+      title: dialogTitle,
+      confirmLabel: confirmButtonLabel,
+      onSubmit: onSubmit,
+      draft: draft,
+    );
   }
 }

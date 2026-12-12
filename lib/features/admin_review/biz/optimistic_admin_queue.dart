@@ -21,6 +21,8 @@ class OptimisticAdminQueue extends ChangeNotifier {
   final Map<String, int> _opTokenById = <String, int>{};
   final Map<String, bool> _confirmedHidden = <String, bool>{};
   final Map<String, Map<String, Object?>> _confirmedPatches = <String, Map<String, Object?>>{};
+  final Map<String, Map<int, Map<String, Object?>>> _pendingPatches = {};
+  final Map<String, FirestoreDocument?> _liveDuringWrite = {};
   final Set<String> _promotedToPatchIds = <String>{};
   int _inFlightCount = 0;
   bool _disposed = false;
@@ -92,8 +94,11 @@ class OptimisticAdminQueue extends ChangeNotifier {
     _hiddenIds.removeWhere((String id) => !_hasInFlight(id) && !liveById.containsKey(id));
     final List<String> emptyPatchIds = <String>[];
     _patches.forEach((String id, Map<String, Object?> patch) {
-      if (_hasInFlight(id)) return;
       final FirestoreDocument? liveDoc = liveById[id];
+      if (_hasInFlight(id)) {
+        _liveDuringWrite[id] = liveDoc;
+        return;
+      }
       if (liveDoc == null) {
         emptyPatchIds.add(id);
         return;
@@ -156,11 +161,13 @@ class OptimisticAdminQueue extends ChangeNotifier {
   /// to be a scheduled release on the server), updating the confirmed baseline while in-flight.
   void promoteHiddenToPatch(String id, Map<String, Object?> patch) {
     _hiddenIds.remove(id);
-    _patches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
     if (_hasInFlight(id)) {
       _confirmedHidden[id] = false;
       _confirmedPatches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
       _promotedToPatchIds.add(id);
+      _rebuildPatch(id);
+    } else {
+      _patches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
     }
     _safeNotifyListeners();
   }
@@ -199,8 +206,7 @@ class OptimisticAdminQueue extends ChangeNotifier {
   /// Optimistically merges [patch] for [id] synchronously, notifies listeners, and enqueues [commit]
   /// in FIFO order.
   ///
-  /// On error (if no newer optimistic operation for [id] superseded this one), restores the confirmed
-  /// baseline state for [id], notifies listeners, and invokes [onError].
+  /// A failed patch is removed without discarding newer intents. Only the latest intent reports errors.
   Future<void> runOptimisticPatch({
     required String id,
     required Map<String, Object?> patch,
@@ -209,20 +215,26 @@ class OptimisticAdminQueue extends ChangeNotifier {
   }) {
     _ensureConfirmedBaseline(id);
     final int token = _nextToken(id);
-
-    final Map<String, Object?> target = _patches.putIfAbsent(id, () => <String, Object?>{});
-    target.addAll(patch);
+    final operationPatch = Map<String, Object?>.of(patch);
+    _pendingPatches.putIfAbsent(id, () => {})[token] = operationPatch;
+    _rebuildPatch(id);
     _safeNotifyListeners();
 
     return enqueue(id, () async {
       try {
         await commit();
-        _confirmedPatches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
+        _confirmedPatches[id]!.addAll(operationPatch);
+        _pendingPatches[id]!.remove(token);
       } catch (error, stackTrace) {
+        _pendingPatches[id]!.remove(token);
         if (_isLatestToken(id, token)) {
           _restoreConfirmedState(id);
           _safeNotifyListeners();
           onError?.call(error, stackTrace);
+        } else {
+          final before = _patches[id];
+          _rebuildPatch(id);
+          if (!_deepEquals.equals(before, _patches[id])) _safeNotifyListeners();
         }
       }
     });
@@ -242,9 +254,20 @@ class OptimisticAdminQueue extends ChangeNotifier {
       final int remaining = (_inFlightById[id] ?? 1) - 1;
       if (remaining <= 0) {
         _inFlightById.remove(id);
+        _pendingPatches.remove(id);
         _confirmedHidden.remove(id);
         _confirmedPatches.remove(id);
         _promotedToPatchIds.remove(id);
+        if (_liveDuringWrite.containsKey(id)) {
+          final FirestoreDocument? live = _liveDuringWrite.remove(id);
+          if (live == null) {
+            _patches.remove(id);
+          } else {
+            final patch = _patches[id];
+            patch?.removeWhere((key, value) => _valueMatchesPatch(live.payload[key], value));
+            if (patch?.isEmpty ?? false) _patches.remove(id);
+          }
+        }
       } else {
         _inFlightById[id] = remaining;
       }
@@ -300,11 +323,18 @@ class OptimisticAdminQueue extends ChangeNotifier {
     } else {
       _hiddenIds.remove(id);
     }
-    final Map<String, Object?>? confirmedPatch = _confirmedPatches[id];
-    if (confirmedPatch == null || confirmedPatch.isEmpty) {
+    _rebuildPatch(id);
+  }
+
+  void _rebuildPatch(String id) {
+    final Map<String, Object?> merged = {
+      ...?_confirmedPatches[id],
+      for (final patch in _pendingPatches[id]?.values ?? const <Map<String, Object?>>[]) ...patch,
+    };
+    if (merged.isEmpty) {
       _patches.remove(id);
     } else {
-      _patches[id] = Map<String, Object?>.of(confirmedPatch);
+      _patches[id] = merged;
     }
   }
 

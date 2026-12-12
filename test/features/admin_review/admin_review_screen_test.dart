@@ -58,7 +58,7 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
   bool wallWasRemoved = true;
   bool approveReturnsScheduled = false;
   int rejectWithKnownDataCalls = 0;
-  Map<String, dynamic>? lastKnownWallData;
+  final List<String> rejectedReportTargets = [];
   bool failFirstRequestText = false;
   final Map<String, String> requestTexts = <String, String>{};
   final Map<String, Completer<String?>> requestTextCompleters = <String, Completer<String?>>{};
@@ -123,6 +123,7 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
 
   @override
   Future<bool> rejectWallByFirestoreDocumentId(String wallDocId, {required String reason}) async {
+    rejectedReportTargets.add(wallDocId);
     await rejectAction?.call();
     return wallWasRemoved;
   }
@@ -134,7 +135,6 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
     Map<String, dynamic>? knownWallData,
   }) async {
     rejectWithKnownDataCalls++;
-    lastKnownWallData = knownWallData;
     await rejectAction?.call();
     return wallWasRemoved;
   }
@@ -934,6 +934,9 @@ void main() {
     expect(find.text('wall-1'), findsOneWidget);
     expect(find.text('Walls (1)'), findsOneWidget);
     expect(toastMessages, contains('Could not save this decision. Your reason is still here. Try again.'));
+    await tester.tap(find.widgetWithText(ModerationDangerButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Contains copied artwork');
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -1014,8 +1017,8 @@ void main() {
     expect(find.byType(PrismSheetBody), findsNothing);
     expect(find.text('wall-remove'), findsNothing);
     expect(find.text('Reports (0)'), findsOneWidget);
-    expect(repository.rejectWithKnownDataCalls, 1);
-    expect(repository.lastKnownWallData, isNotNull);
+    expect(repository.rejectedReportTargets, ['wall-remove']);
+    expect(repository.rejectWithKnownDataCalls, 0);
 
     // Fail both commits: both cards restore and badge returns to Reports (2).
     pendingKeep.completeError(StateError('offline'));
@@ -1027,6 +1030,42 @@ void main() {
     expect(find.text('Reports (2)'), findsOneWidget);
     expect(toastMessages, contains('Could not dismiss the report. Try again.'));
     expect(toastMessages, contains('Could not save this decision. Your reason is still here. Try again.'));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('reports an already-gone wallpaper when a visible preview disappears before removal', (tester) async {
+    final toasts = mockToasts(tester);
+    final removing = Completer<void>();
+    final marking = Completer<void>();
+    final repository = _FakeAdminReviewRepository()
+      ..reportsList = const [
+        FirestoreDocument('report-remove', {
+          'contentType': 'wall',
+          'reason': 'copyright',
+          'targetFirestoreDocId': 'wall-remove',
+        }),
+      ]
+      ..rejectAction = (() => removing.future)
+      ..markReviewedAction = (() => marking.future)
+      ..wallWasRemoved = false;
+    await pumpReviewScreen(tester, repository);
+    await tester.tap(find.text('Reports (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('wall-remove'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ModerationDangerButton, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Copyright');
+    await tester.tap(find.widgetWithText(PrismButton, 'Remove wallpaper'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reports (0)'), findsOneWidget);
+    expect(toasts, isEmpty);
+    removing.complete();
+    await tester.pump();
+    expect(toasts, isEmpty);
+    marking.complete();
+    await tester.pumpAndSettle();
+    expect(toasts, ['Wallpaper was already gone. Report closed.']);
+    expect(repository.reviewedReports, ['report-remove']);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -1454,6 +1493,28 @@ void main() {
     await tester.tap(find.text('Reports (0)'));
     await tester.pumpAndSettle();
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('thumbnail precache callback does not run after its screen is disposed', (WidgetTester tester) async {
+    final callbacks = <void Function(Duration)>[];
+    final repository = _FakeAdminReviewRepository()
+      ..wallsList = const [
+        FirestoreDocument('wall', {'review': false, 'wallpaper_thumb': 'https://example.com/t.png'}),
+      ];
+    await tester.pumpWidget(
+      app(
+        AdminReviewScreen(
+          repository: repository,
+          desktopRepository: FakeDesktopSubmissionRepository(),
+          scheduleThumbnailPrecache: callbacks.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(callbacks, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(() => callbacks.single(Duration.zero), returnsNormally);
     expect(tester.takeException(), isNull);
   });
 

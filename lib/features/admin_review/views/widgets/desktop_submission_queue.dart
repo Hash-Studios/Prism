@@ -22,6 +22,7 @@ class DesktopSubmissionQueue extends StatefulWidget {
     this.queueStream,
     this.onRetry,
     this.onHiddenIdsChanged,
+    this.rejectionDrafts,
   });
 
   final DesktopSubmissionRepository repository;
@@ -29,6 +30,7 @@ class DesktopSubmissionQueue extends StatefulWidget {
   final Stream<List<DesktopSubmission>>? queueStream;
   final VoidCallback? onRetry;
   final ValueChanged<Set<String>>? onHiddenIdsChanged;
+  final Map<String, RejectReasonDraft>? rejectionDrafts;
 
   @override
   State<DesktopSubmissionQueue> createState() => _DesktopSubmissionQueueState();
@@ -37,6 +39,7 @@ class DesktopSubmissionQueue extends StatefulWidget {
 class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
   late DesktopReviewQueueCubit _queue;
   late bool _ownsCubit;
+  final Map<String, RejectReasonDraft> _localRejectionDrafts = {};
 
   @override
   void initState() {
@@ -111,18 +114,22 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
 
   Future<void> _reject(DesktopSubmission submission) {
     final AppLocalizations l10n = context.l10n;
+    final drafts = widget.rejectionDrafts ?? _localRejectionDrafts;
     return showRejectReasonSheet(
       context,
       title: l10n.adminDesktopRejectTitle,
       confirmLabel: l10n.adminDesktopRejectTitle,
+      draft: drafts[submission.id],
       onSubmit: (String reason, RejectReason? picked) {
         final String reasonCode = picked?.name ?? 'other';
+        drafts[submission.id] = (reason: reason, picked: picked);
         PrismHaptics.tap();
         toasts.success(l10n.adminDesktopRejected);
         unawaited(
           _queue
               .reject(submission, reason: reason, reasonCode: reasonCode)
               .then((_) {
+                drafts.remove(submission.id);
                 unawaited(analytics.track(DesktopUploadRejectedEvent(wallId: submission.shareId, reason: reasonCode)));
               })
               .catchError((Object _, StackTrace _) {

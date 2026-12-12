@@ -7,12 +7,15 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/material.dart';
 
+typedef RejectReasonDraft = ({String reason, RejectReason? picked});
+
 /// Asks for a reason, then runs [onSubmit] with it. The sheet stays open, with the reason kept, when saving fails.
 Future<void> showRejectReasonSheet(
   BuildContext context, {
   required Future<void> Function(String reason, RejectReason? picked) onSubmit,
   String? title,
   String? confirmLabel,
+  RejectReasonDraft? draft,
 }) {
   return showPrismSheet<void>(
     context,
@@ -22,26 +25,28 @@ Future<void> showRejectReasonSheet(
       title: title ?? context.l10n.adminRejectWallpaper,
       confirmLabel: confirmLabel ?? context.l10n.adminRejectWallpaper,
       onSubmit: onSubmit,
+      draft: draft,
     ),
   );
 }
 
 class _RejectReasonSheet extends StatefulWidget {
-  const _RejectReasonSheet({required this.title, required this.confirmLabel, required this.onSubmit});
+  const _RejectReasonSheet({required this.title, required this.confirmLabel, required this.onSubmit, this.draft});
 
   final String title;
   final String confirmLabel;
   final Future<void> Function(String reason, RejectReason? picked) onSubmit;
+  final RejectReasonDraft? draft;
 
   @override
   State<_RejectReasonSheet> createState() => _RejectReasonSheetState();
 }
 
 class _RejectReasonSheetState extends State<_RejectReasonSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(text: widget.draft?.reason);
   bool _isSaving = false;
   String? _errorMessage;
-  RejectReason? _picked;
+  late RejectReason? _picked = widget.draft?.picked;
 
   String _reasonLabel(RejectReason reason) => switch (reason) {
     RejectReason.lowResolution => context.l10n.adminReasonLowResolution,

@@ -306,17 +306,16 @@ void main() {
       expect(queue.patchFor('w2'), isNotNull);
       expect(queue.patchFor('w3'), isNotNull);
 
-      hideCommit.complete();
-      patchCommit.complete();
-      releaseCommit.complete();
-      await queue.drainForTest();
-
-      // Stream still has old values -> keep optimistic entries to avoid flicker.
+      // The latest snapshot still has old values when the writes settle.
       queue.reconcileWalls(<FirestoreDocument>[
         _wall('w1'),
         _wall('w2', <String, dynamic>{'dropReserved': false}),
         _wall('w3'),
       ]);
+      hideCommit.complete();
+      patchCommit.complete();
+      releaseCommit.complete();
+      await queue.drainForTest();
       expect(queue.isHidden('w1'), isTrue);
       expect(queue.patchFor('w2'), <String, Object?>{
         'dropReserved': true,
@@ -337,6 +336,58 @@ void main() {
       expect(queue.patchFor('w3'), isNull);
       expect(queue.hiddenIds, isEmpty);
       expect(queue.patches, isEmpty);
+    });
+
+    test('a reserve match received before settlement does not mask a later unreserve', () async {
+      final queue = OptimisticAdminQueue();
+      final gate = Completer<void>();
+      final write = queue.runOptimisticPatch(id: 'w1', patch: {'dropReserved': true}, commit: () => gate.future);
+      queue.reconcileWalls([
+        _wall('w1', {'dropReserved': true}),
+      ]);
+      expect(queue.patchFor('w1'), {'dropReserved': true});
+      gate.complete();
+      await write;
+      final live = [
+        _wall('w1', {'dropReserved': false}),
+      ];
+      queue.reconcileWalls(live);
+      expect(queue.applyToWalls(live).single.payload['dropReserved'], isFalse);
+      expect(queue.patchFor('w1'), isNull);
+    });
+
+    test('a failed field disappears even while a different patch on the same wall is pending', () async {
+      final queue = OptimisticAdminQueue();
+      final first = Completer<void>();
+      final second = Completer<void>();
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      final a = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: {'a': 1},
+        commit: () {
+          firstStarted.complete();
+          return first.future;
+        },
+      );
+      final b = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: {'b': 1},
+        commit: () {
+          secondStarted.complete();
+          return second.future;
+        },
+      );
+      await firstStarted.future;
+      first.completeError(StateError('failed A'));
+      await secondStarted.future;
+      expect(queue.patchFor('w1'), {'b': 1});
+      second.complete();
+      await Future.wait([a, b]);
+      queue.reconcileWalls([
+        _wall('w1', {'a': 0, 'b': 1}),
+      ]);
+      expect(queue.patchFor('w1'), isNull);
     });
 
     test('reconcileIds prunes hidden and patched IDs that left the live set once settled', () async {
@@ -426,22 +477,33 @@ void main() {
       final OptimisticAdminQueue queue = OptimisticAdminQueue();
       final Completer<void> reserveCommit = Completer<void>();
       final Completer<void> unreserveCommit = Completer<void>();
+      final reserveStarted = Completer<void>();
+      final unreserveStarted = Completer<void>();
       int errors = 0;
 
       final Future<void> op1 = queue.runOptimisticPatch(
         id: 'w1',
         patch: <String, Object?>{'dropReserved': true},
-        commit: () => reserveCommit.future,
+        commit: () {
+          reserveStarted.complete();
+          return reserveCommit.future;
+        },
         onError: (Object _, StackTrace _) => errors++,
       );
       final Future<void> op2 = queue.runOptimisticPatch(
         id: 'w1',
         patch: <String, Object?>{'dropReserved': false},
-        commit: () => unreserveCommit.future,
+        commit: () {
+          unreserveStarted.complete();
+          return unreserveCommit.future;
+        },
         onError: (Object _, StackTrace _) => errors++,
       );
 
+      await reserveStarted.future;
+      expect(unreserveStarted.isCompleted, isFalse);
       reserveCommit.completeError(StateError('offline-1'));
+      await unreserveStarted.future;
       unreserveCommit.completeError(StateError('offline-2'));
       await Future.wait<void>(<Future<void>>[op1, op2]);
 
@@ -454,15 +516,29 @@ void main() {
       final OptimisticAdminQueue queue = OptimisticAdminQueue();
       final Completer<void> reserveCommit = Completer<void>();
       final Completer<void> approveCommit = Completer<void>();
+      final reserveStarted = Completer<void>();
+      final approveStarted = Completer<void>();
 
       final Future<void> op1 = queue.runOptimisticPatch(
         id: 'w1',
         patch: <String, Object?>{'dropReserved': true},
-        commit: () => reserveCommit.future,
+        commit: () {
+          reserveStarted.complete();
+          return reserveCommit.future;
+        },
       );
-      final Future<void> op2 = queue.runOptimisticHide(id: 'w1', commit: () => approveCommit.future);
+      final Future<void> op2 = queue.runOptimisticHide(
+        id: 'w1',
+        commit: () {
+          approveStarted.complete();
+          return approveCommit.future;
+        },
+      );
 
+      await reserveStarted.future;
+      expect(approveStarted.isCompleted, isFalse);
       reserveCommit.completeError(StateError('reserve-failed'));
+      await approveStarted.future;
       approveCommit.completeError(StateError('approve-failed'));
       await Future.wait<void>(<Future<void>>[op1, op2]);
 
@@ -474,15 +550,23 @@ void main() {
       final OptimisticAdminQueue queue = OptimisticAdminQueue();
       final Completer<void> reserveCommit = Completer<void>();
       final Completer<void> approveCommit = Completer<void>();
+      final approveStarted = Completer<void>();
 
       final Future<void> op1 = queue.runOptimisticPatch(
         id: 'w1',
         patch: <String, Object?>{'dropReserved': true},
         commit: () => reserveCommit.future,
       );
-      final Future<void> op2 = queue.runOptimisticHide(id: 'w1', commit: () => approveCommit.future);
+      final Future<void> op2 = queue.runOptimisticHide(
+        id: 'w1',
+        commit: () {
+          approveStarted.complete();
+          return approveCommit.future;
+        },
+      );
 
       reserveCommit.complete();
+      await approveStarted.future;
       approveCommit.completeError(StateError('approve-failed'));
       await Future.wait<void>(<Future<void>>[op1, op2]);
 

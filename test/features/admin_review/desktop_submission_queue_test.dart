@@ -167,6 +167,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Blurry'));
     await tester.pump();
+    final reason = tester.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(reason, isNotEmpty);
     await tester.tap(find.widgetWithText(PrismButton, 'Reject desktop version'));
     await tester.pumpAndSettle();
 
@@ -181,6 +183,10 @@ void main() {
     expect(find.text('Harbour'), findsOneWidget);
     expect(toastMessages, contains('Could not save this decision. Your reason is still here. Try again.'));
     expect(analytics.events.whereType<DesktopUploadRejectedEvent>(), isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, reason);
+    expect(tester.widget<PrismChip>(find.widgetWithText(PrismChip, 'Blurry')).selected, isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 

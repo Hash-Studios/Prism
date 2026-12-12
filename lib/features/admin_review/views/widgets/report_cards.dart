@@ -56,25 +56,17 @@ class WallContentReportCard extends StatefulWidget {
 
 class _WallContentReportCardState extends State<WallContentReportCard> {
   late final Future<Map<String, dynamic>?> _wallFuture;
-  Map<String, dynamic>? _loadedWallData;
-  bool _wallLoaded = false;
   bool _isKeeping = false;
 
   @override
   void initState() {
     super.initState();
-    _wallFuture = firestoreClient
-        .getById<Map<String, dynamic>>(
-          FirebaseCollections.walls,
-          widget.targetDocId,
-          (Map<String, dynamic> data, String _) => data,
-          sourceTag: 'admin_review.report_wall_preview',
-        )
-        .then((Map<String, dynamic>? data) {
-          _loadedWallData = data;
-          _wallLoaded = true;
-          return data;
-        });
+    _wallFuture = firestoreClient.getById<Map<String, dynamic>>(
+      FirebaseCollections.walls,
+      widget.targetDocId,
+      (Map<String, dynamic> data, String _) => data,
+      sourceTag: 'admin_review.report_wall_preview',
+    );
   }
 
   Future<void> _openWallpaperDetail(BuildContext context) async {
@@ -129,23 +121,17 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
     final OptimisticAdminQueue? queue = target.optimisticQueue;
     return target.onConfirmRemoveWithReason(
       onSubmit: (String reason, RejectReason? _) async {
-        final Map<String, dynamic>? knownWallData = _loadedWallData;
-        final bool alreadyKnownMissing = _wallLoaded && knownWallData == null;
         if (queue != null) {
-          toasts.success(alreadyKnownMissing ? l10n.adminWallpaperAlreadyGone : l10n.adminWallpaperRemoved);
           unawaited(
             queue.runOptimisticHide(
               id: target.report.id,
               commit: () async {
-                final bool removed = await target.repository.rejectWallByDocIdWithKnownData(
+                final bool removed = await target.repository.rejectWallByFirestoreDocumentId(
                   target.targetDocId,
                   reason: reason,
-                  knownWallData: knownWallData,
                 );
                 await target.repository.markContentReportReviewed(target.report.id, resolution: 'content_removed');
-                if (!removed && knownWallData == null && !alreadyKnownMissing) {
-                  toasts.success(l10n.adminWallpaperAlreadyGone);
-                }
+                toasts.success(removed ? l10n.adminWallpaperRemoved : l10n.adminWallpaperAlreadyGone);
               },
               onError: (Object e, StackTrace st) {
                 logger.e('remove reported wall failed', tag: 'AdminReview', error: e, stackTrace: st);
@@ -155,10 +141,9 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
           );
           return;
         }
-        final bool removed = await target.repository.rejectWallByDocIdWithKnownData(
+        final bool removed = await target.repository.rejectWallByFirestoreDocumentId(
           target.targetDocId,
           reason: reason,
-          knownWallData: knownWallData,
         );
         await target.repository.markContentReportReviewed(target.report.id, resolution: 'content_removed');
         if (removed) {
