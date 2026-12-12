@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/features/promo_codes/data/promo_code_repository.dart';
 import 'package:Prism/features/promo_codes/views/promo_codes_admin_page.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -13,6 +15,8 @@ class _FakeCallable {
   final bool failFirstList;
   final List<(String, Map<String, Object?>)> calls = <(String, Map<String, Object?>)>[];
   int listCalls = 0;
+  final List<Completer<void>> disableGates = <Completer<void>>[];
+  Object? disableError;
 
   Future<Object?> call(String name, Map<String, Object?> data) async {
     calls.add((name, data));
@@ -24,6 +28,11 @@ class _FakeCallable {
       case 'createPromoCode':
         return <String, Object?>{'code': 'NEWCODE234'};
       case 'setPromoCodeDisabled':
+        if (disableGates.isNotEmpty) {
+          await disableGates.removeAt(0).future;
+        }
+        final Object? error = disableError;
+        if (error != null) throw error;
         return <String, Object?>{'ok': true};
     }
     throw StateError('Unexpected callable $name');
@@ -124,6 +133,8 @@ void main() {
     final int expiresAtMs = data['expiresAtMs']! as int;
     final int sevenDaysAhead = DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch;
     expect((expiresAtMs - sevenDaysAhead).abs(), lessThan(60000));
+    expect(find.text('NEWCODE234'), findsOneWidget);
+    expect(fake.listCalls, 1);
   });
 
   testWidgets('Create code stays disabled until the amount is filled', (WidgetTester tester) async {
@@ -174,14 +185,82 @@ void main() {
     expect(fake.dataFor('createPromoCode')['newUsersOnlyDays'], 7);
   });
 
-  testWidgets('Turn off disables the code and reloads the list', (WidgetTester tester) async {
-    final _FakeCallable fake = _FakeCallable(codes: <Map<String, Object?>>[_code()]);
+  testWidgets('Turn off disables the code optimistically without reloading the list', (WidgetTester tester) async {
+    final Completer<void> gate = Completer<void>();
+    final _FakeCallable fake = _FakeCallable(codes: <Map<String, Object?>>[_code()])..disableGates.add(gate);
     await pumpPage(tester, fake);
 
-    await tapText(tester, 'Turn off');
+    await tester.ensureVisible(find.text('Turn off'));
+    await tester.tap(find.text('Turn off'));
+    await tester.pump();
 
+    // Immediately flipped in UI before the RPC finishes.
+    expect(find.text('Off'), findsOneWidget);
+    expect(find.text('Turn on'), findsOneWidget);
     expect(fake.calls.where((c) => c.$1 == 'setPromoCodeDisabled').length, 1);
     expect(fake.dataFor('setPromoCodeDisabled'), <String, Object?>{'code': 'ABCDEFGH23', 'disabled': true});
-    expect(fake.listCalls, 2);
+    expect(fake.listCalls, 1);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Off'), findsOneWidget);
+    expect(fake.listCalls, 1);
+  });
+
+  testWidgets('rapid toggles coalesce and converge to the final desired state', (WidgetTester tester) async {
+    final Completer<void> gate1 = Completer<void>();
+    final _FakeCallable fake = _FakeCallable(codes: <Map<String, Object?>>[_code()])..disableGates.add(gate1);
+    await pumpPage(tester, fake);
+
+    // Disable -> Enable -> Disable while the first RPC is still in-flight.
+    await tester.ensureVisible(find.text('Turn off'));
+    await tester.tap(find.text('Turn off'));
+    await tester.pump();
+    expect(find.text('Turn on'), findsOneWidget);
+
+    await tester.tap(find.text('Turn on'));
+    await tester.pump();
+    expect(find.text('Turn off'), findsOneWidget);
+
+    await tester.tap(find.text('Turn off'));
+    await tester.pump();
+    expect(find.text('Turn on'), findsOneWidget);
+
+    gate1.complete();
+    await tester.pumpAndSettle();
+
+    // First RPC already set disabled=true, matching final desired state, so no extra RPC is sent.
+    final List<(String, Map<String, Object?>)> disableCalls = fake.calls
+        .where((c) => c.$1 == 'setPromoCodeDisabled')
+        .toList();
+    expect(disableCalls, hasLength(1));
+    expect(disableCalls.single.$2, <String, Object?>{'code': 'ABCDEFGH23', 'disabled': true});
+    expect(find.text('Off'), findsOneWidget);
+    expect(find.text('Turn on'), findsOneWidget);
+  });
+
+  testWidgets('reverts the toggle and shows an error toast when setPromoCodeDisabled fails', (
+    WidgetTester tester,
+  ) async {
+    final Completer<void> gate = Completer<void>();
+    final _FakeCallable fake = _FakeCallable(codes: <Map<String, Object?>>[_code()])
+      ..disableGates.add(gate)
+      ..disableError = StateError('server down');
+    await pumpPage(tester, fake);
+
+    await tester.ensureVisible(find.text('Turn off'));
+    await tester.tap(find.text('Turn off'));
+    await tester.pump();
+    expect(find.text('Off'), findsOneWidget);
+
+    gate.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Off'), findsNothing);
+    expect(find.text('Turn off'), findsOneWidget);
+    expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 }

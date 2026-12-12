@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
@@ -29,6 +31,15 @@ enum _Audience {
   };
 }
 
+typedef _NotificationDraft = ({
+  String title,
+  String body,
+  String imageUrl,
+  String targetEmail,
+  _Audience audience,
+  String route,
+});
+
 /// The Notifications tab: compose a push notification, pick who gets it, and queue it for the Cloud Function.
 class NotificationSenderTab extends StatefulWidget {
   const NotificationSenderTab({super.key});
@@ -45,7 +56,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
 
   _Audience _audience = _Audience.all;
   String _route = 'announcement';
-  bool _isSending = false;
+  bool _confirming = false;
   String? _titleError;
   String? _bodyError;
   String? _emailError;
@@ -61,6 +72,12 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   };
 
   bool get _isCustomTarget => _audience == _Audience.custom;
+
+  bool get _isFormEmpty =>
+      _titleController.text.isEmpty &&
+      _bodyController.text.isEmpty &&
+      _imageUrlController.text.isEmpty &&
+      _targetEmailController.text.isEmpty;
 
   @override
   void dispose() {
@@ -88,46 +105,79 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   }
 
   Future<void> _send() async {
-    if (_isSending || !_validate()) return;
+    if (_confirming || !_validate()) return;
+    final AppLocalizations l10n = context.l10n;
     if (!_isCustomTarget) {
-      final bool ok = await showPrismConfirm(
-        context,
-        title: context.l10n.adminSendToAudience(_audience.label(context.l10n).toLowerCase()),
-        message: context.l10n.adminNotificationIrreversible,
-        confirmLabel: context.l10n.adminSendNotification,
-      );
+      _confirming = true;
+      final bool ok;
+      try {
+        ok = await showPrismConfirm(
+          context,
+          title: l10n.adminSendToAudience(_audience.label(l10n).toLowerCase()),
+          message: l10n.adminNotificationIrreversible,
+          confirmLabel: l10n.adminSendNotification,
+        );
+      } finally {
+        _confirming = false;
+      }
       if (!ok || !mounted) return;
     }
 
-    final String title = _titleController.text.trim();
-    final String body = _bodyController.text.trim();
-    final String imageUrl = _imageUrlController.text.trim();
-    final String modifier = _isCustomTarget ? _targetEmailController.text.trim() : _audience.value;
+    final _NotificationDraft draft = (
+      title: _titleController.text.trim(),
+      body: _bodyController.text.trim(),
+      imageUrl: _imageUrlController.text.trim(),
+      targetEmail: _targetEmailController.text.trim(),
+      audience: _audience,
+      route: _route,
+    );
+    final String modifier = draft.audience == _Audience.custom ? draft.targetEmail : draft.audience.value;
+    final String requestedBy = app_state.prismUser.email;
 
-    setState(() => _isSending = true);
+    _titleController.clear();
+    _bodyController.clear();
+    _imageUrlController.clear();
+    _targetEmailController.clear();
+    setState(() {
+      _audience = _Audience.all;
+      _titleError = null;
+      _bodyError = null;
+      _emailError = null;
+    });
+    toasts.success(l10n.adminNotificationQueued);
+
+    unawaited(_queueNotification(draft: draft, modifier: modifier, requestedBy: requestedBy, l10n: l10n));
+  }
+
+  Future<void> _queueNotification({
+    required _NotificationDraft draft,
+    required String modifier,
+    required String requestedBy,
+    required AppLocalizations l10n,
+  }) async {
     try {
       await firestoreClient.addDoc(FirebaseCollections.notificationRequests, <String, dynamic>{
-        'title': title,
-        'body': body,
+        'title': draft.title,
+        'body': draft.body,
         'modifier': modifier,
-        'route': _route,
-        if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
-        'requestedBy': app_state.prismUser.email,
+        'route': draft.route,
+        if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
+        'requestedBy': requestedBy,
         'requestedAt': DateTime.now().millisecondsSinceEpoch,
       }, sourceTag: 'admin.send_notification');
-      if (mounted) {
-        toasts.success(context.l10n.adminNotificationQueued);
-        _titleController.clear();
-        _bodyController.clear();
-        _imageUrlController.clear();
-        _targetEmailController.clear();
-        setState(() => _audience = _Audience.all);
-      }
     } catch (e, st) {
       logger.e('Admin notification send failed', tag: 'AdminNotif', error: e, stackTrace: st);
-      if (mounted) toasts.error(context.l10n.adminNotificationQueueFailed);
-    } finally {
-      if (mounted) setState(() => _isSending = false);
+      toasts.error(l10n.adminNotificationQueueFailed);
+      if (mounted && _isFormEmpty) {
+        _titleController.text = draft.title;
+        _bodyController.text = draft.body;
+        _imageUrlController.text = draft.imageUrl;
+        _targetEmailController.text = draft.targetEmail;
+        setState(() {
+          _audience = draft.audience;
+          _route = draft.route;
+        });
+      }
     }
   }
 
@@ -234,7 +284,6 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
             label: context.l10n.adminSendNotification,
             icon: Icons.send_rounded,
             expand: true,
-            loading: _isSending,
             onPressed: _send,
           ),
         ],
