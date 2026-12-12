@@ -6,6 +6,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/live_photo/biz/bloc/live_photo_bloc.j.dart';
@@ -65,7 +66,9 @@ Future<void> showLivePhotoSheet(
       ),
     ),
   );
-  if (saved == true && context.mounted) await showLivePhotoGuide(context);
+  if (saved != true || !context.mounted) return;
+  await showLivePhotoGuide(context);
+  unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.livePhotoSaved));
 }
 
 class _LivePhotoAccessWatch extends StatefulWidget {

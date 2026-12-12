@@ -73,14 +73,14 @@ void main() {
   });
 
   test('blocks a young install', () async {
-    final h = _Harness()..firstLaunch = DateTime.utc(2026, 3, 17);
+    final h = _Harness()..firstLaunch = DateTime.utc(2026, 3, 19);
 
     await h.actions(3);
     expect(h.requests, 0);
     expect(h.claims, 0);
 
-    h.now = DateTime.utc(2026, 3, 22);
-    await h.service.maybePrompt(RatePromptTrigger.wallpaperSet);
+    h.now = DateTime.utc(2026, 3, 21);
+    await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
     expect(h.requests, 1);
   });
 
