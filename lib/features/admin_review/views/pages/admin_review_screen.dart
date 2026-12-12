@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -10,6 +11,7 @@ import 'package:Prism/core/utils/localized_relative_time.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/depth_override.dart';
 import 'package:Prism/features/admin_review/biz/drop_reserve.dart';
+import 'package:Prism/features/admin_review/biz/optimistic_admin_queue.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
 import 'package:Prism/features/admin_review/biz/wall_moderation.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
@@ -24,8 +26,11 @@ import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -41,14 +46,21 @@ class AdminReviewScreen extends StatefulWidget {
 }
 
 class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTickerProviderStateMixin {
+  static const int _precacheThumbCount = 10;
+
   late TabController _controller;
   late final AdminModerationRepository _repository;
   late final DesktopSubmissionRepository _desktopRepository;
+  final OptimisticAdminQueue _wallQueue = OptimisticAdminQueue();
+  final OptimisticAdminQueue _reportQueue = OptimisticAdminQueue();
+  final ValueNotifier<Set<String>> _hiddenDesktopIds = ValueNotifier<Set<String>>(const <String>{});
+  late final Listenable _badgeListenable;
   late Stream<List<FirestoreDocument>> _pendingWallsStream;
   late Stream<List<FirestoreDocument>> _openReportsStream;
   late Stream<List<DesktopSubmission>> _desktopQueueStream;
-  late Stream<(int, int, int)> _pendingCountsStream;
+  late Stream<(List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)> _liveListsStream;
   final Map<String, Future<String?>> _requestTexts = <String, Future<String?>>{};
+  final Set<String> _precachedUrls = <String>{};
   EditorsChoiceCubit? _picks;
 
   @override
@@ -56,27 +68,76 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     super.initState();
     _repository = widget.repository ?? getIt<AdminModerationRepository>();
     _desktopRepository = widget.desktopRepository ?? getIt<DesktopSubmissionRepository>();
+    _badgeListenable = Listenable.merge(<Listenable>[_wallQueue, _reportQueue, _hiddenDesktopIds]);
     _controller = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
     _subscribeStreams();
   }
 
   void _subscribeStreams() {
-    _pendingWallsStream = _repository.watchPendingWalls().shareReplay(maxSize: 1);
-    _openReportsStream = _repository.watchOpenContentReports().shareReplay(maxSize: 1);
+    _pendingWallsStream = _repository.watchPendingWalls().doOnData(_wallQueue.reconcileWalls).shareReplay(maxSize: 1);
+    _openReportsStream = _repository
+        .watchOpenContentReports()
+        .doOnData((List<FirestoreDocument> docs) {
+          _reportQueue.reconcileIds(docs.map((FirestoreDocument r) => r.id).toSet());
+          final List<String> wallReportTargetIds = docs
+              .where((FirestoreDocument r) => r.payload['contentType']?.toString() == 'wall')
+              .map((FirestoreDocument r) => r.payload['targetFirestoreDocId']?.toString() ?? '')
+              .where((String id) => id.isNotEmpty)
+              .toList(growable: false);
+          if (wallReportTargetIds.isNotEmpty) {
+            unawaited(_repository.prewarmReviewContexts(wallReportTargetIds));
+          }
+        })
+        .shareReplay(maxSize: 1);
     _desktopQueueStream = _desktopRepository.watchReviewQueue().shareReplay(maxSize: 1);
-    _pendingCountsStream = Rx.combineLatest3<int, int, int, (int, int, int)>(
-      _pendingWallsStream.map(
-        (List<FirestoreDocument> list) => list.where((wall) => !AdminModerationRepository.awaitsRelease(wall)).length,
-      ),
-      _openReportsStream.map((List<FirestoreDocument> list) => list.length),
-      _desktopQueueStream.map((List<DesktopSubmission> list) => list.length),
-      (int a, int b, int c) => (a, b, c),
-    );
+    _liveListsStream =
+        Rx.combineLatest3<
+          List<FirestoreDocument>,
+          List<FirestoreDocument>,
+          List<DesktopSubmission>,
+          (List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)
+        >(
+          _pendingWallsStream,
+          _openReportsStream,
+          _desktopQueueStream,
+          (List<FirestoreDocument> walls, List<FirestoreDocument> reports, List<DesktopSubmission> desktop) =>
+              (walls, reports, desktop),
+        );
+  }
+
+  void _onHiddenDesktopIdsChanged(Set<String> hiddenIds) {
+    if (!setEquals(_hiddenDesktopIds.value, hiddenIds)) {
+      _hiddenDesktopIds.value = Set<String>.unmodifiable(hiddenIds);
+    }
+  }
+
+  void _precacheThumbnails(BuildContext context, List<FirestoreDocument> walls) {
+    final List<String> toPrecache = <String>[];
+    for (final FirestoreDocument wall in walls.take(_precacheThumbCount)) {
+      final String url = wall.wallpaperThumb;
+      if (url.isNotEmpty && _precachedUrls.add(url)) {
+        toPrecache.add(url);
+      }
+    }
+    if (toPrecache.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final String url in toPrecache) {
+        unawaited(
+          precacheImage(
+            CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+            context,
+            onError: (Object _, StackTrace? _) {},
+          ).catchError((Object _, StackTrace _) {}),
+        );
+      }
+    });
   }
 
   void _retryStreams() {
     PrismHaptics.tap();
     _requestTexts.clear();
+    _precachedUrls.clear();
     setState(_subscribeStreams);
   }
 
@@ -100,6 +161,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
 
   @override
   void dispose() {
+    _wallQueue.dispose();
+    _reportQueue.dispose();
+    _hiddenDesktopIds.dispose();
     unawaited(_picks?.close());
     _controller.dispose();
     super.dispose();
@@ -107,74 +171,99 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<(int, int, int)>(
-      stream: _pendingCountsStream,
-      builder: (BuildContext context, AsyncSnapshot<(int, int, int)> countSnapshot) {
-        final counts = countSnapshot.hasError || countSnapshot.connectionState == ConnectionState.waiting
-            ? null
-            : countSnapshot.data;
-        String withCount(String name, int? n) => n == null ? name : '$name ($n)';
-        final List<String> labels = <String>[
-          withCount(context.l10n.adminWalls, counts?.$1),
-          withCount(context.l10n.adminReports, counts?.$2),
-          withCount(context.l10n.adminDesktop, counts?.$3),
-          context.l10n.adminNotifications,
-        ];
-        return PrismPage(
-          title: context.l10n.adminTitle,
-          actions: <Widget>[
-            PrismIconButton(
-              icon: Icons.swipe_rounded,
-              tooltip: context.l10n.adminSwipeReview,
-              onPressed: () {
-                PrismHaptics.tap();
-                unawaited(context.router.push(const SwipeReviewRoute()));
+    return StreamBuilder<(List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)>(
+      stream: _liveListsStream,
+      builder:
+          (
+            BuildContext context,
+            AsyncSnapshot<(List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)> countSnapshot,
+          ) {
+            final (List<FirestoreDocument>, List<FirestoreDocument>, List<DesktopSubmission>)? data =
+                countSnapshot.hasError || countSnapshot.connectionState == ConnectionState.waiting
+                ? null
+                : countSnapshot.data;
+            return ListenableBuilder(
+              listenable: _badgeListenable,
+              builder: (BuildContext context, Widget? child) {
+                final (int, int, int)? counts = data == null
+                    ? null
+                    : (
+                        _wallQueue
+                            .applyToWalls(data.$1)
+                            .where((FirestoreDocument wall) => !AdminModerationRepository.awaitsRelease(wall))
+                            .length,
+                        _reportQueue.filterHidden(data.$2, (FirestoreDocument r) => r.id).length,
+                        data.$3.where((DesktopSubmission s) => !_hiddenDesktopIds.value.contains(s.id)).length,
+                      );
+                String withCount(String name, int? n) => n == null ? name : '$name ($n)';
+                final List<String> labels = <String>[
+                  withCount(context.l10n.adminWalls, counts?.$1),
+                  withCount(context.l10n.adminReports, counts?.$2),
+                  withCount(context.l10n.adminDesktop, counts?.$3),
+                  context.l10n.adminNotifications,
+                ];
+                return PrismPage(
+                  title: context.l10n.adminTitle,
+                  actions: <Widget>[
+                    PrismIconButton(
+                      icon: Icons.swipe_rounded,
+                      tooltip: context.l10n.adminSwipeReview,
+                      onPressed: () {
+                        PrismHaptics.tap();
+                        unawaited(context.router.push(const SwipeReviewRoute()));
+                      },
+                    ),
+                    PrismIconButton(
+                      icon: Icons.redeem_rounded,
+                      tooltip: context.l10n.promoAdminEntry,
+                      onPressed: () {
+                        PrismHaptics.tap();
+                        unawaited(context.router.push(PromoCodesAdminRoute()));
+                      },
+                    ),
+                  ],
+                  headerBottom: Padding(
+                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.page, PrismSpace.sm),
+                    child: PrismSegmented<int>(
+                      values: const <int>[0, 1, 2, 3],
+                      selected: _controller.index,
+                      labelOf: (int i) => labels[i],
+                      onChanged: _controller.animateTo,
+                    ),
+                  ),
+                  body: child!,
+                );
               },
-            ),
-            PrismIconButton(
-              icon: Icons.redeem_rounded,
-              tooltip: context.l10n.promoAdminEntry,
-              onPressed: () {
-                PrismHaptics.tap();
-                unawaited(context.router.push(PromoCodesAdminRoute()));
-              },
-            ),
-          ],
-          headerBottom: Padding(
-            padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.page, PrismSpace.sm),
-            child: PrismSegmented<int>(
-              values: const <int>[0, 1, 2, 3],
-              selected: _controller.index,
-              labelOf: (int i) => labels[i],
-              onChanged: _controller.animateTo,
-            ),
-          ),
-          body: TabBarView(
-            controller: _controller,
-            children: <Widget>[
-              _buildWallTab(),
-              _buildReportsTab(),
-              DesktopSubmissionQueue(
-                repository: _desktopRepository,
-                queueStream: _desktopQueueStream,
-                onRetry: _retryStreams,
+              child: TabBarView(
+                controller: _controller,
+                children: <Widget>[
+                  _buildWallTab(),
+                  _buildReportsTab(),
+                  DesktopSubmissionQueue(
+                    repository: _desktopRepository,
+                    queueStream: _desktopQueueStream,
+                    onRetry: _retryStreams,
+                    onHiddenIdsChanged: _onHiddenDesktopIdsChanged,
+                  ),
+                  const NotificationSenderTab(),
+                ],
               ),
-              const NotificationSenderTab(),
-            ],
-          ),
-        );
-      },
+            );
+          },
     );
   }
 
   Widget _buildWallTab() {
     return _buildPendingTab(
       stream: _pendingWallsStream,
+      queue: _wallQueue,
+      applyQueue: _wallQueue.applyToWalls,
       keyPrefix: 'wall',
       emptyLabel: context.l10n.adminNothingToReview,
       emptyBody: context.l10n.adminNewWallpapersPending,
       errorLabel: context.l10n.adminPendingWallsLoadError,
       loadingHeight: 240,
+      onVisibleDocs: _precacheThumbnails,
       itemBuilder: (BuildContext context, FirestoreDocument wall) {
         final AppLocalizations l10n = context.l10n;
         final String previewUrl = wall.wallpaperThumb;
@@ -228,6 +317,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     String? requestText,
   ) {
     final AppLocalizations l10n = context.l10n;
+    final DateTime? releaseAt = WallRelease.of(wall).releaseAt;
+    final bool hasFutureRelease = releaseAt != null && releaseAt.isAfter(DateTime.now());
+    final String? release = _releaseWhen(context, wall);
     return ModerationCard(
       previewUrl: previewUrl,
       fullUrl: wall.wallpaperUrl.isNotEmpty ? wall.wallpaperUrl : previewUrl,
@@ -244,48 +336,128 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
         (context.l10n.adminDepth, depthTierLabel(context.l10n, wallDepthTier(wall))),
         if (reserved) (context.l10n.adminDrop, context.l10n.adminReservedForNextDrop),
         if (requestText != null) (context.l10n.adminFillsRequest, requestText),
-        if (_releaseFact(context, wall) case final String release) (context.l10n.wallReleaseTitle, release),
+        if (_releaseFact(context, wall) case final String releaseFact) (context.l10n.wallReleaseTitle, releaseFact),
       ],
       reserved: reserved,
+      approved: hasFutureRelease ? AdminModerationRepository.awaitsRelease(wall) : null,
       moderation: wallModeration(wall),
       details: WallResubmissionNotice(wallDocId: wall.id),
       liveData: wall.data(),
       onToggleReserve: canReserveForDrop(wall)
-          ? () async {
-              if (reserved) {
-                await _repository.undoReserveWallForDrop(wall);
-                toasts.success(l10n.adminRemovedFromNextDrop);
-              } else {
-                await _repository.reserveWallForDrop(wall);
-                toasts.success(l10n.adminReservedForNextDrop);
-              }
+          ? () {
+              toasts.success(reserved ? l10n.adminRemovedFromNextDrop : l10n.adminReservedForNextDrop);
+              unawaited(
+                _wallQueue.runOptimisticPatch(
+                  id: wall.id,
+                  patch: <String, Object?>{'dropReserved': !reserved},
+                  commit: () =>
+                      reserved ? _repository.undoReserveWallForDrop(wall) : _repository.reserveWallForDrop(wall),
+                  onError: (Object error, StackTrace stackTrace) {
+                    logger.e('Admin drop reserve failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+                    toasts.error(l10n.adminReserveUpdateFailed);
+                  },
+                ),
+              );
+              return Future<void>.value();
             }
           : null,
-      onApprove: () async {
-        final String? release = _releaseWhen(context, wall);
-        final bool scheduled = await _repository.approveWall(wall);
-        toasts.success(scheduled && release != null ? l10n.adminReleaseApproved(release) : l10n.adminWallpaperApproved);
+      onApprove: () {
+        void onApproveError(Object error, StackTrace stackTrace) {
+          logger.e('Admin approval failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+          toasts.error(l10n.adminApprovalFailed);
+        }
+
+        if (hasFutureRelease) {
+          toasts.success(release != null ? l10n.adminReleaseApproved(release) : l10n.adminWallpaperApproved);
+          unawaited(
+            _wallQueue.runOptimisticPatch(
+              id: wall.id,
+              patch: <String, Object?>{'releaseApprovedAt': DateTime.now().toUtc(), 'dropReserved': null},
+              commit: () => _repository.approveWall(wall),
+              onError: onApproveError,
+            ),
+          );
+        } else {
+          toasts.success(l10n.adminWallpaperApproved);
+          unawaited(
+            _wallQueue.runOptimisticHide(
+              id: wall.id,
+              commit: () => _repository.approveWall(wall),
+              onError: onApproveError,
+            ),
+          );
+        }
+        return Future<void>.value();
       },
       onApproveAndPick: reserved
           ? null
-          : () async {
-              final AppLocalizations l10n = context.l10n;
-              await _repository.approveWall(wall);
-              try {
-                await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: wall.id, picked: true);
-                unawaited(analytics.track(const EditorsChoicePickChangedEvent(picked: true, surface: 'review')));
-                toasts.success(l10n.editorsChoicePicked);
-              } on EditorsChoiceNotEligible {
-                toasts.success(l10n.adminApprovedPickLater);
-              } catch (_) {
-                toasts.error(l10n.coreSomethingWentWrong);
+          : () {
+              Future<void> commitApproveAndPick() async {
+                await _repository.approveWall(wall);
+                try {
+                  if (_picks == null && !mounted) {
+                    final EditorsChoiceCubit tempPicks = getIt<EditorsChoiceCubit>();
+                    try {
+                      await tempPicks.setPick(wallDocId: wall.id, picked: true);
+                      unawaited(analytics.track(const EditorsChoicePickChangedEvent(picked: true, surface: 'review')));
+                    } finally {
+                      unawaited(tempPicks.close());
+                    }
+                  } else {
+                    await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: wall.id, picked: true);
+                    unawaited(analytics.track(const EditorsChoicePickChangedEvent(picked: true, surface: 'review')));
+                  }
+                } on EditorsChoiceNotEligible {
+                  toasts.success(l10n.adminApprovedPickLater);
+                } catch (error, stackTrace) {
+                  logger.e(
+                    'Admin approve-and-pick setPick failed',
+                    tag: 'AdminReview',
+                    error: error,
+                    stackTrace: stackTrace,
+                  );
+                  toasts.error(l10n.coreSomethingWentWrong);
+                }
               }
+
+              void onApproveError(Object error, StackTrace stackTrace) {
+                logger.e('Admin approval failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+                toasts.error(l10n.adminApprovalFailed);
+              }
+
+              if (hasFutureRelease) {
+                toasts.success(release != null ? l10n.adminReleaseApproved(release) : l10n.editorsChoicePicked);
+                unawaited(
+                  _wallQueue.runOptimisticPatch(
+                    id: wall.id,
+                    patch: <String, Object?>{'releaseApprovedAt': DateTime.now().toUtc(), 'dropReserved': null},
+                    commit: commitApproveAndPick,
+                    onError: onApproveError,
+                  ),
+                );
+              } else {
+                toasts.success(l10n.editorsChoicePicked);
+                unawaited(
+                  _wallQueue.runOptimisticHide(id: wall.id, commit: commitApproveAndPick, onError: onApproveError),
+                );
+              }
+              return Future<void>.value();
             },
       onReject: () => _confirmReject(
         context,
-        onSubmit: (String reason, RejectReason? _) async {
-          await _repository.rejectWall(wall, reason: reason);
+        onSubmit: (String reason, RejectReason? _) {
           toasts.success(l10n.adminWallpaperRejected);
+          unawaited(
+            _wallQueue.runOptimisticHide(
+              id: wall.id,
+              commit: () => _repository.rejectWall(wall, reason: reason),
+              onError: (Object error, StackTrace stackTrace) {
+                logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+                toasts.error(l10n.adminRejectSaveFailed);
+              },
+            ),
+          );
+          return Future<void>.value();
         },
       ),
     );
@@ -294,6 +466,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   Widget _buildReportsTab() {
     return _buildPendingTab(
       stream: _openReportsStream,
+      queue: _reportQueue,
+      applyQueue: (List<FirestoreDocument> docs) => _reportQueue.filterHidden(docs, (FirestoreDocument r) => r.id),
       keyPrefix: 'report',
       emptyLabel: context.l10n.adminNoOpenReports,
       emptyBody: context.l10n.adminUserReportsShowHere,
@@ -317,6 +491,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             reporterUid: uid,
             timeStr: timeStr,
             repository: _repository,
+            optimisticQueue: _reportQueue,
             onConfirmRemoveWithReason:
                 ({required Future<void> Function(String reason, RejectReason? picked) onSubmit}) => _confirmReject(
                   context,
@@ -336,6 +511,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             reporterUid: uid,
             timeStr: timeStr,
             repository: _repository,
+            optimisticQueue: _reportQueue,
           );
         }
         if (ct == 'folder' && tid.isNotEmpty) {
@@ -346,6 +522,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             reporterUid: uid,
             timeStr: timeStr,
             repository: _repository,
+            optimisticQueue: _reportQueue,
           );
         }
         return GenericReportCard(
@@ -356,6 +533,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
           reporterUid: uid,
           timeStr: timeStr,
           repository: _repository,
+          optimisticQueue: _reportQueue,
         );
       },
     );
@@ -363,12 +541,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
 
   Widget _buildPendingTab({
     required Stream<List<FirestoreDocument>> stream,
+    required OptimisticAdminQueue queue,
+    required List<FirestoreDocument> Function(List<FirestoreDocument> docs) applyQueue,
     required String keyPrefix,
     required String emptyLabel,
     required String emptyBody,
     required String errorLabel,
     required double loadingHeight,
     required Widget Function(BuildContext context, FirestoreDocument doc) itemBuilder,
+    void Function(BuildContext context, List<FirestoreDocument> visibleDocs)? onVisibleDocs,
   }) {
     return StreamBuilder<List<FirestoreDocument>>(
       stream: stream,
@@ -385,28 +566,35 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
         if (!snapshot.hasData) {
           return PrismSkeleton.cards(height: loadingHeight);
         }
-        final List<FirestoreDocument> docs = snapshot.data!;
-        if (docs.isEmpty) {
-          return GlintState(kind: GlintStateKind.nothingNew, title: emptyLabel, body: emptyBody);
-        }
-        final Widget list = ListView.separated(
-          padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xxl),
-          itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: PrismSpace.sm),
-          findItemIndexCallback: (Key key) {
-            final int index = docs.indexWhere(
-              (FirestoreDocument doc) => '$keyPrefix-${doc.id}' == (key as ValueKey<String>).value,
+        final List<FirestoreDocument> liveDocs = snapshot.data!;
+        final Widget content = ListenableBuilder(
+          listenable: queue,
+          builder: (BuildContext context, Widget? _) {
+            final List<FirestoreDocument> docs = applyQueue(liveDocs);
+            if (docs.isEmpty) {
+              return GlintState(kind: GlintStateKind.nothingNew, title: emptyLabel, body: emptyBody);
+            }
+            onVisibleDocs?.call(context, docs);
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xxl),
+              itemCount: docs.length,
+              separatorBuilder: (_, _) => const SizedBox(height: PrismSpace.sm),
+              findItemIndexCallback: (Key key) {
+                final int index = docs.indexWhere(
+                  (FirestoreDocument doc) => '$keyPrefix-${doc.id}' == (key as ValueKey<String>).value,
+                );
+                return index < 0 ? null : index;
+              },
+              itemBuilder: (BuildContext context, int index) => KeyedSubtree(
+                key: ValueKey<String>('$keyPrefix-${docs[index].id}'),
+                child: itemBuilder(context, docs[index]),
+              ),
             );
-            return index < 0 ? null : index;
           },
-          itemBuilder: (BuildContext context, int index) => KeyedSubtree(
-            key: ValueKey<String>('$keyPrefix-${docs[index].id}'),
-            child: itemBuilder(context, docs[index]),
-          ),
         );
-        return keyPrefix == 'wall'
-            ? WallResubmissionScope(walls: docs, actions: _repository.metadataActions, child: list)
-            : list;
+        return keyPrefix == 'wall' && liveDocs.isNotEmpty
+            ? WallResubmissionScope(walls: liveDocs, actions: _repository.metadataActions, child: content)
+            : content;
       },
     );
   }
