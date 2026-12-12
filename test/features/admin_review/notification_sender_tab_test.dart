@@ -394,7 +394,7 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('a Retry that saves while the confirm dialog is open does not send an empty notification', (
+    testWidgets('a Retry that saves during confirmation keeps the payload and processing metadata', (
       WidgetTester tester,
     ) async {
       final Completer<void> gate = Completer<void>();
@@ -430,6 +430,9 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, isEmpty);
+      final request = firestore.docs[FirebaseCollections.notificationRequests]!.values.single;
+      final processedAt = DateTime.utc(2026, 12, 12);
+      request.addAll({'processed': true, 'processedAt': processedAt, 'fcmTopic': 'all'});
       firestore.addGate = null;
       // Let the queued toast leave so it does not cover the dialog's button.
       await tester.pump(const Duration(seconds: 5));
@@ -441,6 +444,10 @@ void main() {
       expect(firestore.attemptedIds, hasLength(3));
       expect(firestore.writes.map((w) => w.data?['title']), everyElement('Broadcast'));
       expect(firestore.attemptedIds.toSet(), hasLength(1));
+      final saved = firestore.docs[FirebaseCollections.notificationRequests]!.values.single;
+      expect(saved['processed'], isTrue);
+      expect(saved['processedAt'], processedAt);
+      expect(saved['fcmTopic'], 'all');
       await tester.pump(const Duration(seconds: 5));
     });
   });

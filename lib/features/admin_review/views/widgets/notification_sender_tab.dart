@@ -187,15 +187,21 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     required int clearedVersion,
   }) async {
     try {
-      await firestoreClient.setDoc(FirebaseCollections.notificationRequests, requestId, <String, dynamic>{
-        'title': draft.title,
-        'body': draft.body,
-        'modifier': modifier,
-        'route': draft.route,
-        if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
-        'requestedBy': requestedBy,
-        'requestedAt': DateTime.now().millisecondsSinceEpoch,
-      }, sourceTag: 'admin.send_notification');
+      await firestoreClient.setDoc(
+        FirebaseCollections.notificationRequests,
+        requestId,
+        <String, dynamic>{
+          'title': draft.title,
+          'body': draft.body,
+          'modifier': modifier,
+          'route': draft.route,
+          if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
+          'requestedBy': requestedBy,
+          'requestedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        merge: true,
+        sourceTag: 'admin.send_notification',
+      );
       if (mounted && _restoredRequestId == requestId && _currentDraft() == draft) {
         // A retry from the toast saved the draft that is still sitting unchanged in the form: clear it.
         _clearForm();
