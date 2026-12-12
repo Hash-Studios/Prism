@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
@@ -138,6 +140,63 @@ void main() {
     await tester.tap(find.widgetWithText(PrismButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(result, 'unset');
+    expect(find.byType(PrismSheetBody), findsNothing);
+  });
+
+  testWidgets('an async submission shows loading, keeps the entered reason on error, and retries cleanly', (
+    tester,
+  ) async {
+    int attempts = 0;
+    final Completer<void> firstAttempt = Completer<void>();
+    await openSheet(tester, (reason, picked) async {
+      attempts++;
+      if (attempts == 1) {
+        return firstAttempt.future;
+      }
+    });
+
+    await tester.tap(find.text('Blurry'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismButton, 'Reject wallpaper'));
+    await tester.pump();
+
+    // Pending async submit displays loading state on the confirm button and prevents double-submit.
+    final PrismButton loadingButton = tester.widget<PrismButton>(find.byType(PrismButton).first);
+    expect(loadingButton.loading, isTrue);
+    await tester.tap(find.byType(PrismButton).first, warnIfMissed: false);
+    await tester.pump();
+    expect(attempts, 1);
+
+    // On failure, sheet stays open with reason preserved and displays error text.
+    firstAttempt.completeError(StateError('network-error'));
+    await tester.pump();
+    expect(find.byType(PrismSheetBody), findsOneWidget);
+    expect(find.text('Could not save this decision. Your reason is still here. Try again.'), findsOneWidget);
+    final TextField field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, 'The image is blurry or heavily compressed. Upload a sharper version.');
+
+    // Retry succeeds and closes immediately.
+    await tester.tap(find.widgetWithText(PrismButton, 'Reject wallpaper'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.byType(PrismSheetBody), findsNothing);
+  });
+
+  testWidgets('a synchronous submission pops without flashing a loading spinner', (tester) async {
+    String? submitted;
+    await openSheet(tester, (reason, _) {
+      submitted = reason;
+      return Future<void>.value();
+    });
+
+    await tester.tap(find.text('Watermark'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismButton, 'Reject wallpaper'));
+    await tester.pump();
+
+    expect(submitted, 'The image has a watermark. Upload a version without it.');
+    expect(find.byType(PrismSpinner), findsNothing);
+    await tester.pumpAndSettle();
     expect(find.byType(PrismSheetBody), findsNothing);
   });
 }

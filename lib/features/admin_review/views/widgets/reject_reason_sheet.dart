@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
@@ -85,22 +87,33 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
       setState(() => _errorMessage = context.l10n.adminRejectReasonRequired);
       return;
     }
-    setState(() {
-      _isSaving = true;
-      _errorMessage = null;
-    });
-    try {
-      await widget.onSubmit(reason, _picked);
-      if (mounted) Navigator.of(context).pop();
-    } catch (error, stackTrace) {
-      logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _errorMessage = context.l10n.adminRejectSaveFailed;
-        });
+    _isSaving = true;
+    bool settled = false;
+    final Future<void> submission = Future<void>.sync(() => widget.onSubmit(reason, _picked));
+    final Future<void> handling = submission.then(
+      (_) {
+        settled = true;
+        if (mounted) Navigator.of(context).pop();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        settled = true;
+        logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _errorMessage = context.l10n.adminRejectSaveFailed;
+          });
+        }
+      },
+    );
+    // Defer showing the loading spinner by one microtask so synchronous/optimistic callbacks
+    // pop immediately without flashing a loading state, while async submissions still show progress.
+    scheduleMicrotask(() {
+      if (!settled && mounted) {
+        setState(() => _errorMessage = null);
       }
-    }
+    });
+    await handling;
   }
 
   @override

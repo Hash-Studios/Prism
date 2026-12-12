@@ -44,3 +44,63 @@ class ReviewBatchLiveWallsUpdated extends ReviewBatchEvent {
 
   final List<FirestoreDocument> walls;
 }
+
+class _ReviewBatchWallCategorized extends ReviewBatchEvent {
+  const _ReviewBatchWallCategorized(this.loadGeneration, this.wallId, this.category);
+
+  final int loadGeneration;
+  final String wallId;
+  final String category;
+}
+
+class _ReviewBatchCountSynced extends ReviewBatchEvent {
+  const _ReviewBatchCountSynced(this.loadGeneration, this.count);
+
+  final int loadGeneration;
+  final int count;
+}
+
+class _ReviewBatchPrefetchAppended extends ReviewBatchEvent {
+  const _ReviewBatchPrefetchAppended(this.loadGeneration, this.newWalls, this.lastCursor);
+
+  final int loadGeneration;
+  final List<FirestoreDocument> newWalls;
+  final String lastCursor;
+}
+
+class _ReviewBatchActionFailed extends ReviewBatchEvent {
+  const _ReviewBatchActionFailed({
+    required this.loadGeneration,
+    required this.actionEntry,
+    required this.opToken,
+    required this.errorMessage,
+  });
+
+  final int loadGeneration;
+  final UndoableAction actionEntry;
+  final int opToken;
+  final String errorMessage;
+}
+
+class _ReviewBatchUndoFailed extends ReviewBatchEvent {
+  const _ReviewBatchUndoFailed(this.loadGeneration, this.errorMessage);
+
+  final int loadGeneration;
+  final String errorMessage;
+}
+
+class _ReviewBatchDepthSettled extends ReviewBatchEvent {
+  const _ReviewBatchDepthSettled({
+    required this.loadGeneration,
+    required this.wallId,
+    required this.depthToken,
+    this.previousWall,
+    this.errorMessage,
+  });
+
+  final int loadGeneration;
+  final String wallId;
+  final int depthToken;
+  final FirestoreDocument? previousWall;
+  final String? errorMessage;
+}
