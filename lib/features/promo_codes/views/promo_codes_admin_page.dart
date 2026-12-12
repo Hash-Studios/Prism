@@ -44,7 +44,10 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
   final Map<String, bool> _desiredDisabled = <String, bool>{};
   final Map<String, bool> _confirmedDisabled = <String, bool>{};
   final Map<String, int> _codeToggleVersions = <String, int>{};
+  final Map<String, ({PromoCodeSummary summary, int version})> _createdCodes =
+      <String, ({PromoCodeSummary summary, int version})>{};
   int _toggleVersion = 0;
+  int _reloadGeneration = 0;
 
   @override
   void initState() {
@@ -71,16 +74,17 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
 
   /// Keeps the current list on screen while a refresh runs; only a failed load replaces it with the error state.
   Future<void> _reload() async {
+    final int generation = ++_reloadGeneration;
     final int versionAtStart = _toggleVersion;
     try {
       final List<PromoCodeSummary> codes = await _repository.listCodes();
-      if (!mounted) return;
+      if (!mounted || generation != _reloadGeneration) return;
       setState(() {
-        _codes = _preserveRecentToggles(codes, versionAtStart);
+        _codes = _mergeFetchedCodes(codes, versionAtStart);
         _loadFailed = false;
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted || generation != _reloadGeneration) return;
       setState(() {
         _codes = null;
         _loadFailed = true;
@@ -109,15 +113,35 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
     disabled: disabled,
   );
 
-  List<PromoCodeSummary> _preserveRecentToggles(List<PromoCodeSummary> fetched, int versionAtStart) => fetched
-      .map((PromoCodeSummary item) {
-        if (!_pendingDisableCodes.contains(item.code) && (_codeToggleVersions[item.code] ?? 0) <= versionAtStart) {
-          return item;
-        }
-        final PromoCodeSummary? current = _findCode(item.code);
-        return current == null || current.disabled == item.disabled ? item : _withDisabled(item, current.disabled);
-      })
-      .toList(growable: false);
+  List<PromoCodeSummary> _mergeFetchedCodes(List<PromoCodeSummary> fetched, int versionAtStart) {
+    final Set<String> fetchedIds = <String>{for (final PromoCodeSummary item in fetched) item.code};
+    final List<PromoCodeSummary> preservedCreated = <PromoCodeSummary>[];
+    final List<String> staleCreatedIds = <String>[];
+    _createdCodes.forEach((String codeId, ({PromoCodeSummary summary, int version}) entry) {
+      if (fetchedIds.contains(codeId) || entry.version <= versionAtStart) {
+        staleCreatedIds.add(codeId);
+      } else {
+        preservedCreated.add(_findCode(codeId) ?? entry.summary);
+      }
+    });
+    for (final String codeId in staleCreatedIds) {
+      _createdCodes.remove(codeId);
+    }
+    preservedCreated.sort(
+      (PromoCodeSummary a, PromoCodeSummary b) =>
+          (_createdCodes[b.code]?.version ?? 0).compareTo(_createdCodes[a.code]?.version ?? 0),
+    );
+    final List<PromoCodeSummary> mergedFetched = fetched
+        .map((PromoCodeSummary item) {
+          if (!_pendingDisableCodes.contains(item.code) && (_codeToggleVersions[item.code] ?? 0) <= versionAtStart) {
+            return item;
+          }
+          final PromoCodeSummary? current = _findCode(item.code);
+          return current == null || current.disabled == item.disabled ? item : _withDisabled(item, current.disabled);
+        })
+        .toList(growable: false);
+    return <PromoCodeSummary>[...preservedCreated, ...mergedFetched];
+  }
 
   void _replaceCodeDisabled(String codeId, {required bool disabled}) {
     _codeToggleVersions[codeId] = ++_toggleVersion;
@@ -172,6 +196,8 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
         newUsersOnlyDays: draft.newUsersOnlyDays,
         disabled: false,
       );
+      final int version = ++_toggleVersion;
+      _createdCodes[code] = (summary: created, version: version);
       setState(() {
         final List<PromoCodeSummary> existing = _codes ?? const <PromoCodeSummary>[];
         _codes = <PromoCodeSummary>[created, ...existing.where((PromoCodeSummary item) => item.code != code)];

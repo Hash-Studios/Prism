@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/promo_codes/data/promo_code_repository.dart';
 import 'package:Prism/features/promo_codes/views/promo_codes_admin_page.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -16,6 +17,7 @@ class _FakeCallable {
   final List<(String, Map<String, Object?>)> calls = <(String, Map<String, Object?>)>[];
   int listCalls = 0;
   final List<Completer<void>> disableGates = <Completer<void>>[];
+  final List<Completer<List<Map<String, Object?>>>> listGates = <Completer<List<Map<String, Object?>>>>[];
   Object? disableError;
 
   Future<Object?> call(String name, Map<String, Object?> data) async {
@@ -23,6 +25,10 @@ class _FakeCallable {
     switch (name) {
       case 'listPromoCodes':
         listCalls++;
+        if (listGates.isNotEmpty) {
+          final List<Map<String, Object?>> gatedCodes = await listGates.removeAt(0).future;
+          return <String, Object?>{'codes': gatedCodes};
+        }
         if (failFirstList && listCalls == 1) throw StateError('offline');
         return <String, Object?>{'codes': codes};
       case 'createPromoCode':
@@ -262,5 +268,63 @@ void main() {
     expect(find.text('Something went wrong. Try again.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('in-flight reload resolving after create preserves the newly created promo code', (
+    WidgetTester tester,
+  ) async {
+    final Completer<List<Map<String, Object?>>> initialListGate = Completer<List<Map<String, Object?>>>();
+    final _FakeCallable fake = _FakeCallable()..listGates.add(initialListGate);
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 3000);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(app(PromoCodeRepository(call: fake.call)));
+    await tester.pump();
+    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+
+    // While initial _reload() is still in-flight, create a new promo code.
+    await enter(tester, amountField, '100');
+    await enter(tester, maxField, '10');
+    await tapText(tester, 'Create code');
+    expect(find.text('NEWCODE234'), findsOneWidget);
+
+    // Earlier _reload() resolves with the pre-creation snapshot: NEWCODE234 must stay visible!
+    initialListGate.complete(<Map<String, Object?>>[_code(code: 'EXISTING01')]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('NEWCODE234'), findsOneWidget);
+    expect(find.text('EXISTING01'), findsOneWidget);
+  });
+
+  testWidgets('stale reload resolving after a newer reload is discarded', (WidgetTester tester) async {
+    final Completer<List<Map<String, Object?>>> firstReload = Completer<List<Map<String, Object?>>>();
+    final Completer<List<Map<String, Object?>>> secondReload = Completer<List<Map<String, Object?>>>();
+    final _FakeCallable fake = _FakeCallable()
+      ..listGates.add(firstReload)
+      ..listGates.add(secondReload);
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 3000);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(app(PromoCodeRepository(call: fake.call)));
+    await tester.pump();
+    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+
+    // Pull to refresh starts reload #2 while reload #1 is still pending.
+    unawaited(tester.widget<PrismRefresh>(find.byType(PrismRefresh)).onRefresh());
+    await tester.pump();
+    expect(fake.listCalls, 2);
+
+    // Reload #2 completes first with fresh data.
+    secondReload.complete(<Map<String, Object?>>[_code(code: 'FRESHCODE2')]);
+    await tester.pumpAndSettle();
+    expect(find.text('FRESHCODE2'), findsOneWidget);
+
+    // Stale reload #1 completes later and must be discarded.
+    firstReload.complete(<Map<String, Object?>>[_code(code: 'STALECODE1')]);
+    await tester.pumpAndSettle();
+    expect(find.text('FRESHCODE2'), findsOneWidget);
+    expect(find.text('STALECODE1'), findsNothing);
   });
 }

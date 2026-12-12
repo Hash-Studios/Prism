@@ -54,6 +54,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   final OptimisticAdminQueue _wallQueue = OptimisticAdminQueue();
   final OptimisticAdminQueue _reportQueue = OptimisticAdminQueue();
   final ValueNotifier<Set<String>> _hiddenDesktopIds = ValueNotifier<Set<String>>(const <String>{});
+  late final DesktopReviewQueueCubit _desktopQueueCubit;
+  late final VoidCallback _detachPendingWallsOverlay;
   late final Listenable _badgeListenable;
   late Stream<List<FirestoreDocument>> _pendingWallsStream;
   late Stream<List<FirestoreDocument>> _openReportsStream;
@@ -68,9 +70,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     super.initState();
     _repository = widget.repository ?? getIt<AdminModerationRepository>();
     _desktopRepository = widget.desktopRepository ?? getIt<DesktopSubmissionRepository>();
+    _detachPendingWallsOverlay = _repository.attachPendingWallsOverlay(_wallQueue.applyToWalls);
     _badgeListenable = Listenable.merge(<Listenable>[_wallQueue, _reportQueue, _hiddenDesktopIds]);
     _controller = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
     _subscribeStreams();
+    _desktopQueueCubit = DesktopReviewQueueCubit(
+      _desktopRepository,
+      queueStream: _desktopQueueStream,
+      onHiddenIdsChanged: _onHiddenDesktopIdsChanged,
+    )..start();
   }
 
   void _subscribeStreams() {
@@ -106,12 +114,13 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   }
 
   void _onHiddenDesktopIdsChanged(Set<String> hiddenIds) {
+    if (!mounted) return;
     if (!setEquals(_hiddenDesktopIds.value, hiddenIds)) {
       _hiddenDesktopIds.value = Set<String>.unmodifiable(hiddenIds);
     }
   }
 
-  void _precacheThumbnails(BuildContext context, List<FirestoreDocument> walls) {
+  void _precacheThumbnails(List<FirestoreDocument> walls) {
     final List<String> toPrecache = <String>[];
     for (final FirestoreDocument wall in walls.take(_precacheThumbCount)) {
       final String url = wall.wallpaperThumb;
@@ -138,7 +147,10 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     PrismHaptics.tap();
     _requestTexts.clear();
     _precachedUrls.clear();
-    setState(_subscribeStreams);
+    setState(() {
+      _subscribeStreams();
+      _desktopQueueCubit.updateStream(_desktopQueueStream);
+    });
   }
 
   Future<String?> _requestText(String requestId) {
@@ -161,6 +173,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
 
   @override
   void dispose() {
+    _detachPendingWallsOverlay();
+    unawaited(_desktopQueueCubit.close());
     _wallQueue.dispose();
     _reportQueue.dispose();
     _hiddenDesktopIds.dispose();
@@ -241,9 +255,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                   _buildReportsTab(),
                   DesktopSubmissionQueue(
                     repository: _desktopRepository,
-                    queueStream: _desktopQueueStream,
+                    cubit: _desktopQueueCubit,
                     onRetry: _retryStreams,
-                    onHiddenIdsChanged: _onHiddenDesktopIdsChanged,
                   ),
                   const NotificationSenderTab(),
                 ],
@@ -339,7 +352,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
         if (_releaseFact(context, wall) case final String releaseFact) (context.l10n.wallReleaseTitle, releaseFact),
       ],
       reserved: reserved,
-      approved: hasFutureRelease ? AdminModerationRepository.awaitsRelease(wall) : null,
+      approved: AdminModerationRepository.awaitsRelease(wall),
       moderation: wallModeration(wall),
       details: WallResubmissionNotice(wallDocId: wall.id),
       liveData: wall.data(),
@@ -382,7 +395,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
           unawaited(
             _wallQueue.runOptimisticHide(
               id: wall.id,
-              commit: () => _repository.approveWall(wall),
+              commit: () async {
+                final bool scheduled = await _repository.approveWall(wall);
+                if (scheduled) {
+                  _wallQueue.promoteHiddenToPatch(wall.id, <String, Object?>{
+                    'releaseApprovedAt': DateTime.now().toUtc(),
+                    'dropReserved': null,
+                  });
+                }
+              },
               onError: onApproveError,
             ),
           );
@@ -393,7 +414,13 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
           ? null
           : () {
               Future<void> commitApproveAndPick() async {
-                await _repository.approveWall(wall);
+                final bool scheduled = await _repository.approveWall(wall);
+                if (!hasFutureRelease && scheduled) {
+                  _wallQueue.promoteHiddenToPatch(wall.id, <String, Object?>{
+                    'releaseApprovedAt': DateTime.now().toUtc(),
+                    'dropReserved': null,
+                  });
+                }
                 try {
                   if (_picks == null && !mounted) {
                     final EditorsChoiceCubit tempPicks = getIt<EditorsChoiceCubit>();
@@ -549,7 +576,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     required String errorLabel,
     required double loadingHeight,
     required Widget Function(BuildContext context, FirestoreDocument doc) itemBuilder,
-    void Function(BuildContext context, List<FirestoreDocument> visibleDocs)? onVisibleDocs,
+    void Function(List<FirestoreDocument> visibleDocs)? onVisibleDocs,
   }) {
     return StreamBuilder<List<FirestoreDocument>>(
       stream: stream,
@@ -574,7 +601,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             if (docs.isEmpty) {
               return GlintState(kind: GlintStateKind.nothingNew, title: emptyLabel, body: emptyBody);
             }
-            onVisibleDocs?.call(context, docs);
+            onVisibleDocs?.call(docs);
             return ListView.separated(
               padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xxl),
               itemCount: docs.length,

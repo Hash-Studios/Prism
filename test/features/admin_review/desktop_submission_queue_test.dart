@@ -183,4 +183,38 @@ void main() {
     expect(analytics.events.whereType<DesktopUploadRejectedEvent>(), isEmpty);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  testWidgets('uses externally provided cubit without closing it on dispose', (WidgetTester tester) async {
+    mockToasts(tester);
+    useTallView(tester);
+    final Completer<void> gate = Completer<void>();
+    final _GatedDesktopRepository repository = _GatedDesktopRepository(
+      submissions: <DesktopSubmission>[desktopSubmission()],
+      gate: gate,
+    )..reviewError = Exception('network');
+    final DesktopReviewQueueCubit externalCubit = DesktopReviewQueueCubit(repository)..start();
+    addTearDown(externalCubit.close);
+
+    await tester.pumpWidget(_app(DesktopSubmissionQueue(repository: repository, cubit: externalCubit)));
+    await tester.pumpAndSettle();
+    expect(find.text('Harbour'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pump();
+    expect(find.text('Harbour'), findsNothing);
+
+    // Unmount widget (simulating tab switch): external cubit must remain open and keep hidden state.
+    await tester.pumpWidget(_app(const SizedBox.shrink()));
+    expect(externalCubit.isClosed, isFalse);
+
+    // Remount widget with the same cubit: item stays hidden until RPC settles.
+    await tester.pumpWidget(_app(DesktopSubmissionQueue(repository: repository, cubit: externalCubit)));
+    await tester.pump();
+    expect(find.text('Harbour'), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Harbour'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

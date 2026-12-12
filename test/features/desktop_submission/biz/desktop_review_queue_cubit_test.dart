@@ -228,4 +228,76 @@ void main() {
     await cubit.close();
     await controller.close();
   });
+
+  test('closing cubit before in-flight review settles does not invoke onHiddenIdsChanged', () async {
+    final StreamController<List<DesktopSubmission>> controller = StreamController<List<DesktopSubmission>>();
+    final Completer<void> gate = Completer<void>();
+    final _FakeRepo repo = _FakeRepo()
+      ..queueStreams.add(controller.stream)
+      ..reviewGate = gate
+      ..reviewError = Exception('network');
+    bool disposed = false;
+    int callsAfterDispose = 0;
+    final DesktopReviewQueueCubit cubit = DesktopReviewQueueCubit(
+      repo,
+      onHiddenIdsChanged: (Set<String> _) {
+        if (disposed) callsAfterDispose++;
+      },
+    )..start();
+
+    final DesktopSubmission sub = _submission();
+    controller.add(<DesktopSubmission>[sub]);
+    await Future<void>.delayed(Duration.zero);
+
+    final Future<DesktopReviewOutcome> pending = cubit.approve(sub);
+    await cubit.close();
+    disposed = true;
+
+    gate.complete();
+    expect(await pending, DesktopReviewOutcome.failed);
+    expect(callsAfterDispose, 0);
+    await controller.close();
+  });
+
+  test('updateStream preserves in-flight hidden IDs until the new stream drops them', () async {
+    final StreamController<List<DesktopSubmission>> firstStream = StreamController<List<DesktopSubmission>>();
+    final StreamController<List<DesktopSubmission>> secondStream = StreamController<List<DesktopSubmission>>();
+    final Completer<void> gate = Completer<void>();
+    final _FakeRepo repo = _FakeRepo()..reviewGate = gate;
+    final List<Set<String>> hiddenSnapshots = <Set<String>>[];
+    final DesktopReviewQueueCubit cubit = DesktopReviewQueueCubit(
+      repo,
+      queueStream: firstStream.stream,
+      onHiddenIdsChanged: hiddenSnapshots.add,
+    )..start();
+
+    final DesktopSubmission first = _submission();
+    final DesktopSubmission second = _submission(id: 'sub-2');
+    firstStream.add(<DesktopSubmission>[first, second]);
+    await Future<void>.delayed(Duration.zero);
+
+    final Future<DesktopReviewOutcome> pending = cubit.approve(first);
+    expect(cubit.state.submissions?.map((DesktopSubmission s) => s.id), <String>['sub-2']);
+
+    // Re-attach stream while review is still in-flight (e.g. Retry Streams).
+    cubit.updateStream(secondStream.stream);
+    // Even if the approval settles before the new stream emits, keep it hidden until the new stream confirms.
+    gate.complete();
+    expect(await pending, DesktopReviewOutcome.done);
+    expect(hiddenSnapshots.last, <String>{'sub-1'});
+
+    secondStream.add(<DesktopSubmission>[first, second]);
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.submissions?.map((DesktopSubmission s) => s.id), <String>['sub-2']);
+    expect(hiddenSnapshots.last, <String>{'sub-1'});
+
+    secondStream.add(<DesktopSubmission>[second]);
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.submissions?.map((DesktopSubmission s) => s.id), <String>['sub-2']);
+    expect(hiddenSnapshots.last, isEmpty);
+
+    await cubit.close();
+    await firstStream.close();
+    await secondStream.close();
+  });
 }
