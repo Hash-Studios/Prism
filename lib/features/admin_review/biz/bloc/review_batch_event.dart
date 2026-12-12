@@ -9,16 +9,19 @@ class ReviewBatchLoadRequested extends ReviewBatchEvent {
 }
 
 class ReviewBatchSwipeApproved extends ReviewBatchEvent {
-  const ReviewBatchSwipeApproved();
+  final String? wallId;
+  const ReviewBatchSwipeApproved({this.wallId});
 }
 
 class ReviewBatchSwipeRejected extends ReviewBatchEvent {
   final String reason;
-  const ReviewBatchSwipeRejected({this.reason = 'Does not meet community guidelines'});
+  final String? wallId;
+  const ReviewBatchSwipeRejected({this.reason = 'Does not meet community guidelines', this.wallId});
 }
 
 class ReviewBatchSwipeReserved extends ReviewBatchEvent {
-  const ReviewBatchSwipeReserved();
+  final String? wallId;
+  const ReviewBatchSwipeReserved({this.wallId});
 }
 
 class ReviewBatchDepthChanged extends ReviewBatchEvent {
@@ -28,7 +31,8 @@ class ReviewBatchDepthChanged extends ReviewBatchEvent {
 }
 
 class ReviewBatchSwipeSkipped extends ReviewBatchEvent {
-  const ReviewBatchSwipeSkipped();
+  final String? wallId;
+  const ReviewBatchSwipeSkipped({this.wallId});
 }
 
 class ReviewBatchUndoRequested extends ReviewBatchEvent {
@@ -83,9 +87,18 @@ class _ReviewBatchActionFailed extends ReviewBatchEvent {
 }
 
 class _ReviewBatchUndoFailed extends ReviewBatchEvent {
-  const _ReviewBatchUndoFailed(this.loadGeneration, this.errorMessage);
+  const _ReviewBatchUndoFailed({
+    required this.loadGeneration,
+    required this.wallId,
+    required this.undoToken,
+    required this.preUndoIndex,
+    required this.errorMessage,
+  });
 
   final int loadGeneration;
+  final String wallId;
+  final int undoToken;
+  final int preUndoIndex;
   final String errorMessage;
 }
 
@@ -94,13 +107,13 @@ class _ReviewBatchDepthSettled extends ReviewBatchEvent {
     required this.loadGeneration,
     required this.wallId,
     required this.depthToken,
-    this.previousWall,
+    this.committedDepth,
     this.errorMessage,
   });
 
   final int loadGeneration;
   final String wallId;
   final int depthToken;
-  final FirestoreDocument? previousWall;
+  final Object? committedDepth;
   final String? errorMessage;
 }

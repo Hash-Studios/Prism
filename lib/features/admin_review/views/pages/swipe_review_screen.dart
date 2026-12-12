@@ -43,8 +43,10 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   Animation<double>? _snapBackAnimation;
   late final AnimationController _dismissController;
   Animation<double>? _dismissAnimation;
+  late final Listenable _cardListenable;
   FirestoreDocument? _dismissingWall;
   int _dismissGeneration = 0;
+  bool _isAskingRejectReason = false;
 
   _SwipePhase _phase = _SwipePhase.idle;
   // The drag moves the cards through this notifier, so a pan frame does not rebuild the page.
@@ -66,6 +68,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
     _snapBackController = AnimationController(vsync: this);
     _dismissController = AnimationController(vsync: this);
+    _cardListenable = Listenable.merge(<Listenable>[_snapBackController, _drag]);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _precacheUpcoming(context, _bloc.state);
@@ -122,7 +125,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   }
 
   void _onPanStart(DragStartDetails details) {
-    if (_bloc.state.isBusy) return;
+    if (_bloc.state.isBusy || _isAskingRejectReason) return;
     if (_phase == _SwipePhase.animating) {
       _dragX = _displayX;
       _snapBackController.stop();
@@ -178,20 +181,37 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
   /// A left swipe asks for a reason first. Cancelling snaps the card back.
   Future<void> _askRejectReason() async {
+    if (_isAskingRejectReason || _bloc.state.isBusy) return;
+    final String? targetWallId = _bloc.state.currentWall?.id;
+    if (targetWallId == null) return;
+    _isAskingRejectReason = true;
     String? reason;
-    await showRejectReasonSheet(context, onSubmit: (String picked, RejectReason? _) async => reason = picked);
+    try {
+      await showRejectReasonSheet(context, onSubmit: (String picked, RejectReason? _) async => reason = picked);
+    } finally {
+      _isAskingRejectReason = false;
+    }
     if (!mounted) return;
-    if (reason == null) {
-      _startSnapBackAnimation();
+    if (reason == null || _bloc.state.currentWall?.id != targetWallId) {
+      if (_dragX.abs() >= 0.5) {
+        _startSnapBackAnimation();
+      } else {
+        setState(() {
+          _phase = _SwipePhase.idle;
+          _dragX = 0;
+        });
+      }
       return;
     }
-    _startDismissAnimation(approve: false, reason: reason);
+    _startDismissAnimation(approve: false, reason: reason, expectedWallId: targetWallId);
   }
 
-  void _startDismissAnimation({required bool approve, String? reason}) {
+  void _startDismissAnimation({required bool approve, String? reason, String? expectedWallId}) {
     if (_bloc.state.isBusy) return;
     final FirestoreDocument? outgoing = _bloc.state.currentWall;
     if (outgoing == null) return;
+    if (expectedWallId != null && outgoing.id != expectedWallId) return;
+    if (_dismissingWall?.id == outgoing.id) return;
     if (approve && !_canApproveCurrentWall()) return;
 
     PrismHaptics.impact();
@@ -219,10 +239,10 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
     // so the next card promotes cleanly without any ghost-card snap-back.
     _bloc.add(
       approve
-          ? const ReviewBatchSwipeApproved()
+          ? ReviewBatchSwipeApproved(wallId: outgoing.id)
           : reason == null
-          ? const ReviewBatchSwipeRejected()
-          : ReviewBatchSwipeRejected(reason: reason),
+          ? ReviewBatchSwipeRejected(wallId: outgoing.id)
+          : ReviewBatchSwipeRejected(reason: reason, wallId: outgoing.id),
     );
 
     _dismissController.forward(from: 0).then((_) {
@@ -358,7 +378,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
                 if (state.currentIndex + 1 < state.walls.length)
                   Positioned.fill(
                     child: AnimatedBuilder(
-                      animation: Listenable.merge(<Listenable>[_snapBackController, _drag]),
+                      animation: _cardListenable,
                       builder: (context, child) => Transform.scale(
                         scale: 0.94 + 0.06 * (_displayX.abs() / _swipeThreshold).clamp(0.0, 1.0),
                         child: child,
@@ -372,7 +392,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
                   ),
                 if (!hideCurrentUnderDismiss)
                   AnimatedBuilder(
-                    animation: Listenable.merge(<Listenable>[_snapBackController, _drag]),
+                    animation: _cardListenable,
                     child: SwipeWallpaperCard.fromDocument(currentWall, key: ValueKey<String>(currentWall.id)),
                     builder: (context, child) {
                       final x = _displayX;
@@ -463,13 +483,15 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   }
 
   void _reserveForDrop() {
-    if (_bloc.state.isBusy) return;
+    if (_bloc.state.isBusy || _isAskingRejectReason) return;
+    final FirestoreDocument? wall = _bloc.state.currentWall;
+    if (wall == null || !canReserveForDrop(wall)) return;
     PrismHaptics.tap();
-    _bloc.add(const ReviewBatchSwipeReserved());
+    _bloc.add(ReviewBatchSwipeReserved(wallId: wall.id));
   }
 
   void _dismissFromSemantics({required bool approve}) {
-    if (_bloc.state.isBusy) return;
+    if (_bloc.state.isBusy || _isAskingRejectReason) return;
     if (approve) {
       if (_canApproveCurrentWall()) _startDismissAnimation(approve: true);
     } else {
@@ -522,8 +544,11 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
           label: context.l10n.adminSkip,
           enabled: state.hasMoreWalls && !state.isBusy,
           onTap: () {
+            if (_isAskingRejectReason) return;
+            final FirestoreDocument? wall = _bloc.state.currentWall;
+            if (wall == null) return;
             PrismHaptics.tap();
-            _bloc.add(const ReviewBatchSwipeSkipped());
+            _bloc.add(ReviewBatchSwipeSkipped(wallId: wall.id));
           },
         ),
         _ActionButton(

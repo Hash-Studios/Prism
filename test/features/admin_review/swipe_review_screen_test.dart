@@ -555,6 +555,158 @@ void main() {
       expect(client.docs[FirebaseCollections.walls]!['c']!['review'], isFalse);
     },
   );
+
+  testWidgets(
+    'confirming reject sheet after a prior approve fails and restores the previous wall does not reject the wrong wall',
+    (tester) async {
+      final Completer<void> approveGate = Completer<void>();
+      final _SlowTxFirestoreClient client = _SlowTxFirestoreClient(
+        beforeTx: () => approveGate.future,
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{
+            'a': <String, dynamic>{
+              'review': false,
+              'title': 'Sunset',
+              'category': 'Nature',
+              'by': 'Ann',
+              'email': 'ann@example.com',
+              'wallpaper_thumb': 'https://example.com/a.jpg',
+            },
+            'b': <String, dynamic>{
+              'review': false,
+              'title': 'Forest',
+              'category': 'Nature',
+              'by': 'Ann',
+              'email': 'ann@example.com',
+              'wallpaper_thumb': 'https://example.com/b.jpg',
+            },
+          },
+        },
+      );
+      client.onQuery = (spec) => <FakeDocRow>[
+        for (final MapEntry<String, Map<String, dynamic>> entry in client.docs[FirebaseCollections.walls]!.entries)
+          if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+      ];
+
+      final ReviewBatchBloc realBloc = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(client, (name, data) async => <String, Object?>{}),
+        AdminModerationRepository.withCaller(client, FakeReviewCallables(client.docs).call),
+      );
+
+      GetIt.I.unregister<ReviewBatchBloc>();
+      GetIt.I.registerSingleton<ReviewBatchBloc>(realBloc);
+      addTearDown(() {
+        if (GetIt.I.isRegistered<ReviewBatchBloc>()) {
+          GetIt.I.unregister<ReviewBatchBloc>();
+        }
+        GetIt.I.registerSingleton<ReviewBatchBloc>(bloc);
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+          home: const SwipeReviewScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Swipe right on Sunset (approve stays held on approveGate) -> advances to Forest.
+      await tester.drag(find.text('Sunset'), const Offset(300, 0), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(realBloc.state.currentWall?.id, 'b');
+
+      // Swipe left on Forest to open the reject reason sheet for wall 'b'.
+      await tester.drag(find.text('Forest'), const Offset(-300, 0), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(PrismButton, 'Reject wallpaper'), findsOneWidget);
+
+      // While the reject sheet is open, Sunset's approve fails -> restores 'a' as currentWall!
+      approveGate.completeError(StateError('offline'));
+      await realBloc.drainPendingOperations();
+      await tester.pump();
+      expect(realBloc.state.currentWall?.id, 'a');
+
+      // Admin confirms rejection in the open sheet (intended for 'b').
+      await tester.tap(find.text('Watermark'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(PrismButton, 'Reject wallpaper'));
+      await tester.pumpAndSettle();
+      await realBloc.drainPendingOperations();
+
+      // Wall 'a' (Sunset) MUST NOT be rejected!
+      expect(realBloc.state.currentWall?.id, 'a');
+      expect(client.docs[FirebaseCollections.walls], contains('a'));
+      expect(client.docs[FirebaseCollections.rejectedWalls] ?? const <String, Object?>{}, isEmpty);
+    },
+  );
+
+  testWidgets('double reject trigger opens only one sheet and same-frame actions bind wallId', (tester) async {
+    await pump(
+      tester,
+      ReviewBatchState(
+        status: ReviewBatchStatus.loaded,
+        walls: <FirestoreDocument>[
+          _wall('a', 'Sunset', origin: 'studio'),
+          _wall('b', 'Forest', origin: 'studio'),
+        ],
+      ),
+    );
+
+    final Finder wallSemantics = find.byWidgetPredicate(
+      (Widget widget) => widget is Semantics && widget.properties.label == 'Wallpaper to review',
+    );
+    final Map<CustomSemanticsAction, VoidCallback> actions = tester
+        .widget<Semantics>(wallSemantics)
+        .properties
+        .customSemanticsActions!;
+    const CustomSemanticsAction rejectAction = CustomSemanticsAction(label: 'Reject');
+    const CustomSemanticsAction approveAction = CustomSemanticsAction(label: 'Approve');
+
+    // Trigger reject twice before the sheet opens -> re-entry guard keeps only one sheet.
+    actions[rejectAction]!();
+    actions[rejectAction]!();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PrismButton, 'Reject wallpaper'), findsOneWidget);
+
+    // Dismiss the single sheet and confirm wallId is attached to the reject event.
+    await tester.tap(find.text('Watermark'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(PrismButton, 'Reject wallpaper'));
+    await tester.pumpAndSettle();
+
+    // No second sheet remains open.
+    expect(find.widgetWithText(PrismButton, 'Reject wallpaper'), findsNothing);
+    verify(
+      () => bloc.add(
+        any(
+          that: isA<ReviewBatchSwipeRejected>()
+              .having((e) => e.wallId, 'wallId', 'a')
+              .having((e) => e.reason, 'reason', 'The image has a watermark. Upload a version without it.'),
+        ),
+      ),
+    ).called(1);
+
+    // Triggering approve twice in the same frame only dispatches once for wall 'a'.
+    clearInteractions(bloc);
+    actions[approveAction]!();
+    actions[approveAction]!();
+    await tester.pumpAndSettle();
+    verify(() => bloc.add(any(that: isA<ReviewBatchSwipeApproved>().having((e) => e.wallId, 'wallId', 'a')))).called(1);
+
+    // Reserve and Skip also attach wallId.
+    clearInteractions(bloc);
+    await tester.tap(find.text('Reserve'));
+    await tester.pump();
+    verify(() => bloc.add(any(that: isA<ReviewBatchSwipeReserved>().having((e) => e.wallId, 'wallId', 'a')))).called(1);
+
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    verify(() => bloc.add(any(that: isA<ReviewBatchSwipeSkipped>().having((e) => e.wallId, 'wallId', 'a')))).called(1);
+  });
 }
 
 class _SlowTxFirestoreClient extends FakeFirestoreClient {
