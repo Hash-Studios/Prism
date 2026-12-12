@@ -79,9 +79,16 @@ void main() {
     expect(h.requests, 0);
     expect(h.claims, 0);
 
+    h.now = DateTime.utc(2026, 3, 20, 23, 59, 59);
+    await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
+    expect(h.requests, 0);
+    expect(h.claims, 0);
+
     h.now = DateTime.utc(2026, 3, 21);
     await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
     expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptShownEvent>().single.trigger, 'livePhotoSaved');
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
   });
 
   test('blocks for 3 days after a failure, then allows', () async {

@@ -1,4 +1,8 @@
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
@@ -267,6 +271,256 @@ void main() {
       await openSheet(tester);
 
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('showLivePhotoSheet rate prompt', () {
+    final DateTime now = DateTime.utc(2026, 4, 15);
+    late PrismUsersV2 previousUser;
+    late Map<String, Object?> store;
+    late List<AnalyticsEvent> events;
+    late int requests;
+    late RatePromptService ratePrompt;
+
+    setUp(() {
+      previousUser = app_state.prismUser;
+      app_state.prismUser = profileUser(premium: true);
+      StartupModalSlot.reset();
+      store = <String, Object?>{RatePromptService.actionsKey: RatePromptService.minActions - 1};
+      events = <AnalyticsEvent>[];
+      requests = 0;
+      ratePrompt = RatePromptService(
+        read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
+        write: (String key, Object? value) async => store[key] = value,
+        clock: () => now,
+        firstLaunchAt: () => now.subtract(const Duration(days: 3)),
+        appVersion: () => '3.36.1',
+        claimStartupSlot: StartupModalSlot.tryClaim,
+        isReviewAvailable: () async => true,
+        requestReview: () async => requests += 1,
+        wait: (_) async {},
+        track: (AnalyticsEvent event) async => events.add(event),
+      );
+    });
+
+    tearDown(() {
+      app_state.prismUser = previousUser;
+      StartupModalSlot.reset();
+    });
+
+    Future<void> openFlow(WidgetTester tester) async {
+      await tester.pumpWidget(
+        _host(
+          (context) => showLivePhotoSheet(
+            context,
+            wallId: 'wall-1',
+            resolveSource: () async => _sourceUrl,
+            repository: repository,
+            ratePrompt: ratePrompt,
+          ),
+        ),
+      );
+      await openSheet(tester);
+    }
+
+    Future<void> completeSaveToGuide(WidgetTester tester) async {
+      repository.complete(const LiveExportSaved(assetId: 'asset-1', verified: null));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Set it as your Lock Screen'), findsOneWidget);
+    }
+
+    Future<void> closeGuide(WidgetTester tester) async {
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
+
+    testWidgets('saved Live Photo prompts only after the guide closes', (tester) async {
+      await openFlow(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+
+      expect(requests, 0);
+      expect(store[RatePromptService.actionsKey], 2);
+
+      await closeGuide(tester);
+
+      expect(requests, 1);
+      expect(store[RatePromptService.actionsKey], 3);
+      expect(events.whereType<RatePromptShownEvent>().single.trigger, 'livePhotoSaved');
+    });
+
+    testWidgets('cancelling and dismissing the sheet does not prompt or record failure', (tester) async {
+      await openFlow(tester);
+      await startExport(tester);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      expect(find.text(_saveLabel), findsNothing);
+      expect(requests, 0);
+      expect(store[RatePromptService.actionsKey], 2);
+      expect(store.containsKey(RatePromptService.lastFailureAtKey), isFalse);
+    });
+
+    testWidgets('popping the caller route while the guide is open does not prompt', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (homeContext) => TextButton(
+                onPressed: () => Navigator.of(homeContext).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      body: Builder(
+                        builder: (detailContext) => TextButton(
+                          onPressed: () => showLivePhotoSheet(
+                            detailContext,
+                            wallId: 'wall-1',
+                            resolveSource: () async => _sourceUrl,
+                            repository: repository,
+                            ratePrompt: ratePrompt,
+                          ),
+                          child: const Text('open'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('push'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('push'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await openSheet(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+
+      Navigator.of(tester.element(find.text('Done'))).popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      expect(requests, 0);
+      expect(store[RatePromptService.actionsKey], 2);
+    });
+
+    testWidgets('unmounting the caller widget while the guide is open does not prompt', (tester) async {
+      final ValueNotifier<bool> showCaller = ValueNotifier<bool>(true);
+      addTearDown(showCaller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: showCaller,
+              builder: (_, visible, _) => visible
+                  ? Builder(
+                      builder: (callerContext) => TextButton(
+                        onPressed: () => showLivePhotoSheet(
+                          callerContext,
+                          wallId: 'wall-1',
+                          resolveSource: () async => _sourceUrl,
+                          repository: repository,
+                          ratePrompt: ratePrompt,
+                        ),
+                        child: const Text('open'),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await openSheet(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+
+      showCaller.value = false;
+      await tester.pump();
+      await closeGuide(tester);
+
+      expect(requests, 0);
+      expect(store[RatePromptService.actionsKey], 2);
+    });
+
+    testWidgets('switching accounts while the guide is open does not prompt', (tester) async {
+      await openFlow(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+
+      app_state.prismUser = profileUser(id: 'other', premium: true);
+      await closeGuide(tester);
+
+      expect(requests, 0);
+      expect(store[RatePromptService.actionsKey], 2);
+    });
+
+    testWidgets('an export failure records failure cooldown and blocks prompting after a retry save', (tester) async {
+      await openFlow(tester);
+      await startExport(tester);
+
+      repository.complete(const LiveExportTimedOut());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(store.containsKey(RatePromptService.lastFailureAtKey), isTrue);
+
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.text(_saveLabel));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(repository.exports, hasLength(2));
+
+      await completeSaveToGuide(tester);
+      await closeGuide(tester);
+
+      expect(requests, 0);
+    });
+
+    testWidgets('a Photos permission refusal does not record failure cooldown', (tester) async {
+      await openFlow(tester);
+      await startExport(tester);
+
+      repository.complete(const LiveExportRefused(restricted: false));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text("Prism can't add to Photos"), findsOneWidget);
+      expect(store.containsKey(RatePromptService.lastFailureAtKey), isFalse);
+    });
+
+    testWidgets('does not prompt when StartupModalSlot is already claimed', (tester) async {
+      StartupModalSlot.tryClaim();
+      await openFlow(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+      await closeGuide(tester);
+
+      expect(store[RatePromptService.actionsKey], 3);
+      expect(requests, 0);
     });
   });
 }

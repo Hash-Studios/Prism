@@ -67,17 +67,17 @@ What the hints showed, and what changed in every locale:
 
 | Locale | Name | Subtitle | Keywords |
 |---|---|---|---|
-| `en-US` | Prism: Live & AI Wallpapers 4K | Aesthetic Lock Screen & AMOLED | backgrounds, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, iphone, cool, pink |
-| `en-GB` | Prism: Live & AI Wallpapers 4K | Aesthetic Backgrounds & AMOLED | lock, screen, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, iphone, cool, pink |
-| `de-DE` | Prism: Live & KI Wallpaper 4K | Hintergrundbilder & Widgets | sperrbildschirm, hintergründe, amoled, dunkel, schwarz, ästhetisch, anime, 3d, tiefeneffekt, iphone, generator |
-| `es-ES` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estético, anime, negro, oscuro, amoled, 3d, generador, iphone, movimiento, hd |
-| `es-MX` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estéticos, anime, oscuro, negro, amoled, 3d, generador, iphone, movimiento, celular |
-| `hi` | Prism: लाइव, AI और 4K वॉलपेपर | AMOLED बैकग्राउंड और विजेट | unchanged |
-| `id` | Prism: Wallpaper Live, AI & 4K | Bergerak, Aesthetic & AMOLED | hd, keren, kunci, layar, hp, 3d, anime, gelap, hitam, minimalis, estetik, background, beranda, iphone, widget, foto |
-| `pt-BR` | Prism: Papel de Parede IA 4K | Animado e tela de bloqueio | widgets, fundo, wallpaper, live, amoled, anime, estético, escuro, preto, 3d, inicial, celular, gerador, iphone |
-| `pt-PT` | Prism: Fundos de Ecrã IA e 4K | Papel de parede animado | widgets, wallpaper, live, amoled, anime, escuro, preto, 3d, bloqueio, inicial, telemóvel, gerador, iphone |
+| `en-US` | Prism: Live & AI Wallpapers 4K | Aesthetic Lock Screen & AMOLED | backgrounds, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, cool, pink |
+| `en-GB` | Prism: Live & AI Wallpapers 4K | Aesthetic Backgrounds & AMOLED | lock, screen, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, cool, pink |
+| `de-DE` | Prism: Live & KI Wallpaper 4K | Hintergrundbilder & Widgets | sperrbildschirm, hintergründe, amoled, dunkel, schwarz, ästhetisch, anime, 3d, tiefeneffekt, generator |
+| `es-ES` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estético, anime, negro, oscuro, amoled, 3d, generador, movimiento, hd |
+| `es-MX` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estéticos, anime, oscuro, negro, amoled, 3d, generador, movimiento, celular |
+| `hi` | Prism: लाइव, AI और 4K वॉलपेपर | AMOLED बैकग्राउंड और विजेट | लॉक, स्क्रीन, होम, डार्क, एनीमे, एचडी, 3डी, कूल, स्टाइलिश, पेंटिंग, cute, photo, hd, backgrounds |
+| `id` | Prism: Wallpaper Live, AI & 4K | Bergerak, Aesthetic & AMOLED | hd, keren, kunci, layar, hp, 3d, anime, gelap, hitam, minimalis, estetik, background, beranda, widget, foto |
+| `pt-BR` | Prism: Papel de Parede IA 4K | Animado e tela de bloqueio | widgets, fundo, wallpaper, live, amoled, anime, estético, escuro, preto, 3d, inicial, celular, gerador |
+| `pt-PT` | Prism: Fundos de Ecrã IA e 4K | Papel de parede animado | widgets, wallpaper, live, amoled, anime, escuro, preto, 3d, bloqueio, inicial, telemóvel, gerador |
 
-Apple combines words across the three fields, so "live" in the name plus "wallpapers" makes "live wallpapers", and "AI" plus "generator" makes "ai wallpaper generator". Play has no keyword field: its title and short description carry the same words.
+Apple combines words across the three fields, so "live" in the name plus "wallpapers" makes "live wallpapers", and "AI" plus "generator" makes "ai wallpaper generator". Play has no keyword field: its en-US and en-GB title and short description carry the same words (the other Play locales were not updated in this pass).
 
 Baseline on 2026-12-12: Prism was outside the top 200 App Store results in the US for every head term ("wallpaper", "live wallpaper", "ai wallpaper", "4k wallpapers", "aesthetic wallpaper") and had no ratings in the US, UK or India. Ratings and download speed now limit rank more than words do.
 
