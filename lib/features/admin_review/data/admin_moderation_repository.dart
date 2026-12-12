@@ -458,7 +458,9 @@ class AdminModerationRepository {
     }
     if (live != null) {
       // Client snapshots expose the review state, not the server's revision token.
-      if (live.payload['review'] != request.expectedReview) throw StateError('wall-rejection-outcome-unknown');
+      if (live.payload['review'] != request.expectedReview || awaitsRelease(live)) {
+        throw StateError('wall-rejection-outcome-unknown');
+      }
       _rejectionRequests.remove(wall.id);
       invalidateReviewContext(wall.id);
       return false;

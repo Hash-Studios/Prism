@@ -86,6 +86,13 @@ class _ReviewBatchActionFailed extends ReviewBatchEvent {
   final String errorMessage;
 }
 
+class _ReviewBatchActionSucceeded extends ReviewBatchEvent {
+  const _ReviewBatchActionSucceeded(this.loadGeneration, this.wallId);
+
+  final int loadGeneration;
+  final String wallId;
+}
+
 class _ReviewBatchUndoFailed extends ReviewBatchEvent {
   const _ReviewBatchUndoFailed({
     required this.loadGeneration,

@@ -77,6 +77,8 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   _ReviewBatchDepthSettled? _depthError;
   final Set<String> _prewarmedIds = <String>{};
   final Map<UndoableAction, _ForwardOpState> _forwardOps = Map<UndoableAction, _ForwardOpState>.identity();
+  // These failed Undos stay in pendingUndos until the newer swipe settles.
+  final Map<String, UndoableAction> _deferredUndoRetries = {};
 
   ReviewBatchBloc(this._repository, this._moderation) : super(const ReviewBatchState()) {
     on<ReviewBatchLoadRequested>(_onLoadRequested);
@@ -92,6 +94,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     on<_ReviewBatchCountSynced>(_onCountSynced);
     on<_ReviewBatchPrefetchAppended>(_onPrefetchAppended);
     on<_ReviewBatchActionFailed>(_onActionFailed);
+    on<_ReviewBatchActionSucceeded>(_onActionSucceeded);
     on<_ReviewBatchUndoFailed>(_onUndoFailed);
     on<_ReviewBatchUndoSucceeded>(_onUndoSucceeded);
     on<_ReviewBatchDepthSettled>(_onDepthSettled);
@@ -115,8 +118,6 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     _isPrefetching = false;
     _exhaustedServer = false;
     _lastWallId = null;
-    _forwardOps.clear();
-    _confirmedDismissals.clear();
     _depthEditsByWallId.clear();
 
     final List<FirestoreDocument> seeded = _moderation.cachedPendingWalls
@@ -125,6 +126,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
     if (seeded.isNotEmpty) {
       _lastWallId = seeded.last.id;
+      _resetUndoHistory();
       emit(
         state.copyWith(
           status: ReviewBatchStatus.loaded,
@@ -168,6 +170,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       _lastWallId = walls.isEmpty ? null : walls.last.id;
       _exhaustedServer = walls.length < ReviewBatchRepository.defaultBatchSize;
       emittedLoaded = walls.isNotEmpty;
+      _resetUndoHistory();
 
       emit(
         state.copyWith(
@@ -356,6 +359,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     final int opToken = _nextWallOpToken(wall.id);
     final _ForwardOpState opState = _ForwardOpState();
     _forwardOps[entry] = opState;
+    final bool followsUndo = state.pendingUndos.any((UndoableAction undo) => undo.wall.id == wall.id);
     final int gen = _loadGeneration;
     _actionsDeltaSinceSeed--;
 
@@ -376,6 +380,9 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
         await commit();
         opState.succeeded = true;
         _confirmedDismissals.add(wall.id);
+        if (followsUndo && !isClosed) {
+          add(_ReviewBatchActionSucceeded(gen, wall.id));
+        }
       } catch (error, stackTrace) {
         final message = '$errorPrefix: $error';
         logger.e(message, tag: 'ReviewBatch', error: error, stackTrace: stackTrace);
@@ -408,9 +415,18 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     final List<UndoableAction> updatedUndoStack = List<UndoableAction>.from(state.undoStack);
     updatedUndoStack.removeWhere((UndoableAction candidate) => identical(candidate, event.actionEntry));
     _depthError = null;
-    if (_confirmedDismissals.contains(event.actionEntry.wall.id)) {
+    final String wallId = event.actionEntry.wall.id;
+    final UndoableAction? retry = _deferredUndoRetries.remove(wallId);
+    if (retry != null || _confirmedDismissals.contains(wallId)) {
+      final pendingUndos = Set<UndoableAction>.of(state.pendingUndos)..remove(retry);
+      _trimUndoStack(updatedUndoStack, pendingUndos, retry: retry);
       emit(
-        state.copyWith(status: ReviewBatchStatus.error, undoStack: updatedUndoStack, errorMessage: event.errorMessage),
+        state.copyWith(
+          status: ReviewBatchStatus.error,
+          undoStack: updatedUndoStack,
+          pendingUndos: pendingUndos,
+          errorMessage: event.errorMessage,
+        ),
       );
       return;
     }
@@ -439,6 +455,19 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
         totalPending: state.totalPending + 1,
         errorMessage: event.errorMessage,
         isBusy: false,
+      ),
+    );
+  }
+
+  void _onActionSucceeded(_ReviewBatchActionSucceeded event, Emitter<ReviewBatchState> emit) {
+    if (event.loadGeneration != _loadGeneration) return;
+    final UndoableAction? retry = _deferredUndoRetries.remove(event.wallId);
+    if (retry == null) return;
+    _forwardOps.remove(retry);
+    emit(
+      state.copyWith(
+        undoStack: List<UndoableAction>.of(state.undoStack)..remove(retry),
+        pendingUndos: Set<UndoableAction>.of(state.pendingUndos)..remove(retry),
       ),
     );
   }
@@ -624,11 +653,17 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
   void _onUndoSucceeded(_ReviewBatchUndoSucceeded event, Emitter<ReviewBatchState> emit) {
     if (event.loadGeneration != _loadGeneration) return;
+    final UndoableAction? retry = _deferredUndoRetries.remove(event.action.wall.id);
     _forwardOps.remove(event.action);
+    _forwardOps.remove(retry);
     emit(
       state.copyWith(
-        undoStack: List<UndoableAction>.of(state.undoStack)..remove(event.action),
-        pendingUndos: Set<UndoableAction>.of(state.pendingUndos)..remove(event.action),
+        undoStack: List<UndoableAction>.of(state.undoStack)
+          ..remove(event.action)
+          ..remove(retry),
+        pendingUndos: Set<UndoableAction>.of(state.pendingUndos)
+          ..remove(event.action)
+          ..remove(retry),
         undoCount: state.undoCount + 1,
       ),
     );
@@ -643,15 +678,19 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     if (event.loadGeneration != _loadGeneration) return;
     _depthError = null;
     final String wallId = event.action.wall.id;
-    final pendingUndos = Set<UndoableAction>.of(state.pendingUndos)..remove(event.action);
+    final pendingUndos = Set<UndoableAction>.of(state.pendingUndos);
     final undoStack = List<UndoableAction>.of(state.undoStack);
     if (_wallOpToken[wallId] != event.undoToken) {
-      // A new action on the restored card has superseded this Undo. It owns the wall now.
-      _forwardOps.remove(event.action);
+      final UndoableAction retry = _deferredUndoRetries.putIfAbsent(wallId, () => event.action);
+      if (!identical(retry, event.action)) {
+        _forwardOps.remove(event.action);
+        undoStack.remove(event.action);
+        pendingUndos.remove(event.action);
+      }
       emit(
         state.copyWith(
           status: ReviewBatchStatus.error,
-          undoStack: undoStack..remove(event.action),
+          undoStack: undoStack,
           pendingUndos: pendingUndos,
           errorMessage: event.errorMessage,
           isBusy: false,
@@ -659,7 +698,15 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       );
       return;
     }
-    _trimUndoStack(undoStack, pendingUndos, retry: event.action);
+    pendingUndos.remove(event.action);
+    final UndoableAction? retry = _deferredUndoRetries.remove(wallId);
+    if (retry != null) {
+      // The newer swipe never succeeded. Keep the retry for the earlier dismissal.
+      _forwardOps.remove(event.action);
+      undoStack.remove(event.action);
+      pendingUndos.remove(retry);
+    }
+    _trimUndoStack(undoStack, pendingUndos, retry: retry ?? event.action);
 
     _actionsDeltaSinceSeed--;
     final int nextTotalPending = state.totalPending > 0 ? state.totalPending - 1 : 0;
@@ -760,8 +807,6 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     final int gen = ++_loadGeneration;
     _isPrefetching = false;
     _actionsDeltaSinceSeed = 0;
-    _forwardOps.clear();
-    _confirmedDismissals.clear();
     _depthEditsByWallId.clear();
 
     emit(state.copyWith(status: ReviewBatchStatus.loading, clearErrorMessage: true, isBusy: true));
@@ -788,6 +833,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       if (walls.isNotEmpty) _lastWallId = walls.last.id;
       _exhaustedServer = walls.length < ReviewBatchRepository.defaultBatchSize;
       emittedLoaded = walls.isNotEmpty;
+      _resetUndoHistory();
 
       emit(
         state.copyWith(
@@ -812,6 +858,12 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
         _isLoadingBatch = false;
       }
     }
+  }
+
+  void _resetUndoHistory() {
+    _forwardOps.clear();
+    _confirmedDismissals.clear();
+    _deferredUndoRetries.clear();
   }
 
   int _nextWallOpToken(String wallId) {

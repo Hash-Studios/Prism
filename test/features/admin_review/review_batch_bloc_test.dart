@@ -216,7 +216,7 @@ void main() {
     expect(client.docs[FirebaseCollections.notifications] ?? const {}, isEmpty);
   });
 
-  for (final otherAdmin in ['rejected', 'approved']) {
+  for (final otherAdmin in ['rejected', 'approved', 'scheduled']) {
     test('Undo of an unsent rejection does not restore or reject a wall another admin $otherAdmin', () async {
       final callables = FakeReviewCallables(client.docs);
       final gate = Completer<void>();
@@ -242,8 +242,14 @@ void main() {
           ...walls.remove('w1')!,
           'rejectionOperationId': 'other-admin-op',
         };
-      } else {
+      } else if (otherAdmin == 'approved') {
         walls['w1'] = {...walls['w1']!, 'review': true};
+      } else {
+        walls['w1'] = {
+          ...walls['w1']!,
+          'releaseAt': createdAt.add(const Duration(days: 1)),
+          'releaseApprovedAt': createdAt,
+        };
       }
       gate.complete();
       await settle(reviewing);
@@ -253,10 +259,11 @@ void main() {
         expect(client.docs[FirebaseCollections.walls], isNot(contains('w1')));
         expect(client.docs[FirebaseCollections.rejectedWalls]!['w1']!['rejectionOperationId'], 'other-admin-op');
       } else {
-        expect(walls['w1']!['review'], isTrue);
+        expect(walls['w1']!['review'], otherAdmin == 'approved');
         expect(reviewing.state.errorMessage, contains('wall-rejection-outcome-unknown'));
       }
       expect(reviewing.state.status, ReviewBatchStatus.error);
+      expect(reviewing.state.currentWall, isNull);
       expect(reviewing.state.undoCount, 0);
       expect(reviewing.state.canUndo, isTrue);
     });
@@ -376,6 +383,45 @@ void main() {
     expect(reviewing.state.undoStack, contains(same(entry)));
   });
 
+  test('a failed next page preserves reconciliation for a rejection Undo retry', () async {
+    final callables = FakeReviewCallables(client.docs)..loseNextRejectResponse = true;
+    final rejectGate = Completer<void>();
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (_, _) async => {}),
+      AdminModerationRepository.withCaller(client, (name, data) async {
+        if (name == 'rejectWallForReview') await rejectGate.future;
+        return callables.call(name, data);
+      }),
+    );
+    addTearDown(reviewing.close);
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    reviewing.add(const ReviewBatchSwipeRejected());
+    reviewing.add(const ReviewBatchUndoRequested());
+    await pumpEventQueue();
+    client.docReadError = StateError('server read unavailable');
+    rejectGate.complete();
+    await settle(reviewing);
+    expect(reviewing.state.errorMessage, contains('wall-rejection-outcome-unknown'));
+    final entry = reviewing.state.undoStack.single;
+
+    client.queryError = StateError('next page unavailable');
+    reviewing.add(const ReviewBatchNextBatchRequested());
+    await reviewing.stream.firstWhere((s) => s.errorMessage?.contains('next page unavailable') ?? false);
+    expect(reviewing.state.undoStack.single, same(entry));
+
+    client.docReadError = null;
+    client.queryError = null;
+    reviewing.add(const ReviewBatchUndoRequested());
+    await settle(reviewing);
+
+    expect(callables.requests.where((r) => r.name == 'rejectWallForReview'), hasLength(1));
+    expect(callables.requests.where((r) => r.name == 'undoWallRejection'), hasLength(1));
+    expect(client.docs[FirebaseCollections.walls], contains('w1'));
+    expect(reviewing.state.currentWall?.id, 'w1');
+    expect(reviewing.state.undoCount, 1);
+  });
+
   for (final undoFails in [false, true]) {
     test(
       'approval failure restores only a wall whose preceding Undo ${undoFails ? 'failed (hidden)' : 'succeeded'}',
@@ -387,12 +433,16 @@ void main() {
         controlled.docs[FirebaseCollections.walls]!['w2'] = Map.of(original);
         final gate = Completer<void>();
         final callables = FakeReviewCallables(controlled.docs);
+        bool failNextUndo = undoFails;
         final reviewing = ReviewBatchBloc(
           ReviewBatchRepository.withCaller(controlled, (_, _) async => {}),
           AdminModerationRepository.withCaller(controlled, (name, data) async {
             if (name == 'undoWallRejection') {
               await gate.future;
-              if (undoFails) throw StateError('undo offline');
+              if (failNextUndo) {
+                failNextUndo = false;
+                throw StateError('undo offline');
+              }
             }
             return callables.call(name, data);
           }),
@@ -402,6 +452,7 @@ void main() {
         await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
         reviewing.add(const ReviewBatchSwipeRejected());
         await settle(reviewing);
+        final originalEntry = reviewing.state.undoStack.single;
         expect(reviewing.state.currentWall?.id, 'w2');
         reviewing.add(const ReviewBatchUndoRequested());
         reviewing.add(const ReviewBatchSwipeApproved());
@@ -412,9 +463,51 @@ void main() {
         expect(reviewing.state.currentWall?.id, undoFails ? 'w2' : 'w1');
         expect(reviewing.state.totalPending, undoFails ? 1 : 2);
         expect(reviewing.state.errorMessage, contains('Failed to approve'));
+
+        if (undoFails) {
+          expect(reviewing.state.undoStack, [same(originalEntry)]);
+          reviewing.add(const ReviewBatchUndoRequested());
+          await settle(reviewing);
+          expect(reviewing.state.currentWall?.id, 'w1');
+          expect(client.docs[FirebaseCollections.walls], contains('w1'));
+          expect(reviewing.state.undoCount, 1);
+        }
       },
     );
   }
+
+  test('a newer swipe discards the failed Undo retry only after it succeeds', () async {
+    final undoGate = Completer<void>();
+    final approveGate = Completer<void>();
+    final controlled = _ControlledUpdateClient(docs: client.docs, beforeWrite: (_, _, _) => approveGate.future)
+      ..onQuery = client.onQuery;
+    final callables = FakeReviewCallables(controlled.docs);
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (_, _) async => {}),
+      AdminModerationRepository.withCaller(controlled, (name, data) async {
+        if (name != 'undoWallRejection') return callables.call(name, data);
+        await undoGate.future;
+        await callables.call(name, data);
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'response lost');
+      }),
+    );
+    addTearDown(reviewing.close);
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    reviewing.add(const ReviewBatchSwipeRejected());
+    await settle(reviewing);
+    final originalEntry = reviewing.state.undoStack.single;
+    reviewing.add(const ReviewBatchUndoRequested());
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+    undoGate.complete();
+    await reviewing.stream.firstWhere((s) => s.errorMessage?.contains('response lost') ?? false);
+    expect(reviewing.state.undoStack, contains(same(originalEntry)));
+
+    approveGate.complete();
+    await settle(reviewing);
+    expect(reviewing.state.undoStack.single.action, ReviewAction.approve);
+  });
 
   for (final fails in [true, false]) {
     test(
