@@ -447,7 +447,8 @@ class AdminModerationRepository {
       invalidateReviewContext(wall.id);
       return false;
     }
-    await _confirmRejection(wall, request);
+    // Undo runs next, so the creator must not get a rejection push.
+    await _confirmRejection(wall, request, notify: false);
     return true;
   }
 
@@ -512,7 +513,7 @@ class AdminModerationRepository {
     await _confirmRejection(wall, request);
   }
 
-  Future<void> _confirmRejection(FirestoreDocument wall, _RejectionRequest request) async {
+  Future<void> _confirmRejection(FirestoreDocument wall, _RejectionRequest request, {bool notify = true}) async {
     _rejectionOperations[wall.id] = request.operationId;
     _rejectionRequests.remove(wall.id);
     _undoRequests.remove(wall.id);
@@ -523,6 +524,7 @@ class AdminModerationRepository {
       );
     }
     _client.invalidateQueryCache(collection: FirebaseCollections.walls);
+    if (!notify) return;
 
     final Map<String, dynamic>? notification = _notification(
       email: wall.email,

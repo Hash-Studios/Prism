@@ -208,6 +208,7 @@ void main() {
     expect(rejects.first.data, rejects.last.data);
     expect(client.docs[FirebaseCollections.walls], contains('w1'));
     expect(client.docs[FirebaseCollections.rejectedWalls], isEmpty);
+    expect(client.docs[FirebaseCollections.notifications] ?? const {}, isEmpty);
   });
 
   for (final undoFails in [false, true]) {
