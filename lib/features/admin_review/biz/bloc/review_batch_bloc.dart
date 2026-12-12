@@ -467,9 +467,8 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     unawaited(
       _enqueueWallOp(previousWall.id, () async {
         try {
-          final FirestoreDocument confirmedWall = edits.withConfirmedDepth(previousWall);
-          await _moderation.setDepthTier(confirmedWall, event.tier);
-          edits.confirmedDepth = {'depth': withDepthOverride(confirmedWall, event.tier).payload['depth']};
+          final FirestoreDocument saved = await _moderation.setDepthTier(previousWall, event.tier);
+          edits.confirmedDepth = {'depth': saved.payload['depth']};
           if (!isClosed && gen == _loadGeneration) {
             add(
               _ReviewBatchDepthSettled(

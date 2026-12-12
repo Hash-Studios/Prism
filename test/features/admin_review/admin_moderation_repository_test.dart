@@ -418,6 +418,7 @@ void main() {
         'review': false,
         'depth': <String, dynamic>{'tier': 'none', 'kind': 'sky', 'top': 0.4, 'v': 1, 'by': 'detector'},
       });
+      client.docs[FirebaseCollections.walls] = {wall.id: Map.of(wall.payload)};
 
       await repository.setDepthTier(wall, WallDepthTier.menu);
 
@@ -428,6 +429,7 @@ void main() {
 
     test('writes a whole depth map for a wall that was never checked', () async {
       const wall = FirestoreDocument('wall-6', <String, dynamic>{'review': false});
+      client.docs[FirebaseCollections.walls] = {wall.id: Map.of(wall.payload)};
 
       await repository.setDepthTier(wall, WallDepthTier.auto);
 

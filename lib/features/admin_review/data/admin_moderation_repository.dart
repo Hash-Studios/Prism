@@ -676,14 +676,21 @@ class AdminModerationRepository {
   }
 
   /// Overrides the Depth Effect tier the detector chose. Only admins and the server write `walls.depth`.
-  Future<void> setDepthTier(FirestoreDocument wall, WallDepthTier tier) async {
-    await _client.updateDoc(
-      FirebaseCollections.walls,
-      wall.id,
-      depthOverrideUpdate(wall, tier),
+  Future<FirestoreDocument> setDepthTier(FirestoreDocument wall, WallDepthTier tier) async {
+    final FirestoreDocument updated = await _client.runTransaction<FirestoreDocument>(
+      (FirestoreTransaction transaction) async {
+        final Map<String, dynamic>? current = await transaction.getDoc(FirebaseCollections.walls, wall.id);
+        if (current == null) throw StateError('wall-review-conflict');
+        final FirestoreDocument stored = FirestoreDocument(wall.id, current);
+        transaction.updateDoc(FirebaseCollections.walls, wall.id, depthOverrideUpdate(stored, tier));
+        return withDepthOverride(stored, tier);
+      },
       sourceTag: 'admin_review.set_depth_tier',
+      collection: FirebaseCollections.walls,
+      docId: wall.id,
     );
     _reviewContextCache.remove(wall.id);
+    return updated;
   }
 
   /// Takes a public folder out of the discover lists, or puts it back. The folder stays public by link.

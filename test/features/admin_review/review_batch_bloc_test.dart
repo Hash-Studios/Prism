@@ -57,8 +57,13 @@ class _BatchFirestoreClient extends FakeFirestoreClient {
     required String sourceTag,
     required String collection,
     String? docId,
-  }) {
-    return action(_DocsBatch(this));
+  }) async {
+    final _RecordingTransaction transaction = _RecordingTransaction(this);
+    final T result = await action(transaction);
+    for (final ({String collection, String id, Map<String, dynamic> data}) write in transaction.writes) {
+      await updateDoc(write.collection, write.id, write.data, sourceTag: sourceTag);
+    }
+    return result;
   }
 }
 
@@ -80,21 +85,6 @@ class _ControlledUpdateClient extends _BatchFirestoreClient {
   final List<({String id, String sourceTag})> completedEvents = <({String id, String sourceTag})>[];
 
   @override
-  Future<T> runTransaction<T>(
-    Future<T> Function(FirestoreTransaction transaction) action, {
-    required String sourceTag,
-    required String collection,
-    String? docId,
-  }) async {
-    final _ControlledTransaction transaction = _ControlledTransaction(this);
-    final T result = await action(transaction);
-    for (final ({String collection, String id, Map<String, dynamic> data}) write in transaction.writes) {
-      await updateDoc(write.collection, write.id, write.data, sourceTag: sourceTag);
-    }
-    return result;
-  }
-
-  @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
     final int call = started.length;
     started.add(id);
@@ -105,8 +95,8 @@ class _ControlledUpdateClient extends _BatchFirestoreClient {
   }
 }
 
-class _ControlledTransaction extends _DocsBatch {
-  _ControlledTransaction(super.client);
+class _RecordingTransaction extends _DocsBatch {
+  _RecordingTransaction(super.client);
 
   final List<({String collection, String id, Map<String, dynamic> data})> writes = [];
 
@@ -1626,6 +1616,33 @@ void main() {
       expect(controlled.writes.single.data, <String, dynamic>{
         'depth': <String, dynamic>{'tier': 'none', 'by': 'admin', 'v': 1, 'kind': null, 'top': null},
       });
+    });
+
+    test('a queued depth pick preserves detector depth written after the previous pick started', () async {
+      final firstGate = Completer<void>();
+      final controlled = _ControlledUpdateClient(
+        docs: twoWalls(),
+        beforeWrite: (call, _, _) => call == 0 ? firstGate.future : Future<void>.value(),
+      );
+      final picking = await blocFor(controlled);
+
+      picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+      picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.none));
+      await pumpEventQueue();
+      expect(controlled.started, ['w1']);
+      expect(wallDepthTier(picking.state.currentWall!), WallDepthTier.none);
+
+      controlled.docs[FirebaseCollections.walls]!['w1']!['depth'] = {
+        'tier': 'auto',
+        'by': 'detector',
+        'kind': 'sky',
+        'top': 0.4,
+        'v': 1,
+      };
+      firstGate.completeError(StateError('first depth write unavailable'));
+      await settle(picking);
+
+      expect(controlled.writes.single.data, {'depth.tier': 'none', 'depth.by': 'admin'});
     });
 
     test('depth success does not clear an approval error on another wall', () async {
