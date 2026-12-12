@@ -52,7 +52,11 @@ void main() {
     FirebaseInit.setFuture(Future<bool>.value(true));
 
     final result = await StartupRepositoryImpl().bootstrap().timeout(const Duration(seconds: 1));
-    await pumpEventQueue();
+    // The load reads its disk cache before Firestore. That is real I/O, which pumpEventQueue does not wait for.
+    final Stopwatch waited = Stopwatch()..start();
+    while (firestore.reads == 0 && waited.elapsed < const Duration(seconds: 10)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
 
     expect(result.isSuccess, isTrue);
     expect(firestore.reads, 1);

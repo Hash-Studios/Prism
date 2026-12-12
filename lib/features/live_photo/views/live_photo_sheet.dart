@@ -6,6 +6,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/live_photo/biz/bloc/live_photo_bloc.j.dart';
@@ -35,6 +36,7 @@ Future<void> showLivePhotoSheet(
   Color? tint,
   LivePhotoRepository? repository,
   bool Function()? canExport,
+  RatePromptService? ratePrompt,
 }) async {
   final String owner = app_state.prismUser.id;
   bool allowed(MotionStyle style) =>
@@ -61,11 +63,19 @@ Future<void> showLivePhotoSheet(
       ),
       child: _LivePhotoAccessWatch(
         canExport: allowed,
-        child: LivePhotoSheet(preview: preview, tint: tint),
+        child: LivePhotoSheet(preview: preview, tint: tint, ratePrompt: ratePrompt),
       ),
     ),
   );
-  if (saved == true && context.mounted) await showLivePhotoGuide(context);
+  if (saved != true || !context.mounted) return;
+  await showLivePhotoGuide(context);
+  if (!context.mounted ||
+      !(ModalRoute.of(context)?.isCurrent ?? true) ||
+      !app_state.prismUser.loggedIn ||
+      app_state.prismUser.id != owner) {
+    return;
+  }
+  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved));
 }
 
 class _LivePhotoAccessWatch extends StatefulWidget {
@@ -132,10 +142,11 @@ Future<void> _launch(String url) async {
 }
 
 class LivePhotoSheet extends StatelessWidget {
-  const LivePhotoSheet({super.key, this.preview, this.tint});
+  const LivePhotoSheet({super.key, this.preview, this.tint, this.ratePrompt});
 
   final ImageProvider? preview;
   final Color? tint;
+  final RatePromptService? ratePrompt;
 
   @override
   Widget build(BuildContext context) {
@@ -146,8 +157,11 @@ class LivePhotoSheet extends StatelessWidget {
           case LivePhotoPhase.saved:
             PrismHaptics.success();
             Navigator.of(context).pop(true);
-          case LivePhotoPhase.refused || LivePhotoPhase.failed:
+          case LivePhotoPhase.refused:
             PrismHaptics.error();
+          case LivePhotoPhase.failed:
+            PrismHaptics.error();
+            unawaited((ratePrompt ?? RatePromptService.instance).recordFailure());
           case LivePhotoPhase.picking || LivePhotoPhase.exporting:
             break;
         }

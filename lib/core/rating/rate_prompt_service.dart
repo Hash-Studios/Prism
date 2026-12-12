@@ -10,7 +10,7 @@ import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:in_app_review/in_app_review.dart';
 
-enum RatePromptTrigger { wallpaperSet, download, favourite, aiWallpaperSaved }
+enum RatePromptTrigger { wallpaperSet, download, favourite, aiWallpaperSaved, livePhotoSaved }
 
 typedef _ReadSetting = T Function<T>(String key, T defaultValue);
 typedef _WriteSetting = Future<void> Function(String key, Object? value);
@@ -43,7 +43,7 @@ class RatePromptService {
   static final RatePromptService instance = RatePromptService();
 
   static const int minActions = 3;
-  static const Duration minAppAge = Duration(days: 5);
+  static const Duration minAppAge = Duration(days: 2);
   static const Duration failureCooldown = Duration(days: 3);
   static const Duration minGapBetweenAsks = Duration(days: 90);
   static const Duration promptDelay = Duration(seconds: 2);

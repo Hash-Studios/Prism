@@ -56,36 +56,42 @@ Play also has an older `fr-FR` listing. It is not rewritten for this set; only i
 
 ## Keyword sets
 
-Research on 2026-11-01 from store search results and competitor titles in each country. No source gave measured search volume, so each choice is a reasoned bet to check against App Store Connect and Play Console search data after release.
+Revised on 2026-12-12 from Apple search autocomplete in each storefront (`python3 tool/aso_probe.py hints <country> <term>...`). Autocomplete lists what people type, most popular first. It gives no numbers, so check the result with `tool/aso_probe.py rank` and App Store Connect search data 2 to 4 weeks after the listing ships.
 
-| Locale | Keywords | Why |
-|---|---|---|
-| `en-GB` | lock, screen, hd, aesthetic, anime, dark, black, depth, effect, spatial, 3d, generator, home, minimalist, cool | Apple also reads `en-GB` keywords in other storefronts (for example India, Germany, Indonesia), so this set holds the English head terms the native fields leave out. "generator" pairs with "AI" in the name. "depth effect" and "spatial" match iOS features few competitors claim. |
-| `en-US` | backgrounds, hd, aesthetic, anime, dark, black, depth, effect, spatial, 3d, generator, home, minimalist, cool, art | The subtitle carries "lock screen widgets", the strongest US terms in competitor subtitles. "backgrounds" moves here from the `en-GB` subtitle. |
-| `de-DE` | hintergründe, wallpaper, amoled, dunkel, schwarz, ästhetisch, anime, 3d, tiefeneffekt, homescreen | "Hintergründe" (plural) leads German competitor titles. "Wallpaper" is a common loanword. |
-| `es-ES` | bloqueo, inicio, wallpaper, estético, anime, negro, 3d, profundidad, efecto, espacial, generador, minimalista | "fondos de pantalla" (name) is the head phrase in Spain. "bloqueo" and "inicio" complete "pantalla de bloqueo" and "pantalla de inicio" with "pantalla" from the name. |
-| `es-MX` | bloqueo, inicio, wallpaper, hd, amoled, estéticos, anime, oscuro, 3d, profundidad, efecto, espacial, generador | Mexican listings say "celular", so it sits in the subtitle. Apple also reads `es-MX` in the US storefront, which adds Spanish reach there. |
-| `hi` | लॉक, स्क्रीन, होम, डार्क, एनीमे, एचडी, 3डी, कूल, स्टाइलिश, पेंटिंग, cute, photo, hd, backgrounds | Indian titles are mostly English. Devanagari forms of the same terms cover Hindi keyboards. Religious terms are left out because the catalogue does not target them. |
-| `id` | hd, keren, kunci, layar, hp, 3d, anime, gelap, hitam, minimalis, aesthetic, background, efek, kedalaman, beranda | "wallpaper" (name) is the loanword Indonesians search. "HP" is the everyday word for phone. "kunci layar" and "keren" are common in local guides. |
-| `pt-BR` | fundo, wallpaper, amoled, anime, estético, escuro, preto, 3d, efeito, profundidade, inicial, celular, gerador | "papel de parede" (name) is the default. Brazil has strong widget competition, so "widgets" and "tela de bloqueio" sit in the subtitle. |
-| `pt-PT` | wallpaper, amoled, anime, escuro, preto, 3d, efeito, profundidade, espacial, bloqueio, inicial, telemóvel, gerador | The name uses "fundos de ecrã" for Portugal. Portuguese store titles are mostly Brazilian, so the subtitle adds "papel de parede". |
+What the hints showed, and what changed in every locale:
+
+- "live wallpaper" is the top completion for "live" in every market, and Prism had no "live" anywhere. The name now leads with it. Prism has the feature on both stores: Live Photo walls on iOS, live wallpapers on Android.
+- Native phrases beat translations: "fondos animados" (es), "papel de parede animado" (pt), "wallpaper bergerak" (id), "Live Wallpaper" (de, as a loanword).
+- "aesthetic wallpaper", "4k wallpapers", "ai wallpaper generator", "cute wallpapers", "dark wallpaper" and "3d wallpaper" are top completions in en-US, en-GB and India, so those words sit in the name, subtitle or keywords.
+- "spatial" is dropped: its completions are other apps, not wallpaper searches. "depth effect wallpapers" stays.
+
+| Locale | Name | Subtitle | Keywords |
+|---|---|---|---|
+| `en-US` | Prism: Live & AI Wallpapers 4K | Aesthetic Lock Screen & AMOLED | backgrounds, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, cool, pink |
+| `en-GB` | Prism: Live & AI Wallpapers 4K | Aesthetic Backgrounds & AMOLED | lock, screen, widgets, anime, cute, dark, black, hd, generator, maker, depth, effect, 3d, photo, cool, pink |
+| `de-DE` | Prism: Live & KI Wallpaper 4K | Hintergrundbilder & Widgets | sperrbildschirm, hintergründe, amoled, dunkel, schwarz, ästhetisch, anime, 3d, tiefeneffekt, generator |
+| `es-ES` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estético, anime, negro, oscuro, amoled, 3d, generador, movimiento, hd |
+| `es-MX` | Prism: Fondos animados IA 4K | Pantalla de bloqueo y widgets | inicio, wallpaper, live, estéticos, anime, oscuro, negro, amoled, 3d, generador, movimiento, celular |
+| `hi` | Prism: लाइव, AI और 4K वॉलपेपर | AMOLED बैकग्राउंड और विजेट | लॉक, स्क्रीन, होम, डार्क, एनीमे, एचडी, 3डी, कूल, स्टाइलिश, पेंटिंग, cute, photo, hd, backgrounds |
+| `id` | Prism: Wallpaper Live, AI & 4K | Bergerak, Aesthetic & AMOLED | hd, keren, kunci, layar, hp, 3d, anime, gelap, hitam, minimalis, estetik, background, beranda, widget, foto |
+| `pt-BR` | Prism: Papel de Parede IA 4K | Animado e tela de bloqueio | widgets, fundo, wallpaper, live, amoled, anime, estético, escuro, preto, 3d, inicial, celular, gerador |
+| `pt-PT` | Prism: Fundos de Ecrã IA e 4K | Papel de parede animado | widgets, wallpaper, live, amoled, anime, escuro, preto, 3d, bloqueio, inicial, telemóvel, gerador |
+
+Apple combines words across the three fields, so "live" in the name plus "wallpapers" makes "live wallpapers", and "AI" plus "generator" makes "ai wallpaper generator". Play has no keyword field: its en-US and en-GB title and short description carry the same words (the other Play locales were not updated in this pass).
+
+Baseline on 2026-12-12: Prism was outside the top 200 App Store results in the US for every head term ("wallpaper", "live wallpaper", "ai wallpaper", "4k wallpapers", "aesthetic wallpaper") and had no ratings in the US, UK or India. Ratings and download speed now limit rank more than words do.
 
 ## Push (a person runs these, after approval)
 
-App Store. On 2026-11-02 the only App Store version was 3.8.0 (id `8210718b-93b1-4a64-88ef-197d6bf4fbc0`), waiting for review since 2026-10-21 in submission `edf0e311-a8e5-40f8-947a-c55ddf0a1125`, with no build attached. App Store Connect allows one open version, and a version in review cannot be edited. Cancel that submission, rename the version to 3.18.1 (build 358), push, then submit. The folder name must match `--version`: if `version/<version>/` is missing, the push skips the descriptions without an error.
+App Store. The name, subtitle and keywords ship with version 3.37.0. App Store Connect allows one open version, and a version in review cannot be edited, so push after 3.37.0 exists in App Store Connect and before it is submitted. The folder name must match `--version`: if `version/<version>/` is missing, the push skips the descriptions without an error. The release replaces `whatsNew` with the real notes for that version.
 
 ```sh
 asc --profile prism metadata validate --dir metadata/app-store --subscription-app --output table
-asc --profile prism review submissions-cancel --id edf0e311-a8e5-40f8-947a-c55ddf0a1125 --confirm
-asc --profile prism versions view --version-id 8210718b-93b1-4a64-88ef-197d6bf4fbc0 --output table   # state must not be WAITING_FOR_REVIEW
-asc --profile prism versions update --version-id 8210718b-93b1-4a64-88ef-197d6bf4fbc0 --version 3.18.1 --release-type MANUAL
-asc --profile prism metadata push --app 6670200846 --version 3.18.1 --platform IOS --dir metadata/app-store --dry-run --output table
-asc --profile prism metadata push --app 6670200846 --version 3.18.1 --platform IOS --dir metadata/app-store
-asc --profile prism review submit --app 6670200846 --version 3.18.1 --build-number 358 --dry-run
-asc --profile prism review submit --app 6670200846 --version 3.18.1 --build-number 358 --confirm
+asc --profile prism metadata push --app 6670200846 --version 3.37.0 --platform IOS --dir metadata/app-store --dry-run --output table
+asc --profile prism metadata push --app 6670200846 --version 3.37.0 --platform IOS --dir metadata/app-store
 ```
 
-Google Play. Push only after 3.18.x is in production if any Play copy names a 3.18 feature (today none does).
+Google Play. A Play listing goes live on push, so Play copy names only features already in Play production.
 
 ```sh
 gplay metadata validate --dir metadata/play --output table
@@ -96,6 +102,6 @@ gplay metadata push --package com.hash.prism --dir metadata/play --locales en-GB
 Pull again after a push to confirm the stores match the repo:
 
 ```sh
-asc --profile prism metadata pull --app 6670200846 --version 3.18.1 --platform IOS --dir /tmp/asc-check --force
+asc --profile prism metadata pull --app 6670200846 --version 3.37.0 --platform IOS --dir /tmp/asc-check --force
 gplay metadata pull --package com.hash.prism --dir /tmp/play-check
 ```
