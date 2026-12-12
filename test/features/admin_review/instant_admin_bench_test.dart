@@ -60,7 +60,7 @@ class _LatencyStats {
   factory _LatencyStats.fromMicros(List<int> micros) {
     final List<int> sorted = List<int>.of(micros)..sort();
     double atPercentile(double p) {
-      final int idx = ((sorted.length - 1) * p).ceil().clamp(0, sorted.length - 1);
+      final int idx = (sorted.length * p).ceil() - 1;
       return sorted[idx] / 1000.0;
     }
 
@@ -431,6 +431,21 @@ Future<List<FirestoreDocument>> _seedWarmCache(AdminModerationRepository moderat
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('20-sample nearest rank distinguishes the p95 and max latency limits', () {
+    final fast = List<int>.filled(19, 1000);
+    final oneSlow = _LatencyStats.fromMicros([...fast, 20000]);
+    expect(oneSlow.p95Ms, lessThanOrEqualTo(_kMaxLatencyMs));
+    expect(oneSlow.maxMs, lessThanOrEqualTo(50.0));
+
+    final twoSlow = _LatencyStats.fromMicros([...fast.take(18), 20000, 20000]);
+    expect(twoSlow.p95Ms, greaterThan(_kMaxLatencyMs));
+    expect(twoSlow.maxMs, lessThanOrEqualTo(50.0));
+
+    final overMax = _LatencyStats.fromMicros([...fast, 51000]);
+    expect(overMax.p95Ms, lessThanOrEqualTo(_kMaxLatencyMs));
+    expect(overMax.maxMs, greaterThan(50.0));
+  });
 
   final List<_BenchEntry> results = <_BenchEntry>[];
 
