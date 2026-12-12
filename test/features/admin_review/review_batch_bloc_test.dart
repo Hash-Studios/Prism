@@ -226,6 +226,52 @@ void main() {
     expect(client.docs[FirebaseCollections.notifications] ?? const {}, isEmpty);
   });
 
+  for (final otherAdmin in ['rejected', 'approved']) {
+    test('Undo of an unsent rejection does not restore or reject a wall another admin $otherAdmin', () async {
+      final callables = FakeReviewCallables(client.docs);
+      final gate = Completer<void>();
+      final reviewing = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(client, (_, _) async => {}),
+        AdminModerationRepository.withCaller(client, (name, data) async {
+          if (name == 'rejectWallForReview') {
+            await gate.future;
+            throw FirebaseFunctionsException(code: 'unavailable', message: 'request not sent');
+          }
+          return callables.call(name, data);
+        }),
+      );
+      addTearDown(reviewing.close);
+      reviewing.add(const ReviewBatchLoadRequested());
+      await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+      reviewing.add(const ReviewBatchSwipeRejected());
+      reviewing.add(const ReviewBatchUndoRequested());
+      await pumpEventQueue();
+      final walls = client.docs[FirebaseCollections.walls]!;
+      if (otherAdmin == 'rejected') {
+        client.docs.putIfAbsent(FirebaseCollections.rejectedWalls, () => {})['w1'] = {
+          ...walls.remove('w1')!,
+          'rejectionOperationId': 'other-admin-op',
+        };
+      } else {
+        walls['w1'] = {...walls['w1']!, 'review': true};
+      }
+      gate.complete();
+      await settle(reviewing);
+
+      expect(callables.requests.where((r) => r.name == 'undoWallRejection'), isEmpty);
+      if (otherAdmin == 'rejected') {
+        expect(client.docs[FirebaseCollections.walls], isNot(contains('w1')));
+        expect(client.docs[FirebaseCollections.rejectedWalls]!['w1']!['rejectionOperationId'], 'other-admin-op');
+      } else {
+        expect(walls['w1']!['review'], isTrue);
+        expect(reviewing.state.errorMessage, contains('wall-rejection-outcome-unknown'));
+      }
+      expect(reviewing.state.status, ReviewBatchStatus.error);
+      expect(reviewing.state.undoCount, 0);
+      expect(reviewing.state.canUndo, isTrue);
+    });
+  }
+
   for (final readFails in [false, true]) {
     test(
       'Undo of an unsent rejection ${readFails ? 'reports uncertainty if the read fails' : 'is a read-only no-op'}',
