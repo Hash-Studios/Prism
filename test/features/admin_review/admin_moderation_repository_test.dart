@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
@@ -5,22 +7,45 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
 import 'fake_review_callables.dart';
 
-class _RecordingFirestoreClient extends FakeFirestoreClient {
+class _RecordingFirestoreClient extends FakeFirestoreClient implements FirestoreQueryCacheInvalidator {
   final List<FirestoreQuerySpec> watchedQueries = <FirestoreQuerySpec>[];
+  final List<String?> invalidatedCollections = <String?>[];
+  final List<({String collection, String id})> getByIdCalls = <({String collection, String id})>[];
+  List<({String id, Map<String, dynamic> data})> watchedDocs = const <({String id, Map<String, dynamic> data})>[];
   _RecordingTransaction? transaction;
   String? transactionSourceTag;
   String? transactionCollection;
   String? transactionDocId;
 
   @override
+  void clearQueryCache({String? collection}) {
+    invalidatedCollections.add(collection);
+  }
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) {
+    getByIdCalls.add((collection: collection, id: id));
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
+
+  @override
   Stream<List<T>> watchQuery<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
     watchedQueries.add(spec);
-    return Stream<List<T>>.value(<T>[]);
+    return Stream<List<T>>.value(
+      watchedDocs.map((({String id, Map<String, dynamic> data}) row) => map(row.data, row.id)).toList(growable: false),
+    );
   }
 
   @override
@@ -374,5 +399,199 @@ void main() {
     expect(await repository.requestText('missing'), isNull);
     expect(await repository.requestText(''), isNull);
     expect(await repository.requestText('a/b'), isNull);
+  });
+
+  group('optimistic fast paths & review context cache', () {
+    test('metadataActions.contexts caches wallRevision so rejectWall skips getWallResubmissionContext', () async {
+      const FirestoreDocument wall = FirestoreDocument('wall-1', <String, dynamic>{
+        'email': 'creator@example.com',
+        'review': false,
+      });
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{'wall-1': wall.payload};
+
+      await repository.metadataActions.contexts(<String>['wall-1']);
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(1));
+
+      await repository.rejectWall(wall, reason: 'Low quality');
+
+      // No extra context fetch during rejectWall.
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(1));
+      expect(callables.requests.where((r) => r.name == 'rejectWallForReview'), hasLength(1));
+      expect(client.invalidatedCollections, <String?>[FirebaseCollections.walls]);
+    });
+
+    test('prewarmReviewContexts chunks by 50, dedupes in-flight, and ignores errors best-effort', () async {
+      final List<String> ids = <String>[for (int i = 0; i < 120; i++) 'wall-$i'];
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        for (final String id in ids) id: <String, dynamic>{'review': false},
+      };
+
+      final Completer<void> gate = Completer<void>();
+      final List<List<String>> requestedBatches = <List<String>>[];
+      final AdminModerationRepository gatedRepo = AdminModerationRepository.withCaller(client, (
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        if (name == 'getWallResubmissionContext') {
+          final List<String> batch = (data['wallDocIds']! as List).cast<String>();
+          requestedBatches.add(batch);
+          await gate.future;
+        }
+        return callables.call(name, data);
+      });
+
+      final Future<void> f1 = gatedRepo.prewarmReviewContexts(ids.take(60));
+      final Future<void> f2 = gatedRepo.prewarmReviewContexts(<String>[...ids.skip(30).take(90), 'wall-0', '']);
+      gate.complete();
+      await Future.wait<void>(<Future<void>>[f1, f2]);
+
+      expect(requestedBatches.map((List<String> b) => b.length), <int>[50, 10, 50, 10]);
+      final List<String> allFetched = requestedBatches.expand((List<String> b) => b).toList();
+      expect(allFetched.toSet(), ids.toSet());
+      expect(allFetched.length, ids.length);
+
+      // Re-prewarming already-cached IDs issues zero RPCs.
+      requestedBatches.clear();
+      await gatedRepo.prewarmReviewContexts(ids.take(10));
+      expect(requestedBatches, isEmpty);
+
+      // Failing prewarm swallows error cleanly.
+      final AdminModerationRepository failingRepo = AdminModerationRepository.withCaller(
+        client,
+        (String _, Map<String, Object?> _) async =>
+            throw FirebaseFunctionsException(code: 'unavailable', message: 'offline'),
+      );
+      await expectLater(failingRepo.prewarmReviewContexts(<String>['wall-x']), completes);
+    });
+
+    test('rejectWall retries once with fresh context when cached wallRevision is stale', () async {
+      const FirestoreDocument wall = FirestoreDocument('wall-1', <String, dynamic>{'review': false, 'title': 'v1'});
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'wall-1': <String, dynamic>{'review': false, 'title': 'v1'},
+      };
+
+      await repository.prewarmReviewContexts(<String>['wall-1']);
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(1));
+
+      // Mutate the wall on the server so the cached wallRevision becomes stale.
+      client.docs[FirebaseCollections.walls]!['wall-1'] = <String, dynamic>{'review': false, 'title': 'v2'};
+
+      await repository.rejectWall(wall, reason: 'Edited too late');
+
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(2));
+      expect(callables.requests.where((r) => r.name == 'rejectWallForReview'), hasLength(2));
+      expect(client.docs[FirebaseCollections.rejectedWalls]!['wall-1']!['title'], 'v2');
+    });
+
+    test('review context cache expires after TTL and evicts oldest beyond 500 entries', () async {
+      DateTime now = DateTime.utc(2026, 1, 1, 12);
+      final AdminModerationRepository timedRepo = AdminModerationRepository.withCaller(
+        client,
+        callables.call,
+        clock: () => now,
+      );
+      const FirestoreDocument wall = FirestoreDocument('wall-0', <String, dynamic>{'review': false});
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        for (int i = 0; i <= 505; i++) 'wall-$i': <String, dynamic>{'review': false},
+      };
+
+      // Cache 505 walls (exceeds 500 LRU cap -> wall-0 is evicted).
+      await timedRepo.prewarmReviewContexts(<String>[for (int i = 0; i <= 505; i++) 'wall-$i']);
+      final int contextCallsAfterBulk = callables.requests.where((r) => r.name == 'getWallResubmissionContext').length;
+
+      // wall-0 was evicted so rejectWall fetches fresh context.
+      await timedRepo.rejectWall(wall, reason: 'evicted');
+      expect(
+        callables.requests.where((r) => r.name == 'getWallResubmissionContext'),
+        hasLength(contextCallsAfterBulk + 1),
+      );
+
+      // Advance past 5-minute TTL so wall-505 expires too.
+      now = now.add(const Duration(minutes: 6));
+      await timedRepo.rejectWall(
+        const FirestoreDocument('wall-505', <String, dynamic>{'review': false}),
+        reason: 'ttl',
+      );
+      expect(
+        callables.requests.where((r) => r.name == 'getWallResubmissionContext'),
+        hasLength(contextCallsAfterBulk + 2),
+      );
+    });
+
+    test('rejectWallByDocIdWithKnownData skips getById when knownWallData is supplied', () async {
+      final Map<String, dynamic> wallData = <String, dynamic>{
+        'review': true,
+        'email': 'creator@example.com',
+        'wallpaper_thumb': 'https://example.com/t.jpg',
+      };
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{'wall-report': wallData};
+
+      final bool removed = await repository.rejectWallByDocIdWithKnownData(
+        'wall-report',
+        reason: 'Copyright',
+        knownWallData: wallData,
+      );
+
+      expect(removed, isTrue);
+      expect(client.getByIdCalls, isEmpty);
+      expect(client.docs[FirebaseCollections.rejectedWalls], contains('wall-report'));
+
+      // Without knownWallData, falls back to getById and returns false if missing.
+      final bool missing = await repository.rejectWallByDocIdWithKnownData('wall-missing', reason: 'Gone');
+      expect(missing, isFalse);
+      expect(client.getByIdCalls, hasLength(1));
+    });
+
+    test('watchPendingWalls updates cachedPendingWalls and confirmed approve/reject prunes it', () async {
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'w1': <String, dynamic>{'review': false},
+        'w2': <String, dynamic>{'review': false},
+      };
+      client.watchedDocs = <({String id, Map<String, dynamic> data})>[
+        (id: 'w1', data: <String, dynamic>{'review': false}),
+        (id: 'w2', data: <String, dynamic>{'review': false}),
+        (id: 'w-drop', data: <String, dynamic>{'review': false, 'dropWeek': '2026-W50'}),
+      ];
+
+      expect(repository.cachedPendingWalls, isEmpty);
+      final List<FirestoreDocument> emitted = await repository.watchPendingWalls().first;
+      expect(emitted.map((FirestoreDocument w) => w.id), <String>['w1', 'w2']);
+      expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w1', 'w2']);
+
+      await repository.approveWall(emitted.first);
+      expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w2']);
+
+      await repository.rejectWall(emitted.last, reason: 'Duplicate');
+      expect(repository.cachedPendingWalls, isEmpty);
+    });
+
+    test('undoRejectWall uses cached rejectionRevision when prewarmed and retries once on stale revision', () async {
+      const FirestoreDocument wall = FirestoreDocument('wall-1', <String, dynamic>{'review': false, 'title': 'A'});
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'wall-1': <String, dynamic>{'review': false, 'title': 'A'},
+      };
+
+      await repository.rejectWall(wall, reason: 'oops');
+      await repository.prewarmReviewContexts(<String>['wall-1']);
+      final int contextCallsBeforeUndo = callables.requests.where((r) => r.name == 'getWallResubmissionContext').length;
+
+      // Fast path: uses cached rejectionRevision with zero extra context calls.
+      await repository.undoRejectWall(wall);
+      expect(
+        callables.requests.where((r) => r.name == 'getWallResubmissionContext'),
+        hasLength(contextCallsBeforeUndo),
+      );
+      expect(client.docs[FirebaseCollections.walls], contains('wall-1'));
+
+      // Stale cached rejectionRevision path: mutating archive forces one retry with fresh context.
+      await repository.rejectWall(wall, reason: 'oops again');
+      await repository.prewarmReviewContexts(<String>['wall-1']);
+      final int beforeStaleUndo = callables.requests.where((r) => r.name == 'getWallResubmissionContext').length;
+      client.docs[FirebaseCollections.rejectedWalls]!['wall-1']!['extraNote'] = 'updated';
+
+      await repository.undoRejectWall(wall);
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(beforeStaleUndo + 1));
+      expect(client.docs[FirebaseCollections.walls], contains('wall-1'));
+    });
   });
 }

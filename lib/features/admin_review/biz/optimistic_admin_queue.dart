@@ -1,0 +1,304 @@
+import 'dart:async';
+
+import 'package:Prism/core/firestore/converters/firestore_json_converters.dart';
+import 'package:Prism/core/firestore/firestore_document.dart';
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
+
+/// Pure-Dart optimistic overlay and per-item serial write coordinator for admin moderation queues.
+///
+/// Updates local optimistic state (`hiddenIds` and field `patches`) synchronously before starting
+/// any network I/O, serializes writes targeting the same document ID in FIFO order so rapid taps
+/// never race in Firestore, and runs writes for distinct document IDs concurrently.
+class OptimisticAdminQueue extends ChangeNotifier {
+  static const DeepCollectionEquality _deepEquals = DeepCollectionEquality();
+  static const FirestoreDateTimeConverter _dateTimeConverter = FirestoreDateTimeConverter();
+
+  final Set<String> _hiddenIds = <String>{};
+  final Map<String, Map<String, Object?>> _patches = <String, Map<String, Object?>>{};
+  final Map<String, Future<void>> _tails = <String, Future<void>>{};
+  final Map<String, int> _inFlightById = <String, int>{};
+  final Map<String, int> _opTokenById = <String, int>{};
+  int _inFlightCount = 0;
+  bool _disposed = false;
+
+  /// Document IDs optimistically removed/hidden from a queue stream.
+  Set<String> get hiddenIds => Set<String>.unmodifiable(_hiddenIds);
+
+  /// Active optimistic field patches keyed by document ID.
+  Map<String, Map<String, Object?>> get patches =>
+      Map<String, Map<String, Object?>>.unmodifiable(<String, Map<String, Object?>>{
+        for (final MapEntry<String, Map<String, Object?>> entry in _patches.entries)
+          entry.key: Map<String, Object?>.unmodifiable(entry.value),
+      });
+
+  /// Total number of background operations currently queued or executing across all IDs.
+  int get inFlightCount => _inFlightCount;
+
+  /// Whether [id] is currently hidden optimistically.
+  bool isHidden(String id) => _hiddenIds.contains(id);
+
+  /// Returns an unmodifiable copy of active field patches for [id], or null if none exist.
+  Map<String, Object?>? patchFor(String id) {
+    final Map<String, Object?>? patch = _patches[id];
+    if (patch == null) return null;
+    return Map<String, Object?>.unmodifiable(patch);
+  }
+
+  /// Filters out optimistically hidden walls and merges active field patches into new
+  /// [FirestoreDocument] copies without mutating the originals.
+  List<FirestoreDocument> applyToWalls(List<FirestoreDocument> docs) {
+    if (_hiddenIds.isEmpty && _patches.isEmpty) return docs;
+    final List<FirestoreDocument> result = <FirestoreDocument>[];
+    for (final FirestoreDocument doc in docs) {
+      if (_hiddenIds.contains(doc.id)) continue;
+      final Map<String, Object?>? patch = _patches[doc.id];
+      if (patch == null || patch.isEmpty) {
+        result.add(doc);
+      } else {
+        final Map<String, dynamic> merged = Map<String, dynamic>.of(doc.payload);
+        patch.forEach((String key, Object? value) {
+          if (value == null) {
+            merged.remove(key);
+          } else {
+            merged[key] = value;
+          }
+        });
+        result.add(FirestoreDocument(doc.id, merged));
+      }
+    }
+    return result;
+  }
+
+  /// Filters out any item whose ID from [idOf] is optimistically hidden.
+  List<T> filterHidden<T>(List<T> items, String Function(T) idOf) {
+    if (_hiddenIds.isEmpty) return items;
+    return items.where((T item) => !_hiddenIds.contains(idOf(item))).toList(growable: false);
+  }
+
+  /// Prunes stale optimistic hides and patches once [liveDocs] reflects the committed state
+  /// and no write is still in-flight for that document ID.
+  ///
+  /// Does not notify listeners because every pruned entry already matches [liveDocs],
+  /// keeping reconciliation safe during stream builds with zero flicker.
+  void reconcileWalls(List<FirestoreDocument> liveDocs) {
+    if (_hiddenIds.isEmpty && _patches.isEmpty) return;
+    final Map<String, FirestoreDocument> liveById = <String, FirestoreDocument>{
+      for (final FirestoreDocument doc in liveDocs) doc.id: doc,
+    };
+    _hiddenIds.removeWhere((String id) => !_hasInFlight(id) && !liveById.containsKey(id));
+    final List<String> emptyPatchIds = <String>[];
+    _patches.forEach((String id, Map<String, Object?> patch) {
+      if (_hasInFlight(id)) return;
+      final FirestoreDocument? liveDoc = liveById[id];
+      if (liveDoc == null) {
+        emptyPatchIds.add(id);
+        return;
+      }
+      patch.removeWhere((String key, Object? value) => _valueMatchesPatch(liveDoc.payload[key], value));
+      if (patch.isEmpty) {
+        emptyPatchIds.add(id);
+      }
+    });
+    for (final String id in emptyPatchIds) {
+      _patches.remove(id);
+    }
+  }
+
+  /// Prunes stale optimistic entries for IDs that have left [liveIds] and have no in-flight writes.
+  void reconcileIds(Set<String> liveIds) {
+    if (_hiddenIds.isEmpty && _patches.isEmpty) return;
+    _hiddenIds.removeWhere((String id) => !_hasInFlight(id) && !liveIds.contains(id));
+    _patches.removeWhere((String id, Map<String, Object?> _) => !_hasInFlight(id) && !liveIds.contains(id));
+  }
+
+  /// Optimistically hides [id] synchronously, notifies listeners, and enqueues [commit] in FIFO order.
+  ///
+  /// On error (if no newer optimistic operation for [id] superseded this one), rolls back the hide,
+  /// notifies listeners, and invokes [onError].
+  Future<void> runOptimisticHide({
+    required String id,
+    required Future<void> Function() commit,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) {
+    final bool wasHidden = _hiddenIds.contains(id);
+    final int token = _nextToken(id);
+
+    if (!wasHidden) {
+      _hiddenIds.add(id);
+      _safeNotifyListeners();
+    }
+
+    return enqueue(id, () async {
+      try {
+        await commit();
+      } catch (error, stackTrace) {
+        if (_isLatestToken(id, token)) {
+          if (!wasHidden) {
+            _hiddenIds.remove(id);
+          }
+          _safeNotifyListeners();
+          onError?.call(error, stackTrace);
+        }
+      }
+    });
+  }
+
+  /// Optimistically unhides [id] synchronously (for undo actions), notifies listeners, and enqueues
+  /// [commit] in FIFO order behind any in-flight operations for [id].
+  ///
+  /// On error (if no newer optimistic operation for [id] superseded this one), restores the prior
+  /// hidden state, notifies listeners, and invokes [onError].
+  Future<void> runOptimisticUnhide({
+    required String id,
+    required Future<void> Function() commit,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) {
+    final bool wasHidden = _hiddenIds.contains(id);
+    final int token = _nextToken(id);
+
+    if (wasHidden) {
+      _hiddenIds.remove(id);
+      _safeNotifyListeners();
+    }
+
+    return enqueue(id, () async {
+      try {
+        await commit();
+      } catch (error, stackTrace) {
+        if (_isLatestToken(id, token)) {
+          if (wasHidden) {
+            _hiddenIds.add(id);
+          }
+          _safeNotifyListeners();
+          onError?.call(error, stackTrace);
+        }
+      }
+    });
+  }
+
+  /// Optimistically merges [patch] for [id] synchronously, notifies listeners, and enqueues [commit]
+  /// in FIFO order.
+  ///
+  /// On error (if no newer optimistic operation for [id] superseded this one), rolls back the keys
+  /// touched by [patch] to their prior optimistic values, notifies listeners, and invokes [onError].
+  Future<void> runOptimisticPatch({
+    required String id,
+    required Map<String, Object?> patch,
+    required Future<void> Function() commit,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) {
+    final int token = _nextToken(id);
+    final Map<String, Object?>? existing = _patches[id];
+    final Map<String, ({bool hadKey, Object? value})> previousKeys = <String, ({bool hadKey, Object? value})>{
+      for (final String key in patch.keys)
+        key: (hadKey: existing != null && existing.containsKey(key), value: existing?[key]),
+    };
+
+    final Map<String, Object?> target = _patches.putIfAbsent(id, () => <String, Object?>{});
+    target.addAll(patch);
+    _safeNotifyListeners();
+
+    return enqueue(id, () async {
+      try {
+        await commit();
+      } catch (error, stackTrace) {
+        if (_isLatestToken(id, token)) {
+          final Map<String, Object?> current = _patches.putIfAbsent(id, () => <String, Object?>{});
+          previousKeys.forEach((String key, ({bool hadKey, Object? value}) prev) {
+            if (prev.hadKey) {
+              current[key] = prev.value;
+            } else {
+              current.remove(key);
+            }
+          });
+          if (current.isEmpty) {
+            _patches.remove(id);
+          }
+          _safeNotifyListeners();
+          onError?.call(error, stackTrace);
+        }
+      }
+    });
+  }
+
+  /// Chains [task] strictly in FIFO order behind any in-flight tasks for [id].
+  /// Tasks for distinct IDs execute concurrently.
+  Future<void> enqueue(String id, Future<void> Function() task) {
+    _inFlightCount++;
+    _inFlightById[id] = (_inFlightById[id] ?? 0) + 1;
+
+    final Future<void> previous = _tails[id] ?? Future<void>.value();
+    final Completer<void> done = Completer<void>();
+
+    final Future<void> next = previous.catchError((Object _) {}).then((_) => task()).whenComplete(() {
+      _inFlightCount--;
+      final int remaining = (_inFlightById[id] ?? 1) - 1;
+      if (remaining <= 0) {
+        _inFlightById.remove(id);
+      } else {
+        _inFlightById[id] = remaining;
+      }
+    });
+
+    final Future<void> tail = next.then(
+      (_) {
+        if (!done.isCompleted) done.complete();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!done.isCompleted) done.completeError(error, stackTrace);
+      },
+    );
+
+    _tails[id] = tail;
+    tail.whenComplete(() {
+      if (identical(_tails[id], tail)) {
+        _tails.remove(id);
+      }
+    });
+
+    return done.future;
+  }
+
+  /// Waits until all queued and in-flight operations across all IDs have settled.
+  Future<void> drainForTest() async {
+    while (_tails.isNotEmpty) {
+      await Future.wait<void>(_tails.values.toList(growable: false));
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  bool _hasInFlight(String id) => (_inFlightById[id] ?? 0) > 0;
+
+  int _nextToken(String id) {
+    final int next = (_opTokenById[id] ?? 0) + 1;
+    _opTokenById[id] = next;
+    return next;
+  }
+
+  bool _isLatestToken(String id, int token) => _opTokenById[id] == token;
+
+  void _safeNotifyListeners() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  static bool _valueMatchesPatch(Object? liveValue, Object? patchValue) {
+    if (patchValue == null) {
+      return liveValue == null;
+    }
+    if (_deepEquals.equals(liveValue, patchValue)) {
+      return true;
+    }
+    if (patchValue is DateTime && liveValue != null) {
+      return _dateTimeConverter.fromJson(liveValue) != null;
+    }
+    return false;
+  }
+}
