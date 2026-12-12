@@ -1,5 +1,9 @@
 ## Changelog
 
+### v3.37.0
+- New wallpaper uploads get reviewed and approved faster
+- Security and stability fixes
+
 ### v3.36.1
 - Prism opens faster, and a wallpaper opens the moment you tap it
 - Favourites, folders, follows and settings now change the moment you tap
