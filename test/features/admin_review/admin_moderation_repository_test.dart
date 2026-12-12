@@ -18,6 +18,7 @@ class _RecordingFirestoreClient extends FakeFirestoreClient implements Firestore
   final List<String?> invalidatedCollections = <String?>[];
   final List<({String collection, String id})> getByIdCalls = <({String collection, String id})>[];
   List<({String id, Map<String, dynamic> data})> watchedDocs = const <({String id, Map<String, dynamic> data})>[];
+  void Function()? afterGetById;
   _RecordingTransaction? transaction;
   String? transactionSourceTag;
   String? transactionCollection;
@@ -35,16 +36,22 @@ class _RecordingFirestoreClient extends FakeFirestoreClient implements Firestore
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
-  }) {
+  }) async {
     getByIdCalls.add((collection: collection, id: id));
-    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+    final result = await super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+    afterGetById?.call();
+    return result;
   }
 
   @override
   Stream<List<T>> watchQuery<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
     watchedQueries.add(spec);
-    return Stream<List<T>>.value(
-      watchedDocs.map((({String id, Map<String, dynamic> data}) row) => map(row.data, row.id)).toList(growable: false),
+    return Stream<List<T>>.multi(
+      (controller) => controller.add(
+        watchedDocs
+            .map((({String id, Map<String, dynamic> data}) row) => map(row.data, row.id))
+            .toList(growable: false),
+      ),
     );
   }
 
@@ -104,6 +111,15 @@ void main() {
     repository = AdminModerationRepository.withCaller(client, callables.call);
   });
 
+  Future<List<FirestoreDocument>> holdPendingWatch() {
+    final first = Completer<List<FirestoreDocument>>();
+    final sub = repository.watchPendingWalls().listen((walls) {
+      if (!first.isCompleted) first.complete(walls);
+    });
+    addTearDown(sub.cancel);
+    return first.future;
+  }
+
   test('pending wall stream queries only unreviewed walls by newest first', () async {
     await expectLater(repository.watchPendingWalls(), emits(isEmpty));
 
@@ -149,6 +165,19 @@ void main() {
     expect(client.writes.single.op, 'add');
     expect(client.writes.single.collection, FirebaseCollections.notifications);
     expect((client.writes.single.data!['notification'] as Map<String, dynamic>)['body'], 'Wrong aspect ratio');
+  });
+
+  test('report rejection uses the current creator even when the replacement has the same review flag', () async {
+    final preview = {'review': true, 'email': 'previous@example.com'};
+    client.docs[FirebaseCollections.walls] = {'reported': preview};
+    await repository.prewarmReviewContexts(['reported']);
+    client.afterGetById = () {
+      client.afterGetById = null;
+      client.docs[FirebaseCollections.walls]!['reported'] = {'review': true, 'email': 'current@example.com'};
+    };
+    expect(await repository.rejectWallByFirestoreDocumentId('reported', reason: 'Violation'), isTrue);
+    expect(client.docs[FirebaseCollections.notifications]!.values.single['modifier'], 'current@example.com');
+    expect(client.docs[FirebaseCollections.rejectedWalls]!['reported']!['email'], 'current@example.com');
   });
 
   test('reject archives current metadata rather than the stale review card', () async {
@@ -554,7 +583,7 @@ void main() {
       ];
 
       expect(repository.cachedPendingWalls, isEmpty);
-      final List<FirestoreDocument> emitted = await repository.watchPendingWalls().first;
+      final List<FirestoreDocument> emitted = await holdPendingWatch();
       expect(emitted.map((FirestoreDocument w) => w.id), <String>['w1', 'w2']);
       expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w1', 'w2']);
 
@@ -702,7 +731,7 @@ void main() {
         (id: 'w-sched', data: <String, dynamic>{'review': false, 'releaseAt': futureRelease, 'dropReserved': true}),
       ];
 
-      final List<FirestoreDocument> emitted = await repository.watchPendingWalls().first;
+      final List<FirestoreDocument> emitted = await holdPendingWatch();
       expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w1', 'w-sched']);
 
       // Optimistic overlay hides w1 immediately before server confirmation.
@@ -724,5 +753,42 @@ void main() {
       expect(cachedSched.payload['releaseApprovedAt'], isA<DateTime>());
       expect(cachedSched.payload.containsKey('dropReserved'), isFalse);
     });
+
+    test('the warm seed stays available only while there is a pending wall listener', () async {
+      client.watchedDocs = [
+        (id: 'w1', data: {'review': false}),
+      ];
+      await holdPendingWatch();
+      final other = repository.watchPendingWalls().listen((_) {});
+      await other.cancel();
+      expect(repository.cachedPendingWalls.map((wall) => wall.id), ['w1']);
+      final freshRepo = AdminModerationRepository.withCaller(client, callables.call);
+      expect((await freshRepo.watchPendingWalls().first).single.id, 'w1');
+      expect(freshRepo.cachedPendingWalls, isEmpty);
+    });
+
+    for (final reject in [false, true]) {
+      test('confirmed ${reject ? 'rejection' : 'approval'} undo invalidates an incomplete warm seed', () async {
+        client.docs[FirebaseCollections.walls] = {
+          'w1': {'review': false},
+          'w2': {'review': false},
+        };
+        client.watchedDocs = [
+          (id: 'w1', data: {'review': false}),
+          (id: 'w2', data: {'review': false}),
+        ];
+        final walls = await holdPendingWatch();
+        if (reject) {
+          await repository.rejectWall(walls.first, reason: 'Violation');
+          expect(repository.cachedPendingWalls.map((wall) => wall.id), ['w2']);
+          await repository.undoRejectWall(walls.first);
+        } else {
+          await repository.approveWall(walls.first);
+          expect(repository.cachedPendingWalls.map((wall) => wall.id), ['w2']);
+          await repository.undoApproveWall(walls.first);
+        }
+        expect(repository.cachedPendingWalls, isEmpty);
+      });
+    }
   });
 }

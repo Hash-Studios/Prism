@@ -47,6 +47,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   FirestoreDocument? _dismissingWall;
   int _dismissGeneration = 0;
   bool _isAskingRejectReason = false;
+  String? _dragWallId;
 
   _SwipePhase _phase = _SwipePhase.idle;
   // The drag moves the cards through this notifier, so a pan frame does not rebuild the page.
@@ -126,6 +127,8 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
   void _onPanStart(DragStartDetails details) {
     if (_bloc.state.isBusy || _isAskingRejectReason) return;
+    final String? wallId = _bloc.state.currentWall?.id;
+    if (wallId == null) return;
     if (_phase == _SwipePhase.animating) {
       _dragX = _displayX;
       _snapBackController.stop();
@@ -133,24 +136,37 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
     }
     setState(() {
       _phase = _SwipePhase.dragging;
+      _dragWallId = wallId;
     });
   }
 
+  bool _cancelStaleDrag(String? currentWallId) {
+    if (_dragWallId == null || _dragWallId == currentWallId) return false;
+    setState(() {
+      _dragWallId = null;
+      _phase = _SwipePhase.idle;
+      _dragX = 0;
+    });
+    return true;
+  }
+
   void _onPanUpdate(DragUpdateDetails details) {
-    if (_phase != _SwipePhase.dragging) return;
+    if (_phase != _SwipePhase.dragging || _cancelStaleDrag(_bloc.state.currentWall?.id)) return;
     final maxX = _maxDragX(MediaQuery.sizeOf(context).width);
     _dragX = (_dragX + details.delta.dx).clamp(-maxX, maxX);
   }
 
   void _onPanEnd(DragEndDetails details) {
-    if (_phase != _SwipePhase.dragging) return;
+    if (_phase != _SwipePhase.dragging || _cancelStaleDrag(_bloc.state.currentWall?.id)) return;
+    final String? wallId = _dragWallId;
+    _dragWallId = null;
     final vx = details.velocity.pixelsPerSecond.dx;
     final dx = _dragX;
 
     if (dx.abs() > _swipeThreshold || vx.abs() > _velocityThreshold) {
       if (dx > 0 || vx > _velocityThreshold) {
         if (_canApproveCurrentWall()) {
-          _startDismissAnimation(approve: true);
+          _startDismissAnimation(approve: true, expectedWallId: wallId);
         } else {
           _startSnapBackAnimation();
         }
@@ -169,6 +185,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
   void _onPanCancel() {
     if (_phase != _SwipePhase.dragging) return;
+    _dragWallId = null;
     if (_dragX.abs() < 0.5) {
       setState(() {
         _phase = _SwipePhase.idle;
@@ -297,6 +314,10 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
         bottomBar: BlocBuilder<ReviewBatchBloc, ReviewBatchState>(builder: (context, state) => _buildBottomBar(state)),
         body: MultiBlocListener(
           listeners: [
+            BlocListener<ReviewBatchBloc, ReviewBatchState>(
+              listenWhen: (previous, current) => previous.currentWall?.id != current.currentWall?.id,
+              listener: (_, state) => _cancelStaleDrag(state.currentWall?.id),
+            ),
             BlocListener<ReviewBatchBloc, ReviewBatchState>(
               listenWhen: (previous, current) => current.undoCount > previous.undoCount,
               listener: (context, state) {

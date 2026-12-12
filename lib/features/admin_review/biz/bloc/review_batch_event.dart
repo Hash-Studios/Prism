@@ -109,6 +109,7 @@ class _ReviewBatchDepthSettled extends ReviewBatchEvent {
     required this.depthToken,
     this.committedDepth,
     this.errorMessage,
+    this.supersedesError,
   });
 
   final int loadGeneration;
@@ -116,4 +117,5 @@ class _ReviewBatchDepthSettled extends ReviewBatchEvent {
   final int depthToken;
   final Object? committedDepth;
   final String? errorMessage;
+  final _ReviewBatchDepthSettled? supersedesError;
 }

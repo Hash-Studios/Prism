@@ -16,6 +16,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
@@ -64,8 +65,20 @@ void main() {
 
   tearDown(() => GetIt.I.unregister<ReviewBatchBloc>());
 
-  Future<void> pump(WidgetTester tester, ReviewBatchState state) async {
-    whenListen(bloc, const Stream<ReviewBatchState>.empty(), initialState: state);
+  List<String> mockToasts(WidgetTester tester) {
+    const channel = MethodChannel('PonnamKarthik/fluttertoast');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final messages = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.arguments case {'msg': final String message} when call.method == 'showToast') messages.add(message);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    return messages;
+  }
+
+  Future<void> pump(WidgetTester tester, ReviewBatchState state, [Stream<ReviewBatchState>? updates]) async {
+    whenListen(bloc, updates ?? const Stream<ReviewBatchState>.empty(), initialState: state);
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -559,6 +572,7 @@ void main() {
   testWidgets(
     'confirming reject sheet after a prior approve fails and restores the previous wall does not reject the wrong wall',
     (tester) async {
+      final messages = mockToasts(tester);
       final Completer<void> approveGate = Completer<void>();
       final _SlowTxFirestoreClient client = _SlowTxFirestoreClient(
         beforeTx: () => approveGate.future,
@@ -641,8 +655,40 @@ void main() {
       expect(realBloc.state.currentWall?.id, 'a');
       expect(client.docs[FirebaseCollections.walls], contains('a'));
       expect(client.docs[FirebaseCollections.rejectedWalls] ?? const <String, Object?>{}, isEmpty);
+      expect(messages, contains('Could not complete this review action. Try again.'));
+      await tester.pump(const Duration(seconds: 2));
     },
   );
+
+  testWidgets('a drag on Forest does not approve Sunset when rollback changes the current card', (tester) async {
+    mockToasts(tester);
+    final updates = StreamController<ReviewBatchState>();
+    addTearDown(updates.close);
+    final forest = ReviewBatchState(
+      status: ReviewBatchStatus.loaded,
+      walls: [_wall('a', 'Sunset'), _wall('b', 'Forest')],
+      currentIndex: 1,
+    );
+    await pump(tester, forest, updates.stream);
+    final drag = await tester.startGesture(tester.getCenter(find.text('Forest')));
+    await drag.moveBy(const Offset(30, 0));
+    await drag.moveBy(const Offset(200, 0));
+    await tester.pump();
+    updates.add(forest.copyWith(currentIndex: 0, status: ReviewBatchStatus.error, errorMessage: 'offline'));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    verifyNever(() => bloc.add(any(that: isA<ReviewBatchSwipeApproved>())));
+    updates.add(forest);
+    await tester.pump();
+    await tester.drag(find.text('Forest'), const Offset(300, 0), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    verify(
+      () => bloc.add(any(that: isA<ReviewBatchSwipeApproved>().having((event) => event.wallId, 'wallId', 'b'))),
+    ).called(1);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('double reject trigger opens only one sheet and same-frame actions bind wallId', (tester) async {
     await pump(

@@ -8,6 +8,9 @@ import 'package:Prism/features/admin_review/biz/drop_reserve.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/data/review_batch_repository.dart';
 import 'package:Prism/features/wallpaper_upload/domain/usecases/wall_metadata_actions.dart';
+import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -26,9 +29,6 @@ class UndoableAction {
 }
 
 class _ForwardOpState {
-  _ForwardOpState(this.token);
-
-  final int token;
   bool succeeded = false;
   bool supersededByUndo = false;
 }
@@ -48,15 +48,20 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   int _actionsDeltaSinceSeed = 0;
   bool _isLoadingBatch = false;
   bool _isPrefetching = false;
+  bool _waitingToPage = false;
+  int _moderationFailureVersion = 0;
   bool _exhaustedServer = false;
   StreamSubscription<List<FirestoreDocument>>? _liveWallsSubscription;
 
   final Map<String, Future<void>> _wallOps = <String, Future<void>>{};
+  final Set<Future<void>> _pendingModeration = <Future<void>>{};
+  final Set<String> _confirmedDismissals = <String>{};
   final Map<String, int> _wallOpToken = <String, int>{};
   final Map<String, int> _wallDepthToken = <String, int>{};
   final Map<String, ({bool hasDepth, Object? value})> _confirmedDepthByWallId =
       <String, ({bool hasDepth, Object? value})>{};
   final Map<String, int> _inFlightDepthCount = <String, int>{};
+  _ReviewBatchDepthSettled? _depthError;
   final Set<String> _prewarmedIds = <String>{};
   final Map<UndoableAction, _ForwardOpState> _forwardOps = Map<UndoableAction, _ForwardOpState>.identity();
 
@@ -97,6 +102,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     _exhaustedServer = false;
     _lastWallId = null;
     _forwardOps.clear();
+    _confirmedDismissals.clear();
     _confirmedDepthByWallId.clear();
     _inFlightDepthCount.clear();
 
@@ -192,6 +198,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
             walls,
             isCancelled: () => isClosed || gen != _loadGeneration,
             onCategorized: (String wallId, String category) {
+              _moderation.invalidateReviewContext(wallId);
               if (!isClosed && gen == _loadGeneration) {
                 add(_ReviewBatchWallCategorized(gen, wallId, category));
               }
@@ -335,7 +342,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     undoStack.add(entry);
 
     final int opToken = _nextWallOpToken(wall.id);
-    final _ForwardOpState opState = _ForwardOpState(opToken);
+    final _ForwardOpState opState = _ForwardOpState();
     _forwardOps[entry] = opState;
     final int gen = _loadGeneration;
     _actionsDeltaSinceSeed--;
@@ -352,25 +359,24 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     );
     _maybePrefetchNextBatch();
 
-    unawaited(
-      _enqueueWallOp(wall.id, () async {
-        try {
-          await commit();
-          opState.succeeded = true;
-        } catch (e) {
-          if (!opState.supersededByUndo && !isClosed && gen == _loadGeneration) {
-            add(
-              _ReviewBatchActionFailed(
-                loadGeneration: gen,
-                actionEntry: entry,
-                opToken: opToken,
-                errorMessage: '$errorPrefix: $e',
-              ),
-            );
-          }
+    _enqueueModeration(wall.id, () async {
+      try {
+        await commit();
+        opState.succeeded = true;
+        _confirmedDismissals.add(wall.id);
+      } catch (error, stackTrace) {
+        final message = '$errorPrefix: $error';
+        logger.e(message, tag: 'ReviewBatch', error: error, stackTrace: stackTrace);
+        if (isClosed) {
+          await _showClosedActionError();
+        } else if (!opState.supersededByUndo && gen == _loadGeneration) {
+          _moderationFailureVersion++;
+          add(
+            _ReviewBatchActionFailed(loadGeneration: gen, actionEntry: entry, opToken: opToken, errorMessage: message),
+          );
         }
-      }),
-    );
+      }
+    });
   }
 
   void _onActionFailed(_ReviewBatchActionFailed event, Emitter<ReviewBatchState> emit) {
@@ -381,6 +387,13 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
     final List<UndoableAction> updatedUndoStack = List<UndoableAction>.from(state.undoStack);
     updatedUndoStack.removeWhere((UndoableAction candidate) => identical(candidate, event.actionEntry));
+    _depthError = null;
+    if (_confirmedDismissals.contains(event.actionEntry.wall.id)) {
+      emit(
+        state.copyWith(status: ReviewBatchStatus.error, undoStack: updatedUndoStack, errorMessage: event.errorMessage),
+      );
+      return;
+    }
 
     final List<FirestoreDocument> updatedWalls = List<FirestoreDocument>.from(state.walls);
     final int existingIndex = updatedWalls.indexWhere((FirestoreDocument wall) => wall.id == event.actionEntry.wall.id);
@@ -429,6 +442,9 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     final int depthToken = (_wallDepthToken[previousWall.id] ?? 0) + 1;
     _wallDepthToken[previousWall.id] = depthToken;
     final int gen = _loadGeneration;
+    final _ReviewBatchDepthSettled? priorDepthError = state.errorMessage == _depthError?.errorMessage
+        ? _depthError
+        : null;
 
     final List<FirestoreDocument> updatedWalls = List<FirestoreDocument>.of(state.walls);
     updatedWalls[index] = updatedWall;
@@ -445,6 +461,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
                 wallId: previousWall.id,
                 depthToken: depthToken,
                 committedDepth: updatedWall.payload['depth'],
+                supersedesError: priorDepthError,
               ),
             );
           }
@@ -479,7 +496,11 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       } else {
         _confirmedDepthByWallId.remove(event.wallId);
       }
-      if (state.status == ReviewBatchStatus.error) {
+      if (event.supersedesError != null &&
+          identical(_depthError, event.supersedesError) &&
+          state.status == ReviewBatchStatus.error &&
+          state.errorMessage == _depthError?.errorMessage) {
+        _depthError = null;
         emit(state.copyWith(status: ReviewBatchStatus.loaded, clearErrorMessage: true));
       }
       return;
@@ -489,9 +510,10 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     if (remaining <= 0) {
       _confirmedDepthByWallId.remove(event.wallId);
     }
+    if (_wallDepthToken[event.wallId] != event.depthToken) return;
 
     List<FirestoreDocument> updatedWalls = state.walls;
-    if (_wallDepthToken[event.wallId] == event.depthToken && confirmed != null) {
+    if (confirmed != null) {
       final int index = state.walls.indexWhere((FirestoreDocument candidate) => candidate.id == event.wallId);
       if (index >= 0) {
         final FirestoreDocument current = state.walls[index];
@@ -506,6 +528,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       }
     }
 
+    _depthError = event;
     emit(
       state.copyWith(
         status: ReviewBatchStatus.error,
@@ -558,40 +581,56 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       ),
     );
 
-    unawaited(
-      _enqueueWallOp(lastAction.wall.id, () async {
-        // If the forward op failed before committing on the server, skip server undo cleanly.
+    _enqueueModeration(lastAction.wall.id, () async {
+      try {
         if (opState != null && !opState.succeeded) {
-          return;
-        }
-        try {
-          switch (lastAction.action) {
-            case ReviewAction.approve:
-              await _moderation.undoApproveWall(lastAction.wall);
-            case ReviewAction.reject:
-              await _moderation.undoRejectWall(lastAction.wall);
-            case ReviewAction.reserve:
-              await _moderation.undoReserveWallForDrop(lastAction.wall);
-          }
-        } catch (e) {
-          if (!isClosed && gen == _loadGeneration) {
-            add(
-              _ReviewBatchUndoFailed(
-                loadGeneration: gen,
-                wallId: lastAction.wall.id,
-                undoToken: undoToken,
-                preUndoIndex: preUndoIndex,
-                errorMessage: 'Failed to undo: $e',
-              ),
-            );
+          final bool rejected =
+              lastAction.action == ReviewAction.reject && await _moderation.reconcileFailedRejection(lastAction.wall);
+          if (rejected) {
+            _confirmedDismissals.add(lastAction.wall.id);
+          } else {
+            if (_confirmedDismissals.contains(lastAction.wall.id)) throw StateError('wall-undo-conflict');
+            return;
           }
         }
-      }),
-    );
+        switch (lastAction.action) {
+          case ReviewAction.approve:
+            await _moderation.undoApproveWall(lastAction.wall);
+          case ReviewAction.reject:
+            await _moderation.undoRejectWall(lastAction.wall);
+          case ReviewAction.reserve:
+            await _moderation.undoReserveWallForDrop(lastAction.wall);
+        }
+        _confirmedDismissals.remove(lastAction.wall.id);
+      } catch (error, stackTrace) {
+        final message = 'Failed to undo: $error';
+        logger.e(message, tag: 'ReviewBatch', error: error, stackTrace: stackTrace);
+        if (isClosed) {
+          await _showClosedActionError();
+        } else if (gen == _loadGeneration) {
+          _moderationFailureVersion++;
+          add(
+            _ReviewBatchUndoFailed(
+              loadGeneration: gen,
+              wallId: lastAction.wall.id,
+              undoToken: undoToken,
+              preUndoIndex: preUndoIndex,
+              errorMessage: message,
+            ),
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> _showClosedActionError() async {
+    final l10n = await loadDeviceAppLocalizations();
+    toasts.error(l10n.adminBatchActionFailed);
   }
 
   void _onUndoFailed(_ReviewBatchUndoFailed event, Emitter<ReviewBatchState> emit) {
     if (event.loadGeneration != _loadGeneration) return;
+    _depthError = null;
     if (_wallOpToken[event.wallId] != event.undoToken) {
       emit(state.copyWith(status: ReviewBatchStatus.error, errorMessage: event.errorMessage, isBusy: false));
       return;
@@ -673,7 +712,21 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   }
 
   Future<void> _onNextBatchRequested(ReviewBatchNextBatchRequested event, Emitter<ReviewBatchState> emit) async {
-    if (state.hasMoreWalls || _isLoadingBatch) return;
+    if (state.hasMoreWalls || _isLoadingBatch || _waitingToPage) return;
+
+    if (_pendingModeration.isNotEmpty) {
+      final int failureVersion = _moderationFailureVersion;
+      _waitingToPage = true;
+      try {
+        while (_pendingModeration.isNotEmpty && !isClosed) {
+          await Future.wait(_pendingModeration.toList(growable: false));
+        }
+      } finally {
+        _waitingToPage = false;
+      }
+      // The rollback event can still be in the bloc's event queue when the writes finish.
+      if (emit.isDone || state.hasMoreWalls || _isLoadingBatch || failureVersion != _moderationFailureVersion) return;
+    }
 
     _isLoadingBatch = true;
     final String? lastWallId = _lastWallId;
@@ -681,6 +734,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     _isPrefetching = false;
     _actionsDeltaSinceSeed = 0;
     _forwardOps.clear();
+    _confirmedDismissals.clear();
     _confirmedDepthByWallId.clear();
     _inFlightDepthCount.clear();
 
@@ -737,6 +791,12 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     final int next = (_wallOpToken[wallId] ?? 0) + 1;
     _wallOpToken[wallId] = next;
     return next;
+  }
+
+  void _enqueueModeration(String wallId, Future<void> Function() task) {
+    late final Future<void> operation;
+    operation = _enqueueWallOp(wallId, task).whenComplete(() => _pendingModeration.remove(operation));
+    _pendingModeration.add(operation);
   }
 
   Future<void> _enqueueWallOp(String wallId, Future<void> Function() task) {
