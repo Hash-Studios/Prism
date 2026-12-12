@@ -474,6 +474,52 @@ void main() {
     expect(find.text('Skip'), findsOneWidget);
   });
 
+  testWidgets('Undo restores the card immediately but shows success only after the inverse settles', (tester) async {
+    final messages = mockToasts(tester);
+    final inverse = Completer<void>();
+    final wall = {'title': 'Sunset', 'category': 'Nature', 'review': false};
+    final client = FakeFirestoreClient(
+      docs: {
+        FirebaseCollections.walls: {'a': wall},
+      },
+      onQuery: (_) => [(id: 'a', data: wall)],
+    );
+    final callables = FakeReviewCallables(client.docs);
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (_, _) async => {}),
+      AdminModerationRepository.withCaller(client, (name, data) async {
+        if (name == 'undoWallRejection') await inverse.future;
+        return callables.call(name, data);
+      }),
+    );
+    GetIt.I.unregister<ReviewBatchBloc>();
+    GetIt.I.registerSingleton<ReviewBatchBloc>(reviewing);
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SwipeReviewScreen(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    reviewing.add(const ReviewBatchSwipeRejected());
+    await tester.pump();
+    await reviewing.drainPendingOperations();
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    expect(find.text('Sunset'), findsOneWidget);
+    expect(messages, isNot(contains('Undo successful')));
+
+    inverse.complete();
+    await reviewing.drainPendingOperations();
+    await tester.pump();
+    expect(messages.where((message) => message == 'Undo successful'), hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets(
     'swipe dismiss promotes the next card immediately with zero ghost-card snap-back and allows rapid swipes',
     (tester) async {
@@ -628,6 +674,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      final double centeredX = tester.getCenter(find.byKey(const ValueKey<String>('a'))).dx;
       // Swipe right on Sunset (approve stays held on approveGate) -> advances to Forest.
       await tester.drag(find.text('Sunset'), const Offset(300, 0), warnIfMissed: false);
       await tester.pumpAndSettle();
@@ -642,7 +689,12 @@ void main() {
       approveGate.completeError(StateError('offline'));
       await realBloc.drainPendingOperations();
       await tester.pump();
+      await tester.pump();
       expect(realBloc.state.currentWall?.id, 'a');
+      expect(
+        tester.getCenter(find.byKey(const ValueKey<String>('a'), skipOffstage: false)).dx,
+        closeTo(centeredX, 0.1),
+      );
 
       // Admin confirms rejection in the open sheet (intended for 'b').
       await tester.tap(find.text('Watermark'));

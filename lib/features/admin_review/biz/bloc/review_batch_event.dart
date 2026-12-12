@@ -89,17 +89,24 @@ class _ReviewBatchActionFailed extends ReviewBatchEvent {
 class _ReviewBatchUndoFailed extends ReviewBatchEvent {
   const _ReviewBatchUndoFailed({
     required this.loadGeneration,
-    required this.wallId,
+    required this.action,
     required this.undoToken,
     required this.preUndoIndex,
     required this.errorMessage,
   });
 
   final int loadGeneration;
-  final String wallId;
+  final UndoableAction action;
   final int undoToken;
   final int preUndoIndex;
   final String errorMessage;
+}
+
+class _ReviewBatchUndoSucceeded extends ReviewBatchEvent {
+  const _ReviewBatchUndoSucceeded(this.loadGeneration, this.action);
+
+  final int loadGeneration;
+  final UndoableAction action;
 }
 
 class _ReviewBatchDepthSettled extends ReviewBatchEvent {
@@ -107,7 +114,6 @@ class _ReviewBatchDepthSettled extends ReviewBatchEvent {
     required this.loadGeneration,
     required this.wallId,
     required this.depthToken,
-    this.committedDepth,
     this.errorMessage,
     this.supersedesError,
   });
@@ -115,7 +121,6 @@ class _ReviewBatchDepthSettled extends ReviewBatchEvent {
   final int loadGeneration;
   final String wallId;
   final int depthToken;
-  final Object? committedDepth;
   final String? errorMessage;
   final _ReviewBatchDepthSettled? supersedesError;
 }

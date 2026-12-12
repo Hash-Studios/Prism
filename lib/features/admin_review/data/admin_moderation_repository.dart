@@ -446,21 +446,26 @@ class AdminModerationRepository {
     _ => false,
   };
 
-  /// Replays an uncertain rejection before Undo, using the exact original callable inputs.
+  /// Checks an uncertain rejection before Undo without submitting another rejection.
   Future<bool> reconcileFailedRejection(FirestoreDocument wall) async {
     final request = _rejectionRequests[wall.id];
     if (request == null) return false;
+    final FirestoreDocument? live;
     try {
-      await _sendRejection(wall.id, request);
-    } on cf.FirebaseFunctionsException catch (error) {
-      if (error.code != 'aborted') rethrow;
-      // The callable checks for a prior operation before testing the wall revision.
+      live = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_rejection_before_undo');
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(StateError('wall-rejection-outcome-unknown: $error'), stackTrace);
+    }
+    if (live != null) {
+      // Client snapshots expose the review state, not the server's revision token.
+      if (live.payload['review'] != request.expectedReview) throw StateError('wall-rejection-outcome-unknown');
       _rejectionRequests.remove(wall.id);
       invalidateReviewContext(wall.id);
       return false;
     }
-    // Undo runs next, so the creator must not get a rejection push.
-    await _confirmRejection(wall, request, notify: false);
+    // The callable deletes the live wall and archives it atomically. Undo must still validate
+    // that the archive belongs to this operation before it can restore anything.
+    _recordRejection(wall.id, request);
     return true;
   }
 
@@ -525,19 +530,21 @@ class AdminModerationRepository {
     await _confirmRejection(wall, request);
   }
 
-  Future<void> _confirmRejection(FirestoreDocument wall, _RejectionRequest request, {bool notify = true}) async {
-    _rejectionOperations[wall.id] = request.operationId;
-    _rejectionRequests.remove(wall.id);
-    _undoRequests.remove(wall.id);
-    _reviewContextCache.remove(wall.id);
+  void _recordRejection(String wallId, _RejectionRequest request) {
+    _rejectionOperations[wallId] = request.operationId;
+    _rejectionRequests.remove(wallId);
+    _undoRequests.remove(wallId);
+    invalidateReviewContext(wallId);
     if (_latestPendingWalls != null) {
       _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
-        _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wall.id),
+        _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wallId),
       );
     }
     _client.invalidateQueryCache(collection: FirebaseCollections.walls);
-    if (!notify) return;
+  }
 
+  Future<void> _confirmRejection(FirestoreDocument wall, _RejectionRequest request) async {
+    _recordRejection(wall.id, request);
     final Map<String, dynamic>? notification = _notification(
       email: wall.email,
       title: 'Wallpaper Rejected',

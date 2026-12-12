@@ -184,7 +184,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   }
 
   void _onPanCancel() {
-    if (_phase != _SwipePhase.dragging) return;
+    if (_phase != _SwipePhase.dragging || _isAskingRejectReason) return;
     _dragWallId = null;
     if (_dragX.abs() < 0.5) {
       setState(() {
@@ -202,11 +202,13 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
     final String? targetWallId = _bloc.state.currentWall?.id;
     if (targetWallId == null) return;
     _isAskingRejectReason = true;
+    _dragWallId = targetWallId;
     String? reason;
     try {
       await showRejectReasonSheet(context, onSubmit: (String picked, RejectReason? _) async => reason = picked);
     } finally {
       _isAskingRejectReason = false;
+      _dragWallId = null;
     }
     if (!mounted) return;
     if (reason == null || _bloc.state.currentWall?.id != targetWallId) {
@@ -319,11 +321,13 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
               listener: (_, state) => _cancelStaleDrag(state.currentWall?.id),
             ),
             BlocListener<ReviewBatchBloc, ReviewBatchState>(
+              listenWhen: (previous, current) =>
+                  current.pendingUndos.any((undo) => !previous.pendingUndos.contains(undo)),
+              listener: (_, _) => _clearDismissingOverlay(),
+            ),
+            BlocListener<ReviewBatchBloc, ReviewBatchState>(
               listenWhen: (previous, current) => current.undoCount > previous.undoCount,
-              listener: (context, state) {
-                _clearDismissingOverlay();
-                toasts.success(context.l10n.adminUndoSuccessful);
-              },
+              listener: (context, _) => toasts.success(context.l10n.adminUndoSuccessful),
             ),
             BlocListener<ReviewBatchBloc, ReviewBatchState>(
               listenWhen: (previous, current) =>

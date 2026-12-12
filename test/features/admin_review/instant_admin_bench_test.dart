@@ -952,11 +952,11 @@ void main() {
             bloc.add(const ReviewBatchSwipeApproved());
             await approved;
 
-            final int targetUndoCount = bloc.state.undoCount + 1;
+            final int restoredIndex = bloc.state.currentIndex - 1;
             final Completer<int> done = Completer<int>();
             final Stopwatch sw = Stopwatch()..start();
             final StreamSubscription<ReviewBatchState> sub = bloc.stream.listen((ReviewBatchState s) {
-              if (s.undoCount == targetUndoCount && !done.isCompleted) {
+              if (s.currentIndex == restoredIndex && !done.isCompleted) {
                 sw.stop();
                 done.complete(sw.elapsedMicroseconds);
               }
