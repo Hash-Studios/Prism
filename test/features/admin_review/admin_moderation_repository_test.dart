@@ -437,6 +437,31 @@ void main() {
         'depth': <String, dynamic>{'tier': 'auto', 'by': 'admin', 'v': 1, 'kind': null, 'top': null},
       });
     });
+
+    test('decides from the stored wall, not the stale card, and refuses a missing wall', () async {
+      const stale = FirestoreDocument('wall-7', <String, dynamic>{'review': false});
+      client.docs[FirebaseCollections.walls] = {
+        stale.id: <String, dynamic>{
+          'review': false,
+          'depth': <String, dynamic>{'tier': 'auto', 'kind': 'sky', 'top': 0.4, 'v': 1, 'by': 'detector'},
+        },
+      };
+
+      final saved = await repository.setDepthTier(stale, WallDepthTier.none);
+
+      expect(client.writes.single.data, <String, dynamic>{'depth.tier': 'none', 'depth.by': 'admin'});
+      expect(saved.payload['depth'], <String, dynamic>{
+        'tier': 'none',
+        'kind': 'sky',
+        'top': 0.4,
+        'v': 1,
+        'by': 'admin',
+      });
+
+      client.docs[FirebaseCollections.walls]!.remove(stale.id);
+      await expectLater(repository.setDepthTier(stale, WallDepthTier.menu), throwsStateError);
+      expect(client.writes, hasLength(1));
+    });
   });
 
   test('requestText reads the text of the linked request and refuses bad ids', () async {

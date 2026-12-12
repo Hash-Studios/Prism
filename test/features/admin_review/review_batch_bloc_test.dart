@@ -509,6 +509,44 @@ void main() {
     expect(reviewing.state.undoStack.single.action, ReviewAction.approve);
   });
 
+  test('undoing a failed newer swipe keeps the unresolved rejection retry', () async {
+    final callables = FakeReviewCallables(client.docs)..loseNextRejectResponse = true;
+    final rejectGate = Completer<void>();
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (_, _) async => {}),
+      AdminModerationRepository.withCaller(client, (name, data) async {
+        if (name == 'rejectWallForReview') await rejectGate.future;
+        return callables.call(name, data);
+      }),
+    );
+    addTearDown(reviewing.close);
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    reviewing.add(const ReviewBatchSwipeRejected());
+    reviewing.add(const ReviewBatchUndoRequested());
+    reviewing.add(const ReviewBatchSwipeApproved());
+    reviewing.add(const ReviewBatchUndoRequested());
+    await pumpEventQueue();
+    final rejection = reviewing.state.undoStack.first;
+    expect(rejection.action, ReviewAction.reject);
+    client.docReadError = StateError('server read unavailable');
+    rejectGate.complete();
+    await settle(reviewing);
+
+    expect(client.docs[FirebaseCollections.walls], isNot(contains('w1')));
+    expect(reviewing.state.currentWall, isNull);
+    expect(reviewing.state.undoStack, [same(rejection)]);
+    expect(reviewing.state.canUndo, isTrue);
+    expect(reviewing.state.undoCount, 0);
+
+    client.docReadError = null;
+    reviewing.add(const ReviewBatchUndoRequested());
+    await settle(reviewing);
+    expect(client.docs[FirebaseCollections.walls], contains('w1'));
+    expect(reviewing.state.currentWall?.id, 'w1');
+    expect(reviewing.state.undoCount, 1);
+  });
+
   for (final fails in [true, false]) {
     test(
       'next batch waits for the last swipe and ${fails ? 'restores its failed card' : 'continues after success'}',

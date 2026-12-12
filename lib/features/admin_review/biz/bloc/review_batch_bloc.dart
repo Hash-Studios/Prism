@@ -612,8 +612,10 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
             // Retry the same inverse even if it commits and its response is lost.
             opState.succeeded = true;
             _confirmedDismissals.add(lastAction.wall.id);
-          } else {
-            if (_confirmedDismissals.contains(lastAction.wall.id)) throw StateError('wall-undo-conflict');
+          } else if (_confirmedDismissals.contains(lastAction.wall.id) ||
+              _deferredUndoRetries.containsKey(lastAction.wall.id)) {
+            // An earlier dismissal of this wall may still stand. Hand its Undo retry back instead.
+            throw StateError('wall-undo-conflict');
           }
         }
         if (opState == null || opState.succeeded) {
