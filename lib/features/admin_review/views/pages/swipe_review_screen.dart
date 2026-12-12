@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
@@ -20,6 +21,7 @@ import 'package:Prism/features/admin_review/views/widgets/wall_resubmission_noti
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,19 +37,26 @@ class SwipeReviewScreen extends StatefulWidget {
 
 enum _SwipePhase { idle, dragging, animating }
 
-class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTickerProviderStateMixin {
+class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProviderStateMixin {
   late final ReviewBatchBloc _bloc;
-  late AnimationController _animationController;
-  Animation<double>? _xAnimation;
+  late final AnimationController _snapBackController;
+  Animation<double>? _snapBackAnimation;
+  late final AnimationController _dismissController;
+  Animation<double>? _dismissAnimation;
+  FirestoreDocument? _dismissingWall;
+  int _dismissGeneration = 0;
 
   _SwipePhase _phase = _SwipePhase.idle;
   // The drag moves the cards through this notifier, so a pan frame does not rebuild the page.
   final ValueNotifier<double> _drag = ValueNotifier<double>(0);
+  final Set<String> _precachedUrls = <String>{};
+
   double get _dragX => _drag.value;
   set _dragX(double value) => _drag.value = value;
 
   static const double _swipeThreshold = 100;
   static const double _velocityThreshold = 500;
+  static const int _precacheAheadCount = 4;
 
   @override
   void initState() {
@@ -55,12 +64,18 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
     _bloc = GetIt.I<ReviewBatchBloc>();
     _bloc.add(const ReviewBatchLoadRequested());
 
-    _animationController = AnimationController(vsync: this);
+    _snapBackController = AnimationController(vsync: this);
+    _dismissController = AnimationController(vsync: this);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _precacheUpcoming(context, _bloc.state);
+    });
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _snapBackController.dispose();
+    _dismissController.dispose();
     _drag.dispose();
     _bloc.close();
     super.dispose();
@@ -71,14 +86,48 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
   double _maxDragX(double screenWidth) => screenWidth * _offscreenFactor;
 
   double get _displayX {
-    if (_phase == _SwipePhase.animating && _xAnimation != null) {
-      return _xAnimation!.value;
+    if (_phase == _SwipePhase.animating && _snapBackAnimation != null) {
+      return _snapBackAnimation!.value;
     }
     return _dragX;
   }
 
+  void _precacheUpcoming(BuildContext context, ReviewBatchState state) {
+    if (!mounted || state.walls.isEmpty) return;
+    final int start = state.currentIndex + 1;
+    final int end = state.currentIndex + _precacheAheadCount;
+    for (int i = start; i <= end && i < state.walls.length; i++) {
+      final FirestoreDocument wall = state.walls[i];
+      final String url = wall.wallpaperThumb.isNotEmpty ? wall.wallpaperThumb : wall.wallpaperUrl;
+      if (url.isEmpty || !_precachedUrls.add(url)) continue;
+      unawaited(
+        precacheImage(
+          CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+          context,
+          onError: (Object _, StackTrace? _) {},
+        ).catchError((Object _) {}),
+      );
+    }
+  }
+
+  void _clearDismissingOverlay() {
+    if (_dismissingWall == null) return;
+    _dismissGeneration++;
+    _dismissController.stop();
+    _dismissController.reset();
+    setState(() {
+      _dismissingWall = null;
+      _dismissAnimation = null;
+    });
+  }
+
   void _onPanStart(DragStartDetails details) {
-    if (_phase == _SwipePhase.animating || _bloc.state.isBusy) return;
+    if (_bloc.state.isBusy) return;
+    if (_phase == _SwipePhase.animating) {
+      _dragX = _displayX;
+      _snapBackController.stop();
+      _snapBackAnimation = null;
+    }
     setState(() {
       _phase = _SwipePhase.dragging;
     });
@@ -141,43 +190,70 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
 
   void _startDismissAnimation({required bool approve, String? reason}) {
     if (_bloc.state.isBusy) return;
+    final FirestoreDocument? outgoing = _bloc.state.currentWall;
+    if (outgoing == null) return;
     if (approve && !_canApproveCurrentWall()) return;
+
     PrismHaptics.impact();
-    final maxX = _maxDragX(MediaQuery.sizeOf(context).width);
-    _startAnimation(
-      target: approve ? maxX : -maxX,
-      onDone: () => _bloc.add(
-        approve
-            ? const ReviewBatchSwipeApproved()
-            : reason == null
-            ? const ReviewBatchSwipeRejected()
-            : ReviewBatchSwipeRejected(reason: reason),
-      ),
+    final double maxX = _maxDragX(MediaQuery.sizeOf(context).width);
+    final double startX = _displayX;
+    final double targetX = approve ? maxX : -maxX;
+
+    _snapBackController.stop();
+    _snapBackAnimation = null;
+    _dragX = 0;
+
+    final int dismissGen = ++_dismissGeneration;
+    _dismissController.duration = context.motion(PrismDurations.fast);
+    _dismissAnimation = Tween<double>(
+      begin: startX,
+      end: targetX,
+    ).animate(_dismissController.drive(CurveTween(curve: PrismCurves.exit)));
+
+    setState(() {
+      _phase = _SwipePhase.idle;
+      _dismissingWall = outgoing;
+    });
+
+    // Advance the optimistic bloc state immediately while the outgoing card finishes flying off
+    // so the next card promotes cleanly without any ghost-card snap-back.
+    _bloc.add(
+      approve
+          ? const ReviewBatchSwipeApproved()
+          : reason == null
+          ? const ReviewBatchSwipeRejected()
+          : ReviewBatchSwipeRejected(reason: reason),
     );
+
+    _dismissController.forward(from: 0).then((_) {
+      if (!mounted || dismissGen != _dismissGeneration) return;
+      setState(() {
+        _dismissingWall = null;
+        _dismissAnimation = null;
+      });
+      _dismissController.reset();
+    });
   }
 
-  void _startSnapBackAnimation() => _startAnimation(target: 0);
-
-  void _startAnimation({required double target, VoidCallback? onDone}) {
-    _animationController.duration = context.motion(PrismDurations.base);
-    _xAnimation = Tween<double>(
+  void _startSnapBackAnimation() {
+    _snapBackController.duration = context.motion(PrismDurations.fast);
+    _snapBackAnimation = Tween<double>(
       begin: _dragX,
-      end: target,
-    ).animate(_animationController.drive(CurveTween(curve: PrismCurves.enter)));
+      end: 0,
+    ).animate(_snapBackController.drive(CurveTween(curve: PrismCurves.enter)));
 
     setState(() {
       _phase = _SwipePhase.animating;
     });
 
-    _animationController.forward(from: 0).then((_) {
-      if (!mounted) return;
-      onDone?.call();
+    _snapBackController.forward(from: 0).then((_) {
+      if (!mounted || _phase != _SwipePhase.animating) return;
       setState(() {
         _phase = _SwipePhase.idle;
         _dragX = 0;
-        _xAnimation = null;
+        _snapBackAnimation = null;
       });
-      _animationController.reset();
+      _snapBackController.reset();
     });
   }
 
@@ -199,14 +275,27 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
           ),
         ],
         bottomBar: BlocBuilder<ReviewBatchBloc, ReviewBatchState>(builder: (context, state) => _buildBottomBar(state)),
-        body: BlocListener<ReviewBatchBloc, ReviewBatchState>(
-          listenWhen: (previous, current) => current.undoCount > previous.undoCount,
-          listener: (context, state) => toasts.success(context.l10n.adminUndoSuccessful),
+        body: MultiBlocListener(
+          listeners: [
+            BlocListener<ReviewBatchBloc, ReviewBatchState>(
+              listenWhen: (previous, current) => current.undoCount > previous.undoCount,
+              listener: (context, state) {
+                _clearDismissingOverlay();
+                toasts.success(context.l10n.adminUndoSuccessful);
+              },
+            ),
+            BlocListener<ReviewBatchBloc, ReviewBatchState>(
+              listenWhen: (previous, current) =>
+                  previous.walls != current.walls || previous.currentIndex != current.currentIndex,
+              listener: (context, state) => _precacheUpcoming(context, state),
+            ),
+          ],
           child: BlocConsumer<ReviewBatchBloc, ReviewBatchState>(
             listenWhen: (previous, current) =>
                 previous.status != current.status || previous.errorMessage != current.errorMessage,
             listener: (context, state) {
               if (state.status == ReviewBatchStatus.error && state.errorMessage != null) {
+                _clearDismissingOverlay();
                 toasts.error(context.l10n.adminBatchActionFailed);
               }
             },
@@ -249,6 +338,8 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
   Widget _buildSwipeArea(ReviewBatchState state) {
     final currentWall = state.currentWall;
     if (currentWall == null) return const SizedBox.shrink();
+    final FirestoreDocument? dismissingWall = _dismissingWall;
+    final bool hideCurrentUnderDismiss = dismissingWall != null && dismissingWall.id == currentWall.id;
 
     return Column(
       children: [
@@ -267,34 +358,65 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
                 if (state.currentIndex + 1 < state.walls.length)
                   Positioned.fill(
                     child: AnimatedBuilder(
-                      animation: Listenable.merge(<Listenable>[_animationController, _drag]),
+                      animation: Listenable.merge(<Listenable>[_snapBackController, _drag]),
                       builder: (context, child) => Transform.scale(
                         scale: 0.94 + 0.06 * (_displayX.abs() / _swipeThreshold).clamp(0.0, 1.0),
                         child: child,
                       ),
-                      child: SwipeWallpaperCard.fromDocument(state.walls[state.currentIndex + 1], isTopCard: false),
+                      child: SwipeWallpaperCard.fromDocument(
+                        state.walls[state.currentIndex + 1],
+                        key: ValueKey<String>(state.walls[state.currentIndex + 1].id),
+                        isTopCard: false,
+                      ),
                     ),
                   ),
-                AnimatedBuilder(
-                  animation: Listenable.merge(<Listenable>[_animationController, _drag]),
-                  child: SwipeWallpaperCard.fromDocument(currentWall),
-                  builder: (context, child) {
-                    final x = _displayX;
-                    final swipeProgress = x / _swipeThreshold;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: Transform.translate(
-                            offset: Offset(x, 0),
-                            child: Transform.rotate(angle: (x / 1000) * 0.3, child: child),
+                if (!hideCurrentUnderDismiss)
+                  AnimatedBuilder(
+                    animation: Listenable.merge(<Listenable>[_snapBackController, _drag]),
+                    child: SwipeWallpaperCard.fromDocument(currentWall, key: ValueKey<String>(currentWall.id)),
+                    builder: (context, child) {
+                      final x = _displayX;
+                      final swipeProgress = x / _swipeThreshold;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Center(
+                            child: Transform.translate(
+                              offset: Offset(x, 0),
+                              child: Transform.rotate(angle: (x / 1000) * 0.3, child: child),
+                            ),
                           ),
-                        ),
-                        SwipeActionOverlay(swipeProgress: swipeProgress),
-                      ],
-                    );
-                  },
-                ),
+                          SwipeActionOverlay(swipeProgress: swipeProgress),
+                        ],
+                      );
+                    },
+                  ),
+                if (dismissingWall != null && _dismissAnimation != null)
+                  IgnorePointer(
+                    child: AnimatedBuilder(
+                      animation: _dismissController,
+                      child: SwipeWallpaperCard.fromDocument(
+                        dismissingWall,
+                        key: ValueKey<String>('dismiss_${dismissingWall.id}'),
+                      ),
+                      builder: (context, child) {
+                        final double x = _dismissAnimation?.value ?? 0;
+                        final double swipeProgress = x / _swipeThreshold;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Center(
+                              child: Transform.translate(
+                                offset: Offset(x, 0),
+                                child: Transform.rotate(angle: (x / 1000) * 0.3, child: child),
+                              ),
+                            ),
+                            SwipeActionOverlay(swipeProgress: swipeProgress),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onPanStart: _onPanStart,
@@ -341,13 +463,13 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with SingleTicker
   }
 
   void _reserveForDrop() {
-    if (_phase == _SwipePhase.animating || _bloc.state.isBusy) return;
+    if (_bloc.state.isBusy) return;
     PrismHaptics.tap();
     _bloc.add(const ReviewBatchSwipeReserved());
   }
 
   void _dismissFromSemantics({required bool approve}) {
-    if (_phase == _SwipePhase.animating || _bloc.state.isBusy) return;
+    if (_bloc.state.isBusy) return;
     if (approve) {
       if (_canApproveCurrentWall()) _startDismissAnimation(approve: true);
     } else {

@@ -53,12 +53,14 @@ class _RejectingUpdateClient extends _BatchFirestoreClient {
       Future<void>.error(StateError('permission-denied'));
 }
 
-/// Lets a test hold a write open (or fail it) by call number, to check the order of depth writes.
+/// Lets a test hold a write open (or fail it) by call number and inspect write order and tags.
 class _ControlledUpdateClient extends _BatchFirestoreClient {
   _ControlledUpdateClient({super.docs, this.beforeWrite});
 
-  final Future<void> Function(int call)? beforeWrite;
+  final Future<void> Function(int call, String id, String sourceTag)? beforeWrite;
   final List<String> started = <String>[];
+  final List<({String id, String sourceTag})> startedEvents = <({String id, String sourceTag})>[];
+  final List<({String id, String sourceTag})> completedEvents = <({String id, String sourceTag})>[];
 
   @override
   Future<T> runTransaction<T>(
@@ -79,8 +81,10 @@ class _ControlledUpdateClient extends _BatchFirestoreClient {
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
     final int call = started.length;
     started.add(id);
-    await beforeWrite?.call(call);
-    return super.updateDoc(collection, id, data, sourceTag: sourceTag);
+    startedEvents.add((id: id, sourceTag: sourceTag));
+    await beforeWrite?.call(call, id, sourceTag);
+    await super.updateDoc(collection, id, data, sourceTag: sourceTag);
+    completedEvents.add((id: id, sourceTag: sourceTag));
   }
 }
 
@@ -156,7 +160,7 @@ void main() {
         if (e.value['review'] == false) (id: e.key, data: Map<String, dynamic>.of(e.value)),
     ];
     bloc = ReviewBatchBloc(
-      ReviewBatchRepository(client),
+      ReviewBatchRepository.withCaller(client, (name, data) async => <String, Object?>{}),
       AdminModerationRepository.withCaller(client, FakeReviewCallables(client.docs).call),
     );
   });
@@ -177,6 +181,7 @@ void main() {
     await pumpEventQueue();
     expect(bloc.state.currentWall?.id, 'w1');
     bloc.add(const ReviewBatchSwipeApproved());
+    await bloc.drainPendingOperations();
     await pumpEventQueue();
     client.docs[FirebaseCollections.walls]!['w2'] = Map<String, dynamic>.of(original);
     bloc.add(const ReviewBatchNextBatchRequested());
@@ -185,6 +190,7 @@ void main() {
     expect(bloc.state.currentIndex, 0);
     expect(bloc.state.undoStack, isEmpty);
     bloc.add(const ReviewBatchSwipeApproved());
+    await bloc.drainPendingOperations();
     await pumpEventQueue();
     bloc.add(const ReviewBatchNextBatchRequested());
     await pumpEventQueue();
@@ -193,6 +199,170 @@ void main() {
     bloc.add(const ReviewBatchNextBatchRequested());
     await pumpEventQueue();
     expect(bloc.state.status, ReviewBatchStatus.loaded);
+  });
+
+  test(
+    'warm seed opens immediately from cachedPendingWalls, filters ineligible walls, and enriches in background',
+    () async {
+      final List<String> callableLog = <String>[];
+      final Completer<void> countGate = Completer<void>();
+      final Completer<void> categorizeGate = Completer<void>();
+
+      final Map<String, dynamic> uncategorized = <String, dynamic>{...original, 'category': 'General'};
+      final Map<String, dynamic> inDrop = <String, dynamic>{...original, 'dropWeek': '2026-W10'};
+      final Map<String, dynamic> scheduled = <String, dynamic>{
+        ...original,
+        'releaseAt': DateTime.now().toUtc().add(const Duration(days: 2)),
+        'releaseApprovedAt': DateTime.now().toUtc(),
+      };
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'w1': Map<String, dynamic>.of(uncategorized),
+        'w2': Map<String, dynamic>.of(original),
+        'w_drop': inDrop,
+        'w_sched': scheduled,
+      };
+
+      final FakeReviewCallables fakeCallables = FakeReviewCallables(client.docs);
+      final AdminModerationRepository moderation = AdminModerationRepository.withCaller(client, (name, data) {
+        callableLog.add(name);
+        return fakeCallables.call(name, data);
+      });
+
+      // Populate cachedPendingWalls via watchPendingWalls().
+      final StreamSubscription<List<FirestoreDocument>> sub = moderation.watchPendingWalls().listen((_) {});
+      addTearDown(sub.cancel);
+      client.pendingWallUpdates.add(<FakeDocRow>[
+        (id: 'w1', data: Map<String, dynamic>.of(uncategorized)),
+        (id: 'w2', data: Map<String, dynamic>.of(original)),
+        (id: 'w_drop', data: inDrop),
+        (id: 'w_sched', data: scheduled),
+      ]);
+      await pumpEventQueue();
+
+      // Hold pending count RPC open so we can verify seed-adjusted count after an optimistic swipe.
+      final _AsyncCountClient asyncCountClient = _AsyncCountClient(
+        docs: client.docs,
+        countFuture: () async {
+          await countGate.future;
+          return <FakeDocRow>[for (int i = 0; i < 10; i++) (id: 'p$i', data: Map<String, dynamic>.of(original))];
+        },
+      );
+      final ReviewBatchRepository delayedCountRepo = ReviewBatchRepository.withCaller(asyncCountClient, (
+        name,
+        data,
+      ) async {
+        callableLog.add('$name:${data['wallId']}');
+        await categorizeGate.future;
+        return <String, Object?>{'category': 'Abstract'};
+      });
+
+      final ReviewBatchBloc warmBloc = ReviewBatchBloc(delayedCountRepo, moderation);
+      addTearDown(warmBloc.close);
+
+      warmBloc.add(const ReviewBatchLoadRequested());
+      final ReviewBatchState seededState = await warmBloc.stream.first;
+
+      // Warm seed emitted loaded immediately without any loading state or pending_walls query!
+      expect(seededState.status, ReviewBatchStatus.loaded);
+      expect(seededState.isBusy, isFalse);
+      expect(seededState.walls.map((w) => w.id), <String>['w1', 'w2']);
+      expect(seededState.totalPending, 2);
+      expect(asyncCountClient.querySpecs.where((s) => s.sourceTag == 'review_batch.pending_walls'), isEmpty);
+
+      // Swipe approve w1 BEFORE the background count finishes.
+      warmBloc.add(const ReviewBatchSwipeApproved());
+      await pumpEventQueue();
+      expect(warmBloc.state.currentIndex, 1);
+      expect(warmBloc.state.totalPending, 1);
+
+      // Authoritative count returns 10 -> adjusted for the 1 swipe already taken => 9.
+      countGate.complete();
+      await pumpEventQueue();
+      expect(warmBloc.state.totalPending, 9);
+
+      // Background categorization patches w1's category in-place without refetching.
+      categorizeGate.complete();
+      await pumpEventQueue();
+      expect(warmBloc.state.walls.first.payload['category'], 'Abstract');
+      expect(callableLog, contains('getWallResubmissionContext'));
+      expect(callableLog, contains('categorizeWallpaper:w1'));
+
+      // Rejecting w2 uses prewarmed review context without a second getWallResubmissionContext RPC!
+      final int contextCallsBeforeReject = callableLog.where((c) => c == 'getWallResubmissionContext').length;
+      warmBloc.add(const ReviewBatchSwipeRejected(reason: 'blurry'));
+      await warmBloc.drainPendingOperations();
+      await pumpEventQueue();
+      expect(callableLog.where((c) => c == 'getWallResubmissionContext').length, contextCallsBeforeReject);
+      expect(client.docs[FirebaseCollections.rejectedWalls], contains('w2'));
+    },
+  );
+
+  test('cold load emits loaded immediately without awaiting categorizeWalls or double-fetching', () async {
+    final Completer<void> categorizeGate = Completer<void>();
+    client.docs[FirebaseCollections.walls]!['w1'] = <String, dynamic>{...original, 'category': 'General'};
+
+    final ReviewBatchBloc coldBloc = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (name, data) async {
+        await categorizeGate.future;
+        return <String, Object?>{'category': 'Minimal'};
+      }),
+      AdminModerationRepository.withCaller(client, FakeReviewCallables(client.docs).call),
+    );
+    addTearDown(coldBloc.close);
+
+    coldBloc.add(const ReviewBatchLoadRequested());
+    final ReviewBatchState firstLoaded = await coldBloc.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    expect(firstLoaded.currentWall?.id, 'w1');
+    expect(firstLoaded.currentWall?.payload['category'], 'General');
+    expect(firstLoaded.isBusy, isFalse);
+    expect(client.querySpecs.where((spec) => spec.sourceTag == 'review_batch.pending_walls'), hasLength(1));
+
+    categorizeGate.complete();
+    final ReviewBatchState categorized = await coldBloc.stream.firstWhere(
+      (s) => s.currentWall?.payload['category'] == 'Minimal',
+    );
+    expect(categorized.currentWall?.payload['category'], 'Minimal');
+    expect(client.querySpecs.where((spec) => spec.sourceTag == 'review_batch.pending_walls'), hasLength(1));
+  });
+
+  test('seamless background prefetch appends next batch when <= 5 walls remain', () async {
+    client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+      for (int i = 0; i < 25; i++) 'w$i': Map<String, dynamic>.of(original),
+    };
+    client.onQuery = (spec) {
+      final rows = <FakeDocRow>[
+        for (final entry in client.docs[FirebaseCollections.walls]!.entries)
+          if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+      ];
+      if (spec.sourceTag == 'review_batch.pending_count') return rows;
+      final int start = spec.startAfterDocId == null ? 0 : rows.indexWhere((row) => row.id == spec.startAfterDocId) + 1;
+      return rows.skip(start).take(spec.limit ?? rows.length).toList();
+    };
+
+    await loaded();
+    expect(bloc.state.walls.length, 20);
+
+    // Skip 14 walls -> 6 remaining (above threshold), no prefetch yet.
+    for (int i = 0; i < 14; i++) {
+      bloc.add(const ReviewBatchSwipeSkipped());
+    }
+    await pumpEventQueue();
+    expect(bloc.state.walls.length, 20);
+
+    // Skip 15th wall -> 5 remaining -> background prefetch appends w20..w24 seamlessly!
+    bloc.add(const ReviewBatchSwipeSkipped());
+    await pumpEventQueue();
+    expect(bloc.state.walls.length, 25);
+    expect(bloc.state.walls.last.id, 'w24');
+
+    // Can swipe continuously through the remaining 10 walls without ever hitting Batch Complete early.
+    for (int i = 15; i < 25; i++) {
+      expect(bloc.state.currentWall?.id, 'w$i');
+      bloc.add(const ReviewBatchSwipeSkipped());
+      await pumpEventQueue();
+    }
+    expect(bloc.state.hasMoreWalls, isFalse);
   });
 
   test('live verification updates the fetched swipe snapshot without reloading the batch', () async {
@@ -241,64 +411,353 @@ void main() {
 
     expect(liveRecord(state.currentWall)['verified'], isTrue);
     expect(state.currentIndex, 0);
-    expect(client.querySpecs.where((spec) => spec.sourceTag == 'review_batch.pending_walls'), hasLength(2));
+    expect(client.querySpecs.where((spec) => spec.sourceTag == 'review_batch.pending_walls'), hasLength(1));
 
     bloc.add(const ReviewBatchSwipeApproved());
     await bloc.stream.firstWhere((s) => s.currentIndex == 1);
+    await bloc.drainPendingOperations();
     expect(client.docs[FirebaseCollections.walls]!['w1']!['review'], isTrue);
   });
 
-  for (final bool fail in <bool>[false, true]) {
-    test('moderation owns skip undo load and other moderation inputs until ${fail ? 'failure' : 'success'}', () async {
-      final gate = Completer<void>();
+  test('distinct walls approve optimistically and commit concurrently without blocking rapid swipes', () async {
+    final Completer<void> w1Gate = Completer<void>();
+    final Completer<void> w2Gate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{
+          'w1': Map<String, dynamic>.of(original),
+          'w2': Map<String, dynamic>.of(original),
+          'w3': Map<String, dynamic>.of(original),
+        },
+      },
+      beforeWrite: (_, id, _) => id == 'w1' ? w1Gate.future : (id == 'w2' ? w2Gate.future : Future<void>.value()),
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    // Swipe w1 and w2 back-to-back while both network commits stay pending.
+    reviewing.add(const ReviewBatchSwipeApproved());
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+
+    expect(reviewing.state.isBusy, isFalse);
+    expect(reviewing.state.currentIndex, 2);
+    expect(reviewing.state.currentWall?.id, 'w3');
+    expect(reviewing.state.totalPending, 1);
+    expect(reviewing.state.undoStack.map((a) => a.wall.id), <String>['w1', 'w2']);
+    expect(controlled.started, <String>['w1', 'w2']);
+
+    w2Gate.complete();
+    w1Gate.complete();
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(controlled.docs[FirebaseCollections.walls]!['w1']!['review'], isTrue);
+    expect(controlled.docs[FirebaseCollections.walls]!['w2']!['review'], isTrue);
+    expect(controlled.docs[FirebaseCollections.walls]!['w3']!['review'], isFalse);
+  });
+
+  test('failed background approve rolls back the just-swiped wall and keeps queue usable', () async {
+    final Completer<void> gate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{
+          'w1': Map<String, dynamic>.of(original),
+          'w2': Map<String, dynamic>.of(original),
+        },
+      },
+      beforeWrite: (_, _, _) => gate.future,
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+    expect(reviewing.state.currentIndex, 1);
+    expect(reviewing.state.totalPending, 1);
+
+    gate.completeError(StateError('offline'));
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(reviewing.state.status, ReviewBatchStatus.error);
+    expect(reviewing.state.errorMessage, contains('Failed to approve'));
+    expect(reviewing.state.isBusy, isFalse);
+    expect(reviewing.state.currentIndex, 0);
+    expect(reviewing.state.currentWall?.id, 'w1');
+    expect(reviewing.state.undoStack, isEmpty);
+    expect(reviewing.state.totalPending, 2);
+
+    // Queue remains immediately usable after rollback.
+    reviewing.add(const ReviewBatchSwipeSkipped());
+    await pumpEventQueue();
+    expect(reviewing.state.currentIndex, 1);
+    expect(reviewing.state.currentWall?.id, 'w2');
+  });
+
+  test('failed earlier approve re-inserts the wall at currentIndex when admin already swiped ahead', () async {
+    final Completer<void> w1Gate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{
+          'w1': Map<String, dynamic>.of(original),
+          'w2': Map<String, dynamic>.of(original),
+          'w3': Map<String, dynamic>.of(original),
+        },
+      },
+      beforeWrite: (_, id, _) => id == 'w1' ? w1Gate.future : Future<void>.value(),
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    reviewing.add(const ReviewBatchSwipeApproved()); // w1 (held)
+    reviewing.add(const ReviewBatchSwipeApproved()); // w2 (succeeds)
+    await pumpEventQueue();
+    expect(reviewing.state.currentWall?.id, 'w3');
+    expect(reviewing.state.totalPending, 1);
+
+    w1Gate.completeError(StateError('network-timeout'));
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(reviewing.state.status, ReviewBatchStatus.error);
+    expect(reviewing.state.currentWall?.id, 'w1');
+    expect(reviewing.state.walls.map((w) => w.id), <String>['w2', 'w1', 'w3']);
+    expect(reviewing.state.undoStack.map((a) => a.wall.id), <String>['w2']);
+    expect(reviewing.state.totalPending, 2);
+  });
+
+  test('optimistic undo while forward approve is in-flight chains server undo after forward succeeds', () async {
+    final Completer<void> approveGate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{'w1': Map<String, dynamic>.of(original)},
+      },
+      beforeWrite: (_, _, sourceTag) =>
+          sourceTag == 'admin_review.approve_wall' ? approveGate.future : Future<void>.value(),
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+    expect(reviewing.state.currentIndex, 1);
+
+    // Undo immediately while approve is still in-flight!
+    reviewing.add(const ReviewBatchUndoRequested());
+    await pumpEventQueue();
+    expect(reviewing.state.currentIndex, 0);
+    expect(reviewing.state.undoCount, 1);
+    expect(reviewing.state.totalPending, 1);
+    expect(controlled.startedEvents.map((e) => e.sourceTag), <String>['admin_review.approve_wall']);
+
+    approveGate.complete();
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(controlled.completedEvents.map((e) => e.sourceTag), <String>[
+      'admin_review.approve_wall',
+      'admin_review.undo_approve_wall',
+    ]);
+    expect(controlled.docs[FirebaseCollections.walls]!['w1']!['review'], isFalse);
+    expect(reviewing.state.status, ReviewBatchStatus.loaded);
+  });
+
+  test('optimistic undo skips server undo cleanly when the in-flight forward approve fails', () async {
+    final Completer<void> approveGate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{'w1': Map<String, dynamic>.of(original)},
+      },
+      beforeWrite: (_, _, sourceTag) =>
+          sourceTag == 'admin_review.approve_wall' ? approveGate.future : Future<void>.value(),
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+    reviewing.add(const ReviewBatchUndoRequested());
+    await pumpEventQueue();
+    expect(reviewing.state.currentIndex, 0);
+
+    // Forward approve fails -> chained undo must NOT hit the server and must NOT emit an error.
+    approveGate.completeError(StateError('offline'));
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(controlled.startedEvents.map((e) => e.sourceTag), <String>['admin_review.approve_wall']);
+    expect(reviewing.state.status, ReviewBatchStatus.loaded);
+    expect(reviewing.state.errorMessage, isNull);
+    expect(reviewing.state.currentIndex, 0);
+    expect(reviewing.state.totalPending, 1);
+  });
+
+  test('chained server undo failure reports error state to the admin', () async {
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{'w1': Map<String, dynamic>.of(original)},
+      },
+      beforeWrite: (_, _, sourceTag) => sourceTag == 'admin_review.undo_approve_wall'
+          ? Future<void>.error(StateError('undo-denied'))
+          : Future<void>.value(),
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+    addTearDown(reviewing.close);
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+    reviewing.add(const ReviewBatchSwipeApproved());
+    reviewing.add(const ReviewBatchUndoRequested());
+    await reviewing.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(reviewing.state.status, ReviewBatchStatus.error);
+    expect(reviewing.state.errorMessage, contains('Failed to undo'));
+  });
+
+  test(
+    'depth override followed by approve, undo, and reject on the same wall execute strictly in FIFO order',
+    () async {
+      final Completer<void> depthGate = Completer<void>();
+      final List<String> order = <String>[];
       final controlled = _ControlledUpdateClient(
         docs: <String, Map<String, Map<String, dynamic>>>{
-          FirebaseCollections.walls: <String, Map<String, dynamic>>{
-            'w1': Map<String, dynamic>.of(original),
-            'w2': Map<String, dynamic>.of(original),
-          },
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{'w1': Map<String, dynamic>.of(original)},
         },
-        beforeWrite: (_) => gate.future,
+        beforeWrite: (_, _, sourceTag) async {
+          order.add(sourceTag);
+          if (sourceTag == 'admin_review.set_depth_tier') {
+            await depthGate.future;
+          }
+        },
       );
       controlled.onQuery = (spec) => <FakeDocRow>[
         for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
           if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
       ];
-      final reviewing = ReviewBatchBloc(ReviewBatchRepository(controlled), AdminModerationRepository(controlled));
+      final FakeReviewCallables fakeCallables = FakeReviewCallables(controlled.docs);
+      final reviewing = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+        AdminModerationRepository.withCaller(controlled, (name, data) {
+          if (name == 'rejectWallForReview') order.add('rejectWallForReview');
+          return fakeCallables.call(name, data);
+        }),
+      );
       addTearDown(reviewing.close);
+
       reviewing.add(const ReviewBatchLoadRequested());
-      await pumpEventQueue();
+      await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+
+      reviewing.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
       reviewing.add(const ReviewBatchSwipeApproved());
+      reviewing.add(const ReviewBatchUndoRequested());
+      reviewing.add(const ReviewBatchSwipeRejected(reason: 'duplicate'));
       await pumpEventQueue();
-      for (final event in <ReviewBatchEvent>[
-        const ReviewBatchSwipeApproved(),
-        const ReviewBatchSwipeRejected(),
-        const ReviewBatchSwipeReserved(),
-        const ReviewBatchSwipeSkipped(),
-        const ReviewBatchUndoRequested(),
-        const ReviewBatchLoadRequested(),
-        const ReviewBatchNextBatchRequested(),
-        const ReviewBatchDepthChanged('w1', WallDepthTier.menu),
-      ]) {
-        reviewing.add(event);
-      }
+
+      // Only the first op in the per-wall FIFO chain has started while depthGate is held.
+      expect(order, <String>['admin_review.set_depth_tier']);
+      expect(reviewing.state.currentIndex, 1);
+
+      depthGate.complete();
+      await reviewing.drainPendingOperations();
       await pumpEventQueue();
-      expect(controlled.started, <String>['w1']);
-      expect(reviewing.state.currentIndex, 0);
-      if (fail) {
-        gate.completeError(StateError('offline'));
-      } else {
-        gate.complete();
-      }
-      await pumpEventQueue();
-      expect(reviewing.state.currentIndex, fail ? 0 : 1);
-      expect(reviewing.state.undoStack.length, fail ? 0 : 1);
-      expect(controlled.docs[FirebaseCollections.rejectedWalls], isNull);
-      reviewing.add(const ReviewBatchSwipeSkipped());
-      await pumpEventQueue();
-      expect(reviewing.state.currentIndex, fail ? 1 : 2);
-    });
-  }
+
+      expect(order, <String>[
+        'admin_review.set_depth_tier',
+        'admin_review.approve_wall',
+        'admin_review.undo_approve_wall',
+        'rejectWallForReview',
+      ]);
+      expect(controlled.docs[FirebaseCollections.walls], isNot(contains('w1')));
+      expect(controlled.docs[FirebaseCollections.rejectedWalls], contains('w1'));
+    },
+  );
+
+  test('closing the bloc while a background commit is in-flight does not throw', () async {
+    final Completer<void> gate = Completer<void>();
+    final controlled = _ControlledUpdateClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{'w1': Map<String, dynamic>.of(original)},
+      },
+      beforeWrite: (_, _, _) => gate.future,
+    );
+    controlled.onQuery = (spec) => <FakeDocRow>[
+      for (final entry in controlled.docs[FirebaseCollections.walls]!.entries)
+        if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+    ];
+    final reviewing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+    );
+
+    reviewing.add(const ReviewBatchLoadRequested());
+    await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    reviewing.add(const ReviewBatchSwipeApproved());
+    await pumpEventQueue();
+
+    await reviewing.close();
+    gate.completeError(StateError('late-failure'));
+    await pumpEventQueue();
+  });
 
   test('a full skipped batch continues after its cursor, including an empty final page', () async {
     client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
@@ -364,6 +823,7 @@ void main() {
     await loaded();
     bloc.add(const ReviewBatchSwipeRejected(reason: 'no'));
     await bloc.stream.firstWhere((s) => s.currentIndex == 1);
+    await bloc.drainPendingOperations();
 
     expect(client.docs[FirebaseCollections.walls], isNot(contains('w1')));
     expect(client.docs[FirebaseCollections.rejectedWalls], contains('w1'));
@@ -371,6 +831,7 @@ void main() {
 
     bloc.add(const ReviewBatchUndoRequested());
     final state = await bloc.stream.firstWhere((s) => s.undoCount == 1);
+    await bloc.drainPendingOperations();
 
     expect(state.currentIndex, 0);
     expect(client.docs[FirebaseCollections.walls]!['w1'], original);
@@ -382,11 +843,13 @@ void main() {
     await loaded();
     bloc.add(const ReviewBatchSwipeApproved());
     await bloc.stream.firstWhere((s) => s.currentIndex == 1);
+    await bloc.drainPendingOperations();
     expect(client.docs[FirebaseCollections.walls]!['w1']!['review'], isTrue);
     final int notificationsAfterApprove = client.docs[FirebaseCollections.notifications]?.length ?? 0;
 
     bloc.add(const ReviewBatchUndoRequested());
     final state = await bloc.stream.firstWhere((s) => s.undoCount == 1);
+    await bloc.drainPendingOperations();
 
     expect(state.currentIndex, 0);
     expect(client.docs[FirebaseCollections.walls]!['w1']!['review'], isFalse);
@@ -409,6 +872,7 @@ void main() {
       'top': null,
     });
     expect(state.currentIndex, 0);
+    await bloc.drainPendingOperations();
     await pumpEventQueue();
     final write = client.writes.singleWhere((w) => w.op == 'update');
     expect((write.collection, write.id), (FirebaseCollections.walls, 'w1'));
@@ -424,7 +888,10 @@ void main() {
       },
     );
     rejecting.onQuery = client.onQuery;
-    final failing = ReviewBatchBloc(ReviewBatchRepository(rejecting), AdminModerationRepository(rejecting));
+    final failing = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(rejecting, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(rejecting, FakeReviewCallables(rejecting.docs).call),
+    );
     addTearDown(failing.close);
     failing.add(const ReviewBatchLoadRequested());
     await failing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
@@ -450,7 +917,10 @@ void main() {
             in (controlled.docs[FirebaseCollections.walls] ?? const <String, Map<String, dynamic>>{}).entries)
           if (e.value['review'] == false) (id: e.key, data: Map<String, dynamic>.of(e.value)),
       ];
-      final picking = ReviewBatchBloc(ReviewBatchRepository(controlled), AdminModerationRepository(controlled));
+      final picking = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(controlled, (name, data) async => <String, Object?>{}),
+        AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+      );
       addTearDown(picking.close);
       picking.add(const ReviewBatchLoadRequested());
       await picking.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
@@ -461,7 +931,7 @@ void main() {
       final Completer<void> firstWrite = Completer<void>();
       final controlled = _ControlledUpdateClient(
         docs: twoWalls(),
-        beforeWrite: (call) => call == 0 ? firstWrite.future : Future<void>.value(),
+        beforeWrite: (call, _, _) => call == 0 ? firstWrite.future : Future<void>.value(),
       );
       final picking = await blocFor(controlled);
 
@@ -471,6 +941,7 @@ void main() {
       expect(controlled.started, <String>['w1']);
 
       firstWrite.complete();
+      await picking.drainPendingOperations();
       await pumpEventQueue();
 
       expect(controlled.started, <String>['w1', 'w1']);
@@ -483,11 +954,11 @@ void main() {
       expect(wallDepthTier(picking.state.walls.first), WallDepthTier.none);
     });
 
-    test('queued picks stay bound to wall A and skip is rejected until depth persistence finishes', () async {
+    test('queued picks stay bound to wall A while skip advances immediately to wall B', () async {
       final Completer<void> firstWrite = Completer<void>();
       final controlled = _ControlledUpdateClient(
         docs: twoWalls(),
-        beforeWrite: (call) => call == 0 ? firstWrite.future : Future<void>.value(),
+        beforeWrite: (call, _, _) => call == 0 ? firstWrite.future : Future<void>.value(),
       );
       final picking = await blocFor(controlled);
 
@@ -495,66 +966,78 @@ void main() {
       picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.none));
       picking.add(const ReviewBatchSwipeSkipped());
       await pumpEventQueue();
-      expect(picking.state.currentWall!.id, 'w1');
+      expect(picking.state.currentWall!.id, 'w2');
+      expect(picking.state.isBusy, isFalse);
 
       firstWrite.complete();
+      await picking.drainPendingOperations();
       await pumpEventQueue();
 
       expect(controlled.started, <String>['w1', 'w1']);
       expect(wallDepthTier(picking.state.walls[0]), WallDepthTier.none);
       expect(picking.state.walls[1].payload.containsKey('depth'), isFalse);
-      picking.add(const ReviewBatchSwipeSkipped());
-      await pumpEventQueue();
       expect(picking.state.currentIndex, 1);
     });
 
-    for (final bool fail in <bool>[false, true]) {
-      test('a delayed depth ${fail ? 'failure' : 'success'} excludes moderation undo and reload', () async {
+    test(
+      'a delayed depth write never locks isBusy and serializes before a subsequent approve on the same wall',
+      () async {
         final gate = Completer<void>();
-        final controlled = _ControlledUpdateClient(docs: twoWalls(), beforeWrite: (_) => gate.future);
+        final controlled = _ControlledUpdateClient(
+          docs: twoWalls(),
+          beforeWrite: (_, _, sourceTag) =>
+              sourceTag == 'admin_review.set_depth_tier' ? gate.future : Future<void>.value(),
+        );
         final picking = await blocFor(controlled);
+
         picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+        picking.add(const ReviewBatchSwipeApproved());
         await pumpEventQueue();
-        final reads = controlled.querySpecs.length;
-        for (final event in <ReviewBatchEvent>[
-          const ReviewBatchSwipeApproved(),
-          const ReviewBatchSwipeRejected(),
-          const ReviewBatchSwipeReserved(),
-          const ReviewBatchSwipeSkipped(),
-          const ReviewBatchUndoRequested(),
-          const ReviewBatchLoadRequested(),
-          const ReviewBatchNextBatchRequested(),
-        ]) {
-          picking.add(event);
-        }
-        await pumpEventQueue();
-        expect(controlled.started, <String>['w1']);
-        expect(controlled.querySpecs.length, reads);
-        expect(picking.state.currentIndex, 0);
-        if (fail) {
-          gate.completeError(StateError('offline'));
-        } else {
-          gate.complete();
-        }
-        await pumpEventQueue();
+
         expect(picking.state.isBusy, isFalse);
-        expect(picking.state.currentIndex, 0);
-        expect(picking.state.undoStack, isEmpty);
-        expect(wallDepthTier(picking.state.walls.first), fail ? isNull : WallDepthTier.menu);
-        expect(picking.state.status, fail ? ReviewBatchStatus.error : ReviewBatchStatus.loaded);
-        expect(controlled.docs[FirebaseCollections.walls]!['w1']!['review'], isFalse);
-        picking.add(const ReviewBatchLoadRequested());
+        expect(picking.state.currentIndex, 1);
+        expect(picking.state.currentWall?.id, 'w2');
+        expect(controlled.startedEvents.map((e) => e.sourceTag), <String>['admin_review.set_depth_tier']);
+
+        gate.complete();
+        await picking.drainPendingOperations();
         await pumpEventQueue();
-        expect(controlled.querySpecs.length, greaterThan(reads));
-        expect(picking.state.status, ReviewBatchStatus.loaded);
-      });
-    }
+
+        expect(controlled.completedEvents.map((e) => e.sourceTag), <String>[
+          'admin_review.set_depth_tier',
+          'admin_review.approve_wall',
+        ]);
+        expect(controlled.docs[FirebaseCollections.walls]!['w1']!['review'], isTrue);
+      },
+    );
+
+    test('a superseded depth failure does not clobber a newer depth pick on the same wall', () async {
+      final Completer<void> firstGate = Completer<void>();
+      final controlled = _ControlledUpdateClient(
+        docs: twoWalls(),
+        beforeWrite: (call, _, _) => call == 0 ? firstGate.future : Future<void>.value(),
+      );
+      final picking = await blocFor(controlled);
+
+      picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+      picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.none));
+      await pumpEventQueue();
+
+      firstGate.completeError(StateError('transient'));
+      await picking.drainPendingOperations();
+      await pumpEventQueue();
+
+      expect(wallDepthTier(picking.state.walls.first), WallDepthTier.none);
+      expect(picking.state.status, ReviewBatchStatus.loaded);
+      expect(picking.state.errorMessage, isNull);
+    });
 
     test('a pick for a wall that left the batch writes nothing', () async {
       final controlled = _ControlledUpdateClient(docs: twoWalls());
       final picking = await blocFor(controlled);
 
       picking.add(const ReviewBatchDepthChanged('gone', WallDepthTier.menu));
+      await picking.drainPendingOperations();
       await pumpEventQueue();
 
       expect(controlled.started, isEmpty);
@@ -563,17 +1046,19 @@ void main() {
     test('a pick that works after a failed one returns the status to loaded and clears the message', () async {
       final controlled = _ControlledUpdateClient(
         docs: twoWalls(),
-        beforeWrite: (call) => call == 0 ? Future<void>.error(StateError('offline')) : Future<void>.value(),
+        beforeWrite: (call, _, _) => call == 0 ? Future<void>.error(StateError('offline')) : Future<void>.value(),
       );
       final picking = await blocFor(controlled);
 
       picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+      await picking.drainPendingOperations();
       await pumpEventQueue();
       expect(picking.state.status, ReviewBatchStatus.error);
       expect(picking.state.errorMessage, 'Failed to set Depth Effect: Bad state: offline');
       expect(picking.state.walls[1].payload.containsKey('depth'), isFalse);
 
       picking.add(const ReviewBatchDepthChanged('w2', WallDepthTier.auto));
+      await picking.drainPendingOperations();
       await pumpEventQueue();
 
       expect(picking.state.status, ReviewBatchStatus.loaded);
@@ -588,4 +1073,20 @@ void main() {
     const b = ReviewBatchState(errorMessage: 'two');
     expect(a, isNot(b));
   });
+}
+
+class _AsyncCountClient extends _BatchFirestoreClient {
+  _AsyncCountClient({super.docs, required this.countFuture});
+
+  final Future<List<FakeDocRow>> Function() countFuture;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    querySpecs.add(spec);
+    if (spec.sourceTag == 'review_batch.pending_count') {
+      final List<FakeDocRow> rows = await countFuture();
+      return rows.map((row) => map(row.data, row.id)).toList(growable: false);
+    }
+    return super.query(spec, map);
+  }
 }

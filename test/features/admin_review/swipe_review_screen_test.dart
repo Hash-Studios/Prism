@@ -1,7 +1,13 @@
+import 'dart:async';
+
+import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/bloc/review_batch_bloc.dart';
+import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
+import 'package:Prism/features/admin_review/data/review_batch_repository.dart';
 import 'package:Prism/features/admin_review/views/pages/swipe_review_screen.dart';
 import 'package:Prism/features/admin_review/views/widgets/swipe_wallpaper_card.dart';
 import 'package:Prism/features/wallpaper_upload/domain/entities/wall_metadata.dart';
@@ -13,6 +19,9 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../support/fake_firestore_client.dart';
+import 'fake_review_callables.dart';
 
 class _MockReviewBatchBloc extends MockBloc<ReviewBatchEvent, ReviewBatchState> implements ReviewBatchBloc {}
 
@@ -451,4 +460,141 @@ void main() {
     expect(find.text('Reserve'), findsNothing);
     expect(find.text('Skip'), findsOneWidget);
   });
+
+  testWidgets(
+    'swipe dismiss promotes the next card immediately with zero ghost-card snap-back and allows rapid swipes',
+    (tester) async {
+      final Completer<void> writeGate = Completer<void>();
+      final _SlowTxFirestoreClient client = _SlowTxFirestoreClient(
+        beforeTx: () => writeGate.future,
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.walls: <String, Map<String, dynamic>>{
+            'a': <String, dynamic>{
+              'review': false,
+              'title': 'Sunset',
+              'category': 'Nature',
+              'by': 'Ann',
+              'email': 'ann@example.com',
+              'wallpaper_thumb': 'https://example.com/a.jpg',
+            },
+            'b': <String, dynamic>{
+              'review': false,
+              'title': 'Forest',
+              'category': 'Nature',
+              'by': 'Ann',
+              'email': 'ann@example.com',
+              'wallpaper_thumb': 'https://example.com/b.jpg',
+            },
+            'c': <String, dynamic>{
+              'review': false,
+              'title': 'Ocean',
+              'category': 'Nature',
+              'by': 'Ann',
+              'email': 'ann@example.com',
+              'wallpaper_thumb': 'https://example.com/c.jpg',
+            },
+          },
+        },
+      );
+      client.onQuery = (spec) => <FakeDocRow>[
+        for (final MapEntry<String, Map<String, dynamic>> entry in client.docs[FirebaseCollections.walls]!.entries)
+          if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+      ];
+
+      final ReviewBatchBloc realBloc = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(client, (name, data) async => <String, Object?>{}),
+        AdminModerationRepository.withCaller(client, FakeReviewCallables(client.docs).call),
+      );
+
+      GetIt.I.unregister<ReviewBatchBloc>();
+      GetIt.I.registerSingleton<ReviewBatchBloc>(realBloc);
+      addTearDown(() {
+        if (GetIt.I.isRegistered<ReviewBatchBloc>()) {
+          GetIt.I.unregister<ReviewBatchBloc>();
+        }
+        GetIt.I.registerSingleton<ReviewBatchBloc>(bloc);
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SwipeReviewScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('Sunset'), findsOneWidget);
+
+      // Swipe right on Sunset while network approve stays held on writeGate.
+      await tester.drag(find.text('Sunset'), const Offset(300, 0), warnIfMissed: false);
+      await tester.pump();
+
+      // Counter immediately advances to 2/3 on the very first frame after release (no snap-back wait).
+      expect(find.text('2/3'), findsOneWidget);
+
+      // Immediately swipe right on Forest BEFORE writeGate resolves and BEFORE fly-off finishes.
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.drag(find.text('Forest'), const Offset(300, 0), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Ocean is immediately ready (3/3) while both approves are still pending on the network.
+      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('Ocean'), findsOneWidget);
+      expect(find.text('Sunset'), findsNothing);
+      expect(find.text('Forest'), findsNothing);
+
+      writeGate.complete();
+      await realBloc.drainPendingOperations();
+      await tester.pump();
+      expect(client.docs[FirebaseCollections.walls]!['a']!['review'], isTrue);
+      expect(client.docs[FirebaseCollections.walls]!['b']!['review'], isTrue);
+      expect(client.docs[FirebaseCollections.walls]!['c']!['review'], isFalse);
+    },
+  );
+}
+
+class _SlowTxFirestoreClient extends FakeFirestoreClient {
+  _SlowTxFirestoreClient({super.docs, required this.beforeTx});
+
+  final Future<void> Function() beforeTx;
+
+  @override
+  Future<T> runTransaction<T>(
+    Future<T> Function(FirestoreTransaction transaction) action, {
+    required String sourceTag,
+    required String collection,
+    String? docId,
+  }) async {
+    await beforeTx();
+    return action(_InlineTransaction(this));
+  }
+}
+
+class _InlineTransaction implements FirestoreTransaction {
+  _InlineTransaction(this._client);
+
+  final FakeFirestoreClient _client;
+
+  Map<String, Map<String, dynamic>> _col(String collection) =>
+      _client.docs.putIfAbsent(collection, () => <String, Map<String, dynamic>>{});
+
+  @override
+  Future<Map<String, dynamic>?> getDoc(String collection, String id) async => _col(collection)[id];
+
+  @override
+  void deleteDoc(String collection, String id) => _col(collection).remove(id);
+
+  @override
+  void setDoc(String collection, String id, Map<String, dynamic> data, {bool merge = false}) {
+    _col(collection)[id] = Map<String, dynamic>.of(data);
+  }
+
+  @override
+  void updateDoc(String collection, String id, Map<String, dynamic> data) {
+    _col(collection)[id]?.addAll(data);
+  }
 }
