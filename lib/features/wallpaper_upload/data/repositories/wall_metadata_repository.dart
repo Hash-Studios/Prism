@@ -22,9 +22,11 @@ class WallMetadataRepositoryImpl implements WallMetadataRepository {
     required WallMetadataOwner Function() owner,
     WallMetadataCaller? caller,
     Future<void> Function()? invalidateCaches,
+    void Function(String wallDocId, Map<String, dynamic> rawContext)? onResubmissionContext,
   }) : _owner = owner,
        _call = caller ?? _callable,
-       _invalidateCaches = invalidateCaches;
+       _invalidateCaches = invalidateCaches,
+       _onResubmissionContext = onResubmissionContext;
 
   factory WallMetadataRepositoryImpl.fromGetIt() => WallMetadataRepositoryImpl(
     getIt<FirestoreClient>(),
@@ -41,6 +43,7 @@ class WallMetadataRepositoryImpl implements WallMetadataRepository {
   final WallMetadataOwner Function() _owner;
   final WallMetadataCaller _call;
   final Future<void> Function()? _invalidateCaches;
+  final void Function(String wallDocId, Map<String, dynamic> rawContext)? _onResubmissionContext;
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions
@@ -221,6 +224,7 @@ class WallMetadataRepositoryImpl implements WallMetadataRepository {
         final Object? value = contexts[id];
         if (value == null) continue;
         final Map<String, dynamic> row = _map(value);
+        _onResubmissionContext?.call(id, row);
         final Object? attempt = row['attempt'];
         if (row['verified'] == true && attempt is int && attempt >= 1 && attempt <= 3) {
           result[id] = WallResubmissionContext(

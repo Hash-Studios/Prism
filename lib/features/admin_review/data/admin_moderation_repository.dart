@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_functions.dart';
@@ -17,20 +19,45 @@ import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:injectable/injectable.dart';
 
+typedef _CachedReviewContext = ({
+  String? wallRevision,
+  String? rejectionRevision,
+  String? rejectionOperationId,
+  bool hasAdmittedChild,
+  DateTime cachedAt,
+});
+
 @lazySingleton
 class AdminModerationRepository {
-  AdminModerationRepository(this._client) : _call = _callable;
+  AdminModerationRepository(this._client) : _call = _callable, _now = DateTime.now;
 
-  AdminModerationRepository.withCaller(this._client, this._call);
+  AdminModerationRepository.withCaller(this._client, this._call, {DateTime Function()? clock})
+    : _now = clock ?? DateTime.now;
+
+  static const Duration _reviewContextTtl = Duration(minutes: 5);
+  static const int _maxCachedReviewContexts = 500;
+  static const int _prewarmBatchSize = 50;
 
   final FirestoreClient _client;
   final WallMetadataCaller _call;
+  final DateTime Function() _now;
   final Map<String, String> _rejectionOperations = <String, String>{};
   final Map<String, ({String operationId, String revision, String reason})> _rejectionRequests = {};
   final Map<String, ({String operationId, String revision})> _undoRequests = {};
+  final LinkedHashMap<String, _CachedReviewContext> _reviewContextCache = LinkedHashMap<String, _CachedReviewContext>();
+  final Map<String, Future<void>> _inFlightPrewarms = <String, Future<void>>{};
+  List<FirestoreDocument>? _latestPendingWalls;
+
+  /// Most recent pending walls snapshot emitted by [watchPendingWalls], or empty if none yet.
+  List<FirestoreDocument> get cachedPendingWalls => _latestPendingWalls ?? const <FirestoreDocument>[];
 
   late final WallMetadataActions metadataActions = WallMetadataActions(
-    WallMetadataRepositoryImpl(_client, owner: () => (uid: '', email: ''), caller: _call),
+    WallMetadataRepositoryImpl(
+      _client,
+      owner: () => (uid: '', email: ''),
+      caller: _call,
+      onResubmissionContext: _cacheRawReviewContext,
+    ),
   );
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
@@ -39,6 +66,94 @@ class AdminModerationRepository {
               .call<Object?>(data))
           .data;
 
+  void _cacheRawReviewContext(String wallDocId, Map<String, dynamic> rawContext) {
+    if (wallDocId.isEmpty) return;
+    final Object? wallRevision = rawContext['wallRevision'];
+    final Object? rejectionRevision = rawContext['rejectionRevision'];
+    final Object? rejectionOperationId = rawContext['rejectionOperationId'];
+    _reviewContextCache.remove(wallDocId);
+    _reviewContextCache[wallDocId] = (
+      wallRevision: wallRevision is String && wallRevision.isNotEmpty ? wallRevision : null,
+      rejectionRevision: rejectionRevision is String && rejectionRevision.isNotEmpty ? rejectionRevision : null,
+      rejectionOperationId: rejectionOperationId is String && rejectionOperationId.isNotEmpty
+          ? rejectionOperationId
+          : null,
+      hasAdmittedChild: rawContext['hasAdmittedChild'] == true,
+      cachedAt: _now(),
+    );
+    while (_reviewContextCache.length > _maxCachedReviewContexts) {
+      _reviewContextCache.remove(_reviewContextCache.keys.first);
+    }
+  }
+
+  _CachedReviewContext? _cachedReviewContext(String wallDocId) {
+    final _CachedReviewContext? entry = _reviewContextCache[wallDocId];
+    if (entry == null) return null;
+    if (_now().difference(entry.cachedAt) > _reviewContextTtl) {
+      _reviewContextCache.remove(wallDocId);
+      return null;
+    }
+    _reviewContextCache.remove(wallDocId);
+    _reviewContextCache[wallDocId] = entry;
+    return entry;
+  }
+
+  /// Best-effort prewarm of review contexts (wallRevision / rejectionRevision) in batches of 50.
+  /// Deduplicates in-flight requests per wall ID and swallows errors so callers stay non-blocking.
+  Future<void> prewarmReviewContexts(Iterable<String> wallDocIds) async {
+    final List<Future<void>> pendingFutures = <Future<void>>[];
+    final List<String> toFetch = <String>[];
+    final Set<String> seen = <String>{};
+
+    for (final String id in wallDocIds) {
+      if (id.isEmpty || !seen.add(id)) continue;
+      if (_cachedReviewContext(id) != null) continue;
+      final Future<void>? inFlight = _inFlightPrewarms[id];
+      if (inFlight != null) {
+        pendingFutures.add(inFlight);
+        continue;
+      }
+      toFetch.add(id);
+    }
+
+    for (int start = 0; start < toFetch.length; start += _prewarmBatchSize) {
+      final List<String> chunk = toFetch.skip(start).take(_prewarmBatchSize).toList(growable: false);
+      final Future<void> chunkFuture = _fetchAndCacheContextsBestEffort(chunk);
+      for (final String id in chunk) {
+        _inFlightPrewarms[id] = chunkFuture;
+      }
+      pendingFutures.add(
+        chunkFuture.whenComplete(() {
+          for (final String id in chunk) {
+            if (identical(_inFlightPrewarms[id], chunkFuture)) {
+              _inFlightPrewarms.remove(id);
+            }
+          }
+        }),
+      );
+    }
+
+    if (pendingFutures.isNotEmpty) {
+      await Future.wait<void>(pendingFutures);
+    }
+  }
+
+  Future<void> _fetchAndCacheContextsBestEffort(List<String> ids) async {
+    try {
+      final Object? raw = await _call('getWallResubmissionContext', <String, Object?>{'wallDocIds': ids});
+      if (raw is! Map || raw['contexts'] is! Map) return;
+      final Map<Object?, Object?> contexts = raw['contexts'] as Map<Object?, Object?>;
+      for (final String id in ids) {
+        final Object? entry = contexts[id];
+        if (entry is Map) {
+          _cacheRawReviewContext(id, Map<String, dynamic>.from(entry));
+        }
+      }
+    } catch (error, stackTrace) {
+      logger.w('Prewarm review contexts failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+    }
+  }
+
   Future<Map<String, dynamic>> _reviewContext(String id) async {
     final Object? raw = await _call('getWallResubmissionContext', <String, Object?>{
       'wallDocIds': <String>[id],
@@ -46,7 +161,9 @@ class AdminModerationRepository {
     if (raw is! Map || raw['contexts'] is! Map || (raw['contexts'] as Map)[id] is! Map) {
       throw StateError('wall-review-context-unavailable');
     }
-    return Map<String, dynamic>.from((raw['contexts'] as Map)[id] as Map);
+    final Map<String, dynamic> context = Map<String, dynamic>.from((raw['contexts'] as Map)[id] as Map);
+    _cacheRawReviewContext(id, context);
+    return context;
   }
 
   static const int _reviewQueueLimit = 100;
@@ -66,7 +183,13 @@ class AdminModerationRepository {
           ),
           _toDocument,
         )
-        .map((List<FirestoreDocument> walls) => walls.where((wall) => !isInDrop(wall)).toList(growable: false));
+        .map((List<FirestoreDocument> walls) {
+          final List<FirestoreDocument> filtered = List<FirestoreDocument>.unmodifiable(
+            walls.where((FirestoreDocument wall) => !isInDrop(wall)),
+          );
+          _latestPendingWalls = filtered;
+          return filtered;
+        });
   }
 
   /// Approved walls that wait for their release time. They stay in the `review == false` queue until they go live.
@@ -106,6 +229,21 @@ class AdminModerationRepository {
       return false;
     }
     await rejectWall(wall, reason: reason);
+    return true;
+  }
+
+  /// Fast path for callers that already loaded the wall document (e.g. report preview cards),
+  /// avoiding an extra `getById` round-trip. Falls back to [rejectWallByFirestoreDocumentId]
+  /// when [knownWallData] is null.
+  Future<bool> rejectWallByDocIdWithKnownData(
+    String wallDocId, {
+    required String reason,
+    Map<String, dynamic>? knownWallData,
+  }) async {
+    if (knownWallData == null) {
+      return rejectWallByFirestoreDocumentId(wallDocId, reason: reason);
+    }
+    await rejectWall(FirestoreDocument(wallDocId, knownWallData), reason: reason);
     return true;
   }
 
@@ -163,6 +301,12 @@ class AdminModerationRepository {
       collection: FirebaseCollections.walls,
       docId: wall.id,
     );
+    _reviewContextCache.remove(wall.id);
+    if (!scheduled && _latestPendingWalls != null) {
+      _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
+        _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wall.id),
+      );
+    }
     final Object? requestId = wall.data()['requestId'];
     if (requestId is String && requestId.isNotEmpty) {
       analytics.track(
@@ -176,10 +320,20 @@ class AdminModerationRepository {
 
   Future<void> rejectWall(FirestoreDocument wall, {required String reason}) async {
     var request = _rejectionRequests[wall.id];
+    bool usedCachedRevision = false;
     if (request == null || request.reason != reason) {
-      final Map<String, dynamic> context = await _reviewContext(wall.id);
-      final Object? revision = context['wallRevision'];
-      if (revision is! String) throw StateError('wall-review-conflict');
+      final _CachedReviewContext? cached = _cachedReviewContext(wall.id);
+      final String? cachedRevision = cached?.wallRevision;
+      final String revision;
+      if (cachedRevision != null) {
+        revision = cachedRevision;
+        usedCachedRevision = true;
+      } else {
+        final Map<String, dynamic> context = await _reviewContext(wall.id);
+        final Object? rawRevision = context['wallRevision'];
+        if (rawRevision is! String) throw StateError('wall-review-conflict');
+        revision = rawRevision;
+      }
       request = (operationId: newWallMetadataOperationId(), revision: revision, reason: reason);
       _rejectionRequests[wall.id] = request;
     }
@@ -193,13 +347,51 @@ class AdminModerationRepository {
         'reason': reason,
       });
     } on cf.FirebaseFunctionsException catch (error) {
-      if (error.code == 'aborted' || error.code == 'failed-precondition') _rejectionRequests.remove(wall.id);
-      rethrow;
+      final bool isConflict = error.code == 'aborted' || error.code == 'failed-precondition';
+      if (isConflict) {
+        _rejectionRequests.remove(wall.id);
+        _reviewContextCache.remove(wall.id);
+      }
+      if (isConflict && usedCachedRevision) {
+        final Map<String, dynamic> freshContext = await _reviewContext(wall.id);
+        final Object? freshRevision = freshContext['wallRevision'];
+        if (freshRevision is! String) throw StateError('wall-review-conflict');
+        final ({String operationId, String revision, String reason}) retryRequest = (
+          operationId: newWallMetadataOperationId(),
+          revision: freshRevision,
+          reason: reason,
+        );
+        _rejectionRequests[wall.id] = retryRequest;
+        try {
+          await _call('rejectWallForReview', <String, Object?>{
+            'wallDocId': wall.id,
+            'expectedWallRevision': retryRequest.revision,
+            'expectedReview': wall.review,
+            'rejectionOperationId': retryRequest.operationId,
+            'reason': reason,
+          });
+        } on cf.FirebaseFunctionsException catch (retryError) {
+          if (retryError.code == 'aborted' || retryError.code == 'failed-precondition') {
+            _rejectionRequests.remove(wall.id);
+            _reviewContextCache.remove(wall.id);
+          }
+          rethrow;
+        }
+        request = retryRequest;
+      } else {
+        rethrow;
+      }
     }
     _rejectionOperations[wall.id] = request.operationId;
     _rejectionRequests.remove(wall.id);
     _undoRequests.remove(wall.id);
-    _client.invalidateQueryCache();
+    _reviewContextCache.remove(wall.id);
+    if (_latestPendingWalls != null) {
+      _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
+        _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wall.id),
+      );
+    }
+    _client.invalidateQueryCache(collection: FirebaseCollections.walls);
 
     final Map<String, dynamic>? notification = _notification(
       email: wall.email,
@@ -224,27 +416,81 @@ class AdminModerationRepository {
   /// Restores the committed rejection, never the stale queue card, and never overwrites a live wall.
   Future<void> undoRejectWall(FirestoreDocument wall) async {
     var request = _undoRequests[wall.id];
+    bool usedCachedRevision = false;
     if (request == null) {
       final String? rejectedOperation = _rejectionOperations[wall.id];
       if (rejectedOperation == null) throw StateError('wall-undo-conflict');
-      final Map<String, dynamic> context = await _reviewContext(wall.id);
-      final Object? revision = context['rejectionRevision'];
-      if (revision is! String ||
-          context['wallRevision'] != null ||
-          context['hasAdmittedChild'] == true ||
-          context['rejectionOperationId'] != rejectedOperation) {
-        throw StateError('wall-undo-conflict');
+      final _CachedReviewContext? cached = _cachedReviewContext(wall.id);
+      final String? cachedRevision = cached?.rejectionRevision;
+      if (cached != null &&
+          cachedRevision != null &&
+          cached.wallRevision == null &&
+          !cached.hasAdmittedChild &&
+          cached.rejectionOperationId == rejectedOperation) {
+        request = (operationId: newWallMetadataOperationId(), revision: cachedRevision);
+        usedCachedRevision = true;
+      } else {
+        final Map<String, dynamic> context = await _reviewContext(wall.id);
+        final Object? revision = context['rejectionRevision'];
+        if (revision is! String ||
+            context['wallRevision'] != null ||
+            context['hasAdmittedChild'] == true ||
+            context['rejectionOperationId'] != rejectedOperation) {
+          throw StateError('wall-undo-conflict');
+        }
+        request = (operationId: newWallMetadataOperationId(), revision: revision);
       }
-      request = (operationId: newWallMetadataOperationId(), revision: revision);
       _undoRequests[wall.id] = request;
     }
-    await _call('undoWallRejection', <String, Object?>{
-      'wallDocId': wall.id,
-      'expectedRejectionRevision': request.revision,
-      'operationId': request.operationId,
-    });
+    try {
+      await _call('undoWallRejection', <String, Object?>{
+        'wallDocId': wall.id,
+        'expectedRejectionRevision': request.revision,
+        'operationId': request.operationId,
+      });
+    } on cf.FirebaseFunctionsException catch (error) {
+      final bool isConflict = error.code == 'aborted' || error.code == 'failed-precondition';
+      if (isConflict) {
+        _undoRequests.remove(wall.id);
+        _reviewContextCache.remove(wall.id);
+      }
+      if (isConflict && usedCachedRevision) {
+        final String? rejectedOperation = _rejectionOperations[wall.id];
+        if (rejectedOperation == null) throw StateError('wall-undo-conflict');
+        final Map<String, dynamic> freshContext = await _reviewContext(wall.id);
+        final Object? freshRevision = freshContext['rejectionRevision'];
+        if (freshRevision is! String ||
+            freshContext['wallRevision'] != null ||
+            freshContext['hasAdmittedChild'] == true ||
+            freshContext['rejectionOperationId'] != rejectedOperation) {
+          throw StateError('wall-undo-conflict');
+        }
+        final ({String operationId, String revision}) retryRequest = (
+          operationId: newWallMetadataOperationId(),
+          revision: freshRevision,
+        );
+        _undoRequests[wall.id] = retryRequest;
+        try {
+          await _call('undoWallRejection', <String, Object?>{
+            'wallDocId': wall.id,
+            'expectedRejectionRevision': retryRequest.revision,
+            'operationId': retryRequest.operationId,
+          });
+        } on cf.FirebaseFunctionsException catch (retryError) {
+          if (retryError.code == 'aborted' || retryError.code == 'failed-precondition') {
+            _undoRequests.remove(wall.id);
+            _reviewContextCache.remove(wall.id);
+          }
+          rethrow;
+        }
+      } else {
+        rethrow;
+      }
+    }
     _rejectionRequests.remove(wall.id);
-    _client.invalidateQueryCache();
+    _undoRequests.remove(wall.id);
+    _reviewContextCache.remove(wall.id);
+    _client.invalidateQueryCache(collection: FirebaseCollections.walls);
   }
 
   /// Sets a Studio wall aside for the next weekly Drop. The planner picks it up on Monday.
@@ -266,22 +512,25 @@ class AdminModerationRepository {
       collection: FirebaseCollections.walls,
       docId: wall.id,
     );
+    _reviewContextCache.remove(wall.id);
   }
 
-  Future<void> undoReserveWallForDrop(FirestoreDocument wall) {
-    return _client.updateDoc(FirebaseCollections.walls, wall.id, <String, dynamic>{
+  Future<void> undoReserveWallForDrop(FirestoreDocument wall) async {
+    await _client.updateDoc(FirebaseCollections.walls, wall.id, <String, dynamic>{
       'dropReserved': false,
     }, sourceTag: 'admin_review.undo_reserve_wall_for_drop');
+    _reviewContextCache.remove(wall.id);
   }
 
   /// Overrides the Depth Effect tier the detector chose. Only admins and the server write `walls.depth`.
-  Future<void> setDepthTier(FirestoreDocument wall, WallDepthTier tier) {
-    return _client.updateDoc(
+  Future<void> setDepthTier(FirestoreDocument wall, WallDepthTier tier) async {
+    await _client.updateDoc(
       FirebaseCollections.walls,
       wall.id,
       depthOverrideUpdate(wall, tier),
       sourceTag: 'admin_review.set_depth_tier',
     );
+    _reviewContextCache.remove(wall.id);
   }
 
   /// Takes a public folder out of the discover lists, or puts it back. The folder stays public by link.
@@ -290,8 +539,8 @@ class AdminModerationRepository {
   }
 
   /// Sends an approved wall back to review with the values it had before approval.
-  Future<void> undoApproveWall(FirestoreDocument wall) {
-    return _client.updateDoc(FirebaseCollections.walls, wall.id, <String, dynamic>{
+  Future<void> undoApproveWall(FirestoreDocument wall) async {
+    await _client.updateDoc(FirebaseCollections.walls, wall.id, <String, dynamic>{
       'review': false,
       'releaseApprovedAt': FirestoreSentinels.delete(),
       'collections': wall.collections,
@@ -301,6 +550,7 @@ class AdminModerationRepository {
         'streak_shop_coin_cost': wall.payload['streak_shop_coin_cost'],
       if (wall.payload['createdAt'] != null) 'createdAt': wall.payload['createdAt'],
     }, sourceTag: 'admin_review.undo_approve_wall');
+    _reviewContextCache.remove(wall.id);
   }
 
   static Map<String, dynamic>? _notification({
