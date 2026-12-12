@@ -103,5 +103,44 @@ void main() {
       expect(calledIds, <String>['w1', 'w3', 'w4', 'w5', 'w6']);
       expect(streamed, <(String, String)>[('w3', 'Abstract'), ('w1', 'Amoled'), ('w6', 'Space')]);
     });
+
+    test('stops dispatching new RPCs and skips callbacks once isCancelled returns true', () async {
+      final FakeFirestoreClient client = FakeFirestoreClient();
+      final Map<String, Completer<Object?>> completers = <String, Completer<Object?>>{};
+      final List<String> calledIds = <String>[];
+      bool cancelled = false;
+
+      final ReviewBatchRepository repo = ReviewBatchRepository.withCaller(client, (
+        String name,
+        Map<String, Object?> data,
+      ) {
+        final String wallId = data['wallId']! as String;
+        calledIds.add(wallId);
+        return completers.putIfAbsent(wallId, Completer<Object?>.new).future;
+      });
+
+      final List<FirestoreDocument> walls = <FirestoreDocument>[
+        for (int i = 1; i <= 6; i++) FirestoreDocument('w$i', const <String, dynamic>{'category': 'General'}),
+      ];
+
+      final List<(String, String)> streamed = <(String, String)>[];
+      final Future<void> run = repo.categorizeWalls(
+        walls,
+        maxConcurrency: 2,
+        isCancelled: () => cancelled,
+        onCategorized: (String id, String category) => streamed.add((id, category)),
+      );
+
+      await Future<void>.delayed(Duration.zero);
+      expect(calledIds, <String>['w1', 'w2']);
+
+      cancelled = true;
+      completers['w1']!.complete(<String, Object?>{'category': 'Abstract'});
+      completers['w2']!.complete(<String, Object?>{'category': 'Amoled'});
+      await run;
+
+      expect(calledIds, <String>['w1', 'w2']);
+      expect(streamed, isEmpty);
+    });
   });
 }

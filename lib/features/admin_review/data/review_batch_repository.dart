@@ -57,8 +57,10 @@ class ReviewBatchRepository {
   Future<void> categorizeWalls(
     List<FirestoreDocument> walls, {
     void Function(String wallId, String category)? onCategorized,
+    bool Function()? isCancelled,
     int maxConcurrency = 4,
   }) async {
+    if (isCancelled?.call() == true) return;
     final List<FirestoreDocument> pending = <FirestoreDocument>[
       for (final FirestoreDocument wall in walls)
         if (_needsCategorization(wall)) wall,
@@ -72,11 +74,13 @@ class ReviewBatchRepository {
 
     Future<void> worker() async {
       while (true) {
+        if (isCancelled?.call() == true) break;
         final int index = nextIndex++;
         if (index >= pending.length) return;
         final FirestoreDocument wall = pending[index];
         try {
           final Object? data = await _call('categorizeWallpaper', <String, Object?>{'wallId': wall.id});
+          if (isCancelled?.call() == true) break;
           if (onCategorized != null && data is Map) {
             final Object? rawCategory = data['category'];
             if (rawCategory is String && rawCategory.isNotEmpty) {

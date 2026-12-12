@@ -54,6 +54,10 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   final Map<String, Future<void>> _wallOps = <String, Future<void>>{};
   final Map<String, int> _wallOpToken = <String, int>{};
   final Map<String, int> _wallDepthToken = <String, int>{};
+  final Map<String, ({bool hasDepth, Object? value})> _confirmedDepthByWallId =
+      <String, ({bool hasDepth, Object? value})>{};
+  final Map<String, int> _inFlightDepthCount = <String, int>{};
+  final Set<String> _prewarmedIds = <String>{};
   final Map<UndoableAction, _ForwardOpState> _forwardOps = Map<UndoableAction, _ForwardOpState>.identity();
 
   ReviewBatchBloc(this._repository, this._moderation) : super(const ReviewBatchState()) {
@@ -93,6 +97,8 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     _exhaustedServer = false;
     _lastWallId = null;
     _forwardOps.clear();
+    _confirmedDepthByWallId.clear();
+    _inFlightDepthCount.clear();
 
     final List<FirestoreDocument> seeded = _moderation.cachedPendingWalls
         .where((FirestoreDocument wall) => !isInDrop(wall) && !AdminModerationRepository.awaitsRelease(wall))
@@ -184,6 +190,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       _repository
           .categorizeWalls(
             walls,
+            isCancelled: () => isClosed || gen != _loadGeneration,
             onCategorized: (String wallId, String category) {
               if (!isClosed && gen == _loadGeneration) {
                 add(_ReviewBatchWallCategorized(gen, wallId, category));
@@ -192,9 +199,13 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
           )
           .catchError((Object _) {}),
     );
-    unawaited(
-      _moderation.prewarmReviewContexts(walls.map((FirestoreDocument wall) => wall.id)).catchError((Object _) {}),
-    );
+    final List<String> toPrewarm = <String>[
+      for (final FirestoreDocument wall in walls)
+        if (_prewarmedIds.add(wall.id)) wall.id,
+    ];
+    if (toPrewarm.isNotEmpty) {
+      unawaited(_moderation.prewarmReviewContexts(toPrewarm).catchError((Object _) {}));
+    }
     _watchLiveWallsIfNeeded(walls);
   }
 
@@ -263,6 +274,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   void _onSwipeApproved(ReviewBatchSwipeApproved event, Emitter<ReviewBatchState> emit) {
     if (state.isBusy || state.currentIndex >= state.walls.length) return;
     final FirestoreDocument currentWall = state.walls[state.currentIndex];
+    if (event.wallId != null && currentWall.id != event.wallId) return;
     if (!_canApprove(currentWall)) return;
     _commitOptimisticSwipe(
       wall: currentWall,
@@ -283,6 +295,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   void _onSwipeRejected(ReviewBatchSwipeRejected event, Emitter<ReviewBatchState> emit) {
     if (state.isBusy || state.currentIndex >= state.walls.length) return;
     final FirestoreDocument currentWall = state.walls[state.currentIndex];
+    if (event.wallId != null && currentWall.id != event.wallId) return;
     _commitOptimisticSwipe(
       wall: currentWall,
       action: ReviewAction.reject,
@@ -295,6 +308,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
   void _onSwipeReserved(ReviewBatchSwipeReserved event, Emitter<ReviewBatchState> emit) {
     if (state.isBusy || state.currentIndex >= state.walls.length) return;
     final FirestoreDocument currentWall = state.walls[state.currentIndex];
+    if (event.wallId != null && currentWall.id != event.wallId) return;
     if (!canReserveForDrop(currentWall)) return;
     _commitOptimisticSwipe(
       wall: currentWall,
@@ -402,6 +416,15 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     if (index < 0) return;
 
     final FirestoreDocument previousWall = state.walls[index];
+    final int inFlight = _inFlightDepthCount[previousWall.id] ?? 0;
+    if (inFlight == 0) {
+      _confirmedDepthByWallId[previousWall.id] = (
+        hasDepth: previousWall.payload.containsKey('depth'),
+        value: previousWall.payload['depth'],
+      );
+    }
+    _inFlightDepthCount[previousWall.id] = inFlight + 1;
+
     final FirestoreDocument updatedWall = withDepthOverride(previousWall, event.tier);
     final int depthToken = (_wallDepthToken[previousWall.id] ?? 0) + 1;
     _wallDepthToken[previousWall.id] = depthToken;
@@ -416,7 +439,14 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
         try {
           await _moderation.setDepthTier(previousWall, event.tier);
           if (!isClosed && gen == _loadGeneration) {
-            add(_ReviewBatchDepthSettled(loadGeneration: gen, wallId: previousWall.id, depthToken: depthToken));
+            add(
+              _ReviewBatchDepthSettled(
+                loadGeneration: gen,
+                wallId: previousWall.id,
+                depthToken: depthToken,
+                committedDepth: updatedWall.payload['depth'],
+              ),
+            );
           }
         } catch (e) {
           if (!isClosed && gen == _loadGeneration) {
@@ -425,7 +455,6 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
                 loadGeneration: gen,
                 wallId: previousWall.id,
                 depthToken: depthToken,
-                previousWall: previousWall,
                 errorMessage: 'Failed to set Depth Effect: $e',
               ),
             );
@@ -437,21 +466,38 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
   void _onDepthSettled(_ReviewBatchDepthSettled event, Emitter<ReviewBatchState> emit) {
     if (event.loadGeneration != _loadGeneration) return;
+    final int remaining = (_inFlightDepthCount[event.wallId] ?? 1) - 1;
+    if (remaining <= 0) {
+      _inFlightDepthCount.remove(event.wallId);
+    } else {
+      _inFlightDepthCount[event.wallId] = remaining;
+    }
+
     if (event.errorMessage == null) {
+      if (remaining > 0) {
+        _confirmedDepthByWallId[event.wallId] = (hasDepth: true, value: event.committedDepth);
+      } else {
+        _confirmedDepthByWallId.remove(event.wallId);
+      }
       if (state.status == ReviewBatchStatus.error) {
         emit(state.copyWith(status: ReviewBatchStatus.loaded, clearErrorMessage: true));
       }
       return;
     }
 
+    final ({bool hasDepth, Object? value})? confirmed = _confirmedDepthByWallId[event.wallId];
+    if (remaining <= 0) {
+      _confirmedDepthByWallId.remove(event.wallId);
+    }
+
     List<FirestoreDocument> updatedWalls = state.walls;
-    if (_wallDepthToken[event.wallId] == event.depthToken && event.previousWall != null) {
+    if (_wallDepthToken[event.wallId] == event.depthToken && confirmed != null) {
       final int index = state.walls.indexWhere((FirestoreDocument candidate) => candidate.id == event.wallId);
       if (index >= 0) {
         final FirestoreDocument current = state.walls[index];
         final Map<String, dynamic> revertedPayload = Map<String, dynamic>.of(current.payload);
-        if (event.previousWall!.payload.containsKey('depth')) {
-          revertedPayload['depth'] = event.previousWall!.payload['depth'];
+        if (confirmed.hasDepth) {
+          revertedPayload['depth'] = confirmed.value;
         } else {
           revertedPayload.remove('depth');
         }
@@ -472,6 +518,8 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
   void _onSwipeSkipped(ReviewBatchSwipeSkipped event, Emitter<ReviewBatchState> emit) {
     if (state.isBusy || state.currentIndex >= state.walls.length) return;
+    final FirestoreDocument currentWall = state.walls[state.currentIndex];
+    if (event.wallId != null && currentWall.id != event.wallId) return;
     emit(state.copyWith(currentIndex: state.currentIndex + 1));
     _maybePrefetchNextBatch();
   }
@@ -485,7 +533,8 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     if (opState != null) {
       opState.supersededByUndo = true;
     }
-    _nextWallOpToken(lastAction.wall.id);
+    final int preUndoIndex = state.currentIndex;
+    final int undoToken = _nextWallOpToken(lastAction.wall.id);
     final int gen = _loadGeneration;
     _actionsDeltaSinceSeed++;
 
@@ -526,7 +575,15 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
           }
         } catch (e) {
           if (!isClosed && gen == _loadGeneration) {
-            add(_ReviewBatchUndoFailed(gen, 'Failed to undo: $e'));
+            add(
+              _ReviewBatchUndoFailed(
+                loadGeneration: gen,
+                wallId: lastAction.wall.id,
+                undoToken: undoToken,
+                preUndoIndex: preUndoIndex,
+                errorMessage: 'Failed to undo: $e',
+              ),
+            );
           }
         }
       }),
@@ -535,7 +592,39 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
 
   void _onUndoFailed(_ReviewBatchUndoFailed event, Emitter<ReviewBatchState> emit) {
     if (event.loadGeneration != _loadGeneration) return;
-    emit(state.copyWith(status: ReviewBatchStatus.error, errorMessage: event.errorMessage, isBusy: false));
+    if (_wallOpToken[event.wallId] != event.undoToken) {
+      emit(state.copyWith(status: ReviewBatchStatus.error, errorMessage: event.errorMessage, isBusy: false));
+      return;
+    }
+
+    _actionsDeltaSinceSeed--;
+    final int nextTotalPending = state.totalPending > 0 ? state.totalPending - 1 : 0;
+    int nextIndex = state.currentIndex;
+    List<FirestoreDocument> updatedWalls = state.walls;
+
+    if (state.currentWall?.id == event.wallId) {
+      final int targetIndex = event.preUndoIndex > state.currentIndex ? event.preUndoIndex : state.currentIndex + 1;
+      nextIndex = targetIndex.clamp(0, state.walls.length);
+    } else {
+      final int upcomingIndex = state.walls.indexWhere(
+        (FirestoreDocument wall) => wall.id == event.wallId,
+        state.currentIndex.clamp(0, state.walls.length),
+      );
+      if (upcomingIndex >= 0) {
+        updatedWalls = List<FirestoreDocument>.of(state.walls)..removeAt(upcomingIndex);
+      }
+    }
+
+    emit(
+      state.copyWith(
+        status: ReviewBatchStatus.error,
+        walls: updatedWalls,
+        currentIndex: nextIndex,
+        totalPending: nextTotalPending,
+        errorMessage: event.errorMessage,
+        isBusy: false,
+      ),
+    );
   }
 
   void _maybePrefetchNextBatch() {
@@ -592,15 +681,33 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
     _isPrefetching = false;
     _actionsDeltaSinceSeed = 0;
     _forwardOps.clear();
+    _confirmedDepthByWallId.clear();
+    _inFlightDepthCount.clear();
 
     emit(state.copyWith(status: ReviewBatchStatus.loading, clearErrorMessage: true, isBusy: true));
 
+    bool emittedLoaded = false;
+    int? resolvedCount;
+    unawaited(
+      _repository.getPendingWallsCount().then(
+        (int count) {
+          resolvedCount = count;
+          if (emittedLoaded && !isClosed && gen == _loadGeneration) {
+            add(_ReviewBatchCountSynced(gen, count));
+          }
+        },
+        onError: (Object _) {
+          // Best-effort count refresh; keep batch-derived count.
+        },
+      ),
+    );
+
     try {
       final List<FirestoreDocument> walls = await _repository.fetchPendingWallsBatch(startAfterDocId: lastWallId);
-      final int totalPending = await _repository.getPendingWallsCount();
       if (gen != _loadGeneration) return;
       if (walls.isNotEmpty) _lastWallId = walls.last.id;
       _exhaustedServer = walls.length < ReviewBatchRepository.defaultBatchSize;
+      emittedLoaded = walls.isNotEmpty;
 
       emit(
         state.copyWith(
@@ -608,7 +715,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
           walls: walls,
           currentIndex: 0,
           undoStack: const <UndoableAction>[],
-          totalPending: totalPending,
+          totalPending: walls.isEmpty ? (resolvedCount ?? 0) : (resolvedCount ?? walls.length),
           clearErrorMessage: true,
           isBusy: false,
         ),

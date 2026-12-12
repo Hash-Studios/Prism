@@ -799,15 +799,15 @@ void main() {
     expect(bloc.state.walls, isEmpty);
   });
 
-  test('a failed next-page count cannot advance past an unseen page', () async {
+  test('a failed next-page batch fetch cannot advance past an unseen page', () async {
     await loaded();
     bloc.add(const ReviewBatchSwipeSkipped());
     await pumpEventQueue();
-    bool failCount = true;
+    bool failBatch = true;
     client.onQuery = (spec) {
-      if (spec.sourceTag == 'review_batch.pending_count' && failCount) {
-        failCount = false;
-        throw StateError('count unavailable');
+      if (spec.sourceTag == 'review_batch.pending_walls' && failBatch) {
+        failBatch = false;
+        throw StateError('batch unavailable');
       }
       return <FakeDocRow>[(id: spec.startAfterDocId == 'w2' ? 'w3' : 'w2', data: Map<String, dynamic>.of(original))];
     };
@@ -817,6 +817,245 @@ void main() {
     bloc.add(const ReviewBatchNextBatchRequested());
     await pumpEventQueue();
     expect(bloc.state.currentWall?.id, 'w2');
+  });
+
+  test('next batch emits loaded in parallel without blocking on slow or failing pending count', () async {
+    final Completer<void> countGate = Completer<void>();
+    bool failNextCount = false;
+    final _AsyncCountClient asyncClient = _AsyncCountClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{
+          'w1': Map<String, dynamic>.of(original),
+          'w2': Map<String, dynamic>.of(original),
+          'w3': Map<String, dynamic>.of(original),
+        },
+      },
+      countFuture: () async {
+        await countGate.future;
+        if (failNextCount) throw StateError('count unavailable');
+        return <FakeDocRow>[for (int i = 0; i < 12; i++) (id: 'p$i', data: Map<String, dynamic>.of(original))];
+      },
+    );
+    asyncClient.onQuery = (spec) {
+      if (spec.startAfterDocId == null) {
+        return <FakeDocRow>[(id: 'w1', data: Map<String, dynamic>.of(original))];
+      }
+      return <FakeDocRow>[
+        (id: 'w2', data: Map<String, dynamic>.of(original)),
+        (id: 'w3', data: Map<String, dynamic>.of(original)),
+      ];
+    };
+
+    final ReviewBatchBloc parallelBloc = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(asyncClient, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(asyncClient, FakeReviewCallables(asyncClient.docs).call),
+    );
+    addTearDown(parallelBloc.close);
+
+    parallelBloc.add(const ReviewBatchLoadRequested());
+    await parallelBloc.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    parallelBloc.add(const ReviewBatchSwipeSkipped());
+    await pumpEventQueue();
+    expect(parallelBloc.state.hasMoreWalls, isFalse);
+
+    // Next batch resolves immediately while countGate is still pending.
+    parallelBloc.add(const ReviewBatchNextBatchRequested());
+    final ReviewBatchState nextLoaded = await parallelBloc.stream.firstWhere(
+      (s) => s.status == ReviewBatchStatus.loaded && s.currentWall?.id == 'w2',
+    );
+    expect(nextLoaded.isBusy, isFalse);
+    expect(nextLoaded.walls.map((w) => w.id), <String>['w2', 'w3']);
+    expect(nextLoaded.totalPending, 2);
+
+    // Swipe w2 before the background count returns; late count 12 adjusts to 11.
+    parallelBloc.add(const ReviewBatchSwipeApproved(wallId: 'w2'));
+    await pumpEventQueue();
+    expect(parallelBloc.state.totalPending, 1);
+
+    countGate.complete();
+    await parallelBloc.drainPendingOperations();
+    await pumpEventQueue();
+    expect(parallelBloc.state.totalPending, 11);
+
+    // A failing count on a subsequent next-batch still emits loaded cleanly.
+    failNextCount = true;
+    parallelBloc.add(const ReviewBatchSwipeSkipped(wallId: 'w3'));
+    await pumpEventQueue();
+    parallelBloc.add(const ReviewBatchNextBatchRequested());
+    await pumpEventQueue();
+    expect(parallelBloc.state.status, ReviewBatchStatus.loaded);
+    expect(parallelBloc.state.currentWall?.id, 'w2');
+  });
+
+  test('swipe, reserve, and skip events with a stale wallId are ignored without acting on the wrong wall', () async {
+    final Map<String, dynamic> studioWall = <String, dynamic>{...original, 'origin': 'studio'};
+    client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+      'w1': Map<String, dynamic>.of(studioWall),
+      'w2': Map<String, dynamic>.of(studioWall),
+    };
+    await loaded();
+    expect(bloc.state.currentWall?.id, 'w1');
+
+    // Mismatched wallIds are ignored for all four action events.
+    bloc.add(const ReviewBatchSwipeApproved(wallId: 'w2'));
+    bloc.add(const ReviewBatchSwipeRejected(reason: 'wrong', wallId: 'w2'));
+    bloc.add(const ReviewBatchSwipeReserved(wallId: 'w2'));
+    bloc.add(const ReviewBatchSwipeSkipped(wallId: 'w2'));
+    await pumpEventQueue();
+    expect(bloc.state.currentIndex, 0);
+    expect(bloc.state.currentWall?.id, 'w1');
+    expect(bloc.state.undoStack, isEmpty);
+
+    // Duplicate same-frame events targeting w1 only act on w1 once and never touch w2.
+    bloc.add(const ReviewBatchSwipeApproved(wallId: 'w1'));
+    bloc.add(const ReviewBatchSwipeApproved(wallId: 'w1'));
+    await bloc.drainPendingOperations();
+    await pumpEventQueue();
+
+    expect(bloc.state.currentIndex, 1);
+    expect(bloc.state.currentWall?.id, 'w2');
+    expect(client.docs[FirebaseCollections.walls]!['w1']!['review'], isTrue);
+    expect(client.docs[FirebaseCollections.walls]!['w2']!['review'], isFalse);
+  });
+
+  test('failed optimistic undo rolls back zombie card, re-advances queue, and restores pending count', () async {
+    final Completer<void> countGate = Completer<void>();
+    final _AsyncCountClient asyncClient = _AsyncCountClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.walls: <String, Map<String, dynamic>>{
+          'w1': Map<String, dynamic>.of(original),
+          'w2': Map<String, dynamic>.of(original),
+        },
+      },
+      countFuture: () async {
+        await countGate.future;
+        return <FakeDocRow>[for (int i = 0; i < 10; i++) (id: 'p$i', data: Map<String, dynamic>.of(original))];
+      },
+    );
+    asyncClient.onQuery = (spec) => <FakeDocRow>[
+      for (final MapEntry<String, Map<String, dynamic>> e in asyncClient.docs[FirebaseCollections.walls]!.entries)
+        if (e.value['review'] == false) (id: e.key, data: Map<String, dynamic>.of(e.value)),
+    ];
+    final FakeReviewCallables fakeCallables = FakeReviewCallables(asyncClient.docs);
+    final ReviewBatchBloc undoBloc = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(asyncClient, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(asyncClient, (String name, Map<String, Object?> data) {
+        if (name == 'undoWallRejection') {
+          return Future<Object?>.error(StateError('wall-undo-conflict'));
+        }
+        return fakeCallables.call(name, data);
+      }),
+    );
+    addTearDown(undoBloc.close);
+
+    undoBloc.add(const ReviewBatchLoadRequested());
+    await undoBloc.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    expect(undoBloc.state.currentWall?.id, 'w1');
+    expect(undoBloc.state.totalPending, 2);
+
+    // Reject w1 (deletes walls/w1 on server), advance to w2.
+    undoBloc.add(const ReviewBatchSwipeRejected(reason: 'blurry', wallId: 'w1'));
+    await undoBloc.drainPendingOperations();
+    await pumpEventQueue();
+    expect(undoBloc.state.currentIndex, 1);
+    expect(undoBloc.state.currentWall?.id, 'w2');
+    expect(undoBloc.state.totalPending, 1);
+    expect(asyncClient.docs[FirebaseCollections.walls], isNot(contains('w1')));
+
+    // Undo w1 -> optimistically returns to w1, then undoWallRejection fails.
+    undoBloc.add(const ReviewBatchUndoRequested());
+    await undoBloc.drainPendingOperations();
+    await pumpEventQueue();
+
+    // Deleted w1 must NOT stay on screen as a zombie card; queue advances back to w2.
+    expect(undoBloc.state.status, ReviewBatchStatus.error);
+    expect(undoBloc.state.errorMessage, contains('Failed to undo'));
+    expect(undoBloc.state.currentIndex, 1);
+    expect(undoBloc.state.currentWall?.id, 'w2');
+    expect(undoBloc.state.totalPending, 1);
+
+    // Late authoritative count of 10 adjusts by -1 (w1 is still rejected on server) -> 9.
+    countGate.complete();
+    await pumpEventQueue();
+    expect(undoBloc.state.totalPending, 9);
+  });
+
+  test('closing bloc cancels queued background categorization RPCs', () async {
+    final Map<String, Completer<Object?>> gates = <String, Completer<Object?>>{};
+    final List<String> categorizedIds = <String>[];
+    client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+      for (int i = 0; i < 8; i++) 'w$i': <String, dynamic>{...original, 'category': 'General'},
+    };
+
+    final ReviewBatchBloc closingBloc = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (String name, Map<String, Object?> data) {
+        final String id = data['wallId']! as String;
+        categorizedIds.add(id);
+        return gates.putIfAbsent(id, Completer<Object?>.new).future;
+      }),
+      AdminModerationRepository.withCaller(client, FakeReviewCallables(client.docs).call),
+    );
+
+    closingBloc.add(const ReviewBatchLoadRequested());
+    await closingBloc.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    await pumpEventQueue();
+
+    // Max concurrency 4 starts only the first 4 walls.
+    expect(categorizedIds, hasLength(4));
+
+    // Close the bloc while the first 4 are still in-flight, then resolve them.
+    await closingBloc.close();
+    for (final Completer<Object?> gate in gates.values) {
+      gate.complete(<String, Object?>{'category': 'Abstract'});
+    }
+    await pumpEventQueue();
+
+    // The remaining 4 walls must never fire categorizeWallpaper after close.
+    expect(categorizedIds, hasLength(4));
+  });
+
+  test('prefetch deduplicates prewarmReviewContexts so already-prewarmed walls are not re-fetched', () async {
+    final List<List<String>> prewarmedBatches = <List<String>>[];
+    client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+      for (int i = 0; i < 22; i++) 'w$i': Map<String, dynamic>.of(original),
+    };
+    client.onQuery = (spec) {
+      final List<FakeDocRow> rows = <FakeDocRow>[
+        for (final MapEntry<String, Map<String, dynamic>> entry in client.docs[FirebaseCollections.walls]!.entries)
+          if (entry.value['review'] == false) (id: entry.key, data: Map<String, dynamic>.of(entry.value)),
+      ];
+      if (spec.sourceTag == 'review_batch.pending_count') return rows;
+      final int start = spec.startAfterDocId == null ? 0 : rows.indexWhere((row) => row.id == spec.startAfterDocId) + 1;
+      return rows.skip(start).take(spec.limit ?? rows.length).toList();
+    };
+    final FakeReviewCallables fakeCallables = FakeReviewCallables(client.docs);
+    final ReviewBatchBloc dedupeBloc = ReviewBatchBloc(
+      ReviewBatchRepository.withCaller(client, (name, data) async => <String, Object?>{}),
+      AdminModerationRepository.withCaller(client, (String name, Map<String, Object?> data) {
+        if (name == 'getWallResubmissionContext') {
+          final Object? ids = data['wallDocIds'];
+          if (ids is List) {
+            prewarmedBatches.add(ids.map((Object? e) => e.toString()).toList(growable: false));
+          }
+        }
+        return fakeCallables.call(name, data);
+      }),
+    );
+    addTearDown(dedupeBloc.close);
+
+    dedupeBloc.add(const ReviewBatchLoadRequested());
+    await dedupeBloc.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+    await pumpEventQueue();
+    expect(prewarmedBatches, hasLength(1));
+    expect(prewarmedBatches.first, hasLength(20));
+
+    // Skip down to 5 remaining to trigger prefetch of w20..w21.
+    for (int i = 0; i < 15; i++) {
+      dedupeBloc.add(const ReviewBatchSwipeSkipped());
+    }
+    await pumpEventQueue();
+    expect(prewarmedBatches, hasLength(2));
+    expect(prewarmedBatches.last, <String>['w20', 'w21']);
   });
 
   test('undo of a reject restores the wall and drops the rejection record', () async {
@@ -1042,6 +1281,62 @@ void main() {
 
       expect(controlled.started, isEmpty);
     });
+
+    test(
+      'two consecutive failed depth picks revert to the confirmed baseline instead of an unconfirmed tier',
+      () async {
+        final Completer<void> firstGate = Completer<void>();
+        final Completer<void> secondGate = Completer<void>();
+        final controlled = _ControlledUpdateClient(
+          docs: twoWalls(),
+          beforeWrite: (call, _, _) => call == 0 ? firstGate.future : secondGate.future,
+        );
+        final picking = await blocFor(controlled);
+
+        expect(picking.state.walls.first.payload.containsKey('depth'), isFalse);
+
+        picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+        picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.none));
+        await pumpEventQueue();
+        expect(wallDepthTier(picking.state.walls.first), WallDepthTier.none);
+
+        firstGate.completeError(StateError('offline-1'));
+        await pumpEventQueue();
+        secondGate.completeError(StateError('offline-2'));
+        await picking.drainPendingOperations();
+        await pumpEventQueue();
+
+        expect(picking.state.status, ReviewBatchStatus.error);
+        expect(picking.state.walls.first.payload.containsKey('depth'), isFalse);
+        expect(wallDepthTier(picking.state.walls.first), isNull);
+      },
+    );
+
+    test(
+      'when the first depth pick succeeds and a rapid second pick fails, UI reverts to the confirmed first tier',
+      () async {
+        final Completer<void> firstGate = Completer<void>();
+        final Completer<void> secondGate = Completer<void>();
+        final controlled = _ControlledUpdateClient(
+          docs: twoWalls(),
+          beforeWrite: (call, _, _) => call == 0 ? firstGate.future : secondGate.future,
+        );
+        final picking = await blocFor(controlled);
+
+        picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.menu));
+        picking.add(const ReviewBatchDepthChanged('w1', WallDepthTier.none));
+        await pumpEventQueue();
+
+        firstGate.complete();
+        await pumpEventQueue();
+        secondGate.completeError(StateError('offline-2'));
+        await picking.drainPendingOperations();
+        await pumpEventQueue();
+
+        expect(picking.state.status, ReviewBatchStatus.error);
+        expect(wallDepthTier(picking.state.walls.first), WallDepthTier.menu);
+      },
+    );
 
     test('a pick that works after a failed one returns the status to loaded and clears the message', () async {
       final controlled = _ControlledUpdateClient(
