@@ -1033,7 +1033,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   final Map<String, bool> _pickOverrides = <String, bool>{};
   final Set<String> _pendingPicks = <String>{};
   final Map<String, bool> _desiredPicks = <String, bool>{};
-  final Map<String, bool> _confirmedPicks = <String, bool>{};
   EditorsChoiceCubit? _picks;
 
   void _recordTaste(TasteAction action, FeedItemEntity entity) {
@@ -3469,38 +3468,48 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final String docId = wall.firestoreDocumentId!;
     final bool current = _isPick(wall);
     final bool next = !current;
-    if (!_pendingPicks.contains(docId)) {
-      _confirmedPicks[docId] = current;
-    }
+    bool confirmed = current;
+    bool? confirmedOverride = _pickOverrides[docId];
     setState(() => _pickOverrides[docId] = next);
     toasts.success(next ? l10n.editorsChoicePicked : l10n.editorsChoiceUnpicked);
     _desiredPicks[docId] = next;
     if (!_pendingPicks.add(docId)) return;
+
+    void restoreOverride() {
+      if (!mounted) return;
+      setState(() {
+        if (confirmedOverride case final bool value) {
+          _pickOverrides[docId] = value;
+        } else {
+          _pickOverrides.remove(docId);
+        }
+      });
+    }
+
     try {
       while (_desiredPicks.containsKey(docId)) {
         final bool target = _desiredPicks.remove(docId)!;
-        final bool confirmed = _confirmedPicks[docId]!;
         if (target == confirmed) break;
         try {
           await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: docId, picked: target);
-          _confirmedPicks[docId] = target;
+          confirmed = target;
+          confirmedOverride = target;
           unawaited(analytics.track(EditorsChoicePickChangedEvent(picked: target, surface: 'detail')));
         } on EditorsChoiceNotEligible {
           if (!_desiredPicks.containsKey(docId)) {
-            if (mounted) setState(() => _pickOverrides[docId] = confirmed);
+            restoreOverride();
             toasts.error(l10n.editorsChoiceNotEligible);
           }
         } catch (error, stackTrace) {
           logger.w("Editors' Choice pick did not save", error: error, stackTrace: stackTrace);
           if (!_desiredPicks.containsKey(docId)) {
-            if (mounted) setState(() => _pickOverrides[docId] = confirmed);
+            restoreOverride();
             toasts.error(l10n.coreSomethingWentWrong);
           }
         }
       }
     } finally {
       _pendingPicks.remove(docId);
-      _confirmedPicks.remove(docId);
     }
   }
 
