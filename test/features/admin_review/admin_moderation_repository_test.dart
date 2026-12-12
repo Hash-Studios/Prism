@@ -321,10 +321,27 @@ void main() {
       await expectLater(repository.undoRejectWall(wall), throwsA(isA<Exception>()));
       // The first Undo restored the wall; another admin approves it before the retry.
       client.docs[FirebaseCollections.walls]!['wall-1'] = {'review': true};
+      client.invalidatedCollections.clear();
       await expectLater(repository.undoRejectWall(wall), throwsStateError);
       final undos = callables.requests.where((r) => r.name == 'undoWallRejection').toList();
       expect(undos, hasLength(2));
       expect(undos.first.data['operationId'], undos.last.data['operationId']);
+      // The restore committed, so cached wall queries are stale even though Undo reports a conflict.
+      expect(client.invalidatedCollections, contains(FirebaseCollections.walls));
+    });
+
+    test('a retried Undo whose check read fails stays retryable with the same operation', () async {
+      client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
+      await repository.rejectWall(wall, reason: 'no');
+      callables.loseNextUndoResponse = true;
+      await expectLater(repository.undoRejectWall(wall), throwsA(isA<Exception>()));
+      client.afterGetById = () => throw StateError('server read unavailable');
+      await expectLater(repository.undoRejectWall(wall), throwsStateError);
+      client.afterGetById = null;
+      await repository.undoRejectWall(wall);
+      final undos = callables.requests.where((r) => r.name == 'undoWallRejection').toList();
+      expect(undos, hasLength(3));
+      expect(undos.map((r) => r.data['operationId']).toSet(), hasLength(1));
     });
 
     test('a retried Undo on a wall still in review succeeds', () async {

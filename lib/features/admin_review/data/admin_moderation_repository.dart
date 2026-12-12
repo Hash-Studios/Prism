@@ -659,16 +659,20 @@ class AdminModerationRepository {
         rethrow;
       }
     }
+    // The restore has committed, so cached walls are stale whatever the check below finds.
+    _latestPendingWalls = null;
+    _client.invalidateQueryCache(collection: FirebaseCollections.walls);
+    bool stillInReview = true;
+    if (isRetry) {
+      // The replayed success may be stale: another admin can have approved, scheduled or claimed the wall since.
+      // A failed read throws before the cleanup, so the next Undo replays the same operation and checks again.
+      final FirestoreDocument? live = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_undo_retry');
+      stillInReview = live != null && isReviewEligible(live);
+    }
     _rejectionRequests.remove(wall.id);
     _undoRequests.remove(wall.id);
     _reviewContextCache.remove(wall.id);
-    _latestPendingWalls = null;
-    if (isRetry) {
-      // The replayed success may be stale: another admin can have approved, scheduled or claimed the wall since.
-      final FirestoreDocument? live = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_undo_retry');
-      if (live == null || !isReviewEligible(live)) throw StateError('wall-undo-conflict');
-    }
-    _client.invalidateQueryCache(collection: FirebaseCollections.walls);
+    if (!stillInReview) throw StateError('wall-undo-conflict');
   }
 
   /// Sets a Studio wall aside for the next weekly Drop. The planner picks it up on Monday.
