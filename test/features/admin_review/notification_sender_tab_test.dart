@@ -342,5 +342,106 @@ void main() {
       expect(firestore.writes, hasLength(1));
       await tester.pump(const Duration(seconds: 5));
     });
+
+    testWidgets('a restored draft typed away and back still reuses the failed request ID', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await sendDirect(tester, 'Only Title');
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+
+      firestore
+        ..addGate = null
+        ..addError = null;
+      await tester.enterText(find.byType(TextField).at(0), 'Only Titl');
+      await tester.enterText(find.byType(TextField).at(0), 'Only Title');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+      await tester.pumpAndSettle();
+
+      expect(firestore.attemptedIds, hasLength(2));
+      expect(firestore.attemptedIds.toSet(), hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Retry shows the queued toast right away, like Send', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await sendDirect(tester, 'Only Title');
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+
+      firestore
+        ..addGate = Completer<void>()
+        ..addError = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pump();
+
+      expect(find.text('Notification queued. The Cloud Function will send it shortly.'), findsOneWidget);
+      expect(firestore.writes, isEmpty);
+      firestore.addGate!.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a Retry that saves while the confirm dialog is open does not send an empty notification', (
+      WidgetTester tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await tester.enterText(find.byType(TextField).at(0), 'Broadcast');
+      await tester.enterText(find.byType(TextField).at(1), 'Body of Broadcast');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification').last);
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, 'Broadcast');
+
+      // Retry is in flight while the admin also sends the restored draft and the confirm dialog opens.
+      final Completer<void> retryGate = Completer<void>();
+      firestore
+        ..addGate = retryGate
+        ..addError = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+      await tester.pumpAndSettle();
+      expect(find.text('Send to all users?'), findsOneWidget);
+
+      retryGate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, isEmpty);
+      firestore.addGate = null;
+      // Let the queued toast leave so it does not cover the dialog's button.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Send to all users?'), findsNothing);
+      expect(firestore.attemptedIds, hasLength(3));
+      expect(firestore.writes.map((w) => w.data?['title']), everyElement('Broadcast'));
+      expect(firestore.attemptedIds.toSet(), hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 }

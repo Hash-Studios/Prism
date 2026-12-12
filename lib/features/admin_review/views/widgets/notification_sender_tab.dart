@@ -60,10 +60,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   bool _confirming = false;
   int _draftVersion = 0;
 
-  /// The request ID of a failed send whose text was put back in the form. Sending that unchanged form again reuses
-  /// the ID, so a write that saved but lost its reply is overwritten instead of sent twice.
+  /// The request ID of a failed send whose text was put back in the form. Sending the same content again reuses the
+  /// ID, so a write that saved but lost its reply is overwritten instead of sent twice.
   String? _restoredRequestId;
-  int? _restoredVersion;
+  _NotificationDraft? _restoredDraft;
   String? _titleError;
   String? _bodyError;
   String? _emailError;
@@ -119,9 +119,22 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     });
   }
 
+  _NotificationDraft _currentDraft() => (
+    title: _titleController.text.trim(),
+    body: _bodyController.text.trim(),
+    imageUrl: _imageUrlController.text.trim(),
+    targetEmail: _targetEmailController.text.trim(),
+    audience: _audience,
+    route: _route,
+  );
+
   Future<void> _send() async {
     if (_confirming || !_validate()) return;
     final AppLocalizations l10n = context.l10n;
+    // Snapshot before the confirm dialog: a Retry that saves while it is open clears the form.
+    final _NotificationDraft draft = _currentDraft();
+    final String? restoredId = _restoredRequestId;
+    final String requestId = restoredId != null && draft == _restoredDraft ? restoredId : AnalyticsCorrelation.newId();
     if (!_isCustomTarget) {
       _confirming = true;
       final bool ok;
@@ -138,21 +151,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
       if (!ok || !mounted) return;
     }
 
-    final _NotificationDraft draft = (
-      title: _titleController.text.trim(),
-      body: _bodyController.text.trim(),
-      imageUrl: _imageUrlController.text.trim(),
-      targetEmail: _targetEmailController.text.trim(),
-      audience: _audience,
-      route: _route,
-    );
     final String modifier = draft.audience == _Audience.custom ? draft.targetEmail : draft.audience.value;
     final String requestedBy = app_state.prismUser.email;
-    final String requestId = _restoredVersion == _draftVersion
-        ? (_restoredRequestId ?? AnalyticsCorrelation.newId())
-        : AnalyticsCorrelation.newId();
     _restoredRequestId = null;
-    _restoredVersion = null;
+    _restoredDraft = null;
 
     _clearForm();
     toasts.success(l10n.adminNotificationQueued);
@@ -194,13 +196,13 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
         'requestedBy': requestedBy,
         'requestedAt': DateTime.now().millisecondsSinceEpoch,
       }, sourceTag: 'admin.send_notification');
-      if (mounted && _restoredRequestId == requestId && _restoredVersion == _draftVersion) {
-        // A retry from the toast saved the draft that is still sitting unedited in the form: clear it.
+      if (mounted && _restoredRequestId == requestId && _currentDraft() == draft) {
+        // A retry from the toast saved the draft that is still sitting unchanged in the form: clear it.
         _clearForm();
       }
       if (_restoredRequestId == requestId) {
         _restoredRequestId = null;
-        _restoredVersion = null;
+        _restoredDraft = null;
       }
     } catch (e, st) {
       logger.e('Admin notification send failed', tag: 'AdminNotif', error: e, stackTrace: st);
@@ -208,22 +210,25 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
         l10n.adminNotificationQueueFailed,
         action: (
           label: l10n.adminRetry,
-          onPressed: () => unawaited(
-            _queueNotification(
-              requestId: requestId,
-              draft: draft,
-              modifier: modifier,
-              requestedBy: requestedBy,
-              l10n: l10n,
-              clearedVersion: -1,
-            ),
-          ),
+          onPressed: () {
+            toasts.success(l10n.adminNotificationQueued);
+            unawaited(
+              _queueNotification(
+                requestId: requestId,
+                draft: draft,
+                modifier: modifier,
+                requestedBy: requestedBy,
+                l10n: l10n,
+                clearedVersion: -1,
+              ),
+            );
+          },
         ),
       );
       if (mounted && _draftVersion == clearedVersion) {
         _draftVersion++;
         _restoredRequestId = requestId;
-        _restoredVersion = _draftVersion;
+        _restoredDraft = draft;
         _titleController.text = draft.title;
         _bodyController.text = draft.body;
         _imageUrlController.text = draft.imageUrl;
