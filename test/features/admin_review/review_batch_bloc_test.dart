@@ -29,8 +29,8 @@ class _BatchFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
-  }) async {
-    if (docReadError case final Object error) throw error;
+  }) {
+    if (docReadError case final Object error) return Future<T?>.error(error);
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
 
