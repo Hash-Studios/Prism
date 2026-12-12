@@ -83,20 +83,15 @@ Baseline on 2026-12-12: Prism was outside the top 200 App Store results in the U
 
 ## Push (a person runs these, after approval)
 
-App Store. On 2026-11-02 the only App Store version was 3.8.0 (id `8210718b-93b1-4a64-88ef-197d6bf4fbc0`), waiting for review since 2026-10-21 in submission `edf0e311-a8e5-40f8-947a-c55ddf0a1125`, with no build attached. App Store Connect allows one open version, and a version in review cannot be edited. Cancel that submission, rename the version to 3.18.1 (build 358), push, then submit. The folder name must match `--version`: if `version/<version>/` is missing, the push skips the descriptions without an error.
+App Store. The name, subtitle and keywords ship with version 3.37.0. App Store Connect allows one open version, and a version in review cannot be edited, so push after 3.37.0 exists in App Store Connect and before it is submitted. The folder name must match `--version`: if `version/<version>/` is missing, the push skips the descriptions without an error. The release replaces `whatsNew` with the real notes for that version.
 
 ```sh
 asc --profile prism metadata validate --dir metadata/app-store --subscription-app --output table
-asc --profile prism review submissions-cancel --id edf0e311-a8e5-40f8-947a-c55ddf0a1125 --confirm
-asc --profile prism versions view --version-id 8210718b-93b1-4a64-88ef-197d6bf4fbc0 --output table   # state must not be WAITING_FOR_REVIEW
-asc --profile prism versions update --version-id 8210718b-93b1-4a64-88ef-197d6bf4fbc0 --version 3.18.1 --release-type MANUAL
-asc --profile prism metadata push --app 6670200846 --version 3.18.1 --platform IOS --dir metadata/app-store --dry-run --output table
-asc --profile prism metadata push --app 6670200846 --version 3.18.1 --platform IOS --dir metadata/app-store
-asc --profile prism review submit --app 6670200846 --version 3.18.1 --build-number 358 --dry-run
-asc --profile prism review submit --app 6670200846 --version 3.18.1 --build-number 358 --confirm
+asc --profile prism metadata push --app 6670200846 --version 3.37.0 --platform IOS --dir metadata/app-store --dry-run --output table
+asc --profile prism metadata push --app 6670200846 --version 3.37.0 --platform IOS --dir metadata/app-store
 ```
 
-Google Play. Push only after 3.18.x is in production if any Play copy names a 3.18 feature (today none does).
+Google Play. A Play listing goes live on push, so Play copy names only features already in Play production.
 
 ```sh
 gplay metadata validate --dir metadata/play --output table
@@ -107,6 +102,6 @@ gplay metadata push --package com.hash.prism --dir metadata/play --locales en-GB
 Pull again after a push to confirm the stores match the repo:
 
 ```sh
-asc --profile prism metadata pull --app 6670200846 --version 3.18.1 --platform IOS --dir /tmp/asc-check --force
+asc --profile prism metadata pull --app 6670200846 --version 3.37.0 --platform IOS --dir /tmp/asc-check --force
 gplay metadata pull --package com.hash.prism --dir /tmp/play-check
 ```
