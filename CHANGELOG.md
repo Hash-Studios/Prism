@@ -1,5 +1,14 @@
 ## Changelog
 
+### v3.36.1
+- Prism opens faster, and a wallpaper opens the moment you tap it
+- Favourites, folders, follows and settings now change the moment you tap
+- Wallpapers load faster and use less data
+- Feeds and grids scroll more smoothly
+- Prism notices when your connection changes and catches up on its own
+- You can now buy Prism Coins in packs
+- Security and stability fixes
+
 ### v3.36.0
 - On iPhone and iPad, Prism asks about tracking a moment after the app opens, not during setup
 - Ads use no ad identifier until you tap Allow on iPhone and iPad
