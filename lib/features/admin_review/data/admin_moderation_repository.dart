@@ -250,6 +250,11 @@ class AdminModerationRepository {
   /// Approved walls that wait for their release time. They stay in the `review == false` queue until they go live.
   static bool awaitsRelease(FirestoreDocument wall) => WallRelease.of(wall).state == WallReleaseState.scheduled;
 
+  /// Whether [wall] still belongs in Swipe Review: unreviewed, not claimed by a Drop, and not scheduled.
+  /// Matches the filter the review batch query applies.
+  static bool isReviewEligible(FirestoreDocument wall) =>
+      wall.payload['review'] == false && !isInDrop(wall) && !awaitsRelease(wall);
+
   Stream<List<FirestoreDocument>> watchOpenContentReports() {
     return _client.watchQuery<FirestoreDocument>(
       const FirestoreQuerySpec(
@@ -449,7 +454,18 @@ class AdminModerationRepository {
   /// Checks an uncertain rejection before Undo without submitting another rejection.
   Future<bool> reconcileFailedRejection(FirestoreDocument wall) async {
     final request = _rejectionRequests[wall.id];
-    if (request == null) return false;
+    if (request == null) {
+      // No rejection is in doubt, so there is no inverse to send. A successful read that shows another
+      // admin moved the wall out of review is still a conflict, not a silent Undo success.
+      FirestoreDocument? current;
+      try {
+        current = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_rejection_before_undo');
+      } catch (_) {
+        return false;
+      }
+      if (current == null || !isReviewEligible(current)) throw StateError('wall-rejection-outcome-unknown');
+      return false;
+    }
     final FirestoreDocument? live;
     try {
       live = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_rejection_before_undo');
@@ -458,7 +474,7 @@ class AdminModerationRepository {
     }
     if (live != null) {
       // Client snapshots expose the review state, not the server's revision token.
-      if (live.payload['review'] != request.expectedReview || awaitsRelease(live)) {
+      if (live.payload['review'] != request.expectedReview || awaitsRelease(live) || isInDrop(live)) {
         throw StateError('wall-rejection-outcome-unknown');
       }
       _rejectionRequests.remove(wall.id);
@@ -570,6 +586,8 @@ class AdminModerationRepository {
   /// Restores the committed rejection, never the stale queue card, and never overwrites a live wall.
   Future<void> undoRejectWall(FirestoreDocument wall) async {
     var request = _undoRequests[wall.id];
+    // A retry reuses the operation ID, and the callable replays its earlier success without checking the live wall.
+    final bool isRetry = request != null;
     bool usedCachedRevision = false;
     if (request == null) {
       final String? rejectedOperation = _rejectionOperations[wall.id];
@@ -645,6 +663,11 @@ class AdminModerationRepository {
     _undoRequests.remove(wall.id);
     _reviewContextCache.remove(wall.id);
     _latestPendingWalls = null;
+    if (isRetry) {
+      // The replayed success may be stale: another admin can have approved, scheduled or claimed the wall since.
+      final FirestoreDocument? live = await _readWallFromServer(wall.id, sourceTag: 'admin_review.check_undo_retry');
+      if (live == null || !isReviewEligible(live)) throw StateError('wall-undo-conflict');
+    }
     _client.invalidateQueryCache(collection: FirebaseCollections.walls);
   }
 

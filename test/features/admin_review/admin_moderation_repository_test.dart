@@ -285,6 +285,58 @@ void main() {
     expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(1));
   });
 
+  group('Undo confirms the wall is still in review', () {
+    const wall = FirestoreDocument('wall-1', <String, dynamic>{'review': false});
+
+    test('with no rejection in doubt, an unchanged pending wall is a quiet no-op', () async {
+      client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
+      expect(await repository.reconcileFailedRejection(wall), isFalse);
+    });
+
+    for (final ({String name, Map<String, dynamic> live}) moved in <({String name, Map<String, dynamic> live})>[
+      (name: 'claimed by a Drop', live: <String, dynamic>{'review': false, 'dropWeek': '2026-W50'}),
+      (name: 'approved', live: <String, dynamic>{'review': true}),
+    ]) {
+      test('with no rejection in doubt, a wall another admin ${moved.name} is a conflict', () async {
+        client.docs[FirebaseCollections.walls] = {'wall-1': moved.live};
+        await expectLater(repository.reconcileFailedRejection(wall), throwsStateError);
+      });
+    }
+
+    test('an uncertain rejection on a wall the Drop planner claimed is a conflict', () async {
+      client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
+      callables.loseNextRejectResponse = true;
+      await expectLater(repository.rejectWall(wall, reason: 'no'), throwsA(isA<Exception>()));
+      // Model a rejection that never committed: the live wall is back, now claimed by the Drop planner.
+      client.docs[FirebaseCollections.walls] = {
+        'wall-1': {'review': false, 'dropWeek': '2026-W50'},
+      };
+      await expectLater(repository.reconcileFailedRejection(wall), throwsStateError);
+    });
+
+    test('a retried Undo whose replayed success is stale reports a conflict', () async {
+      client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
+      await repository.rejectWall(wall, reason: 'no');
+      callables.loseNextUndoResponse = true;
+      await expectLater(repository.undoRejectWall(wall), throwsA(isA<Exception>()));
+      // The first Undo restored the wall; another admin approves it before the retry.
+      client.docs[FirebaseCollections.walls]!['wall-1'] = {'review': true};
+      await expectLater(repository.undoRejectWall(wall), throwsStateError);
+      final undos = callables.requests.where((r) => r.name == 'undoWallRejection').toList();
+      expect(undos, hasLength(2));
+      expect(undos.first.data['operationId'], undos.last.data['operationId']);
+    });
+
+    test('a retried Undo on a wall still in review succeeds', () async {
+      client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
+      await repository.rejectWall(wall, reason: 'no');
+      callables.loseNextUndoResponse = true;
+      await expectLater(repository.undoRejectWall(wall), throwsA(isA<Exception>()));
+      await repository.undoRejectWall(wall);
+      expect(client.docs[FirebaseCollections.walls]!['wall-1']!['review'], false);
+    });
+  });
+
   test('a confirmed rejection cannot replay its old operation against a recreated wall', () async {
     const wall = FirestoreDocument('wall-1', <String, dynamic>{'review': false});
     client.docs[FirebaseCollections.walls] = {'wall-1': wall.payload};
