@@ -5,6 +5,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -55,6 +56,7 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
   Future<void> Function()? markReviewedAction;
   Future<void> Function()? hideFolderAction;
   bool wallWasRemoved = true;
+  bool approveReturnsScheduled = false;
   int rejectWithKnownDataCalls = 0;
   Map<String, dynamic>? lastKnownWallData;
   bool failFirstRequestText = false;
@@ -97,7 +99,7 @@ class _FakeAdminReviewRepository extends AdminModerationRepository {
   }) async {
     approvals++;
     await approveAction?.call();
-    return false;
+    return approveReturnsScheduled;
   }
 
   @override
@@ -1323,4 +1325,268 @@ void main() {
       expect(firestore.writes, isEmpty);
     });
   });
+
+  testWidgets('popping AdminReviewScreen while desktop review is in-flight does not throw after dispose', (
+    WidgetTester tester,
+  ) async {
+    mockToasts(tester);
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final Completer<void> gate = Completer<void>();
+    final _GatedDesktopRepository desktopRepo = _GatedDesktopRepository(
+      submissions: <DesktopSubmission>[desktopSubmission()],
+      gate: gate,
+    )..reviewError = Exception('network');
+
+    await tester.pumpWidget(
+      app(AdminReviewScreen(repository: _FakeAdminReviewRepository(), desktopRepository: desktopRepo)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Desktop (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pump();
+    expect(find.text('Desktop (0)'), findsOneWidget);
+
+    // Pop/unmount AdminReviewScreen before the desktop review RPC settles.
+    await tester.pumpWidget(app(const SizedBox.shrink()));
+    await tester.pump();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('switching tabs preserves in-flight desktop hide and keeps badge synced', (WidgetTester tester) async {
+    mockToasts(tester);
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final Completer<void> gate = Completer<void>();
+    final _GatedDesktopRepository desktopRepo = _GatedDesktopRepository(
+      submissions: <DesktopSubmission>[
+        desktopSubmission(wallTitle: 'First Desktop'),
+        desktopSubmission(id: 'sub-2', wallTitle: 'Second Desktop'),
+      ],
+      gate: gate,
+    )..reviewError = Exception('network');
+
+    await tester.pumpWidget(
+      app(AdminReviewScreen(repository: _FakeAdminReviewRepository(), desktopRepository: desktopRepo)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Desktop (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('First Desktop'), findsOneWidget);
+    expect(find.text('Second Desktop'), findsOneWidget);
+
+    final Finder firstCard = find.ancestor(
+      of: find.text('First Desktop'),
+      matching: find.byType(DesktopSubmissionCard),
+    );
+    await tester.tap(find.descendant(of: firstCard, matching: find.widgetWithText(PrismButton, 'Approve')));
+    await tester.pump();
+
+    expect(find.text('First Desktop'), findsNothing);
+    expect(find.text('Desktop (1)'), findsOneWidget);
+
+    // Switch away to Walls and back to Desktop while review is still in-flight.
+    await tester.tap(find.text('Walls (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desktop (1)'));
+    await tester.pumpAndSettle();
+
+    // First Desktop must remain hidden and badge stays synced at Desktop (1).
+    expect(find.text('First Desktop'), findsNothing);
+    expect(find.text('Second Desktop'), findsOneWidget);
+    expect(find.text('Desktop (1)'), findsOneWidget);
+
+    // When RPC fails, item restores and badge increments back to Desktop (2).
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('First Desktop'), findsOneWidget);
+    expect(find.text('Desktop (2)'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('same-frame approval failure does not lock ModerationCard Approve button', (WidgetTester tester) async {
+    mockToasts(tester);
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
+      ..approveAction = () => Future<void>.error(StateError('instant-fail'));
+    await pumpReviewScreen(tester, repository);
+
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pumpAndSettle();
+
+    expect(repository.approvals, 1);
+    expect(find.text('wall-1'), findsOneWidget);
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Approve')).onPressed, isNotNull);
+
+    // Retrying Approve must work immediately.
+    repository.approveAction = null;
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pumpAndSettle();
+    expect(repository.approvals, 2);
+    expect(find.text('wall-1'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('switching tabs before thumbnail precache post-frame callback runs does not crash', (
+    WidgetTester tester,
+  ) async {
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
+      ..wallsList = const <FirestoreDocument>[
+        FirestoreDocument('wall-thumb', <String, dynamic>{
+          'review': false,
+          'wallpaper_thumb': 'https://example.com/thumb.png',
+        }),
+      ];
+    await tester.pumpWidget(
+      app(AdminReviewScreen(repository: repository, desktopRepository: FakeDesktopSubmissionRepository())),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Reports (0)'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('concurrently scheduled wall approved via Approve is promoted instead of permanently hidden', (
+    WidgetTester tester,
+  ) async {
+    mockToasts(tester);
+    final Completer<void> pendingApproval = Completer<void>();
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
+      ..wallsList = const <FirestoreDocument>[
+        FirestoreDocument('wall-race', <String, dynamic>{'review': false, 'origin': 'studio', 'dropReserved': true}),
+      ]
+      ..approveReturnsScheduled = true
+      ..approveAction = () => pendingApproval.future;
+    await pumpReviewScreen(tester, repository);
+
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pump();
+    // Optimistically hidden until server tells us it was scheduled.
+    expect(find.text('wall-race'), findsNothing);
+
+    pendingApproval.complete();
+    await tester.pumpAndSettle();
+
+    // Unhidden and dropReserved cleared via promoteHiddenToPatch.
+    expect(find.text('wall-race'), findsOneWidget);
+    expect(find.text('Reserved for the next Drop'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('concurrently scheduled wall approved via Approve and pick is promoted instead of permanently hidden', (
+    WidgetTester tester,
+  ) async {
+    mockToasts(tester);
+    final _FakeEditorsChoiceRepository pickRepo = _FakeEditorsChoiceRepository()
+      ..onSetPick = (_, _) async => throw const EditorsChoiceNotEligible();
+    getIt.registerFactory<EditorsChoiceCubit>(() => EditorsChoiceCubit(pickRepo));
+    addTearDown(() => getIt.unregister<EditorsChoiceCubit>());
+
+    final Completer<void> pendingApproval = Completer<void>();
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
+      ..wallsList = const <FirestoreDocument>[
+        FirestoreDocument('wall-race-pick', <String, dynamic>{'review': false}),
+      ]
+      ..approveReturnsScheduled = true
+      ..approveAction = () => pendingApproval.future;
+    await pumpReviewScreen(tester, repository);
+
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve and pick'));
+    await tester.pump();
+    expect(find.text('wall-race-pick'), findsNothing);
+
+    pendingApproval.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('wall-race-pick'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('in-flight wall approval immediately removes wall from repository.cachedPendingWalls', (
+    WidgetTester tester,
+  ) async {
+    mockToasts(tester);
+    final Completer<void> pendingApproval = Completer<void>();
+    final StreamController<List<FirestoreDocument>> wallsController =
+        StreamController<List<FirestoreDocument>>.broadcast();
+    addTearDown(wallsController.close);
+
+    final _StreamAdminModerationRepository realRepo = _StreamAdminModerationRepository(
+      wallsController.stream,
+      approveGate: pendingApproval,
+    );
+
+    await tester.pumpWidget(
+      app(AdminReviewScreen(repository: realRepo, desktopRepository: FakeDesktopSubmissionRepository())),
+    );
+    wallsController.add(const <FirestoreDocument>[
+      FirestoreDocument('wall-a', <String, dynamic>{'review': false}),
+      FirestoreDocument('wall-b', <String, dynamic>{'review': false}),
+    ]);
+    await tester.pumpAndSettle();
+    expect(realRepo.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['wall-a', 'wall-b']);
+
+    final Finder wallACard = find.ancestor(of: find.text('wall-a'), matching: find.byType(PrismCard));
+    await tester.tap(find.descendant(of: wallACard, matching: find.widgetWithText(PrismButton, 'Approve')));
+    await tester.pump();
+
+    // Before approveWall commits, cachedPendingWalls already excludes wall-a.
+    expect(realRepo.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['wall-b']);
+
+    pendingApproval.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+
+    // On rollback, wall-a returns to cachedPendingWalls automatically.
+    expect(realRepo.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['wall-a', 'wall-b']);
+    await tester.pump(const Duration(seconds: 2));
+  });
+}
+
+class _StreamAdminModerationRepository extends AdminModerationRepository {
+  _StreamAdminModerationRepository(Stream<List<FirestoreDocument>> walls, {required this.approveGate})
+    : super.withCaller(
+        _StreamingFirestoreClient(walls),
+        (_, _) async => <String, Object?>{'contexts': <String, Object?>{}},
+      );
+
+  final Completer<void> approveGate;
+
+  @override
+  Future<bool> approveWall(
+    FirestoreDocument wall, {
+    List<String>? collections,
+    bool? streakExclusive,
+    int? streakShopCoinCost,
+  }) async {
+    await approveGate.future;
+    return false;
+  }
+}
+
+class _StreamingFirestoreClient extends FakeFirestoreClient {
+  _StreamingFirestoreClient(this._walls);
+
+  final Stream<List<FirestoreDocument>> _walls;
+
+  @override
+  Stream<List<T>> watchQuery<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
+    if (spec.sourceTag == 'admin_review.pending_walls') {
+      return _walls.map(
+        (List<FirestoreDocument> docs) =>
+            docs.map((FirestoreDocument doc) => map(doc.payload, doc.id)).toList(growable: false),
+      );
+    }
+    return Stream<List<T>>.value(<T>[]);
+  }
 }

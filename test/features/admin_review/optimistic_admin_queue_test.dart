@@ -387,5 +387,128 @@ void main() {
       await op;
       expect(capturedError, isA<StateError>());
     });
+
+    test('runOptimisticHide short-circuits duplicate taps while hidden and rolls back on failure', () async {
+      final OptimisticAdminQueue queue = OptimisticAdminQueue();
+      final Completer<void> firstCommit = Completer<void>();
+      int commitCalls = 0;
+      int errorCalls = 0;
+
+      final Future<void> first = queue.runOptimisticHide(
+        id: 'r1',
+        commit: () {
+          commitCalls++;
+          return firstCommit.future;
+        },
+        onError: (Object _, StackTrace _) => errorCalls++,
+      );
+      final Future<void> duplicate = queue.runOptimisticHide(
+        id: 'r1',
+        commit: () async {
+          commitCalls++;
+        },
+        onError: (Object _, StackTrace _) => errorCalls++,
+      );
+
+      expect(queue.isHidden('r1'), isTrue);
+      expect(queue.inFlightCount, 1);
+
+      firstCommit.completeError(StateError('offline'));
+      await Future.wait<void>(<Future<void>>[first, duplicate]);
+
+      expect(commitCalls, 1);
+      expect(errorCalls, 1);
+      expect(queue.isHidden('r1'), isFalse);
+      expect(queue.inFlightCount, 0);
+    });
+
+    test('chained failing patches roll back to confirmed baseline instead of unconfirmed patch', () async {
+      final OptimisticAdminQueue queue = OptimisticAdminQueue();
+      final Completer<void> reserveCommit = Completer<void>();
+      final Completer<void> unreserveCommit = Completer<void>();
+      int errors = 0;
+
+      final Future<void> op1 = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: <String, Object?>{'dropReserved': true},
+        commit: () => reserveCommit.future,
+        onError: (Object _, StackTrace _) => errors++,
+      );
+      final Future<void> op2 = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: <String, Object?>{'dropReserved': false},
+        commit: () => unreserveCommit.future,
+        onError: (Object _, StackTrace _) => errors++,
+      );
+
+      reserveCommit.completeError(StateError('offline-1'));
+      unreserveCommit.completeError(StateError('offline-2'));
+      await Future.wait<void>(<Future<void>>[op1, op2]);
+
+      expect(errors, 1);
+      expect(queue.patchFor('w1'), isNull);
+      expect(queue.inFlightCount, 0);
+    });
+
+    test('failing patch followed by failing hide restores both hidden state and confirmed patch', () async {
+      final OptimisticAdminQueue queue = OptimisticAdminQueue();
+      final Completer<void> reserveCommit = Completer<void>();
+      final Completer<void> approveCommit = Completer<void>();
+
+      final Future<void> op1 = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: <String, Object?>{'dropReserved': true},
+        commit: () => reserveCommit.future,
+      );
+      final Future<void> op2 = queue.runOptimisticHide(id: 'w1', commit: () => approveCommit.future);
+
+      reserveCommit.completeError(StateError('reserve-failed'));
+      approveCommit.completeError(StateError('approve-failed'));
+      await Future.wait<void>(<Future<void>>[op1, op2]);
+
+      expect(queue.isHidden('w1'), isFalse);
+      expect(queue.patchFor('w1'), isNull);
+    });
+
+    test('succeeding patch followed by failing hide preserves confirmed patch while unhiding', () async {
+      final OptimisticAdminQueue queue = OptimisticAdminQueue();
+      final Completer<void> reserveCommit = Completer<void>();
+      final Completer<void> approveCommit = Completer<void>();
+
+      final Future<void> op1 = queue.runOptimisticPatch(
+        id: 'w1',
+        patch: <String, Object?>{'dropReserved': true},
+        commit: () => reserveCommit.future,
+      );
+      final Future<void> op2 = queue.runOptimisticHide(id: 'w1', commit: () => approveCommit.future);
+
+      reserveCommit.complete();
+      approveCommit.completeError(StateError('approve-failed'));
+      await Future.wait<void>(<Future<void>>[op1, op2]);
+
+      expect(queue.isHidden('w1'), isFalse);
+      expect(queue.patchFor('w1'), <String, Object?>{'dropReserved': true});
+    });
+
+    test('promoteHiddenToPatch unhides, applies patch, and keeps confirmed state accurate', () async {
+      final OptimisticAdminQueue queue = OptimisticAdminQueue();
+      final DateTime approvedAt = DateTime.utc(2026, 5, 1, 10);
+
+      await queue.runOptimisticHide(
+        id: 'w1',
+        commit: () async {
+          queue.promoteHiddenToPatch('w1', <String, Object?>{'releaseApprovedAt': approvedAt, 'dropReserved': null});
+        },
+      );
+
+      expect(queue.isHidden('w1'), isFalse);
+      expect(queue.patchFor('w1'), <String, Object?>{'releaseApprovedAt': approvedAt, 'dropReserved': null});
+
+      // Live stream confirms scheduled approval -> reconcileWalls prunes the patch cleanly.
+      queue.reconcileWalls(<FirestoreDocument>[
+        _wall('w1', <String, dynamic>{'releaseApprovedAt': Timestamp.fromDate(approvedAt)}),
+      ]);
+      expect(queue.patchFor('w1'), isNull);
+    });
   });
 }

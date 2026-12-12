@@ -47,9 +47,28 @@ class AdminModerationRepository {
   final LinkedHashMap<String, _CachedReviewContext> _reviewContextCache = LinkedHashMap<String, _CachedReviewContext>();
   final Map<String, Future<void>> _inFlightPrewarms = <String, Future<void>>{};
   List<FirestoreDocument>? _latestPendingWalls;
+  List<FirestoreDocument> Function(List<FirestoreDocument>)? _pendingWallsOverlay;
 
-  /// Most recent pending walls snapshot emitted by [watchPendingWalls], or empty if none yet.
-  List<FirestoreDocument> get cachedPendingWalls => _latestPendingWalls ?? const <FirestoreDocument>[];
+  /// Most recent pending walls snapshot emitted by [watchPendingWalls] with any active optimistic
+  /// review overlay applied, or empty if none yet.
+  List<FirestoreDocument> get cachedPendingWalls {
+    final List<FirestoreDocument>? latest = _latestPendingWalls;
+    if (latest == null) return const <FirestoreDocument>[];
+    final List<FirestoreDocument> Function(List<FirestoreDocument>)? overlay = _pendingWallsOverlay;
+    return overlay == null ? latest : List<FirestoreDocument>.unmodifiable(overlay(latest));
+  }
+
+  /// Registers the active optimistic pending-walls overlay from the admin review screen
+  /// so downstream consumers like Swipe Review never re-expose walls dismissed or patched in flight.
+  /// Returns a callback that detaches this overlay on dispose.
+  void Function() attachPendingWallsOverlay(List<FirestoreDocument> Function(List<FirestoreDocument>) overlay) {
+    _pendingWallsOverlay = overlay;
+    return () {
+      if (identical(_pendingWallsOverlay, overlay)) {
+        _pendingWallsOverlay = null;
+      }
+    };
+  }
 
   late final WallMetadataActions metadataActions = WallMetadataActions(
     WallMetadataRepositoryImpl(
@@ -233,8 +252,8 @@ class AdminModerationRepository {
   }
 
   /// Fast path for callers that already loaded the wall document (e.g. report preview cards),
-  /// avoiding an extra `getById` round-trip. Falls back to [rejectWallByFirestoreDocumentId]
-  /// when [knownWallData] is null.
+  /// avoiding an extra `getById` round-trip. Falls back once to [rejectWallByFirestoreDocumentId]
+  /// when [knownWallData] is null or stale (e.g. wall was deleted or approved after card mount).
   Future<bool> rejectWallByDocIdWithKnownData(
     String wallDocId, {
     required String reason,
@@ -243,8 +262,18 @@ class AdminModerationRepository {
     if (knownWallData == null) {
       return rejectWallByFirestoreDocumentId(wallDocId, reason: reason);
     }
-    await rejectWall(FirestoreDocument(wallDocId, knownWallData), reason: reason);
-    return true;
+    try {
+      await rejectWall(FirestoreDocument(wallDocId, knownWallData), reason: reason);
+      return true;
+      // rejectWall signals a missing/conflicting live wall via StateError('wall-review-conflict').
+      // ignore: avoid_catching_errors
+    } on StateError catch (error) {
+      if (error.message != 'wall-review-conflict') rethrow;
+      return rejectWallByFirestoreDocumentId(wallDocId, reason: reason);
+    } on cf.FirebaseFunctionsException catch (error) {
+      if (error.code != 'aborted' && error.code != 'failed-precondition') rethrow;
+      return rejectWallByFirestoreDocumentId(wallDocId, reason: reason);
+    }
   }
 
   /// The text of the request a pending wall says it fills, so the admin can check the match before approving.
@@ -302,10 +331,23 @@ class AdminModerationRepository {
       docId: wall.id,
     );
     _reviewContextCache.remove(wall.id);
-    if (!scheduled && _latestPendingWalls != null) {
-      _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
-        _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wall.id),
-      );
+    if (_latestPendingWalls != null) {
+      if (scheduled) {
+        final DateTime approvedAt = _now().toUtc();
+        _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
+          _latestPendingWalls!.map((FirestoreDocument candidate) {
+            if (candidate.id != wall.id) return candidate;
+            final Map<String, dynamic> updated = Map<String, dynamic>.of(candidate.payload)
+              ..['releaseApprovedAt'] = approvedAt
+              ..remove('dropReserved');
+            return FirestoreDocument(candidate.id, updated);
+          }),
+        );
+      } else {
+        _latestPendingWalls = List<FirestoreDocument>.unmodifiable(
+          _latestPendingWalls!.where((FirestoreDocument candidate) => candidate.id != wall.id),
+        );
+      }
     }
     final Object? requestId = wall.data()['requestId'];
     if (requestId is String && requestId.isNotEmpty) {
@@ -352,7 +394,7 @@ class AdminModerationRepository {
         _rejectionRequests.remove(wall.id);
         _reviewContextCache.remove(wall.id);
       }
-      if (isConflict && usedCachedRevision) {
+      if (error.code == 'aborted' && usedCachedRevision) {
         final Map<String, dynamic> freshContext = await _reviewContext(wall.id);
         final Object? freshRevision = freshContext['wallRevision'];
         if (freshRevision is! String) throw StateError('wall-review-conflict');
@@ -454,7 +496,7 @@ class AdminModerationRepository {
         _undoRequests.remove(wall.id);
         _reviewContextCache.remove(wall.id);
       }
-      if (isConflict && usedCachedRevision) {
+      if (error.code == 'aborted' && usedCachedRevision) {
         final String? rejectedOperation = _rejectionOperations[wall.id];
         if (rejectedOperation == null) throw StateError('wall-undo-conflict');
         final Map<String, dynamic> freshContext = await _reviewContext(wall.id);

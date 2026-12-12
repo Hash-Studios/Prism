@@ -19,6 +19,9 @@ class OptimisticAdminQueue extends ChangeNotifier {
   final Map<String, Future<void>> _tails = <String, Future<void>>{};
   final Map<String, int> _inFlightById = <String, int>{};
   final Map<String, int> _opTokenById = <String, int>{};
+  final Map<String, bool> _confirmedHidden = <String, bool>{};
+  final Map<String, Map<String, Object?>> _confirmedPatches = <String, Map<String, Object?>>{};
+  final Set<String> _promotedToPatchIds = <String>{};
   int _inFlightCount = 0;
   bool _disposed = false;
 
@@ -114,29 +117,34 @@ class OptimisticAdminQueue extends ChangeNotifier {
 
   /// Optimistically hides [id] synchronously, notifies listeners, and enqueues [commit] in FIFO order.
   ///
-  /// On error (if no newer optimistic operation for [id] superseded this one), rolls back the hide,
-  /// notifies listeners, and invokes [onError].
+  /// Short-circuits if [id] is already hidden so rapid double-taps never queue duplicate writes.
+  /// On error (if no newer optimistic operation for [id] superseded this one), restores the confirmed
+  /// baseline state for [id], notifies listeners, and invokes [onError].
   Future<void> runOptimisticHide({
     required String id,
     required Future<void> Function() commit,
     void Function(Object error, StackTrace stackTrace)? onError,
   }) {
-    final bool wasHidden = _hiddenIds.contains(id);
+    if (_hiddenIds.contains(id)) {
+      return _tails[id] ?? Future<void>.value();
+    }
+    _ensureConfirmedBaseline(id);
     final int token = _nextToken(id);
 
-    if (!wasHidden) {
-      _hiddenIds.add(id);
-      _safeNotifyListeners();
-    }
+    _hiddenIds.add(id);
+    _safeNotifyListeners();
 
     return enqueue(id, () async {
+      _promotedToPatchIds.remove(id);
       try {
         await commit();
+        if (!_promotedToPatchIds.remove(id)) {
+          _confirmedHidden[id] = true;
+        }
       } catch (error, stackTrace) {
+        _promotedToPatchIds.remove(id);
         if (_isLatestToken(id, token)) {
-          if (!wasHidden) {
-            _hiddenIds.remove(id);
-          }
+          _restoreConfirmedState(id);
           _safeNotifyListeners();
           onError?.call(error, stackTrace);
         }
@@ -144,32 +152,43 @@ class OptimisticAdminQueue extends ChangeNotifier {
     });
   }
 
+  /// Atomically unhides [id] and applies [patch] (for example when a wall approved via hide turns out
+  /// to be a scheduled release on the server), updating the confirmed baseline while in-flight.
+  void promoteHiddenToPatch(String id, Map<String, Object?> patch) {
+    _hiddenIds.remove(id);
+    _patches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
+    if (_hasInFlight(id)) {
+      _confirmedHidden[id] = false;
+      _confirmedPatches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
+      _promotedToPatchIds.add(id);
+    }
+    _safeNotifyListeners();
+  }
+
   /// Optimistically unhides [id] synchronously (for undo actions), notifies listeners, and enqueues
   /// [commit] in FIFO order behind any in-flight operations for [id].
   ///
-  /// On error (if no newer optimistic operation for [id] superseded this one), restores the prior
-  /// hidden state, notifies listeners, and invokes [onError].
+  /// On error (if no newer optimistic operation for [id] superseded this one), restores the confirmed
+  /// baseline state for [id], notifies listeners, and invokes [onError].
   Future<void> runOptimisticUnhide({
     required String id,
     required Future<void> Function() commit,
     void Function(Object error, StackTrace stackTrace)? onError,
   }) {
-    final bool wasHidden = _hiddenIds.contains(id);
+    _ensureConfirmedBaseline(id);
     final int token = _nextToken(id);
 
-    if (wasHidden) {
-      _hiddenIds.remove(id);
+    if (_hiddenIds.remove(id)) {
       _safeNotifyListeners();
     }
 
     return enqueue(id, () async {
       try {
         await commit();
+        _confirmedHidden[id] = false;
       } catch (error, stackTrace) {
         if (_isLatestToken(id, token)) {
-          if (wasHidden) {
-            _hiddenIds.add(id);
-          }
+          _restoreConfirmedState(id);
           _safeNotifyListeners();
           onError?.call(error, stackTrace);
         }
@@ -180,20 +199,16 @@ class OptimisticAdminQueue extends ChangeNotifier {
   /// Optimistically merges [patch] for [id] synchronously, notifies listeners, and enqueues [commit]
   /// in FIFO order.
   ///
-  /// On error (if no newer optimistic operation for [id] superseded this one), rolls back the keys
-  /// touched by [patch] to their prior optimistic values, notifies listeners, and invokes [onError].
+  /// On error (if no newer optimistic operation for [id] superseded this one), restores the confirmed
+  /// baseline state for [id], notifies listeners, and invokes [onError].
   Future<void> runOptimisticPatch({
     required String id,
     required Map<String, Object?> patch,
     required Future<void> Function() commit,
     void Function(Object error, StackTrace stackTrace)? onError,
   }) {
+    _ensureConfirmedBaseline(id);
     final int token = _nextToken(id);
-    final Map<String, Object?>? existing = _patches[id];
-    final Map<String, ({bool hadKey, Object? value})> previousKeys = <String, ({bool hadKey, Object? value})>{
-      for (final String key in patch.keys)
-        key: (hadKey: existing != null && existing.containsKey(key), value: existing?[key]),
-    };
 
     final Map<String, Object?> target = _patches.putIfAbsent(id, () => <String, Object?>{});
     target.addAll(patch);
@@ -202,19 +217,10 @@ class OptimisticAdminQueue extends ChangeNotifier {
     return enqueue(id, () async {
       try {
         await commit();
+        _confirmedPatches.putIfAbsent(id, () => <String, Object?>{}).addAll(patch);
       } catch (error, stackTrace) {
         if (_isLatestToken(id, token)) {
-          final Map<String, Object?> current = _patches.putIfAbsent(id, () => <String, Object?>{});
-          previousKeys.forEach((String key, ({bool hadKey, Object? value}) prev) {
-            if (prev.hadKey) {
-              current[key] = prev.value;
-            } else {
-              current.remove(key);
-            }
-          });
-          if (current.isEmpty) {
-            _patches.remove(id);
-          }
+          _restoreConfirmedState(id);
           _safeNotifyListeners();
           onError?.call(error, stackTrace);
         }
@@ -236,6 +242,9 @@ class OptimisticAdminQueue extends ChangeNotifier {
       final int remaining = (_inFlightById[id] ?? 1) - 1;
       if (remaining <= 0) {
         _inFlightById.remove(id);
+        _confirmedHidden.remove(id);
+        _confirmedPatches.remove(id);
+        _promotedToPatchIds.remove(id);
       } else {
         _inFlightById[id] = remaining;
       }
@@ -274,6 +283,30 @@ class OptimisticAdminQueue extends ChangeNotifier {
   }
 
   bool _hasInFlight(String id) => (_inFlightById[id] ?? 0) > 0;
+
+  void _ensureConfirmedBaseline(String id) {
+    if (!_confirmedHidden.containsKey(id)) {
+      _confirmedHidden[id] = _hiddenIds.contains(id);
+    }
+    if (!_confirmedPatches.containsKey(id)) {
+      final Map<String, Object?>? existing = _patches[id];
+      _confirmedPatches[id] = existing == null ? <String, Object?>{} : Map<String, Object?>.of(existing);
+    }
+  }
+
+  void _restoreConfirmedState(String id) {
+    if (_confirmedHidden[id] ?? false) {
+      _hiddenIds.add(id);
+    } else {
+      _hiddenIds.remove(id);
+    }
+    final Map<String, Object?>? confirmedPatch = _confirmedPatches[id];
+    if (confirmedPatch == null || confirmedPatch.isEmpty) {
+      _patches.remove(id);
+    } else {
+      _patches[id] = Map<String, Object?>.of(confirmedPatch);
+    }
+  }
 
   int _nextToken(String id) {
     final int next = (_opTokenById[id] ?? 0) + 1;

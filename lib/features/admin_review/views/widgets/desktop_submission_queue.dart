@@ -18,12 +18,14 @@ class DesktopSubmissionQueue extends StatefulWidget {
   const DesktopSubmissionQueue({
     super.key,
     required this.repository,
+    this.cubit,
     this.queueStream,
     this.onRetry,
     this.onHiddenIdsChanged,
   });
 
   final DesktopSubmissionRepository repository;
+  final DesktopReviewQueueCubit? cubit;
   final Stream<List<DesktopSubmission>>? queueStream;
   final VoidCallback? onRetry;
   final ValueChanged<Set<String>>? onHiddenIdsChanged;
@@ -33,29 +35,48 @@ class DesktopSubmissionQueue extends StatefulWidget {
 }
 
 class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
-  late final DesktopReviewQueueCubit _queue;
+  late DesktopReviewQueueCubit _queue;
+  late bool _ownsCubit;
 
   @override
   void initState() {
     super.initState();
-    _queue = DesktopReviewQueueCubit(
-      widget.repository,
-      queueStream: widget.queueStream,
-      onHiddenIdsChanged: (Set<String> hiddenIds) => widget.onHiddenIdsChanged?.call(hiddenIds),
-    )..start();
+    _initCubit();
+  }
+
+  void _initCubit() {
+    final DesktopReviewQueueCubit? external = widget.cubit;
+    if (external != null) {
+      _queue = external;
+      _ownsCubit = false;
+    } else {
+      _queue = DesktopReviewQueueCubit(
+        widget.repository,
+        queueStream: widget.queueStream,
+        onHiddenIdsChanged: (Set<String> hiddenIds) => widget.onHiddenIdsChanged?.call(hiddenIds),
+      )..start();
+      _ownsCubit = true;
+    }
   }
 
   @override
   void didUpdateWidget(covariant DesktopSubmissionQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.queueStream != widget.queueStream) {
+    if (oldWidget.cubit != widget.cubit) {
+      if (_ownsCubit) {
+        unawaited(_queue.close());
+      }
+      _initCubit();
+    } else if (_ownsCubit && oldWidget.queueStream != widget.queueStream) {
       _queue.updateStream(widget.queueStream);
     }
   }
 
   @override
   void dispose() {
-    unawaited(_queue.close());
+    if (_ownsCubit) {
+      unawaited(_queue.close());
+    }
     super.dispose();
   }
 

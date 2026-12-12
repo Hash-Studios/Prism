@@ -39,13 +39,13 @@ class DesktopReviewQueueCubit extends Cubit<DesktopReviewQueueState> {
   void updateStream(Stream<List<DesktopSubmission>>? stream) {
     _queueStream = stream;
     _rawSubmissions = null;
-    emit(const DesktopReviewQueueState());
+    if (!isClosed) emit(const DesktopReviewQueueState());
     _subscribe();
   }
 
   void retry() {
     _rawSubmissions = null;
-    emit(const DesktopReviewQueueState());
+    if (!isClosed) emit(const DesktopReviewQueueState());
     _subscribe();
   }
 
@@ -73,6 +73,7 @@ class DesktopReviewQueueCubit extends Cubit<DesktopReviewQueueState> {
   }
 
   void _notifyHiddenIds() {
+    if (isClosed) return;
     _onHiddenIdsChanged?.call(Set<String>.unmodifiable(_hiddenIds));
   }
 
@@ -89,7 +90,8 @@ class DesktopReviewQueueCubit extends Cubit<DesktopReviewQueueState> {
   void _settleSuccess(String submissionId) {
     _inFlightIds.remove(submissionId);
     final List<DesktopSubmission>? raw = _rawSubmissions;
-    final bool stillInLiveStream = raw != null && raw.any((DesktopSubmission s) => s.id == submissionId);
+    if (raw == null) return;
+    final bool stillInLiveStream = raw.any((DesktopSubmission s) => s.id == submissionId);
     if (!stillInLiveStream && _hiddenIds.remove(submissionId)) {
       _notifyHiddenIds();
     }

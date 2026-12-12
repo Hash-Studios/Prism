@@ -593,5 +593,136 @@ void main() {
       expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(beforeStaleUndo + 1));
       expect(client.docs[FirebaseCollections.walls], contains('wall-1'));
     });
+
+    test('rejectWallByDocIdWithKnownData falls back once to getById when wall was deleted externally', () async {
+      // Wall no longer exists in Firestore, but caller holds stale knownWallData from card mount.
+      final bool removed = await repository.rejectWallByDocIdWithKnownData(
+        'wall-deleted',
+        reason: 'Copyright',
+        knownWallData: const <String, dynamic>{'review': false, 'email': 'creator@example.com'},
+      );
+
+      expect(removed, isFalse);
+      expect(client.getByIdCalls, hasLength(1));
+      expect(client.getByIdCalls.single.id, 'wall-deleted');
+    });
+
+    test('rejectWallByDocIdWithKnownData falls back once to getById when wall review state changed', () async {
+      // Card mounted when review was false, but wall was approved before admin tapped Remove.
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'wall-approved': <String, dynamic>{
+          'review': true,
+          'email': 'creator@example.com',
+          'wallpaper_thumb': 'https://example.com/t.jpg',
+        },
+      };
+
+      final bool removed = await repository.rejectWallByDocIdWithKnownData(
+        'wall-approved',
+        reason: 'Policy violation',
+        knownWallData: const <String, dynamic>{'review': false, 'email': 'creator@example.com'},
+      );
+
+      expect(removed, isTrue);
+      expect(client.getByIdCalls, hasLength(1));
+      expect(client.docs[FirebaseCollections.rejectedWalls], contains('wall-approved'));
+    });
+
+    test('rejectWall and undoRejectWall do not retry on failed-precondition while clearing cached state', () async {
+      const FirestoreDocument wall = FirestoreDocument('wall-1', <String, dynamic>{'review': false});
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'wall-1': <String, dynamic>{'review': false},
+      };
+
+      bool throwPrecondition = false;
+      final AdminModerationRepository repo = AdminModerationRepository.withCaller(client, (
+        String name,
+        Map<String, Object?> data,
+      ) {
+        if (throwPrecondition && (name == 'rejectWallForReview' || name == 'undoWallRejection')) {
+          callables.requests.add((name: name, data: data));
+          return Future<Object?>.error(
+            FirebaseFunctionsException(code: 'failed-precondition', message: 'not-eligible'),
+          );
+        }
+        return callables.call(name, data);
+      });
+
+      await repo.prewarmReviewContexts(<String>['wall-1']);
+      throwPrecondition = true;
+
+      await expectLater(
+        repo.rejectWall(wall, reason: 'Bad'),
+        throwsA(
+          isA<FirebaseFunctionsException>().having(
+            (FirebaseFunctionsException e) => e.code,
+            'code',
+            'failed-precondition',
+          ),
+        ),
+      );
+      // Only 1 rejectWallForReview call and no extra getWallResubmissionContext retry.
+      expect(callables.requests.where((r) => r.name == 'rejectWallForReview'), hasLength(1));
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(1));
+
+      // Cache was cleared, so a subsequent reject fetches fresh context and succeeds.
+      throwPrecondition = false;
+      await repo.rejectWall(wall, reason: 'Bad');
+      expect(callables.requests.where((r) => r.name == 'getWallResubmissionContext'), hasLength(2));
+
+      // Same for undoRejectWall on failed-precondition.
+      await repo.prewarmReviewContexts(<String>['wall-1']);
+      final int contextCallsBeforeUndo = callables.requests.where((r) => r.name == 'getWallResubmissionContext').length;
+      throwPrecondition = true;
+      await expectLater(
+        repo.undoRejectWall(wall),
+        throwsA(
+          isA<FirebaseFunctionsException>().having(
+            (FirebaseFunctionsException e) => e.code,
+            'code',
+            'failed-precondition',
+          ),
+        ),
+      );
+      expect(callables.requests.where((r) => r.name == 'undoWallRejection'), hasLength(1));
+      expect(
+        callables.requests.where((r) => r.name == 'getWallResubmissionContext'),
+        hasLength(contextCallsBeforeUndo),
+      );
+    });
+
+    test('cachedPendingWalls applies active optimistic overlay and patches confirmed scheduled approval', () async {
+      final DateTime futureRelease = DateTime.now().toUtc().add(const Duration(days: 2));
+      client.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{
+        'w1': <String, dynamic>{'review': false},
+        'w-sched': <String, dynamic>{'review': false, 'releaseAt': futureRelease, 'dropReserved': true},
+      };
+      client.watchedDocs = <({String id, Map<String, dynamic> data})>[
+        (id: 'w1', data: <String, dynamic>{'review': false}),
+        (id: 'w-sched', data: <String, dynamic>{'review': false, 'releaseAt': futureRelease, 'dropReserved': true}),
+      ];
+
+      final List<FirestoreDocument> emitted = await repository.watchPendingWalls().first;
+      expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w1', 'w-sched']);
+
+      // Optimistic overlay hides w1 immediately before server confirmation.
+      final void Function() detach = repository.attachPendingWallsOverlay(
+        (List<FirestoreDocument> docs) => docs.where((FirestoreDocument d) => d.id != 'w1').toList(growable: false),
+      );
+      expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w-sched']);
+
+      // Clearing overlay restores raw snapshot.
+      detach();
+      expect(repository.cachedPendingWalls.map((FirestoreDocument w) => w.id), <String>['w1', 'w-sched']);
+
+      // Scheduled approval patches cachedPendingWalls directly with releaseApprovedAt and removes dropReserved.
+      final bool scheduled = await repository.approveWall(emitted.last);
+      expect(scheduled, isTrue);
+      final FirestoreDocument cachedSched = repository.cachedPendingWalls.firstWhere(
+        (FirestoreDocument w) => w.id == 'w-sched',
+      );
+      expect(cachedSched.payload['releaseApprovedAt'], isA<DateTime>());
+      expect(cachedSched.payload.containsKey('dropReserved'), isFalse);
+    });
   });
 }
