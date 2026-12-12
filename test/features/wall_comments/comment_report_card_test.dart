@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
+import 'package:Prism/features/admin_review/biz/optimistic_admin_queue.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/views/widgets/report_cards.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
@@ -97,5 +98,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Author: Comment first'), findsNothing);
     expect(find.text('Author: Comment second'), findsOneWidget);
+  });
+
+  testWidgets('optimisticQueue hides the report immediately and restores it if resolution fails', (tester) async {
+    final _Client client = _Client();
+    final Completer<Object?> result = Completer<Object?>();
+    final _Moderation repo = _Moderation(client);
+    final OptimisticAdminQueue queue = OptimisticAdminQueue();
+    addTearDown(queue.dispose);
+    getIt.registerSingleton<FirestoreClient>(client);
+    getIt.registerSingleton<WallCommentsRepository>(WallCommentsRepository.withCaller(client, (_, _) => result.future));
+    addTearDown(getIt.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('PonnamKarthik/fluttertoast'),
+      (_) async => true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: CommentReportCard(
+            report: const FirestoreDocument('report-1', <String, dynamic>{}),
+            wallId: 'wall',
+            commentId: 'c1',
+            reason: '',
+            reporterUid: 'reporter',
+            timeStr: '',
+            repository: repo,
+            optimisticQueue: queue,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final AppLocalizations l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    await tester.tap(find.text(l10n.adminKeepComment));
+    await tester.pump();
+
+    expect(queue.isHidden('report-1'), isTrue);
+    expect(repo.reviewed, isEmpty);
+
+    result.completeError(StateError('offline'));
+    await queue.drainForTest();
+    await tester.pumpAndSettle();
+
+    expect(queue.isHidden('report-1'), isFalse);
+    expect(repo.reviewed, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
   });
 }

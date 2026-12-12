@@ -15,36 +15,71 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// The Desktop tab: pending desktop versions, each approved or rejected from its card.
 class DesktopSubmissionQueue extends StatefulWidget {
-  const DesktopSubmissionQueue({super.key, required this.repository, this.queueStream, this.onRetry});
+  const DesktopSubmissionQueue({
+    super.key,
+    required this.repository,
+    this.cubit,
+    this.queueStream,
+    this.onRetry,
+    this.onHiddenIdsChanged,
+    this.rejectionDrafts,
+  });
 
   final DesktopSubmissionRepository repository;
+  final DesktopReviewQueueCubit? cubit;
   final Stream<List<DesktopSubmission>>? queueStream;
   final VoidCallback? onRetry;
+  final ValueChanged<Set<String>>? onHiddenIdsChanged;
+  final Map<String, RejectReasonDraft>? rejectionDrafts;
 
   @override
   State<DesktopSubmissionQueue> createState() => _DesktopSubmissionQueueState();
 }
 
 class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
-  late final DesktopReviewQueueCubit _queue;
+  late DesktopReviewQueueCubit _queue;
+  late bool _ownsCubit;
+  final Map<String, RejectReasonDraft> _localRejectionDrafts = {};
 
   @override
   void initState() {
     super.initState();
-    _queue = DesktopReviewQueueCubit(widget.repository, queueStream: widget.queueStream)..start();
+    _initCubit();
+  }
+
+  void _initCubit() {
+    final DesktopReviewQueueCubit? external = widget.cubit;
+    if (external != null) {
+      _queue = external;
+      _ownsCubit = false;
+    } else {
+      _queue = DesktopReviewQueueCubit(
+        widget.repository,
+        queueStream: widget.queueStream,
+        onHiddenIdsChanged: (Set<String> hiddenIds) => widget.onHiddenIdsChanged?.call(hiddenIds),
+      )..start();
+      _ownsCubit = true;
+    }
   }
 
   @override
   void didUpdateWidget(covariant DesktopSubmissionQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.queueStream != widget.queueStream) {
+    if (oldWidget.cubit != widget.cubit) {
+      if (_ownsCubit) {
+        unawaited(_queue.close());
+      }
+      _initCubit();
+    } else if (_ownsCubit && oldWidget.queueStream != widget.queueStream) {
       _queue.updateStream(widget.queueStream);
     }
   }
 
   @override
   void dispose() {
-    unawaited(_queue.close());
+    if (_ownsCubit) {
+      unawaited(_queue.close());
+    }
     super.dispose();
   }
 
@@ -58,30 +93,50 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
     }
   }
 
-  Future<void> _approve(DesktopSubmission submission) async {
+  Future<void> _approve(DesktopSubmission submission) {
     final AppLocalizations l10n = context.l10n;
-    switch (await _queue.approve(submission)) {
-      case DesktopReviewOutcome.done:
-        unawaited(analytics.track(DesktopUploadApprovedEvent(wallId: submission.shareId)));
-        toasts.success(l10n.adminDesktopApproved);
-      case DesktopReviewOutcome.wallUnavailable:
-        toasts.error(l10n.adminDesktopWallUnavailable);
-      case DesktopReviewOutcome.failed:
-        toasts.error(l10n.coreSomethingWentWrong);
-    }
+    PrismHaptics.tap();
+    toasts.success(l10n.adminDesktopApproved);
+    unawaited(
+      _queue.approve(submission).then((DesktopReviewOutcome outcome) {
+        switch (outcome) {
+          case DesktopReviewOutcome.done:
+            unawaited(analytics.track(DesktopUploadApprovedEvent(wallId: submission.shareId)));
+          case DesktopReviewOutcome.wallUnavailable:
+            toasts.error(l10n.adminDesktopWallUnavailable);
+          case DesktopReviewOutcome.failed:
+            toasts.error(l10n.coreSomethingWentWrong);
+        }
+      }),
+    );
+    return Future<void>.value();
   }
 
   Future<void> _reject(DesktopSubmission submission) {
     final AppLocalizations l10n = context.l10n;
+    final drafts = widget.rejectionDrafts ?? _localRejectionDrafts;
     return showRejectReasonSheet(
       context,
       title: l10n.adminDesktopRejectTitle,
       confirmLabel: l10n.adminDesktopRejectTitle,
-      onSubmit: (String reason, RejectReason? picked) async {
+      draft: drafts[submission.id],
+      onSubmit: (String reason, RejectReason? picked) {
         final String reasonCode = picked?.name ?? 'other';
-        await _queue.reject(submission, reason: reason, reasonCode: reasonCode);
-        unawaited(analytics.track(DesktopUploadRejectedEvent(wallId: submission.shareId, reason: reasonCode)));
+        drafts[submission.id] = (reason: reason, picked: picked);
+        PrismHaptics.tap();
         toasts.success(l10n.adminDesktopRejected);
+        unawaited(
+          _queue
+              .reject(submission, reason: reason, reasonCode: reasonCode)
+              .then((_) {
+                drafts.remove(submission.id);
+                unawaited(analytics.track(DesktopUploadRejectedEvent(wallId: submission.shareId, reason: reasonCode)));
+              })
+              .catchError((Object _, StackTrace _) {
+                toasts.error(l10n.adminRejectSaveFailed);
+              }),
+        );
+        return Future<void>.value();
       },
     );
   }

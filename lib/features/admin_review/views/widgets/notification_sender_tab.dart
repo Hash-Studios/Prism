@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
@@ -29,6 +32,15 @@ enum _Audience {
   };
 }
 
+typedef _NotificationDraft = ({
+  String title,
+  String body,
+  String imageUrl,
+  String targetEmail,
+  _Audience audience,
+  String route,
+});
+
 /// The Notifications tab: compose a push notification, pick who gets it, and queue it for the Cloud Function.
 class NotificationSenderTab extends StatefulWidget {
   const NotificationSenderTab({super.key});
@@ -45,7 +57,13 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
 
   _Audience _audience = _Audience.all;
   String _route = 'announcement';
-  bool _isSending = false;
+  bool _confirming = false;
+  int _draftVersion = 0;
+
+  /// The request ID of a failed send whose text was put back in the form. Sending the same content again reuses the
+  /// ID, so a write that saved but lost its reply is overwritten instead of sent twice.
+  String? _restoredRequestId;
+  _NotificationDraft? _restoredDraft;
   String? _titleError;
   String? _bodyError;
   String? _emailError;
@@ -87,47 +105,145 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     return _titleError == null && _bodyError == null && _emailError == null;
   }
 
+  void _clearForm() {
+    _titleController.clear();
+    _bodyController.clear();
+    _imageUrlController.clear();
+    _targetEmailController.clear();
+    _draftVersion++;
+    setState(() {
+      _audience = _Audience.all;
+      _titleError = null;
+      _bodyError = null;
+      _emailError = null;
+    });
+  }
+
+  _NotificationDraft _currentDraft() => (
+    title: _titleController.text.trim(),
+    body: _bodyController.text.trim(),
+    imageUrl: _imageUrlController.text.trim(),
+    targetEmail: _targetEmailController.text.trim(),
+    audience: _audience,
+    route: _route,
+  );
+
   Future<void> _send() async {
-    if (_isSending || !_validate()) return;
+    if (_confirming || !_validate()) return;
+    final AppLocalizations l10n = context.l10n;
+    // Snapshot before the confirm dialog: a Retry that saves while it is open clears the form.
+    final _NotificationDraft draft = _currentDraft();
+    final String? restoredId = _restoredRequestId;
+    final String requestId = restoredId != null && draft == _restoredDraft ? restoredId : AnalyticsCorrelation.newId();
     if (!_isCustomTarget) {
-      final bool ok = await showPrismConfirm(
-        context,
-        title: context.l10n.adminSendToAudience(_audience.label(context.l10n).toLowerCase()),
-        message: context.l10n.adminNotificationIrreversible,
-        confirmLabel: context.l10n.adminSendNotification,
-      );
+      _confirming = true;
+      final bool ok;
+      try {
+        ok = await showPrismConfirm(
+          context,
+          title: l10n.adminSendToAudience(_audience.label(l10n).toLowerCase()),
+          message: l10n.adminNotificationIrreversible,
+          confirmLabel: l10n.adminSendNotification,
+        );
+      } finally {
+        _confirming = false;
+      }
       if (!ok || !mounted) return;
     }
 
-    final String title = _titleController.text.trim();
-    final String body = _bodyController.text.trim();
-    final String imageUrl = _imageUrlController.text.trim();
-    final String modifier = _isCustomTarget ? _targetEmailController.text.trim() : _audience.value;
+    final String modifier = draft.audience == _Audience.custom ? draft.targetEmail : draft.audience.value;
+    final String requestedBy = app_state.prismUser.email;
+    _restoredRequestId = null;
+    _restoredDraft = null;
 
-    setState(() => _isSending = true);
+    _clearForm();
+    toasts.success(l10n.adminNotificationQueued);
+
+    final int clearedVersion = _draftVersion;
+    unawaited(
+      _queueNotification(
+        requestId: requestId,
+        draft: draft,
+        modifier: modifier,
+        requestedBy: requestedBy,
+        l10n: l10n,
+        clearedVersion: clearedVersion,
+      ),
+    );
+  }
+
+  /// Writes the request under [requestId]. The Cloud Function sends on create only, so writing the same ID again
+  /// after a lost reply cannot send the notification twice.
+  ///
+  /// [clearedVersion] is the form version right after this send cleared it. When the write fails and the form is
+  /// still untouched, the draft goes back into the form. A Retry from the error toast resends with the same ID and
+  /// leaves whatever the admin is typing alone.
+  Future<void> _queueNotification({
+    required String requestId,
+    required _NotificationDraft draft,
+    required String modifier,
+    required String requestedBy,
+    required AppLocalizations l10n,
+    required int clearedVersion,
+  }) async {
     try {
-      await firestoreClient.addDoc(FirebaseCollections.notificationRequests, <String, dynamic>{
-        'title': title,
-        'body': body,
-        'modifier': modifier,
-        'route': _route,
-        if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
-        'requestedBy': app_state.prismUser.email,
-        'requestedAt': DateTime.now().millisecondsSinceEpoch,
-      }, sourceTag: 'admin.send_notification');
-      if (mounted) {
-        toasts.success(context.l10n.adminNotificationQueued);
-        _titleController.clear();
-        _bodyController.clear();
-        _imageUrlController.clear();
-        _targetEmailController.clear();
-        setState(() => _audience = _Audience.all);
+      await firestoreClient.setDoc(
+        FirebaseCollections.notificationRequests,
+        requestId,
+        <String, dynamic>{
+          'title': draft.title,
+          'body': draft.body,
+          'modifier': modifier,
+          'route': draft.route,
+          if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
+          'requestedBy': requestedBy,
+          'requestedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+        merge: true,
+        sourceTag: 'admin.send_notification',
+      );
+      if (mounted && _restoredRequestId == requestId && _currentDraft() == draft) {
+        // A retry from the toast saved the draft that is still sitting unchanged in the form: clear it.
+        _clearForm();
+      }
+      if (_restoredRequestId == requestId) {
+        _restoredRequestId = null;
+        _restoredDraft = null;
       }
     } catch (e, st) {
       logger.e('Admin notification send failed', tag: 'AdminNotif', error: e, stackTrace: st);
-      if (mounted) toasts.error(context.l10n.adminNotificationQueueFailed);
-    } finally {
-      if (mounted) setState(() => _isSending = false);
+      toasts.error(
+        l10n.adminNotificationQueueFailed,
+        action: (
+          label: l10n.adminRetry,
+          onPressed: () {
+            toasts.success(l10n.adminNotificationQueued);
+            unawaited(
+              _queueNotification(
+                requestId: requestId,
+                draft: draft,
+                modifier: modifier,
+                requestedBy: requestedBy,
+                l10n: l10n,
+                clearedVersion: -1,
+              ),
+            );
+          },
+        ),
+      );
+      if (mounted && _draftVersion == clearedVersion) {
+        _draftVersion++;
+        _restoredRequestId = requestId;
+        _restoredDraft = draft;
+        _titleController.text = draft.title;
+        _bodyController.text = draft.body;
+        _imageUrlController.text = draft.imageUrl;
+        _targetEmailController.text = draft.targetEmail;
+        setState(() {
+          _audience = draft.audience;
+          _route = draft.route;
+        });
+      }
     }
   }
 
@@ -151,7 +267,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   maxLength: 65,
                   error: _titleError,
                   textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() => _titleError = null),
+                  onChanged: (_) => setState(() {
+                    _draftVersion++;
+                    _titleError = null;
+                  }),
                 ),
                 const SizedBox(height: PrismSpace.sm),
                 PrismTextField(
@@ -162,7 +281,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   maxLength: 200,
                   error: _bodyError,
                   textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() => _bodyError = null),
+                  onChanged: (_) => setState(() {
+                    _draftVersion++;
+                    _bodyError = null;
+                  }),
                 ),
                 const SizedBox(height: PrismSpace.sm),
                 PrismTextField(
@@ -171,6 +293,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   hint: 'https://',
                   keyboardType: TextInputType.url,
                   autocorrect: false,
+                  onChanged: (_) => _draftVersion++,
                 ),
               ],
             ),
@@ -186,6 +309,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                   icon: opt.icon,
                   selected: opt == _audience,
                   onTap: () => setState(() {
+                    if (_audience != opt) _draftVersion++;
                     _audience = opt;
                     _emailError = null;
                   }),
@@ -201,7 +325,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
               error: _emailError,
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
-              onChanged: (_) => setState(() => _emailError = null),
+              onChanged: (_) => setState(() {
+                _draftVersion++;
+                _emailError = null;
+              }),
             ),
           ],
           PrismSectionHeader(title: context.l10n.accountOpens, small: true, padding: _sectionPadding),
@@ -213,7 +340,10 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
                 PrismChip(
                   label: _routeLabel(opt, context.l10n),
                   selected: opt == _route,
-                  onTap: () => setState(() => _route = opt),
+                  onTap: () => setState(() {
+                    if (_route != opt) _draftVersion++;
+                    _route = opt;
+                  }),
                 ),
             ],
           ),
@@ -234,7 +364,6 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
             label: context.l10n.adminSendNotification,
             icon: Icons.send_rounded,
             expand: true,
-            loading: _isSending,
             onPressed: _send,
           ),
         ],

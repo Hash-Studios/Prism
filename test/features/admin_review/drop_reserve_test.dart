@@ -106,6 +106,7 @@ void main() {
 
       bloc.add(const ReviewBatchSwipeReserved());
       final reserved = await bloc.stream.firstWhere((s) => s.currentIndex == 1);
+      await bloc.drainPendingOperations();
 
       expect(client.docs[FirebaseCollections.walls]!['studio']!['dropReserved'], isTrue);
       expect(client.docs[FirebaseCollections.walls]!['studio']!['review'], isFalse);
@@ -115,6 +116,7 @@ void main() {
 
       bloc.add(const ReviewBatchUndoRequested());
       final undone = await bloc.stream.firstWhere((s) => s.undoCount == 1);
+      await bloc.drainPendingOperations();
 
       expect(client.docs[FirebaseCollections.walls]!['studio']!['dropReserved'], isFalse);
       expect(undone.currentIndex, 0);

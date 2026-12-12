@@ -8,6 +8,7 @@ class FakeReviewCallables {
   final Set<String> admittedParents = {};
   final Map<String, Object?> _results = {};
   bool loseNextRejectResponse = false;
+  bool loseNextUndoResponse = false;
 
   Map<String, Map<String, dynamic>> _collection(String name) => docs.putIfAbsent(name, () => {});
   String _revision(Map<String, dynamic> data) => data.toString();
@@ -71,6 +72,10 @@ class FakeReviewCallables {
         ..remove('sourceWallCreateTime');
       _collection('rejectedWalls').remove(id);
       _results[op] = {'wallDocId': id, 'operationId': op};
+      if (loseNextUndoResponse) {
+        loseNextUndoResponse = false;
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'response-lost');
+      }
       return _results[op];
     }
     throw StateError('Unexpected callable: $name');

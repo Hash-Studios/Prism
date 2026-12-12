@@ -10,9 +10,11 @@ import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/admin_review_localization.dart';
+import 'package:Prism/features/admin_review/biz/optimistic_admin_queue.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/views/widgets/moderation_bits.dart';
+import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.dart';
 import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/public_folder_entity.dart';
 import 'package:Prism/features/folders/views/widgets/folder_cover.dart';
@@ -37,6 +39,8 @@ class WallContentReportCard extends StatefulWidget {
     required this.timeStr,
     required this.repository,
     required this.onConfirmRemoveWithReason,
+    required this.rejectionDrafts,
+    this.optimisticQueue,
   });
 
   final FirestoreDocument report;
@@ -46,6 +50,8 @@ class WallContentReportCard extends StatefulWidget {
   final String timeStr;
   final AdminModerationRepository repository;
   final ConfirmRemoveWithReason onConfirmRemoveWithReason;
+  final Map<String, RejectReasonDraft> rejectionDrafts;
+  final OptimisticAdminQueue? optimisticQueue;
 
   @override
   State<WallContentReportCard> createState() => _WallContentReportCardState();
@@ -81,6 +87,23 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
   }
 
   Future<void> _keepWallpaper() async {
+    final OptimisticAdminQueue? queue = widget.optimisticQueue;
+    if (queue != null) {
+      final AppLocalizations l10n = context.l10n;
+      final WallContentReportCard target = widget;
+      toasts.success(l10n.adminReportDismissedKept);
+      unawaited(
+        queue.runOptimisticHide(
+          id: target.report.id,
+          commit: () => target.repository.markContentReportReviewed(target.report.id, resolution: 'dismissed'),
+          onError: (Object e, StackTrace st) {
+            logger.e('mark report dismissed failed', tag: 'AdminReview', error: e, stackTrace: st);
+            toasts.error(l10n.adminReportDismissFailed);
+          },
+        ),
+      );
+      return;
+    }
     if (_isKeeping) return;
     final AppLocalizations l10n = context.l10n;
     setState(() => _isKeeping = true);
@@ -97,13 +120,37 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
 
   Future<void> _removeWallpaper() {
     final AppLocalizations l10n = context.l10n;
-    return widget.onConfirmRemoveWithReason(
-      onSubmit: (String reason, RejectReason? _) async {
-        final bool removed = await widget.repository.rejectWallByFirestoreDocumentId(
-          widget.targetDocId,
+    final WallContentReportCard target = widget;
+    final OptimisticAdminQueue? queue = target.optimisticQueue;
+    return target.onConfirmRemoveWithReason(
+      onSubmit: (String reason, RejectReason? picked) async {
+        if (queue != null) {
+          target.rejectionDrafts[target.report.id] = (reason: reason, picked: picked);
+          unawaited(
+            queue.runOptimisticHide(
+              id: target.report.id,
+              commit: () async {
+                final bool removed = await target.repository.rejectWallByFirestoreDocumentId(
+                  target.targetDocId,
+                  reason: reason,
+                );
+                await target.repository.markContentReportReviewed(target.report.id, resolution: 'content_removed');
+                target.rejectionDrafts.remove(target.report.id);
+                toasts.success(removed ? l10n.adminWallpaperRemoved : l10n.adminWallpaperAlreadyGone);
+              },
+              onError: (Object e, StackTrace st) {
+                logger.e('remove reported wall failed', tag: 'AdminReview', error: e, stackTrace: st);
+                toasts.error(l10n.adminRejectSaveFailed);
+              },
+            ),
+          );
+          return;
+        }
+        final bool removed = await target.repository.rejectWallByFirestoreDocumentId(
+          target.targetDocId,
           reason: reason,
         );
-        await widget.repository.markContentReportReviewed(widget.report.id, resolution: 'content_removed');
+        await target.repository.markContentReportReviewed(target.report.id, resolution: 'content_removed');
         if (removed) {
           toasts.success(l10n.adminWallpaperRemoved);
         } else {
@@ -219,6 +266,7 @@ class GenericReportCard extends StatefulWidget {
     required this.reporterUid,
     required this.timeStr,
     required this.repository,
+    this.optimisticQueue,
   });
 
   final FirestoreDocument report;
@@ -228,6 +276,7 @@ class GenericReportCard extends StatefulWidget {
   final String reporterUid;
   final String timeStr;
   final AdminModerationRepository repository;
+  final OptimisticAdminQueue? optimisticQueue;
 
   @override
   State<GenericReportCard> createState() => _GenericReportCardState();
@@ -237,6 +286,23 @@ class _GenericReportCardState extends State<GenericReportCard> {
   bool _busy = false;
 
   Future<void> _markReviewed() async {
+    final OptimisticAdminQueue? queue = widget.optimisticQueue;
+    if (queue != null) {
+      final AppLocalizations l10n = context.l10n;
+      final GenericReportCard target = widget;
+      toasts.success(l10n.adminMarkedReviewed);
+      unawaited(
+        queue.runOptimisticHide(
+          id: target.report.id,
+          commit: () => target.repository.markContentReportReviewed(target.report.id),
+          onError: (Object e, StackTrace st) {
+            logger.e('mark report failed', tag: 'AdminReview', error: e, stackTrace: st);
+            toasts.error(l10n.adminMarkReviewedFailed);
+          },
+        ),
+      );
+      return;
+    }
     if (_busy) return;
     final AppLocalizations l10n = context.l10n;
     setState(() => _busy = true);
@@ -316,6 +382,7 @@ class CommentReportCard extends StatefulWidget {
     required this.reporterUid,
     required this.timeStr,
     required this.repository,
+    this.optimisticQueue,
   });
 
   final FirestoreDocument report;
@@ -325,6 +392,7 @@ class CommentReportCard extends StatefulWidget {
   final String reporterUid;
   final String timeStr;
   final AdminModerationRepository repository;
+  final OptimisticAdminQueue? optimisticQueue;
 
   @override
   State<CommentReportCard> createState() => _CommentReportCardState();
@@ -350,6 +418,34 @@ class _CommentReportCardState extends State<CommentReportCard> {
   }
 
   Future<void> _resolve({required bool keep}) async {
+    final OptimisticAdminQueue? queue = widget.optimisticQueue;
+    if (queue != null) {
+      final AppLocalizations l10n = context.l10n;
+      final CommentReportCard target = widget;
+      final WallCommentsRepository comments = getIt<WallCommentsRepository>();
+      toasts.success(keep ? l10n.adminCommentKept : l10n.adminCommentRemoved);
+      unawaited(
+        queue.runOptimisticHide(
+          id: target.report.id,
+          commit: () async {
+            if (keep) {
+              await comments.setHidden(wallId: target.wallId, commentId: target.commentId, hidden: false);
+            } else {
+              await comments.delete(wallId: target.wallId, commentId: target.commentId);
+            }
+            await target.repository.markContentReportReviewed(
+              target.report.id,
+              resolution: keep ? 'dismissed' : 'content_removed',
+            );
+          },
+          onError: (Object e, StackTrace st) {
+            logger.e('resolve comment report failed', tag: 'AdminReview', error: e, stackTrace: st);
+            toasts.error(l10n.adminMarkReviewedFailed);
+          },
+        ),
+      );
+      return;
+    }
     if (_busy) return;
     final AppLocalizations l10n = context.l10n;
     final CommentReportCard target = widget;
@@ -444,6 +540,7 @@ class FolderReportCard extends StatefulWidget {
     required this.reporterUid,
     required this.timeStr,
     required this.repository,
+    this.optimisticQueue,
   });
 
   final FirestoreDocument report;
@@ -452,6 +549,7 @@ class FolderReportCard extends StatefulWidget {
   final String reporterUid;
   final String timeStr;
   final AdminModerationRepository repository;
+  final OptimisticAdminQueue? optimisticQueue;
 
   @override
   State<FolderReportCard> createState() => _FolderReportCardState();
@@ -475,6 +573,29 @@ class _FolderReportCardState extends State<FolderReportCard> {
   }
 
   Future<void> _resolve({required bool hide}) async {
+    final OptimisticAdminQueue? queue = widget.optimisticQueue;
+    if (queue != null) {
+      final AppLocalizations l10n = context.l10n;
+      final FolderReportCard target = widget;
+      toasts.success(hide ? l10n.adminFolderHiddenFromDiscovery : l10n.adminFolderKept);
+      unawaited(
+        queue.runOptimisticHide(
+          id: target.report.id,
+          commit: () async {
+            if (hide) await target.repository.setFolderDiscoveryHidden(target.folderId, hidden: true);
+            await target.repository.markContentReportReviewed(
+              target.report.id,
+              resolution: hide ? 'hidden_from_discovery' : 'dismissed',
+            );
+          },
+          onError: (Object e, StackTrace st) {
+            logger.e('resolve folder report failed', tag: 'AdminReview', error: e, stackTrace: st);
+            toasts.error(l10n.adminMarkReviewedFailed);
+          },
+        ),
+      );
+      return;
+    }
     if (_busy) return;
     final AppLocalizations l10n = context.l10n;
     final FolderReportCard target = widget;

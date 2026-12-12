@@ -18,14 +18,16 @@ Widget _app(Widget home, {TextScaler textScaler = TextScaler.noScaling}) => Mate
   home: Scaffold(body: SingleChildScrollView(child: home)),
 );
 
-ModerationCard _card({Future<void> Function()? onApproveAndPick, Future<void> Function()? onApprove}) => ModerationCard(
-  previewUrl: '',
-  fullUrl: '',
-  facts: const <(String, String)>[('By', 'Creator')],
-  onApprove: onApprove ?? () async {},
-  onApproveAndPick: onApproveAndPick,
-  onReject: () async {},
-);
+ModerationCard _card({Future<void> Function()? onApproveAndPick, Future<void> Function()? onApprove, bool? approved}) =>
+    ModerationCard(
+      previewUrl: '',
+      fullUrl: '',
+      facts: const <(String, String)>[('By', 'Creator')],
+      approved: approved,
+      onApprove: onApprove ?? () async {},
+      onApproveAndPick: onApproveAndPick,
+      onReject: () async {},
+    );
 
 void main() {
   testWidgets('shows Approve and pick only when a pick callback is given', (WidgetTester tester) async {
@@ -144,4 +146,18 @@ void main() {
     expect(calls, 2);
     expect(find.widgetWithText(PrismButton, 'Retry'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('external approved flag locks and unlocks the card for optimistic rollback', (WidgetTester tester) async {
+    await tester.pumpWidget(_app(_card(approved: false)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Approve')).onPressed, isNotNull);
+
+    await tester.pumpWidget(_app(_card(approved: true)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Approved')).onPressed, isNull);
+
+    await tester.pumpWidget(_app(_card(approved: false)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Approve')).onPressed, isNotNull);
+  });
 }

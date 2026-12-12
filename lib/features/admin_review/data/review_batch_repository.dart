@@ -14,8 +14,17 @@ class ReviewBatchRepository {
   static const int defaultBatchSize = 20;
 
   final FirestoreClient _firestoreClient;
+  final Future<Object?> Function(String name, Map<String, Object?> data) _call;
 
-  ReviewBatchRepository(this._firestoreClient);
+  ReviewBatchRepository(this._firestoreClient) : _call = _callable;
+
+  ReviewBatchRepository.withCaller(this._firestoreClient, this._call);
+
+  static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
+      (await appFunctions
+              .httpsCallable(name, options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
+              .call<Object?>(data))
+          .data;
 
   /// Reads raw pages of this size until the batch holds [limit] walls outside a Drop, or the query runs out.
   static const int _pageSize = 20;
@@ -45,20 +54,51 @@ class ReviewBatchRepository {
     return eligible.take(limit).toList(growable: false);
   }
 
-  Future<void> categorizeWalls(List<FirestoreDocument> walls) async {
-    for (final wall in walls) {
-      final category = wall.data()['category']?.toString() ?? '';
+  Future<void> categorizeWalls(
+    List<FirestoreDocument> walls, {
+    void Function(String wallId, String category)? onCategorized,
+    bool Function()? isCancelled,
+    int maxConcurrency = 4,
+  }) async {
+    if (isCancelled?.call() == true) return;
+    final List<FirestoreDocument> pending = <FirestoreDocument>[
+      for (final FirestoreDocument wall in walls)
+        if (_needsCategorization(wall)) wall,
+    ];
+    if (pending.isEmpty) return;
 
-      if (category.isEmpty || category == 'General') {
+    final int workerCount = maxConcurrency < 1
+        ? 1
+        : (maxConcurrency > pending.length ? pending.length : maxConcurrency);
+    int nextIndex = 0;
+
+    Future<void> worker() async {
+      while (true) {
+        if (isCancelled?.call() == true) break;
+        final int index = nextIndex++;
+        if (index >= pending.length) return;
+        final FirestoreDocument wall = pending[index];
         try {
-          await appFunctions
-              .httpsCallable('categorizeWallpaper', options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
-              .call(<String, dynamic>{'wallId': wall.id});
+          final Object? data = await _call('categorizeWallpaper', <String, Object?>{'wallId': wall.id});
+          if (isCancelled?.call() == true) break;
+          if (onCategorized != null && data is Map) {
+            final Object? rawCategory = data['category'];
+            if (rawCategory is String && rawCategory.isNotEmpty) {
+              onCategorized(wall.id, rawCategory);
+            }
+          }
         } catch (e, st) {
           logger.w('categorizeWallpaper failed', tag: 'ReviewBatch', error: e, stackTrace: st);
         }
       }
     }
+
+    await Future.wait<void>(List<Future<void>>.generate(workerCount, (_) => worker(), growable: false));
+  }
+
+  static bool _needsCategorization(FirestoreDocument wall) {
+    final String category = wall.data()['category']?.toString() ?? '';
+    return category.isEmpty || category == 'General';
   }
 
   Future<int> getPendingWallsCount() async {

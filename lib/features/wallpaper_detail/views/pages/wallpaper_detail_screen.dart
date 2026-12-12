@@ -1031,7 +1031,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   String? _offlinePreviewKey;
   Future<File?>? _offlinePreviewFuture;
   final Map<String, bool> _pickOverrides = <String, bool>{};
-  bool _pickBusy = false;
+  final Set<String> _pendingPicks = <String>{};
+  final Map<String, bool> _desiredPicks = <String, bool>{};
   EditorsChoiceCubit? _picks;
 
   void _recordTaste(TasteAction action, FeedItemEntity entity) {
@@ -3465,21 +3466,57 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Future<void> _togglePick(BuildContext context, PrismWallpaper wall) async {
     final AppLocalizations l10n = context.l10n;
     final String docId = wall.firestoreDocumentId!;
-    final bool next = !_isPick(wall);
-    setState(() => _pickBusy = true);
-    try {
-      await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: docId, picked: next);
+    final bool current = _isPick(wall);
+    final bool next = !current;
+    bool confirmed = current;
+    bool confirmationKnown = true;
+    bool? confirmedOverride = _pickOverrides[docId];
+    setState(() => _pickOverrides[docId] = next);
+    toasts.success(next ? l10n.editorsChoicePicked : l10n.editorsChoiceUnpicked);
+    _desiredPicks[docId] = next;
+    if (!_pendingPicks.add(docId)) return;
+
+    void restoreOverride() {
       if (!mounted) return;
-      setState(() => _pickOverrides[docId] = next);
-      toasts.success(next ? l10n.editorsChoicePicked : l10n.editorsChoiceUnpicked);
-      unawaited(analytics.track(EditorsChoicePickChangedEvent(picked: next, surface: 'detail')));
-    } on EditorsChoiceNotEligible {
-      if (mounted) toasts.error(l10n.editorsChoiceNotEligible);
-    } catch (error, stackTrace) {
-      logger.w("Editors' Choice pick did not save", error: error, stackTrace: stackTrace);
-      if (mounted) toasts.error(l10n.coreSomethingWentWrong);
+      setState(() {
+        if (confirmedOverride case final bool value) {
+          _pickOverrides[docId] = value;
+        } else {
+          _pickOverrides.remove(docId);
+        }
+      });
+    }
+
+    try {
+      while (_desiredPicks.containsKey(docId)) {
+        final bool target = _desiredPicks.remove(docId)!;
+        if (confirmationKnown && target == confirmed) {
+          restoreOverride();
+          break;
+        }
+        try {
+          await (_picks ??= getIt<EditorsChoiceCubit>()).setPick(wallDocId: docId, picked: target);
+          confirmed = target;
+          confirmationKnown = true;
+          confirmedOverride = target;
+          unawaited(analytics.track(EditorsChoicePickChangedEvent(picked: target, surface: 'detail')));
+        } on EditorsChoiceNotEligible {
+          if (!_desiredPicks.containsKey(docId)) {
+            restoreOverride();
+            toasts.error(l10n.editorsChoiceNotEligible);
+          }
+        } catch (error, stackTrace) {
+          // A timeout can arrive after the server saved the pick, so the next queued value must be sent.
+          confirmationKnown = false;
+          logger.w("Editors' Choice pick did not save", error: error, stackTrace: stackTrace);
+          if (!_desiredPicks.containsKey(docId)) {
+            restoreOverride();
+            toasts.error(l10n.coreSomethingWentWrong);
+          }
+        }
+      }
     } finally {
-      if (mounted) setState(() => _pickBusy = false);
+      _pendingPicks.remove(docId);
     }
   }
 
@@ -3576,7 +3613,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
               label: _isPick(wallpaper) ? context.l10n.editorsChoiceUnpick : context.l10n.editorsChoicePick,
               icon: Icons.auto_awesome_rounded,
               variant: PrismButtonVariant.ghost,
-              onPressed: _pickBusy ? null : () => _togglePick(context, wallpaper),
+              onPressed: () => unawaited(_togglePick(context, wallpaper)),
             ),
           ),
         ),
