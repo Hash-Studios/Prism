@@ -15,11 +15,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// The Desktop tab: pending desktop versions, each approved or rejected from its card.
 class DesktopSubmissionQueue extends StatefulWidget {
-  const DesktopSubmissionQueue({super.key, required this.repository, this.queueStream, this.onRetry});
+  const DesktopSubmissionQueue({
+    super.key,
+    required this.repository,
+    this.queueStream,
+    this.onRetry,
+    this.onHiddenIdsChanged,
+  });
 
   final DesktopSubmissionRepository repository;
   final Stream<List<DesktopSubmission>>? queueStream;
   final VoidCallback? onRetry;
+  final ValueChanged<Set<String>>? onHiddenIdsChanged;
 
   @override
   State<DesktopSubmissionQueue> createState() => _DesktopSubmissionQueueState();
@@ -31,7 +38,11 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
   @override
   void initState() {
     super.initState();
-    _queue = DesktopReviewQueueCubit(widget.repository, queueStream: widget.queueStream)..start();
+    _queue = DesktopReviewQueueCubit(
+      widget.repository,
+      queueStream: widget.queueStream,
+      onHiddenIdsChanged: (Set<String> hiddenIds) => widget.onHiddenIdsChanged?.call(hiddenIds),
+    )..start();
   }
 
   @override
@@ -58,17 +69,23 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
     }
   }
 
-  Future<void> _approve(DesktopSubmission submission) async {
+  Future<void> _approve(DesktopSubmission submission) {
     final AppLocalizations l10n = context.l10n;
-    switch (await _queue.approve(submission)) {
-      case DesktopReviewOutcome.done:
-        unawaited(analytics.track(DesktopUploadApprovedEvent(wallId: submission.shareId)));
-        toasts.success(l10n.adminDesktopApproved);
-      case DesktopReviewOutcome.wallUnavailable:
-        toasts.error(l10n.adminDesktopWallUnavailable);
-      case DesktopReviewOutcome.failed:
-        toasts.error(l10n.coreSomethingWentWrong);
-    }
+    PrismHaptics.tap();
+    toasts.success(l10n.adminDesktopApproved);
+    unawaited(
+      _queue.approve(submission).then((DesktopReviewOutcome outcome) {
+        switch (outcome) {
+          case DesktopReviewOutcome.done:
+            unawaited(analytics.track(DesktopUploadApprovedEvent(wallId: submission.shareId)));
+          case DesktopReviewOutcome.wallUnavailable:
+            toasts.error(l10n.adminDesktopWallUnavailable);
+          case DesktopReviewOutcome.failed:
+            toasts.error(l10n.coreSomethingWentWrong);
+        }
+      }),
+    );
+    return Future<void>.value();
   }
 
   Future<void> _reject(DesktopSubmission submission) {
@@ -77,11 +94,21 @@ class _DesktopSubmissionQueueState extends State<DesktopSubmissionQueue> {
       context,
       title: l10n.adminDesktopRejectTitle,
       confirmLabel: l10n.adminDesktopRejectTitle,
-      onSubmit: (String reason, RejectReason? picked) async {
+      onSubmit: (String reason, RejectReason? picked) {
         final String reasonCode = picked?.name ?? 'other';
-        await _queue.reject(submission, reason: reason, reasonCode: reasonCode);
-        unawaited(analytics.track(DesktopUploadRejectedEvent(wallId: submission.shareId, reason: reasonCode)));
+        PrismHaptics.tap();
         toasts.success(l10n.adminDesktopRejected);
+        unawaited(
+          _queue
+              .reject(submission, reason: reason, reasonCode: reasonCode)
+              .then((_) {
+                unawaited(analytics.track(DesktopUploadRejectedEvent(wallId: submission.shareId, reason: reasonCode)));
+              })
+              .catchError((Object _, StackTrace _) {
+                toasts.error(l10n.adminRejectSaveFailed);
+              }),
+        );
+        return Future<void>.value();
       },
     );
   }
