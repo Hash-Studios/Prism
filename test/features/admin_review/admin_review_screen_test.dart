@@ -1030,6 +1030,37 @@ void main() {
     expect(find.text('Reports (2)'), findsOneWidget);
     expect(toastMessages, contains('Could not dismiss the report. Try again.'));
     expect(toastMessages, contains('Could not save this decision. Your reason is still here. Try again.'));
+
+    final Finder restoredCard = find.ancestor(of: find.text('wall-remove'), matching: find.byType(PrismCard));
+    final Finder removeAgain = find.descendant(
+      of: restoredCard,
+      matching: find.widgetWithText(ModerationDangerButton, 'Remove'),
+    );
+    Future<void> reopenRemoval() async {
+      await tester.ensureVisible(removeAgain);
+      await tester.pumpAndSettle();
+      await tester.tap(removeAgain);
+      await tester.pumpAndSettle();
+    }
+
+    final Finder reasonField = find.byType(TextField);
+    final Finder copyrightChip = find.widgetWithText(PrismChip, 'Copyright');
+    await reopenRemoval();
+    expect(tester.widget<TextField>(reasonField).controller!.text, 'Copyright violation');
+
+    final retry = Completer<void>();
+    repository.rejectAction = () => retry.future;
+    await tester.tap(copyrightChip);
+    await tester.pump();
+    final String preset = tester.widget<TextField>(reasonField).controller!.text;
+    await tester.tap(find.widgetWithText(PrismButton, 'Remove wallpaper'));
+    await tester.pumpAndSettle();
+    retry.completeError(StateError('still offline'));
+    await tester.pumpAndSettle();
+
+    await reopenRemoval();
+    expect(tester.widget<TextField>(reasonField).controller!.text, preset);
+    expect(tester.widget<PrismChip>(copyrightChip).selected, isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 

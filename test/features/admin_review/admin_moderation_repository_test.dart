@@ -180,6 +180,28 @@ void main() {
     expect(client.docs[FirebaseCollections.rejectedWalls]!['reported']!['email'], 'current@example.com');
   });
 
+  test('report removal confirms a missing wall even when review context is unavailable', () async {
+    final error = FirebaseFunctionsException(code: 'unavailable', message: 'context unavailable');
+    final unavailable = AdminModerationRepository.withCaller(client, (_, _) async => throw error);
+
+    expect(await unavailable.rejectWallByFirestoreDocumentId('reported', reason: 'Violation'), isFalse);
+    expect(client.getByIdCalls.single, (collection: FirebaseCollections.walls, id: 'reported'));
+
+    client.docs[FirebaseCollections.walls] = {
+      'reported': {'review': true, 'email': 'current@example.com'},
+    };
+    await expectLater(
+      unavailable.rejectWallByFirestoreDocumentId('reported', reason: 'Violation'),
+      throwsA(same(error)),
+    );
+    client.afterGetById = () => throw StateError('read unavailable');
+    await expectLater(
+      unavailable.rejectWallByFirestoreDocumentId('reported', reason: 'Violation'),
+      throwsA(same(error)),
+    );
+    expect(client.writes, isEmpty);
+  });
+
   test('reject archives current metadata rather than the stale review card', () async {
     const wall = FirestoreDocument('wall-1', <String, dynamic>{
       'review': false,

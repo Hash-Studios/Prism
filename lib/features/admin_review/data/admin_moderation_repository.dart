@@ -274,19 +274,21 @@ class AdminModerationRepository {
 
   /// Returns true if the wall existed and was rejected; false if it was already missing.
   Future<bool> rejectWallByFirestoreDocumentId(String wallDocId, {required String reason}) async {
+    const sourceTag = 'admin_review.reject_wall_by_doc_id';
     for (int attempt = 0; ; attempt++) {
       final String? cachedRevision = attempt == 0 ? _cachedReviewContext(wallDocId)?.wallRevision : null;
-      final Object? revision = cachedRevision ?? (await _reviewContext(wallDocId))['wallRevision'];
-      const sourceTag = 'admin_review.reject_wall_by_doc_id';
-      final FirestoreDocument? wall = switch (_client) {
-        final FirestoreUnaryServerReader server => await server.getByIdUnaryServer(
-          FirebaseCollections.walls,
-          wallDocId,
-          _toDocument,
-          sourceTag: sourceTag,
-        ),
-        _ => await _client.getById(FirebaseCollections.walls, wallDocId, _toDocument, sourceTag: sourceTag),
-      };
+      final Object? revision;
+      try {
+        revision = cachedRevision ?? (await _reviewContext(wallDocId))['wallRevision'];
+      } catch (error, stackTrace) {
+        try {
+          if (await _readWallFromServer(wallDocId, sourceTag: sourceTag) == null) return false;
+        } catch (_) {
+          // This read only proves absence; an unavailable read cannot replace the context failure.
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      final FirestoreDocument? wall = await _readWallFromServer(wallDocId, sourceTag: sourceTag);
       if (wall == null) return false;
       if (revision is! String) {
         if (attempt == 0) continue;
@@ -301,6 +303,16 @@ class AdminModerationRepository {
       }
     }
   }
+
+  Future<FirestoreDocument?> _readWallFromServer(String id, {required String sourceTag}) => switch (_client) {
+    final FirestoreUnaryServerReader server => server.getByIdUnaryServer(
+      FirebaseCollections.walls,
+      id,
+      _toDocument,
+      sourceTag: sourceTag,
+    ),
+    _ => _client.getById(FirebaseCollections.walls, id, _toDocument, sourceTag: sourceTag),
+  };
 
   /// Fast path for callers that already loaded the current wall document,
   /// avoiding an extra `getById` round-trip. Falls back once to [rejectWallByFirestoreDocumentId]

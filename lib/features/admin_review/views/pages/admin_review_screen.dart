@@ -67,6 +67,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   final Set<String> _precachedUrls = <String>{};
   final Map<String, RejectReasonDraft> _wallRejectionDrafts = {};
   final Map<String, RejectReasonDraft> _desktopRejectionDrafts = {};
+  final Map<String, RejectReasonDraft> _reportRejectionDrafts = {};
   EditorsChoiceCubit? _picks;
 
   @override
@@ -530,11 +531,13 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             timeStr: timeStr,
             repository: _repository,
             optimisticQueue: _reportQueue,
+            rejectionDrafts: _reportRejectionDrafts,
             onConfirmRemoveWithReason:
                 ({required Future<void> Function(String reason, RejectReason? picked) onSubmit}) => _confirmReject(
                   context,
                   dialogTitle: context.l10n.adminRemoveWallpaper,
                   confirmButtonLabel: context.l10n.adminRemoveWallpaper,
+                  draft: _reportRejectionDrafts[r.id],
                   onSubmit: onSubmit,
                 ),
           );

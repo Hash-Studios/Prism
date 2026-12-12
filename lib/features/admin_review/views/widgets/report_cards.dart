@@ -14,6 +14,7 @@ import 'package:Prism/features/admin_review/biz/optimistic_admin_queue.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/views/widgets/moderation_bits.dart';
+import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.dart';
 import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/public_folder_entity.dart';
 import 'package:Prism/features/folders/views/widgets/folder_cover.dart';
@@ -38,6 +39,7 @@ class WallContentReportCard extends StatefulWidget {
     required this.timeStr,
     required this.repository,
     required this.onConfirmRemoveWithReason,
+    required this.rejectionDrafts,
     this.optimisticQueue,
   });
 
@@ -48,6 +50,7 @@ class WallContentReportCard extends StatefulWidget {
   final String timeStr;
   final AdminModerationRepository repository;
   final ConfirmRemoveWithReason onConfirmRemoveWithReason;
+  final Map<String, RejectReasonDraft> rejectionDrafts;
   final OptimisticAdminQueue? optimisticQueue;
 
   @override
@@ -120,8 +123,9 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
     final WallContentReportCard target = widget;
     final OptimisticAdminQueue? queue = target.optimisticQueue;
     return target.onConfirmRemoveWithReason(
-      onSubmit: (String reason, RejectReason? _) async {
+      onSubmit: (String reason, RejectReason? picked) async {
         if (queue != null) {
+          target.rejectionDrafts[target.report.id] = (reason: reason, picked: picked);
           unawaited(
             queue.runOptimisticHide(
               id: target.report.id,
@@ -131,6 +135,7 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
                   reason: reason,
                 );
                 await target.repository.markContentReportReviewed(target.report.id, resolution: 'content_removed');
+                target.rejectionDrafts.remove(target.report.id);
                 toasts.success(removed ? l10n.adminWallpaperRemoved : l10n.adminWallpaperAlreadyGone);
               },
               onError: (Object e, StackTrace st) {
