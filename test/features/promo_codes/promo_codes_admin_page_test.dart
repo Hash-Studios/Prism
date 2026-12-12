@@ -5,6 +5,7 @@ import 'package:Prism/features/promo_codes/data/promo_code_repository.dart';
 import 'package:Prism/features/promo_codes/views/promo_codes_admin_page.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -326,5 +327,91 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('FRESHCODE2'), findsOneWidget);
     expect(find.text('STALECODE1'), findsNothing);
+  });
+
+  testWidgets('resends the previous value after an uncertain toggle failure', (WidgetTester tester) async {
+    final gate = Completer<void>();
+    final fake = _FakeCallable(codes: [_code(disabled: true)])..disableGates.add(gate);
+    await pumpPage(tester, fake);
+    await tapText(tester, 'Turn on');
+    await tapText(tester, 'Turn off');
+    gate.completeError(FirebaseFunctionsException(code: 'deadline-exceeded', message: 'Timed out'));
+    await tester.pumpAndSettle();
+    expect(fake.calls.where((c) => c.$1 == 'setPromoCodeDisabled').map((c) => c.$2['disabled']), [false, true]);
+    expect(find.text('Off'), findsOneWidget);
+  });
+
+  testWidgets('reloads the full code list after creating from the load error', (WidgetTester tester) async {
+    final fake = _FakeCallable(failFirstList: true);
+    await pumpPage(tester, fake);
+    final reload = Completer<List<Map<String, Object?>>>();
+    fake.listGates.add(reload);
+    await enter(tester, amountField, '100');
+    await tapText(tester, 'Create code');
+    expect(find.text('NEWCODE234'), findsOneWidget);
+    expect(fake.listCalls, 2);
+    reload.complete([_code(code: 'NEWCODE234'), _code()]);
+    await tester.pumpAndSettle();
+    expect(find.text('ABCDEFGH23'), findsOneWidget);
+    expect(find.text('NEWCODE234'), findsOneWidget);
+  });
+
+  testWidgets('keeps a pending toggle when retry follows a failed refresh', (WidgetTester tester) async {
+    final gate = Completer<void>();
+    final failedList = Completer<List<Map<String, Object?>>>();
+    final fake = _FakeCallable(codes: [_code()])..disableGates.add(gate);
+    await pumpPage(tester, fake);
+    await tapText(tester, 'Turn off');
+    fake.listGates.add(failedList);
+    final refresh = tester.widget<PrismRefresh>(find.byType(PrismRefresh)).onRefresh();
+    failedList.completeError(StateError('offline'));
+    await refresh;
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Try again');
+    expect(find.text('Off'), findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Off'), findsOneWidget);
+  });
+
+  testWidgets('shows the same 80-character label the server stores', (WidgetTester tester) async {
+    final fake = _FakeCallable();
+    await pumpPage(tester, fake);
+    final label = List<String>.filled(80, 'a').join();
+    await enter(tester, amountField, '100');
+    await enter(tester, 5, '${label}b');
+    await tapText(tester, 'Create code');
+    expect(find.textContaining(label), findsOneWidget);
+    expect(find.textContaining('${label}b'), findsNothing);
+  });
+
+  testWidgets('reports an out-of-range expiry without calling create', (WidgetTester tester) async {
+    final fake = _FakeCallable();
+    await pumpPage(tester, fake);
+    await enter(tester, amountField, '100');
+    await enter(tester, 2, '100000001');
+    await tapText(tester, 'Create code');
+    expect(fake.calls.where((c) => c.$1 == 'createPromoCode'), isEmpty);
+    expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a refresh begun before toggle settlement cannot overwrite it', (WidgetTester tester) async {
+    final gate = Completer<void>();
+    final staleList = Completer<List<Map<String, Object?>>>();
+    final fake = _FakeCallable(codes: [_code()])..disableGates.add(gate);
+    await pumpPage(tester, fake);
+    await tapText(tester, 'Turn off');
+    fake.listGates.add(staleList);
+    final refresh = tester.widget<PrismRefresh>(find.byType(PrismRefresh)).onRefresh();
+    gate.complete();
+    await tester.pump();
+    staleList.complete([_code()]);
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(find.text('Off'), findsOneWidget);
+    await tester.widget<PrismRefresh>(find.byType(PrismRefresh)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Off'), findsNothing);
   });
 }

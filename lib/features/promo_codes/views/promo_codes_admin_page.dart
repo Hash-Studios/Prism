@@ -40,10 +40,10 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
   bool _creating = false;
   List<PromoCodeSummary>? _codes;
   bool _loadFailed = false;
+  bool _hasLoadedCodes = false;
   final Set<String> _pendingDisableCodes = <String>{};
   final Map<String, bool> _desiredDisabled = <String, bool>{};
-  final Map<String, bool> _confirmedDisabled = <String, bool>{};
-  final Map<String, int> _codeToggleVersions = <String, int>{};
+  final Map<String, ({bool disabled, int version})> _codeToggles = {};
   final Map<String, ({PromoCodeSummary summary, int version})> _createdCodes =
       <String, ({PromoCodeSummary summary, int version})>{};
   int _toggleVersion = 0;
@@ -81,12 +81,14 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
       if (!mounted || generation != _reloadGeneration) return;
       setState(() {
         _codes = _mergeFetchedCodes(codes, versionAtStart);
+        _hasLoadedCodes = true;
         _loadFailed = false;
       });
     } on Object {
       if (!mounted || generation != _reloadGeneration) return;
       setState(() {
-        _codes = null;
+        if (_hasLoadedCodes) _codes = null;
+        _hasLoadedCodes = false;
         _loadFailed = true;
       });
     }
@@ -133,18 +135,20 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
     );
     final List<PromoCodeSummary> mergedFetched = fetched
         .map((PromoCodeSummary item) {
-          if (!_pendingDisableCodes.contains(item.code) && (_codeToggleVersions[item.code] ?? 0) <= versionAtStart) {
+          final toggle = _codeToggles[item.code];
+          if (toggle == null) return item;
+          if (!_pendingDisableCodes.contains(item.code) && toggle.version <= versionAtStart) {
+            _codeToggles.remove(item.code);
             return item;
           }
-          final PromoCodeSummary? current = _findCode(item.code);
-          return current == null || current.disabled == item.disabled ? item : _withDisabled(item, current.disabled);
+          return item.disabled == toggle.disabled ? item : _withDisabled(item, toggle.disabled);
         })
         .toList(growable: false);
     return <PromoCodeSummary>[...preservedCreated, ...mergedFetched];
   }
 
   void _replaceCodeDisabled(String codeId, {required bool disabled}) {
-    _codeToggleVersions[codeId] = ++_toggleVersion;
+    _codeToggles[codeId] = (disabled: disabled, version: ++_toggleVersion);
     final List<PromoCodeSummary>? current = _codes;
     if (current == null || !mounted) return;
     final int index = current.indexWhere((PromoCodeSummary item) => item.code == codeId);
@@ -171,23 +175,27 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
 
   Future<void> _create() async {
     if (!_canCreate) return;
-    final NewPromoCode draft = NewPromoCode(
-      type: _type,
-      amount: _number(_amount),
-      maxRedemptions: _number(_maxRedemptions),
-      expiresAt: DateTime.now().add(Duration(days: _number(_expiresInDays))),
-      code: _customCode.text.isEmpty ? null : normalizePromoCode(_customCode.text),
-      minAccountAgeDays: _number(_minAccountAge),
-      newUsersOnlyDays: _newUsersOnly ? _number(_newUsersDays) : null,
-      label: _label.text.trim(),
-    );
     setState(() => _creating = true);
     try {
+      final String label = _label.text.trim();
+      final int days = _number(_expiresInDays);
+      // Bound the duration before converting to microseconds so very large inputs cannot overflow.
+      if (days > 100000000) throw RangeError.range(days, 1, 100000000);
+      final NewPromoCode draft = NewPromoCode(
+        type: _type,
+        amount: _number(_amount),
+        maxRedemptions: _number(_maxRedemptions),
+        expiresAt: DateTime.now().add(Duration(days: days)),
+        code: _customCode.text.isEmpty ? null : normalizePromoCode(_customCode.text),
+        minAccountAgeDays: _number(_minAccountAge),
+        newUsersOnlyDays: _newUsersOnly ? _number(_newUsersDays) : null,
+        label: label,
+      );
       final String code = await _repository.createCode(draft);
       if (!mounted) return;
       final PromoCodeSummary created = PromoCodeSummary(
         code: code,
-        label: draft.label,
+        label: label.length > 80 ? label.substring(0, 80) : label,
         reward: draft.type == PromoRewardType.coins ? CoinsReward(draft.amount) : PremiumDaysReward(draft.amount),
         maxRedemptions: draft.maxRedemptions,
         redemptionCount: 0,
@@ -198,11 +206,13 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
       );
       final int version = ++_toggleVersion;
       _createdCodes[code] = (summary: created, version: version);
+      final bool recoverList = _loadFailed && !_hasLoadedCodes;
       setState(() {
         final List<PromoCodeSummary> existing = _codes ?? const <PromoCodeSummary>[];
         _codes = <PromoCodeSummary>[created, ...existing.where((PromoCodeSummary item) => item.code != code)];
         _loadFailed = false;
       });
+      if (recoverList) unawaited(_reload());
       toasts.success(context.l10n.promoAdminCreated(code));
       _customCode.clear();
       _label.clear();
@@ -220,35 +230,37 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
     final String codeId = code.code;
     final PromoCodeSummary current = _findCode(codeId) ?? code;
     if (current.disabled == disabled && !_pendingDisableCodes.contains(codeId)) return;
-    if (!_pendingDisableCodes.contains(codeId)) {
-      _confirmedDisabled[codeId] = current.disabled;
-    }
+    bool confirmed = current.disabled;
+    bool confirmationKnown = true;
     _replaceCodeDisabled(codeId, disabled: disabled);
     _desiredDisabled[codeId] = disabled;
     if (!_pendingDisableCodes.add(codeId)) return;
     try {
       while (_desiredDisabled.containsKey(codeId)) {
         final bool target = _desiredDisabled.remove(codeId)!;
-        final bool confirmed = _confirmedDisabled[codeId]!;
-        if (target == confirmed) break;
+        if (confirmationKnown && target == confirmed) break;
         try {
           await _repository.setDisabled(codeId, disabled: target);
-          _confirmedDisabled[codeId] = target;
-        } on cf.FirebaseFunctionsException catch (error) {
+          confirmed = target;
+          confirmationKnown = true;
+        } on Object catch (error) {
+          confirmationKnown = false;
           if (!_desiredDisabled.containsKey(codeId)) {
             _replaceCodeDisabled(codeId, disabled: confirmed);
-            if (mounted) toasts.error(error.message ?? error.code);
-          }
-        } on Object {
-          if (!_desiredDisabled.containsKey(codeId)) {
-            _replaceCodeDisabled(codeId, disabled: confirmed);
-            if (mounted) toasts.error(context.l10n.coreSomethingWentWrong);
+            if (mounted) {
+              toasts.error(
+                error is cf.FirebaseFunctionsException
+                    ? error.message ?? error.code
+                    : context.l10n.coreSomethingWentWrong,
+              );
+            }
           }
         }
       }
     } finally {
+      final toggle = _codeToggles[codeId];
+      if (toggle != null) _codeToggles[codeId] = (disabled: toggle.disabled, version: ++_toggleVersion);
       _pendingDisableCodes.remove(codeId);
-      _confirmedDisabled.remove(codeId);
     }
   }
 
@@ -356,16 +368,22 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
 
   Widget _buildCodes(AppLocalizations l10n) {
     final List<PromoCodeSummary>? codes = _codes;
+    if (_loadFailed) {
+      return Column(
+        children: <Widget>[
+          if (codes != null && codes.isNotEmpty)
+            PrismGroup(children: <Widget>[for (final PromoCodeSummary code in codes) _codeRow(l10n, code)]),
+          GlintState(
+            kind: GlintStateKind.error,
+            title: l10n.promoAdminLoadFailed,
+            actionLabel: l10n.adminTryAgain,
+            actionVariant: PrismButtonVariant.tonal,
+            onAction: _retry,
+          ),
+        ],
+      );
+    }
     if (codes == null) {
-      if (_loadFailed) {
-        return GlintState(
-          kind: GlintStateKind.error,
-          title: l10n.promoAdminLoadFailed,
-          actionLabel: l10n.adminTryAgain,
-          actionVariant: PrismButtonVariant.tonal,
-          onAction: _retry,
-        );
-      }
       // The skeleton scrolls inside its own list, so it needs a height from the page.
       return SizedBox(height: 360, child: PrismSkeleton.rows());
     }
