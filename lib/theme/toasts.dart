@@ -47,9 +47,10 @@ void success(String msg, {bool haptic = true, PrismToastAction? action}) {
   _show(msg, PrismToastKind.success, _fallbackSuccess, action: action);
 }
 
-void error(String msg, {bool haptic = true}) {
+/// [action] shows only on the in-app toast, not on the platform fallback.
+void error(String msg, {bool haptic = true, PrismToastAction? action}) {
   if (haptic) PrismHaptics.error();
-  _show(msg, PrismToastKind.error, _fallbackError);
+  _show(msg, PrismToastKind.error, _fallbackError, action: action);
 }
 
 /// A neutral note: not a success and not an error.

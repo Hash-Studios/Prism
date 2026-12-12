@@ -7,6 +7,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/views/widgets/notification_sender_tab.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,13 +19,22 @@ class _GatedNotificationFirestoreClient extends FakeFirestoreClient {
   Completer<void>? addGate;
   Object? addError;
 
+  final List<String> attemptedIds = <String>[];
+
   @override
-  Future<String> addDoc(String collection, Map<String, dynamic> data, {required String sourceTag}) async {
+  Future<void> setDoc(
+    String collection,
+    String id,
+    Map<String, dynamic> data, {
+    bool merge = false,
+    required String sourceTag,
+  }) async {
+    attemptedIds.add(id);
     final Completer<void>? gate = addGate;
     if (gate != null) await gate.future;
     final Object? error = addError;
     if (error != null) throw error;
-    return super.addDoc(collection, data, sourceTag: sourceTag);
+    return super.setDoc(collection, id, data, merge: merge, sourceTag: sourceTag);
   }
 }
 
@@ -212,5 +222,125 @@ void main() {
     expect(tester.widget<PrismChip>(find.widgetWithText(PrismChip, 'Followers screen')).selected, isTrue);
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  group('Retry from the error toast', () {
+    final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+
+    Future<void> pumpWithOverlay(WidgetTester tester) async {
+      toasts.overlayResolver = () => navigator.currentState?.overlay;
+      addTearDown(() => toasts.overlayResolver = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 2200);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (BuildContext context, Widget? child) =>
+              MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+          home: const Scaffold(body: NotificationSenderTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> sendDirect(WidgetTester tester, String title) async {
+      await tester.tap(find.text('Specific user (email)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(0), title);
+      await tester.enterText(find.byType(TextField).at(1), 'Body of $title');
+      await tester.enterText(find.byType(TextField).at(3), 'user@prism.test');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+      await tester.pump();
+    }
+
+    testWidgets('Retry resends the failed notification with the same request ID and keeps the new draft', (
+      WidgetTester tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await sendDirect(tester, 'First Title');
+      await tester.enterText(find.byType(TextField).at(0), 'Second Title');
+      await tester.pump();
+
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Could not queue the notification. Try again.'), findsOneWidget);
+      expect(firestore.writes, isEmpty);
+
+      firestore
+        ..addGate = null
+        ..addError = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      expect(firestore.attemptedIds, hasLength(2));
+      expect(firestore.attemptedIds.toSet(), hasLength(1));
+      expect(firestore.writes, hasLength(1));
+      expect(firestore.writes.single.id, firestore.attemptedIds.first);
+      expect(firestore.writes.single.data?['title'], 'First Title');
+      expect(firestore.writes.single.data?['modifier'], 'user@prism.test');
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, 'Second Title');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Retry after the draft was restored clears the unedited form once it saves', (
+      WidgetTester tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await sendDirect(tester, 'Only Title');
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, 'Only Title');
+
+      firestore
+        ..addGate = null
+        ..addError = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      expect(firestore.writes, hasLength(1));
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('sending the restored, unedited draft again reuses the failed request ID', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      firestore
+        ..addGate = gate
+        ..addError = StateError('write failed');
+      await pumpWithOverlay(tester);
+
+      await sendDirect(tester, 'Only Title');
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, 'Only Title');
+
+      firestore
+        ..addGate = null
+        ..addError = null;
+      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+      await tester.pumpAndSettle();
+
+      expect(firestore.attemptedIds, hasLength(2));
+      expect(firestore.attemptedIds.toSet(), hasLength(1));
+      expect(firestore.writes, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 }

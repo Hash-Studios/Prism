@@ -202,6 +202,19 @@ class _BenchFirestoreClient extends FakeFirestoreClient implements FirestoreQuer
   }
 
   @override
+  Future<void> setDoc(
+    String collection,
+    String id,
+    Map<String, dynamic> data, {
+    bool merge = false,
+    required String sourceTag,
+  }) async {
+    // Notification requests are written under a client request ID, so they gate here like an add.
+    await onBeforeAddDoc?.call(collection, sourceTag);
+    return super.setDoc(collection, id, data, merge: merge, sourceTag: sourceTag);
+  }
+
+  @override
   Future<T> runTransaction<T>(
     Future<T> Function(FirestoreTransaction transaction) action, {
     required String sourceTag,
@@ -1995,65 +2008,66 @@ void main() {
       );
     });
 
-    testWidgets('NotificationSenderTab: form clears & queued toast fires immediately while addDoc is pending', (
-      WidgetTester tester,
-    ) async {
-      final List<String> toastMessages = _mockToasts(tester);
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(800, 2200);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'NotificationSenderTab: form clears & queued toast fires immediately while the request write is pending',
+      (WidgetTester tester) async {
+        final List<String> toastMessages = _mockToasts(tester);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 2200);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      final Completer<void> addGate = Completer<void>();
-      final _BenchFirestoreClient firestore = _BenchFirestoreClient()..onBeforeAddDoc = (_, _) => addGate.future;
-      getIt.registerSingleton<FirestoreClient>(firestore);
+        final Completer<void> addGate = Completer<void>();
+        final _BenchFirestoreClient firestore = _BenchFirestoreClient()..onBeforeAddDoc = (_, _) => addGate.future;
+        getIt.registerSingleton<FirestoreClient>(firestore);
 
-      await tester.pumpWidget(_testApp(const Scaffold(body: NotificationSenderTab())));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(_testApp(const Scaffold(body: NotificationSenderTab())));
+        await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField).at(0), 'Weekend Drop');
-      await tester.enterText(find.byType(TextField).at(1), 'New wallpapers are live now.');
-      await tester.pump();
+        await tester.enterText(find.byType(TextField).at(0), 'Weekend Drop');
+        await tester.enterText(find.byType(TextField).at(1), 'New wallpapers are live now.');
+        await tester.pump();
 
-      await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
-      await tester.pumpAndSettle();
-      expect(find.text('Send to all users?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(PrismButton, 'Send notification'));
+        await tester.pumpAndSettle();
+        expect(find.text('Send to all users?'), findsOneWidget);
 
-      final Stopwatch swNotif = Stopwatch()..start();
-      await tester.tap(find.widgetWithText(PrismButton, 'Send notification').last);
-      await tester.pump();
-      swNotif.stop();
-      await tester.pumpAndSettle();
+        final Stopwatch swNotif = Stopwatch()..start();
+        await tester.tap(find.widgetWithText(PrismButton, 'Send notification').last);
+        await tester.pump();
+        swNotif.stop();
+        await tester.pumpAndSettle();
 
-      // Form cleared & queued toast fired immediately while addDoc Completer is STILL pending!
-      expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, isEmpty);
-      expect(tester.widget<TextField>(find.byType(TextField).at(1)).controller?.text, isEmpty);
-      expect(toastMessages, contains('Notification queued. The Cloud Function will send it shortly.'));
-      expect(addGate.isCompleted, isFalse);
-      expect(firestore.writes, isEmpty);
+        // Form cleared & queued toast fired immediately while the request write is STILL pending!
+        expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text, isEmpty);
+        expect(tester.widget<TextField>(find.byType(TextField).at(1)).controller?.text, isEmpty);
+        expect(toastMessages, contains('Notification queued. The Cloud Function will send it shortly.'));
+        expect(addGate.isCompleted, isFalse);
+        expect(firestore.writes, isEmpty);
 
-      addGate.complete();
-      await tester.pumpAndSettle();
-      expect(firestore.writes, hasLength(1));
-      expect(firestore.writes.single.collection, FirebaseCollections.notificationRequests);
-      await tester.pump(const Duration(seconds: 2));
+        addGate.complete();
+        await tester.pumpAndSettle();
+        expect(firestore.writes, hasLength(1));
+        expect(firestore.writes.single.collection, FirebaseCollections.notificationRequests);
+        await tester.pump(const Duration(seconds: 2));
 
-      final double notifMs = swNotif.elapsedMicroseconds / 1000.0;
-      results.add(
-        _BenchEntry(
-          id: 'widget_notification_sender',
-          category: 'widget_zero_wait',
-          action: 'Widget: NotificationSender queue push',
-          beforeMs: 1500,
-          beforeNote: '1500ms pending addDoc kept form frozen with spinner',
-          afterP50Ms: notifMs,
-          afterP95Ms: notifMs,
-          afterMaxMs: notifMs,
-          iterations: 1,
-          extra: const <String, Object?>{'networkPendingAtUiUpdate': true, 'networkWaitMs': 0.0},
-        ),
-      );
-    });
+        final double notifMs = swNotif.elapsedMicroseconds / 1000.0;
+        results.add(
+          _BenchEntry(
+            id: 'widget_notification_sender',
+            category: 'widget_zero_wait',
+            action: 'Widget: NotificationSender queue push',
+            beforeMs: 1500,
+            beforeNote: '1500ms pending request write kept form frozen with spinner',
+            afterP50Ms: notifMs,
+            afterP95Ms: notifMs,
+            afterMaxMs: notifMs,
+            iterations: 1,
+            extra: const <String, Object?>{'networkPendingAtUiUpdate': true, 'networkWaitMs': 0.0},
+          ),
+        );
+      },
+    );
   });
 
   group('Part 3: Rapid Throughput Test (20 walls continuously with 1200ms simulated server latency)', () {

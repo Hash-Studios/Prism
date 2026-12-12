@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
@@ -58,6 +59,11 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
   String _route = 'announcement';
   bool _confirming = false;
   int _draftVersion = 0;
+
+  /// The request ID of a failed send whose text was put back in the form. Sending that unchanged form again reuses
+  /// the ID, so a write that saved but lost its reply is overwritten instead of sent twice.
+  String? _restoredRequestId;
+  int? _restoredVersion;
   String? _titleError;
   String? _bodyError;
   String? _emailError;
@@ -99,6 +105,20 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     return _titleError == null && _bodyError == null && _emailError == null;
   }
 
+  void _clearForm() {
+    _titleController.clear();
+    _bodyController.clear();
+    _imageUrlController.clear();
+    _targetEmailController.clear();
+    _draftVersion++;
+    setState(() {
+      _audience = _Audience.all;
+      _titleError = null;
+      _bodyError = null;
+      _emailError = null;
+    });
+  }
+
   Future<void> _send() async {
     if (_confirming || !_validate()) return;
     final AppLocalizations l10n = context.l10n;
@@ -128,22 +148,19 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     );
     final String modifier = draft.audience == _Audience.custom ? draft.targetEmail : draft.audience.value;
     final String requestedBy = app_state.prismUser.email;
+    final String requestId = _restoredVersion == _draftVersion
+        ? (_restoredRequestId ?? AnalyticsCorrelation.newId())
+        : AnalyticsCorrelation.newId();
+    _restoredRequestId = null;
+    _restoredVersion = null;
 
-    _titleController.clear();
-    _bodyController.clear();
-    _imageUrlController.clear();
-    _targetEmailController.clear();
-    setState(() {
-      _audience = _Audience.all;
-      _titleError = null;
-      _bodyError = null;
-      _emailError = null;
-    });
+    _clearForm();
     toasts.success(l10n.adminNotificationQueued);
 
-    final int clearedVersion = ++_draftVersion;
+    final int clearedVersion = _draftVersion;
     unawaited(
       _queueNotification(
+        requestId: requestId,
         draft: draft,
         modifier: modifier,
         requestedBy: requestedBy,
@@ -153,7 +170,14 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     );
   }
 
+  /// Writes the request under [requestId]. The Cloud Function sends on create only, so writing the same ID again
+  /// after a lost reply cannot send the notification twice.
+  ///
+  /// [clearedVersion] is the form version right after this send cleared it. When the write fails and the form is
+  /// still untouched, the draft goes back into the form. A Retry from the error toast resends with the same ID and
+  /// leaves whatever the admin is typing alone.
   Future<void> _queueNotification({
+    required String requestId,
     required _NotificationDraft draft,
     required String modifier,
     required String requestedBy,
@@ -161,7 +185,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
     required int clearedVersion,
   }) async {
     try {
-      await firestoreClient.addDoc(FirebaseCollections.notificationRequests, <String, dynamic>{
+      await firestoreClient.setDoc(FirebaseCollections.notificationRequests, requestId, <String, dynamic>{
         'title': draft.title,
         'body': draft.body,
         'modifier': modifier,
@@ -170,11 +194,36 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
         'requestedBy': requestedBy,
         'requestedAt': DateTime.now().millisecondsSinceEpoch,
       }, sourceTag: 'admin.send_notification');
+      if (mounted && _restoredRequestId == requestId && _restoredVersion == _draftVersion) {
+        // A retry from the toast saved the draft that is still sitting unedited in the form: clear it.
+        _clearForm();
+      }
+      if (_restoredRequestId == requestId) {
+        _restoredRequestId = null;
+        _restoredVersion = null;
+      }
     } catch (e, st) {
       logger.e('Admin notification send failed', tag: 'AdminNotif', error: e, stackTrace: st);
-      toasts.error(l10n.adminNotificationQueueFailed);
+      toasts.error(
+        l10n.adminNotificationQueueFailed,
+        action: (
+          label: l10n.adminRetry,
+          onPressed: () => unawaited(
+            _queueNotification(
+              requestId: requestId,
+              draft: draft,
+              modifier: modifier,
+              requestedBy: requestedBy,
+              l10n: l10n,
+              clearedVersion: -1,
+            ),
+          ),
+        ),
+      );
       if (mounted && _draftVersion == clearedVersion) {
         _draftVersion++;
+        _restoredRequestId = requestId;
+        _restoredVersion = _draftVersion;
         _titleController.text = draft.title;
         _bodyController.text = draft.body;
         _imageUrlController.text = draft.imageUrl;
