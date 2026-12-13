@@ -448,6 +448,35 @@ void main() {
     expect(loginCalls, <String>['user-2']);
   });
 
+  test('ad attribution waits for Firebase before reading the instance id, and skips it when Firebase failed', () async {
+    Future<List<String>> tag({required bool isIOS, required Completer<bool> firebase}) async {
+      final List<String> calls = <String>[];
+      final Future<void> tagging = PurchasesService.tagAdAttribution(
+        isIOS: isIOS,
+        enableAdServices: () async => calls.add('adServices'),
+        firebaseReady: () => firebase.future,
+        appInstanceId: () async {
+          calls.add('instanceId');
+          return ' firebase-id ';
+        },
+        setFirebaseAppInstanceId: (String id) async => calls.add('set:$id'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, isNot(contains('instanceId')), reason: 'Firebase is still starting');
+      if (!firebase.isCompleted) firebase.complete(true);
+      await tagging;
+      return calls;
+    }
+
+    expect(await tag(isIOS: true, firebase: Completer<bool>()), <String>[
+      'adServices',
+      'instanceId',
+      'set:firebase-id',
+    ]);
+    expect(await tag(isIOS: false, firebase: Completer<bool>()), <String>['instanceId', 'set:firebase-id']);
+    expect(await tag(isIOS: false, firebase: Completer<bool>()..complete(false)), isEmpty);
+  });
+
   test('an account switch clears the prior trial and reminder before waiting for login', () async {
     final Completer<void> loginGate = Completer<void>();
     final PurchasesService service = buildService(logIn: (_) => loginGate.future);

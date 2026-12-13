@@ -13,6 +13,7 @@ import 'package:Prism/core/purchases/purchase_analytics.dart';
 import 'package:Prism/core/purchases/purchase_constants.dart';
 import 'package:Prism/core/purchases/subscription_tier.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
+import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/logger/logger.dart';
@@ -199,10 +200,28 @@ class PurchasesService {
   /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
   /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
   /// Google Analytics events join this install's Firebase events.
-  static Future<void> _tagAdAttribution() async {
-    if (Platform.isIOS) await Purchases.enableAdServicesAttributionTokenCollection();
-    final String instanceId = (await FirebaseAnalyticsProvider.appInstanceId())?.trim() ?? '';
-    if (instanceId.isNotEmpty) await Purchases.setFirebaseAppInstanceId(instanceId);
+  static Future<void> _tagAdAttribution() => tagAdAttribution(
+    isIOS: Platform.isIOS,
+    enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
+    firebaseReady: () => FirebaseInit.readyFuture,
+    appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
+    setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+  );
+
+  /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
+  /// waits for Firebase. Reading it earlier throws, and this customer would never get it.
+  @visibleForTesting
+  static Future<void> tagAdAttribution({
+    required bool isIOS,
+    required Future<void> Function() enableAdServices,
+    required Future<bool> Function() firebaseReady,
+    required Future<String?> Function() appInstanceId,
+    required Future<void> Function(String id) setFirebaseAppInstanceId,
+  }) async {
+    if (isIOS) await enableAdServices();
+    if (!await firebaseReady()) return;
+    final String instanceId = (await appInstanceId())?.trim() ?? '';
+    if (instanceId.isNotEmpty) await setFirebaseAppInstanceId(instanceId);
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
