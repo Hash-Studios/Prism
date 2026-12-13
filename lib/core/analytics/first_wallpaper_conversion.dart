@@ -44,6 +44,14 @@ class FirstWallpaperConversion {
     if (_done) return;
     final ({String method, String? source})? use = switch (event) {
       SetWallEvent(result: BinaryResultValue.success, :final String? source) => (method: 'set', source: source),
+      // A home and lock pair logs only this event, not set_wall.
+      SetWallPairEvent(result: 'success', :final String homeSource) => (method: 'set', source: homeSource),
+      // Onboarding sets the first wallpaper on Android and saves it elsewhere, and logs neither set_wall nor
+      // download_wallpaper.
+      OnboardingV2FirstWallpaperActionEvent(result: BinaryResultValue.success, :final String platform) => (
+        method: platform == 'android' ? 'set' : 'download',
+        source: 'onboarding',
+      ),
       DownloadWallpaperEvent(:final String? source, :final String? sourceContext) => (
         method: 'download',
         source: source ?? sourceContext,

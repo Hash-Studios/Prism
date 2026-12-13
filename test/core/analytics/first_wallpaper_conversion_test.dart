@@ -45,6 +45,34 @@ void main() {
     expect(settings.get<bool>(FirstWallpaperConversion.doneKey, defaultValue: false), isTrue);
   });
 
+  test('the onboarding wallpaper and a home and lock pair count, and their failures do not', () {
+    ({String method, String? source}) firstUse(List<AnalyticsEvent> events) {
+      tracked = <AnalyticsEvent>[];
+      settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final FirstWallpaperConversion first = conversion();
+      events.forEach(first.onTracked);
+      final FirstWallpaperUsedEvent event = tracked.cast<FirstWallpaperUsedEvent>().single;
+      return (method: event.method, source: event.source);
+    }
+
+    OnboardingV2FirstWallpaperActionEvent onboarding(BinaryResultValue result, String platform) =>
+        OnboardingV2FirstWallpaperActionEvent(result: result, elapsedMs: 900, platform: platform);
+    SetWallPairEvent pair(String result) => SetWallPairEvent(homeSource: 'detail', lockSource: 'pick', result: result);
+
+    expect(
+      firstUse(<AnalyticsEvent>[onboarding(BinaryResultValue.failure, 'android'), pair('failure'), pair('success')]),
+      (method: 'set', source: 'detail'),
+    );
+    expect(firstUse(<AnalyticsEvent>[pair('partial'), onboarding(BinaryResultValue.success, 'android')]), (
+      method: 'set',
+      source: 'onboarding',
+    ));
+    expect(firstUse(<AnalyticsEvent>[onboarding(BinaryResultValue.success, 'ios')]), (
+      method: 'download',
+      source: 'onboarding',
+    ));
+  });
+
   test('a wallpaper used before settings open still lets a later use count', () {
     bool ready = false;
     final FirstWallpaperConversion first = FirstWallpaperConversion(
