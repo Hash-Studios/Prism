@@ -1,0 +1,61 @@
+import 'dart:async';
+
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:flutter/foundation.dart';
+
+/// Logs `first_wallpaper_used` once per install, on the first wallpaper set or saved. Ad networks import it as the
+/// "got value" conversion, so it counts once like `first_open`, while `set_wall` and `download_wallpaper` count
+/// every use.
+class FirstWallpaperConversion {
+  FirstWallpaperConversion({
+    required SettingsLocalDataSource? Function() settings,
+    required Future<void> Function(AnalyticsEvent event) track,
+  }) : _settings = settings,
+       _track = track;
+
+  static final FirstWallpaperConversion instance = FirstWallpaperConversion(
+    settings: () {
+      if (!getIt.isRegistered<SettingsLocalDataSource>()) return null;
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      return settings.isOpen ? settings : null;
+    },
+    track: (AnalyticsEvent event) => AnalyticsRuntime.instance.track(event),
+  );
+
+  static const String doneKey = 'analytics.first_wallpaper_used';
+
+  final SettingsLocalDataSource? Function() _settings;
+  final Future<void> Function(AnalyticsEvent event) _track;
+  bool _done = false;
+  bool _attached = false;
+
+  /// Call once at launch, after analytics is set up.
+  void attach() {
+    if (_attached) return;
+    _attached = true;
+    AnalyticsRuntime.trackListeners.add(onTracked);
+  }
+
+  @visibleForTesting
+  void onTracked(AnalyticsEvent event) {
+    if (_done) return;
+    final ({String method, String? source})? use = switch (event) {
+      SetWallEvent(result: BinaryResultValue.success, :final String? source) => (method: 'set', source: source),
+      DownloadWallpaperEvent(:final String? source, :final String? sourceContext) => (
+        method: 'download',
+        source: source ?? sourceContext,
+      ),
+      _ => null,
+    };
+    if (use == null) return;
+    final SettingsLocalDataSource? settings = _settings();
+    if (settings == null) return;
+    _done = true;
+    if (settings.get<bool>(doneKey, defaultValue: false)) return;
+    unawaited(settings.set(doneKey, true));
+    unawaited(_track(FirstWallpaperUsedEvent(method: use.method, source: use.source)));
+  }
+}

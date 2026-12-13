@@ -146,8 +146,10 @@ void main() {
     String Function()? apiKey,
     Future<void> Function({String? keepUserId})? resetTrialState,
     Future<void> Function()? syncPurchases,
+    Future<void> Function()? tagAttribution,
   }) => PurchasesService.forTesting(
     syncPurchases: syncPurchases,
+    tagAttribution: tagAttribution,
     addCustomerInfoListener: listeners.add,
     syncSubscription: () async {
       syncCalls += 1;
@@ -417,6 +419,33 @@ void main() {
     await service.ensureConfigured('user-1');
 
     await expectLater(service.ensureConfigured('user-2'), throwsA(isA<PlatformException>()));
+  });
+
+  test('ad attribution tags each RevenueCat customer, and a tagging failure never blocks setup', () async {
+    int tags = 0;
+    final PurchasesService service = buildService(
+      tagAttribution: () {
+        tags++;
+        return Future<void>.error(StateError('Analytics has no instance id'));
+      },
+      logIn: (String userId) async {
+        if (userId == 'user-3') throw PlatformException(code: 'login_failed');
+        loginCalls.add(userId);
+      },
+    );
+
+    await service.ensureConfigured('user-1');
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 1);
+
+    await service.ensureConfigured('user-2');
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 2);
+
+    await expectLater(service.ensureConfigured('user-3'), throwsA(isA<PlatformException>()));
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 2, reason: 'a failed switch keeps the old customer, which is already tagged');
+    expect(loginCalls, <String>['user-2']);
   });
 
   test('an account switch clears the prior trial and reminder before waiting for login', () async {

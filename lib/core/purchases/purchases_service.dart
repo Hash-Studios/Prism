@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -50,7 +51,8 @@ class PurchasesService {
       _apiKey = _resolveApiKey,
       _onCustomerInfo = TrialReminder.instance.apply,
       _resetTrialState = TrialReminder.instance.clear,
-      _syncPurchases = Purchases.syncPurchases;
+      _syncPurchases = Purchases.syncPurchases,
+      _tagAttribution = _tagAdAttribution;
 
   @visibleForTesting
   PurchasesService.forTesting({
@@ -66,6 +68,7 @@ class PurchasesService {
     Future<void> Function(CustomerInfo info, {required String userId})? onCustomerInfo,
     Future<void> Function({String? keepUserId})? resetTrialState,
     Future<void> Function()? syncPurchases,
+    Future<void> Function()? tagAttribution,
   }) : _addCustomerInfoListener = addCustomerInfoListener,
        _syncSubscriptionOverride = syncSubscription,
        _syncRetryBackoff = syncRetryBackoff,
@@ -77,8 +80,10 @@ class PurchasesService {
        _apiKey = apiKey ?? _resolveApiKey,
        _onCustomerInfo = onCustomerInfo ?? _ignoreCustomerInfo,
        _resetTrialState = resetTrialState ?? _ignoreTrialStateReset,
-       _syncPurchases = syncPurchases;
+       _syncPurchases = syncPurchases,
+       _tagAttribution = tagAttribution ?? _noAttribution;
 
+  static Future<void> _noAttribution() async {}
   static Future<void> _ignoreCustomerInfo(CustomerInfo info, {required String userId}) async {}
   static Future<void> _ignoreTrialStateReset({String? keepUserId}) async {}
 
@@ -109,6 +114,9 @@ class PurchasesService {
   /// Sends the store's purchases to RevenueCat for the signed-in account, with no store sign-in prompt. Null in tests
   /// that do not ask for it.
   final Future<void> Function()? _syncPurchases;
+
+  /// Tags the current RevenueCat customer for ad attribution. Runs after configure and after each account switch.
+  final Future<void> Function() _tagAttribution;
   Future<void> _setupQueue = Future<void>.value();
   bool _configured = false;
   bool _customerInfoListenerRegistered = false;
@@ -175,6 +183,26 @@ class PurchasesService {
     _identityRevision++;
     _lastAppliedCustomerInfo = null;
     registerCustomerInfoListener();
+    _startAttributionTagging();
+  }
+
+  /// Attribution is best effort: a failure must never block purchases.
+  void _startAttributionTagging() {
+    unawaited(
+      Future<void>(_tagAttribution).catchError((Object error, StackTrace stackTrace) {
+        logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
+      }),
+    );
+  }
+
+  /// On iOS, RevenueCat sends the AdServices token so Apple Search Ads installs, trials and purchases carry their
+  /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
+  /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
+  /// Google Analytics events join this install's Firebase events.
+  static Future<void> _tagAdAttribution() async {
+    if (Platform.isIOS) await Purchases.enableAdServicesAttributionTokenCollection();
+    final String instanceId = (await FirebaseAnalyticsProvider.appInstanceId())?.trim() ?? '';
+    if (instanceId.isNotEmpty) await Purchases.setFirebaseAppInstanceId(instanceId);
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
@@ -257,6 +285,7 @@ class PurchasesService {
         try {
           await _logIn(targetUserId);
           _configuredUserId = targetUserId;
+          _startAttributionTagging();
         } on PlatformException catch (e) {
           logger.w('RevenueCat login sync failed: $e');
           rethrow;
@@ -753,6 +782,7 @@ class PurchasesService {
         logger.w('Skipping RevenueCat logout for anonymous user.');
       }
       _configuredUserId = '';
+      _startAttributionTagging();
     } finally {
       _identityTransitionInProgress = false;
     }

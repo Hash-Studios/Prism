@@ -509,6 +509,7 @@ class SubscriptionConversionEvent extends AnalyticsEvent {
     required this.currency,
     this.transactionId,
     this.restored,
+    this.freeTrial,
   });
 
   final String? priceType;
@@ -520,6 +521,7 @@ class SubscriptionConversionEvent extends AnalyticsEvent {
   final String currency;
   final String? transactionId;
   final bool? restored;
+  final bool? freeTrial;
 
   @override
   String get eventName => 'subscription_conversion';
@@ -536,6 +538,7 @@ class SubscriptionConversionEvent extends AnalyticsEvent {
       'currency': currency,
       if (transactionId != null) 'transaction_id': transactionId!,
       if (restored != null) 'restored': restored! ? 1 : 0,
+      if (freeTrial != null) 'free_trial': freeTrial! ? 1 : 0,
     };
   }
 }
@@ -2552,6 +2555,21 @@ class OnboardingV2FirstWallpaperActionEvent extends AnalyticsEvent {
   @override
   Map<String, Object?> toWireParameters() {
     return <String, Object?>{'result': result.wireValue, 'elapsed_ms': elapsedMs, 'platform': platform};
+  }
+}
+
+class FirstWallpaperUsedEvent extends AnalyticsEvent {
+  const FirstWallpaperUsedEvent({required this.method, this.source});
+
+  final String method;
+  final String? source;
+
+  @override
+  String get eventName => 'first_wallpaper_used';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'method': method, if (source != null) 'source': source!};
   }
 }
 

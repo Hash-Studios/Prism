@@ -14,6 +14,9 @@ class FirebaseAnalyticsProvider implements AnalyticsProvider {
     adPersonalizationSignalsConsentGranted: granted,
   );
 
+  /// This install's Analytics id, or null when Analytics has none yet. RevenueCat stores it to join its events.
+  static Future<String?> appInstanceId() => FirebaseAnalytics.instance.appInstanceId;
+
   @override
   Future<void> logEvent({required String name, Map<String, Object> parameters = const <String, Object>{}}) {
     return _analytics.logEvent(name: name, parameters: parameters.isEmpty ? null : parameters);

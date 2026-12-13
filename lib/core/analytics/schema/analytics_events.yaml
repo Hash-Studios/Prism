@@ -966,6 +966,10 @@ events:
         key: restored
         type: bool
         required: false
+      - name: free_trial
+        key: free_trial
+        type: bool
+        required: false
   - id: ai_charge_reserved
     fields:
       - name: mode
@@ -2240,6 +2244,15 @@ events:
       - name: platform
         key: platform
         type: string
+  - id: first_wallpaper_used
+    fields:
+      - name: method
+        key: method
+        type: string
+      - name: source
+        key: source
+        type: string
+        required: false
   - id: onboarding_v2_completed
     fields:
       - name: did_purchase

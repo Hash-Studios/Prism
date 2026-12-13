@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/app_analytics.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/first_wallpaper_conversion.dart';
 import 'package:Prism/core/analytics/providers/analytics_provider.dart';
 import 'package:Prism/core/analytics/providers/composite_analytics_provider.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
@@ -572,6 +573,7 @@ Future<void> _configureAnalyticsRuntime({required bool firebaseInitialized}) asy
   AnalyticsRuntime.instance = ProviderBackedAppAnalytics(provider: CompositeAnalyticsProvider(providers));
   // Starts listening for feature use, so a hint retires once its feature is used.
   FeatureHints.instance.attach();
+  FirstWallpaperConversion.instance.attach();
 }
 
 Future<AnalyticsProvider?> _buildMixpanelProvider({required bool enabled}) async {

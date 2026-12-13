@@ -64,6 +64,7 @@
 		AD2CCAFA11662F0CCE3568CD /* PrismSharedInboxChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D096045A87D071EB4DD1A17 /* PrismSharedInboxChannel.swift */; };
 		B4368DB205ADE53330950D72 /* PrismWidgetCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D78DB29DC77CCF28588E2FCB /* PrismWidgetCoreTests.swift */; };
 		B6EF627DD1DDCBD71AFC22B0 /* PrismAiGenerationAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A531019312F124499790F0E /* PrismAiGenerationAttributes.swift */; };
+		25711A4F081F5FB1EB5F519B /* AdServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5C9AAA1AFE82CD3123009E47 /* AdServices.framework */; };
 		BD5CCF96EF293FB979BE693B /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 402416D25FFBC0715F0FF6D0 /* WidgetKit.framework */; };
 		BDEF4D482F75E279000D5834 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BDEF4D472F75E279000D5834 /* AppIcon.icon */; };
 		C0C000012F00000500C0C0C0 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C0C000032F00000500C0C0C0 /* Localizable.xcstrings */; };
@@ -170,6 +171,7 @@
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		3D1498DCA8759FC2E88CED33 /* PrismLiveActivitiesBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PrismLiveActivitiesBundle.swift; sourceTree = "<group>"; };
 		3ED3690D0481676834D4338C /* PrismLiveActivities.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = PrismLiveActivities.entitlements; sourceTree = "<group>"; };
+		5C9AAA1AFE82CD3123009E47 /* AdServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AdServices.framework; path = System/Library/Frameworks/AdServices.framework; sourceTree = SDKROOT; };
 		402416D25FFBC0715F0FF6D0 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		4628189A894BF46B5FBE9C14 /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		484900012F00000500C0C0C0 /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hi; path = hi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -283,6 +285,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				25711A4F081F5FB1EB5F519B /* AdServices.framework in Frameworks */,
 				C979720DC55F8C99FA40444A /* Pods_Runner.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -374,6 +377,7 @@
 				902DE74569C91B07ADA011DE /* Pods_RunnerTests.framework */,
 				E831E6028703278E1EA1EE72 /* iOS */,
 				402416D25FFBC0715F0FF6D0 /* WidgetKit.framework */,
+				5C9AAA1AFE82CD3123009E47 /* AdServices.framework */,
 				69F98FAB8A6E03272F13AD94 /* SwiftUI.framework */,
 				B27066127D3E6E886F45F476 /* ActivityKit.framework */,
 				BEC6D556129DD921EECC2EB0 /* UIKit.framework */,

@@ -11,15 +11,20 @@ void main() {
     PresentedOfferingContext('main', null, null),
   );
 
-  List<AnalyticsEvent> purchase(String id, List<String> recorded, {String productId = 'pro_annual'}) =>
-      verifiedPurchaseEvents(
-        transaction: StoreTransaction(id, productId, ''),
-        selectedPackage: package,
-        recordedTransactions: recorded,
-        source: 'settings',
-        placement: 'upsell',
-        subscriptionTier: 'pro',
-      );
+  List<AnalyticsEvent> purchase(
+    String id,
+    List<String> recorded, {
+    String productId = 'pro_annual',
+    bool freeTrial = false,
+  }) => verifiedPurchaseEvents(
+    transaction: StoreTransaction(id, productId, ''),
+    selectedPackage: package,
+    recordedTransactions: recorded,
+    source: 'settings',
+    placement: 'upsell',
+    subscriptionTier: 'pro',
+    freeTrial: freeTrial,
+  );
 
   test('selected package is catalog context and never actual revenue', () {
     final events = purchase('tx1', <String>[]);
@@ -49,6 +54,33 @@ void main() {
     final events = purchase('tx2', <String>[], productId: 'other_product');
     expect(events.whereType<PurchaseVerifiedEvent>(), hasLength(1));
     expect(events.whereType<SubscriptionConversionEvent>(), isEmpty);
+  });
+
+  test('a trial start keeps its catalog price but says no money was charged', () {
+    final conversion = purchase('tx3', <String>[], freeTrial: true).whereType<SubscriptionConversionEvent>().single;
+    expect(conversion.freeTrial, isTrue);
+    expect(conversion.toWireParameters()['free_trial'], 1);
+    expect(purchase('tx4', <String>[]).whereType<SubscriptionConversionEvent>().single.freeTrial, isFalse);
+  });
+
+  test('only a trial entitlement for the bought product counts as a free trial', () {
+    EntitlementInfo entitlement(String productId, PeriodType periodType) =>
+        EntitlementInfo('prism_v3_pro_access', true, true, '', '', productId, false, periodType: periodType);
+    CustomerInfo info(EntitlementInfo e) => CustomerInfo(
+      EntitlementInfos(<String, EntitlementInfo>{e.identifier: e}, <String, EntitlementInfo>{e.identifier: e}),
+      const <String, String?>{},
+      const <String>[],
+      const <String>[],
+      const <StoreTransaction>[],
+      '',
+      'u1',
+      const <String, String?>{},
+      '',
+    );
+
+    expect(startsFreeTrial(info(entitlement('pro_annual', PeriodType.trial)), 'pro_annual'), isTrue);
+    expect(startsFreeTrial(info(entitlement('pro_annual', PeriodType.normal)), 'pro_annual'), isFalse);
+    expect(startsFreeTrial(info(entitlement('pro_monthly', PeriodType.trial)), 'pro_annual'), isFalse);
   });
 
   test('restore grants receipt context with no revenue or new conversion', () {
