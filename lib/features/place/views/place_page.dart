@@ -86,7 +86,10 @@ class _PlaceViewState extends State<_PlaceView> {
   };
 
   Future<void> _place(PlaceCubit cubit) async {
-    if (await cubit.place()) PrismHaptics.success();
+    final int colour = cubit.state.colour;
+    if (!await cubit.place()) return;
+    PrismHaptics.success();
+    placeTrackPlaced(colour);
   }
 
   Future<void> _rollback(PlaceCanvas canvas, PlaceArea area) async {
