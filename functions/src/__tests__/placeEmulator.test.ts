@@ -382,7 +382,7 @@ test("rollback skips a snapshot taken after targetMs in the same hour", emu, asy
   assert.equal((await owners(0))[String(pixelSlot(5, 12).offset)], undefined);
 });
 
-test("a failed push is retried by a later tick, once", emu, async (t) => {
+test("a failed push keeps its claim and is never sent again, and a later canvas can still send", emu, async (t) => {
   const {key} = await setup(t);
   await db.collection("placeCanvases").doc(key).update({
     status: "frozen", contributors: 1, placements: 1, thumbUrl: "https://img.test/t.png",
@@ -393,11 +393,22 @@ test("a failed push is retried by a later tick, once", emu, async (t) => {
   let calls = 0;
   t.mock.method(placeIo, "notify", async () => (calls += 1) > 1);
   await runPlaceTick(Date.now());
-  assert.equal((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs, undefined);
   await runPlaceTick(Date.now());
   await runPlaceTick(Date.now());
+  // The failed send may have reached FCM, so it is not repeated.
+  assert.equal(calls, 1);
+  const meta = (await db.collection("placeCanvases").doc(key).get()).data();
+  assert.equal(meta?.pushSentAtMs, undefined);
+  assert.ok(meta?.pushClaimAtMs > 0);
+  assert.ok(meta?.pushFailedAtMs > 0);
+  // The global claim was freed and no send was recorded, so another frozen canvas can push now.
+  const other = "2026-W02";
+  await db.collection("placeCanvases").doc(other).set({
+    weekKey: other, status: "frozen", contributors: 1, placements: 1, thumbUrl: "https://img.test/o.png",
+  });
+  t.after(() => db.collection("placeCanvases").doc(other).delete().then(() => undefined));
+  assert.equal(await sendPlacePush(other, Date.now()), true);
   assert.equal(calls, 2);
-  assert.ok((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs > 0);
 });
 
 test("an empty frozen canvas never sends a push", emu, async (t) => {
@@ -567,9 +578,12 @@ test("deleting an account blanks its uid in owners and snapshots and keeps colou
   const [gone, stays] = await Promise.all([user(), user()]);
   await placePixelFor(gone, {x: 0, y: 0, colour: 8, requestId: req()});
   await placePixelFor(stays, {x: 1, y: 0, colour: 18, requestId: req()});
-  await placePixelFor(gone, {x: 0, y: 13, colour: 9, requestId: req()});
+  // The cooldown would refuse the second placement and leave chunk 1 untouched.
+  await db.collection("placeUsers").doc(`${key}_${gone}`).set({nextAtMs: 0}, {merge: true});
+  assert.equal((await placePixelFor(gone, {x: 0, y: 13, colour: 9, requestId: req()})).ok, true);
   const now = Date.now();
   await compactCanvas(key, now);
+  assert.deepEqual(Object.values(await owners(1)), [gone]);
   const colours = [(await chunk(0))?.base, (await chunk(1))?.base];
   const snapPath = `placeCanvases/${key}/snapshots/${hourKey(now)}_0`;
   // Another canvas that already froze and kept no snapshots is scrubbed too.
@@ -623,6 +637,69 @@ test("freezing deletes the snapshots, and a later tick deletes leftovers", emu, 
   await db.doc(`placeCanvases/${key}/snapshots/leftover_0`).set({base: "a", owners: {}, atMs: 1});
   await purgeFrozenSnapshots(key);
   assert.equal((await snaps()).size, 1);
+});
+
+test("a frozen canvas with a pending purge is purged by a tick even weeks later, and a failed purge stays pending", emu, async (t) => {
+  const {user} = await setup(t);
+  const uid = await user();
+  t.mock.method(placeIo, "pushEnabled", async () => false);
+  const old = `2000-W01-${randomUUID().slice(0, 4)}`;
+  t.after(() => db.recursiveDelete(db.collection("placeCanvases").doc(old)));
+  await db.doc(`placeCanvases/${old}`).set({weekKey: old, status: "frozen", snapshotsPending: true});
+  await db.doc(`placeCanvases/${old}/snapshots/a_0`).set({base: "a", owners: {"0": uid}, atMs: 1});
+  const realDelete = db.recursiveDelete.bind(db);
+  let fail = true;
+  t.mock.method(db, "recursiveDelete", async (...args: Parameters<typeof realDelete>) => {
+    if (fail) throw new Error("purge down");
+    return realDelete(...args);
+  });
+  await runPlaceTick(Date.now());
+  assert.equal((await db.collection(`placeCanvases/${old}/snapshots`).get()).size, 1);
+  assert.equal((await db.doc(`placeCanvases/${old}`).get()).data()?.snapshotsPending, true);
+  fail = false;
+  await runPlaceTick(Date.now());
+  assert.equal((await db.collection(`placeCanvases/${old}/snapshots`).get()).size, 0);
+  assert.equal((await db.doc(`placeCanvases/${old}`).get()).data()?.snapshotsPending, undefined);
+});
+
+test("freezing marks the purge pending until the snapshots are deleted", emu, async (t) => {
+  const {key, user} = await setup(t);
+  const uid = await user();
+  await placePixelFor(uid, {x: 0, y: 0, colour: 8, requestId: req()});
+  await compactCanvas(key, Date.now());
+  t.mock.method(placeIo, "upload", async (object: string) => `https://img.test/${object}`);
+  const realDelete = db.recursiveDelete.bind(db);
+  let down = true;
+  t.mock.method(db, "recursiveDelete", async (...args: Parameters<typeof realDelete>) => {
+    if (down) throw new Error("purge down");
+    return realDelete(...args);
+  });
+  await db.collection("placeCanvases").doc(key).update({endsAt: Date.now() - 1});
+  assert.equal(await freezeCanvas(key, Date.now()), true);
+  assert.equal((await db.doc(`placeCanvases/${key}`).get()).data()?.snapshotsPending, true);
+  down = false;
+  await purgeFrozenSnapshots(key);
+  assert.equal((await db.doc(`placeCanvases/${key}`).get()).data()?.snapshotsPending, undefined);
+});
+
+test("the snapshot scrub keeps another user's owner that a compaction wrote at the same offset", emu, async (t) => {
+  const {key, user} = await setup(t);
+  const [gone, other] = await Promise.all([user(), user()]);
+  const ref = db.doc(`placeCanvases/${key}/snapshots/x_0`);
+  t.after(() => ref.delete().then(() => undefined));
+  await ref.set({base: "a", owners: {"3": gone, "4": gone}, atMs: 1});
+  const realGet = db.runTransaction.bind(db);
+  let rewritten = false;
+  // A compaction rewrites the snapshot between the listing and the scrub write.
+  t.mock.method(db, "runTransaction", async (...args: Parameters<typeof realGet>) => {
+    if (!rewritten) {
+      rewritten = true;
+      await ref.set({base: "a", owners: {"3": other, "4": gone}, atMs: 2});
+    }
+    return realGet(...args);
+  });
+  await removePlaceOwnership(gone);
+  assert.deepEqual((await ref.get()).data()?.owners, {"3": other});
 });
 
 test("a canvas read that fails after the push claim cannot strand the claim", emu, async (t) => {

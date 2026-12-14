@@ -358,6 +358,7 @@ export async function freezeCanvas(key: string, nowMs: number): Promise<boolean>
       status: "frozen", frozenAtMs: nowMs, final: pixels, wallUrl, thumbUrl,
       wallWidth: PLACE_WIDTH * PLACE_WALL_SCALE, wallHeight: PLACE_HEIGHT * PLACE_WALL_SCALE,
       contributors: int(totals.contributors, 0), placements: int(totals.placements, 0),
+      snapshotsPending: true,
     });
     return true;
   });
@@ -374,10 +375,12 @@ export async function freezeCanvas(key: string, nowMs: number): Promise<boolean>
  */
 export async function purgeFrozenSnapshots(key: string): Promise<void> {
   try {
-    if ((await canvasRef(key).get()).data()?.status !== "frozen") return;
+    const meta = (await canvasRef(key).get()).data();
+    if (meta?.status !== "frozen") return;
     const snapshots = canvasRef(key).collection("snapshots");
-    if ((await snapshots.limit(1).get()).empty) return;
-    await db.recursiveDelete(snapshots);
+    if (!(await snapshots.limit(1).get()).empty) await db.recursiveDelete(snapshots);
+    // Cleared only after the delete finished, so a failed purge stays pending for any later tick.
+    if (meta.snapshotsPending) await canvasRef(key).update({snapshotsPending: admin.firestore.FieldValue.delete()});
   } catch (err: unknown) {
     logger.warn("place: could not delete the snapshots of a frozen canvas; the next tick retries.", {weekKey: key, err});
   }
@@ -415,9 +418,12 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
     return false;
   });
   if (!delivered) {
+    // notify reports false when every FCM send threw. A send that timed out may still have reached FCM, so the canvas
+    // keeps its claim and this push is never tried again: a lost push beats a duplicate to every user. Only the global
+    // claim is freed, so later weeks can still send.
     await db.runTransaction(async (tx) => {
       const last = (await tx.get(lastRef)).data();
-      tx.update(canvasRef(key), {pushClaimAtMs: admin.firestore.FieldValue.delete()});
+      tx.update(canvasRef(key), {pushFailedAtMs: nowMs});
       if (last?.claimWeekKey === key) {
         tx.update(lastRef, {
           claimAtMs: admin.firestore.FieldValue.delete(),
@@ -432,6 +438,9 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
   await db.batch().update(canvasRef(key), {pushSentAtMs: nowMs}).set(lastRef, {atMs: nowMs, weekKey: key}).commit();
   return true;
 }
+
+/** Older frozen canvases with snapshots still waiting to be deleted that one tick retries. */
+const PLACE_PURGE_BACKLOG = 5;
 
 /** Hourly: freeze ended canvases, open this week's canvas while the flag is on, then compact and snapshot it. */
 export async function runPlaceTick(nowMs: number): Promise<void> {
@@ -451,6 +460,14 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
       logger.error("place: freeze or push failed", {weekKey: candidate, err});
       failed ??= err;
     }
+  }
+  // A purge that kept failing for more than the two weeks above stays pending on its canvas, so retry those too.
+  try {
+    const pending = await db.collection(CANVASES).where("snapshotsPending", "==", true).limit(PLACE_PURGE_BACKLOG).get();
+    for (const doc of pending.docs) await purgeFrozenSnapshots(doc.id);
+  } catch (err: unknown) {
+    logger.error("place: could not read the pending snapshot purges", {err});
+    failed ??= err;
   }
   if (await placeIo.enabled()) {
     await db.runTransaction(async (tx) => {
@@ -588,30 +605,24 @@ async function scrubPlaceCanvas(key: string, uid: string): Promise<boolean> {
       if (offsets.length) tx.update(plain.ref, removal("o", offsets));
     });
   }
-  const writer = db.bulkWriter();
-  const failures: unknown[] = [];
-  try {
-    const snapshots = canvasRef(key).collection("snapshots");
-    let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
-    for (;;) {
-      const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
-      const page = await (cursor ? base.startAfter(cursor) : base).get();
-      for (const snap of page.docs) {
-        const offsets = held(snap.data().owners);
-        if (!offsets.length) continue;
-        found = true;
-        // A snapshot deleted at a freeze meanwhile is already clean: not found counts as done.
-        writer.update(snap.ref, removal("owners", offsets)).catch((err: unknown) => {
-          if ((err as {code?: unknown} | null)?.code !== 5) failures.push(err);
-        });
-      }
-      if (page.size < 300) break;
-      cursor = page.docs[page.size - 1];
+  const snapshots = canvasRef(key).collection("snapshots");
+  let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
+  for (;;) {
+    const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
+    const page = await (cursor ? base.startAfter(cursor) : base).get();
+    for (const snap of page.docs) {
+      if (!held(snap.data().owners).length) continue;
+      found = true;
+      // Read again inside a transaction: a compaction that rewrote this snapshot after the listing may have put another
+      // user at the same offset. A snapshot deleted at a freeze meanwhile reads empty and is skipped.
+      await db.runTransaction(async (tx) => {
+        const offsets = held((await tx.get(snap.ref)).data()?.owners);
+        if (offsets.length) tx.update(snap.ref, removal("owners", offsets));
+      });
     }
-  } finally {
-    await writer.close();
+    if (page.size < 300) break;
+    cursor = page.docs[page.size - 1];
   }
-  if (failures.length) throw failures[0];
   return found;
 }
 

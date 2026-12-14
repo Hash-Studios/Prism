@@ -32,7 +32,7 @@ const PLACE_USERS = "placeUsers";
 const BOOSTS = "boosts";
 const DELETED_NAME = "Deleted Account";
 /** Docs keyed by the bare uid. The last two are legacy collections. */
-const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", "creatorSales", COMMENT_RATE,
+const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", "creatorSales", "placeBans", COMMENT_RATE,
   PHOTO_JOB_DAILY, PHOTO_JOB_CLOSURES];
 /** Docs keyed `<uid>_<day>`. */
 const UID_PREFIX_KEYED = [
