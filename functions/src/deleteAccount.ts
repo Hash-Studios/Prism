@@ -27,6 +27,7 @@ const DRAFT_SETUPS = "draftSetups";
 const BLOCKED_USERS = "blockedUsers";
 const GITHUB_UPLOADS = "githubUploads";
 const DRAW_TICKETS = "drawTickets";
+const PLACE_USERS = "placeUsers";
 const BOOSTS = "boosts";
 const DELETED_NAME = "Deleted Account";
 /** Docs keyed by the bare uid. The last two are legacy collections. */
@@ -213,6 +214,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
     }
     await queueDeleteWhereEqual("wallMetadataEditRates", "uid", callerUid, queue);
     await queueDeleteWhereEqual(DRAW_TICKETS, "uid", callerUid, queue);
+    await queueDeleteWhereEqual(PLACE_USERS, "uid", callerUid, queue);
     await queueBoosts(callerUid, queue, queueUpdate);
     // No update-time precondition: the repair trigger updates a folder while its items are deleted above.
     folders.docs.forEach((folder) => queue(folder.ref));

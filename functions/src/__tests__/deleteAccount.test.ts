@@ -226,6 +226,14 @@ test("draw tickets and boosts are deleted, the boosted wall is cleared and the e
   assert.ok(log.indexOf("anonymize") > log.indexOf("update:walls/w9:boostedUntil"));
 });
 
+test("account deletion deletes Prism Place user records before anonymization", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("query:placeUsers.uid==u1"));
+  assert.ok(log.includes("delete:placeUsers/d1"));
+  assert.ok(log.indexOf("delete:placeUsers/d1") < log.indexOf("anonymize"));
+});
+
 test("account deletion removes the followed topics session and the topic digest marker", async (t) => {
   fake(t, {email: ""});
   const store = installFakeDb(t, {
