@@ -181,6 +181,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -332,6 +333,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -453,6 +455,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -574,6 +577,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -695,6 +699,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
