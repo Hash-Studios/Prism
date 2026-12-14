@@ -24,6 +24,9 @@ import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
+import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/readability/data/readability_tips.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
@@ -214,6 +217,10 @@ class _ClockOverlayState extends State<ClockOverlay> {
   ColorScheme? _scheme;
   bool _schemeRead = false;
   PreviewIconStyle _iconStyle = _savedIconStyle();
+
+  /// The user's saved Home Screen, for the My icons preview. Null when the flag is off or none is saved.
+  final HomeScreenMask? _homeMask = HomeFit.current;
+  bool _myIcons = false;
   bool _controls = true;
   bool _spatial = false;
   late bool _duo = widget.duoReveal;
@@ -408,9 +415,17 @@ class _ClockOverlayState extends State<ClockOverlay> {
   }
 
   void _pickIconStyle(PreviewIconStyle style) {
-    setState(() => _iconStyle = style);
+    setState(() {
+      _iconStyle = style;
+      _myIcons = false;
+    });
     _readSchemeOnce();
     unawaited(_saveIconStyle(style));
+  }
+
+  void _toggleMyIcons() {
+    setState(() => _myIcons = !_myIcons);
+    unawaited(analytics.track(HomeFitIconsPreviewToggledEvent(enabled: _myIcons)));
   }
 
   Future<void> _saveIconStyle(PreviewIconStyle style) async {
@@ -965,6 +980,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
           layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: <Widget>[...previous, ?current]),
           child: lock
               ? LockPreviewLayer(key: ValueKey<ClockPreviewMode>(_mode), textColor: textColor)
+              : _myIcons && _homeMask != null
+              ? HomeFitIconsLayer(key: const ValueKey<String>('my-icons'), mask: _homeMask, shot: HomeFit.sessionShot)
               : HomePreviewLayer(
                   key: ValueKey<ClockPreviewMode>(_mode),
                   textColor: textColor,
@@ -1082,8 +1099,17 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                                                 l10n.wallpaperPreviewIconThemed,
                                                             },
                                                             compact: true,
-                                                            selected: style == _iconStyle,
+                                                            selected: style == _iconStyle && !_myIcons,
                                                             onTap: () => _pickIconStyle(style),
+                                                          ),
+                                                        if (_homeMask != null)
+                                                          PrismChip(
+                                                            key: const ValueKey<String>('home-fit-my-icons'),
+                                                            label: l10n.homeFitMyIcons,
+                                                            icon: Icons.add_to_home_screen_rounded,
+                                                            compact: true,
+                                                            selected: _myIcons,
+                                                            onTap: _toggleMyIcons,
                                                           ),
                                                       ],
                                                     ),

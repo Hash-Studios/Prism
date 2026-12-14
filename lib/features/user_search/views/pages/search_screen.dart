@@ -233,8 +233,12 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _openFilters() async {
     final SearchFilters? picked = await showSearchFilterSheet(context, _filters);
     if (picked == null || picked == _filters || !mounted) return;
+    final bool wasHomeFit = _filters.sort == SearchSort.homeFit;
     setState(() => _filters = picked);
     analytics.track(SearchFilterAppliedEvent(filters: picked.activeNames));
+    if (wasHomeFit != (picked.sort == SearchSort.homeFit)) {
+      analytics.track(HomeFitSortChangedEvent(surface: 'search', enabled: !wasHomeFit));
+    }
     if (_photoPending && _photo == null) return;
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());

@@ -80,6 +80,8 @@ import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper
 import 'package:Prism/features/folders/views/widgets/folder_sheet.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/live_photo/views/open_live_photo.dart';
 import 'package:Prism/features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart';
@@ -2923,6 +2925,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: AiGeneratedTag(wallpaper: wallpaper, reportDocId: reportDocId, reportSubtitle: state.entity.id),
+          ),
+        if (HomeFit.current != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: HomeFitBadge(thumbnailUrl: WallpaperDisplaySource.of(state.entity).thumbnail),
+            ),
           ),
         if (_isPick(wallpaper))
           const Padding(

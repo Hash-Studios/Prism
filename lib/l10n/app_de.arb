@@ -15050,6 +15050,98 @@
   "@readabilityApplyFailed": {
     "description": "Error toast when the fix could not be rendered."
   },
+  "homeFitTitle": "Passt zu deinem Home-Bildschirm",
+  "@homeFitTitle": {
+    "description": "Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons."
+  },
+  "homeFitIntro": "Wähle einen Screenshot deines Home-Bildschirms. Prism findet deine Symbole und Widgets und zeigt zuerst Hintergründe, deren belebte Stellen in die freien Flächen fallen.",
+  "@homeFitIntro": {
+    "description": "Intro text on the Home Screen fit sheet."
+  },
+  "homeFitPrivacy": "Dein Screenshot bleibt auf diesem Telefon. Prism speichert nur ein kleines Raster mit der Position deiner Symbole, nur auf diesem Telefon, und lädt nichts hoch.",
+  "@homeFitPrivacy": {
+    "description": "Privacy note on the Home Screen fit sheet."
+  },
+  "homeFitPick": "Screenshot auswählen",
+  "@homeFitPick": {
+    "description": "Button that opens the photo picker to choose a Home Screen screenshot."
+  },
+  "homeFitPickAgain": "Anderen auswählen",
+  "@homeFitPickAgain": {
+    "description": "Button to choose a different Home Screen screenshot."
+  },
+  "homeFitFixHint": "Tippe auf ein Feld, um es zu korrigieren: leer, Symbol oder Widget.",
+  "@homeFitFixHint": {
+    "description": "Help text under the detected grid. Each tap cycles the square through empty, icon and widget."
+  },
+  "homeFitSave": "Speichern",
+  "@homeFitSave": {
+    "description": "Button that saves the Home Screen grid."
+  },
+  "homeFitSaved": "Home-Bildschirm gespeichert",
+  "@homeFitSaved": {
+    "description": "Short toast after the grid is saved."
+  },
+  "homeFitForget": "Meinen Home-Bildschirm vergessen",
+  "@homeFitForget": {
+    "description": "Button that deletes the saved grid from this phone."
+  },
+  "homeFitReadError": "Dieses Bild konnte nicht gelesen werden. Probiere einen anderen Screenshot.",
+  "@homeFitReadError": {
+    "description": "Error when the picked image cannot be decoded."
+  },
+  "homeFitSort": "Passt zu meinem Home-Bildschirm",
+  "@homeFitSort": {
+    "description": "Sort option in the feed settings and search filters: puts walls that suit the user's icons first."
+  },
+  "homeFitSortSubtitle": "Hintergründe, die zu deinen Symbolen passen, kommen zuerst",
+  "@homeFitSortSubtitle": {
+    "description": "Subtitle under the feed sort switch."
+  },
+  "homeFitSetUp": "Home-Bildschirm einrichten",
+  "@homeFitSetUp": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when no grid is saved."
+  },
+  "homeFitChange": "Home-Bildschirm ändern",
+  "@homeFitChange": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when a grid is saved."
+  },
+  "homeFitBadge": "{score} % passend",
+  "@homeFitBadge": {
+    "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
+    "placeholders": {
+      "score": {"type": "int"}
+    }
+  },
+  "homeFitBadgeTooltip": "Wie gut dieser Hintergrund zu deinen Home-Bildschirm-Symbolen passt",
+  "@homeFitBadgeTooltip": {
+    "description": "Tooltip and screen reader label for the fit badge."
+  },
+  "homeFitMyIcons": "Meine Symbole",
+  "@homeFitMyIcons": {
+    "description": "Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall."
+  },
+  "homeFitCellEmpty": "Leer",
+  "@homeFitCellEmpty": {
+    "description": "Screen reader name of an empty square in the Home Screen grid."
+  },
+  "homeFitCellIcon": "Symbol",
+  "@homeFitCellIcon": {
+    "description": "Screen reader name of a square with an app icon."
+  },
+  "homeFitCellWidget": "Widget",
+  "@homeFitCellWidget": {
+    "description": "Screen reader name of a square covered by a widget."
+  },
+  "homeFitCellLabel": "Zeile {row}, Spalte {column}: {kind}",
+  "@homeFitCellLabel": {
+    "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
+    "placeholders": {
+      "row": {"type": "int"},
+      "column": {"type": "int"},
+      "kind": {"type": "String"}
+    }
+  },
   "settingsReadabilityTipsTitle": "Lesbarkeitstipps",
   "@settingsReadabilityTipsTitle": {
     "description": "Settings switch that turns readability tips on or off."

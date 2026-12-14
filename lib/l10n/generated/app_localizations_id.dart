@@ -15669,6 +15669,75 @@ class AppLocalizationsId extends AppLocalizations {
   String get readabilityApplyFailed => 'Perbaikan tidak dapat diterapkan. Coba lagi.';
 
   @override
+  String get homeFitTitle => 'Cocok dengan Layar Utama kamu';
+
+  @override
+  String get homeFitIntro =>
+      'Pilih tangkapan layar Layar Utama kamu. Prism menemukan ikon dan widget kamu, lalu menampilkan wallpaper yang bagian ramainya jatuh di ruang kosong lebih dulu.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu, di ponsel ini saja, dan tidak pernah mengunggahnya.';
+
+  @override
+  String get homeFitPick => 'Pilih tangkapan layar';
+
+  @override
+  String get homeFitPickAgain => 'Pilih yang lain';
+
+  @override
+  String get homeFitFixHint => 'Ketuk kotak untuk memperbaikinya: kosong, ikon, atau widget.';
+
+  @override
+  String get homeFitSave => 'Simpan';
+
+  @override
+  String get homeFitSaved => 'Layar Utama disimpan';
+
+  @override
+  String get homeFitForget => 'Lupakan Layar Utama saya';
+
+  @override
+  String get homeFitReadError => 'Gambar itu tidak bisa dibaca. Coba tangkapan layar lain.';
+
+  @override
+  String get homeFitSort => 'Cocok dengan Layar Utama saya';
+
+  @override
+  String get homeFitSortSubtitle => 'Wallpaper yang cocok dengan ikonmu tampil lebih dulu';
+
+  @override
+  String get homeFitSetUp => 'Atur Layar Utama kamu';
+
+  @override
+  String get homeFitChange => 'Ubah Layar Utama kamu';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% cocok';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Seberapa cocok wallpaper ini dengan ikon Layar Utama kamu';
+
+  @override
+  String get homeFitMyIcons => 'Ikon saya';
+
+  @override
+  String get homeFitCellEmpty => 'Kosong';
+
+  @override
+  String get homeFitCellIcon => 'Ikon';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Baris $row, kolom $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Tips keterbacaan';
 
   @override

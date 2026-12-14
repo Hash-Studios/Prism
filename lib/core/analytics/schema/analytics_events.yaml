@@ -4017,6 +4017,38 @@ events:
         key: zone
         type: enum
         enum: ReadabilityZone
+  - id: home_fit_mask_saved
+    fields:
+      - name: layout
+        key: layout
+        type: string
+      - name: icon_cells
+        key: icon_cells
+        type: int
+      - name: widget_cells
+        key: widget_cells
+        type: int
+      - name: fixed_cells
+        key: fixed_cells
+        type: int
+  - id: home_fit_sort_changed
+    fields:
+      - name: surface
+        key: surface
+        type: string
+      - name: enabled
+        key: enabled
+        type: bool
+  - id: home_fit_icons_preview_toggled
+    fields:
+      - name: enabled
+        key: enabled
+        type: bool
+  - id: home_fit_badge_shown
+    fields:
+      - name: score_bucket
+        key: score_bucket
+        type: int
   - id: field_jank
     fields:
       - name: screen

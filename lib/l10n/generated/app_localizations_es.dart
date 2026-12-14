@@ -15812,6 +15812,75 @@ class AppLocalizationsEs extends AppLocalizations {
   String get readabilityApplyFailed => 'No se pudo aplicar la corrección. Inténtalo de nuevo.';
 
   @override
+  String get homeFitTitle => 'Se adapta a tu pantalla de inicio';
+
+  @override
+  String get homeFitIntro =>
+      'Elige una captura de tu pantalla de inicio. Prism encuentra tus iconos y widgets y primero muestra los fondos cuyas zonas cargadas caen en los espacios vacíos.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos, únicamente en este teléfono, y nunca la sube.';
+
+  @override
+  String get homeFitPick => 'Elegir captura';
+
+  @override
+  String get homeFitPickAgain => 'Elegir otra';
+
+  @override
+  String get homeFitFixHint => 'Toca un cuadro para corregirlo: vacío, icono o widget.';
+
+  @override
+  String get homeFitSave => 'Guardar';
+
+  @override
+  String get homeFitSaved => 'Pantalla de inicio guardada';
+
+  @override
+  String get homeFitForget => 'Olvidar mi pantalla de inicio';
+
+  @override
+  String get homeFitReadError => 'No se pudo leer esa imagen. Prueba con otra captura.';
+
+  @override
+  String get homeFitSort => 'Se adapta a mi pantalla de inicio';
+
+  @override
+  String get homeFitSortSubtitle => 'Los fondos que encajan con tus iconos aparecen primero';
+
+  @override
+  String get homeFitSetUp => 'Configura tu pantalla de inicio';
+
+  @override
+  String get homeFitChange => 'Cambia tu pantalla de inicio';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score % compatible';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Qué tan bien este fondo encaja con los iconos de tu pantalla de inicio';
+
+  @override
+  String get homeFitMyIcons => 'Mis iconos';
+
+  @override
+  String get homeFitCellEmpty => 'Vacío';
+
+  @override
+  String get homeFitCellIcon => 'Icono';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Fila $row, columna $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Consejos de legibilidad';
 
   @override
