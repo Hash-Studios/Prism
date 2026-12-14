@@ -132,9 +132,10 @@ Choose option 2, and only when DAU passes about 30,000. At that scale, placement
 ## Go-live steps
 
 1. Deploy the functions `placePixel`, `findMyPlacePixels`, `rollbackPlaceArea` and `placeTick`. Also deploy the changed `submitContentReport`, `checkBadges` and `deleteAccount`.
-2. Deploy the Firestore rules and indexes (including the composite index on `placeUsers` for `weekKey` ASC and `count` ASC required by `freezeCanvas`).
-3. Release an app build that has the feature.
-4. Publish Remote Config `prism_place_enabled` as `true` on a Sunday. The Monday tick then opens the canvas.
-5. Read the log of the first hourly tick. Make sure that the canvas document exists.
-6. Decide on `prism_place_push_enabled` before the Monday that freezes the canvas.
-7. To end the event, set `prism_place_enabled` to `false` after the final wall shows in Drops.
+2. Deploy the Cloudflare link worker (`infra/cloudflare/worker`) so `prismwalls.com/place` links open the app.
+3. Deploy the Firestore rules and indexes (including the composite index on `placeUsers` for `weekKey` ASC and `count` ASC required by `freezeCanvas`).
+4. Release an app build that has the feature.
+5. Publish Remote Config `prism_place_enabled` as `true` on a Sunday. The Monday tick then opens the canvas.
+6. Read the log of the first hourly tick. Make sure that the canvas document exists.
+7. Decide on `prism_place_push_enabled` before the Monday that freezes the canvas.
+8. To end the event, set `prism_place_enabled` to `false` after the final wall shows in Drops.
