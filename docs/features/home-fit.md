@@ -133,4 +133,9 @@ The AI generation request goes to the prismwalls.com Worker. The request uses fi
 
 ## Device proof
 
-To do.
+- iOS Simulator, 2026-12-14, iPhone 18 Pro (iOS 27.0), debug build, Doppler dev, guest. The flag was turned on with a local, uncommitted `HomeFit.debugOverride = true`. Remote Config was not changed.
+- With the flag off, the Tune sheet, the search sort chips, the detail page and the preview show nothing new.
+- With the flag on: the sheet read a Simulator Home Screen screenshot from Photos. It found the two 2 x 2 widgets, the 8 icons and the 2 empty rows. One cell was changed by hand, then saved.
+- The feed sort and the search sort put walls with a calm top first. The detail page showed "82% fit". "My icons" drew the real icons and labels over the wall.
+- Screenshots and the clip are on the `qa/screenshots` branch in `home-fit-2026-12-14/`.
+- Android is not verified.
