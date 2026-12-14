@@ -642,3 +642,48 @@ test("a canvas read that fails after the push claim cannot strand the claim", em
   assert.match(JSON.stringify(sent[0]), /3/);
   assert.ok((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs > 0);
 });
+
+test("a rollback that lands in the middle of an account deletion does not bring the uid back", emu, async (t) => {
+  const {key, user, owners} = await setup(t);
+  const gone = await user();
+  await placePixelFor(gone, {x: 5, y: 12, colour: 14, requestId: req()});
+  await compactCanvas(key, Date.now() - HOUR);
+  // The rollback runs right after the first owners doc is scrubbed, while the snapshot still holds the uid.
+  const runTransaction = db.runTransaction.bind(db);
+  let raced = false;
+  t.mock.method(db, "runTransaction", async (...args: Parameters<typeof db.runTransaction>) => {
+    const result = await runTransaction(...args);
+    if (!raced) {
+      raced = true;
+      await rollbackArea(key, {x0: 5, y0: 12, x1: 5, y1: 12}, 1, "admin", Date.now());
+    }
+    return result;
+  });
+  await removePlaceOwnership(gone);
+  assert.equal(raced, true);
+  assert.equal(JSON.stringify(await owners(0)).includes(gone), false);
+  const snaps = await db.collection(`placeCanvases/${key}/snapshots`).get();
+  assert.equal(JSON.stringify(snaps.docs.map((snap) => snap.data().owners)).includes(gone), false);
+});
+
+test("deleting an account that never placed a pixel opens no transaction", emu, async (t) => {
+  const {key, user, owners} = await setup(t);
+  const [never, stays] = await Promise.all([user(), user()]);
+  await placePixelFor(stays, {x: 1, y: 0, colour: 18, requestId: req()});
+  await compactCanvas(key, Date.now());
+  const transactions = t.mock.method(db, "runTransaction");
+  await removePlaceOwnership(never);
+  assert.equal(transactions.mock.callCount(), 0);
+  assert.deepEqual(await owners(0), {"1": stays});
+});
+
+test("a tick whose push throws still deletes the leftover snapshots of a frozen canvas", emu, async (t) => {
+  const {key} = await setup(t);
+  await db.collection("placeCanvases").doc(key).update({status: "frozen", contributors: 1, placements: 1});
+  await db.doc(`placeCanvases/${key}/snapshots/leftover_0`).set({base: "a", owners: {"0": "someone"}, atMs: 1});
+  t.mock.method(placeIo, "pushEnabled", async () => {
+    throw new Error("flag read failed");
+  });
+  await assert.rejects(() => runPlaceTick(Date.now()), /flag read failed/);
+  assert.equal((await db.collection(`placeCanvases/${key}/snapshots`).get()).size, 0);
+});

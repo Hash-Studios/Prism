@@ -445,9 +445,10 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
     // A failure on last week must not stop this week's canvas from opening, so it is rethrown at the end.
     try {
       await freezeCanvas(candidate, nowMs);
-      await sendPlacePush(candidate, nowMs);
-      // Also retries a purge that failed when the canvas froze. A frozen canvas keeps no snapshots.
+      // Retries a purge that failed when the canvas froze. A frozen canvas keeps no snapshots. It runs before the
+      // push, so a push that throws on every tick cannot keep the snapshots alive.
       await purgeFrozenSnapshots(candidate);
+      await sendPlacePush(candidate, nowMs);
     } catch (err: unknown) {
       logger.error("place: freeze or push failed", {weekKey: candidate, err});
       failed ??= err;
@@ -548,56 +549,74 @@ export const rollbackPlaceArea = onCall({...ADMIN_CALLABLE, region: US_REGION, c
     return rollbackArea(key, {x0, y0, x1, y1}, hoursAgo, uid, Date.now());
   });
 
+/** A canvas is scrubbed again until a pass finds nothing. More passes than this means rollbacks keep racing: fail. */
+const PLACE_SCRUB_PASSES = 3;
+
 /**
  * Account deletion: removes the uid from every canvas's owners docs and snapshots, so the pixels keep their colours but
- * no owner. Safe to run again. Cost: one read per canvas, 15 per canvas for owners, plus every snapshot doc that exists
- * (frozen canvases keep none; an open week holds up to 24 x 7 x 15). Writes only the docs that hold the uid.
+ * no owner. Safe to run again. Cost for a uid that placed nothing: one read per canvas, 15 owner reads per canvas in
+ * one call, plus every snapshot doc that exists (frozen canvases keep none; an open week holds up to 24 x 7 x 15).
+ * A canvas that held the uid is read once more. Writes only the docs that hold the uid.
  */
 export async function removePlaceOwnership(uid: string): Promise<void> {
   if (!uid) return;
+  const canvases = await db.collection(CANVASES).select().get();
+  for (const canvas of canvases.docs) {
+    // A rollback between the owners scrub and the snapshot scrub copies the uid from a snapshot back to the owners.
+    // So a canvas is done only when a whole pass finds the uid nowhere.
+    let passes = 0;
+    while (await scrubPlaceCanvas(canvas.id, uid)) {
+      passes += 1;
+      if (passes >= PLACE_SCRUB_PASSES) throw new Error(`place: canvas ${canvas.id} kept changing during an account deletion.`);
+    }
+  }
+}
+
+/** One pass over a canvas's owners docs, then its snapshots. True when the uid was found, so the caller checks again. */
+async function scrubPlaceCanvas(key: string, uid: string): Promise<boolean> {
+  const held = (map: unknown): string[] =>
+    Object.entries((map ?? {}) as Record<string, unknown>).filter(([, owner]) => owner === uid).map(([offset]) => offset);
+  const removal = (fieldName: string, offsets: string[]): Record<string, unknown> =>
+    Object.fromEntries(offsets.map((offset) => [`${fieldName}.${offset}`, admin.firestore.FieldValue.delete()]));
+  let found = false;
+  // The deletion barrier stops new placements by this uid, so a plain read finds the docs to scrub. Each of those is
+  // scrubbed in a transaction: owners change with every placement, and a pixel someone else just took keeps its new
+  // owner. This runs before the snapshots are listed, so a compaction that copied the old owners commits first and its
+  // snapshot is in the list below.
+  const owners = await db.getAll(...Array.from({length: PLACE_CHUNKS}, (_, chunk) => ownersRef(key, chunk)));
+  for (const plain of owners) {
+    if (!held(plain.data()?.o).length) continue;
+    found = true;
+    await db.runTransaction(async (tx) => {
+      const offsets = held((await tx.get(plain.ref)).data()?.o);
+      if (offsets.length) tx.update(plain.ref, removal("o", offsets));
+    });
+  }
   const writer = db.bulkWriter();
   const failures: unknown[] = [];
-  const scrub = (ref: admin.firestore.DocumentReference, fieldName: string, map: unknown) => {
-    const offsets = Object.entries((map ?? {}) as Record<string, unknown>).filter(([, owner]) => owner === uid).map(([offset]) => offset);
-    if (!offsets.length) return;
-    const data: Record<string, unknown> = {};
-    for (const offset of offsets) data[`${fieldName}.${offset}`] = admin.firestore.FieldValue.delete();
-    // A snapshot deleted at a freeze meanwhile is already clean: not found counts as done.
-    writer.update(ref, data).catch((err: unknown) => {
-      if ((err as {code?: unknown} | null)?.code !== 5) failures.push(err);
-    });
-  };
   try {
-    const canvases = await db.collection(CANVASES).select().get();
-    for (const canvas of canvases.docs) {
-      // Owners change with every placement, so each one is scrubbed in a transaction: a pixel someone else just took
-      // keeps its new owner. This also runs before the snapshots are listed, so a compaction that copied the old
-      // owners commits first and its snapshot is in the list below.
-      for (let chunk = 0; chunk < PLACE_CHUNKS; chunk += 1) {
-        await db.runTransaction(async (tx) => {
-          const snap = await tx.get(ownersRef(canvas.id, chunk));
-          const o = (snap.data()?.o ?? {}) as Record<string, unknown>;
-          const offsets = Object.keys(o).filter((offset) => o[offset] === uid);
-          if (!offsets.length) return;
-          const data: Record<string, unknown> = {};
-          for (const offset of offsets) data[`o.${offset}`] = admin.firestore.FieldValue.delete();
-          tx.update(snap.ref, data);
+    const snapshots = canvasRef(key).collection("snapshots");
+    let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
+    for (;;) {
+      const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
+      const page = await (cursor ? base.startAfter(cursor) : base).get();
+      for (const snap of page.docs) {
+        const offsets = held(snap.data().owners);
+        if (!offsets.length) continue;
+        found = true;
+        // A snapshot deleted at a freeze meanwhile is already clean: not found counts as done.
+        writer.update(snap.ref, removal("owners", offsets)).catch((err: unknown) => {
+          if ((err as {code?: unknown} | null)?.code !== 5) failures.push(err);
         });
       }
-      const snapshots = canvasRef(canvas.id).collection("snapshots");
-      let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
-      for (;;) {
-        const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
-        const page = await (cursor ? base.startAfter(cursor) : base).get();
-        page.docs.forEach((snap) => scrub(snap.ref, "owners", snap.data().owners));
-        if (page.size < 300) break;
-        cursor = page.docs[page.size - 1];
-      }
+      if (page.size < 300) break;
+      cursor = page.docs[page.size - 1];
     }
   } finally {
     await writer.close();
   }
   if (failures.length) throw failures[0];
+  return found;
 }
 
 /** The pixel indices (y * 90 + x) that still hold the caller's colour on a frozen canvas. */

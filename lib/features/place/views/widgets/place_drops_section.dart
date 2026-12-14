@@ -45,7 +45,8 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
     if (!PlaceConfig.enabled) return;
     try {
       final PlaceCanvas? canvas = await getIt<PlaceRepository>().latestFrozen();
-      if (!mounted || canvas == null) return;
+      // No frozen canvas any more means the wall was taken down, so the tile goes away too.
+      if (!mounted || (canvas == null && _canvas == null)) return;
       setState(() => _canvas = canvas);
     } catch (_) {
       // Drops still works without the final wall.

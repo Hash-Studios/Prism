@@ -110,6 +110,29 @@ void main() {
     expect(find.textContaining('12'), findsOneWidget);
   });
 
+  testWidgets('a wall that is taken down goes away on the next resume', (tester) async {
+    PlaceConfig.override = true;
+    Map<String, dynamic> wall(String status) => <String, dynamic>{
+      'status': status,
+      'startsAt': 1000,
+      'endsAt': 2000,
+      'thumbUrl': 'https://img.test/place/2027-W01/thumb.png',
+      'wallUrl': 'https://img.test/place/2027-W01/wall.png',
+      'contributors': 12,
+      'placements': 45,
+    };
+    firestore.canvases = <(String, Map<String, dynamic>)>[('2027-W01', wall('frozen'))];
+    await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12'), findsOneWidget);
+
+    firestore.canvases = <(String, Map<String, dynamic>)>[('2027-W01', wall('removed'))];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12'), findsNothing);
+  });
+
   testWidgets('a flag that turns on after mount loads on the next resume', (tester) async {
     PlaceConfig.override = false;
     await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));

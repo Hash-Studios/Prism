@@ -71,8 +71,8 @@ Pixels carry no names, so user-to-user blocks do not apply. Bans do.
 The `placeTick` function runs at 5 minutes past each hour, in UTC. It does these steps in order:
 
 1. Freeze an ended canvas. Run the last compaction, make the wall image and thumbnail, and upload both to the R2 preview bucket at `place/{week}/wall.png` and `place/{week}/thumb.png`. Then write the final pixels, URLs, contributor count and placement count in one write.
-2. Send the final wall push, if `prism_place_push_enabled` allows it.
-   Then delete the snapshots of the frozen canvas. They hold user IDs and only a rollback needs them, and a rollback needs an open canvas. If the delete fails, the next tick tries again.
+2. Delete the snapshots of the frozen canvas. They hold user IDs and only a rollback needs them, and a rollback needs an open canvas. If the delete fails, the next tick tries again. The tick looks only at last week and this week.
+   Then send the final wall push, if `prism_place_push_enabled` allows it.
 3. Open this week's canvas, if `prism_place_enabled` is on.
 4. Compact each chunk. Compaction folds the pixels in `d` into `base`.
 5. Write the hourly snapshot of each chunk and its owners.
@@ -99,7 +99,7 @@ The counts only include accounts that still exist at the freeze. A deleted accou
   3. The pixels are also in the public `chunks` documents. Delete every document in the `chunks`, `owners` and `snapshots` subcollections of that canvas. Use the Firestore console, or run `firebase firestore:delete --recursive placeCanvases/{week}/chunks` and the same for `owners` and `snapshots`. Do not run it on the canvas document itself.
   4. In the Cloudflare dashboard, delete `place/{week}/wall.png` and `place/{week}/thumb.png` from the R2 preview bucket. Then purge both URLs from the Cloudflare cache.
   5. Mark the content reports for that week as reviewed. Copies that people already saved on their phones cannot be removed.
-- Account deletion: `deleteAccount` removes the user ID from the `owners` documents of every canvas and from every snapshot that still exists. The pixel keeps its colour but has no owner. A later rollback restores the colour with no owner, because the snapshot entry is gone. The cost is one read per canvas, 15 owner reads per canvas, and one read per snapshot document. Only an open week has snapshots, up to 2,520. The scrub writes only the documents that hold the user ID, and it is safe to run again.
+- Account deletion: `deleteAccount` removes the user ID from the `owners` documents of every canvas and from every snapshot that still exists. The pixel keeps its colour but has no owner. A later rollback restores the colour with no owner, because the snapshot entry is gone. The cost is one read per canvas, 15 owner reads per canvas, and one read per snapshot document. Only an open week has snapshots, up to 2,520. The scrub writes only the documents that hold the user ID, and it is safe to run again. A canvas that held the user ID is read a second time. This catches a rollback that ran during the scrub and copied the user ID back from a snapshot. If the user ID is still there after 3 passes, `deleteAccount` fails and the user can try again.
 - Reports: reports use the content report flow with contentType `place`. The target is the week key.
 
 ## Guests
