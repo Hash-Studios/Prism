@@ -370,13 +370,15 @@ export async function freezeCanvas(key: string, nowMs: number): Promise<boolean>
 }
 
 /**
- * Deletes a frozen canvas's hourly snapshots: they hold owner uids and are only needed for rollbacks, which only an open
- * canvas allows. Never throws. A failure is logged and the next tick tries again, so it is safe to call on every tick.
+ * Deletes a frozen or removed canvas's hourly snapshots: they hold owner uids and are only needed for rollbacks, which
+ * only an open canvas allows. Never throws. A failure is logged and the next tick tries again, so it is safe to call on
+ * every tick.
  */
 export async function purgeFrozenSnapshots(key: string): Promise<void> {
   try {
     const meta = (await canvasRef(key).get()).data();
-    if (meta?.status !== "frozen") return;
+    // A takedown sets `removed`. Its pending flag must still clear, or the canvas holds a backlog slot forever.
+    if (meta?.status !== "frozen" && meta?.status !== "removed") return;
     const snapshots = canvasRef(key).collection("snapshots");
     if (!(await snapshots.limit(1).get()).empty) await db.recursiveDelete(snapshots);
     // Cleared only after the delete finished, so a failed purge stays pending for any later tick.
@@ -564,6 +566,8 @@ export const rollbackPlaceArea = onCall({...ADMIN_CALLABLE, region: US_REGION, c
 
 /** A canvas is scrubbed again until a pass finds nothing. More passes than this means rollbacks keep racing: fail. */
 const PLACE_SCRUB_PASSES = 3;
+/** Snapshot scrub transactions in flight at once. Each is about two round trips to the database. */
+const PLACE_SCRUB_PARALLEL = 50;
 
 /**
  * Account deletion: removes the uid from every canvas's owners docs and snapshots, so the pixels keep their colours but
@@ -610,15 +614,16 @@ async function scrubPlaceCanvas(key: string, uid: string): Promise<boolean> {
   for (;;) {
     const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
     const page = await (cursor ? base.startAfter(cursor) : base).get();
-    for (const snap of page.docs) {
-      if (!held(snap.data().owners).length) continue;
-      found = true;
-      // Read again inside a transaction: a compaction that rewrote this snapshot after the listing may have put another
-      // user at the same offset. A snapshot deleted at a freeze meanwhile reads empty and is skipped.
-      await db.runTransaction(async (tx) => {
+    const holding = page.docs.filter((snap) => held(snap.data().owners).length);
+    if (holding.length) found = true;
+    // Read again inside a transaction: a compaction that rewrote this snapshot after the listing may have put another
+    // user at the same offset. A snapshot deleted at a freeze meanwhile reads empty and is skipped. The snapshots are
+    // separate docs, so they run in parallel: one by one, a week of them would outlast the deleteAccount timeout.
+    for (let i = 0; i < holding.length; i += PLACE_SCRUB_PARALLEL) {
+      await Promise.all(holding.slice(i, i + PLACE_SCRUB_PARALLEL).map((snap) => db.runTransaction(async (tx) => {
         const offsets = held((await tx.get(snap.ref)).data()?.owners);
         if (offsets.length) tx.update(snap.ref, removal("owners", offsets));
-      });
+      })));
     }
     if (page.size < 300) break;
     cursor = page.docs[page.size - 1];

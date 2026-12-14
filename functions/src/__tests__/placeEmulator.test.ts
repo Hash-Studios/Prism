@@ -662,6 +662,41 @@ test("a frozen canvas with a pending purge is purged by a tick even weeks later,
   assert.equal((await db.doc(`placeCanvases/${old}`).get()).data()?.snapshotsPending, undefined);
 });
 
+test("a taken-down canvas with a pending purge is purged and leaves the backlog", emu, async (t) => {
+  const {user} = await setup(t);
+  const uid = await user();
+  t.mock.method(placeIo, "pushEnabled", async () => false);
+  const removed = `2000-W02-${randomUUID().slice(0, 4)}`;
+  t.after(() => db.recursiveDelete(db.collection("placeCanvases").doc(removed)));
+  // The purge failed at the freeze, then an admin set `removed` before the next tick.
+  await db.doc(`placeCanvases/${removed}`).set({weekKey: removed, status: "removed", snapshotsPending: true});
+  await db.doc(`placeCanvases/${removed}/snapshots/a_0`).set({base: "a", owners: {"0": uid}, atMs: 1});
+  await runPlaceTick(Date.now());
+  assert.equal((await db.collection(`placeCanvases/${removed}/snapshots`).get()).size, 0);
+  assert.equal((await db.doc(`placeCanvases/${removed}`).get()).data()?.snapshotsPending, undefined);
+});
+
+test("the snapshot scrub runs its transactions in parallel", emu, async (t) => {
+  const {key, user} = await setup(t);
+  const [gone, stays] = await Promise.all([user(), user()]);
+  const refs = Array.from({length: 12}, (_, i) => db.doc(`placeCanvases/${key}/snapshots/p${String(i).padStart(2, "0")}_0`));
+  await Promise.all(refs.map((ref) => ref.set({base: "a", owners: {"1": gone, "2": stays}, atMs: 1})));
+  const realRun = db.runTransaction.bind(db);
+  let inFlight = 0;
+  let most = 0;
+  t.mock.method(db, "runTransaction", async (...args: Parameters<typeof realRun>) => {
+    most = Math.max(most, ++inFlight);
+    try {
+      return await realRun(...args);
+    } finally {
+      inFlight -= 1;
+    }
+  });
+  await removePlaceOwnership(gone);
+  assert.ok(most > 1, `at most ${most} scrub transaction ran at once`);
+  for (const ref of refs) assert.deepEqual((await ref.get()).data()?.owners, {"2": stays});
+});
+
 test("freezing marks the purge pending until the snapshots are deleted", emu, async (t) => {
   const {key, user} = await setup(t);
   const uid = await user();
