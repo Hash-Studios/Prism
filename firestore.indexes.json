@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "placeUsers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "weekKey", "order": "ASCENDING"},
+        {"fieldPath": "count", "order": "ASCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "creatorFund",
       "queryScope": "COLLECTION",
       "fields": [

@@ -134,6 +134,8 @@ String _contentTypeLabel(String contentType, AppLocalizations l10n) {
       return l10n.coreContentReportUser;
     case 'comment':
       return l10n.coreContentReportComment;
+    case 'place':
+      return l10n.placeTitle;
     default:
       return l10n.coreContentReportWallpaper;
   }
