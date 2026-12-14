@@ -1,5 +1,6 @@
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/personalized_feed_page.dart';
@@ -19,13 +20,10 @@ class FetchPersonalizedFeedUseCase implements UseCase<PersonalizedFeedPage, Fetc
     final HomeScreenMask? mask = HomeFit.feedSortMask;
     final PersonalizedFeedPage? page = result.data;
     if (mask == null || page == null) return result;
+    final List<FeedItemEntity> items = await WallFitScorer.instance.rank(page.items, mask);
+    if (HomeFit.feedSortMask != mask) return result;
     return Result.success<PersonalizedFeedPage>(
-      PersonalizedFeedPage(
-        items: await WallFitScorer.instance.rank(page.items, mask),
-        hasMore: page.hasMore,
-        usedKeys: page.usedKeys,
-        isStale: page.isStale,
-      ),
+      PersonalizedFeedPage(items: items, hasMore: page.hasMore, usedKeys: page.usedKeys, isStale: page.isStale),
     );
   }
 }

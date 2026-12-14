@@ -15,6 +15,7 @@ import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,8 +36,12 @@ Future<void> _waitUntil(WidgetTester tester, bool Function() done, {required Str
 Future<Uint8List> _png(ReadabilityFrame frame) async {
   final Completer<ui.Image> image = Completer<ui.Image>();
   ui.decodeImageFromPixels(frame.rgba, frame.width, frame.height, ui.PixelFormat.rgba8888, image.complete);
-  final ByteData? png = await (await image.future).toByteData(format: ui.ImageByteFormat.png);
-  return png!.buffer.asUint8List();
+  final ui.Image decoded = await image.future;
+  try {
+    return (await decoded.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+  } finally {
+    decoded.dispose();
+  }
 }
 
 /// A screen with a button that opens the sheet, the way the app does.
@@ -254,6 +259,92 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('home-fit-badge')), findsNothing);
     expect(find.text('Fits my Home Screen'), findsNothing);
+  });
+
+  testWidgets('a tablet can correct every cell after a restart without another screenshot', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 768);
+    addTearDown(tester.view.reset);
+    const HomeLayout grid = HomeLayout.tablet;
+    await HomeFit.saveMask(settings, HomeScreenMask(grid, List.filled(grid.cellCount, HomeCell.empty)));
+    await tester.pumpWidget(_host(() => throw StateError('unneeded picker'), settings));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    for (int index = 0; index < grid.cellCount; index++) {
+      final Finder cell = find.byKey(ValueKey<String>('home-fit-cell-$index'));
+      await tester.ensureVisible(cell);
+      await tester.tap(cell);
+      if (index.isOdd) await tester.tap(cell);
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(HomeFit.mask(settings)?.encode(), 'tablet:${'iw' * 15}');
+    expect(HomeFit.sessionShot, isNull);
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the preview crops icons using the screenshot proportions after rotation', (tester) async {
+    const HomeLayout grid = HomeLayout.iosPhone;
+    final HomeScreenMask mask = HomeScreenMask(
+      grid,
+      List.filled(grid.cellCount, HomeCell.empty),
+    ).withCell(0, HomeCell.icon);
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    final Canvas canvas = Canvas(recorder)..drawColor(const Color(0xffff0000), BlendMode.src);
+    final Rect fraction = grid.iconRect(0, 2);
+    canvas.drawRect(
+      Rect.fromLTRB(fraction.left * 200, fraction.top * 400, fraction.right * 200, fraction.bottom * 400),
+      Paint()..color = const Color(0xff00ff00),
+    );
+    final ui.Picture picture = recorder.endRecording();
+    final ui.Image shot = (await tester.runAsync(() => picture.toImage(200, 400)))!;
+    picture.dispose();
+    addTearDown(shot.dispose);
+    final GlobalKey boundary = GlobalKey();
+    await tester.pumpWidget(
+      Center(
+        child: RepaintBoundary(
+          key: boundary,
+          child: SizedBox.square(
+            dimension: 200,
+            child: HomeFitIconsLayer(mask: mask, shot: shot),
+          ),
+        ),
+      ),
+    );
+    final RenderRepaintBoundary render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final ByteData pixels = (await tester.runAsync(() async {
+      final ui.Image preview = await render.toImage();
+      try {
+        return (await preview.toByteData())!;
+      } finally {
+        preview.dispose();
+      }
+    }))!;
+    final Rect dst = grid.iconRect(0, 1);
+    final int x = (dst.center.dx * 200).floor();
+    final int y = ((dst.top + 0.8 * dst.height) * 200).floor();
+    expect(pixels.getUint32(4 * (200 * y + x)), 0x00ff00ff, reason: 'the whole icon comes from the green square');
+  });
+
+  testWidgets('turning off the flag during setup does not enable or report the sort', (tester) async {
+    final save = Completer<bool>();
+    await tester.pumpWidget(
+      a11yApp(
+        Scaffold(
+          body: HomeFitTuneSection(settings: settings, openSheet: (_) => save.future),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Fits my Home Screen'));
+    HomeFit.debugOverride = false;
+    save.complete(true);
+    await tester.pumpAndSettle();
+    expect(settings.get<bool>(HomeFit.feedSortKey, defaultValue: false), isFalse);
+    expect(events.events.whereType<HomeFitSortChangedEvent>(), isEmpty);
   });
 
   testWidgets('the feed sort switch opens the sheet first when no Home Screen is saved', (tester) async {

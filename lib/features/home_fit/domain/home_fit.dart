@@ -139,12 +139,14 @@ class HomeScreenMask {
   /// The mask in [value], or null when it is not a valid stored mask.
   static HomeScreenMask? parse(Object? value) {
     if (value is! String) return null;
-    final int colon = value.indexOf(':');
-    if (colon < 0) return null;
-    final HomeLayout? layout = HomeLayout.values.where((l) => l.name == value.substring(0, colon)).firstOrNull;
+    final HomeLayout? layout = HomeLayout.values
+        .where(
+          (candidate) =>
+              value.length == candidate.name.length + 1 + candidate.cellCount && value.startsWith('${candidate.name}:'),
+        )
+        .firstOrNull;
     if (layout == null) return null;
-    final String codes = value.substring(colon + 1);
-    if (codes.length != layout.cellCount) return null;
+    final String codes = value.substring(layout.name.length + 1);
     final List<HomeCell> cells = <HomeCell>[];
     for (final String code in codes.split('')) {
       final HomeCell? cell = HomeCell.values.where((c) => c.code == code).firstOrNull;
@@ -517,12 +519,11 @@ int fitScore(WallMap wall, HomeScreenMask mask, {required double aspect}) {
   final double labelOk = labels.isEmpty ? 1 : 1 - weighted(labels, (r) => wall.meanOver(wall.lowContrast, r));
   double placement = 0.5;
   final double emptyArea = areaOf(empty);
-  final double coveredArea = areaOf(covered);
   final double emptyInterest = emptyArea * weighted(empty, interest);
-  final double coveredInterest = coveredArea * weighted(covered, interest);
-  if (emptyArea > 0 && emptyInterest + coveredInterest > 1e-6) {
-    final double share = emptyInterest / (emptyInterest + coveredInterest);
-    placement = (0.5 + share - emptyArea / (emptyArea + coveredArea)).clamp(0.0, 1.0);
+  final double totalInterest = interest(const Rect.fromLTWH(0, 0, 1, 1));
+  if (emptyArea > 0 && totalInterest > 1e-6) {
+    final double share = emptyInterest / totalInterest;
+    placement = (0.5 + share - emptyArea).clamp(0.0, 1.0);
   }
   final double score = fitCalmWeight * calm + fitLabelWeight * labelOk + fitPlacementWeight * placement;
   return (score * 100).round().clamp(0, 100);

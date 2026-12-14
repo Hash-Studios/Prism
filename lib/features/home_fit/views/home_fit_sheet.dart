@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
@@ -21,8 +22,24 @@ import 'package:image_picker/image_picker.dart';
 typedef HomeShotPicker = Future<Uint8List?> Function();
 
 Future<Uint8List?> _pickFromGallery() async {
-  final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery);
-  return file?.readAsBytes();
+  final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+  return file == null ? null : readPickedShot(file, isPickerCopy: !kIsWeb && (Platform.isAndroid || Platform.isIOS));
+}
+
+/// Mobile pickers return a disposable copy; desktop pickers return the user's original file.
+@visibleForTesting
+Future<Uint8List> readPickedShot(XFile file, {required bool isPickerCopy}) async {
+  try {
+    return await file.readAsBytes();
+  } finally {
+    if (isPickerCopy) {
+      try {
+        await File(file.path).delete();
+      } on PathNotFoundException {
+        // The temporary copy is already gone.
+      }
+    }
+  }
 }
 
 /// The widest the screenshot is decoded. Enough for the preview icons and the detector.
@@ -31,14 +48,16 @@ const int _shotWidth = 720;
 /// Decodes a screenshot on the phone. The caller owns the image.
 Future<ui.Image> decodeHomeShot(Uint8List bytes) async {
   final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final ui.ImageDescriptor descriptor = await ui.ImageDescriptor.encoded(buffer);
-  final int width = descriptor.width;
-  final ui.Codec codec = await descriptor.instantiateCodec(targetWidth: width > _shotWidth ? _shotWidth : null);
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
   try {
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final int width = descriptor.width;
+    codec = await descriptor.instantiateCodec(targetWidth: width > _shotWidth ? _shotWidth : null);
     return (await codec.getNextFrame()).image;
   } finally {
-    codec.dispose();
-    descriptor.dispose();
+    codec?.dispose();
+    descriptor?.dispose();
     buffer.dispose();
   }
 }
@@ -82,23 +101,22 @@ class HomeFitSheet extends StatefulWidget {
 class _HomeFitSheetState extends State<HomeFitSheet> {
   late final SettingsLocalDataSource _settings = widget.settings ?? getIt<SettingsLocalDataSource>();
   late final HomeScreenMask? _saved = HomeFit.mask(_settings);
-  late ui.Image? _shot = HomeFit.sessionShot;
+  late ui.Image? _shot = HomeFit.sessionShot?.clone();
   HomeScreenMask? _detected;
   late HomeScreenMask? _mask = _saved;
   bool _busy = false;
-  bool _kept = false;
 
   Future<void> _pick() async {
-    if (_busy) return;
+    if (_busy || !HomeFit.enabled) return;
     setState(() => _busy = true);
     ui.Image? image;
     try {
       final Uint8List? bytes = await widget.pick();
-      if (bytes == null) return;
+      if (bytes == null || !mounted || !HomeFit.enabled) return;
       image = await decodeHomeShot(bytes);
       final HomeScreenMask mask = await detectHomeShot(image, defaultTargetPlatform);
       if (!mounted) return;
-      _releaseShot();
+      _shot?.dispose();
       setState(() {
         _shot = image;
         _detected = mask;
@@ -117,14 +135,14 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
 
   void _cycle(int index) {
     final HomeScreenMask? mask = _mask;
-    if (mask == null) return;
+    if (mask == null || _busy) return;
     PrismHaptics.selection();
     setState(() => _mask = mask.withCell(index, mask.cells[index].next));
   }
 
   Future<void> _save() async {
     final HomeScreenMask? mask = _mask;
-    if (mask == null || _busy) return;
+    if (mask == null || _busy || !HomeFit.enabled) return;
     setState(() => _busy = true);
     final HomeScreenMask? detected = _detected;
     int fixed = 0;
@@ -133,9 +151,20 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
         if (mask.cells[i] != detected.cells[i]) fixed++;
       }
     }
-    await HomeFit.saveMask(_settings, mask);
-    HomeFit.setSessionShot(_shot);
-    _kept = true;
+    final ui.Image? sessionShot = _shot?.clone();
+    try {
+      await HomeFit.saveMask(_settings, mask);
+    } catch (error) {
+      sessionShot?.dispose();
+      _writeFailed(error);
+      return;
+    }
+    if (!HomeFit.enabled) {
+      sessionShot?.dispose();
+      if (mounted) Navigator.of(context).pop(false);
+      return;
+    }
+    HomeFit.setSessionShot(sessionShot);
     unawaited(
       analytics.track(
         HomeFitMaskSavedEvent(
@@ -152,20 +181,27 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
   }
 
   Future<void> _forget() async {
-    await HomeFit.forget(_settings);
-    _shot = null;
-    _kept = true;
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await HomeFit.forget(_settings);
+    } catch (error) {
+      _writeFailed(error);
+      return;
+    }
     if (mounted) Navigator.of(context).pop(false);
   }
 
-  void _releaseShot() {
-    final ui.Image? shot = _shot;
-    if (shot != null && !identical(shot, HomeFit.sessionShot)) shot.dispose();
+  void _writeFailed(Object error) {
+    logger.w('[HomeFit] settings write failed: ${error.runtimeType}');
+    if (!mounted) return;
+    setState(() => _busy = false);
+    toasts.error(context.l10n.accountSomethingWentWrongTryAgain);
   }
 
   @override
   void dispose() {
-    if (!_kept) _releaseShot();
+    _shot?.dispose();
     super.dispose();
   }
 

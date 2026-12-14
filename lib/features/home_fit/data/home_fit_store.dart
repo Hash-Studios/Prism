@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
@@ -10,8 +11,8 @@ import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/readability/domain/readability.dart' show ReadabilityFrame;
 import 'package:Prism/logger/logger.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show FileImage;
 import 'package:get_it/get_it.dart';
 
 /// "Fits your Home Screen" (docs/features/home-fit.md): the flag, the saved mask and the wall scores.
@@ -43,8 +44,15 @@ class HomeFit {
   }
 
   /// The saved mask, or null when there is none or the flag is off.
-  static HomeScreenMask? mask(SettingsLocalDataSource settings) =>
-      enabled ? HomeScreenMask.parse(settings.get<String>(maskKey, defaultValue: '')) : null;
+  static HomeScreenMask? mask(SettingsLocalDataSource settings) {
+    if (!enabled) return null;
+    try {
+      return HomeScreenMask.parse(settings.get<String>(maskKey, defaultValue: ''));
+    } catch (error) {
+      logger.w('[HomeFit] mask unreadable, ignoring it: ${error.runtimeType}');
+      return null;
+    }
+  }
 
   static Future<void> saveMask(SettingsLocalDataSource settings, HomeScreenMask mask) async {
     await settings.set(maskKey, mask.encode());
@@ -53,8 +61,8 @@ class HomeFit {
 
   /// Deletes the mask and the in-memory screenshot.
   static Future<void> forget(SettingsLocalDataSource settings) async {
-    await settings.delete(maskKey);
     await settings.delete(feedSortKey);
+    await settings.delete(maskKey);
     setSessionShot(null);
     personalizedFeedSettingsRevision.value += 1;
   }
@@ -70,12 +78,23 @@ class HomeFit {
   static HomeScreenMask? get feedSortMask {
     final HomeScreenMask? saved = current;
     if (saved == null) return null;
-    return GetIt.instance<SettingsLocalDataSource>().get<bool>(feedSortKey, defaultValue: false) ? saved : null;
+    try {
+      return GetIt.instance<SettingsLocalDataSource>().get<bool>(feedSortKey, defaultValue: false) ? saved : null;
+    } catch (error) {
+      logger.w('[HomeFit] feed sort unreadable, ignoring it: ${error.runtimeType}');
+      return null;
+    }
   }
 
   /// The home feed sorts by fit. Needs the flag and a saved mask.
-  static bool feedSort(SettingsLocalDataSource settings) =>
-      mask(settings) != null && settings.get<bool>(feedSortKey, defaultValue: false);
+  static bool feedSort(SettingsLocalDataSource settings) {
+    if (mask(settings) == null) return false;
+    try {
+      return settings.get<bool>(feedSortKey, defaultValue: false);
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<void> setFeedSort(SettingsLocalDataSource settings, bool value) async {
     await settings.set(feedSortKey, value);
@@ -106,36 +125,52 @@ double homeFitScreenAspect() {
 /// ponytail: on demand, from the thumbnail the grid has already cached, about 25k pixels a wall. A backfill onto the
 /// wall doc would skip the decode but costs a write per wall and covers no Wallhaven or Pexels wall.
 class WallFitScorer {
-  WallFitScorer({this.decode = _decodeThumb});
+  WallFitScorer({this.decode = _decodeThumb, this.rankBudget = const Duration(milliseconds: 1500)});
 
-  static final WallFitScorer instance = WallFitScorer();
+  static final WallFitScorer _instance = WallFitScorer();
+  static WallFitScorer get instance => debugInstance ?? _instance;
+
+  @visibleForTesting
+  static WallFitScorer? debugInstance;
+
+  /// The most [rank] waits for thumbnails in all. Walls still loading then count as unscored.
+  final Duration rankBudget;
 
   /// Gives the RGBA frame of a thumbnail as the screen shows it, [width] wide at [aspect].
-  final Future<ReadabilityFrame> Function(String url, int width, double aspect) decode;
+  final Future<ReadabilityFrame?> Function(String url, int width, double aspect) decode;
 
   static const int _frameWidth = 72;
   static const int _cacheSize = 400;
   static const Duration _timeout = Duration(seconds: 4);
 
-  final LinkedHashMap<String, Future<WallMap?>> _maps = LinkedHashMap<String, Future<WallMap?>>();
+  final LinkedHashMap<(String, double), Future<WallMap?>> _maps = LinkedHashMap<(String, double), Future<WallMap?>>();
 
   /// The map of the thumbnail at [url], or null when it does not load.
   Future<WallMap?> mapOf(String url, {double? aspect}) {
     if (url.isEmpty) return Future<WallMap?>.value();
-    final Future<WallMap?>? hit = _maps.remove(url);
-    if (hit != null) return _maps[url] = hit;
-    final Future<WallMap?> made = _make(url, aspect ?? homeFitScreenAspect());
-    _maps[url] = made;
+    final double shape = aspect ?? homeFitScreenAspect();
+    // The map is cut to the screen shape, so the shape is part of the key.
+    final key = (url, shape);
+    final Future<WallMap?>? hit = _maps.remove(key);
+    if (hit != null) return _maps[key] = hit;
+    final Future<WallMap?> made = _make(url, shape);
+    _maps[key] = made;
+    // A failure is not kept, so the next page or screen tries the thumbnail again. This runs after the line above, so
+    // a decode that throws at once is removed too.
+    unawaited(
+      made.then((map) {
+        if (map == null && identical(_maps[key], made)) _maps.remove(key);
+      }),
+    );
     if (_maps.length > _cacheSize) _maps.remove(_maps.keys.first);
     return made;
   }
 
   Future<WallMap?> _make(String url, double aspect) async {
     try {
-      final ReadabilityFrame frame = await decode(url, _frameWidth, aspect).timeout(_timeout);
-      return wallMapOf(frame);
+      final ReadabilityFrame? frame = await decode(url, _frameWidth, aspect).timeout(_timeout);
+      return frame == null ? null : wallMapOf(frame);
     } catch (error) {
-      _maps.remove(url);
       logger.d('[HomeFit] no wall map: ${error.runtimeType}');
       return null;
     }
@@ -148,12 +183,18 @@ class WallFitScorer {
     return map == null ? null : fitScore(map, mask, aspect: aspect);
   }
 
-  /// [items] from the best fit to the worst. Walls whose thumbnail does not load keep their order at the end.
+  /// [items] from the best fit to the worst. Walls whose thumbnail does not load, or does not load within
+  /// [rankBudget] in all, keep their order at the end. A wall still loading then keeps going and is cached for later.
   Future<List<FeedItemEntity>> rank(List<FeedItemEntity> items, HomeScreenMask mask) async {
     final Map<String, int?> scores = <String, int?>{};
+    final Stopwatch clock = Stopwatch()..start();
     for (int start = 0; start < items.length; start += 6) {
+      final Duration left = rankBudget - clock.elapsed;
+      if (left <= Duration.zero) break;
       final List<FeedItemEntity> batch = items.sublist(start, (start + 6).clamp(0, items.length));
-      final List<int?> batchScores = await Future.wait(batch.map((item) => scoreOf(item.thumbnailUrl, mask)));
+      final List<int?> batchScores = await Future.wait(
+        batch.map((item) => scoreOf(item.thumbnailUrl, mask).timeout(left, onTimeout: () => null)),
+      );
       for (int i = 0; i < batch.length; i++) {
         scores[batch[i].thumbnailUrl] = batchScores[i];
       }
@@ -165,8 +206,12 @@ class WallFitScorer {
   void clear() => _maps.clear();
 }
 
-Future<ReadabilityFrame> _decodeThumb(String url, int width, double aspect) async {
-  final ui.Image source = await decodeForFrame(CachedNetworkImageProvider(url), width * 3);
+Future<ReadabilityFrame?> _decodeThumb(String url, int width, double aspect) async {
+  // The grid's own cache: a thumbnail the grid has shown is read from disk, and one it has not is fetched once into the
+  // cache the grid then reads. No extra download, and nothing but the wall URL goes out.
+  final file =
+      (await PrismImageCache.instance.getFileFromCache(url))?.file ?? await PrismImageCache.instance.getSingleFile(url);
+  final ui.Image source = await decodeForFrame(FileImage(file), width * 3);
   try {
     final ui.Image frame = await renderReadabilityFrame(
       source,

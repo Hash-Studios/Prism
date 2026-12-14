@@ -85,6 +85,19 @@ void main() {
       // calm 1, labels 1 (dark), placement 0.5.
       expect(flat, (100 * (fitCalmWeight + fitLabelWeight + fitPlacementWeight * 0.5)).round());
     });
+
+    test('interest above the launcher grid counts toward the whole wall', () {
+      final HomeScreenMask empty = homeFixtures()[4].expected;
+      final Float32List brightness = Float32List(WallMap.cellCount)..fillRange(0, WallMap.cols, 1);
+      final WallMap wall = WallMap(
+        busy: Float32List(WallMap.cellCount),
+        bright: brightness,
+        lowContrast: Float32List(WallMap.cellCount),
+      );
+      // The empty cells cover over half the screen but contain none of its interest.
+      // Placement is zero; calm (45) and legible labels (25) remain.
+      expect(fitScore(wall, empty, aspect: iphone), 70);
+    });
   });
 
   group('rankByFit', () {

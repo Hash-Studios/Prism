@@ -11,9 +11,9 @@ import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/wallpaper/anime_content_filter.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/domain/home_fit.dart';
-import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/prism_feed/data/prism_wall_search.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -94,12 +94,12 @@ class WallpaperSearchService {
   Future<WallpaperSearchPage> _pageByFit(WallpaperSearchPage page, SearchFilters filters) async {
     final HomeScreenMask? mask = filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
     if (mask == null) return page;
-    return (
-      provider: page.provider,
-      results: await WallFitScorer.instance.rank(page.results, mask),
-      prismResults: await WallFitScorer.instance.rank(page.prismResults, mask),
-      isLocal: page.isLocal,
-    );
+    final (results, prismResults) = await (
+      WallFitScorer.instance.rank(page.results, mask),
+      WallFitScorer.instance.rank(page.prismResults, mask),
+    ).wait;
+    if (HomeFit.mask(_settingsLocal) != mask) return page;
+    return (provider: page.provider, results: results, prismResults: prismResults, isLocal: page.isLocal);
   }
 
   /// The search for a picked photo. External results come from [search] with the top label as the query and the top
@@ -111,6 +111,9 @@ class WallpaperSearchService {
     SearchFilters filters = const SearchFilters(),
   }) async {
     final SearchFilters photoFilters = filters.copyWith(color: photo.topColor, depthOnly: false, spatialOnly: false);
+    final providerFilters = photoFilters.sort == SearchSort.homeFit
+        ? photoFilters.copyWith(sort: SearchSort.relevance)
+        : photoFilters;
     final Future<List<FeedItemEntity>> prism = _prismSearch
         .photoCandidates(photo)
         .then(
@@ -125,33 +128,39 @@ class WallpaperSearchService {
     // A kind or Prism walls only keeps Wallhaven and Pexels out, so the ranked Prism walls are the whole page.
     if (photoFilters.prismOnly) {
       return (
-        page: await _withoutHidden((
-          provider: SearchProviderValue.prism,
-          results: await prism,
-          prismResults: const <FeedItemEntity>[],
-          isLocal: false,
-        )),
+        page: await _pageByFit(
+          await _withoutHidden((
+            provider: SearchProviderValue.prism,
+            results: await prism,
+            prismResults: const <FeedItemEntity>[],
+            isLocal: false,
+          )),
+          photoFilters,
+        ),
         query: '',
       );
     }
     String query = photo.topLabel;
     WallpaperSearchPage? page;
     try {
-      page = await search(query, filters: photoFilters);
+      page = await search(query, filters: providerFilters);
       if (page.results.isEmpty && query.isNotEmpty) {
-        final WallpaperSearchPage colourOnly = await search('', filters: photoFilters);
+        final WallpaperSearchPage colourOnly = await search('', filters: providerFilters);
         if (colourOnly.results.isNotEmpty) (page, query) = (colourOnly, '');
       }
     } on WallpaperSearchException {
       if (page == null && (await prism).isEmpty) rethrow;
     }
     return (
-      page: await _withoutHidden((
-        provider: page?.provider ?? SearchProviderValue.prism,
-        results: page?.results ?? const <FeedItemEntity>[],
-        prismResults: await prism,
-        isLocal: page?.isLocal ?? false,
-      )),
+      page: await _pageByFit(
+        await _withoutHidden((
+          provider: page?.provider ?? SearchProviderValue.prism,
+          results: page?.results ?? const <FeedItemEntity>[],
+          prismResults: await prism,
+          isLocal: page?.isLocal ?? false,
+        )),
+        photoFilters,
+      ),
       query: query,
     );
   }
@@ -182,7 +191,8 @@ class WallpaperSearchService {
     query.trim(),
     filters.portraitOnly,
     filters.minResolution,
-    filters.sort.name,
+    // The Home Screen sort is local and ranks after the cache, so it shares the relevance page.
+    filters.wallhavenSorting,
     filters.color?.id,
     filters.prismOnly,
     filters.depthOnly,
@@ -376,7 +386,9 @@ class WallpaperSearchService {
   }) async {
     final List<FeedItemEntity> items = await _fetchPage(provider, query, refresh: refresh, filters: filters);
     final HomeScreenMask? mask = filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
-    return mask == null ? items : WallFitScorer.instance.rank(items, mask);
+    if (mask == null) return items;
+    final ranked = await WallFitScorer.instance.rank(items, mask);
+    return HomeFit.mask(_settingsLocal) == mask ? ranked : items;
   }
 
   Future<List<FeedItemEntity>> _fetchPage(

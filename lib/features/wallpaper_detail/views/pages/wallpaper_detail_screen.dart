@@ -16,6 +16,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/monitoring/field_diagnostics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/platform/system_accent_channel.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
@@ -2836,6 +2837,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// The details: who made the wall and where it is from, then its facts in a two-column grid on the page margin.
   Widget _metadataShell({
     List<Widget> header = const <Widget>[],
+    required String thumbnailUrl,
     required WallCredit credit,
     required List<_Fact> facts,
   }) {
@@ -2846,6 +2848,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ...header,
+          if (HomeFit.enabled)
+            ValueListenableBuilder<int>(
+              valueListenable: personalizedFeedSettingsRevision,
+              builder: (context, _, _) {
+                final mask = HomeFit.current;
+                return mask == null ? const SizedBox.shrink() : HomeFitBadge(thumbnailUrl: thumbnailUrl, mask: mask);
+              },
+            ),
           WallCreditRow(credit: credit),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: PrismSpace.sm),
@@ -2908,6 +2918,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final bool showSets = sets != null && sets >= _minSetCountShown;
     final bool showTippers = state.tipperCount >= _minTippersShown;
     return _metadataShell(
+      thumbnailUrl: WallpaperDisplaySource.of(state.entity).thumbnail,
       header: [
         if (showSets || showTippers)
           Padding(
@@ -2925,14 +2936,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: AiGeneratedTag(wallpaper: wallpaper, reportDocId: reportDocId, reportSubtitle: state.entity.id),
-          ),
-        if (HomeFit.current != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: HomeFitBadge(thumbnailUrl: WallpaperDisplaySource.of(state.entity).thumbnail),
-            ),
           ),
         if (_isPick(wallpaper))
           const Padding(
@@ -2975,6 +2978,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final category = wallpaper.core.category;
     final resolution = wallpaper.core.resolution;
     return _metadataShell(
+      thumbnailUrl: wallpaper.thumbnailUrl,
       credit: WallCredit.of(FeedItemEntity.wallhaven(id: wallpaper.id, wallpaper: wallpaper)),
       facts: [
         (label: l10n.adminWallId, value: wallpaper.id.toUpperCase()),
@@ -2991,6 +2995,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final width = wallpaper.core.width;
     final height = wallpaper.core.height;
     return _metadataShell(
+      thumbnailUrl: wallpaper.thumbnailUrl,
       credit: WallCredit.of(FeedItemEntity.pexels(id: wallpaper.id, wallpaper: wallpaper)),
       facts: [
         (label: l10n.adminWallId, value: wallpaper.id),

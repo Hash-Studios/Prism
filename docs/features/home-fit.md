@@ -9,6 +9,8 @@ Fits your Home Screen ranks walls by how well they fit the layout of the Home Sc
 - "Forget my Home Screen" deletes the stored grid.
 - The screenshot stays in memory for the current app session only. Prism uses it for the My icons preview.
 - A failed read logs only the error type.
+- On Android and iOS the picker gives Prism a temporary copy of the screenshot. Prism deletes that copy right after it reads the bytes.
+- A thumbnail fetch for the score sends only the wall URL. It uses the same image cache as the grid, so it adds no second download.
 - The test file `test/features/home_fit/home_fit_widgets_test.dart` blocks all `HttpClient` creation. It makes sure that no log record, toast or analytics value holds the image bytes. It also scans `lib/features/home_fit` for network, upload and crash-report imports.
 - The UI copy says: "Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, on this phone, and never uploads it."
 
@@ -46,7 +48,7 @@ A wall map is a 12 x 24 grid for each wall. It holds three measures:
 - Brightness: the mean luma. Luma is the brightness of a pixel.
 - Low-contrast share: the share of pixels where white label text is below the 3:1 bar.
 
-Prism makes the map on the phone, on demand. It uses the wall thumbnail that is already cached. It renders the thumbnail at 72 px wide and at the screen aspect ratio, with the readability render path. Prism keeps 400 walls in memory. It uses an LRU cache. LRU means least recently used. The entry that was used longest ago leaves first. A thumbnail that fails gets no score. That wall keeps its place at the end of the list.
+Prism makes the map on the phone, on demand. It reads the wall thumbnail from the grid image cache. When the thumbnail is not in the cache, Prism fetches it into that cache. It renders the thumbnail at 72 px wide and at the screen aspect ratio, with the readability render path. Prism keeps 400 walls in memory. It uses an LRU cache. LRU means least recently used. The entry that was used longest ago leaves first. A thumbnail that fails gets no score, and the next page tries it again. Ranking waits 1.5 seconds at most for one page. A wall without a score after that keeps its place at the end of the list.
 
 The cost of each choice:
 

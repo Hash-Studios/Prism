@@ -19,6 +19,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/duo_reveal_view.dart';
@@ -2045,6 +2046,25 @@ void main() {
       await assets.dispose();
       app_state.prismUser = app_constants.createGuestPrismUser();
     });
+
+    testWidgets('forgetting a Home Screen removes My icons from an open preview', (tester) async {
+      HomeFit.debugOverride = true;
+      addTearDown(() => HomeFit.debugOverride = null);
+      await settings.set(HomeFit.maskKey, 'android4:${'i' * 24}');
+      await _openPreview(tester);
+      final chip = find.byKey(const ValueKey<String>('home-fit-my-icons'));
+      if (chip.evaluate().isEmpty) {
+        await tester.tap(find.text(_homeSegment()));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('my-icons')), findsOneWidget);
+      await HomeFit.forget(settings);
+      await tester.pumpAndSettle();
+      expect(chip, findsNothing);
+      expect(find.byKey(const ValueKey<String>('my-icons')), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('Android plain preview sets lock, home and both through the Set button', (tester) async {
       app_state.prismUser = app_constants.createGuestPrismUser()

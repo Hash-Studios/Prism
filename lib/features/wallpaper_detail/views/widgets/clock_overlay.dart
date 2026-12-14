@@ -10,6 +10,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/utils/url_utils.dart';
@@ -218,8 +219,6 @@ class _ClockOverlayState extends State<ClockOverlay> {
   bool _schemeRead = false;
   PreviewIconStyle _iconStyle = _savedIconStyle();
 
-  /// The user's saved Home Screen, for the My icons preview. Null when the flag is off or none is saved.
-  final HomeScreenMask? _homeMask = HomeFit.current;
   bool _myIcons = false;
   bool _controls = true;
   bool _spatial = false;
@@ -324,6 +323,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
   @override
   void initState() {
     super.initState();
+    personalizedFeedSettingsRevision.addListener(_homeFitChanged);
     _localFileFuture = _resolveLocalFile();
     unawaited(_sampleText());
     _readSchemeOnce();
@@ -423,7 +423,15 @@ class _ClockOverlayState extends State<ClockOverlay> {
     unawaited(_saveIconStyle(style));
   }
 
+  void _homeFitChanged() {
+    if (!HomeFit.enabled && !_myIcons) return;
+    setState(() {
+      if (HomeFit.current == null) _myIcons = false;
+    });
+  }
+
   void _toggleMyIcons() {
+    if (HomeFit.current == null) return;
     setState(() => _myIcons = !_myIcons);
     unawaited(analytics.track(HomeFitIconsPreviewToggledEvent(enabled: _myIcons)));
   }
@@ -684,6 +692,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   @override
   void dispose() {
+    personalizedFeedSettingsRevision.removeListener(_homeFitChanged);
     _clearFixedPreview();
     _stopSampling();
     final PlacedWallpaper? placed = _placed;
@@ -907,6 +916,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
     final ThemeData theme = Theme.of(context);
     final Color textColor = _textColor ?? theme.colorScheme.secondary;
     final bool lock = _duo || _mode == ClockPreviewMode.lock;
+    final HomeScreenMask? homeMask = HomeFit.current;
+    final bool hasMyIcons = homeMask != null && _myIcons;
     final AppLocalizations l10n = context.l10n;
     final Duration fade = context.motion(PrismDurations.fast);
     final List<PreviewIconStyle> styles = PreviewIconStyle.forPlatform(defaultTargetPlatform);
@@ -974,14 +985,15 @@ class _ClockOverlayState extends State<ClockOverlay> {
           ),
         ),
         AnimatedSwitcher(
+          key: ValueKey<bool>(homeMask != null),
           duration: fade,
           switchInCurve: PrismCurves.enter,
           switchOutCurve: PrismCurves.enter.flipped,
           layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: <Widget>[...previous, ?current]),
           child: lock
               ? LockPreviewLayer(key: ValueKey<ClockPreviewMode>(_mode), textColor: textColor)
-              : _myIcons && _homeMask != null
-              ? HomeFitIconsLayer(key: const ValueKey<String>('my-icons'), mask: _homeMask, shot: HomeFit.sessionShot)
+              : hasMyIcons
+              ? HomeFitIconsLayer(key: const ValueKey<String>('my-icons'), mask: homeMask, shot: HomeFit.sessionShot)
               : HomePreviewLayer(
                   key: ValueKey<ClockPreviewMode>(_mode),
                   textColor: textColor,
@@ -1099,16 +1111,16 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                                                 l10n.wallpaperPreviewIconThemed,
                                                             },
                                                             compact: true,
-                                                            selected: style == _iconStyle && !_myIcons,
+                                                            selected: style == _iconStyle && !hasMyIcons,
                                                             onTap: () => _pickIconStyle(style),
                                                           ),
-                                                        if (_homeMask != null)
+                                                        if (homeMask != null)
                                                           PrismChip(
                                                             key: const ValueKey<String>('home-fit-my-icons'),
                                                             label: l10n.homeFitMyIcons,
                                                             icon: Icons.add_to_home_screen_rounded,
                                                             compact: true,
-                                                            selected: _myIcons,
+                                                            selected: hasMyIcons,
                                                             onTap: _toggleMyIcons,
                                                           ),
                                                       ],

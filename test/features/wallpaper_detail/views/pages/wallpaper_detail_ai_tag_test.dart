@@ -1,10 +1,13 @@
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
@@ -42,6 +45,11 @@ PrismWallpaper _wall({bool isAiGenerated = false, String? aiModel, Map<String, O
   aiMetadata: aiMetadata,
 );
 
+class _Score extends WallFitScorer {
+  @override
+  Future<int?> scoreOf(String url, HomeScreenMask mask) async => 82;
+}
+
 void main() {
   setUpFavouriteCounts();
   late _MockWallpaperDetailBloc bloc;
@@ -62,8 +70,8 @@ void main() {
     await getIt.reset();
   });
 
-  Future<void> pumpScreen(WidgetTester tester, PrismWallpaper wall) async {
-    final entity = FeedItemEntity.prism(id: 'prism-1', wallpaper: wall);
+  Future<void> pumpScreen(WidgetTester tester, PrismWallpaper wall, {FeedItemEntity? external}) async {
+    final entity = external ?? FeedItemEntity.prism(id: 'prism-1', wallpaper: wall);
     whenListen(
       bloc,
       const Stream<WallpaperDetailState>.empty(),
@@ -80,7 +88,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: BlocProvider<WallpaperDetailBloc>.value(
           value: bloc,
-          child: WallpaperDetailScreen(entity: entity, source: WallpaperSource.prism),
+          child: WallpaperDetailScreen(entity: entity, source: entity.source),
         ),
       ),
     );
@@ -94,6 +102,41 @@ void main() {
       expect(find.text('AI-generated'), findsOneWidget);
       expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
     });
+
+    for (final source in [WallpaperSource.wallhaven, WallpaperSource.pexels]) {
+      testWidgets('a ${source.name} wall shows the fit for its thumbnail', (tester) async {
+        HomeFit.debugOverride = true;
+        WallFitScorer.debugInstance = _Score();
+        addTearDown(() {
+          HomeFit.debugOverride = null;
+          WallFitScorer.debugInstance = null;
+        });
+        final settings = SettingsLocalDataSource(InMemoryLocalStore());
+        getIt.registerSingleton<SettingsLocalDataSource>(settings);
+        await settings.set(HomeFit.maskKey, 'iosPhone:${'i' * 24}');
+        final core = WallpaperCore(
+          id: '1',
+          source: source,
+          fullUrl: 'https://img.test/full.jpg',
+          thumbnailUrl: 'https://img.test/thumb.jpg',
+        );
+        final entity = source == WallpaperSource.wallhaven
+            ? FeedItemEntity.wallhaven(
+                id: '1',
+                wallpaper: WallhavenWallpaper(core: core),
+              )
+            : FeedItemEntity.pexels(
+                id: '1',
+                wallpaper: PexelsWallpaper(core: core),
+              );
+        await pumpScreen(tester, _wall(), external: entity);
+        await tester.pump();
+        expect(find.text('82% fit'), findsOneWidget);
+        await HomeFit.forget(settings);
+        await tester.pump();
+        expect(find.text('82% fit'), findsNothing);
+      });
+    }
 
     testWidgets('a human wall shows no tag', (tester) async {
       await pumpScreen(tester, _wall());

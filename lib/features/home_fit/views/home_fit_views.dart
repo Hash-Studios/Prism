@@ -31,7 +31,9 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
     if (on && HomeFit.mask(_settings) == null) {
       if (!await widget.openSheet(context)) return;
     }
+    if (!HomeFit.enabled || (on && HomeFit.mask(_settings) == null)) return;
     await HomeFit.setFeedSort(_settings, on);
+    if (!HomeFit.enabled) return;
     unawaited(analytics.track(HomeFitSortChangedEvent(surface: 'feed', enabled: on)));
     if (mounted) setState(() {});
   }
@@ -97,14 +99,26 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
   @override
   void didUpdateWidget(HomeFitBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.thumbnailUrl != widget.thumbnailUrl) _load();
+    if (oldWidget.thumbnailUrl != widget.thumbnailUrl || oldWidget.mask != widget.mask) _load();
+  }
+
+  @override
+  void dispose() {
+    _score = null;
+    super.dispose();
   }
 
   void _load() {
-    final HomeScreenMask? mask = widget.mask ?? HomeFit.current;
-    _score = mask == null ? null : (widget.scorer ?? WallFitScorer.instance).scoreOf(widget.thumbnailUrl, mask);
-    _score?.then((score) {
-      if (score != null) unawaited(analytics.track(HomeFitBadgeShownEvent(scoreBucket: score ~/ 20 * 20)));
+    final HomeScreenMask? mask = HomeFit.enabled ? widget.mask ?? HomeFit.current : null;
+    final Future<int?>? score = mask == null
+        ? null
+        : (widget.scorer ?? WallFitScorer.instance).scoreOf(widget.thumbnailUrl, mask);
+    _score = score;
+    // Only the score still on screen counts as shown: a wall or mask swapped mid-load, or a closed page, reports nothing.
+    score?.then((value) {
+      if (value != null && identical(_score, score) && HomeFit.enabled) {
+        unawaited(analytics.track(HomeFitBadgeShownEvent(scoreBucket: value ~/ 20 * 20)));
+      }
     });
   }
 
@@ -115,7 +129,7 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
     return FutureBuilder<int?>(
       future: score,
       builder: (context, snapshot) {
-        final int? value = snapshot.data;
+        final int? value = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
         if (value == null) return const SizedBox.shrink();
         final AppLocalizations l10n = context.l10n;
         final ColorScheme cs = Theme.of(context).colorScheme;
@@ -149,19 +163,73 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
 
 /// The user's own Home Screen over the wall: each icon and widget cell cut out of the session screenshot. Without a
 /// screenshot in memory (a new app session) the cells show as soft glass shapes.
-class HomeFitIconsLayer extends StatelessWidget {
+class HomeFitIconsLayer extends StatefulWidget {
   const HomeFitIconsLayer({super.key, required this.mask, this.shot});
 
   final HomeScreenMask mask;
   final ui.Image? shot;
 
   @override
+  State<HomeFitIconsLayer> createState() => _HomeFitIconsLayerState();
+}
+
+class _HomeFitIconsLayerState extends State<HomeFitIconsLayer> {
+  late ui.Image? _shot = widget.shot?.clone();
+
+  @override
+  void didUpdateWidget(HomeFitIconsLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.shot, widget.shot)) {
+      _shot?.dispose();
+      _shot = widget.shot?.clone();
+    }
+  }
+
+  @override
+  void dispose() {
+    _shot?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => IgnorePointer(
     child: CustomPaint(
-      painter: _IconsPainter(mask, shot, Theme.of(context).colorScheme.surface.withValues(alpha: 0.45)),
+      painter: _IconsPainter(widget.mask, _shot, Theme.of(context).colorScheme.surface.withValues(alpha: 0.45)),
       size: Size.infinite,
     ),
   );
+}
+
+/// One rect per group of widget cells that touch (up, down, left, right), as screen fractions. Far apart widgets stay
+/// apart instead of being joined by one big rect.
+List<Rect> homeFitWidgetBlocks(HomeScreenMask mask, double aspect) {
+  final HomeLayout layout = mask.layout;
+  final Set<int> todo = <int>{
+    for (int i = 0; i < mask.cells.length; i++)
+      if (mask.cells[i] == HomeCell.widget) i,
+  };
+  final List<Rect> blocks = <Rect>[];
+  while (todo.isNotEmpty) {
+    final List<int> stack = <int>[todo.first];
+    todo.remove(stack.first);
+    Rect? block;
+    while (stack.isNotEmpty) {
+      final int i = stack.removeLast();
+      final Rect cell = layout.iconRect(i, aspect).inflate(0.012);
+      block = block?.expandToInclude(cell) ?? cell;
+      final int col = i % layout.cols;
+      for (final int n in <int>[
+        if (i >= layout.cols) i - layout.cols,
+        i + layout.cols,
+        if (col > 0) i - 1,
+        if (col < layout.cols - 1) i + 1,
+      ]) {
+        if (todo.remove(n)) stack.add(n);
+      }
+    }
+    blocks.add(block!);
+  }
+  return blocks;
 }
 
 class _IconsPainter extends CustomPainter {
@@ -189,16 +257,11 @@ class _IconsPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(dst, Radius.circular(radius * dst.shortestSide)), glass);
     }
 
-    Rect? widgets;
-    for (int i = 0; i < mask.cells.length; i++) {
-      if (mask.cells[i] == HomeCell.widget) {
-        final Rect cell = layout.iconRect(i, aspect).inflate(0.012);
-        widgets = widgets?.expandToInclude(cell) ?? cell;
-      }
+    // ponytail: each touching run of widget cells draws as one glass block. The mask does not say where one widget
+    // ends and the next starts, so their pixels are not cut out. Store block ids in the mask if users want real widgets.
+    for (final Rect block in homeFitWidgetBlocks(mask, aspect)) {
+      glassShape(block, 0.12);
     }
-    // ponytail: widgets draw as one glass block. The mask does not say where one widget ends and the next starts, so
-    // their pixels are not cut out. Store block ids in the mask if users want real widgets here.
-    if (widgets != null) glassShape(widgets, 0.12);
     glassShape(layout.dock, 0.25);
 
     for (int i = 0; i < mask.cells.length; i++) {
@@ -208,17 +271,23 @@ class _IconsPainter extends CustomPainter {
         glassShape(icon, 0.225);
         continue;
       }
+      final double shotAspect = image.height / image.width;
       final Rect dst = toScreen(icon);
       canvas
         ..save()
         ..clipRRect(RRect.fromRectAndRadius(dst, Radius.circular(0.225 * dst.shortestSide)))
-        ..drawImageRect(image, toShot(image, icon), dst, Paint()..filterQuality = FilterQuality.medium)
+        ..drawImageRect(
+          image,
+          toShot(image, layout.iconRect(i, shotAspect)),
+          dst,
+          Paint()..filterQuality = FilterQuality.medium,
+        )
         ..restore();
       // The label: only its light text, so the old wallpaper behind it does not come along.
       final Rect label = layout.labelRect(i, aspect);
       canvas.drawImageRect(
         image,
-        toShot(image, label),
+        toShot(image, layout.labelRect(i, shotAspect)),
         toScreen(label),
         Paint()
           ..filterQuality = FilterQuality.medium
