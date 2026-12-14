@@ -56,11 +56,15 @@ void main() {
     expect(events.whereType<SubscriptionConversionEvent>(), isEmpty);
   });
 
-  test('a trial start keeps its catalog price but says no money was charged', () {
+  test('a trial start has price 0 and says no money was charged', () {
     final conversion = purchase('tx3', <String>[], freeTrial: true).whereType<SubscriptionConversionEvent>().single;
     expect(conversion.freeTrial, isTrue);
+    expect(conversion.price, 0);
+    expect(conversion.currency, 'INR');
     expect(conversion.toWireParameters()['free_trial'], 1);
-    expect(purchase('tx4', <String>[]).whereType<SubscriptionConversionEvent>().single.freeTrial, isFalse);
+    final paid = purchase('tx4', <String>[]).whereType<SubscriptionConversionEvent>().single;
+    expect(paid.freeTrial, isFalse);
+    expect(paid.price, 499);
   });
 
   test('only a trial entitlement for the bought product counts as a free trial', () {

@@ -2,6 +2,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/first_wallpaper_conversion.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
@@ -84,6 +85,21 @@ void main() {
 
     ready = true;
     first.onTracked(setWall(BinaryResultValue.success));
+    expect(tracked.single, isA<FirstWallpaperUsedEvent>());
+  });
+
+  test('an install that onboarded before this version never counts, and a new install still does', () async {
+    await settings.set(OnboardingV2Keys.onboardedNew, true);
+    final FirstWallpaperConversion existing = conversion()..markExistingInstall();
+    existing.onTracked(setWall(BinaryResultValue.success));
+    expect(tracked, isEmpty);
+
+    settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final FirstWallpaperConversion fresh = conversion()..markExistingInstall();
+    // A new install onboards later in its first session, and later launches must not mark it as existing.
+    await settings.set(OnboardingV2Keys.onboardedNew, true);
+    conversion().markExistingInstall();
+    fresh.onTracked(setWall(BinaryResultValue.success));
     expect(tracked.single, isA<FirstWallpaperUsedEvent>());
   });
 }

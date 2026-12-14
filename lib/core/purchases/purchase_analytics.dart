@@ -29,7 +29,8 @@ List<AnalyticsEvent> verifiedPurchaseEvents({
         productId: transaction.productIdentifier,
         packageType: selectedPackage.packageType.name,
         subscriptionTier: subscriptionTier,
-        price: selectedPackage.storeProduct.price,
+        // A trial start charges nothing, so it carries no value for ad networks to count as revenue.
+        price: freeTrial ? 0 : selectedPackage.storeProduct.price,
         currency: selectedPackage.storeProduct.currencyCode,
         transactionId: id,
         restored: false,

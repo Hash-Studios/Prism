@@ -4,6 +4,7 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:flutter/foundation.dart';
 
 /// Logs `first_wallpaper_used` once per install, on the first wallpaper set or saved. Ad networks import it as the
@@ -36,7 +37,17 @@ class FirstWallpaperConversion {
   void attach() {
     if (_attached) return;
     _attached = true;
+    markExistingInstall();
     AnalyticsRuntime.trackListeners.add(onTracked);
+  }
+
+  /// The first launch with this class decides once whether the install already existed. A user who finished
+  /// onboarding before this version came from no ad we can attribute now, so their next wallpaper does not count.
+  @visibleForTesting
+  void markExistingInstall() {
+    final SettingsLocalDataSource? settings = _settings();
+    if (settings == null || settings.get<bool?>(doneKey) != null) return;
+    unawaited(settings.set(doneKey, settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false)));
   }
 
   @visibleForTesting
