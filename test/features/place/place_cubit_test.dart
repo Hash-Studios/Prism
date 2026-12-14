@@ -30,8 +30,7 @@ class _FakeRepo implements PlaceRepository {
   Future<PlaceCanvas?> latest() async => canvas;
 
   @override
-  Future<PlaceCanvas?> latestFrozen() async =>
-      frozen ?? (canvas?.status == PlaceStatus.frozen ? canvas : null);
+  Future<PlaceCanvas?> latestFrozen() async => frozen ?? (canvas?.status == PlaceStatus.frozen ? canvas : null);
 
   @override
   Stream<Map<int, Uint8List>> watchChunks(String weekKey) {
@@ -228,8 +227,7 @@ void main() {
   });
 
   test('an answer that lands after the week changed does not touch the new canvas', () async {
-    final _FakeRepo repo = _FakeRepo(openCanvas())
-      ..hold = Completer<PlaceResult>();
+    final _FakeRepo repo = _FakeRepo(openCanvas())..hold = Completer<PlaceResult>();
     final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
     await cubit.load();
     cubit.select(0, 0);
@@ -336,7 +334,6 @@ void main() {
     await cubit.close();
   });
 
-
   test('decodePlaceChunk applies the overlay and ignores bad values', () {
     final Uint8List chunk = decodePlaceChunk('bc', <String, Object?>{'0': 'x', '5': 'zz', '9999': 'c', 'q': 'c'});
     expect(chunk.length, placeChunkPixels);
@@ -373,5 +370,30 @@ void main() {
     final Offset origin = tester.getTopLeft(find.byType(CustomPaint).last);
     await tester.tapAt(origin + const Offset(21, 7));
     expect(tapped, (x: 10, y: 3));
+  });
+
+  testWidgets('an area drag starts at the pixel where the finger went down', (WidgetTester tester) async {
+    PlaceArea? area;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: 180,
+            height: 390,
+            child: PlaceCanvasView(
+              pixels: Uint8List(placePixelCount),
+              selectingArea: true,
+              onArea: (PlaceArea a) => area = a,
+            ),
+          ),
+        ),
+      ),
+    );
+    final Offset origin = tester.getTopLeft(find.byType(CustomPaint).last);
+    // Each pixel is 2 x 2: the drag goes down at pixel (5, 5) and ends at pixel (30, 30).
+    await tester.timedDragFrom(origin + const Offset(11, 11), const Offset(50, 50), const Duration(milliseconds: 300));
+    expect(area, (x0: 5, y0: 5, x1: 30, y1: 30));
   });
 }

@@ -115,7 +115,8 @@ class PlaceCubit extends Cubit<PlaceState> {
     final int run = ++_loadRun;
     _weekEnd?.cancel();
     _weekEnd = null;
-    final bool keepLive = state.status == LoadStatus.success && state.canvas != null && !state.frozen && _chunks != null;
+    final bool keepLive =
+        state.status == LoadStatus.success && state.canvas != null && !state.frozen && _chunks != null;
     if (!keepLive) {
       await _cancelChunks();
       if (isClosed || run != _loadRun) return;

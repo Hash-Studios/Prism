@@ -39,6 +39,7 @@ class PlaceCanvasView extends StatefulWidget {
 
 class _PlaceCanvasViewState extends State<PlaceCanvasView> {
   ui.Image? _image;
+  final TransformationController _zoom = TransformationController();
   int _generation = 0;
   ({int x, int y})? _dragStart;
 
@@ -73,6 +74,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
   void dispose() {
     _generation++;
     _image?.dispose();
+    _zoom.dispose();
     super.dispose();
   }
 
@@ -97,9 +99,8 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
                   final ({int x, int y}) p = _pixelAt(d.localPosition, cell);
                   widget.onTapPixel!(p.x, p.y);
                 },
-          onPanStart: widget.selectingArea
-              ? (DragStartDetails d) => _dragStart = _pixelAt(d.localPosition, cell)
-              : null,
+          // The area starts where the finger went down, not where the drag was recognised.
+          onPanDown: widget.selectingArea ? (DragDownDetails d) => _dragStart = _pixelAt(d.localPosition, cell) : null,
           onPanUpdate: widget.selectingArea
               ? (DragUpdateDetails d) {
                   final ({int x, int y})? start = _dragStart;
@@ -116,6 +117,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
           child: CustomPaint(
             size: size,
             painter: _PlacePainter(
+              zoom: _zoom,
               image: _image,
               cell: cell,
               cursor: widget.cursor,
@@ -130,6 +132,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
           label: context.l10n.placeCanvasSemantics,
           child: Center(
             child: InteractiveViewer(
+              transformationController: _zoom,
               minScale: 1,
               maxScale: 24,
               panEnabled: !widget.selectingArea,
@@ -168,6 +171,7 @@ Uint8List placeRgba(Uint8List pixels, {Set<int>? highlight}) {
 
 class _PlacePainter extends CustomPainter {
   _PlacePainter({
+    required this.zoom,
     required this.image,
     required this.cell,
     required this.cursor,
@@ -175,8 +179,10 @@ class _PlacePainter extends CustomPainter {
     required this.cursorColor,
     required this.halo,
     required this.outline,
-  });
+  }) : super(repaint: zoom);
 
+  /// The canvas zoom. The cursor and area lines keep one width on screen at every zoom.
+  final TransformationController zoom;
   final ui.Image? image;
   final double cell;
   final ({int x, int y})? cursor;
@@ -202,22 +208,23 @@ class _PlacePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..color = outline,
     );
+    final double px = 1 / zoom.value.getMaxScaleOnAxis();
     final ({int x, int y})? c = cursor;
     if (c != null) {
-      final Rect r = Rect.fromLTWH(c.x * cell, c.y * cell, cell, cell);
+      final Rect ring = Rect.fromLTWH(c.x * cell, c.y * cell, cell, cell).inflate(3 * px);
       canvas
         ..drawRect(
-          r.inflate(cell * 0.15),
+          ring,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = cell * 0.3
+            ..strokeWidth = 5 * px
             ..color = halo,
         )
         ..drawRect(
-          r.inflate(cell * 0.15),
+          ring,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = cell * 0.15
+            ..strokeWidth = 2.5 * px
             ..color = cursorColor,
         );
     }
@@ -230,7 +237,7 @@ class _PlacePainter extends CustomPainter {
           r,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
+            ..strokeWidth = 2 * px
             ..color = cursorColor,
         );
     }
