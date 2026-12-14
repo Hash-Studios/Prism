@@ -160,6 +160,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get placeFailed => 'Piksel kamu gagal dipasang. Periksa koneksi lalu coba lagi.';
 
   @override
+  String get placeUnconfirmed => 'Piksel kamu belum bisa dikonfirmasi. Cek kanvasnya.';
+
+  @override
   String get placeLoadFailed => 'Prism Place tidak dapat dimuat';
 
   @override
@@ -240,12 +243,13 @@ class AppLocalizationsId extends AppLocalizations {
       locale: localeName,
       other: '$countString piksel dikembalikan',
       one: '1 piksel dikembalikan',
+      zero: 'Tidak ada piksel yang berubah',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'Area ini gagal dikembalikan. Coba waktu yang lebih awal.';
+  String get placeRollbackFailed => 'Area ini gagal dikembalikan. Coba lagi.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

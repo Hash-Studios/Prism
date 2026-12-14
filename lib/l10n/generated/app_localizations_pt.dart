@@ -160,6 +160,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get placeFailed => 'Não foi possível colocar seu pixel. Verifique sua conexão e tente de novo.';
 
   @override
+  String get placeUnconfirmed => 'Não foi possível confirmar seu pixel. Confira a tela.';
+
+  @override
   String get placeLoadFailed => 'Não foi possível carregar o Prism Place';
 
   @override
@@ -240,12 +243,13 @@ class AppLocalizationsPt extends AppLocalizations {
       locale: localeName,
       other: '$countString pixels revertidos',
       one: '1 pixel revertido',
+      zero: 'Nenhum pixel alterado',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'Não foi possível reverter esta área. Tente um horário anterior.';
+  String get placeRollbackFailed => 'Não foi possível reverter esta área. Tente de novo.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -16813,6 +16817,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get placeFailed => 'Não foi possível colocar seu pixel. Verifique sua conexão e tente de novo.';
 
   @override
+  String get placeUnconfirmed => 'Não foi possível confirmar seu pixel. Confira a tela.';
+
+  @override
   String get placeLoadFailed => 'Não foi possível carregar o Prism Place';
 
   @override
@@ -16893,12 +16900,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$countString pixels revertidos',
       one: '1 pixel revertido',
+      zero: 'Nenhum pixel alterado',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'Não foi possível reverter esta área. Tente um horário anterior.';
+  String get placeRollbackFailed => 'Não foi possível reverter esta área. Tente de novo.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

@@ -76,19 +76,32 @@ class PlaceState {
 
 /// One canvas screen: loads the newest canvas, listens to its chunks while it is open, and places pixels.
 class PlaceCubit extends Cubit<PlaceState> {
-  PlaceCubit(this._repo, {required this.uid, this.frozenOnly = false, DateTime Function()? clock})
-    : _now = clock ?? DateTime.now,
-      super(const PlaceState());
+  PlaceCubit(
+    this._repo, {
+    required this.uid,
+    this.frozenOnly = false,
+    DateTime Function()? clock,
+    this.recheckInterval = const Duration(minutes: 5),
+  }) : _now = clock ?? DateTime.now,
+       super(const PlaceState());
 
   final PlaceRepository _repo;
 
   /// The signed-in user, or empty for a guest, who can only look.
   final String uid;
   final bool frozenOnly;
+
+  /// How often the live page looks again while the newest canvas is frozen or missing, to find the next week.
+  final Duration recheckInterval;
+  static const int _maxRechecks = 12;
   final DateTime Function() _now;
   StreamSubscription<Map<int, Uint8List>>? _chunks;
   Timer? _weekEnd;
   int _loadRun = 0;
+  int _rechecksLeft = _maxRechecks;
+
+  /// Bumped when a placement answer sets the deadline, so a cooldown read that started earlier cannot undo it.
+  int _cooldownGen = 0;
   bool _loadingMine = false;
   Uint8List? _serverPixels;
   final Map<int, int> _pending = <int, int>{};
@@ -104,6 +117,26 @@ class PlaceCubit extends Cubit<PlaceState> {
     _weekEnd = Timer(left > Duration.zero ? left + const Duration(seconds: 2) : const Duration(seconds: 30), load);
   }
 
+  /// The live page looks again later when the newest canvas is frozen or missing. Bounded, so it stops by itself.
+  void _scheduleRecheck() {
+    if (frozenOnly || _rechecksLeft <= 0) return;
+    _rechecksLeft--;
+    _weekEnd = Timer(recheckInterval, () => load(quiet: true));
+  }
+
+  /// Reads the user's cooldown for [week] and applies it unless a placement answer set a newer one meanwhile.
+  Future<void> _readCooldown(String week, int run) async {
+    final int gen = _cooldownGen;
+    DateTime? next;
+    try {
+      next = await _repo.nextAt(week, uid);
+    } catch (error, stackTrace) {
+      logger.e('[PlaceCubit] cooldown read failed', error: error, stackTrace: stackTrace);
+    }
+    if (isClosed || run != _loadRun || gen != _cooldownGen || next == null || state.canvas?.weekKey != week) return;
+    emit(state.copyWith(nextAt: next));
+  }
+
   Uint8List _composePixels() {
     final Uint8List pixels = Uint8List.fromList(_serverPixels ?? Uint8List(placePixelCount));
     _pending.forEach((int index, int colour) => pixels[index] = colour);
@@ -111,13 +144,16 @@ class PlaceCubit extends Cubit<PlaceState> {
   }
 
   /// Loads the newest canvas. Also runs when the open week ends, so the screen moves to the final wall or the next week.
-  Future<void> load() async {
+  Future<void> load({bool quiet = false}) async {
     final int run = ++_loadRun;
     _weekEnd?.cancel();
     _weekEnd = null;
     final bool keepLive =
         state.status == LoadStatus.success && state.canvas != null && !state.frozen && _chunks != null;
-    if (!keepLive) {
+    // A timed re-check of a frozen or missing canvas must not flash the loading view.
+    final bool quietRecheck =
+        quiet && !keepLive && state.status == LoadStatus.success && (state.canvas == null || state.frozen);
+    if (!keepLive && !quietRecheck) {
       await _cancelChunks();
       if (isClosed || run != _loadRun) return;
       emit(state.copyWith(status: LoadStatus.loading));
@@ -130,7 +166,18 @@ class PlaceCubit extends Cubit<PlaceState> {
         if (isClosed || run != _loadRun) return;
         _pending.clear();
         _serverPixels = null;
-        emit(PlaceState(status: LoadStatus.success, colour: state.colour, refusalSeq: state.refusalSeq));
+        if (!quietRecheck || state.canvas != null) {
+          emit(PlaceState(status: LoadStatus.success, colour: state.colour, refusalSeq: state.refusalSeq));
+        }
+        _scheduleRecheck();
+        return;
+      }
+      if (canvas.status == PlaceStatus.open) _rechecksLeft = _maxRechecks;
+      if (quietRecheck &&
+          state.frozen &&
+          canvas.status == PlaceStatus.frozen &&
+          state.canvas?.weekKey == canvas.weekKey) {
+        _scheduleRecheck();
         return;
       }
       if (keepLive && state.canvas?.weekKey == canvas.weekKey && canvas.status == PlaceStatus.open) {
@@ -159,25 +206,20 @@ class PlaceCubit extends Cubit<PlaceState> {
             refusalSeq: state.refusalSeq,
           ),
         );
+        _scheduleRecheck();
         return;
       }
       emit(state.copyWith(canvas: canvas, pixels: state.pixels ?? Uint8List(placePixelCount)));
       _chunks = _repo.watchChunks(canvas.weekKey).listen(_onChunks, onError: _onChunksError);
       _scheduleWeekEnd(canvas);
-      if (uid.isNotEmpty) {
-        DateTime? next;
-        try {
-          next = await _repo.nextAt(canvas.weekKey, uid);
-        } catch (error, stackTrace) {
-          logger.e('[PlaceCubit] cooldown read failed', error: error, stackTrace: stackTrace);
-        }
-        if (!isClosed && run == _loadRun && next != null) emit(state.copyWith(nextAt: next));
-      }
+      if (uid.isNotEmpty) await _readCooldown(canvas.weekKey, run);
     } catch (error, stackTrace) {
       logger.e('[PlaceCubit] load failed', error: error, stackTrace: stackTrace);
       if (!isClosed && run == _loadRun) {
         if (keepLive) {
           _scheduleWeekEnd(state.canvas!);
+        } else if (quietRecheck) {
+          _scheduleRecheck();
         } else {
           emit(state.copyWith(status: LoadStatus.failure));
         }
@@ -197,7 +239,9 @@ class PlaceCubit extends Cubit<PlaceState> {
 
   void _onChunksError(Object error, StackTrace stackTrace) {
     logger.e('[PlaceCubit] chunk listener failed', error: error, stackTrace: stackTrace);
-    if (state.status != LoadStatus.success) emit(state.copyWith(status: LoadStatus.failure));
+    // The failed listener is dead. Clear it so the next load attaches a new one.
+    unawaited(_cancelChunks());
+    if (!isClosed) emit(state.copyWith(status: LoadStatus.failure));
   }
 
   void select(int x, int y) {
@@ -229,15 +273,23 @@ class PlaceCubit extends Cubit<PlaceState> {
     _pending[index] = colour;
     emit(state.copyWith(placing: true, pixels: _composePixels()));
     final String week = state.canvas!.weekKey;
-    final PlaceResult result = await _repo.place(x: cursor.x, y: cursor.y, colour: colour, requestId: _requestId(now));
+    final PlaceResult result = await _repo.place(
+      x: cursor.x,
+      y: cursor.y,
+      colour: colour,
+      requestId: _requestId(now),
+      weekKey: week,
+    );
     if (isClosed) return result is PlacePlaced;
     if (state.canvas?.weekKey != week || state.frozen) return result is PlacePlaced;
     _pending.remove(index);
     switch (result) {
       case PlacePlaced(:final DateTime nextAt, :final Duration cooldown):
+        _cooldownGen++;
         emit(state.copyWith(placing: false, nextAt: nextAt, cooldown: cooldown));
         return true;
       case PlaceRefused(:final PlaceRefusal refusal, nextAt: final DateTime? nextAt):
+        if (nextAt != null) _cooldownGen++;
         emit(
           state.copyWith(
             placing: false,
@@ -247,6 +299,9 @@ class PlaceCubit extends Cubit<PlaceState> {
             refusalSeq: state.refusalSeq + 1,
           ),
         );
+        // No answer came back, so the pixel may or may not have landed. The chunk listener shows the truth;
+        // the cooldown doc says whether the timer started.
+        if (refusal == PlaceRefusal.unconfirmed && uid.isNotEmpty) await _readCooldown(week, _loadRun);
         return false;
     }
   }

@@ -158,6 +158,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get placeFailed => 'Couldn\'t place your pixel. Check your connection and try again.';
 
   @override
+  String get placeUnconfirmed => 'Couldn\'t confirm your pixel. Check the canvas.';
+
+  @override
   String get placeLoadFailed => 'Couldn\'t load Prism Place';
 
   @override
@@ -238,12 +241,13 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other: 'Rolled back $countString pixels',
       one: 'Rolled back 1 pixel',
+      zero: 'No pixels changed',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'Couldn\'t roll back this area. Try an earlier time.';
+  String get placeRollbackFailed => 'Couldn\'t roll back this area. Try again.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

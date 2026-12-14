@@ -6,6 +6,7 @@ import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_utils.dart';
+import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -104,6 +105,9 @@ class WallpaperDisplaySource {
     final String full;
     if (BundledWallpapers.isStarterIdentity(id, source)) {
       full = '${Directory.systemTemp.path}/prism-bundled-wallpapers/$id.jpg';
+    } else if (OriginalAccessService.isPlaceWall(id, source)) {
+      // A Place wall is a public render with no walls doc. The preview endpoint rejects its colon id.
+      full = isValidNetworkUrl(original) ? original : '';
     } else if (source == WallpaperSource.prism) {
       full = withheld
           ? ''

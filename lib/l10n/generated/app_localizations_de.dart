@@ -162,6 +162,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get placeFailed => 'Dein Pixel konnte nicht gesetzt werden. Prüfe deine Verbindung und versuche es erneut.';
 
   @override
+  String get placeUnconfirmed => 'Dein Pixel konnte nicht bestätigt werden. Sieh auf der Leinwand nach.';
+
+  @override
   String get placeLoadFailed => 'Prism Place konnte nicht geladen werden';
 
   @override
@@ -242,13 +245,13 @@ class AppLocalizationsDe extends AppLocalizations {
       locale: localeName,
       other: '$countString Pixel zurückgesetzt',
       one: '1 Pixel zurückgesetzt',
+      zero: 'Keine Pixel geändert',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed =>
-      'Dieser Bereich konnte nicht zurückgesetzt werden. Versuche einen früheren Zeitpunkt.';
+  String get placeRollbackFailed => 'Dieser Bereich konnte nicht zurückgesetzt werden. Versuche es erneut.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

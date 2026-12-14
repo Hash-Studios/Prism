@@ -158,6 +158,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get placeFailed => 'आपका पिक्सल नहीं लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।';
 
   @override
+  String get placeUnconfirmed => 'आपका पिक्सल पक्का नहीं हो सका। कैनवास देखें।';
+
+  @override
   String get placeLoadFailed => 'Prism Place लोड नहीं हो सका';
 
   @override
@@ -238,12 +241,13 @@ class AppLocalizationsHi extends AppLocalizations {
       locale: localeName,
       other: '$countString पिक्सल वापस लाए गए',
       one: '1 पिक्सल वापस लाया गया',
+      zero: 'कोई पिक्सल नहीं बदला',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'यह क्षेत्र वापस नहीं लाया जा सका। कोई पहले का समय चुनें।';
+  String get placeRollbackFailed => 'यह क्षेत्र वापस नहीं लाया जा सका। फिर से कोशिश करें।';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

@@ -160,6 +160,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get placeFailed => 'No se pudo colocar tu píxel. Revisa tu conexión e inténtalo de nuevo.';
 
   @override
+  String get placeUnconfirmed => 'No se pudo confirmar tu píxel. Revisa el lienzo.';
+
+  @override
   String get placeLoadFailed => 'No se pudo cargar Prism Place';
 
   @override
@@ -240,12 +243,13 @@ class AppLocalizationsEs extends AppLocalizations {
       locale: localeName,
       other: 'Se revirtieron $countString píxeles',
       one: 'Se revirtió 1 píxel',
+      zero: 'No se cambió ningún píxel',
     );
     return '$_temp0';
   }
 
   @override
-  String get placeRollbackFailed => 'No se pudo revertir esta área. Prueba con una hora anterior.';
+  String get placeRollbackFailed => 'No se pudo revertir esta área. Inténtalo de nuevo.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

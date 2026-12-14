@@ -273,3 +273,8 @@ test("place freeze has the placeUsers index for its week sum: weekKey, count", (
   assert.ok(config.indexes.some((index) => index.collectionGroup === "placeUsers" &&
     index.fields.map((field) => field.fieldPath).join(",") === "weekKey,count"));
 });
+
+test("the app's newest frozen Place wall query has its index: status, endsAt newest first", () => {
+  assert.ok(config.indexes.some((index) => index.collectionGroup === "placeCanvases" &&
+    index.fields.map((field) => `${field.fieldPath}:${field.order}`).join(",") === "status:ASCENDING,endsAt:DESCENDING"));
+});

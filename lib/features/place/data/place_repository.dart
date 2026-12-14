@@ -41,22 +41,28 @@ class PlaceRepository {
     return rows.nonNulls.firstOrNull;
   }
 
+  /// One week's canvas, or null when it does not exist.
+  Future<PlaceCanvas?> canvasForWeek(String weekKey) => _client.getById<PlaceCanvas?>(
+    FirebaseCollections.placeCanvases,
+    weekKey,
+    PlaceCanvas.fromMap,
+    sourceTag: 'place.canvas',
+  );
+
   /// The newest frozen canvas, even when the next week is already open.
   Future<PlaceCanvas?> latestFrozen() async {
     final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
       const FirestoreQuerySpec(
         collection: FirebaseCollections.placeCanvases,
         sourceTag: 'place.latest_frozen',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'status', op: FirestoreFilterOp.isEqualTo, value: 'frozen')],
         orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
-        limit: 2,
+        limit: 1,
         cachePolicy: FirestoreCachePolicy.serverOnly,
       ),
       PlaceCanvas.fromMap,
     );
-    for (final PlaceCanvas row in rows.nonNulls) {
-      if (row.status == PlaceStatus.frozen) return row;
-    }
-    return null;
+    return rows.nonNulls.firstOrNull;
   }
 
   /// The 15 chunks of an open canvas, live: chunk index -> palette indices. One query listener.
@@ -90,16 +96,46 @@ class PlaceRepository {
     return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
-  Future<PlaceResult> place({required int x, required int y, required int colour, required String requestId}) async {
+  /// Function error codes that mean the call may not have reached the server, or not finished there.
+  static const Set<String> _noAnswerCodes = <String>{
+    'unavailable',
+    'deadline-exceeded',
+    'internal',
+    'unknown',
+    'cancelled',
+    'aborted',
+    'data-loss',
+  };
+
+  /// [weekKey] is the canvas the user saw when they tapped. The server refuses the pixel when that week has ended.
+  Future<PlaceResult> place({
+    required int x,
+    required int y,
+    required int colour,
+    required String requestId,
+    required String weekKey,
+  }) async {
     final Object? raw;
     try {
-      raw = await _call('placePixel', <String, Object?>{'x': x, 'y': y, 'colour': colour, 'requestId': requestId});
+      raw = await _call('placePixel', <String, Object?>{
+        'x': x,
+        'y': y,
+        'colour': colour,
+        'requestId': requestId,
+        'weekKey': weekKey,
+      });
     } on cf.FirebaseFunctionsException catch (e) {
-      return PlaceRefused(e.code == 'unauthenticated' ? PlaceRefusal.guest : PlaceRefusal.failed);
+      return PlaceRefused(
+        e.code == 'unauthenticated'
+            ? PlaceRefusal.guest
+            : _noAnswerCodes.contains(e.code)
+            ? PlaceRefusal.unconfirmed
+            : PlaceRefusal.failed,
+      );
     } catch (_) {
-      return const PlaceRefused(PlaceRefusal.failed);
+      return const PlaceRefused(PlaceRefusal.unconfirmed);
     }
-    if (raw is! Map) return const PlaceRefused(PlaceRefusal.failed);
+    if (raw is! Map) return const PlaceRefused(PlaceRefusal.unconfirmed);
     final Object? next = raw['nextAtMs'];
     final DateTime? nextAt = next is num ? DateTime.fromMillisecondsSinceEpoch(next.toInt()) : null;
     if (raw['ok'] == true && nextAt != null) {

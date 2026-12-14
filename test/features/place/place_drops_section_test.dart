@@ -17,7 +17,10 @@ class _FakePlaceFirestore extends Fake implements FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     queryCalls++;
     final int take = spec.limit ?? canvases.length;
-    return canvases.take(take).map(((String, Map<String, dynamic>) row) => map(row.$2, row.$1)).toList();
+    final Iterable<(String, Map<String, dynamic>)> rows = canvases.where(
+      ((String, Map<String, dynamic>) row) => spec.filters.every((FirestoreFilter f) => row.$2[f.field] == f.value),
+    );
+    return rows.take(take).map(((String, Map<String, dynamic>) row) => map(row.$2, row.$1)).toList();
   }
 }
 
@@ -76,6 +79,44 @@ void main() {
 
     expect(find.textContaining('12'), findsOneWidget);
     expect(find.textContaining('45'), findsOneWidget);
+  });
+
+  testWidgets('coming back to the app reads the final wall again', (tester) async {
+    PlaceConfig.override = true;
+    await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));
+    await tester.pumpAndSettle();
+    expect(firestore.queryCalls, 1);
+    expect(find.textContaining('12'), findsNothing);
+
+    firestore.canvases = <(String, Map<String, dynamic>)>[
+      (
+        '2027-W01',
+        <String, dynamic>{
+          'status': 'frozen',
+          'startsAt': 1000,
+          'endsAt': 2000,
+          'thumbUrl': 'https://img.test/place/2027-W01/thumb.png',
+          'wallUrl': 'https://img.test/place/2027-W01/wall.png',
+          'contributors': 12,
+          'placements': 45,
+        },
+      ),
+    ];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(firestore.queryCalls, 2);
+    expect(find.textContaining('12'), findsOneWidget);
+  });
+
+  testWidgets('with the flag off, coming back to the app still reads nothing', (tester) async {
+    PlaceConfig.override = false;
+    await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(firestore.queryCalls, 0);
   });
 
   testWidgets('hides a frozen canvas that had zero placements', (tester) async {

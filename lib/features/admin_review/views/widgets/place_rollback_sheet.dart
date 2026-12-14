@@ -50,7 +50,8 @@ class _PlaceRollbackBodyState extends State<_PlaceRollbackBody> {
       if (!mounted) return;
       toasts.success(context.l10n.placeRollbackDone(changed));
       unawaited(analytics.track(PlaceAreaRolledBackEvent(changed: changed, hoursAgo: _hoursAgo)));
-      Navigator.of(context).pop<int>(changed);
+      // A late answer must not pop whatever sits on top now, such as the Place page under a dismissed sheet.
+      if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop<int>(changed);
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);

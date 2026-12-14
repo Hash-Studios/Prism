@@ -9,6 +9,14 @@
       ]
     },
     {
+      "collectionGroup": "placeCanvases",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "endsAt", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "creatorFund",
       "queryScope": "COLLECTION",
       "fields": [

@@ -122,7 +122,7 @@ class PlaceCanvas {
   }
 }
 
-/// Why the server refused a pixel. [failed] is a call that did not reach an answer.
+/// Why a pixel was not placed. [unconfirmed] is a call that did not reach an answer.
 enum PlaceRefusal {
   disabled,
   guest,
@@ -130,7 +130,12 @@ enum PlaceRefusal {
   banned,
   closed,
   cooldown,
-  failed;
+
+  /// The server refused for a reason the app does not name (bad input, server error it answered).
+  failed,
+
+  /// The call got no answer (timeout, offline, server unreachable). The pixel may or may not have landed.
+  unconfirmed;
 
   static PlaceRefusal fromWire(Object? reason) => switch (reason) {
     'place_disabled' => disabled,

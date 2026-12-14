@@ -339,6 +339,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t place your pixel. Check your connection and try again.'**
   String get placeFailed;
 
+  /// Message when a placement got no answer, so it is unknown whether the pixel was placed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t confirm your pixel. Check the canvas.'**
+  String get placeUnconfirmed;
+
   /// Message when the Prism Place canvas fails to load.
   ///
   /// In en, this message translates to:
@@ -426,13 +432,13 @@ abstract class AppLocalizations {
   /// Message after a roll back, with the number of pixels changed.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{Rolled back 1 pixel} other{Rolled back {count} pixels}}'**
+  /// **'{count, plural, =0{No pixels changed} =1{Rolled back 1 pixel} other{Rolled back {count} pixels}}'**
   String placeRollbackDone(int count);
 
   /// Message when a roll back fails.
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t roll back this area. Try an earlier time.'**
+  /// **'Couldn\'t roll back this area. Try again.'**
   String get placeRollbackFailed;
 
   /// Hint in the favourites search field. It also tells how many favourites there are.

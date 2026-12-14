@@ -24,14 +24,25 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
   static const double _phoneAspect = 90 / 195;
 
   PlaceCanvas? _canvas;
+  AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    if (PlaceConfig.enabled) unawaited(_load());
+    if (!PlaceConfig.enabled) return;
+    unawaited(_load());
+    // A week can end while the app is in the background, so look again when it comes back.
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_load()));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
+    if (!PlaceConfig.enabled) return;
     try {
       final PlaceCanvas? canvas = await getIt<PlaceRepository>().latestFrozen();
       if (!mounted || canvas == null) return;

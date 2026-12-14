@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/material.dart';
 
 /// How the app shows one badge. The server owns the rules and the coin rewards (`functions/src/badges.ts`).
 class BadgeInfo {
@@ -59,4 +60,13 @@ BadgeInfo? badgeInfo(String id) {
     if (info.id == id) return info;
   }
   return null;
+}
+
+/// The badges the Rewards list shows. While Prism Place is off, `pixel_artist` stays hidden unless the user already
+/// holds it, so nobody sees a badge for a feature they cannot reach. [badgeInfo] still knows every badge.
+List<BadgeInfo> visibleBadges(Iterable<String> earnedIds) {
+  final Set<String> earned = earnedIds.toSet();
+  return badgeCatalog
+      .where((BadgeInfo b) => b.id != 'pixel_artist' || PlaceConfig.enabled || earned.contains(b.id))
+      .toList();
 }

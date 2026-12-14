@@ -13,6 +13,7 @@ import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/daily_flow/views/daily_moment_today_card.dart';
 import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
 import 'package:Prism/features/drops/views/widgets/drop_card.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/features/quests/biz/bloc/quests_bloc.j.dart';
 import 'package:Prism/features/quests/views/widgets/today_card.dart';
 import 'package:Prism/features/rewards/views/pages/rewards_page.dart';
@@ -128,6 +129,29 @@ void main() {
     // Every badge card carries bundled wallpaper art; locked ones are greyed.
     expect(find.byType(Image), findsNWidgets(badgeCatalog.length));
     expect(find.byType(ColorFiltered), findsNWidgets(badgeCatalog.length));
+  });
+
+  testWidgets('the badge list leaves out pixel artist while Place is off and nobody holds it', (tester) async {
+    PlaceConfig.override = false;
+    addTearDown(() => PlaceConfig.override = null);
+    await getIt.unregister<BadgesBloc>();
+    getIt.registerFactory<BadgesBloc>(() {
+      final bloc = _BadgesBloc();
+      whenListen(bloc, const Stream<BadgesState>.empty(), initialState: const BadgesState());
+      return bloc;
+    });
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SingleChildScrollView(child: RewardsBadgesSection())),
+      ),
+    );
+    expect(find.byType(Image), findsNWidgets(badgeCatalog.length - 1));
+    expect(find.text(AppLocalizationsEn().economyBadgePixelArtist), findsNothing);
   });
 
   testWidgets('daily moment places Today, Earn, Spend and More in order', (tester) async {

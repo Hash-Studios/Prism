@@ -119,6 +119,10 @@
   "@placeFailed": {
     "description": "Message when placing a pixel fails for a network or server reason."
   },
+  "placeUnconfirmed": "Não foi possível confirmar seu pixel. Confira a tela.",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
   "placeLoadFailed": "Não foi possível carregar o Prism Place",
   "@placeLoadFailed": {
     "description": "Message when the Prism Place canvas fails to load."
@@ -201,7 +205,7 @@
   "@placeRollbackAction": {
     "description": "Button that starts the roll back."
   },
-  "placeRollbackDone": "{count, plural, =1{1 pixel revertido} other{{count} pixels revertidos}}",
+  "placeRollbackDone": "{count, plural, =0{Nenhum pixel alterado} =1{1 pixel revertido} other{{count} pixels revertidos}}",
   "@placeRollbackDone": {
     "description": "Message after a roll back, with the number of pixels changed.",
     "placeholders": {
@@ -211,7 +215,7 @@
       }
     }
   },
-  "placeRollbackFailed": "Não foi possível reverter esta área. Tente um horário anterior.",
+  "placeRollbackFailed": "Não foi possível reverter esta área. Tente de novo.",
   "@placeRollbackFailed": {
     "description": "Message when a roll back fails."
   },

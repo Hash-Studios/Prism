@@ -154,6 +154,10 @@
   "@placeFailed": {
     "description": "Message when placing a pixel fails for a network or server reason."
   },
+  "placeUnconfirmed": "आपका पिक्सल पक्का नहीं हो सका। कैनवास देखें।",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
   "placeLoadFailed": "Prism Place लोड नहीं हो सका",
   "@placeLoadFailed": {
     "description": "Message when the Prism Place canvas fails to load."
@@ -236,7 +240,7 @@
   "@placeRollbackAction": {
     "description": "Button that starts the roll back."
   },
-  "placeRollbackDone": "{count, plural, =1{1 पिक्सल वापस लाया गया} other{{count} पिक्सल वापस लाए गए}}",
+  "placeRollbackDone": "{count, plural, =0{कोई पिक्सल नहीं बदला} =1{1 पिक्सल वापस लाया गया} other{{count} पिक्सल वापस लाए गए}}",
   "@placeRollbackDone": {
     "description": "Message after a roll back, with the number of pixels changed.",
     "placeholders": {
@@ -246,7 +250,7 @@
       }
     }
   },
-  "placeRollbackFailed": "यह क्षेत्र वापस नहीं लाया जा सका। कोई पहले का समय चुनें।",
+  "placeRollbackFailed": "यह क्षेत्र वापस नहीं लाया जा सका। फिर से कोशिश करें।",
   "@placeRollbackFailed": {
     "description": "Message when a roll back fails."
   },

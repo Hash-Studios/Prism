@@ -85,6 +85,7 @@ class _PlaceViewState extends State<_PlaceView> {
     PlaceRefusal.disabled => context.l10n.placeRefusedDisabled,
     PlaceRefusal.guest => context.l10n.placeRefusedGuest,
     PlaceRefusal.failed => context.l10n.placeFailed,
+    PlaceRefusal.unconfirmed => context.l10n.placeUnconfirmed,
   };
 
   Future<void> _place(PlaceCubit cubit) async {

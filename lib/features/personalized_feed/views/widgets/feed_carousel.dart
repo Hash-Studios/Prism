@@ -144,6 +144,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
 
   /// The open Prism Place canvas for the Home card. Null while the flag is off or no canvas is open.
   PlaceCanvas? _placeCanvas;
+  Timer? _placeRetry;
 
   @override
   void initState() {
@@ -154,16 +155,30 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     _scheduleSeasonEnd();
     _wrappedUid = _currentWrappedUid;
     _refreshWrapped();
-    if (PlaceConfig.enabled) unawaited(_loadPlace());
+    if (PlaceConfig.enabled) unawaited(_loadPlace(retry: true));
   }
 
-  Future<void> _loadPlace() async {
+  /// Reads the newest canvas. An empty or failed first read tries once more after a short wait. Later reads (app
+  /// resume) replace the card, or drop it when no canvas is open any more.
+  Future<void> _loadPlace({bool retry = false}) async {
+    if (!PlaceConfig.enabled) return;
+    PlaceCanvas? open;
+    bool failed = false;
     try {
       final PlaceCanvas? canvas = await getIt<PlaceRepository>().latest();
-      if (!mounted || canvas == null || !canvas.isOpenAt(DateTime.now())) return;
-      setState(() => _placeCanvas = canvas);
+      if (canvas != null && canvas.isOpenAt(DateTime.now())) open = canvas;
     } catch (_) {
       // Home works without the Place card.
+      failed = true;
+    }
+    if (!mounted) return;
+    if (open == null && retry) {
+      _placeRetry?.cancel();
+      _placeRetry = Timer(const Duration(seconds: 20), () => unawaited(_loadPlace()));
+    }
+    if (failed && _placeCanvas != null) return;
+    if (_placeCanvas?.weekKey != open?.weekKey || (_placeCanvas == null) != (open == null)) {
+      setState(() => _placeCanvas = open);
     }
   }
 
@@ -224,6 +239,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) {
       _scheduleSeasonEnd();
       _refreshWrapped();
+      if (PlaceConfig.enabled) unawaited(_loadPlace());
     }
   }
 
@@ -237,6 +253,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   @override
   void dispose() {
     LowDataMode.enabled.removeListener(_onLowDataModeChanged);
+    _placeRetry?.cancel();
     _dropEndTimer?.cancel();
     _seasonEndTimer?.cancel();
     _settleTimer?.cancel();
@@ -370,7 +387,8 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
         .where((season) => season.inSeason() && !season.isActive(context))
         .toList();
     final bool showsDrop = _showsDrop(widget.liveDrop);
-    final PlaceCanvas? place = PlaceConfig.enabled ? _placeCanvas : null;
+    final PlaceCanvas? canvas = _placeCanvas;
+    final PlaceCanvas? place = PlaceConfig.enabled && canvas != null && canvas.isOpenAt(DateTime.now()) ? canvas : null;
     // Place seasons last on multi-column layouts, and omit them if the loop still brings them alongside Wrapped.
     final bool seasonsLast = wrapped != null && columns > 1;
     if (seasonsLast &&

@@ -54,8 +54,13 @@ class _PagePlaceRepo extends PlaceRepository {
   Future<DateTime?> nextAt(String weekKey, String uid) async => null;
 
   @override
-  Future<PlaceResult> place({required int x, required int y, required int colour, required String requestId}) async =>
-      replies.removeAt(0);
+  Future<PlaceResult> place({
+    required int x,
+    required int y,
+    required int colour,
+    required String requestId,
+    required String weekKey,
+  }) async => replies.removeAt(0);
 }
 
 PlaceCanvas _openNow() => PlaceCanvas(
