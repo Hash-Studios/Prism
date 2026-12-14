@@ -34,6 +34,7 @@ Firestore is the Firebase database. A week key is the ID of the canvas for one w
 | `placeUsers/{weekKey}_{uid}` | Time of the next allowed placement (`nextAtMs`), count, last request. | The owner |
 | `placeBans/{uid}` | A ban that an admin writes. | Server only |
 | `placeRollbacks` | Audit log of rollbacks. | Server only |
+| `placeState/push` | Global 6-day push rate-limit state. | Server only |
 
 The server writes every document. The rules refuse all client writes to Place collections. The app listens to the 15 chunk documents with one query listener. A listener is a live connection that sends each change to the app.
 
@@ -81,7 +82,7 @@ The week ends at Monday 00:00 UTC. The hourly job then freezes the ended canvas.
 
 After the freeze, the final wall shows in Drops. It shows credits as counts only, for example "N people placed M pixels". It shows no names.
 
-`findMyPlacePixels(weekKey)` returns the pixel indices of the caller on a frozen canvas. An index is the position of a pixel. The function makes 15 reads.
+`findMyPlacePixels(weekKey)` returns the pixel indices of the caller on a frozen canvas. An index is the position of a pixel. The function makes 16 reads (the canvas document plus 15 owner chunks).
 
 ## Abuse and moderation
 
@@ -109,28 +110,29 @@ Costs use the Firestore list price in the nam5 location: $0.06 per 100,000 reads
 | Placements per minute (avg) | 2.3 | 23 |
 | Reads per active viewer per minute (avg / 3x peak) | 2.3 / 6.9 | 23 / 69 |
 | Writes per placement | 3 (chunk, owner, cooldown) | 3 |
-| Listener reads per day | 23k | 2.31M |
+| Listener reads per day (placements + 15/hr compaction) | 25.6k | 2.34M |
 | Open reads per day (17 per open, 2 opens) | 34k | 340k |
+| Server reads per day (5 per placement + tick reads) | 17.5k | 167.5k |
 | Writes per day (placements + 720 tick writes) | 10.7k | 100.7k |
-| Firestore per day (avg) | about $0.05 | about $1.80 |
-| Firestore per day (all use in 1/3 of the day, 3x concurrency) | about $0.07 | about $4.40 |
-| Per week (avg) | about $0.35 | about $13 |
+| Firestore per day (avg) | about $0.07 | about $1.89 |
+| Firestore per day (all use in 1/3 of the day, 3x concurrency) | about $0.09 | about $4.67 |
+| Per week (avg) | about $0.46 | about $13.20 |
 
-Reads grow with DAU squared because every viewer sees every placement.
+Reads grow with DAU squared because every viewer sees every placement. Home adds 1 read per Home load and Drops adds up to 2 reads per Drops load while the flag is on.
 
 A hot document is a document that gets many writes at once. The Firestore guideline is 1 write per second for each document. A band gets P divided by 15 writes per minute on average, which is 1.5 a minute at 10,000 DAU. Even with 30% of placements in one band at 3x peak, the band gets 0.35 writes per second. That is under the guideline.
 
 Cost is fine up to 10,000 DAU, so neither option is built. The ceiling options are changes for a larger scale:
 
 1. A chunk diff log. Each placement is a small log document. Viewers listen to the log. It has the same read count and about 10 times fewer bytes per update. It does not cut cost.
-2. Snapshots every 10 seconds. A Cloud Function writes one snapshot every 10 seconds into one canvas document. Each viewer reads at most 6 times per minute, even when many people place. It saves reads when P passes 6 (about 2,600 DAU). At 10,000 DAU it cuts listener reads by about 74% (about $1.40 a day). The trade-off is a 10 second lag and an always-on loop.
+2. Snapshots every 10 seconds. A Cloud Function writes one snapshot every 10 seconds into one canvas document. Each viewer reads at most 6 times per minute, even when many people place. It saves reads when P passes 6 (about 2,600 DAU). At 10,000 DAU it cuts placement listener reads by about 74% (about $1.03 a day). The trade-off is a 10 second lag and an always-on loop.
 
-Choose option 2, and only when DAU passes about 30,000. At that scale, the listener cost is about $20 a day. Do not build it at this time.
+Choose option 2, and only when DAU passes about 30,000. At that scale, placement listener reads cost about $12.50 a day on average (about $37.50 a day at 3x concurrency). Do not build it at this time.
 
 ## Go-live steps
 
-1. Deploy the functions `placePixel`, `findMyPlacePixels`, `rollbackPlaceArea` and `placeTick`. Also deploy the changed `submitContentReport` and `checkBadges`.
-2. Deploy the Firestore rules.
+1. Deploy the functions `placePixel`, `findMyPlacePixels`, `rollbackPlaceArea` and `placeTick`. Also deploy the changed `submitContentReport`, `checkBadges` and `deleteAccount`.
+2. Deploy the Firestore rules and indexes (including the composite index on `placeUsers` for `weekKey` ASC and `count` ASC required by `freezeCanvas`).
 3. Release an app build that has the feature.
 4. Publish Remote Config `prism_place_enabled` as `true` on a Sunday. The Monday tick then opens the canvas.
 5. Read the log of the first hourly tick. Make sure that the canvas document exists.
