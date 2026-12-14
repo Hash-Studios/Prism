@@ -39,8 +39,9 @@ class PlacePage extends StatelessWidget {
       );
     }
     final String uid = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+    final bool frozenOnly = source == 'drops' || source == 'push' || source == 'inbox';
     return BlocProvider<PlaceCubit>(
-      create: (_) => PlaceCubit(getIt<PlaceRepository>(), uid: uid)..load(),
+      create: (_) => PlaceCubit(getIt<PlaceRepository>(), uid: uid, frozenOnly: frozenOnly)..load(),
       child: _PlaceView(source: source),
     );
   }

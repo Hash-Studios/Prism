@@ -76,7 +76,7 @@ class PlaceState {
 
 /// One canvas screen: loads the newest canvas, listens to its chunks while it is open, and places pixels.
 class PlaceCubit extends Cubit<PlaceState> {
-  PlaceCubit(this._repo, {required this.uid, DateTime Function()? clock})
+  PlaceCubit(this._repo, {required this.uid, this.frozenOnly = false, DateTime Function()? clock})
     : _now = clock ?? DateTime.now,
       super(const PlaceState());
 
@@ -84,6 +84,7 @@ class PlaceCubit extends Cubit<PlaceState> {
 
   /// The signed-in user, or empty for a guest, who can only look.
   final String uid;
+  final bool frozenOnly;
   final DateTime Function() _now;
   StreamSubscription<Map<int, Uint8List>>? _chunks;
   Timer? _weekEnd;
@@ -101,7 +102,7 @@ class PlaceCubit extends Cubit<PlaceState> {
     if (isClosed || run != _loadRun) return;
     emit(state.copyWith(status: LoadStatus.loading));
     try {
-      final PlaceCanvas? canvas = await _repo.latest();
+      final PlaceCanvas? canvas = frozenOnly ? await _repo.latestFrozen() : await _repo.latest();
       if (isClosed || run != _loadRun) return;
       if (canvas == null) {
         emit(state.copyWith(status: LoadStatus.success));

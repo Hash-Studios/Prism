@@ -11,9 +11,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeRepo implements PlaceRepository {
-  _FakeRepo(this.canvas);
+  _FakeRepo(this.canvas, {this.frozen});
 
   PlaceCanvas? canvas;
+  PlaceCanvas? frozen;
   final List<StreamController<Map<int, Uint8List>>> controllers = <StreamController<Map<int, Uint8List>>>[];
   StreamController<Map<int, Uint8List>> get chunks => controllers.last;
   int cancelled = 0;
@@ -25,6 +26,10 @@ class _FakeRepo implements PlaceRepository {
 
   @override
   Future<PlaceCanvas?> latest() async => canvas;
+
+  @override
+  Future<PlaceCanvas?> latestFrozen() async =>
+      frozen ?? (canvas?.status == PlaceStatus.frozen ? canvas : null);
 
   @override
   Stream<Map<int, Uint8List>> watchChunks(String weekKey) {
@@ -91,6 +96,23 @@ void main() {
     await cubit.toggleMine();
     expect(cubit.state.mine, <int>[0, 91]);
     expect(cubit.state.showMine, isTrue);
+    await cubit.close();
+  });
+
+  test('frozenOnly loads the latest frozen wall even while a newer week is open', () async {
+    final PlaceCanvas lastWeek = PlaceCanvas(
+      weekKey: '2026-W53',
+      status: PlaceStatus.frozen,
+      startsAt: DateTime(2026, 12, 28),
+      endsAt: DateTime(2027, 1, 4),
+      finalPixels: 'i' * placePixelCount,
+    );
+    final _FakeRepo repo = _FakeRepo(openCanvas(), frozen: lastWeek);
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', frozenOnly: true, clock: () => now);
+    await cubit.load();
+    expect(cubit.state.canvas?.weekKey, '2026-W53');
+    expect(cubit.state.frozen, isTrue);
+    expect(repo.watches, 0);
     await cubit.close();
   });
 

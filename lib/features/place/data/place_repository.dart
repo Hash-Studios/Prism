@@ -41,6 +41,24 @@ class PlaceRepository {
     return rows.nonNulls.firstOrNull;
   }
 
+  /// The newest frozen canvas, even when the next week is already open.
+  Future<PlaceCanvas?> latestFrozen() async {
+    final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
+      const FirestoreQuerySpec(
+        collection: FirebaseCollections.placeCanvases,
+        sourceTag: 'place.latest_frozen',
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
+        limit: 2,
+        cachePolicy: FirestoreCachePolicy.serverOnly,
+      ),
+      PlaceCanvas.fromMap,
+    );
+    for (final PlaceCanvas row in rows.nonNulls) {
+      if (row.status == PlaceStatus.frozen) return row;
+    }
+    return null;
+  }
+
   /// The 15 chunks of an open canvas, live: chunk index -> palette indices. One query listener.
   Stream<Map<int, Uint8List>> watchChunks(String weekKey) => _client
       .watchQuery<(int, Uint8List)?>(

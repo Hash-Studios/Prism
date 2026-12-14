@@ -33,7 +33,7 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
 
   Future<void> _load() async {
     try {
-      final PlaceCanvas? canvas = await getIt<PlaceRepository>().latest();
+      final PlaceCanvas? canvas = await getIt<PlaceRepository>().latestFrozen();
       if (!mounted || canvas == null) return;
       setState(() => _canvas = canvas);
     } catch (_) {
@@ -44,7 +44,12 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
   @override
   Widget build(BuildContext context) {
     final PlaceCanvas? canvas = _canvas;
-    if (!PlaceConfig.enabled || canvas == null || canvas.status != PlaceStatus.frozen || canvas.thumbUrl.isEmpty) {
+    if (!PlaceConfig.enabled ||
+        canvas == null ||
+        canvas.status != PlaceStatus.frozen ||
+        canvas.thumbUrl.isEmpty ||
+        canvas.contributors <= 0 ||
+        canvas.placements <= 0) {
       return const SizedBox.shrink();
     }
     final AppLocalizations l10n = context.l10n;
