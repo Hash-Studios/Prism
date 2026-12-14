@@ -17,9 +17,9 @@ import 'package:get_it/get_it.dart';
 
 /// "Fits your Home Screen" (docs/features/home-fit.md): the flag, the saved mask and the wall scores.
 ///
-/// Privacy: the screenshot never leaves the phone. Only [HomeScreenMask.encode] (a short string of cell letters) is
-/// stored, in the local settings box. The screenshot itself is held in memory for this app session only, for the "My
-/// icons" preview, and is never written, logged, uploaded or sent to Sentry or analytics.
+/// Privacy: the screenshot never leaves the phone. Settings hold only [HomeScreenMask.encode] (a short string of cell
+/// letters) and the sort switch. The decoded screenshot stays in memory for this app session, for the "My icons"
+/// preview. The mobile gallery picker writes a temporary copy; the sheet deletes it right after reading it.
 class HomeFit {
   HomeFit._();
 

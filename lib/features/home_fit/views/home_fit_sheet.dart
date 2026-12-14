@@ -161,6 +161,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
     }
     if (!HomeFit.enabled) {
       sessionShot?.dispose();
+      HomeFit.setSessionShot(null);
       if (mounted) Navigator.of(context).pop(false);
       return;
     }

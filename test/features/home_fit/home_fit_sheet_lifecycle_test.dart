@@ -152,6 +152,31 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('disabling fit during a replacement save clears the old preview screenshot', (tester) async {
+    final store = _GatedStore();
+    final settings = SettingsLocalDataSource(store);
+    final bytes = (await tester.runAsync(() => _png(homeFixtures().first.frame)))!;
+    final previous = (await tester.runAsync(() => decodeHomeShot(bytes)))!;
+    HomeFit.setSessionShot(previous);
+    await HomeFit.saveMask(settings, homeFixtures().first.expected);
+    await tester.pumpWidget(_host(() async => bytes, settings));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pick another'));
+    await _waitUntil(tester, () {
+      final editor = tester.widget<HomeMaskEditor>(find.byType(HomeMaskEditor));
+      return editor.shot != null && !editor.shot!.isCloneOf(previous);
+    }, reason: 'replacement is ready');
+    store.gate = Completer<void>();
+    await tester.tap(find.text('Save'));
+    HomeFit.debugOverride = false;
+    store.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(HomeFit.sessionShot, isNull);
+    expect(previous.debugDisposed, isTrue);
+    expect(events.events, isEmpty);
+  });
+
   testWidgets('Forget my Home Screen disposes a screenshot that was picked but not saved', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
