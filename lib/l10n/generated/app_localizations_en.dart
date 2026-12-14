@@ -15612,7 +15612,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeFitPrivacy =>
-      'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, on this phone, and never uploads it.';
+      'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.';
 
   @override
   String get homeFitPick => 'Pick screenshot';

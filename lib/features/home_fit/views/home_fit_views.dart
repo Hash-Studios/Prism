@@ -10,6 +10,8 @@ import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/home_fit/views/home_fit_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 
 /// The "Fits my Home Screen" rows in the Tune sheet. Nothing when the flag is off.
@@ -32,7 +34,13 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
       if (!await widget.openSheet(context)) return;
     }
     if (!HomeFit.enabled || (on && HomeFit.mask(_settings) == null)) return;
-    await HomeFit.setFeedSort(_settings, on);
+    try {
+      await HomeFit.setFeedSort(_settings, on);
+    } catch (error) {
+      logger.w('[HomeFit] feed sort write failed: ${error.runtimeType}');
+      if (mounted) toasts.error(context.l10n.accountSomethingWentWrongTryAgain);
+      return;
+    }
     if (!HomeFit.enabled) return;
     unawaited(analytics.track(HomeFitSortChangedEvent(surface: 'feed', enabled: on)));
     if (mounted) setState(() {});
@@ -130,7 +138,8 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
       future: score,
       builder: (context, snapshot) {
         final int? value = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
-        if (value == null) return const SizedBox.shrink();
+        // The flag can turn off while the score loads.
+        if (value == null || !HomeFit.enabled) return const SizedBox.shrink();
         final AppLocalizations l10n = context.l10n;
         final ColorScheme cs = Theme.of(context).colorScheme;
         return Tooltip(

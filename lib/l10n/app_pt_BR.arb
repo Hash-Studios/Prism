@@ -4351,7 +4351,7 @@
   "@homeFitIntro": {
     "description": "Intro text on the Home Screen fit sheet."
   },
-  "homeFitPrivacy": "Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones, apenas neste celular, e nunca envia nada.",
+  "homeFitPrivacy": "Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones e nunca a envia.",
   "@homeFitPrivacy": {
     "description": "Privacy note on the Home Screen fit sheet."
   },

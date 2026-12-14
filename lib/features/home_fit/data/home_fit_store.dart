@@ -62,9 +62,23 @@ class HomeFit {
   /// Deletes the mask and the in-memory screenshot.
   static Future<void> forget(SettingsLocalDataSource settings) async {
     await settings.delete(feedSortKey);
-    await settings.delete(maskKey);
-    setSessionShot(null);
-    personalizedFeedSettingsRevision.value += 1;
+    // The sort is off once its key is gone, so the feed hears about it even when the mask delete fails.
+    try {
+      await settings.delete(maskKey);
+      setSessionShot(null);
+    } finally {
+      personalizedFeedSettingsRevision.value += 1;
+    }
+  }
+
+  /// Tells open screens when [activation] (a Remote Config fetch that finishes after startup) turns the flag on or off.
+  static void notifyOnActivation(Future<bool> activation) {
+    final bool before = enabled;
+    unawaited(
+      activation.then<void>((_) {
+        if (enabled != before) personalizedFeedSettingsRevision.value += 1;
+      }, onError: (Object _) {}),
+    );
   }
 
   /// The saved mask from the app-wide settings, or null when the flag is off, there is none, or the settings are not

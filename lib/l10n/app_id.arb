@@ -15186,7 +15186,7 @@
   "@homeFitIntro": {
     "description": "Intro text on the Home Screen fit sheet."
   },
-  "homeFitPrivacy": "Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu, di ponsel ini saja, dan tidak pernah mengunggahnya.",
+  "homeFitPrivacy": "Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu dan tidak pernah mengunggahnya.",
   "@homeFitPrivacy": {
     "description": "Privacy note on the Home Screen fit sheet."
   },

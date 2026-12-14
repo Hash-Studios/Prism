@@ -15995,7 +15995,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get homeFitPrivacy =>
-      'Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones, apenas neste celular, e nunca envia nada.';
+      'Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones e nunca a envia.';
 
   @override
   String get homeFitPick => 'Escolher print';
@@ -32561,7 +32561,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get homeFitPrivacy =>
-      'Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones, apenas neste celular, e nunca envia nada.';
+      'Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones e nunca a envia.';
 
   @override
   String get homeFitPick => 'Escolher print';

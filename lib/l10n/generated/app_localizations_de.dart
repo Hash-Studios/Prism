@@ -15867,7 +15867,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get homeFitPrivacy =>
-      'Dein Screenshot bleibt auf diesem Telefon. Prism speichert nur ein kleines Raster mit der Position deiner Symbole, nur auf diesem Telefon, und lädt nichts hoch.';
+      'Dein Screenshot bleibt auf diesem Telefon. Prism speichert nur ein kleines Raster mit der Position deiner Symbole und lädt es nie hoch.';
 
   @override
   String get homeFitPick => 'Screenshot auswählen';

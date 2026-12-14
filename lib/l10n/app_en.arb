@@ -15893,7 +15893,7 @@
   "@homeFitIntro": {
     "description": "Intro text on the Home Screen fit sheet."
   },
-  "homeFitPrivacy": "Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, on this phone, and never uploads it.",
+  "homeFitPrivacy": "Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.",
   "@homeFitPrivacy": {
     "description": "Privacy note on the Home Screen fit sheet."
   },

@@ -15677,7 +15677,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get homeFitPrivacy =>
-      'Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu, di ponsel ini saja, dan tidak pernah mengunggahnya.';
+      'Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu dan tidak pernah mengunggahnya.';
 
   @override
   String get homeFitPick => 'Pilih tangkapan layar';

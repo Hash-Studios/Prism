@@ -370,4 +370,50 @@ void main() {
     expect(find.text('Change your Home Screen'), findsOneWidget);
     expect(events.events.whereType<HomeFitSortChangedEvent>().single.surface, 'feed');
   });
+  testWidgets('a failed feed sort write shows a retry toast and reports nothing', (tester) async {
+    final _FailingWrites failing = _FailingWrites();
+    await failing.set(HomeFit.maskKey, homeFixtures().first.expected.encode());
+    failing.failWrites = true;
+    await tester.pumpWidget(a11yApp(Scaffold(body: HomeFitTuneSection(settings: failing))));
+    await tester.tap(find.text('Fits my Home Screen'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(HomeFit.feedSort(failing), isFalse);
+    expect(toastsShown, <String>['Something went wrong. Try again.']);
+    expect(events.events.whereType<HomeFitSortChangedEvent>(), isEmpty);
+    // Lets the toast's own timer run out.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a score that finishes after the flag turns off shows no badge', (tester) async {
+    final Completer<ReadabilityFrame?> frame = Completer<ReadabilityFrame?>();
+    final WallFitScorer scorer = WallFitScorer(decode: (url, width, aspect) => frame.future);
+    await tester.pumpWidget(
+      a11yApp(
+        Scaffold(
+          body: Center(
+            child: HomeFitBadge(thumbnailUrl: 'late', mask: homeFixtures().first.expected, scorer: scorer),
+          ),
+        ),
+      ),
+    );
+    HomeFit.debugOverride = false;
+    frame.complete(wallFrame((y) => y < 0.5));
+    for (int i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey<String>('home-fit-badge')), findsNothing);
+  });
+}
+
+/// Settings whose writes fail on request, the way a full disk would.
+class _FailingWrites extends SettingsLocalDataSource {
+  _FailingWrites() : super(InMemoryLocalStore());
+
+  bool failWrites = false;
+
+  @override
+  Future<void> set(String key, Object? value) =>
+      failWrites ? Future<void>.error(StateError('disk full')) : super.set(key, value);
 }

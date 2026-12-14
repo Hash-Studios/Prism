@@ -12,7 +12,8 @@ Fits your Home Screen ranks walls by how well they fit the layout of the Home Sc
 - On Android and iOS the picker gives Prism a temporary copy of the screenshot. Prism deletes that copy right after it reads the bytes.
 - A thumbnail fetch for the score sends only the wall URL. It uses the same image cache as the grid, so it adds no second download.
 - The test file `test/features/home_fit/home_fit_widgets_test.dart` blocks all `HttpClient` creation. It makes sure that no log record, toast or analytics value holds the image bytes. It also scans `lib/features/home_fit` for network, upload and crash-report imports.
-- The UI copy says: "Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, on this phone, and never uploads it."
+- The UI copy says: "Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it." The copy does not say that the grid stays on the phone, because an iOS device backup (for example, iCloud Backup) includes the local settings, so it includes the grid.
+- The mask-saved analytics event sends only the layout name and the number of icon, widget and fixed cells. It does not send the grid or the screenshot.
 
 ## Layout mask
 
@@ -93,7 +94,7 @@ With the flag off, Prism does not show:
 - the badge,
 - the My icons chip.
 
-Prism also keeps the ranking unchanged. `HomeFit.mask()` returns null when the flag is off. Every entry point checks the flag.
+Prism also keeps the ranking unchanged. `HomeFit.mask()` returns null when the flag is off. Every entry point checks the flag. Startup can finish before the Remote Config fetch does. When that fetch later turns the flag on or off, `HomeFit.notifyOnActivation` bumps `personalizedFeedSettingsRevision`, so an open feed, search, detail badge and preview update.
 
 ## Analytics
 
@@ -107,7 +108,7 @@ The events are in `lib/core/analytics/schema/analytics_events.yaml`.
 ## Decisions
 
 - The screenshot stays on the phone, and Prism never uploads it.
-- The grid is stored on the phone only. A search link cannot carry the sort, because the grid is local to the phone.
+- Prism stores the grid on the phone and never uploads it. An iOS device backup can include it. A search link cannot carry the sort, because the grid is local to the phone.
 - The wall map is made on the phone. It works for Wallhaven and Pexels walls too. A backfill would cost one Firestore write for each wall, needs a deploy, and covers Prism walls only.
 - Detection can fail, so the user can fix the grid by taps before Save.
 - The dock always counts as covered.

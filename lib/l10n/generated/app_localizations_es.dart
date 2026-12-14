@@ -15820,7 +15820,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get homeFitPrivacy =>
-      'Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos, únicamente en este teléfono, y nunca la sube.';
+      'Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos y nunca la sube.';
 
   @override
   String get homeFitPick => 'Elegir captura';

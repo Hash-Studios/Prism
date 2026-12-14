@@ -24850,7 +24850,7 @@ abstract class AppLocalizations {
   /// Privacy note on the Home Screen fit sheet.
   ///
   /// In en, this message translates to:
-  /// **'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, on this phone, and never uploads it.'**
+  /// **'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.'**
   String get homeFitPrivacy;
 
   /// Button that opens the photo picker to choose a Home Screen screenshot.

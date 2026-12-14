@@ -4495,7 +4495,7 @@
   "@homeFitIntro": {
     "description": "Intro text on the Home Screen fit sheet."
   },
-  "homeFitPrivacy": "Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos, únicamente en este teléfono, y nunca la sube.",
+  "homeFitPrivacy": "Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos y nunca la sube.",
   "@homeFitPrivacy": {
     "description": "Privacy note on the Home Screen fit sheet."
   },
