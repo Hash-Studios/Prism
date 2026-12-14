@@ -160,6 +160,16 @@ function field(data: unknown, name: string): unknown {
   return data && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
 }
 
+/** How many of a placer's latest request ids are remembered, so a delayed retry of an older request is still a duplicate. */
+const PLACE_RECENT_REQUESTS = 20;
+
+interface PlaceRequestEntry {id: string; x: number; y: number; colour: number; nextAtMs: number; cooldownMs: number}
+
+function recentRequests(me: admin.firestore.DocumentData | undefined): PlaceRequestEntry[] {
+  const list: unknown = me?.recent;
+  return Array.isArray(list) ? list.filter((e): e is PlaceRequestEntry => !!e && typeof e.id === "string") : [];
+}
+
 const isOpenAt = (canvas: admin.firestore.DocumentData | undefined, nowMs: number): boolean =>
   canvas?.status === "open" && int(canvas.startsAt, 0) <= nowMs && nowMs < int(canvas.endsAt, 0);
 
@@ -187,12 +197,12 @@ export async function placePixelFor(uid: string, data: unknown): Promise<PlaceRe
       db.collection("creatorDeletionState").doc(uid));
     const nowMs = Date.now();
     const me = meSnap.data();
-    if (me && me.lastRequestId === requestId) {
-      const last = me.last ?? {};
-      if (last.x !== x || last.y !== y || last.colour !== colour) {
+    const seen = recentRequests(me).find((entry) => entry.id === requestId);
+    if (seen) {
+      if (seen.x !== x || seen.y !== y || seen.colour !== colour) {
         throw new HttpsError("already-exists", "requestId was used for another pixel.");
       }
-      response = {ok: true, nextAtMs: int(me.nextAtMs, nowMs), cooldownMs: int(me.cooldownMs, PLACE_BASE_COOLDOWN_MS),
+      response = {ok: true, nextAtMs: int(seen.nextAtMs, nowMs), cooldownMs: int(seen.cooldownMs, PLACE_BASE_COOLDOWN_MS),
         x, y, colour, duplicate: true};
       return;
     }
@@ -219,9 +229,10 @@ export async function placePixelFor(uid: string, data: unknown): Promise<PlaceRe
     const nextAtMs = nowMs + cooldownMs;
     tx.set(chunkRef(key, chunk), {d: {[String(offset)]: colourLetter(colour)}}, {merge: true});
     tx.set(ownersRef(key, chunk), {o: {[String(offset)]: uid}}, {merge: true});
+    const recent = [...recentRequests(me), {id: requestId, x, y, colour, nextAtMs, cooldownMs}].slice(-PLACE_RECENT_REQUESTS);
     tx.set(meRef, {
       uid, weekKey: key, count: int(me?.count, 0) + 1, nextAtMs, cooldownMs, lastRequestId: requestId,
-      last: {x, y, colour, atMs: nowMs}, ...(me ? {} : {firstAtMs: nowMs}),
+      last: {x, y, colour, atMs: nowMs}, recent, ...(me ? {} : {firstAtMs: nowMs}),
     });
     response = {ok: true, nextAtMs, cooldownMs, x, y, colour, duplicate: false};
   });
@@ -282,13 +293,22 @@ export async function freezeCanvas(key: string, nowMs: number): Promise<boolean>
     placeIo.upload(`place/${key}/thumb.png`, thumb),
   ]);
   const placers = db.collection(USERS).where("weekKey", "==", key);
-  const totals = (await placers.aggregate({
+  const totalsQuery = placers.aggregate({
     contributors: admin.firestore.AggregateField.count(),
     placements: admin.firestore.AggregateField.sum("count"),
-  }).get()).data();
+  });
+  let totals: {contributors: number; placements: number | null} = {contributors: 0, placements: 0};
   const frozen = await db.runTransaction(async (tx) => {
-    const current = (await tx.get(canvasRef(key))).data();
-    if (current?.status !== "open") return false;
+    // Read the canvas and the counts again inside the transaction: a placement or rollback that committed after the
+    // render above must not be missing from the frozen pixels or the credit counts.
+    const [currentSnap, ...chunkSnaps] = await tx.getAll(canvasRef(key),
+      ...Array.from({length: PLACE_CHUNKS}, (_, chunk) => chunkRef(key, chunk)));
+    totals = (await tx.get(totalsQuery)).data();
+    if (currentSnap.data()?.status !== "open") return false;
+    if (chunkSnaps.map((snap) => compactChunk(snap.data()?.base, snap.data()?.d)).join("") !== pixels) {
+      logger.warn("place: canvas changed while freezing; the next tick renders it again.", {weekKey: key});
+      return false;
+    }
     tx.update(canvasRef(key), {
       status: "frozen", frozenAtMs: nowMs, final: pixels, wallUrl, thumbUrl,
       wallWidth: PLACE_WIDTH * PLACE_WALL_SCALE, wallHeight: PLACE_HEIGHT * PLACE_WALL_SCALE,
@@ -342,7 +362,9 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
   const {start, end} = weekBounds(nowMs);
   const key = weekKey(nowMs);
   for (const candidate of [weekKey(start - 1), key]) {
-    if (await freezeCanvas(candidate, nowMs)) await sendPlacePush(candidate, nowMs);
+    // The push runs on every tick, not only the one that froze: a failed send or a flag turned on later is retried.
+    await freezeCanvas(candidate, nowMs);
+    await sendPlacePush(candidate, nowMs);
   }
   if (await placeIo.enabled()) {
     await db.runTransaction(async (tx) => {
@@ -381,7 +403,9 @@ export async function rollbackArea(key: string, area: PlaceArea, hoursAgo: numbe
   let snapshotHour: string | null = null;
   for (let back = 0; back <= 6 && snapshotHour === null; back += 1) {
     const hour = hourKey(targetMs - back * HOUR_MS);
-    if ((await snapshotRef(key, hour, first).get()).exists) snapshotHour = hour;
+    // A tick that died mid-compaction leaves some chunks of an hour without a snapshot; only a complete hour counts.
+    const found = await Promise.all(chunks.map((chunk) => snapshotRef(key, hour, chunk).get()));
+    if (found.every((snap) => snap.exists)) snapshotHour = hour;
   }
   let changed = 0;
   await db.runTransaction(async (tx) => {

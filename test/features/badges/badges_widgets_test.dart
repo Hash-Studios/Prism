@@ -74,6 +74,7 @@ void main() {
       'art_curator',
       'social_butterfly',
       'profile_complete',
+      'pixel_artist',
     ]);
     expect(badgeInfo('nope'), isNull);
   });

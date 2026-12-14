@@ -280,6 +280,47 @@ test("the tick freezes an ended canvas, renders it, and find my pixels returns o
   await db.doc("placeState/push").delete();
 });
 
+test("a delayed retry of an older request id is still a duplicate", emu, async (t) => {
+  const {key, user, me} = await setup(t);
+  const uid = await user();
+  const first = req();
+  await placePixelFor(uid, {x: 1, y: 1, colour: 2, requestId: first});
+  await db.collection("placeUsers").doc(`${key}_${uid}`).update({nextAtMs: Date.now() - 1});
+  await placePixelFor(uid, {x: 2, y: 1, colour: 3, requestId: req()});
+  const again = await placePixelFor(uid, {x: 1, y: 1, colour: 2, requestId: first});
+  assert.equal(again.ok && again.duplicate, true);
+  assert.equal((await me(uid))?.count, 2);
+});
+
+
+test("rollback never restores from an hour whose snapshot is missing a chunk", emu, async (t) => {
+  const {key, user, chunk} = await setup(t);
+  const uid = await user();
+  await placePixelFor(uid, {x: 5, y: 12, colour: 14, requestId: req()});
+  const snapAt = Date.now() - HOUR;
+  await compactCanvas(key, snapAt);
+  await db.doc(`placeCanvases/${key}/snapshots/${hourKey(snapAt)}_1`).delete();
+  const before = (await chunk(0))?.base;
+  await assert.rejects(rollbackArea(key, {x0: 0, y0: 10, x1: 9, y1: 14}, 1, "admin", Date.now()), /No snapshot/);
+  assert.equal((await chunk(0))?.base, before);
+});
+
+test("a failed push is retried by a later tick, once", emu, async (t) => {
+  const {key} = await setup(t);
+  await db.collection("placeCanvases").doc(key).update({status: "frozen", contributors: 1, thumbUrl: "https://img.test/t.png"});
+  await db.doc("placeState/push").delete();
+  t.after(() => db.doc("placeState/push").delete().then(() => undefined));
+  t.mock.method(placeIo, "pushEnabled", async () => true);
+  let calls = 0;
+  t.mock.method(placeIo, "notify", async () => (calls += 1) > 1);
+  await runPlaceTick(Date.now());
+  assert.equal((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs, undefined);
+  await runPlaceTick(Date.now());
+  await runPlaceTick(Date.now());
+  assert.equal(calls, 2);
+  assert.ok((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs > 0);
+});
+
 test("the tick opens this week's canvas only while the flag is on", emu, async (t) => {
   const {key} = await setup(t, {open: false, enabled: false});
   await runPlaceTick(Date.now());

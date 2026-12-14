@@ -14,9 +14,12 @@ class _FakeRepo implements PlaceRepository {
   _FakeRepo(this.canvas);
 
   PlaceCanvas? canvas;
-  final StreamController<Map<int, Uint8List>> chunks = StreamController<Map<int, Uint8List>>();
+  final List<StreamController<Map<int, Uint8List>>> controllers = <StreamController<Map<int, Uint8List>>>[];
+  StreamController<Map<int, Uint8List>> get chunks => controllers.last;
+  int cancelled = 0;
   final List<({int x, int y, int colour})> placed = <({int x, int y, int colour})>[];
   PlaceResult answer = PlacePlaced(DateTime(2027, 1, 4, 12, 3), const Duration(minutes: 3));
+  Completer<PlaceResult>? hold;
   int watches = 0;
   DateTime? next;
 
@@ -26,16 +29,23 @@ class _FakeRepo implements PlaceRepository {
   @override
   Stream<Map<int, Uint8List>> watchChunks(String weekKey) {
     watches++;
-    return chunks.stream;
+    final StreamController<Map<int, Uint8List>> c = StreamController<Map<int, Uint8List>>(onCancel: () => cancelled++);
+    controllers.add(c);
+    return c.stream;
   }
 
+  bool failNext = false;
+
   @override
-  Future<DateTime?> nextAt(String weekKey, String uid) async => next;
+  Future<DateTime?> nextAt(String weekKey, String uid) async {
+    if (failNext) throw StateError('offline');
+    return next;
+  }
 
   @override
   Future<PlaceResult> place({required int x, required int y, required int colour, required String requestId}) async {
     placed.add((x: x, y: y, colour: colour));
-    return answer;
+    return hold?.future ?? answer;
   }
 
   @override
@@ -139,6 +149,84 @@ void main() {
     expect(repo.placed, isEmpty);
     await cubit.close();
   });
+
+  PlaceCanvas nextWeek() => PlaceCanvas(
+    weekKey: '2027-W02',
+    status: PlaceStatus.open,
+    startsAt: DateTime(2027, 1, 11),
+    endsAt: DateTime(2027, 1, 18),
+  );
+
+  test('a new week drops the old cooldown, cursor and listener', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())..next = DateTime(2027, 1, 4, 12, 1);
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    cubit.select(3, 2);
+    expect(cubit.state.nextAt, isNotNull);
+    repo.canvas = nextWeek();
+    repo.next = null;
+    await cubit.load();
+    expect(cubit.state.canvas!.weekKey, '2027-W02');
+    expect(cubit.state.nextAt, isNull);
+    expect(cubit.state.cursor, isNull);
+    expect(repo.cancelled, 1);
+    expect(repo.watches, 2);
+    await cubit.close();
+  });
+
+  test('two loads at once leave one listener', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas());
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await Future.wait(<Future<void>>[cubit.load(), cubit.load()]);
+    expect(repo.watches, 1);
+    await cubit.close();
+    expect(repo.cancelled, 1);
+  });
+
+  test('a reload that finds a frozen canvas closes the live listener', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas());
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    repo.canvas = PlaceCanvas(
+      weekKey: '2027-W01',
+      status: PlaceStatus.frozen,
+      startsAt: DateTime(2027, 1, 4),
+      endsAt: DateTime(2027, 1, 11),
+      finalPixels: 'i' * placePixelCount,
+    );
+    await cubit.load();
+    expect(repo.cancelled, 1);
+    expect(cubit.state.frozen, isTrue);
+    await cubit.close();
+  });
+
+  test('an answer that lands after the week changed does not touch the new canvas', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())
+      ..hold = Completer<PlaceResult>();
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    cubit.select(0, 0);
+    final Future<bool> placing = cubit.place();
+    repo.canvas = nextWeek();
+    await cubit.load();
+    repo.hold!.complete(PlacePlaced(DateTime(2027, 1, 4, 12, 3), const Duration(minutes: 3)));
+    await placing;
+    expect(cubit.state.nextAt, isNull);
+    expect(cubit.state.placing, isFalse);
+    expect(cubit.pendingCount, 0);
+    await cubit.close();
+  });
+
+  test('a failed cooldown read does not fail the load', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())..failNext = true;
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    repo.chunks.add(const <int, Uint8List>{});
+    await pumpEventQueue();
+    expect(cubit.state.status, LoadStatus.success);
+    await cubit.close();
+  });
+
 
   test('decodePlaceChunk applies the overlay and ignores bad values', () {
     final Uint8List chunk = decodePlaceChunk('bc', <String, Object?>{'0': 'x', '5': 'zz', '9999': 'c', 'q': 'c'});

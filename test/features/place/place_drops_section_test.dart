@@ -45,7 +45,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(PlaceDropsSection),
-        matching: find.byWidgetPredicate((Widget w) => w is SizedBox && w.width == null && w.height == null),
+        matching: find.byWidgetPredicate((Widget w) => w is SizedBox && w.width == 0 && w.height == 0),
       ),
       findsOneWidget,
     );

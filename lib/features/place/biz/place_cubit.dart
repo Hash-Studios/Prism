@@ -86,16 +86,31 @@ class PlaceCubit extends Cubit<PlaceState> {
   final String uid;
   final DateTime Function() _now;
   StreamSubscription<Map<int, Uint8List>>? _chunks;
+  Timer? _weekEnd;
+  int _loadRun = 0;
   final Map<int, int> _pending = <int, int>{};
 
+  /// Loads the newest canvas. Also runs when the open week ends, so the screen moves to the final wall or the next week.
   Future<void> load() async {
+    final int run = ++_loadRun;
+    _weekEnd?.cancel();
+    _weekEnd = null;
+    final StreamSubscription<Map<int, Uint8List>>? old = _chunks;
+    _chunks = null;
+    await old?.cancel();
+    if (isClosed || run != _loadRun) return;
     emit(state.copyWith(status: LoadStatus.loading));
     try {
       final PlaceCanvas? canvas = await _repo.latest();
-      if (isClosed) return;
+      if (isClosed || run != _loadRun) return;
       if (canvas == null) {
         emit(state.copyWith(status: LoadStatus.success));
         return;
+      }
+      if (state.canvas?.weekKey != canvas.weekKey) {
+        // A new week: nothing from the last one (cooldown, cursor, my pixels, in-flight pixels) carries over.
+        _pending.clear();
+        emit(PlaceState(status: LoadStatus.loading, colour: state.colour, refusalSeq: state.refusalSeq));
       }
       if (canvas.status == PlaceStatus.frozen) {
         emit(
@@ -107,20 +122,28 @@ class PlaceCubit extends Cubit<PlaceState> {
         );
         return;
       }
-      emit(state.copyWith(canvas: canvas, pixels: Uint8List(placePixelCount)));
-      await _chunks?.cancel();
+      emit(state.copyWith(canvas: canvas, pixels: state.pixels ?? Uint8List(placePixelCount)));
       _chunks = _repo.watchChunks(canvas.weekKey).listen(_onChunks, onError: _onChunksError);
+      final Duration left = canvas.endsAt.difference(_now());
+      _weekEnd = Timer(left > Duration.zero ? left + const Duration(seconds: 2) : const Duration(seconds: 30), load);
       if (uid.isNotEmpty) {
-        final DateTime? next = await _repo.nextAt(canvas.weekKey, uid);
-        if (!isClosed && next != null) emit(state.copyWith(nextAt: next));
+        DateTime? next;
+        try {
+          next = await _repo.nextAt(canvas.weekKey, uid);
+        } catch (error, stackTrace) {
+          // The cooldown read is optional: the server still enforces it.
+          logger.e('[PlaceCubit] cooldown read failed', error: error, stackTrace: stackTrace);
+        }
+        if (!isClosed && run == _loadRun && next != null) emit(state.copyWith(nextAt: next));
       }
     } catch (error, stackTrace) {
       logger.e('[PlaceCubit] load failed', error: error, stackTrace: stackTrace);
-      if (!isClosed) emit(state.copyWith(status: LoadStatus.failure));
+      if (!isClosed && run == _loadRun) emit(state.copyWith(status: LoadStatus.failure));
     }
   }
 
   void _onChunks(Map<int, Uint8List> chunks) {
+    if (isClosed) return;
     final Uint8List pixels = Uint8List.fromList(state.pixels ?? Uint8List(placePixelCount));
     chunks.forEach(
       (int index, Uint8List chunk) => pixels.setRange(index * placeChunkPixels, (index + 1) * placeChunkPixels, chunk),
@@ -166,9 +189,11 @@ class PlaceCubit extends Cubit<PlaceState> {
     shown[index] = colour;
     _pending[index] = colour;
     emit(state.copyWith(placing: true, pixels: shown));
+    final String week = state.canvas!.weekKey;
     final PlaceResult result = await _repo.place(x: cursor.x, y: cursor.y, colour: colour, requestId: _requestId(now));
-    _pending.remove(index);
     if (isClosed) return result is PlacePlaced;
+    if (state.canvas?.weekKey != week) return result is PlacePlaced; // the week moved on; its state was reset
+    _pending.remove(index);
     switch (result) {
       case PlacePlaced(:final DateTime nextAt, :final Duration cooldown):
         emit(state.copyWith(placing: false, nextAt: nextAt, cooldown: cooldown));
@@ -217,6 +242,7 @@ class PlaceCubit extends Cubit<PlaceState> {
 
   @override
   Future<void> close() async {
+    _weekEnd?.cancel();
     await _chunks?.cancel();
     return super.close();
   }
