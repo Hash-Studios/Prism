@@ -1024,10 +1024,16 @@ service cloud.firestore {
 
     match /placeUsers/{placeUserId} {
       // The id is `{weekKey}_{uid}`, so the owner can read a doc that does not exist yet.
-      allow get: if isSignedIn() && placeUserId == placeUserId.split('_')[0] + '_' + request.auth.uid;
+      allow get: if isSignedIn()
+          && placeUserId.matches('^[0-9]{4}-W[0-9]{2}_.+')
+          && placeUserId == placeUserId.split('_')[0] + '_' + request.auth.uid;
       allow list: if false;
       allow write: if false;
     }
+
+    match /placeBans/{uid} { allow read, write: if false; }
+    match /placeRollbacks/{docId} { allow read, write: if false; }
+    match /placeState/{docId} { allow read, write: if false; }
 
     match /leaderboards/{weekKey} {
       allow read: if isSignedIn();
