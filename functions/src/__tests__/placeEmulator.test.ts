@@ -534,3 +534,17 @@ test("a push claim that is old and never finished is not sent again", emu, async
   assert.equal(await sendPlacePush(key, Date.now()), false);
   assert.equal(calls, 0);
 });
+
+test("the tick's snapshot atMs counts the time spent on last week before the compaction", emu, async (t) => {
+  const {key} = await setup(t);
+  t.mock.method(placeIo, "pushEnabled", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return false;
+  });
+  const start = Date.now();
+  await runPlaceTick(start);
+  const snaps = await db.collection(`placeCanvases/${key}/snapshots`).get();
+  const atMs = Math.max(...snaps.docs.filter((doc) => doc.id.endsWith("_0")).map((doc) => doc.data().atMs));
+  // Two push checks of 300 ms ran before the compaction read the chunk.
+  assert.ok(atMs >= start + 600, `atMs ${atMs} should be at least ${start + 600}`);
+});

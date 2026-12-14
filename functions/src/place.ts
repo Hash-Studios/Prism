@@ -418,6 +418,7 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
 
 /** Hourly: freeze ended canvases, open this week's canvas while the flag is on, then compact and snapshot it. */
 export async function runPlaceTick(nowMs: number): Promise<void> {
+  const startedMs = Date.now();
   const {start, end} = weekBounds(nowMs);
   const key = weekKey(nowMs);
   let failed: unknown;
@@ -441,7 +442,9 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
       });
     });
   }
-  if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs);
+  // Freezing and pushing last week can take seconds. Move nowMs forward by that time, so the snapshot's atMs is not
+  // earlier than the placements it holds.
+  if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs + (Date.now() - startedMs));
   if (failed !== undefined) throw failed;
 }
 

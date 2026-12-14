@@ -17,7 +17,9 @@ class _NoFirestore extends Fake implements FirestoreClient {}
 class _RollbackRepo extends PlaceRepository {
   _RollbackRepo() : super.withCaller(_NoFirestore(), (String name, Map<String, Object?> data) async => null);
 
-  final Completer<int> answer = Completer<int>();
+  // Lazy, so it is made inside the test's fake async zone on the first rollback call. A completer made in setUp
+  // delivers its answer only after the test body ends.
+  late final Completer<int> answer = Completer<int>();
 
   @override
   Future<int> rollback({
@@ -96,5 +98,57 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('on top'), findsOneWidget);
+    // Let the success toast's timer run out.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a rollback answer that lands under another route closes the sheet and returns the count', (
+    tester,
+  ) async {
+    int? result;
+    bool done = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              onPressed: () => showPlaceRollbackSheet(context, weekKey: '2027-W01', area: (x0: 0, y0: 0, x1: 3, y1: 3))
+                  .then((int? changed) {
+                    result = changed;
+                    done = true;
+                  }),
+              child: const Text('page'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('page'));
+    await tester.pumpAndSettle();
+    final AppLocalizations l10n = tester.element(find.text('page')).l10n;
+    await tester.tap(find.text(l10n.placeRollbackAction));
+    await tester.pump();
+
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.text('page')),
+        builder: (_) => const AlertDialog(title: Text('on top')),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    repo.answer.complete(4);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('on top'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('on top'))).pop();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    // The sheet is gone instead of spinning forever, and the page got the answer.
+    expect(find.text(l10n.placeRollbackAction), findsNothing);
+    expect(done, isTrue);
+    expect(result, 4);
   });
 }
