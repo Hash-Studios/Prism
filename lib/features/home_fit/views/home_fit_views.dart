@@ -157,22 +157,28 @@ class HomeFitIconsLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: CustomPaint(painter: _IconsPainter(mask, shot), size: Size.infinite),
+    child: CustomPaint(
+      painter: _IconsPainter(mask, shot, Theme.of(context).colorScheme.surface.withValues(alpha: 0.45)),
+      size: Size.infinite,
+    ),
   );
 }
 
 class _IconsPainter extends CustomPainter {
-  _IconsPainter(this.mask, this.shot);
+  _IconsPainter(this.mask, this.shot, this.glassColor);
 
   final HomeScreenMask mask;
   final ui.Image? shot;
+
+  /// The soft shape for a widget, the dock, and an icon with no screenshot.
+  final Color glassColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double aspect = size.height / size.width;
     final HomeLayout layout = mask.layout;
     final ui.Image? image = shot;
-    final Paint glass = Paint()..color = const Color(0x59FFFFFF);
+    final Paint glass = Paint()..color = glassColor;
     Rect toScreen(Rect f) =>
         Rect.fromLTRB(f.left * size.width, f.top * size.height, f.right * size.width, f.bottom * size.height);
     Rect toShot(ui.Image image, Rect f) =>
@@ -230,5 +236,6 @@ class _IconsPainter extends CustomPainter {
   ]);
 
   @override
-  bool shouldRepaint(_IconsPainter old) => old.mask != mask || !identical(old.shot, shot);
+  bool shouldRepaint(_IconsPainter old) =>
+      old.mask != mask || !identical(old.shot, shot) || old.glassColor != glassColor;
 }
