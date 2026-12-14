@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
@@ -51,11 +53,20 @@ class _CarouselPlaceRepo extends PlaceRepository {
   _CarouselPlaceRepo() : super.withCaller(_NoFirestore(), (String name, Map<String, Object?> data) async => null);
 
   final List<PlaceCanvas?> replies = <PlaceCanvas?>[];
+  final List<Completer<PlaceCanvas?>> held = <Completer<PlaceCanvas?>>[];
   int latestCalls = 0;
+
+  /// When set, each read waits for a completer the test resolves.
+  bool hold = false;
 
   @override
   Future<PlaceCanvas?> latest() async {
     latestCalls++;
+    if (hold) {
+      final Completer<PlaceCanvas?> c = Completer<PlaceCanvas?>();
+      held.add(c);
+      return c.future;
+    }
     return replies.isEmpty ? null : replies.removeAt(0);
   }
 }
@@ -296,6 +307,57 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(repo.latestCalls, 2);
+      expect(pages(tester), 2);
+    });
+
+    testWidgets('a removed canvas shows no card', (tester) async {
+      PlaceConfig.override = true;
+      repo.replies.add(
+        PlaceCanvas(
+          weekKey: '2027-W01',
+          status: PlaceStatus.removed,
+          startsAt: DateTime.now().subtract(const Duration(hours: 1)),
+          endsAt: DateTime.now().add(const Duration(days: 3)),
+        ),
+      );
+      await pumpCarousel(tester, <PrismFeedItem>[_wall('a')]);
+      await tester.pump();
+      expect(pages(tester), 2);
+    });
+
+    testWidgets('a read that finishes after a newer one does not overwrite it', (tester) async {
+      PlaceConfig.override = true;
+      repo.hold = true;
+      await pumpCarousel(tester, <PrismFeedItem>[_wall('a')]);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(repo.held, hasLength(2));
+      repo.held[1].complete(null);
+      await tester.pump();
+      repo.held[0].complete(_openPlace('2027-W01'));
+      await tester.pump();
+      await tester.pump();
+      expect(pages(tester), 2);
+    });
+
+    testWidgets('the card goes away when the canvas ends while Home stays open', (tester) async {
+      PlaceConfig.override = true;
+      repo.replies.add(
+        PlaceCanvas(
+          weekKey: '2027-W01',
+          status: PlaceStatus.open,
+          startsAt: DateTime.now().subtract(const Duration(hours: 1)),
+          endsAt: DateTime.now().add(const Duration(milliseconds: 400)),
+        ),
+      );
+      await pumpCarousel(tester, <PrismFeedItem>[_wall('a')]);
+      await tester.pump();
+      expect(pages(tester), 3);
+      // The test clock is fake, but isOpenAt reads the real one, so let real time pass the end.
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
       expect(pages(tester), 2);
     });
   });

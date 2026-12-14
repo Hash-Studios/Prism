@@ -161,7 +161,7 @@ class PlaceCubit extends Cubit<PlaceState> {
     try {
       final PlaceCanvas? canvas = frozenOnly ? await _repo.latestFrozen() : await _repo.latest();
       if (isClosed || run != _loadRun) return;
-      if (canvas == null) {
+      if (canvas == null || canvas.status == PlaceStatus.removed) {
         await _cancelChunks();
         if (isClosed || run != _loadRun) return;
         _pending.clear();

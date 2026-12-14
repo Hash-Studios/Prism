@@ -121,6 +121,34 @@ void main() {
     await cubit.close();
   });
 
+  test('a removed canvas shows the no-canvas state and opens no listener', () async {
+    final _FakeRepo repo = _FakeRepo(
+      PlaceCanvas(
+        weekKey: '2027-W01',
+        status: PlaceStatus.removed,
+        startsAt: DateTime(2027, 1, 4),
+        endsAt: DateTime(2027, 1, 11),
+      ),
+    );
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    expect(cubit.state.status, LoadStatus.success);
+    expect(cubit.state.canvas, isNull);
+    expect(repo.watches, 0);
+    await cubit.close();
+  });
+
+  test('parsing: only open is open, removed is never open or frozen, unknown is absent', () {
+    Map<String, dynamic> row(Object? status) => <String, dynamic>{'status': status, 'startsAt': 1000, 'endsAt': 2000};
+    expect(PlaceCanvas.fromMap(row('open'), 'w')?.status, PlaceStatus.open);
+    expect(PlaceCanvas.fromMap(row('frozen'), 'w')?.status, PlaceStatus.frozen);
+    final PlaceCanvas removed = PlaceCanvas.fromMap(row('removed'), 'w')!;
+    expect(removed.status, PlaceStatus.removed);
+    expect(removed.isOpenAt(DateTime.fromMillisecondsSinceEpoch(1500)), isFalse);
+    expect(PlaceCanvas.fromMap(row('bogus'), 'w'), isNull);
+    expect(PlaceCanvas.fromMap(row(null), 'w'), isNull);
+  });
+
   test('frozenOnly loads the latest frozen wall even while a newer week is open', () async {
     final PlaceCanvas lastWeek = PlaceCanvas(
       weekKey: '2026-W53',

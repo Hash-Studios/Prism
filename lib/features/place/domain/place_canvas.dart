@@ -72,7 +72,13 @@ Uint8List decodePlacePixels(String letters) {
   return out;
 }
 
-enum PlaceStatus { open, frozen }
+enum PlaceStatus {
+  open,
+  frozen,
+
+  /// An admin took the week down. It is never open and never shown.
+  removed,
+}
 
 /// `placeCanvases/{weekKey}`. The final fields are set when the week ends.
 class PlaceCanvas {
@@ -105,12 +111,19 @@ class PlaceCanvas {
     final Object? ends = data['endsAt'];
     if (starts is! num || ends is! num) return null;
     final Object? status = data['status'];
+    final PlaceStatus? parsed = switch (status) {
+      'open' => PlaceStatus.open,
+      'frozen' => PlaceStatus.frozen,
+      'removed' => PlaceStatus.removed,
+      _ => null,
+    };
+    if (parsed == null) return null;
     final Object? pixels = data['final'];
     int count(Object? v) => v is num ? v.toInt() : 0;
     String text(Object? v) => v is String ? v : '';
     return PlaceCanvas(
       weekKey: id,
-      status: status == 'frozen' ? PlaceStatus.frozen : PlaceStatus.open,
+      status: parsed,
       startsAt: DateTime.fromMillisecondsSinceEpoch(starts.toInt()),
       endsAt: DateTime.fromMillisecondsSinceEpoch(ends.toInt()),
       finalPixels: pixels is String && pixels.length == placePixelCount ? pixels : null,

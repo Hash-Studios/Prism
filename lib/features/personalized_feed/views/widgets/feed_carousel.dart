@@ -145,6 +145,10 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   /// The open Prism Place canvas for the Home card. Null while the flag is off or no canvas is open.
   PlaceCanvas? _placeCanvas;
   Timer? _placeRetry;
+  Timer? _placeEndTimer;
+
+  /// Bumped by every Place read. A read that finishes after a newer one started is dropped.
+  int _placeLoadGeneration = 0;
 
   @override
   void initState() {
@@ -162,6 +166,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   /// resume) replace the card, or drop it when no canvas is open any more.
   Future<void> _loadPlace({bool retry = false}) async {
     if (!PlaceConfig.enabled) return;
+    final int generation = ++_placeLoadGeneration;
     PlaceCanvas? open;
     bool failed = false;
     try {
@@ -171,7 +176,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
       // Home works without the Place card.
       failed = true;
     }
-    if (!mounted) return;
+    if (!mounted || generation != _placeLoadGeneration) return;
     if (open == null && retry) {
       _placeRetry?.cancel();
       _placeRetry = Timer(const Duration(seconds: 20), () => unawaited(_loadPlace()));
@@ -179,7 +184,22 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     if (failed && _placeCanvas != null) return;
     if (_placeCanvas?.weekKey != open?.weekKey || (_placeCanvas == null) != (open == null)) {
       setState(() => _placeCanvas = open);
+    } else if (open != null) {
+      _placeCanvas = open;
     }
+    _schedulePlaceEnd(open);
+  }
+
+  /// The card is only built while the canvas is open, so rebuild just after the canvas ends.
+  void _schedulePlaceEnd(PlaceCanvas? canvas) {
+    _placeEndTimer?.cancel();
+    _placeEndTimer = null;
+    if (canvas == null) return;
+    final Duration left = canvas.endsAt.difference(DateTime.now());
+    if (left <= Duration.zero) return;
+    _placeEndTimer = Timer(left + const Duration(seconds: 1), () {
+      if (mounted) setState(() {});
+    });
   }
 
   void _onLowDataModeChanged() {
@@ -254,6 +274,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   void dispose() {
     LowDataMode.enabled.removeListener(_onLowDataModeChanged);
     _placeRetry?.cancel();
+    _placeEndTimer?.cancel();
     _dropEndTimer?.cancel();
     _seasonEndTimer?.cancel();
     _settleTimer?.cancel();

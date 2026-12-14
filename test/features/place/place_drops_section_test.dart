@@ -110,6 +110,19 @@ void main() {
     expect(find.textContaining('12'), findsOneWidget);
   });
 
+  testWidgets('a flag that turns on after mount loads on the next resume', (tester) async {
+    PlaceConfig.override = false;
+    await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));
+    await tester.pumpAndSettle();
+    expect(firestore.queryCalls, 0);
+
+    PlaceConfig.override = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(firestore.queryCalls, 1);
+  });
+
   testWidgets('with the flag off, coming back to the app still reads nothing', (tester) async {
     PlaceConfig.override = false;
     await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));

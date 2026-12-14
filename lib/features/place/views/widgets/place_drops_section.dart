@@ -29,9 +29,9 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
   @override
   void initState() {
     super.initState();
-    if (!PlaceConfig.enabled) return;
-    unawaited(_load());
-    // A week can end while the app is in the background, so look again when it comes back.
+    if (PlaceConfig.enabled) unawaited(_load());
+    // A week can end while the app is in the background, so look again when it comes back. The flag can turn on
+    // after mount (Remote Config activates late), so listen either way; _load checks the flag.
     _lifecycle = AppLifecycleListener(onResume: () => unawaited(_load()));
   }
 
