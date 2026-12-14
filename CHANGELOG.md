@@ -1,5 +1,9 @@
 ## Changelog
 
+### v3.38.0
+- Groundwork for new features that arrive in the next weeks
+- Security and stability fixes
+
 ### v3.37.0
 - New wallpaper uploads get reviewed and approved faster
 - Security and stability fixes
