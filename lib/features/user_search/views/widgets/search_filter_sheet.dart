@@ -182,11 +182,11 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
             children: <Widget>[
               for (final sort in SearchSort.values)
                 if (sort != SearchSort.homeFit || _homeFitAvailable)
-                chip(
-                  label: _sortLabel(context.l10n, sort),
-                  selected: _sort == sort,
-                  onSelected: () => setState(() => _sort = sort),
-                ),
+                  chip(
+                    label: _sortLabel(context.l10n, sort),
+                    selected: _sort == sort,
+                    onSelected: () => setState(() => _sort = sort),
+                  ),
             ],
           ),
           const SizedBox(height: PrismSpace.md),
