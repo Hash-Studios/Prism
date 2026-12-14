@@ -15604,6 +15604,75 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readabilityApplyFailed => 'Couldn\'t apply the fix. Try again.';
 
   @override
+  String get homeFitTitle => 'Fits your Home Screen';
+
+  @override
+  String get homeFitIntro =>
+      'Pick a screenshot of your Home Screen. Prism finds your icons and widgets, then shows walls whose busy parts land in the empty spaces first.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.';
+
+  @override
+  String get homeFitPick => 'Pick screenshot';
+
+  @override
+  String get homeFitPickAgain => 'Pick another';
+
+  @override
+  String get homeFitFixHint => 'Tap a square to fix it: empty, icon or widget.';
+
+  @override
+  String get homeFitSave => 'Save';
+
+  @override
+  String get homeFitSaved => 'Home Screen saved';
+
+  @override
+  String get homeFitForget => 'Forget my Home Screen';
+
+  @override
+  String get homeFitReadError => 'Couldn\'t read that image. Try another screenshot.';
+
+  @override
+  String get homeFitSort => 'Fits my Home Screen';
+
+  @override
+  String get homeFitSortSubtitle => 'Walls that suit your icons come first';
+
+  @override
+  String get homeFitSetUp => 'Set up your Home Screen';
+
+  @override
+  String get homeFitChange => 'Change your Home Screen';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% fit';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'How well this wall suits your Home Screen icons';
+
+  @override
+  String get homeFitMyIcons => 'My icons';
+
+  @override
+  String get homeFitCellEmpty => 'Empty';
+
+  @override
+  String get homeFitCellIcon => 'Icon';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Row $row, column $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Readability tips';
 
   @override

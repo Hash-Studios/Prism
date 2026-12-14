@@ -80,6 +80,7 @@ import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper
 import 'package:Prism/features/folders/views/widgets/folder_sheet.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/live_photo/views/open_live_photo.dart';
 import 'package:Prism/features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart';
@@ -2834,6 +2835,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// The details: who made the wall and where it is from, then its facts in a two-column grid on the page margin.
   Widget _metadataShell({
     List<Widget> header = const <Widget>[],
+    required String thumbnailUrl,
     required WallCredit credit,
     required List<_Fact> facts,
   }) {
@@ -2844,6 +2846,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ...header,
+          HomeFitSavedBadge(thumbnailUrl: thumbnailUrl),
           WallCreditRow(credit: credit),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: PrismSpace.sm),
@@ -2906,6 +2909,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final bool showSets = sets != null && sets >= _minSetCountShown;
     final bool showTippers = state.tipperCount >= _minTippersShown;
     return _metadataShell(
+      thumbnailUrl: WallpaperDisplaySource.of(state.entity).thumbnail,
       header: [
         if (showSets || showTippers)
           Padding(
@@ -2965,6 +2969,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final category = wallpaper.core.category;
     final resolution = wallpaper.core.resolution;
     return _metadataShell(
+      thumbnailUrl: wallpaper.thumbnailUrl,
       credit: WallCredit.of(FeedItemEntity.wallhaven(id: wallpaper.id, wallpaper: wallpaper)),
       facts: [
         (label: l10n.adminWallId, value: wallpaper.id.toUpperCase()),
@@ -2981,6 +2986,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final width = wallpaper.core.width;
     final height = wallpaper.core.height;
     return _metadataShell(
+      thumbnailUrl: wallpaper.thumbnailUrl,
       credit: WallCredit.of(FeedItemEntity.pexels(id: wallpaper.id, wallpaper: wallpaper)),
       facts: [
         (label: l10n.adminWallId, value: wallpaper.id),

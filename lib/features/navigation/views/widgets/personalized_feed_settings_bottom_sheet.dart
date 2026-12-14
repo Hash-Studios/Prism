@@ -17,6 +17,7 @@ import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
+import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/navigation/views/widgets/tune_feed_tiles.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_usecase.dart';
@@ -251,6 +252,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
           ..._buildStartingPoints(context),
           const SizedBox(height: PrismSpace.xl),
           ..._buildDiscovery(context),
+          const HomeFitTuneSection(),
           const SizedBox(height: PrismSpace.xxxl),
         ],
       ),

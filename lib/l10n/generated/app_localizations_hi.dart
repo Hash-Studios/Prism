@@ -15759,6 +15759,75 @@ class AppLocalizationsHi extends AppLocalizations {
   String get readabilityApplyFailed => 'सुधार लागू नहीं हो सका। फिर से कोशिश करें।';
 
   @override
+  String get homeFitTitle => 'आपकी होम स्क्रीन के अनुकूल';
+
+  @override
+  String get homeFitIntro =>
+      'अपनी होम स्क्रीन का एक स्क्रीनशॉट चुनें। Prism आपके आइकन और विजेट खोजता है, फिर ऐसे वॉलपेपर दिखाता है जिनके भरे हिस्से खाली जगहों पर आते हैं।';
+
+  @override
+  String get homeFitPrivacy =>
+      'आपका स्क्रीनशॉट इसी फ़ोन पर रहता है। Prism सिर्फ़ एक छोटा ग्रिड रखता है, जिसमें आपके आइकन की जगह दर्ज होती है। Prism इसे कभी अपलोड नहीं करता।';
+
+  @override
+  String get homeFitPick => 'स्क्रीनशॉट चुनें';
+
+  @override
+  String get homeFitPickAgain => 'दूसरा चुनें';
+
+  @override
+  String get homeFitFixHint => 'ठीक करने के लिए किसी खाने पर टैप करें: खाली, आइकन या विजेट।';
+
+  @override
+  String get homeFitSave => 'सेव करें';
+
+  @override
+  String get homeFitSaved => 'होम स्क्रीन सेव हो गई';
+
+  @override
+  String get homeFitForget => 'मेरी होम स्क्रीन भूल जाएँ';
+
+  @override
+  String get homeFitReadError => 'वह इमेज नहीं पढ़ी जा सकी। कोई और स्क्रीनशॉट आज़माएँ।';
+
+  @override
+  String get homeFitSort => 'मेरी होम स्क्रीन के अनुकूल';
+
+  @override
+  String get homeFitSortSubtitle => 'आपके आइकन से मेल खाने वाले वॉलपेपर पहले आते हैं';
+
+  @override
+  String get homeFitSetUp => 'अपनी होम स्क्रीन सेट करें';
+
+  @override
+  String get homeFitChange => 'अपनी होम स्क्रीन बदलें';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% अनुकूल';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'यह वॉलपेपर आपकी होम स्क्रीन के आइकन से कितना मेल खाता है';
+
+  @override
+  String get homeFitMyIcons => 'मेरे आइकन';
+
+  @override
+  String get homeFitCellEmpty => 'खाली';
+
+  @override
+  String get homeFitCellIcon => 'आइकन';
+
+  @override
+  String get homeFitCellWidget => 'विजेट';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'पंक्ति $row, कॉलम $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'पठनीयता सुझाव';
 
   @override

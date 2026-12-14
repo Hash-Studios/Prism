@@ -15859,6 +15859,75 @@ class AppLocalizationsDe extends AppLocalizations {
   String get readabilityApplyFailed => 'Korrektur konnte nicht angewendet werden. Versuch es erneut.';
 
   @override
+  String get homeFitTitle => 'Passt zu deinem Home-Bildschirm';
+
+  @override
+  String get homeFitIntro =>
+      'Wähle einen Screenshot deines Home-Bildschirms. Prism findet deine Symbole und Widgets und zeigt zuerst Hintergründe, deren belebte Stellen in die freien Flächen fallen.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Dein Screenshot bleibt auf diesem Telefon. Prism speichert nur ein kleines Raster mit der Position deiner Symbole und lädt es nie hoch.';
+
+  @override
+  String get homeFitPick => 'Screenshot auswählen';
+
+  @override
+  String get homeFitPickAgain => 'Anderen auswählen';
+
+  @override
+  String get homeFitFixHint => 'Tippe auf ein Feld, um es zu korrigieren: leer, Symbol oder Widget.';
+
+  @override
+  String get homeFitSave => 'Speichern';
+
+  @override
+  String get homeFitSaved => 'Home-Bildschirm gespeichert';
+
+  @override
+  String get homeFitForget => 'Meinen Home-Bildschirm vergessen';
+
+  @override
+  String get homeFitReadError => 'Dieses Bild konnte nicht gelesen werden. Probiere einen anderen Screenshot.';
+
+  @override
+  String get homeFitSort => 'Passt zu meinem Home-Bildschirm';
+
+  @override
+  String get homeFitSortSubtitle => 'Hintergründe, die zu deinen Symbolen passen, kommen zuerst';
+
+  @override
+  String get homeFitSetUp => 'Home-Bildschirm einrichten';
+
+  @override
+  String get homeFitChange => 'Home-Bildschirm ändern';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score % passend';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Wie gut dieser Hintergrund zu deinen Home-Bildschirm-Symbolen passt';
+
+  @override
+  String get homeFitMyIcons => 'Meine Symbole';
+
+  @override
+  String get homeFitCellEmpty => 'Leer';
+
+  @override
+  String get homeFitCellIcon => 'Symbol';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Zeile $row, Spalte $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Lesbarkeitstipps';
 
   @override

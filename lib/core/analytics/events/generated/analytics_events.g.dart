@@ -6203,6 +6203,76 @@ class ReadabilityFixKeptEvent extends AnalyticsEvent {
   }
 }
 
+class HomeFitMaskSavedEvent extends AnalyticsEvent {
+  const HomeFitMaskSavedEvent({
+    required this.layout,
+    required this.iconCells,
+    required this.widgetCells,
+    required this.fixedCells,
+  });
+
+  final String layout;
+  final int iconCells;
+  final int widgetCells;
+  final int fixedCells;
+
+  @override
+  String get eventName => 'home_fit_mask_saved';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'layout': layout,
+      'icon_cells': iconCells,
+      'widget_cells': widgetCells,
+      'fixed_cells': fixedCells,
+    };
+  }
+}
+
+class HomeFitSortChangedEvent extends AnalyticsEvent {
+  const HomeFitSortChangedEvent({required this.surface, required this.enabled});
+
+  final String surface;
+  final bool enabled;
+
+  @override
+  String get eventName => 'home_fit_sort_changed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'surface': surface, 'enabled': enabled ? 1 : 0};
+  }
+}
+
+class HomeFitIconsPreviewToggledEvent extends AnalyticsEvent {
+  const HomeFitIconsPreviewToggledEvent({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  String get eventName => 'home_fit_icons_preview_toggled';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'enabled': enabled ? 1 : 0};
+  }
+}
+
+class HomeFitBadgeShownEvent extends AnalyticsEvent {
+  const HomeFitBadgeShownEvent({required this.scoreBucket});
+
+  final int scoreBucket;
+
+  @override
+  String get eventName => 'home_fit_badge_shown';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'score_bucket': scoreBucket};
+  }
+}
+
 class FieldJankEvent extends AnalyticsEvent {
   const FieldJankEvent({
     required this.screen,

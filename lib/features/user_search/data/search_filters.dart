@@ -78,6 +78,7 @@ class SearchFilters {
     SearchSort.relevance => null,
     SearchSort.latest => 'date_added',
     SearchSort.toplist => 'toplist',
+    SearchSort.homeFit => null,
   };
 
   /// Whether a `<width>x<height>` [resolution] passes these filters. An unknown resolution passes.

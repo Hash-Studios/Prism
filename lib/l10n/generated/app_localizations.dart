@@ -24835,6 +24835,132 @@ abstract class AppLocalizations {
   /// **'Couldn\'t apply the fix. Try again.'**
   String get readabilityApplyFailed;
 
+  /// Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons.
+  ///
+  /// In en, this message translates to:
+  /// **'Fits your Home Screen'**
+  String get homeFitTitle;
+
+  /// Intro text on the Home Screen fit sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a screenshot of your Home Screen. Prism finds your icons and widgets, then shows walls whose busy parts land in the empty spaces first.'**
+  String get homeFitIntro;
+
+  /// Privacy note on the Home Screen fit sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.'**
+  String get homeFitPrivacy;
+
+  /// Button that opens the photo picker to choose a Home Screen screenshot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick screenshot'**
+  String get homeFitPick;
+
+  /// Button to choose a different Home Screen screenshot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick another'**
+  String get homeFitPickAgain;
+
+  /// Help text under the detected grid. Each tap cycles the square through empty, icon and widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a square to fix it: empty, icon or widget.'**
+  String get homeFitFixHint;
+
+  /// Button that saves the Home Screen grid.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get homeFitSave;
+
+  /// Short toast after the grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Screen saved'**
+  String get homeFitSaved;
+
+  /// Button that deletes the saved grid from this phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget my Home Screen'**
+  String get homeFitForget;
+
+  /// Error when the picked image cannot be decoded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read that image. Try another screenshot.'**
+  String get homeFitReadError;
+
+  /// Sort option in the feed settings and search filters: puts walls that suit the user's icons first.
+  ///
+  /// In en, this message translates to:
+  /// **'Fits my Home Screen'**
+  String get homeFitSort;
+
+  /// Subtitle under the feed sort switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls that suit your icons come first'**
+  String get homeFitSortSubtitle;
+
+  /// Row in the feed settings that opens the Home Screen fit sheet when no grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your Home Screen'**
+  String get homeFitSetUp;
+
+  /// Row in the feed settings that opens the Home Screen fit sheet when a grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Change your Home Screen'**
+  String get homeFitChange;
+
+  /// Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.
+  ///
+  /// In en, this message translates to:
+  /// **'{score}% fit'**
+  String homeFitBadge(int score);
+
+  /// Tooltip and screen reader label for the fit badge.
+  ///
+  /// In en, this message translates to:
+  /// **'How well this wall suits your Home Screen icons'**
+  String get homeFitBadgeTooltip;
+
+  /// Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall.
+  ///
+  /// In en, this message translates to:
+  /// **'My icons'**
+  String get homeFitMyIcons;
+
+  /// Screen reader name of an empty square in the Home Screen grid.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty'**
+  String get homeFitCellEmpty;
+
+  /// Screen reader name of a square with an app icon.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get homeFitCellIcon;
+
+  /// Screen reader name of a square covered by a widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Widget'**
+  String get homeFitCellWidget;
+
+  /// Screen reader label of one square in the Home Screen grid. Tapping changes it.
+  ///
+  /// In en, this message translates to:
+  /// **'Row {row}, column {column}: {kind}'**
+  String homeFitCellLabel(int row, int column, String kind);
+
   /// Settings switch that turns readability tips on or off.
   ///
   /// In en, this message translates to:

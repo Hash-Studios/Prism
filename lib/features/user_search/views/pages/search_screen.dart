@@ -17,6 +17,8 @@ import 'package:Prism/core/widgets/home/refreshable_glint_state.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/features/user_search/data/recent_searches_store.dart';
@@ -71,16 +73,22 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _photoPending = false;
   bool isSubmitted = false;
   late bool _showAi;
+  HomeScreenMask? _searchMask;
 
   void _onFeedSettingsChanged() {
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
-    if (showAi == _showAi) return;
+    final usesFit = _filters.sort == SearchSort.homeFit;
+    final mask = usesFit ? HomeFit.mask(_settingsLocal) : null;
+    final fitChanged = usesFit && (mask == null || mask != _searchMask);
+    if (showAi == _showAi && !fitChanged) return;
+    if (usesFit && mask == null) setState(() => _filters = _filters.copyWith(sort: SearchSort.relevance));
+    _searchMask = mask;
     _showAi = showAi;
     if (!mounted || !isSubmitted) return;
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());
     } else if (!_photoPending) {
-      _triggerSearch(_submittedQuery, sourceContext: 'search_ai_setting');
+      _triggerSearch(_submittedQuery, sourceContext: fitChanged ? 'search_fit_setting' : 'search_ai_setting');
     }
   }
 
@@ -109,6 +117,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _triggerSearch(String query, {String? sourceContext, bool fromSuggestion = false}) {
+    _searchMask = _filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
     final String trimmed = query.trim();
     if (trimmed.isEmpty && !_filters.listsWithoutQuery) return;
     _photoResultGeneration++;
@@ -233,8 +242,12 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _openFilters() async {
     final SearchFilters? picked = await showSearchFilterSheet(context, _filters);
     if (picked == null || picked == _filters || !mounted) return;
+    final bool wasHomeFit = _filters.sort == SearchSort.homeFit;
     setState(() => _filters = picked);
     analytics.track(SearchFilterAppliedEvent(filters: picked.activeNames));
+    if (wasHomeFit != (picked.sort == SearchSort.homeFit) && HomeFit.current != null) {
+      analytics.track(HomeFitSortChangedEvent(surface: 'search', enabled: !wasHomeFit));
+    }
     if (_photoPending && _photo == null) return;
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());
@@ -335,6 +348,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<WallpaperSearchPage> _photoResults(PhotoQuery photo, String searchId) async {
+    _searchMask = _filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
     final int resultGeneration = ++_photoResultGeneration;
     if (mounted && _searchId == searchId && resultGeneration == _photoResultGeneration) {
       setState(() => _photo = photo);
