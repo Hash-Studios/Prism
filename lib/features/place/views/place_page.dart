@@ -278,7 +278,9 @@ class _PlaceViewState extends State<_PlaceView> {
                 child: PrismButton(
                   label: context.l10n.coreSetWallpaper,
                   expand: true,
-                  onPressed: () => context.router.push(WallpaperDetailRoute(entity: placeWallFeedItem(canvas, title: context.l10n.placeFinalTitle))),
+                  onPressed: () => context.router.push(
+                    WallpaperDetailRoute(entity: placeWallFeedItem(canvas, title: context.l10n.placeFinalTitle)),
+                  ),
                 ),
               ),
           ],
