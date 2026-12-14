@@ -6,7 +6,7 @@ import {db} from "../common";
 import {weekBounds, weekKey} from "../economy";
 import {
   compactCanvas, compactChunk, freezeCanvas, hourKey, myFinalPixels, PLACE_BASE_COOLDOWN_MS, PLACE_CHUNK_PIXELS,
-  PLACE_HEIGHT, PLACE_PALETTE, PLACE_WIDTH, placeCooldownMs, placeIo, placePixelFor, pixelSlot, renderCanvas,
+  PLACE_CHUNKS, PLACE_HEIGHT, PLACE_PALETTE, PLACE_WIDTH, placeCooldownMs, placeIo, placePixelFor, pixelSlot, renderCanvas,
   purgeFrozenSnapshots, removePlaceOwnership, rollbackArea, runPlaceTick, sendPlacePush,
 } from "../place";
 
@@ -470,13 +470,14 @@ test("the tick still opens this week's canvas when freezing last week fails, the
 
 test("a snapshot's atMs is taken after its read, not at the tick start", emu, async (t) => {
   const {key} = await setup(t);
-  const real = Date.now();
-  let clock = real;
-  t.mock.method(Date, "now", () => (clock += 1_000));
-  await compactCanvas(key, real);
-  t.mock.restoreAll();
-  const snap = (await db.doc(`placeCanvases/${key}/snapshots/${hourKey(real)}_0`).get()).data();
-  assert.ok(snap?.atMs > real, `atMs ${snap?.atMs} should be after the tick start ${real}`);
+  const reads = t.mock.method(admin.firestore.Transaction.prototype, "getAll");
+  const readsSeenByClock: number[] = [];
+  await compactCanvas(key, Date.now(), () => {
+    readsSeenByClock.push(reads.mock.callCount());
+    return Date.now();
+  });
+  // Each chunk's transaction reads first and only then samples the clock for that chunk's atMs.
+  assert.deepEqual(readsSeenByClock, Array.from({length: PLACE_CHUNKS}, (_, i) => i + 1));
 });
 
 test("a long-broken streak gets the base cooldown, a live one the reduced cooldown", emu, async (t) => {
