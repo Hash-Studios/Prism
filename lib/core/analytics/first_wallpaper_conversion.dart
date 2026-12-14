@@ -47,7 +47,9 @@ class FirstWallpaperConversion {
   void markExistingInstall() {
     final SettingsLocalDataSource? settings = _settings();
     if (settings == null || settings.get<bool?>(doneKey) != null) return;
-    unawaited(settings.set(doneKey, settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false)));
+    final bool existing = settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false);
+    // A failed save only means the next launch decides again.
+    unawaited(settings.set(doneKey, existing).catchError((Object _) {}));
   }
 
   @visibleForTesting
@@ -74,7 +76,17 @@ class FirstWallpaperConversion {
     if (settings == null) return;
     _done = true;
     if (settings.get<bool>(doneKey, defaultValue: false)) return;
-    unawaited(settings.set(doneKey, true));
-    unawaited(_track(FirstWallpaperUsedEvent(method: use.method, source: use.source)));
+    unawaited(_record(settings, FirstWallpaperUsedEvent(method: use.method, source: use.source)));
+  }
+
+  /// Sends the event only once the flag is saved, so a failed save can never send it twice. A later use retries.
+  Future<void> _record(SettingsLocalDataSource settings, FirstWallpaperUsedEvent event) async {
+    try {
+      await settings.set(doneKey, true);
+    } catch (_) {
+      _done = false;
+      return;
+    }
+    await _track(event);
   }
 }
