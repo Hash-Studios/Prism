@@ -88,6 +88,23 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
   }
 }
 
+/// [HomeFitBadge] for the Home Screen saved in the app-wide settings. It stays listening while the flag is off, so a
+/// late Remote Config fetch that turns the flag on or off shows or hides the badge.
+class HomeFitSavedBadge extends StatelessWidget {
+  const HomeFitSavedBadge({super.key, required this.thumbnailUrl});
+
+  final String thumbnailUrl;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: personalizedFeedSettingsRevision,
+    builder: (context, _, _) {
+      final HomeScreenMask? mask = HomeFit.current;
+      return mask == null ? const SizedBox.shrink() : HomeFitBadge(thumbnailUrl: thumbnailUrl, mask: mask);
+    },
+  );
+}
+
 /// "82% fit" on the detail page, for the saved Home Screen. Nothing while it loads, when the flag is off, or when the
 /// user has not saved a Home Screen.
 class HomeFitBadge extends StatefulWidget {

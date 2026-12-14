@@ -16,7 +16,6 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/monitoring/field_diagnostics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
-import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/platform/system_accent_channel.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
@@ -81,7 +80,6 @@ import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper
 import 'package:Prism/features/folders/views/widgets/folder_sheet.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
-import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/views/home_fit_views.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/live_photo/views/open_live_photo.dart';
@@ -2848,14 +2846,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ...header,
-          if (HomeFit.enabled)
-            ValueListenableBuilder<int>(
-              valueListenable: personalizedFeedSettingsRevision,
-              builder: (context, _, _) {
-                final mask = HomeFit.current;
-                return mask == null ? const SizedBox.shrink() : HomeFitBadge(thumbnailUrl: thumbnailUrl, mask: mask);
-              },
-            ),
+          HomeFitSavedBadge(thumbnailUrl: thumbnailUrl),
           WallCreditRow(credit: credit),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: PrismSpace.sm),

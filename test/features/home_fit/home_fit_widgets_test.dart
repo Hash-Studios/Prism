@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 
 import '../../support/a11y_guidelines.dart';
 import '../../support/fake_app_analytics.dart';
@@ -424,6 +425,36 @@ void main() {
     await turnOff.future;
     await tester.pump();
     expect(find.text('Fits my Home Screen'), findsNothing);
+  });
+
+  testWidgets('the detail badge shows when a late fetch turns the flag on', (tester) async {
+    await settings.set(HomeFit.maskKey, homeFixtures().first.expected.encode());
+    GetIt.instance.registerSingleton<SettingsLocalDataSource>(settings);
+    addTearDown(() => GetIt.instance.unregister<SettingsLocalDataSource>());
+    WallFitScorer.debugInstance = WallFitScorer(decode: (url, width, aspect) async => wallFrame((y) => y < 0.5));
+    addTearDown(() => WallFitScorer.debugInstance = null);
+    HomeFit.debugOverride = false;
+    await tester.pumpWidget(
+      a11yApp(
+        const Scaffold(
+          body: Center(child: HomeFitSavedBadge(thumbnailUrl: 'late-on')),
+        ),
+      ),
+    );
+    expect(find.byType(HomeFitBadge), findsNothing);
+
+    HomeFit.debugOverride = true;
+    personalizedFeedSettingsRevision.value += 1;
+    await _waitUntil(
+      tester,
+      () => find.byKey(const ValueKey<String>('home-fit-badge')).evaluate().isNotEmpty,
+      reason: 'the badge shows after the flag turns on',
+    );
+
+    HomeFit.debugOverride = false;
+    personalizedFeedSettingsRevision.value += 1;
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('home-fit-badge')), findsNothing);
   });
 
   testWidgets('a score that finishes after the flag turns off shows no badge', (tester) async {
