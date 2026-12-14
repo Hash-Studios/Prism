@@ -37,18 +37,18 @@ class FirstWallpaperConversion {
   void attach() {
     if (_attached) return;
     _attached = true;
-    markExistingInstall();
     AnalyticsRuntime.trackListeners.add(onTracked);
   }
 
   /// The first launch with this class decides once whether the install already existed. A user who finished
   /// onboarding before this version came from no ad we can attribute now, so their next wallpaper does not count.
-  @visibleForTesting
+  /// Call at startup before the first frame, so onboarding in this launch can't make a new install look existing.
   void markExistingInstall() {
     final SettingsLocalDataSource? settings = _settings();
     if (settings == null || settings.get<bool?>(doneKey) != null) return;
     final bool existing = settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false);
-    // A failed save only means the next launch decides again.
+    // A failed save only means the next launch decides again. Until then, an existing install stays excluded.
+    if (existing) _done = true;
     unawaited(settings.set(doneKey, existing).catchError((Object _) {}));
   }
 

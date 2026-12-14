@@ -431,6 +431,8 @@ Future<void> main() async {
       PerformanceProbe.mark('startup.before_di');
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.signIn();
       configureDependencies();
+      // Before the first frame, so onboarding in this launch can't make a new install look existing.
+      FirstWallpaperConversion.instance.markExistingInstall();
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.installFirestore();
       if (Env.localQa) await LocalQaRuntime.installDependenciesAndSession();
       PerformanceProbe.mark('startup.di_ready');

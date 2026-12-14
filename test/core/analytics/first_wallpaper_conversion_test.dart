@@ -1,6 +1,7 @@
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/first_wallpaper_conversion.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +126,17 @@ void main() {
     first.onTracked(setWall(BinaryResultValue.success));
     await pumpEventQueue();
     expect(tracked.single, isA<FirstWallpaperUsedEvent>());
+  });
+
+  test('an existing install stays excluded when saving its mark fails', () async {
+    final _FailOnceStore store = _FailOnceStore();
+    settings = SettingsLocalDataSource(store);
+    store.data[PersistenceKeys.settings(OnboardingV2Keys.onboardedNew)] = true;
+    final FirstWallpaperConversion existing = conversion()..markExistingInstall();
+    await pumpEventQueue();
+    existing.onTracked(setWall(BinaryResultValue.success));
+    await pumpEventQueue();
+    expect(tracked, isEmpty);
   });
 }
 
