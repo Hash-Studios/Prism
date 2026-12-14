@@ -61,6 +61,7 @@ class _PlaceViewState extends State<_PlaceView> {
   PlaceArea? _area;
   Timer? _readyTimer;
   bool _opened = false;
+  int _lastRefusalSeq = 0;
 
   @override
   void dispose() {
@@ -106,18 +107,27 @@ class _PlaceViewState extends State<_PlaceView> {
   Widget build(BuildContext context) {
     return BlocConsumer<PlaceCubit, PlaceState>(
       listenWhen: (PlaceState a, PlaceState b) =>
-          a.refusalSeq != b.refusalSeq || a.nextAt != b.nextAt || a.status != b.status,
+          a.refusalSeq != b.refusalSeq || a.nextAt != b.nextAt || a.status != b.status || a.canvas != b.canvas,
       listener: (BuildContext context, PlaceState state) {
         _scheduleReady(state.nextAt);
+        if ((_selecting || _area != null) && !(state.canvas?.isOpenAt(DateTime.now()) ?? false)) {
+          setState(() {
+            _selecting = false;
+            _area = null;
+          });
+        }
         if (state.status == LoadStatus.success && !_opened) {
           _opened = true;
           placeTrackOpened(widget.source, state.canvas);
         }
-        final PlaceRefusal? refusal = state.refusal;
-        if (refusal != null) {
-          PrismHaptics.error();
-          placeTrackRefused(refusal);
-          toasts.error(_refusalText(context, refusal));
+        if (state.refusalSeq != _lastRefusalSeq) {
+          _lastRefusalSeq = state.refusalSeq;
+          final PlaceRefusal? refusal = state.refusal;
+          if (refusal != null) {
+            PrismHaptics.error();
+            placeTrackRefused(refusal);
+            toasts.error(_refusalText(context, refusal));
+          }
         }
       },
       builder: (BuildContext context, PlaceState state) {
@@ -169,6 +179,7 @@ class _PlaceViewState extends State<_PlaceView> {
   Widget _body(BuildContext context, PlaceState state, PlaceCanvas canvas, {required bool open}) {
     final PlaceCubit cubit = context.read<PlaceCubit>();
     final TextStyle caption = PrismTextStyles.caption(context);
+    final bool selecting = _selecting && open;
     return Column(
       children: <Widget>[
         Padding(
@@ -176,7 +187,7 @@ class _PlaceViewState extends State<_PlaceView> {
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: Text(
-              _selecting
+              selecting
                   ? context.l10n.placeRollbackSelect
                   : state.frozen
                   ? context.l10n.placeCredits(canvas.contributors, canvas.placements)
@@ -189,11 +200,11 @@ class _PlaceViewState extends State<_PlaceView> {
         Expanded(
           child: PlaceCanvasView(
             pixels: state.pixels!,
-            cursor: open && !_selecting ? state.cursor : null,
+            cursor: open && !selecting ? state.cursor : null,
             highlight: state.showMine ? state.mine?.toSet() : null,
             onTapPixel: open ? cubit.select : null,
-            selectingArea: _selecting,
-            area: _area,
+            selectingArea: selecting,
+            area: selecting ? _area : null,
             onArea: (PlaceArea area) => setState(() => _area = area),
           ),
         ),
@@ -202,7 +213,7 @@ class _PlaceViewState extends State<_PlaceView> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.md),
-            child: _selecting
+            child: selecting
                 ? PrismButton(
                     label: context.l10n.placeRollbackAction,
                     expand: true,
@@ -272,7 +283,7 @@ class _PlaceViewState extends State<_PlaceView> {
                     final bool first = state.mine == null;
                     await cubit.toggleMine();
                     final List<int>? found = cubit.state.mine;
-                    if (first && found != null) placeTrackFindMine(found.length);
+                    if (mounted && first && found != null) placeTrackFindMine(found.length);
                   },
                 ),
               ),

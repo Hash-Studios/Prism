@@ -1,8 +1,8 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/features/place/domain/place_canvas.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// An inclusive area of canvas pixels.
@@ -51,7 +51,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
   @override
   void didUpdateWidget(PlaceCanvasView old) {
     super.didUpdateWidget(old);
-    if (!identical(old.pixels, widget.pixels) || old.highlight != widget.highlight) _rebuild();
+    if (!identical(old.pixels, widget.pixels) || !setEquals(old.highlight, widget.highlight)) _rebuild();
   }
 
   void _rebuild() {
@@ -87,6 +87,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
         final double cell = (constraints.maxWidth / placeWidth)
             .clamp(0, constraints.maxHeight / placeHeight)
             .toDouble();
+        if (cell <= 0) return const SizedBox.shrink();
         final Size size = Size(cell * placeWidth, cell * placeHeight);
         final Widget canvas = GestureDetector(
           behavior: HitTestBehavior.opaque,
