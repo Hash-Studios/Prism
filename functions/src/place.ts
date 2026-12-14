@@ -440,7 +440,7 @@ export async function rollbackArea(key: string, area: PlaceArea, hoursAgo: numbe
     const hour = hourKey(targetMs - back * HOUR_MS);
     // A tick that died mid-compaction leaves some chunks of an hour without a snapshot; only a complete hour counts.
     const found = await Promise.all(chunks.map((chunk) => snapshotRef(key, hour, chunk).get()));
-    if (found.every((snap) => snap.exists)) snapshotHour = hour;
+    if (found.every((snap) => snap.exists && int(snap.data()?.atMs, targetMs + 1) <= targetMs)) snapshotHour = hour;
   }
   let changed = 0;
   await db.runTransaction(async (tx) => {
@@ -454,7 +454,9 @@ export async function rollbackArea(key: string, area: PlaceArea, hoursAgo: numbe
       ...(snapshotHour ? [snapshotRef(key, snapshotHour, chunk)] : []))));
     chunks.forEach((chunk, i) => {
       const [chunkSnap, ownersSnap, snap] = reads[i];
-      if (snapshotHour && !snap?.exists) throw new HttpsError("failed-precondition", "The snapshot is incomplete.");
+      if (snapshotHour && (!snap?.exists || int(snap.data()?.atMs, targetMs + 1) > targetMs)) {
+        throw new HttpsError("failed-precondition", "The snapshot is incomplete.");
+      }
       const pixels = compactChunk(chunkSnap.data()?.base, chunkSnap.data()?.d).split("");
       const before = compactChunk(snap?.data()?.base, null);
       const owners: Record<string, string> = {...(ownersSnap.data()?.o ?? {})};

@@ -364,6 +364,23 @@ test("rollback never restores from an hour whose snapshot is missing a chunk", e
   assert.equal((await chunk(0))?.base, before);
 });
 
+test("rollback skips a snapshot taken after targetMs in the same hour", emu, async (t) => {
+  const {key, user, chunk, owners} = await setup(t);
+  const griefer = await user();
+  const hourStart = Math.floor(Date.now() / HOUR) * HOUR;
+  const cleanAt = hourStart - 2 * HOUR + 5 * 60_000;
+  const griefSnapAt = hourStart - HOUR + 5 * 60_000;
+  const rollbackAt = hourStart + 2 * 60_000;
+  await db.collection("placeCanvases").doc(key).update({startsAt: hourStart - 3 * HOUR, endsAt: hourStart + 2 * HOUR});
+  await compactCanvas(key, cleanAt);
+  await placePixelFor(griefer, {x: 5, y: 12, colour: 4, requestId: req()});
+  await compactCanvas(key, griefSnapAt);
+  const result = await rollbackArea(key, {x0: 0, y0: 10, x1: 9, y1: 14}, 1, "admin", rollbackAt);
+  assert.equal(result.snapshotHour, hourKey(cleanAt));
+  assert.equal((await chunk(0))?.base[pixelSlot(5, 12).offset], "a");
+  assert.equal((await owners(0))[String(pixelSlot(5, 12).offset)], undefined);
+});
+
 test("a failed push is retried by a later tick, once", emu, async (t) => {
   const {key} = await setup(t);
   await db.collection("placeCanvases").doc(key).update({
