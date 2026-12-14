@@ -19,6 +19,7 @@ import {PHOTO_JOB_CLOSURES, PHOTO_JOB_DAILY, removePhotoJobsForAccount} from "./
 import {r2Secrets} from "./r2Storage";
 import {falKey} from "./wallDepth";
 import {tombstoneUnreferencedLiveUploads} from "./wallLive";
+import {removePlaceOwnership} from "./place";
 
 const USERS = "usersv2";
 const COIN_TRANSACTIONS = "coinTransactions";
@@ -157,6 +158,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
   await removeCommentsForAccount(callerUid);
   await removeDesktopSubmissionsForAccount(callerUid);
   await removePhotoJobsForAccount(callerUid);
+  await removePlaceOwnership(callerUid);
 
   // 1. Favourite/private subcollections — same set the client wipes in delete_account_service.dart.
   await db.recursiveDelete(userRef.collection("images"));

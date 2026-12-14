@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test, {type TestContext} from "node:test";
 import {randomUUID} from "node:crypto";
+import * as admin from "firebase-admin";
 import {db} from "../common";
 import {weekBounds, weekKey} from "../economy";
 import {
   compactCanvas, compactChunk, freezeCanvas, hourKey, myFinalPixels, PLACE_BASE_COOLDOWN_MS, PLACE_CHUNK_PIXELS,
   PLACE_HEIGHT, PLACE_PALETTE, PLACE_WIDTH, placeCooldownMs, placeIo, placePixelFor, pixelSlot, renderCanvas,
-  rollbackArea, runPlaceTick, sendPlacePush,
+  purgeFrozenSnapshots, removePlaceOwnership, rollbackArea, runPlaceTick, sendPlacePush,
 } from "../place";
 
 const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
@@ -547,4 +548,97 @@ test("the tick's snapshot atMs counts the time spent on last week before the com
   const atMs = Math.max(...snaps.docs.filter((doc) => doc.id.endsWith("_0")).map((doc) => doc.data().atMs));
   // Two push checks of 300 ms ran before the compaction read the chunk.
   assert.ok(atMs >= start + 600, `atMs ${atMs} should be at least ${start + 600}`);
+});
+
+test("deleting an account blanks its uid in owners and snapshots and keeps colours and other owners", emu, async (t) => {
+  const {key, user, chunk, owners} = await setup(t);
+  const [gone, stays] = await Promise.all([user(), user()]);
+  await placePixelFor(gone, {x: 0, y: 0, colour: 8, requestId: req()});
+  await placePixelFor(stays, {x: 1, y: 0, colour: 18, requestId: req()});
+  await placePixelFor(gone, {x: 0, y: 13, colour: 9, requestId: req()});
+  const now = Date.now();
+  await compactCanvas(key, now);
+  const colours = [(await chunk(0))?.base, (await chunk(1))?.base];
+  const snapPath = `placeCanvases/${key}/snapshots/${hourKey(now)}_0`;
+  // Another canvas that already froze and kept no snapshots is scrubbed too.
+  const other = `1999-W01-${randomUUID().slice(0, 4)}`;
+  t.after(() => db.recursiveDelete(db.collection("placeCanvases").doc(other)));
+  await db.doc(`placeCanvases/${other}`).set({weekKey: other, status: "frozen"});
+  await db.doc(`placeCanvases/${other}/owners/3`).set({o: {"7": gone, "8": stays}});
+
+  await removePlaceOwnership(gone);
+  await removePlaceOwnership(gone);
+
+  assert.deepEqual(await owners(0), {"1": stays});
+  assert.deepEqual(await owners(1), {});
+  assert.deepEqual((await db.doc(snapPath).get()).data()?.owners, {"1": stays});
+  assert.deepEqual((await db.doc(`placeCanvases/${other}/owners/3`).get()).data()?.o, {"8": stays});
+  assert.deepEqual([(await chunk(0))?.base, (await chunk(1))?.base], colours);
+});
+
+test("a rollback after an account deletion restores the colour but not the uid", emu, async (t) => {
+  const {key, user, chunk, owners} = await setup(t);
+  const [gone, other] = await Promise.all([user(), user()]);
+  await placePixelFor(gone, {x: 5, y: 12, colour: 14, requestId: req()});
+  const snapAt = Date.now() - HOUR;
+  await compactCanvas(key, snapAt);
+  await placePixelFor(other, {x: 5, y: 12, colour: 4, requestId: req()});
+  await removePlaceOwnership(gone);
+  await rollbackArea(key, {x0: 5, y0: 12, x1: 5, y1: 12}, 1, "admin", Date.now());
+  const offset = pixelSlot(5, 12).offset;
+  assert.equal((await chunk(0))?.base[offset], "o");
+  assert.equal((await owners(0))[String(offset)], undefined);
+  assert.equal(JSON.stringify(await owners(0)).includes(gone), false);
+});
+
+test("freezing deletes the snapshots, and a later tick deletes leftovers", emu, async (t) => {
+  const {key, user} = await setup(t);
+  const uid = await user();
+  await placePixelFor(uid, {x: 0, y: 0, colour: 8, requestId: req()});
+  await compactCanvas(key, Date.now());
+  t.mock.method(placeIo, "upload", async (object: string) => `https://img.test/${object}`);
+  t.mock.method(placeIo, "pushEnabled", async () => false);
+  const snaps = () => db.collection(`placeCanvases/${key}/snapshots`).get();
+  assert.ok((await snaps()).size > 0);
+  await db.collection("placeCanvases").doc(key).update({endsAt: Date.now() - 1});
+  assert.equal(await freezeCanvas(key, Date.now()), true);
+  assert.equal((await snaps()).size, 0);
+  // A failed purge leaves snapshots behind; the tick removes them, and an open canvas keeps its own.
+  await db.doc(`placeCanvases/${key}/snapshots/leftover_0`).set({base: "a", owners: {"0": uid}, atMs: 1});
+  await runPlaceTick(Date.now());
+  assert.equal((await snaps()).size, 0);
+  await db.collection("placeCanvases").doc(key).update({status: "open"});
+  await db.doc(`placeCanvases/${key}/snapshots/leftover_0`).set({base: "a", owners: {}, atMs: 1});
+  await purgeFrozenSnapshots(key);
+  assert.equal((await snaps()).size, 1);
+});
+
+test("a canvas read that fails after the push claim cannot strand the claim", emu, async (t) => {
+  const {key} = await setup(t);
+  await db.collection("placeCanvases").doc(key).update({
+    status: "frozen", contributors: 3, placements: 3, thumbUrl: "https://img.test/t.png",
+  });
+  await db.doc("placeState/push").delete();
+  t.after(() => db.doc("placeState/push").delete().then(() => undefined));
+  t.mock.method(placeIo, "pushEnabled", async () => true);
+  const sent: Array<{imageUrl?: string; title?: string; body?: string}> = [];
+  t.mock.method(placeIo, "notify", async (payload: {imageUrl?: string; title?: string; body?: string}) => {
+    sent.push(payload);
+    return true;
+  });
+  // Any plain document read now throws; the claim transaction reads through the transaction and is not affected.
+  const guard = t.mock.method(admin.firestore.DocumentReference.prototype, "get", async () => {
+    throw new Error("read failed");
+  });
+  let result: boolean;
+  try {
+    result = await sendPlacePush(key, Date.now());
+  } finally {
+    guard.mock.restore();
+  }
+  assert.equal(result, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].imageUrl, "https://img.test/t.png");
+  assert.match(JSON.stringify(sent[0]), /3/);
+  assert.ok((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs > 0);
 });

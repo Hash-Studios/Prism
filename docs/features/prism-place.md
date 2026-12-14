@@ -30,7 +30,7 @@ Firestore is the Firebase database. A week key is the ID of the canvas for one w
 | `placeCanvases/{weekKey}` | Status (`open` or `frozen`), start and end times. After the freeze, the final pixels, wall and thumbnail URLs, contributor count and placement count. | Anyone |
 | `placeCanvases/{weekKey}/chunks/{0..14}` | `base`: 1,170 letters. `d`: pixels placed since the last compaction, as offset to letter. An offset is the position of a pixel in its chunk. | Anyone |
 | `placeCanvases/{weekKey}/owners/{0..14}` | Offset to user ID of the last placer. | Server only |
-| `placeCanvases/{weekKey}/snapshots/{hour}_{chunk}` | Hourly copy of a chunk and its owners. | Server only |
+| `placeCanvases/{weekKey}/snapshots/{hour}_{chunk}` | Hourly copy of a chunk and its owners. The freeze deletes these for its canvas. | Server only |
 | `placeUsers/{weekKey}_{uid}` | Time of the next allowed placement (`nextAtMs`), count, last request. | The owner |
 | `placeBans/{uid}` | A ban that an admin writes. | Server only |
 | `placeRollbacks` | Audit log of rollbacks. | Server only |
@@ -72,6 +72,7 @@ The `placeTick` function runs at 5 minutes past each hour, in UTC. It does these
 
 1. Freeze an ended canvas. Run the last compaction, make the wall image and thumbnail, and upload both to the R2 preview bucket at `place/{week}/wall.png` and `place/{week}/thumb.png`. Then write the final pixels, URLs, contributor count and placement count in one write.
 2. Send the final wall push, if `prism_place_push_enabled` allows it.
+   Then delete the snapshots of the frozen canvas. They hold user IDs and only a rollback needs them, and a rollback needs an open canvas. If the delete fails, the next tick tries again.
 3. Open this week's canvas, if `prism_place_enabled` is on.
 4. Compact each chunk. Compaction folds the pixels in `d` into `base`.
 5. Write the hourly snapshot of each chunk and its owners.
@@ -82,6 +83,8 @@ The week ends at Monday 00:00 UTC. The hourly job then freezes the ended canvas.
 
 After the freeze, the final wall shows in Drops. It shows credits as counts only, for example "N people placed M pixels". It shows no names.
 
+The counts only include accounts that still exist at the freeze. A deleted account has no `placeUsers` row, so it adds nothing. A wall whose only contributor left can say 0 people. This is accepted.
+
 `findMyPlacePixels(weekKey)` returns the pixel indices of the caller on a frozen canvas. An index is the position of a pixel. The function makes 16 reads (the canvas document plus 15 owner chunks).
 
 ## Abuse and moderation
@@ -91,9 +94,12 @@ After the freeze, the final wall shows in Drops. It shows credits as counts only
 - Bans: an admin writes a ban in `placeBans/{uid}`. A banned user cannot place pixels.
 - Offensive drawings: an admin calls `rollbackPlaceArea` with the week key, an area (`x0`, `y0`, `x1`, `y1`) and `hoursAgo` from 1 to 48. The area and its owners return to the newest hourly snapshot at least that old. The rollback runs in one transaction and writes an audit row. Only an open canvas can roll back.
 - Takedown of a frozen wall: the normal wall takedown does not work, because a final wall has no `walls` document, and rollback refuses a frozen canvas. Do these steps by hand:
-  1. In the Firestore console, open `placeCanvases/{week}`. Set `status` to `removed`. Delete the fields `final`, `wallUrl` and `thumbUrl`. The app then stops showing the wall in Drops and in shared links, the server sends no push for it, and `findMyPlacePixels` refuses it.
-  2. In the Cloudflare dashboard, delete `place/{week}/wall.png` and `place/{week}/thumb.png` from the R2 preview bucket. Then purge both URLs from the Cloudflare cache.
-  3. Mark the content reports for that week as reviewed. Copies that people already saved on their phones cannot be removed.
+  1. In the Firestore console, open `placeCanvases/{week}`. First set `pushClaimAtMs` to any number. This blocks any later push for the canvas. A push that was already claimed may still go out. Check `pushSentAtMs`. A sent push cannot be recalled.
+  2. On the same document, set `status` to `removed`. Delete the fields `final`, `wallUrl` and `thumbUrl`. The app then does not show the wall in Drops or in shared links, and `findMyPlacePixels` refuses it.
+  3. The pixels are also in the public `chunks` documents. Delete every document in the `chunks`, `owners` and `snapshots` subcollections of that canvas. Use the Firestore console, or run `firebase firestore:delete --recursive placeCanvases/{week}/chunks` and the same for `owners` and `snapshots`. Do not run it on the canvas document itself.
+  4. In the Cloudflare dashboard, delete `place/{week}/wall.png` and `place/{week}/thumb.png` from the R2 preview bucket. Then purge both URLs from the Cloudflare cache.
+  5. Mark the content reports for that week as reviewed. Copies that people already saved on their phones cannot be removed.
+- Account deletion: `deleteAccount` removes the user ID from the `owners` documents of every canvas and from every snapshot that still exists. The pixel keeps its colour but has no owner. A later rollback restores the colour with no owner, because the snapshot entry is gone. The cost is one read per canvas, 15 owner reads per canvas, and one read per snapshot document. Only an open week has snapshots, up to 2,520. The scrub writes only the documents that hold the user ID, and it is safe to run again.
 - Reports: reports use the content report flow with contentType `place`. The target is the week key.
 
 ## Guests

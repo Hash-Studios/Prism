@@ -8,6 +8,7 @@ import * as publicFolders from "../publicFolders";
 import * as desktopSubmissions from "../desktopSubmissions";
 import * as photoWallpaper from "../photoWallpaper";
 import * as wallLive from "../wallLive";
+import * as place from "../place";
 import {installFakeDb} from "./fakeDb";
 
 type Options = {
@@ -156,6 +157,9 @@ function fake(t: TestContext, options: Options = {}) {
       log.push("close");
     },
   }));
+  t.mock.method(place, "removePlaceOwnership", async (uid: string) => {
+    log.push(`placeOwnership:${uid}`);
+  });
   t.mock.method(publicFolders, "removeOwnerPublicFolders", async (uid: string) => {
     log.push(`publicFolders:${uid}`);
   });
@@ -186,6 +190,23 @@ function fake(t: TestContext, options: Options = {}) {
 const call = () => deleteAccount.run({
   auth: {uid: "u1", token: {auth_time: Math.floor(Date.now() / 1000)}}, data: {},
 } as unknown as Parameters<typeof deleteAccount.run>[0]);
+
+test("account deletion scrubs the uid from Place owners and snapshots before the profile is anonymized", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("placeOwnership:u1"));
+  assert.ok(log.indexOf("placeOwnership:u1") < log.indexOf("anonymize"));
+});
+
+test("a failed Place scrub keeps the account for a retry", async (t) => {
+  const log = fake(t);
+  t.mock.method(place, "removePlaceOwnership", async () => {
+    throw new Error("place busy");
+  });
+  await assert.rejects(() => call(), /place busy/);
+  assert.equal(log.includes("anonymize"), false);
+  assert.equal(log.includes("auth"), false);
+});
 
 test("deleting an account removes every per-user doc, anonymizes, then deletes the auth user", async (t) => {
   const log = fake(t);

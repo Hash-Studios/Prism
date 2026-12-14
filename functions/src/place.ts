@@ -362,31 +362,49 @@ export async function freezeCanvas(key: string, nowMs: number): Promise<boolean>
     });
     return true;
   });
-  if (frozen) logger.info("place: frozen", {weekKey: key, contributors: totals.contributors});
+  if (frozen) {
+    logger.info("place: frozen", {weekKey: key, contributors: totals.contributors});
+    await purgeFrozenSnapshots(key);
+  }
   return frozen;
+}
+
+/**
+ * Deletes a frozen canvas's hourly snapshots: they hold owner uids and are only needed for rollbacks, which only an open
+ * canvas allows. Never throws. A failure is logged and the next tick tries again, so it is safe to call on every tick.
+ */
+export async function purgeFrozenSnapshots(key: string): Promise<void> {
+  try {
+    if ((await canvasRef(key).get()).data()?.status !== "frozen") return;
+    const snapshots = canvasRef(key).collection("snapshots");
+    if ((await snapshots.limit(1).get()).empty) return;
+    await db.recursiveDelete(snapshots);
+  } catch (err: unknown) {
+    logger.warn("place: could not delete the snapshots of a frozen canvas; the next tick retries.", {weekKey: key, err});
+  }
 }
 
 /** Sends the "final wall is out" push once per canvas, at most once in 6 days, and only with the push flag on. */
 export async function sendPlacePush(key: string, nowMs: number): Promise<boolean> {
   if (!(await placeIo.pushEnabled())) return false;
   const lastRef = db.doc("placeState/push");
-  const claimed = await db.runTransaction(async (tx) => {
+  const claimed = await db.runTransaction(async (tx): Promise<{contributors: number; thumbUrl: string} | null> => {
     const [canvasSnap, lastSnap] = await tx.getAll(canvasRef(key), lastRef);
     const canvas = canvasSnap.data();
     const last = lastSnap.data();
     if (canvas?.status !== "frozen" || int(canvas.contributors, 0) < 1 ||
-      canvas.pushSentAtMs || canvas.pushClaimAtMs) return false;
-    if (nowMs - int(last?.atMs, 0) < PLACE_PUSH_GAP_MS || int(last?.claimAtMs, 0) > nowMs - HOUR_MS) return false;
+      canvas.pushSentAtMs || canvas.pushClaimAtMs) return null;
+    if (nowMs - int(last?.atMs, 0) < PLACE_PUSH_GAP_MS || int(last?.claimAtMs, 0) > nowMs - HOUR_MS) return null;
     tx.update(canvasRef(key), {pushClaimAtMs: nowMs});
     tx.set(lastRef, {claimAtMs: nowMs, claimWeekKey: key}, {merge: true});
-    return true;
+    // Read here, in the same transaction: a second read after the claim could fail and leave the claim stuck forever.
+    return {contributors: int(canvas.contributors, 0), thumbUrl: str(canvas.thumbUrl)};
   });
   if (!claimed) return false;
-  const canvas = (await canvasRef(key).get()).data() ?? {};
   const delivered = await placeIo.notify({
-    ...notificationCopyPayload({kind: "placeWallReady", contributors: int(canvas.contributors, 0)}),
+    ...notificationCopyPayload({kind: "placeWallReady", contributors: claimed.contributors}),
     data: {route: "place", week_key: key},
-    imageUrl: str(canvas.thumbUrl) || undefined,
+    imageUrl: claimed.thumbUrl || undefined,
     modifier: "all",
     channelId: "drops",
     fcmTarget: {topic: "drops"},
@@ -428,6 +446,8 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
     try {
       await freezeCanvas(candidate, nowMs);
       await sendPlacePush(candidate, nowMs);
+      // Also retries a purge that failed when the canvas froze. A frozen canvas keeps no snapshots.
+      await purgeFrozenSnapshots(candidate);
     } catch (err: unknown) {
       logger.error("place: freeze or push failed", {weekKey: candidate, err});
       failed ??= err;
@@ -527,6 +547,58 @@ export const rollbackPlaceArea = onCall({...ADMIN_CALLABLE, region: US_REGION, c
     const hoursAgo = intIn(field(data, "hoursAgo"), 1, PLACE_ROLLBACK_MAX_HOURS, "hoursAgo");
     return rollbackArea(key, {x0, y0, x1, y1}, hoursAgo, uid, Date.now());
   });
+
+/**
+ * Account deletion: removes the uid from every canvas's owners docs and snapshots, so the pixels keep their colours but
+ * no owner. Safe to run again. Cost: one read per canvas, 15 per canvas for owners, plus every snapshot doc that exists
+ * (frozen canvases keep none; an open week holds up to 24 x 7 x 15). Writes only the docs that hold the uid.
+ */
+export async function removePlaceOwnership(uid: string): Promise<void> {
+  if (!uid) return;
+  const writer = db.bulkWriter();
+  const failures: unknown[] = [];
+  const scrub = (ref: admin.firestore.DocumentReference, fieldName: string, map: unknown) => {
+    const offsets = Object.entries((map ?? {}) as Record<string, unknown>).filter(([, owner]) => owner === uid).map(([offset]) => offset);
+    if (!offsets.length) return;
+    const data: Record<string, unknown> = {};
+    for (const offset of offsets) data[`${fieldName}.${offset}`] = admin.firestore.FieldValue.delete();
+    // A snapshot deleted at a freeze meanwhile is already clean: not found counts as done.
+    writer.update(ref, data).catch((err: unknown) => {
+      if ((err as {code?: unknown} | null)?.code !== 5) failures.push(err);
+    });
+  };
+  try {
+    const canvases = await db.collection(CANVASES).select().get();
+    for (const canvas of canvases.docs) {
+      // Owners change with every placement, so each one is scrubbed in a transaction: a pixel someone else just took
+      // keeps its new owner. This also runs before the snapshots are listed, so a compaction that copied the old
+      // owners commits first and its snapshot is in the list below.
+      for (let chunk = 0; chunk < PLACE_CHUNKS; chunk += 1) {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ownersRef(canvas.id, chunk));
+          const o = (snap.data()?.o ?? {}) as Record<string, unknown>;
+          const offsets = Object.keys(o).filter((offset) => o[offset] === uid);
+          if (!offsets.length) return;
+          const data: Record<string, unknown> = {};
+          for (const offset of offsets) data[`o.${offset}`] = admin.firestore.FieldValue.delete();
+          tx.update(snap.ref, data);
+        });
+      }
+      const snapshots = canvasRef(canvas.id).collection("snapshots");
+      let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
+      for (;;) {
+        const base = snapshots.orderBy(admin.firestore.FieldPath.documentId()).select("owners").limit(300);
+        const page = await (cursor ? base.startAfter(cursor) : base).get();
+        page.docs.forEach((snap) => scrub(snap.ref, "owners", snap.data().owners));
+        if (page.size < 300) break;
+        cursor = page.docs[page.size - 1];
+      }
+    }
+  } finally {
+    await writer.close();
+  }
+  if (failures.length) throw failures[0];
+}
 
 /** The pixel indices (y * 90 + x) that still hold the caller's colour on a frozen canvas. */
 export async function myFinalPixels(key: string, uid: string): Promise<number[]> {
