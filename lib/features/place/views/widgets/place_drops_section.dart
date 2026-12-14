@@ -25,6 +25,7 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
 
   PlaceCanvas? _canvas;
   AppLifecycleListener? _lifecycle;
+  int _loadRequest = 0;
 
   @override
   void initState() {
@@ -43,8 +44,11 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
 
   Future<void> _load() async {
     if (!PlaceConfig.enabled) return;
+    // Mount and resume reads can overlap: only the newest one may apply its result.
+    final int request = ++_loadRequest;
     try {
       final PlaceCanvas? canvas = await getIt<PlaceRepository>().latestFrozen();
+      if (request != _loadRequest) return;
       // No frozen canvas any more means the wall was taken down, so the tile goes away too.
       if (!mounted || (canvas == null && _canvas == null)) return;
       setState(() => _canvas = canvas);

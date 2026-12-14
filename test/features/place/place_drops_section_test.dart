@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -12,10 +14,12 @@ import '../../support/a11y_guidelines.dart';
 class _FakePlaceFirestore extends Fake implements FirestoreClient {
   List<(String, Map<String, dynamic>)> canvases = const <(String, Map<String, dynamic>)>[];
   int queryCalls = 0;
+  List<Completer<void>> gates = <Completer<void>>[];
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
-    queryCalls++;
+    final int call = queryCalls++;
+    if (call < gates.length) await gates[call].future;
     final int take = spec.limit ?? canvases.length;
     final Iterable<(String, Map<String, dynamic>)> rows = canvases.where(
       ((String, Map<String, dynamic>) row) => spec.filters.every((FirestoreFilter f) => row.$2[f.field] == f.value),
@@ -182,5 +186,39 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a slow earlier read cannot overwrite a newer result', (tester) async {
+    PlaceConfig.override = true;
+    Map<String, dynamic> wall(int contributors) => <String, dynamic>{
+      'status': 'frozen',
+      'startsAt': 1000,
+      'endsAt': 2000,
+      'thumbUrl': 'https://img.test/place/2027-W01/thumb.png',
+      'wallUrl': 'https://img.test/place/2027-W01/wall.png',
+      'contributors': contributors,
+      'placements': 45,
+    };
+    final Completer<void> first = Completer<void>();
+    final Completer<void> second = Completer<void>();
+    firestore.gates = <Completer<void>>[first, second];
+    // Both reads return the canvas as it is when they finish, so the older one finishes with the older data.
+    firestore.canvases = <(String, Map<String, dynamic>)>[('2027-W01', wall(12))];
+    await tester.pumpWidget(a11yApp(const Scaffold(body: PlaceDropsSection())));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(firestore.queryCalls, 2);
+
+    // The newer read finishes first and shows 13; the older one, finishing last, must not put 12 back.
+    firestore.canvases = <(String, Map<String, dynamic>)>[('2027-W01', wall(13))];
+    second.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('13'), findsOneWidget);
+    firestore.canvases = <(String, Map<String, dynamic>)>[('2027-W01', wall(12))];
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('13'), findsOneWidget);
+    expect(find.textContaining('12'), findsNothing);
   });
 }
