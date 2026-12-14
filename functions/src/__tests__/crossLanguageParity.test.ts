@@ -5,6 +5,7 @@ import test from "node:test";
 import {DEFAULT_ECONOMY} from "../economy";
 import {LIVE_VIDEO_LIMITS} from "../liveVideo";
 import {MAX_FOLDER_EDITORS} from "../sharedFolders";
+import {PLACE_BAND_ROWS, PLACE_HEIGHT, PLACE_PALETTE, PLACE_WIDTH} from "../place";
 import {TIP_AMOUNTS} from "../tips";
 import {CATEGORY_NAMES} from "../wallCategory";
 import {REQUEST_CATEGORIES} from "../wallRequests";
@@ -85,4 +86,15 @@ test("the iOS widget reloads at the second the Wall of the Day cron fires", () =
   const swift = /rotationSecondOfDay: TimeInterval = (\d+) \* 3_600 \+ (\d+) \* 60/.exec(read("ios/Runner/Shortcuts/Core/PrismWidgetCore.swift"));
   assert.ok(swift, "PrismWidgetCore.swift has no rotationSecondOfDay");
   assert.deepStrictEqual([Number(swift[1]), Number(swift[2])], [Number(cron[2]), Number(cron[1])]);
+});
+
+test("Dart Prism Place size and palette match place.ts", () => {
+  const source = read("lib/features/place/domain/place_canvas.dart");
+  assert.equal(dartInt(source, "placeWidth"), PLACE_WIDTH);
+  assert.equal(dartInt(source, "placeHeight"), PLACE_HEIGHT);
+  assert.equal(dartInt(source, "placeBandRows"), PLACE_BAND_ROWS);
+  const block = /const List<int> placePalette = <int>\[([^\]]*)\];/.exec(source);
+  assert.ok(block, "place_canvas.dart has no placePalette");
+  const dart = [...block[1].matchAll(/0xFF([0-9A-F]{6})/g)].map((m) => `#${m[1]}`);
+  assert.deepStrictEqual(dart, [...PLACE_PALETTE]);
 });

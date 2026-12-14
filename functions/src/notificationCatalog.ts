@@ -46,6 +46,7 @@ export type NotificationCopy =
   | { kind: "wallRequestFilled"; requestText: string }
   | { kind: "drawWinner" }
   | { kind: "wrappedReady"; year: number }
+  | { kind: "placeWallReady"; contributors: number }
   | { kind: "giftReceived"; senderName: string }
   | { kind: "tipReceived"; senderName: string; amount: number; wallTitle: string }
   | { kind: "tipsReceived"; tipCount: number; coins: number }
@@ -381,6 +382,13 @@ export function renderNotificationCopy(
       title: "New Premium Wall for review! 🎉",
       body: `New post by ${copy.artistName} (${copy.artistEmail}) is up for review.`,
     };
+  case "placeWallReady":
+    return {
+      kind: copy.kind,
+      args: {contributors: copy.contributors},
+      title: "Prism Place is a wallpaper now",
+      body: `${copy.contributors} people drew it one pixel at a time. Find your pixels.`,
+    };
   case "custom":
     return {kind: copy.kind, args: {}, title: copy.title, body: copy.body};
   default: {
@@ -460,6 +468,8 @@ export function nativeNotificationLocalization(
   if (kind === "wallsReleasedForArtist" || kind === "wallsReleasedForFollowers") return null;
   // A shared folder owner can be on a build without notif_push_folder_activity_* keys, so this copy stays English.
   if (kind === "folderActivity") return null;
+  // Installed builds lack notif_push_place_wall_ready_* resources, so the banner stays English and the inbox localizes.
+  if (kind === "placeWallReady") return null;
 
   const prefix = `notif_push_${kind.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`;
   const stringArg = (key: string): string => String(message.args[key] ?? "");

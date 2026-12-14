@@ -1,0 +1,450 @@
+import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
+import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {onSchedule} from "firebase-functions/v2/scheduler";
+import {ADMIN_CALLABLE, db, int, str, US_REGION} from "./common";
+import {isAdminCaller} from "./adminConfig";
+import {isValidRequestId} from "./coinsCallables";
+import {weekBounds, weekKey} from "./economy";
+import {notificationCopyPayload} from "./notificationCatalog";
+import {sendNotification, type NotificationPayload} from "./notificationHelper";
+import {R2Storage, r2Env, r2Secrets} from "./r2Storage";
+
+/*
+ * Prism Place: one shared pixel canvas a week. Firestore shape:
+ *   placeCanvases/{weekKey}                   meta: status open | frozen, startsAt, endsAt, and after the freeze the
+ *                                             final pixels, the wall urls and the credit counts. Anyone may read.
+ *   placeCanvases/{weekKey}/chunks/{0..14}    one band of 13 rows: `base` (1,170 palette letters) and `d`, the
+ *                                             pixels placed since the last compaction, keyed by offset. Anyone may read.
+ *   placeCanvases/{weekKey}/owners/{0..14}    `o`: offset -> uid of the last placer. Server only.
+ *   placeCanvases/{weekKey}/snapshots/{hour}_{chunk}  hourly copy of a compacted chunk and its owners. Server only.
+ *   placeUsers/{weekKey}_{uid}                one placer's cooldown and last request. The owner may read it.
+ *   placeBans/{uid}                           an admin-written ban from Place. Server only.
+ * A placement writes `d.{offset}` and `o.{offset}` without reading the chunk, so placements never contend on the band
+ * they draw in. Only the placer's own doc is read and written, which keeps the cooldown exact under retries.
+ */
+
+export const PLACE_WIDTH = 90;
+export const PLACE_HEIGHT = 195;
+export const PLACE_BAND_ROWS = 13;
+export const PLACE_CHUNKS = PLACE_HEIGHT / PLACE_BAND_ROWS;
+export const PLACE_CHUNK_PIXELS = PLACE_WIDTH * PLACE_BAND_ROWS;
+/** The final wall is the canvas at 16x, nearest neighbour: 1440 x 3120, a 19.5:9 QHD+ phone screen. */
+export const PLACE_WALL_SCALE = 16;
+export const PLACE_THUMB_SCALE = 4;
+/** 24 colours, stored as the letters `a` to `x`. Index 0 is the blank canvas. Mirrored in place_canvas.dart. */
+export const PLACE_PALETTE = [
+  "#FFFFFF", "#D4D7DD", "#8A8F98", "#3F434A", "#111214", "#6B3E2E", "#B9773E", "#FFD8B1",
+  "#E5243B", "#FF6B6B", "#FF8A00", "#FFC93C", "#FFF3A3", "#9BE15D", "#2DB34A", "#0B6E4F",
+  "#2EC4B6", "#7FDBFF", "#1E88E5", "#243B8F", "#7B61FF", "#B04BD6", "#FF6FB5", "#FFB3D9",
+] as const;
+export const PLACE_BASE_COOLDOWN_MS = 180_000;
+export const PLACE_MIN_ACCOUNT_AGE_MS = 24 * 60 * 60 * 1000;
+export const PLACE_ROLLBACK_MAX_HOURS = 48;
+const PLACE_PUSH_GAP_MS = 6 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 3_600_000;
+const FLAG_CACHE_MS = 60_000;
+const BLANK = "a";
+const WEEK_KEY = /^\d{4}-W\d{2}$/;
+
+const CANVASES = "placeCanvases";
+const USERS = "placeUsers";
+const BANS = "placeBans";
+
+export type PlaceRefusal =
+  | "place_disabled" | "place_guest" | "place_too_new" | "place_banned" | "place_closed" | "place_cooldown";
+export type PlaceResponse =
+  | {ok: true; nextAtMs: number; cooldownMs: number; x: number; y: number; colour: number; duplicate: boolean}
+  | {ok: false; reason: PlaceRefusal; nextAtMs?: number};
+
+/**
+ * The wait after a placement. Coins, Pro, purchases and ads never shorten it: a pixel cannot be bought. Only the daily
+ * streak does, by 15 s at 7 days and by 30 s at 30 days, so a 30 day streak places at most 1.2 times as often.
+ */
+export function placeCooldownMs(streakDays: number): number {
+  if (streakDays >= 30) return PLACE_BASE_COOLDOWN_MS - 30_000;
+  if (streakDays >= 7) return PLACE_BASE_COOLDOWN_MS - 15_000;
+  return PLACE_BASE_COOLDOWN_MS;
+}
+
+export const colourLetter = (index: number): string => String.fromCharCode(97 + index);
+const isLetter = (value: unknown): value is string =>
+  typeof value === "string" && value.length === 1 && value >= "a" && value <= colourLetter(PLACE_PALETTE.length - 1);
+export const letterIndex = (letter: string): number => isLetter(letter) ? letter.charCodeAt(0) - 97 : 0;
+
+export function pixelSlot(x: number, y: number): {chunk: number; offset: number} {
+  return {chunk: Math.floor(y / PLACE_BAND_ROWS), offset: (y % PLACE_BAND_ROWS) * PLACE_WIDTH + x};
+}
+
+/** `base` with the overlay `d` applied. A short or missing base is blank. */
+export function compactChunk(base: unknown, overlay: unknown): string {
+  const raw = typeof base === "string" ? base : "";
+  const pixels = Array.from({length: PLACE_CHUNK_PIXELS}, (_, i) => isLetter(raw[i]) ? raw[i] : BLANK);
+  if (overlay && typeof overlay === "object") {
+    for (const [key, value] of Object.entries(overlay as Record<string, unknown>)) {
+      const offset = Number(key);
+      if (Number.isInteger(offset) && offset >= 0 && offset < PLACE_CHUNK_PIXELS && isLetter(value)) pixels[offset] = value;
+    }
+  }
+  return pixels.join("");
+}
+
+export function hourKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 13).replace(/[-T]/g, "");
+}
+
+function intIn(value: unknown, min: number, max: number, name: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new HttpsError("invalid-argument", `${name} is invalid.`);
+  }
+  return value;
+}
+
+function weekKeyArg(value: unknown): string {
+  if (typeof value !== "string" || !WEEK_KEY.test(value)) throw new HttpsError("invalid-argument", "weekKey is invalid.");
+  return value;
+}
+
+const canvasRef = (key: string) => db.collection(CANVASES).doc(key);
+const chunkRef = (key: string, chunk: number) => canvasRef(key).collection("chunks").doc(String(chunk));
+const ownersRef = (key: string, chunk: number) => canvasRef(key).collection("owners").doc(String(chunk));
+const snapshotRef = (key: string, hour: string, chunk: number) =>
+  canvasRef(key).collection("snapshots").doc(`${hour}_${chunk}`);
+
+let flagCache: {at: number; key: string; value: Promise<boolean>} | undefined;
+
+function remoteFlag(key: string): Promise<boolean> {
+  if (flagCache && flagCache.key === key && Date.now() - flagCache.at <= FLAG_CACHE_MS) return flagCache.value;
+  const value = admin.remoteConfig().getTemplate().then((template) => {
+    const raw = (template.parameters?.[key]?.defaultValue as {value?: string} | undefined)?.value;
+    return ["true", "1"].includes(str(raw).toLowerCase());
+  }, (err: unknown) => {
+    logger.warn("place: could not read a Remote Config flag; treating it as off.", {key, err});
+    return false;
+  });
+  flagCache = {at: Date.now(), key, value};
+  return value;
+}
+
+/** Overridable in tests. */
+export const placeIo = {
+  /** Remote Config `prism_place_enabled`. Missing or unreadable means off. */
+  enabled: (): Promise<boolean> => remoteFlag("prism_place_enabled"),
+  /** Remote Config `prism_place_push_enabled`. Missing or unreadable means off. */
+  pushEnabled: (): Promise<boolean> => remoteFlag("prism_place_push_enabled"),
+  async account(uid: string): Promise<{createdMs: number; member: boolean}> {
+    const user = await admin.auth().getUser(uid);
+    return {
+      createdMs: Date.parse(user.metadata.creationTime),
+      member: user.emailVerified === true && !user.disabled &&
+        user.providerData.some((provider) => !!provider.providerId && provider.providerId !== "anonymous"),
+    };
+  },
+  /** Stores a public image and returns its url. */
+  async upload(object: string, bytes: Buffer): Promise<string> {
+    const base = r2Env("R2_PREVIEW_BASE_URL")?.replace(/\/$/, "");
+    if (!base) throw new Error("place: R2_PREVIEW_BASE_URL is not set.");
+    await new R2Storage().put("preview", object, bytes, {}, "image/png");
+    return `${base}/${object}`;
+  },
+  notify: (payload: NotificationPayload): Promise<boolean> => sendNotification(payload),
+};
+
+function signedInUid(request: CallableRequest<unknown>): string {
+  const uid = request.auth?.uid?.trim() ?? "";
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in to use Prism Place.");
+  return uid;
+}
+
+function field(data: unknown, name: string): unknown {
+  return data && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
+}
+
+const isOpenAt = (canvas: admin.firestore.DocumentData | undefined, nowMs: number): boolean =>
+  canvas?.status === "open" && int(canvas.startsAt, 0) <= nowMs && nowMs < int(canvas.endsAt, 0);
+
+export async function placePixelFor(uid: string, data: unknown): Promise<PlaceResponse> {
+  const x = intIn(field(data, "x"), 0, PLACE_WIDTH - 1, "x");
+  const y = intIn(field(data, "y"), 0, PLACE_HEIGHT - 1, "y");
+  const colour = intIn(field(data, "colour"), 0, PLACE_PALETTE.length - 1, "colour");
+  const requestId = field(data, "requestId");
+  if (!isValidRequestId(requestId)) throw new HttpsError("invalid-argument", "requestId is invalid.");
+  if (!(await placeIo.enabled())) return {ok: false, reason: "place_disabled"};
+
+  const account = await placeIo.account(uid);
+  if (!account.member) return {ok: false, reason: "place_guest"};
+  if (!Number.isFinite(account.createdMs) || Date.now() - account.createdMs < PLACE_MIN_ACCOUNT_AGE_MS) {
+    return {ok: false, reason: "place_too_new"};
+  }
+
+  const key = weekKey(Date.now());
+  const {chunk, offset} = pixelSlot(x, y);
+  const meRef = db.collection(USERS).doc(`${key}_${uid}`);
+  let response: PlaceResponse = {ok: false, reason: "place_closed"};
+  await db.runTransaction(async (tx) => {
+    const [canvasSnap, meSnap, userSnap, banSnap, barrierSnap] = await tx.getAll(
+      canvasRef(key), meRef, db.collection("usersv2").doc(uid), db.collection(BANS).doc(uid),
+      db.collection("creatorDeletionState").doc(uid));
+    const nowMs = Date.now();
+    const me = meSnap.data();
+    if (me && me.lastRequestId === requestId) {
+      const last = me.last ?? {};
+      if (last.x !== x || last.y !== y || last.colour !== colour) {
+        throw new HttpsError("already-exists", "requestId was used for another pixel.");
+      }
+      response = {ok: true, nextAtMs: int(me.nextAtMs, nowMs), cooldownMs: int(me.cooldownMs, PLACE_BASE_COOLDOWN_MS),
+        x, y, colour, duplicate: true};
+      return;
+    }
+    const user = userSnap.data();
+    if (!user || user.deleted === true || barrierSnap.data()?.closed === true) {
+      response = {ok: false, reason: "place_guest"};
+      return;
+    }
+    if (banSnap.exists) {
+      response = {ok: false, reason: "place_banned"};
+      return;
+    }
+    if (!isOpenAt(canvasSnap.data(), nowMs)) {
+      response = {ok: false, reason: "place_closed"};
+      return;
+    }
+    const nextAt = int(me?.nextAtMs, 0);
+    if (nowMs < nextAt) {
+      response = {ok: false, reason: "place_cooldown", nextAtMs: nextAt};
+      return;
+    }
+    const coinState = user.coinState && typeof user.coinState === "object" ? user.coinState : {};
+    const cooldownMs = placeCooldownMs(int(coinState.streakCount, 0));
+    const nextAtMs = nowMs + cooldownMs;
+    tx.set(chunkRef(key, chunk), {d: {[String(offset)]: colourLetter(colour)}}, {merge: true});
+    tx.set(ownersRef(key, chunk), {o: {[String(offset)]: uid}}, {merge: true});
+    tx.set(meRef, {
+      uid, weekKey: key, count: int(me?.count, 0) + 1, nextAtMs, cooldownMs, lastRequestId: requestId,
+      last: {x, y, colour, atMs: nowMs}, ...(me ? {} : {firstAtMs: nowMs}),
+    });
+    response = {ok: true, nextAtMs, cooldownMs, x, y, colour, duplicate: false};
+  });
+  return response;
+}
+
+export const placePixel = onCall({region: US_REGION, cors: true},
+  (request: CallableRequest<unknown>) => placePixelFor(signedInUid(request), request.data));
+
+/** Folds each chunk's overlay into its base and copies the result, with its owners, to this hour's snapshot. */
+export async function compactCanvas(key: string, nowMs: number): Promise<void> {
+  const hour = hourKey(nowMs);
+  for (let chunk = 0; chunk < PLACE_CHUNKS; chunk += 1) {
+    await db.runTransaction(async (tx) => {
+      const [chunkSnap, ownersSnap] = await tx.getAll(chunkRef(key, chunk), ownersRef(key, chunk));
+      const data = chunkSnap.data() ?? {};
+      const base = compactChunk(data.base, data.d);
+      tx.set(chunkRef(key, chunk), {base, d: {}});
+      tx.set(snapshotRef(key, hour, chunk), {base, owners: ownersSnap.data()?.o ?? {}, atMs: nowMs});
+    });
+  }
+}
+
+/** The 17,550 palette letters of the canvas, top row first. */
+export async function readCanvasPixels(key: string): Promise<string> {
+  const snaps = await db.getAll(...Array.from({length: PLACE_CHUNKS}, (_, chunk) => chunkRef(key, chunk)));
+  return snaps.map((snap) => compactChunk(snap.data()?.base, snap.data()?.d)).join("");
+}
+
+/** A PNG of `pixels` at `scale` with nearest-neighbour scaling, so every canvas pixel is a sharp square. */
+export async function renderCanvas(pixels: string, scale: number): Promise<Buffer> {
+  const {default: sharp} = await import("sharp");
+  const raw = Buffer.alloc(PLACE_WIDTH * PLACE_HEIGHT * 3);
+  for (let i = 0; i < PLACE_WIDTH * PLACE_HEIGHT; i += 1) {
+    const hex = PLACE_PALETTE[letterIndex(pixels[i] ?? BLANK)];
+    raw[i * 3] = parseInt(hex.slice(1, 3), 16);
+    raw[i * 3 + 1] = parseInt(hex.slice(3, 5), 16);
+    raw[i * 3 + 2] = parseInt(hex.slice(5, 7), 16);
+  }
+  return sharp(raw, {raw: {width: PLACE_WIDTH, height: PLACE_HEIGHT, channels: 3}})
+    .resize(PLACE_WIDTH * scale, PLACE_HEIGHT * scale, {kernel: "nearest"})
+    .png()
+    .toBuffer();
+}
+
+/**
+ * Freezes a canvas whose week ended: a last compaction, the render, the upload, then one write that sets the final
+ * pixels, the urls and the credit counts. A retry repeats only what did not finish; the uploads overwrite themselves.
+ */
+export async function freezeCanvas(key: string, nowMs: number): Promise<boolean> {
+  const meta = (await canvasRef(key).get()).data();
+  if (meta?.status !== "open" || nowMs < int(meta.endsAt, 0)) return false;
+  await compactCanvas(key, nowMs);
+  const pixels = await readCanvasPixels(key);
+  const [wall, thumb] = await Promise.all([renderCanvas(pixels, PLACE_WALL_SCALE), renderCanvas(pixels, PLACE_THUMB_SCALE)]);
+  const [wallUrl, thumbUrl] = await Promise.all([
+    placeIo.upload(`place/${key}/wall.png`, wall),
+    placeIo.upload(`place/${key}/thumb.png`, thumb),
+  ]);
+  const placers = db.collection(USERS).where("weekKey", "==", key);
+  const totals = (await placers.aggregate({
+    contributors: admin.firestore.AggregateField.count(),
+    placements: admin.firestore.AggregateField.sum("count"),
+  }).get()).data();
+  const frozen = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(canvasRef(key))).data();
+    if (current?.status !== "open") return false;
+    tx.update(canvasRef(key), {
+      status: "frozen", frozenAtMs: nowMs, final: pixels, wallUrl, thumbUrl,
+      wallWidth: PLACE_WIDTH * PLACE_WALL_SCALE, wallHeight: PLACE_HEIGHT * PLACE_WALL_SCALE,
+      contributors: int(totals.contributors, 0), placements: int(totals.placements, 0),
+    });
+    return true;
+  });
+  if (frozen) logger.info("place: frozen", {weekKey: key, contributors: totals.contributors});
+  return frozen;
+}
+
+/** Sends the "final wall is out" push once per canvas, at most once in 6 days, and only with the push flag on. */
+export async function sendPlacePush(key: string, nowMs: number): Promise<boolean> {
+  if (!(await placeIo.pushEnabled())) return false;
+  const lastRef = db.doc("placeState/push");
+  const claimed = await db.runTransaction(async (tx) => {
+    const [canvasSnap, lastSnap] = await tx.getAll(canvasRef(key), lastRef);
+    const canvas = canvasSnap.data();
+    if (canvas?.status !== "frozen" || canvas.pushSentAtMs || canvas.pushClaimAtMs > nowMs - HOUR_MS) return false;
+    if (nowMs - int(lastSnap.data()?.atMs, 0) < PLACE_PUSH_GAP_MS) return false;
+    tx.update(canvasRef(key), {pushClaimAtMs: nowMs});
+    return true;
+  });
+  if (!claimed) return false;
+  const canvas = (await canvasRef(key).get()).data() ?? {};
+  const delivered = await placeIo.notify({
+    ...notificationCopyPayload({kind: "placeWallReady", contributors: int(canvas.contributors, 0)}),
+    data: {route: "place", week_key: key},
+    imageUrl: str(canvas.thumbUrl) || undefined,
+    modifier: "all",
+    channelId: "drops",
+    fcmTarget: {topic: "drops"},
+    collapseKey: `place_${key}`,
+    docId: `place_${key}`,
+    scoreKind: "drop",
+  }).catch((err: unknown) => {
+    logger.error("place: push failed", {weekKey: key, err});
+    return false;
+  });
+  if (!delivered) {
+    await canvasRef(key).update({pushClaimAtMs: admin.firestore.FieldValue.delete()});
+    return false;
+  }
+  await canvasRef(key).update({pushSentAtMs: nowMs});
+  await lastRef.set({atMs: nowMs, weekKey: key});
+  return true;
+}
+
+/** Hourly: freeze ended canvases, open this week's canvas while the flag is on, then compact and snapshot it. */
+export async function runPlaceTick(nowMs: number): Promise<void> {
+  const {start, end} = weekBounds(nowMs);
+  const key = weekKey(nowMs);
+  for (const candidate of [weekKey(start - 1), key]) {
+    if (await freezeCanvas(candidate, nowMs)) await sendPlacePush(candidate, nowMs);
+  }
+  if (await placeIo.enabled()) {
+    await db.runTransaction(async (tx) => {
+      if ((await tx.get(canvasRef(key))).exists) return;
+      tx.create(canvasRef(key), {
+        weekKey: key, status: "open", startsAt: nowMs, endsAt: end, width: PLACE_WIDTH, height: PLACE_HEIGHT,
+        createdAtMs: nowMs,
+      });
+    });
+  }
+  if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs);
+}
+
+export const placeTick = onSchedule(
+  // us-central1, next to the nam5 database; the app calls the Place callables there too.
+  {schedule: "5 * * * *", region: US_REGION, timeZone: "UTC", retryCount: 1, timeoutSeconds: 300, cpu: "gcf_gen1",
+    memory: "512MiB", secrets: r2Secrets},
+  async () => {
+    await runPlaceTick(Date.now());
+  },
+);
+
+export interface PlaceArea {x0: number; y0: number; x1: number; y1: number}
+
+/**
+ * Puts every pixel in `area` (inclusive) back to the newest snapshot at least `hoursAgo` old, owners included, in one
+ * transaction. With no snapshot that old the area goes blank. Only an open canvas rolls back.
+ */
+export async function rollbackArea(key: string, area: PlaceArea, hoursAgo: number, by: string, nowMs: number):
+  Promise<{changed: number; snapshotHour: string | null}> {
+  const first = Math.floor(area.y0 / PLACE_BAND_ROWS);
+  const last = Math.floor(area.y1 / PLACE_BAND_ROWS);
+  const chunks = Array.from({length: last - first + 1}, (_, i) => first + i);
+  const targetMs = nowMs - hoursAgo * HOUR_MS;
+  // The tick can miss an hour, so look back up to 6 hours past the target.
+  let snapshotHour: string | null = null;
+  for (let back = 0; back <= 6 && snapshotHour === null; back += 1) {
+    const hour = hourKey(targetMs - back * HOUR_MS);
+    if ((await snapshotRef(key, hour, first).get()).exists) snapshotHour = hour;
+  }
+  let changed = 0;
+  await db.runTransaction(async (tx) => {
+    changed = 0;
+    const canvas = (await tx.get(canvasRef(key))).data();
+    if (!isOpenAt(canvas, nowMs)) throw new HttpsError("failed-precondition", "The canvas is not open.");
+    if (snapshotHour === null && int(canvas?.startsAt, 0) <= targetMs) {
+      throw new HttpsError("failed-precondition", "No snapshot is that old.");
+    }
+    const reads = await Promise.all(chunks.map((chunk) => tx.getAll(chunkRef(key, chunk), ownersRef(key, chunk),
+      ...(snapshotHour ? [snapshotRef(key, snapshotHour, chunk)] : []))));
+    chunks.forEach((chunk, i) => {
+      const [chunkSnap, ownersSnap, snap] = reads[i];
+      if (snapshotHour && !snap?.exists) throw new HttpsError("failed-precondition", "The snapshot is incomplete.");
+      const pixels = compactChunk(chunkSnap.data()?.base, chunkSnap.data()?.d).split("");
+      const before = compactChunk(snap?.data()?.base, null);
+      const owners: Record<string, string> = {...(ownersSnap.data()?.o ?? {})};
+      const oldOwners: Record<string, string> = snap?.data()?.owners ?? {};
+      for (let y = Math.max(area.y0, chunk * PLACE_BAND_ROWS); y <= Math.min(area.y1, (chunk + 1) * PLACE_BAND_ROWS - 1); y += 1) {
+        for (let x = area.x0; x <= area.x1; x += 1) {
+          const offset = pixelSlot(x, y).offset;
+          if (pixels[offset] !== before[offset]) changed += 1;
+          pixels[offset] = before[offset];
+          if (oldOwners[offset]) owners[offset] = oldOwners[offset];
+          else delete owners[offset];
+        }
+      }
+      tx.set(chunkRef(key, chunk), {base: pixels.join(""), d: {}});
+      tx.set(ownersRef(key, chunk), {o: owners});
+    });
+    tx.create(db.collection("placeRollbacks").doc(), {weekKey: key, area, hoursAgo, snapshotHour, by, atMs: nowMs, changed});
+  });
+  logger.info("place: rolled back", {weekKey: key, area, hoursAgo, snapshotHour, changed});
+  return {changed, snapshotHour};
+}
+
+export const rollbackPlaceArea = onCall({...ADMIN_CALLABLE, region: US_REGION, cors: true},
+  async (request: CallableRequest<unknown>) => {
+    const uid = signedInUid(request);
+    if (!(await isAdminCaller(request.auth))) throw new HttpsError("permission-denied", "Admins only.");
+    const data = request.data;
+    const key = weekKeyArg(field(data, "weekKey"));
+    const x0 = intIn(field(data, "x0"), 0, PLACE_WIDTH - 1, "x0");
+    const x1 = intIn(field(data, "x1"), x0, PLACE_WIDTH - 1, "x1");
+    const y0 = intIn(field(data, "y0"), 0, PLACE_HEIGHT - 1, "y0");
+    const y1 = intIn(field(data, "y1"), y0, PLACE_HEIGHT - 1, "y1");
+    const hoursAgo = intIn(field(data, "hoursAgo"), 1, PLACE_ROLLBACK_MAX_HOURS, "hoursAgo");
+    return rollbackArea(key, {x0, y0, x1, y1}, hoursAgo, uid, Date.now());
+  });
+
+/** The pixel indices (y * 90 + x) that still hold the caller's colour on a frozen canvas. */
+export async function myFinalPixels(key: string, uid: string): Promise<number[]> {
+  const canvas = (await canvasRef(key).get()).data();
+  if (canvas?.status !== "frozen") throw new HttpsError("failed-precondition", "The canvas is not frozen yet.");
+  const snaps = await db.getAll(...Array.from({length: PLACE_CHUNKS}, (_, chunk) => ownersRef(key, chunk)));
+  return snaps.flatMap((snap, chunk) => Object.entries(snap.data()?.o ?? {})
+    .filter(([, owner]) => owner === uid)
+    .map(([offset]) => chunk * PLACE_CHUNK_PIXELS + Number(offset)))
+    .sort((a, b) => a - b);
+}
+
+export const findMyPlacePixels = onCall({region: US_REGION, cors: true},
+  async (request: CallableRequest<unknown>) => {
+    const uid = signedInUid(request);
+    return {pixels: await myFinalPixels(weekKeyArg(field(request.data, "weekKey")), uid)};
+  });
