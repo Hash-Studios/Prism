@@ -94,7 +94,7 @@ With the flag off, Prism does not show:
 - the badge,
 - the My icons chip.
 
-Prism also keeps the ranking unchanged. `HomeFit.mask()` returns null when the flag is off. Every entry point checks the flag. Startup can finish before the Remote Config fetch does. When that fetch later turns the flag on or off, `HomeFit.notifyOnActivation` bumps `personalizedFeedSettingsRevision`, so an open feed, search, detail badge and preview update.
+Prism also keeps the ranking unchanged. `HomeFit.mask()` returns null when the flag is off. Every entry point checks the flag. Startup can finish before the Remote Config fetch does. When that fetch later turns the flag on or off and a Home Screen is saved, `HomeFit.notifyOnActivation` bumps `personalizedFeedSettingsRevision`, so an open feed, search, detail badge and preview update. Without a saved Home Screen the flag changes nothing on screen, so the feed does not reload.
 
 ## Analytics
 

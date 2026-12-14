@@ -72,13 +72,24 @@ class HomeFit {
   }
 
   /// Tells open screens when [activation] (a Remote Config fetch that finishes after startup) turns the flag on or off.
+  /// Only a saved mask makes the flag change what a screen shows, so a user without one keeps the feed as it is.
   static void notifyOnActivation(Future<bool> activation) {
     final bool before = enabled;
     unawaited(
       activation.then<void>((_) {
-        if (enabled != before) personalizedFeedSettingsRevision.value += 1;
+        if (enabled != before && _hasSavedMask) personalizedFeedSettingsRevision.value += 1;
       }, onError: (Object _) {}),
     );
+  }
+
+  /// A mask is in the app-wide settings, whatever the flag says.
+  static bool get _hasSavedMask {
+    if (!GetIt.instance.isRegistered<SettingsLocalDataSource>()) return false;
+    try {
+      return GetIt.instance<SettingsLocalDataSource>().get<String>(maskKey, defaultValue: '').isNotEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The saved mask from the app-wide settings, or null when the flag is off, there is none, or the settings are not
