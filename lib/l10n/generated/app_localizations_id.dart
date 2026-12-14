@@ -14,6 +14,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyAd => 'Iklan';
 
   @override
+  String get economyBadgePixelArtist => 'Seniman Piksel';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Pasang satu piksel di Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -90,6 +96,145 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'Tidak dapat memperbarui sematan. Periksa koneksi Anda lalu coba lagi.';
+
+  @override
+  String get hintPrismPlace => 'Ketuk untuk menambahkan piksel kamu ke kanvas bersama minggu ini.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place sekarang jadi wallpaper';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors orang menggambarnya satu piksel demi satu piksel. Temukan piksel kamu.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle =>
+      'Menggambar bersama semua orang, satu piksel sekali waktu. Pada hari Senin, ini menjadi wallpaper.';
+
+  @override
+  String get placePlacePixel => 'Pasang piksel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Piksel berikutnya dalam $time';
+  }
+
+  @override
+  String get placePickPixel => 'Ketuk kanvas untuk memilih piksel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Warna $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'Kanvas piksel bersama. Cubit untuk memperbesar, seret untuk memindahkan, ketuk untuk memilih piksel.';
+
+  @override
+  String get placeSignInToDraw => 'Masuk untuk memasang piksel';
+
+  @override
+  String get placeRefusedCooldown => 'Tunggu sampai timer selesai, lalu pasang piksel berikutnya.';
+
+  @override
+  String get placeRefusedTooNew => 'Akun baru dapat memasang piksel setelah satu hari.';
+
+  @override
+  String get placeRefusedBanned => 'Kamu tidak dapat memasang piksel di Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'Kanvas ini sudah ditutup.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place sedang tidak aktif.';
+
+  @override
+  String get placeRefusedGuest => 'Masuk dengan akun terverifikasi untuk memasang piksel.';
+
+  @override
+  String get placeFailed => 'Piksel kamu gagal dipasang. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get placeLoadFailed => 'Prism Place tidak dapat dimuat';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Berakhir dalam $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'Prism Place minggu ini';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributors orang memasang $placements piksel',
+      one: '1 orang memasang $placements piksel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Temukan piksel saya';
+
+  @override
+  String get placeShowAll => 'Tampilkan semua piksel';
+
+  @override
+  String get placeNoneOfMine => 'Tidak ada piksel kamu di wallpaper akhir.';
+
+  @override
+  String placeMineCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piksel kamu ada di wallpaper',
+      one: '1 piksel kamu ada di wallpaper',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Laporkan kanvas ini';
+
+  @override
+  String get placeRollbackTitle => 'Kembalikan sebuah area';
+
+  @override
+  String get placeRollbackBody => 'Mengembalikan piksel di area yang dipilih ke keadaan semula.';
+
+  @override
+  String get placeRollbackSelect => 'Seret di kanvas untuk memilih area';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours jam lalu', one: '1 jam lalu');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Kembalikan';
+
+  @override
+  String placeRollbackDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count piksel dikembalikan',
+      one: '1 piksel dikembalikan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'Area ini gagal dikembalikan. Coba waktu yang lebih awal.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

@@ -101,6 +101,7 @@ Future<PageRouteInfo?> routeForPageLink(
     DeepLinkPageTarget.creators => CreatorsRoute(source: 'link'),
     DeepLinkPageTarget.foldersDiscover => FoldersDiscoverRoute(source: 'link'),
     DeepLinkPageTarget.wrapped => PrismWrappedRoute(source: wrappedSourceFrom(intent.source)),
+    DeepLinkPageTarget.place => PlaceRoute(source: intent.source),
     DeepLinkPageTarget.uploadInput => _inputRoute(DeepLinkInputWorkflow.uploadWall),
     DeepLinkPageTarget.editWallInput => _inputRoute(DeepLinkInputWorkflow.editWall),
     DeepLinkPageTarget.review => ReviewRoute(),

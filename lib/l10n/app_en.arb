@@ -1,6 +1,14 @@
 {
   "economyAd": "Ad",
   "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "economyBadgePixelArtist": "Pixel Artist",
+  "@economyBadgePixelArtist": {
+    "description": "Name of the Pixel Artist badge."
+  },
+  "economyBadgePixelArtistDescription": "Place a pixel on Prism Place",
+  "@economyBadgePixelArtistDescription": {
+    "description": "Description of the Pixel Artist badge."
+  },
   "economyWatchAdForCoins": "Watch ad for {reward} coins",
   "@economyWatchAdForCoins": {"description": "Offer for the currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "You need {count} more coins.",
@@ -58,6 +66,185 @@
   "favouritePinFailed": "Unable to update the pin. Check your connection and try again.",
   "@favouritePinFailed": {
     "description": "Shown when pinning or unpinning a favourite fails."
+  },
+  "hintPrismPlace": "Tap to add your pixel to this week's shared canvas.",
+  "@hintPrismPlace": {
+    "description": "One-line feature hint, shown once next to the control it names."
+  },
+  "notifPushPlaceWallReadyTitle": "Prism Place is a wallpaper now",
+  "@notifPushPlaceWallReadyTitle": {
+    "description": "Push notification title when the Prism Place wall is ready."
+  },
+  "notifPushPlaceWallReadyBody": "{contributors} people drew it one pixel at a time. Find your pixels.",
+  "@notifPushPlaceWallReadyBody": {
+    "description": "Push notification body when the Prism Place wall is ready.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      }
+    }
+  },
+  "placeTitle": "Prism Place",
+  "@placeTitle": {
+    "description": "Title of the Prism Place feature."
+  },
+  "placeHomeSubtitle": "Draw with everyone, one pixel at a time. On Monday it becomes a wallpaper.",
+  "@placeHomeSubtitle": {
+    "description": "Subtitle on the Prism Place card on Home."
+  },
+  "placePlacePixel": "Place pixel",
+  "@placePlacePixel": {
+    "description": "Button that places the picked pixel."
+  },
+  "placeNextPixelIn": "Next pixel in {time}",
+  "@placeNextPixelIn": {
+    "description": "Cooldown label showing when the next pixel can be placed.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placePickPixel": "Tap the canvas to pick a pixel",
+  "@placePickPixel": {
+    "description": "Hint shown on the canvas until the user picks a pixel."
+  },
+  "placeColourSemantics": "Colour {index}",
+  "@placeColourSemantics": {
+    "description": "Screen reader label for one colour in the palette.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "placeCanvasSemantics": "Shared pixel canvas. Pinch to zoom, drag to move, tap to pick a pixel.",
+  "@placeCanvasSemantics": {
+    "description": "Screen reader label for the shared pixel canvas."
+  },
+  "placeSignInToDraw": "Sign in to place pixels",
+  "@placeSignInToDraw": {
+    "description": "Button label for signed out users on Prism Place."
+  },
+  "placeRefusedCooldown": "Wait for the timer to end, then place your next pixel.",
+  "@placeRefusedCooldown": {
+    "description": "Message when a pixel is refused because the timer has not ended."
+  },
+  "placeRefusedTooNew": "New accounts can place pixels after one day.",
+  "@placeRefusedTooNew": {
+    "description": "Message when a new account is refused a pixel."
+  },
+  "placeRefusedBanned": "You can't place pixels on Prism Place.",
+  "@placeRefusedBanned": {
+    "description": "Message when a banned user is refused a pixel."
+  },
+  "placeRefusedClosed": "This canvas is closed.",
+  "@placeRefusedClosed": {
+    "description": "Message when the canvas is closed."
+  },
+  "placeRefusedDisabled": "Prism Place is off right now.",
+  "@placeRefusedDisabled": {
+    "description": "Message when Prism Place is switched off remotely."
+  },
+  "placeRefusedGuest": "Sign in with a verified account to place pixels.",
+  "@placeRefusedGuest": {
+    "description": "Message when a guest is refused a pixel."
+  },
+  "placeFailed": "Couldn't place your pixel. Check your connection and try again.",
+  "@placeFailed": {
+    "description": "Message when placing a pixel fails for a network or server reason."
+  },
+  "placeLoadFailed": "Couldn't load Prism Place",
+  "@placeLoadFailed": {
+    "description": "Message when the Prism Place canvas fails to load."
+  },
+  "placeEndsIn": "Ends in {time}",
+  "@placeEndsIn": {
+    "description": "Label showing how long until the canvas ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFinalTitle": "This week's Prism Place",
+  "@placeFinalTitle": {
+    "description": "Title of the finished weekly canvas."
+  },
+  "placeCredits": "{contributors, plural, =1{1 person placed {placements} pixels} other{{contributors} people placed {placements} pixels}}",
+  "@placeCredits": {
+    "description": "Credit line under the finished canvas: how many people placed how many pixels.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      },
+      "placements": {
+        "type": "int"
+      }
+    }
+  },
+  "placeFindMine": "Find my pixels",
+  "@placeFindMine": {
+    "description": "Button that highlights the user pixels in the final wall."
+  },
+  "placeShowAll": "Show all pixels",
+  "@placeShowAll": {
+    "description": "Button that clears the highlight of the user pixels."
+  },
+  "placeNoneOfMine": "None of your pixels are in the final wall.",
+  "@placeNoneOfMine": {
+    "description": "Message when none of the user pixels are in the final wall."
+  },
+  "placeMineCount": "{count, plural, =1{1 of your pixels is in the wall} other{{count} of your pixels are in the wall}}",
+  "@placeMineCount": {
+    "description": "Count of the user pixels that are in the final wall.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "placeReport": "Report this canvas",
+  "@placeReport": {
+    "description": "Menu item that reports the canvas."
+  },
+  "placeRollbackTitle": "Roll back an area",
+  "@placeRollbackTitle": {
+    "description": "Title of the moderator roll back sheet."
+  },
+  "placeRollbackBody": "Puts the pixels in the selected area back to how they were.",
+  "@placeRollbackBody": {
+    "description": "Explains what rolling back an area does."
+  },
+  "placeRollbackSelect": "Drag on the canvas to select an area",
+  "@placeRollbackSelect": {
+    "description": "Hint to select an area on the canvas for roll back."
+  },
+  "placeRollbackHoursAgo": "{hours, plural, =1{1 hour ago} other{{hours} hours ago}}",
+  "@placeRollbackHoursAgo": {
+    "description": "Time option in the roll back sheet, in hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackAction": "Roll back",
+  "@placeRollbackAction": {
+    "description": "Button that starts the roll back."
+  },
+  "placeRollbackDone": "{count, plural, =1{Rolled back 1 pixel} other{Rolled back {count} pixels}}",
+  "@placeRollbackDone": {
+    "description": "Message after a roll back, with the number of pixels changed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackFailed": "Couldn't roll back this area. Try an earlier time.",
+  "@placeRollbackFailed": {
+    "description": "Message when a roll back fails."
   },
   "wallpaperFavouriteSearchCountHint": "{count, plural, =1{Search 1 favourite} other{Search {count} favourites}}",
   "@wallpaperFavouriteSearchCountHint": {

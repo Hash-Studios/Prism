@@ -19,6 +19,7 @@ class BadgeInfo {
     'art_curator' => l10n.economyBadgeArtCurator,
     'social_butterfly' => l10n.economyBadgeSocialButterfly,
     'profile_complete' => l10n.economyBadgeProfileComplete,
+    'pixel_artist' => l10n.economyBadgePixelArtist,
     _ => l10n.economyBadge,
   };
 
@@ -33,6 +34,7 @@ class BadgeInfo {
     'art_curator' => l10n.economyBadgeArtCuratorDescription,
     'social_butterfly' => l10n.economyBadgeSocialButterflyDescription,
     'profile_complete' => l10n.economyBadgeProfileCompleteDescription,
+    'pixel_artist' => l10n.economyBadgePixelArtistDescription,
     _ => l10n.economyBadgeDescription,
   };
 }
@@ -48,6 +50,7 @@ const List<BadgeInfo> badgeCatalog = <BadgeInfo>[
   BadgeInfo(id: 'art_curator', icon: Icons.collections_rounded),
   BadgeInfo(id: 'social_butterfly', icon: Icons.group_rounded),
   BadgeInfo(id: 'profile_complete', icon: Icons.verified_rounded),
+  BadgeInfo(id: 'pixel_artist', icon: Icons.grid_on_rounded),
 ];
 
 /// The catalog entry for [id], or null for a badge this app version does not know.

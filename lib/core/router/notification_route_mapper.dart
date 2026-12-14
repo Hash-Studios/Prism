@@ -62,7 +62,7 @@ class NotificationRouteMapper {
       'follower' => PushKindValue.follower,
       'wall' => isReport ? PushKindValue.moderation : PushKindValue.post,
       'wall_of_the_day' => PushKindValue.wotd,
-      'drops' => PushKindValue.drop,
+      'drops' || 'place' => PushKindValue.drop,
       'content_report' => PushKindValue.moderation,
       _ => null,
     };
@@ -217,6 +217,12 @@ class NotificationRouteMapper {
         return const PageLinkIntent(path: '/dashboard/rewards', rawUri: '/dashboard/rewards');
       case 'drops':
         return const ScreenLinkIntent(screen: DeepLinkScreen.drops, rawUri: '/drops');
+      case 'place':
+        return PageLinkIntent(
+          path: '/place',
+          rawUri: '/place',
+          source: sourceTag.startsWith('push') ? 'push' : 'inbox',
+        );
       case 'follower':
         if (profileIdentifier.isNotEmpty) {
           return UserLinkIntent(profileIdentifier: profileIdentifier, rawUri: route);

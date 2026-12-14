@@ -69,6 +69,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
     Key? key,
     AdminModerationRepository? repository,
     DesktopSubmissionRepository? desktopRepository,
+    void Function(void Function(Duration))? scheduleThumbnailPrecache,
     List<PageRouteInfo>? children,
   }) : super(
          AdminReviewRoute.name,
@@ -76,6 +77,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
            key: key,
            repository: repository,
            desktopRepository: desktopRepository,
+           scheduleThumbnailPrecache: scheduleThumbnailPrecache,
          ),
          initialChildren: children,
        );
@@ -92,6 +94,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
         key: args.key,
         repository: args.repository,
         desktopRepository: args.desktopRepository,
+        scheduleThumbnailPrecache: args.scheduleThumbnailPrecache,
       );
     },
   );
@@ -102,6 +105,7 @@ class AdminReviewRouteArgs {
     this.key,
     this.repository,
     this.desktopRepository,
+    this.scheduleThumbnailPrecache,
   });
 
   final Key? key;
@@ -110,9 +114,11 @@ class AdminReviewRouteArgs {
 
   final DesktopSubmissionRepository? desktopRepository;
 
+  final void Function(void Function(Duration))? scheduleThumbnailPrecache;
+
   @override
   String toString() {
-    return 'AdminReviewRouteArgs{key: $key, repository: $repository, desktopRepository: $desktopRepository}';
+    return 'AdminReviewRouteArgs{key: $key, repository: $repository, desktopRepository: $desktopRepository, scheduleThumbnailPrecache: $scheduleThumbnailPrecache}';
   }
 
   @override
@@ -2015,6 +2021,55 @@ class OnboardingV2ShellRouteArgs {
 
   @override
   int get hashCode => key.hashCode;
+}
+
+/// generated route for
+/// [PlacePage]
+class PlaceRoute extends PageRouteInfo<PlaceRouteArgs> {
+  PlaceRoute({
+    Key? key,
+    String source = 'deep_link',
+    List<PageRouteInfo>? children,
+  }) : super(
+         PlaceRoute.name,
+         args: PlaceRouteArgs(key: key, source: source),
+         initialChildren: children,
+       );
+
+  static const String name = 'PlaceRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<PlaceRouteArgs>(
+        orElse: () => const PlaceRouteArgs(),
+      );
+      return PlacePage(key: args.key, source: args.source);
+    },
+  );
+}
+
+class PlaceRouteArgs {
+  const PlaceRouteArgs({this.key, this.source = 'deep_link'});
+
+  final Key? key;
+
+  final String source;
+
+  @override
+  String toString() {
+    return 'PlaceRouteArgs{key: $key, source: $source}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! PlaceRouteArgs) return false;
+    return key == other.key && source == other.source;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ source.hashCode;
 }
 
 /// generated route for

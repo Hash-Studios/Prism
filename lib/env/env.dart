@@ -26,6 +26,9 @@ class Env {
   // Debug builds only: shows the Wrapped Home card outside its Remote Config window, for QA before 1 December.
   static const bool wrappedQaOpen = bool.fromEnvironment('WRAPPED_QA_OPEN');
 
+  // Debug builds only: turns Prism Place on without Remote Config, for emulator QA.
+  static const bool placeQaOpen = bool.fromEnvironment('PLACE_QA_OPEN');
+
   // Debug and profile builds only: a local time, as yyyyMMddHHmm, that the seasonal themes read as now. 0 is off.
   // See docs/features/themes.md.
   static const int seasonDate = int.fromEnvironment('PRISM_SEASON_DATE');

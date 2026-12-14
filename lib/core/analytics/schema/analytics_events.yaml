@@ -13,6 +13,7 @@ enums:
       - folder_sections
       - photo_fit
       - live_photo
+      - prism_place
   - name: hint_dismiss_method
     dart_type: HintDismissMethod
     import: package:Prism/features/hints/domain/feature_hint.dart
@@ -4082,4 +4083,35 @@ events:
         required: false
       - name: background_s
         key: background_s
+        type: int
+  - id: place_opened
+    fields:
+      - name: source
+        key: source
+        type: string
+      - name: status
+        key: status
+        type: string
+  - id: place_pixel_placed
+    fields:
+      - name: colour
+        key: colour
+        type: int
+  - id: place_pixel_refused
+    fields:
+      - name: reason
+        key: reason
+        type: string
+  - id: place_find_mine
+    fields:
+      - name: count
+        key: count
+        type: int
+  - id: place_area_rolled_back
+    fields:
+      - name: changed
+        key: changed
+        type: int
+      - name: hours_ago
+        key: hours_ago
         type: int

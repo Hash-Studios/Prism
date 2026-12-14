@@ -111,6 +111,18 @@ abstract class AppLocalizations {
   /// **'Ad'**
   String get economyAd;
 
+  /// Name of the Pixel Artist badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel Artist'**
+  String get economyBadgePixelArtist;
+
+  /// Description of the Pixel Artist badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Place a pixel on Prism Place'**
+  String get economyBadgePixelArtistDescription;
+
   /// Offer for the currently quoted rewarded ad amount.
   ///
   /// In en, this message translates to:
@@ -218,6 +230,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unable to update the pin. Check your connection and try again.'**
   String get favouritePinFailed;
+
+  /// One-line feature hint, shown once next to the control it names.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to add your pixel to this week\'s shared canvas.'**
+  String get hintPrismPlace;
+
+  /// Push notification title when the Prism Place wall is ready.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place is a wallpaper now'**
+  String get notifPushPlaceWallReadyTitle;
+
+  /// Push notification body when the Prism Place wall is ready.
+  ///
+  /// In en, this message translates to:
+  /// **'{contributors} people drew it one pixel at a time. Find your pixels.'**
+  String notifPushPlaceWallReadyBody(int contributors);
+
+  /// Title of the Prism Place feature.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place'**
+  String get placeTitle;
+
+  /// Subtitle on the Prism Place card on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw with everyone, one pixel at a time. On Monday it becomes a wallpaper.'**
+  String get placeHomeSubtitle;
+
+  /// Button that places the picked pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Place pixel'**
+  String get placePlacePixel;
+
+  /// Cooldown label showing when the next pixel can be placed.
+  ///
+  /// In en, this message translates to:
+  /// **'Next pixel in {time}'**
+  String placeNextPixelIn(String time);
+
+  /// Hint shown on the canvas until the user picks a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the canvas to pick a pixel'**
+  String get placePickPixel;
+
+  /// Screen reader label for one colour in the palette.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour {index}'**
+  String placeColourSemantics(int index);
+
+  /// Screen reader label for the shared pixel canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared pixel canvas. Pinch to zoom, drag to move, tap to pick a pixel.'**
+  String get placeCanvasSemantics;
+
+  /// Button label for signed out users on Prism Place.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to place pixels'**
+  String get placeSignInToDraw;
+
+  /// Message when a pixel is refused because the timer has not ended.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for the timer to end, then place your next pixel.'**
+  String get placeRefusedCooldown;
+
+  /// Message when a new account is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'New accounts can place pixels after one day.'**
+  String get placeRefusedTooNew;
+
+  /// Message when a banned user is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t place pixels on Prism Place.'**
+  String get placeRefusedBanned;
+
+  /// Message when the canvas is closed.
+  ///
+  /// In en, this message translates to:
+  /// **'This canvas is closed.'**
+  String get placeRefusedClosed;
+
+  /// Message when Prism Place is switched off remotely.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place is off right now.'**
+  String get placeRefusedDisabled;
+
+  /// Message when a guest is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with a verified account to place pixels.'**
+  String get placeRefusedGuest;
+
+  /// Message when placing a pixel fails for a network or server reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t place your pixel. Check your connection and try again.'**
+  String get placeFailed;
+
+  /// Message when the Prism Place canvas fails to load.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load Prism Place'**
+  String get placeLoadFailed;
+
+  /// Label showing how long until the canvas ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends in {time}'**
+  String placeEndsIn(String time);
+
+  /// Title of the finished weekly canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'This week\'s Prism Place'**
+  String get placeFinalTitle;
+
+  /// Credit line under the finished canvas: how many people placed how many pixels.
+  ///
+  /// In en, this message translates to:
+  /// **'{contributors, plural, =1{1 person placed {placements} pixels} other{{contributors} people placed {placements} pixels}}'**
+  String placeCredits(int contributors, int placements);
+
+  /// Button that highlights the user pixels in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'Find my pixels'**
+  String get placeFindMine;
+
+  /// Button that clears the highlight of the user pixels.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all pixels'**
+  String get placeShowAll;
+
+  /// Message when none of the user pixels are in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'None of your pixels are in the final wall.'**
+  String get placeNoneOfMine;
+
+  /// Count of the user pixels that are in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 of your pixels is in the wall} other{{count} of your pixels are in the wall}}'**
+  String placeMineCount(int count);
+
+  /// Menu item that reports the canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'Report this canvas'**
+  String get placeReport;
+
+  /// Title of the moderator roll back sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back an area'**
+  String get placeRollbackTitle;
+
+  /// Explains what rolling back an area does.
+  ///
+  /// In en, this message translates to:
+  /// **'Puts the pixels in the selected area back to how they were.'**
+  String get placeRollbackBody;
+
+  /// Hint to select an area on the canvas for roll back.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag on the canvas to select an area'**
+  String get placeRollbackSelect;
+
+  /// Time option in the roll back sheet, in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours, plural, =1{1 hour ago} other{{hours} hours ago}}'**
+  String placeRollbackHoursAgo(int hours);
+
+  /// Button that starts the roll back.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back'**
+  String get placeRollbackAction;
+
+  /// Message after a roll back, with the number of pixels changed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Rolled back 1 pixel} other{Rolled back {count} pixels}}'**
+  String placeRollbackDone(int count);
+
+  /// Message when a roll back fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t roll back this area. Try an earlier time.'**
+  String get placeRollbackFailed;
 
   /// Hint in the favourites search field. It also tells how many favourites there are.
   ///

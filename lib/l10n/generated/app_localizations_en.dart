@@ -14,6 +14,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get economyAd => 'Ad';
 
   @override
+  String get economyBadgePixelArtist => 'Pixel Artist';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Place a pixel on Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -90,6 +96,143 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'Unable to update the pin. Check your connection and try again.';
+
+  @override
+  String get hintPrismPlace => 'Tap to add your pixel to this week\'s shared canvas.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place is a wallpaper now';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors people drew it one pixel at a time. Find your pixels.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'Draw with everyone, one pixel at a time. On Monday it becomes a wallpaper.';
+
+  @override
+  String get placePlacePixel => 'Place pixel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Next pixel in $time';
+  }
+
+  @override
+  String get placePickPixel => 'Tap the canvas to pick a pixel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Colour $index';
+  }
+
+  @override
+  String get placeCanvasSemantics => 'Shared pixel canvas. Pinch to zoom, drag to move, tap to pick a pixel.';
+
+  @override
+  String get placeSignInToDraw => 'Sign in to place pixels';
+
+  @override
+  String get placeRefusedCooldown => 'Wait for the timer to end, then place your next pixel.';
+
+  @override
+  String get placeRefusedTooNew => 'New accounts can place pixels after one day.';
+
+  @override
+  String get placeRefusedBanned => 'You can\'t place pixels on Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'This canvas is closed.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place is off right now.';
+
+  @override
+  String get placeRefusedGuest => 'Sign in with a verified account to place pixels.';
+
+  @override
+  String get placeFailed => 'Couldn\'t place your pixel. Check your connection and try again.';
+
+  @override
+  String get placeLoadFailed => 'Couldn\'t load Prism Place';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Ends in $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'This week\'s Prism Place';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributors people placed $placements pixels',
+      one: '1 person placed $placements pixels',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Find my pixels';
+
+  @override
+  String get placeShowAll => 'Show all pixels';
+
+  @override
+  String get placeNoneOfMine => 'None of your pixels are in the final wall.';
+
+  @override
+  String placeMineCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count of your pixels are in the wall',
+      one: '1 of your pixels is in the wall',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Report this canvas';
+
+  @override
+  String get placeRollbackTitle => 'Roll back an area';
+
+  @override
+  String get placeRollbackBody => 'Puts the pixels in the selected area back to how they were.';
+
+  @override
+  String get placeRollbackSelect => 'Drag on the canvas to select an area';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours hours ago', one: '1 hour ago');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Roll back';
+
+  @override
+  String placeRollbackDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rolled back $count pixels',
+      one: 'Rolled back 1 pixel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'Couldn\'t roll back this area. Try an earlier time.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

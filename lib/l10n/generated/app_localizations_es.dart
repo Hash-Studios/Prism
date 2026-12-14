@@ -14,6 +14,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyAd => 'Anuncio';
 
   @override
+  String get economyBadgePixelArtist => 'Artista de píxeles';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Coloca un píxel en Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -91,6 +97,144 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'No se pudo actualizar el fijado. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get hintPrismPlace => 'Toca para añadir tu píxel al lienzo compartido de esta semana.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place ya es un fondo de pantalla';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors personas lo dibujaron un píxel a la vez. Encuentra tus píxeles.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'Dibuja con todos, un píxel a la vez. El lunes se convierte en un fondo de pantalla.';
+
+  @override
+  String get placePlacePixel => 'Colocar píxel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Siguiente píxel en $time';
+  }
+
+  @override
+  String get placePickPixel => 'Toca el lienzo para elegir un píxel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Color $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'Lienzo de píxeles compartido. Pellizca para hacer zoom, arrastra para mover y toca para elegir un píxel.';
+
+  @override
+  String get placeSignInToDraw => 'Inicia sesión para colocar píxeles';
+
+  @override
+  String get placeRefusedCooldown => 'Espera a que termine el temporizador y luego coloca tu siguiente píxel.';
+
+  @override
+  String get placeRefusedTooNew => 'Las cuentas nuevas pueden colocar píxeles después de un día.';
+
+  @override
+  String get placeRefusedBanned => 'No puedes colocar píxeles en Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'Este lienzo está cerrado.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place está desactivado ahora mismo.';
+
+  @override
+  String get placeRefusedGuest => 'Inicia sesión con una cuenta verificada para colocar píxeles.';
+
+  @override
+  String get placeFailed => 'No se pudo colocar tu píxel. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get placeLoadFailed => 'No se pudo cargar Prism Place';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Termina en $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'El Prism Place de esta semana';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributors personas colocaron $placements píxeles',
+      one: '1 persona colocó $placements píxeles',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Encontrar mis píxeles';
+
+  @override
+  String get placeShowAll => 'Mostrar todos los píxeles';
+
+  @override
+  String get placeNoneOfMine => 'Ninguno de tus píxeles está en el fondo final.';
+
+  @override
+  String placeMineCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de tus píxeles están en el fondo',
+      one: '1 de tus píxeles está en el fondo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Denunciar este lienzo';
+
+  @override
+  String get placeRollbackTitle => 'Revertir un área';
+
+  @override
+  String get placeRollbackBody => 'Devuelve los píxeles del área seleccionada a como estaban.';
+
+  @override
+  String get placeRollbackSelect => 'Arrastra en el lienzo para seleccionar un área';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: 'Hace $hours horas', one: 'Hace 1 hora');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Revertir';
+
+  @override
+  String placeRollbackDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Se revirtieron $count píxeles',
+      one: 'Se revirtió 1 píxel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'No se pudo revertir esta área. Prueba con una hora anterior.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

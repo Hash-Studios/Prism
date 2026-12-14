@@ -49,6 +49,7 @@ const Map<String, RouteAccess> routeAccess = <String, RouteAccess>{
   WallRequestsRoute.name: RouteAccess.public,
   WeeklyChallengeRoute.name: RouteAccess.public,
   DropsRoute.name: RouteAccess.public,
+  PlaceRoute.name: RouteAccess.public,
   DropDetailRoute.name: RouteAccess.public,
   DropPreviewRoute.name: RouteAccess.public,
   // Creator search shows its own sign-in prompt to a guest. Profiles and usernames are public reads.

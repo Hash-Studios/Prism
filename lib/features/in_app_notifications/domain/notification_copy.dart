@@ -136,6 +136,10 @@ String _topicDigestTitle(Map<String, Object?> args, AppLocalizations l10n) {
   'winBack30' => (title: l10n.notifPushWinBack30Title, body: l10n.notifPushWinBack30Body),
   'winBack60' => (title: l10n.notifPushWinBack60Title, body: l10n.notifPushWinBack60Body),
   'dropLive' => (title: l10n.notifPushDropLiveTitle, body: l10n.notifPushDropLiveBody(_intArg(args, 'wallCount'))),
+  'placeWallReady' => (
+    title: l10n.notifPushPlaceWallReadyTitle,
+    body: l10n.notifPushPlaceWallReadyBody(_intArg(args, 'contributors')),
+  ),
   'galleryDrop' => (
     title: l10n.notifPushDropLiveTitle,
     body: _stringArg(args, 'tags').trim().isEmpty

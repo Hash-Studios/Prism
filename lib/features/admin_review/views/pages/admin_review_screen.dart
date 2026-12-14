@@ -24,6 +24,7 @@ import 'package:Prism/features/admin_review/views/widgets/wall_resubmission_noti
 import 'package:Prism/features/desktop_submission/desktop_submission.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -241,6 +242,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                         unawaited(context.router.push(PromoCodesAdminRoute()));
                       },
                     ),
+                    if (PlaceConfig.enabled)
+                      PrismIconButton(
+                        icon: Icons.grid_view_rounded,
+                        tooltip: context.l10n.placeTitle,
+                        onPressed: () {
+                          PrismHaptics.tap();
+                          unawaited(context.router.push(PlaceRoute(source: 'admin')));
+                        },
+                      ),
                   ],
                   headerBottom: Padding(
                     padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.page, PrismSpace.sm),

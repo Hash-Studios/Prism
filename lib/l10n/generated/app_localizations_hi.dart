@@ -14,6 +14,12 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAd => 'विज्ञापन';
 
   @override
+  String get economyBadgePixelArtist => 'पिक्सल आर्टिस्ट';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Prism Place पर एक पिक्सल लगाएँ';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -89,6 +95,144 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'पिन अपडेट नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।';
+
+  @override
+  String get hintPrismPlace => 'इस हफ़्ते के साझा कैनवास पर अपना पिक्सल जोड़ने के लिए टैप करें।';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place अब एक वॉलपेपर है';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors लोगों ने इसे एक-एक पिक्सल करके बनाया। अपने पिक्सल खोजें।';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'सबके साथ मिलकर एक-एक पिक्सल से बनाएँ। सोमवार को यह एक वॉलपेपर बन जाता है।';
+
+  @override
+  String get placePlacePixel => 'पिक्सल लगाएँ';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'अगला पिक्सल $time में';
+  }
+
+  @override
+  String get placePickPixel => 'पिक्सल चुनने के लिए कैनवास पर टैप करें';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'रंग $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'साझा पिक्सल कैनवास। ज़ूम करने के लिए पिंच करें, हिलाने के लिए खींचें, पिक्सल चुनने के लिए टैप करें।';
+
+  @override
+  String get placeSignInToDraw => 'पिक्सल लगाने के लिए साइन इन करें';
+
+  @override
+  String get placeRefusedCooldown => 'टाइमर खत्म होने तक रुकें, फिर अगला पिक्सल लगाएँ।';
+
+  @override
+  String get placeRefusedTooNew => 'नए खाते एक दिन बाद पिक्सल लगा सकते हैं।';
+
+  @override
+  String get placeRefusedBanned => 'आप Prism Place पर पिक्सल नहीं लगा सकते।';
+
+  @override
+  String get placeRefusedClosed => 'यह कैनवास बंद है।';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place अभी बंद है।';
+
+  @override
+  String get placeRefusedGuest => 'पिक्सल लगाने के लिए सत्यापित खाते से साइन इन करें।';
+
+  @override
+  String get placeFailed => 'आपका पिक्सल नहीं लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।';
+
+  @override
+  String get placeLoadFailed => 'Prism Place लोड नहीं हो सका';
+
+  @override
+  String placeEndsIn(String time) {
+    return '$time में खत्म होगा';
+  }
+
+  @override
+  String get placeFinalTitle => 'इस हफ़्ते का Prism Place';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributors लोगों ने $placements पिक्सल लगाए',
+      one: '1 व्यक्ति ने $placements पिक्सल लगाए',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'मेरे पिक्सल खोजें';
+
+  @override
+  String get placeShowAll => 'सभी पिक्सल दिखाएँ';
+
+  @override
+  String get placeNoneOfMine => 'आपका कोई भी पिक्सल अंतिम वॉलपेपर में नहीं है।';
+
+  @override
+  String placeMineCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'आपके $count पिक्सल वॉलपेपर में हैं',
+      one: 'आपका 1 पिक्सल वॉलपेपर में है',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'इस कैनवास की शिकायत करें';
+
+  @override
+  String get placeRollbackTitle => 'एक क्षेत्र वापस लाएँ';
+
+  @override
+  String get placeRollbackBody => 'चुने गए क्षेत्र के पिक्सल को पहले जैसा कर देता है।';
+
+  @override
+  String get placeRollbackSelect => 'क्षेत्र चुनने के लिए कैनवास पर खींचें';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours घंटे पहले', one: '1 घंटा पहले');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'वापस लाएँ';
+
+  @override
+  String placeRollbackDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count पिक्सल वापस लाए गए',
+      one: '1 पिक्सल वापस लाया गया',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'यह क्षेत्र वापस नहीं लाया जा सका। कोई पहले का समय चुनें।';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {

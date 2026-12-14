@@ -24,7 +24,10 @@ enum HintId {
   photoFit,
 
   /// The Live Photo button on the iOS set screen.
-  livePhoto;
+  livePhoto,
+
+  /// The Prism Place card on Home.
+  prismPlace;
 
   /// The id in analytics, storage and the `hints_disabled_ids` Remote Config list, such as `folder_hold`.
   String get key => name.replaceAllMapped(RegExp('[A-Z]'), (Match m) => '_${m[0]!.toLowerCase()}');
@@ -58,6 +61,7 @@ final Map<HintId, Hint> kHints = <HintId, Hint>{
     ),
     Hint(id: HintId.photoFit, views: 2, usedEvent: 'photo_job_started', copy: (l) => l.hintPhotoFit),
     Hint(id: HintId.livePhoto, views: 2, usedEvent: 'live_photo_export_started', copy: (l) => l.hintLivePhoto),
+    Hint(id: HintId.prismPlace, views: 1, usedEvent: 'place_pixel_placed', copy: (l) => l.hintPrismPlace),
   ])
     hint.id: hint,
 };

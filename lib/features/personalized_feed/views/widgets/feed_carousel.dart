@@ -23,6 +23,10 @@ import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/views/widgets/drop_carousel_slide.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_hero_card.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_wall_tile.dart';
+import 'package:Prism/features/place/data/place_repository.dart';
+import 'package:Prism/features/place/domain/place_canvas.dart';
+import 'package:Prism/features/place/place_config.dart';
+import 'package:Prism/features/place/views/widgets/place_home_card.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
@@ -138,6 +142,9 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
   Timer? _wrappedWindowTimer;
   String _wrappedUid = '';
 
+  /// The open Prism Place canvas for the Home card. Null while the flag is off or no canvas is open.
+  PlaceCanvas? _placeCanvas;
+
   @override
   void initState() {
     super.initState();
@@ -147,6 +154,17 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     _scheduleSeasonEnd();
     _wrappedUid = _currentWrappedUid;
     _refreshWrapped();
+    if (PlaceConfig.enabled) unawaited(_loadPlace());
+  }
+
+  Future<void> _loadPlace() async {
+    try {
+      final PlaceCanvas? canvas = await getIt<PlaceRepository>().latest();
+      if (!mounted || canvas == null || !canvas.isOpenAt(DateTime.now())) return;
+      setState(() => _placeCanvas = canvas);
+    } catch (_) {
+      // Home works without the Place card.
+    }
   }
 
   void _onLowDataModeChanged() {
@@ -352,12 +370,14 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
         .where((season) => season.inSeason() && !season.isActive(context))
         .toList();
     final bool showsDrop = _showsDrop(widget.liveDrop);
+    final PlaceCanvas? place = PlaceConfig.enabled ? _placeCanvas : null;
     // Place seasons last on multi-column layouts, and omit them if the loop still brings them alongside Wrapped.
     final bool seasonsLast = wrapped != null && columns > 1;
     if (seasonsLast &&
         !seasonCardsClearOfWrapped(
           otherPages:
               (hasWotd ? 2 : 1) +
+              (place != null ? 1 : 0) +
               (showsDrop ? 1 : 0) +
               widget.boostedWalls.length +
               (bannerImage.trim().isNotEmpty ? 1 : 0) +
@@ -371,6 +391,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     final List<String> pageIds = <String>[
       if (hasWotd) 'wotd',
       if (wrapped != null) 'wrapped',
+      if (place != null) 'place',
       if (showsDrop) 'drop',
       for (final PrismWallpaper wall in widget.boostedWalls) 'boosted:${wall.core.id}',
       if (!seasonsLast)
@@ -393,6 +414,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     final List<Widget Function(int realIndex)> pages = <Widget Function(int)>[
       if (hasWotd) (_) => const WallOfTheDayCard(),
       if (wrapped != null) (_) => WrappedHomeCard(year: wrapped, memCacheHeight: memCacheHeight),
+      if (place != null) (_) => PlaceHomeCard(canvas: place, memCacheHeight: memCacheHeight),
       if (showsDrop)
         (_) => DropCarouselSlide(
           drop: widget.liveDrop!,

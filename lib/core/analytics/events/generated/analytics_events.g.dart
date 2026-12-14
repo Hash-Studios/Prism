@@ -6294,3 +6294,75 @@ class ResumeStallEvent extends AnalyticsEvent {
     };
   }
 }
+
+class PlaceOpenedEvent extends AnalyticsEvent {
+  const PlaceOpenedEvent({required this.source, required this.status});
+
+  final String source;
+  final String status;
+
+  @override
+  String get eventName => 'place_opened';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'source': source, 'status': status};
+  }
+}
+
+class PlacePixelPlacedEvent extends AnalyticsEvent {
+  const PlacePixelPlacedEvent({required this.colour});
+
+  final int colour;
+
+  @override
+  String get eventName => 'place_pixel_placed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'colour': colour};
+  }
+}
+
+class PlacePixelRefusedEvent extends AnalyticsEvent {
+  const PlacePixelRefusedEvent({required this.reason});
+
+  final String reason;
+
+  @override
+  String get eventName => 'place_pixel_refused';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'reason': reason};
+  }
+}
+
+class PlaceFindMineEvent extends AnalyticsEvent {
+  const PlaceFindMineEvent({required this.count});
+
+  final int count;
+
+  @override
+  String get eventName => 'place_find_mine';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'count': count};
+  }
+}
+
+class PlaceAreaRolledBackEvent extends AnalyticsEvent {
+  const PlaceAreaRolledBackEvent({required this.changed, required this.hoursAgo});
+
+  final int changed;
+  final int hoursAgo;
+
+  @override
+  String get eventName => 'place_area_rolled_back';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'changed': changed, 'hours_ago': hoursAgo};
+  }
+}

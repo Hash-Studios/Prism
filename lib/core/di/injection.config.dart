@@ -200,6 +200,7 @@ import '../../features/pexels_feed/data/repositories/pexels_wallpaper_repository
     as _i914;
 import '../../features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart'
     as _i312;
+import '../../features/place/data/place_repository.dart' as _i452;
 import '../../features/prism_feed/biz/bloc/latest_feed_bloc.j.dart' as _i462;
 import '../../features/prism_feed/data/prism_wall_search.dart' as _i289;
 import '../../features/prism_feed/data/repositories/prism_wallpaper_repository_impl.dart'
@@ -399,6 +400,11 @@ _i174.GetIt initGetIt(
   gh.lazySingleton<_i721.StartupRepository>(
     () => _i152.StartupRepositoryImpl(),
   );
+  gh.lazySingleton<_i491.ConnectivityService>(
+    () => _i491.InternetConnectivityService(
+      gh<_i973.InternetConnectionChecker>(),
+    ),
+  );
   gh.lazySingleton<_i640.FavoritesLocalDataSource>(
     () => _i640.FavoritesLocalDataSource(gh<_i496.LocalStore>()),
   );
@@ -560,11 +566,6 @@ _i174.GetIt initGetIt(
   gh.lazySingleton<_i121.WallpaperHistoryStore>(
     () => _i121.WallpaperHistoryStore(gh<_i1073.SettingsLocalDataSource>()),
   );
-  gh.lazySingleton<_i491.ConnectivityService>(
-    () => _i491.InternetConnectivityService(
-      gh<_i973.InternetConnectionChecker>(),
-    ),
-  );
   gh.lazySingleton<_i731.TasteSignalStore>(
     () => _i731.TasteSignalStore(gh<_i1073.SettingsLocalDataSource>()),
   );
@@ -629,6 +630,9 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i520.DesktopSubmissionRepository>(
     () => _i520.DesktopSubmissionRepository(gh<_i349.FirestoreClient>()),
+  );
+  gh.lazySingleton<_i452.PlaceRepository>(
+    () => _i452.PlaceRepository(gh<_i349.FirestoreClient>()),
   );
   gh.lazySingleton<_i375.WallCommentsRepository>(
     () => _i375.WallCommentsRepository(gh<_i349.FirestoreClient>()),

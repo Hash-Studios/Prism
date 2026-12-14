@@ -10,6 +10,7 @@ import 'package:Prism/features/drops/views/widgets/drop_chrome.dart';
 import 'package:Prism/features/drops/views/widgets/drop_header.dart';
 import 'package:Prism/features/drops/views/widgets/drop_vault.dart';
 import 'package:Prism/features/drops/views/widgets/drop_wall_tiles.dart';
+import 'package:Prism/features/place/views/widgets/place_drops_section.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -118,6 +119,7 @@ class _DropsBody extends StatelessWidget {
             onLockedTap: (wall) => openDropPreview(context, wall: wall),
           ),
         ],
+        const SliverToBoxAdapter(child: PlaceDropsSection()),
         SliverToBoxAdapter(
           child: DropVault(drops: state.vault, unlocked: state.unlocked),
         ),
