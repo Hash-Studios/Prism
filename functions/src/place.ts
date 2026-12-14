@@ -173,6 +173,22 @@ function recentRequests(me: admin.firestore.DocumentData | undefined): PlaceRequ
 const isOpenAt = (canvas: admin.firestore.DocumentData | undefined, nowMs: number): boolean =>
   canvas?.status === "open" && int(canvas.startsAt, 0) <= nowMs && nowMs < int(canvas.endsAt, 0);
 
+function isAbortedError(err: unknown): boolean {
+  const code = (err as {code?: unknown} | null)?.code;
+  return code === 10 || code === "aborted" || code === "ABORTED";
+}
+
+function replayResult(me: admin.firestore.DocumentData | undefined, requestId: string,
+  x: number, y: number, colour: number, nowMs: number): PlaceResponse | null {
+  const seen = recentRequests(me).find((entry) => entry.id === requestId);
+  if (!seen) return null;
+  if (seen.x !== x || seen.y !== y || seen.colour !== colour) {
+    throw new HttpsError("already-exists", "requestId was used for another pixel.");
+  }
+  return {ok: true, nextAtMs: int(seen.nextAtMs, nowMs), cooldownMs: int(seen.cooldownMs, PLACE_BASE_COOLDOWN_MS),
+    x, y, colour, duplicate: true};
+}
+
 export async function placePixelFor(uid: string, data: unknown): Promise<PlaceResponse> {
   const x = intIn(field(data, "x"), 0, PLACE_WIDTH - 1, "x");
   const y = intIn(field(data, "y"), 0, PLACE_HEIGHT - 1, "y");
@@ -191,51 +207,58 @@ export async function placePixelFor(uid: string, data: unknown): Promise<PlaceRe
   const {chunk, offset} = pixelSlot(x, y);
   const meRef = db.collection(USERS).doc(`${key}_${uid}`);
   let response: PlaceResponse = {ok: false, reason: "place_closed"};
-  await db.runTransaction(async (tx) => {
-    const [canvasSnap, meSnap, userSnap, banSnap, barrierSnap] = await tx.getAll(
-      canvasRef(key), meRef, db.collection("usersv2").doc(uid), db.collection(BANS).doc(uid),
-      db.collection("creatorDeletionState").doc(uid));
-    const nowMs = Date.now();
-    const me = meSnap.data();
-    const seen = recentRequests(me).find((entry) => entry.id === requestId);
-    if (seen) {
-      if (seen.x !== x || seen.y !== y || seen.colour !== colour) {
-        throw new HttpsError("already-exists", "requestId was used for another pixel.");
+  try {
+    await db.runTransaction(async (tx) => {
+      const [canvasSnap, meSnap, userSnap, banSnap, barrierSnap] = await tx.getAll(
+        canvasRef(key), meRef, db.collection("usersv2").doc(uid), db.collection(BANS).doc(uid),
+        db.collection("creatorDeletionState").doc(uid));
+      const nowMs = Date.now();
+      const me = meSnap.data();
+      const replayed = replayResult(me, requestId, x, y, colour, nowMs);
+      if (replayed) {
+        response = replayed;
+        return;
       }
-      response = {ok: true, nextAtMs: int(seen.nextAtMs, nowMs), cooldownMs: int(seen.cooldownMs, PLACE_BASE_COOLDOWN_MS),
-        x, y, colour, duplicate: true};
-      return;
-    }
-    const user = userSnap.data();
-    if (!user || user.deleted === true || barrierSnap.data()?.closed === true) {
-      response = {ok: false, reason: "place_guest"};
-      return;
-    }
-    if (banSnap.exists) {
-      response = {ok: false, reason: "place_banned"};
-      return;
-    }
-    if (!isOpenAt(canvasSnap.data(), nowMs)) {
-      response = {ok: false, reason: "place_closed"};
-      return;
-    }
-    const nextAt = int(me?.nextAtMs, 0);
-    if (nowMs < nextAt) {
-      response = {ok: false, reason: "place_cooldown", nextAtMs: nextAt};
-      return;
-    }
-    const coinState = user.coinState && typeof user.coinState === "object" ? user.coinState : {};
-    const cooldownMs = placeCooldownMs(int(coinState.streakCount, 0));
-    const nextAtMs = nowMs + cooldownMs;
-    tx.set(chunkRef(key, chunk), {d: {[String(offset)]: colourLetter(colour)}}, {merge: true});
-    tx.set(ownersRef(key, chunk), {o: {[String(offset)]: uid}}, {merge: true});
-    const recent = [...recentRequests(me), {id: requestId, x, y, colour, nextAtMs, cooldownMs}].slice(-PLACE_RECENT_REQUESTS);
-    tx.set(meRef, {
-      uid, weekKey: key, count: int(me?.count, 0) + 1, nextAtMs, cooldownMs, lastRequestId: requestId,
-      last: {x, y, colour, atMs: nowMs}, recent, ...(me ? {} : {firstAtMs: nowMs}),
+      const user = userSnap.data();
+      if (!user || user.deleted === true || barrierSnap.data()?.closed === true) {
+        response = {ok: false, reason: "place_guest"};
+        return;
+      }
+      if (banSnap.exists) {
+        response = {ok: false, reason: "place_banned"};
+        return;
+      }
+      if (!isOpenAt(canvasSnap.data(), nowMs)) {
+        response = {ok: false, reason: "place_closed"};
+        return;
+      }
+      const nextAt = int(me?.nextAtMs, 0);
+      if (nowMs < nextAt) {
+        response = {ok: false, reason: "place_cooldown", nextAtMs: nextAt};
+        return;
+      }
+      const coinState = user.coinState && typeof user.coinState === "object" ? user.coinState : {};
+      const cooldownMs = placeCooldownMs(int(coinState.streakCount, 0));
+      const nextAtMs = nowMs + cooldownMs;
+      tx.set(chunkRef(key, chunk), {d: {[String(offset)]: colourLetter(colour)}}, {merge: true});
+      tx.set(ownersRef(key, chunk), {o: {[String(offset)]: uid}}, {merge: true});
+      const recent = [...recentRequests(me), {id: requestId, x, y, colour, nextAtMs, cooldownMs}].slice(-PLACE_RECENT_REQUESTS);
+      tx.set(meRef, {
+        uid, weekKey: key, count: int(me?.count, 0) + 1, nextAtMs, cooldownMs, lastRequestId: requestId,
+        last: {x, y, colour, atMs: nowMs}, recent, firstAtMs: int(me?.firstAtMs, nowMs),
+      });
+      response = {ok: true, nextAtMs, cooldownMs, x, y, colour, duplicate: false};
     });
-    response = {ok: true, nextAtMs, cooldownMs, x, y, colour, duplicate: false};
-  });
+  } catch (err: unknown) {
+    if (!isAbortedError(err)) throw err;
+    const nowMs = Date.now();
+    const me = (await meRef.get()).data();
+    const replayed = replayResult(me, requestId, x, y, colour, nowMs);
+    if (replayed) return replayed;
+    const nextAt = int(me?.nextAtMs, 0);
+    if (nowMs < nextAt) return {ok: false, reason: "place_cooldown", nextAtMs: nextAt};
+    throw new HttpsError("aborted", "Too many concurrent placements. Try again.");
+  }
   return response;
 }
 

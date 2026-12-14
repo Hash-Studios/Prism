@@ -108,9 +108,13 @@ test("the cooldown refuses a second pixel, then lets it through once it ends", e
   assert.equal(refused.ok, false);
   assert.equal(refused.ok === false && refused.reason, "place_cooldown");
   assert.equal(refused.ok === false && refused.nextAtMs, (await me(uid))?.nextAtMs);
+  const first = await me(uid);
+  assert.ok(first?.firstAtMs > 0);
   await db.collection("placeUsers").doc(`${key}_${uid}`).update({nextAtMs: Date.now() - 1});
   assert.equal((await placePixelFor(uid, {x: 1, y: 0, colour: 1, requestId: req()})).ok, true);
-  assert.equal((await me(uid))?.count, 2);
+  const second = await me(uid);
+  assert.equal(second?.count, 2);
+  assert.equal(second?.firstAtMs, first?.firstAtMs);
 });
 
 test("coins and Pro do not shorten the cooldown; the streak does", emu, async (t) => {
@@ -194,6 +198,61 @@ test("50 parallel requests from one user place exactly one pixel", emu, async (t
   assert.equal(results.filter((r) => r.ok).length, 1);
   assert.ok(results.filter((r) => !r.ok).every((r) => !r.ok && r.reason === "place_cooldown"));
   assert.equal((await me(uid))?.count, 1);
+});
+
+test("transaction lock timeout returns cooldown or duplicate instead of crashing", emu, async (t) => {
+  const {user} = await setup(t);
+  const uid = await user();
+  const id = req();
+  const first = await placePixelFor(uid, {x: 0, y: 0, colour: 2, requestId: id});
+  assert.equal(first.ok, true);
+  t.mock.method(db, "runTransaction", async () => {
+    const err = Object.assign(new Error("10 ABORTED: Transaction lock timeout."), {code: 10});
+    throw err;
+  });
+  const dup = await placePixelFor(uid, {x: 0, y: 0, colour: 2, requestId: id});
+  assert.equal(dup.ok && dup.duplicate, true);
+  const cooled = await placePixelFor(uid, {x: 1, y: 0, colour: 2, requestId: req()});
+  assert.equal(!cooled.ok && cooled.reason, "place_cooldown");
+});
+
+test("concurrent placements with compaction lose no pixels and keep owners aligned", emu, async (t) => {
+  const {key, user, chunk, owners} = await setup(t);
+  const uids = await Promise.all(Array.from({length: 15}, () => user()));
+  await Promise.all([
+    ...uids.map((uid, i) => placePixelFor(uid, {x: i, y: 0, colour: (i % 23) + 1, requestId: req()})),
+    compactCanvas(key, Date.now()),
+  ]);
+  const c0 = await chunk(0);
+  const pixels = compactChunk(c0?.base, c0?.d);
+  const o0 = await owners(0);
+  for (let i = 0; i < uids.length; i += 1) {
+    assert.equal(pixels[i], String.fromCharCode(97 + (i % 23) + 1));
+    assert.equal(o0[String(i)], uids[i]);
+  }
+});
+
+test("concurrent placements with rollback keep pixels outside the area and align owners", emu, async (t) => {
+  const {key, user, chunk, owners} = await setup(t);
+  const [griefer, ...outside] = await Promise.all(Array.from({length: 11}, () => user()));
+  const snapAt = Date.now() - HOUR;
+  await compactCanvas(key, snapAt);
+  await placePixelFor(griefer, {x: 2, y: 2, colour: 4, requestId: req()});
+  await Promise.all([
+    ...outside.map((uid, i) => placePixelFor(uid, {x: 20 + i, y: 2, colour: (i % 23) + 1, requestId: req()})),
+    rollbackArea(key, {x0: 0, y0: 0, x1: 9, y1: 9}, 1, "admin", Date.now()),
+  ]);
+  const c0 = await chunk(0);
+  const pixels = compactChunk(c0?.base, c0?.d);
+  const o0 = await owners(0);
+  const griefOffset = pixelSlot(2, 2).offset;
+  assert.equal(pixels[griefOffset], "a");
+  assert.equal(o0[String(griefOffset)], undefined);
+  for (let i = 0; i < outside.length; i += 1) {
+    const off = pixelSlot(20 + i, 2).offset;
+    assert.equal(pixels[off], String.fromCharCode(97 + (i % 23) + 1));
+    assert.equal(o0[String(off)], outside[i]);
+  }
 });
 
 test("compaction folds the overlay into the base and snapshots chunk and owners", emu, async (t) => {
