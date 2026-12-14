@@ -116,6 +116,25 @@ function run(binary, argv, options = {}) {
   const result = cp.spawnSync(binary, argv, {stdio: 'inherit', ...options});
   if (result.error || result.status !== 0) throw result.error || Error(`${binary} exited ${result.status}`);
 }
+// Like run(), but async: a SIGINT or SIGTERM to this process goes to the build child, Node waits for the child to exit,
+// and the caller learns which signal arrived.
+function runInterruptible(binary, argv, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = cp.spawn(binary, argv, {stdio: 'inherit', ...options});
+    let interrupted = null;
+    const forward = (signal) => { interrupted = signal; child.kill(signal); };
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, forward);
+    const done = (error) => {
+      for (const signal of ['SIGINT', 'SIGTERM']) process.off(signal, forward);
+      if (error) reject(error); else resolve();
+    };
+    child.once('error', done);
+    child.once('exit', (code, signal) => {
+      if (interrupted) done(Error(`QA build interrupted by ${interrupted}`));
+      else done(code === 0 ? null : Error(`${binary} exited ${code ?? signal}`));
+    });
+  });
+}
 function available(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -276,7 +295,7 @@ function checkDefines(selected) {
 }
 
 // Swaps each destination for its replacement, runs build(), then restores originals. `check` validates both.
-function withBuildInputs(pairs, build) {
+async function withBuildInputs(pairs, build) {
   const originals = [];
   const errors = [];
   try {
@@ -290,17 +309,9 @@ function withBuildInputs(pairs, build) {
       originals.push({target, original, replacement});
       fs.writeFileSync(target, replacement);
     }
-    // Ctrl-C reaches the build child too. Without a listener Node exits here and leaves the QA inputs in place.
-    // SIGTERM gets the same listener. A build child the signal killed fails the command after the restore below.
-    let interrupted = null;
-    const keepRunning = (signal) => { interrupted = signal; };
-    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, keepRunning);
-    try {
-      build();
-    } finally {
-      for (const signal of ['SIGINT', 'SIGTERM']) process.off(signal, keepRunning);
-    }
-    if (interrupted) throw Error(`QA build interrupted by ${interrupted}`);
+    // build() runs the child through runInterruptible: SIGINT or SIGTERM stops the child, the inputs are restored
+    // below, and the command fails.
+    await build();
   } catch (error) {
     errors.push(error);
   }
@@ -326,10 +337,10 @@ async function buildApk(selected) {
   assert.equal(manifest.project, PROJECT);
   assert.equal(manifest.runtime, fs.realpathSync(runtime));
   checkDefines(selected);
-  withBuildInputs([
+  await withBuildInputs([
     {source: path.join(runtime, 'native/google-services.json'), destination: 'android/app/google-services.json', check: validateAndroid},
     {source: path.join(guardDir, 'AndroidManifest.xml'), destination: 'android/app/src/debug/AndroidManifest.xml'},
-  ], () => run('fvm', ['flutter', 'build', 'apk', '--debug', '--no-pub', `--target-platform=android-${process.arch === 'arm64' ? 'arm64' : 'x64'}`,
+  ], () => runInterruptible('fvm', ['flutter', 'build', 'apk', '--debug', '--no-pub', `--target-platform=android-${process.arch === 'arm64' ? 'arm64' : 'x64'}`,
     '--dart-define-from-file=' + path.join(runtime, `dart-defines-${selected}.json`)],
   {cwd: repo, env: {...process.env, GRADLE_OPTS: `${process.env.GRADLE_OPTS || ''} -Dorg.gradle.workers.max=2`}}));
 }
@@ -339,10 +350,10 @@ async function buildIos(selected) {
   assert.equal(manifest.project, PROJECT);
   assert.equal(manifest.runtime, fs.realpathSync(runtime));
   checkDefines(selected);
-  withBuildInputs([
+  await withBuildInputs([
     {source: path.join(runtime, 'native/GoogleService-Info.plist'), destination: 'ios/Runner/GoogleService-Info.plist', check: validateIos},
     {source: path.join(runtime, 'native/Info-LocalQA.plist'), destination: 'ios/Runner/Info.plist'},
-  ], () => run('fvm', ['flutter', 'build', 'ios', '--simulator', '--debug', '--no-pub',
+  ], () => runInterruptible('fvm', ['flutter', 'build', 'ios', '--simulator', '--debug', '--no-pub',
     '--dart-define-from-file=' + path.join(runtime, `dart-defines-${selected}.json`)], {cwd: repo}));
 }
 
