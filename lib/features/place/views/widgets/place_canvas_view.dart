@@ -118,6 +118,7 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
             size: size,
             painter: _PlacePainter(
               zoom: _zoom,
+              marks: widget.highlight,
               image: _image,
               cell: cell,
               cursor: widget.cursor,
@@ -172,6 +173,7 @@ Uint8List placeRgba(Uint8List pixels, {Set<int>? highlight}) {
 class _PlacePainter extends CustomPainter {
   _PlacePainter({
     required this.zoom,
+    required this.marks,
     required this.image,
     required this.cell,
     required this.cursor,
@@ -183,6 +185,9 @@ class _PlacePainter extends CustomPainter {
 
   /// The canvas zoom. The cursor and area lines keep one width on screen at every zoom.
   final TransformationController zoom;
+
+  /// Pixels to ring ("find my pixels"), so a single pixel is easy to spot at any zoom. At most 500 get a ring.
+  final Set<int>? marks;
   final ui.Image? image;
   final double cell;
   final ({int x, int y})? cursor;
@@ -209,6 +214,19 @@ class _PlacePainter extends CustomPainter {
         ..color = outline,
     );
     final double px = 1 / zoom.value.getMaxScaleOnAxis();
+    final Set<int>? mine = marks;
+    if (mine != null) {
+      final Paint ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5 * px
+        ..color = cursorColor;
+      for (final int i in mine.take(500)) {
+        canvas.drawRect(
+          Rect.fromLTWH((i % placeWidth) * cell, (i ~/ placeWidth) * cell, cell, cell).inflate(3 * px),
+          ring,
+        );
+      }
+    }
     final ({int x, int y})? c = cursor;
     if (c != null) {
       final Rect ring = Rect.fromLTWH(c.x * cell, c.y * cell, cell, cell).inflate(3 * px);
@@ -248,6 +266,7 @@ class _PlacePainter extends CustomPainter {
       old.image != image ||
       old.cursor != cursor ||
       old.area != area ||
+      !setEquals(old.marks, marks) ||
       old.cell != cell ||
       old.cursorColor != cursorColor;
 }

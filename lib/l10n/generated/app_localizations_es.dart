@@ -172,11 +172,16 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
     String _temp0 = intl.Intl.pluralLogic(
       contributors,
       locale: localeName,
-      other: '$contributors personas colocaron $placements píxeles',
-      one: '1 persona colocó $placements píxeles',
+      other: '$contributorsString personas colocaron $placementsString píxeles',
+      one: '1 persona colocó $placementsString píxeles',
     );
     return '$_temp0';
   }
@@ -192,10 +197,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count de tus píxeles están en el fondo',
+      other: '$countString de tus píxeles están en el fondo',
       one: '1 de tus píxeles está en el fondo',
     );
     return '$_temp0';
@@ -224,10 +232,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Se revirtieron $count píxeles',
+      other: 'Se revirtieron $countString píxeles',
       one: 'Se revirtió 1 píxel',
     );
     return '$_temp0';

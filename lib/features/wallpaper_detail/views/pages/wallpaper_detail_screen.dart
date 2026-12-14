@@ -3320,7 +3320,11 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   /// The wall's comments, for an approved Prism wall while the kill switch is on.
   CommentsWall? _commentsWall(FeedItemEntity entity) {
-    if (!CommentsConfig.enabled || BundledWallpapers.isStarter(entity)) return null;
+    if (!CommentsConfig.enabled ||
+        BundledWallpapers.isStarter(entity) ||
+        OriginalAccessService.isPlaceWall(entity.id, entity.source)) {
+      return null;
+    }
     return switch (entity) {
       PrismFeedItem(:final wallpaper)
           when wallpaper.review == true && (wallpaper.firestoreDocumentId?.trim().isNotEmpty ?? false) =>

@@ -565,4 +565,12 @@ void main() {
     expect(calls[1]['requestId'], calls[0]['requestId']);
     expect(calls[1].containsKey('assetId'), isFalse);
   });
+
+  test('a Prism Place wall needs no grant, and only the placewall: id prefix counts', () {
+    const String url = 'https://img.prismwalls.com/place/2027-W01/wall.png';
+    expect(OriginalAccessService.requiresGrant(url, 'placewall:2027-W01', WallpaperSource.prism), isFalse);
+    expect(OriginalAccessService.isGrantFree(url, 'placewall:2027-W01', WallpaperSource.prism), isTrue);
+    expect(OriginalAccessService.requiresGrant(url, 'place_2027-W01', WallpaperSource.prism), isTrue);
+    expect(OriginalAccessService.isPlaceWall('placewall:2027-W01', WallpaperSource.wallhaven), isFalse);
+  });
 }

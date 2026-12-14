@@ -141,10 +141,12 @@
     "description": "Credit line under the finished canvas: how many people placed how many pixels.",
     "placeholders": {
       "contributors": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "placements": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -165,7 +167,8 @@
     "description": "Count of the user pixels that are in the final wall.",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -203,7 +206,8 @@
     "description": "Message after a roll back, with the number of pixels changed.",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },

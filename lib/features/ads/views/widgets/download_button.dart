@@ -337,11 +337,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     } else if (_isGuest) {
       text = label;
       semantics = label;
-    } else if (OriginalAccessService.isUnlockedDropUrl(
-      widget.link?.trim() ?? '',
-      widget.contentId,
-      widget.wallpaperSource,
-    )) {
+    } else if (OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource)) {
       text = context.l10n.economyDownloadFreeFor(label);
       semantics = context.l10n.economyDownloadFreeOwnedSemantics(label);
     } else if (_downloadIsFree(widget.isPremiumContent) &&
@@ -609,7 +605,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         return;
       }
       // The Drop unlock already paid for this wall.
-      if (OriginalAccessService.isUnlockedDropUrl(tap.link, tap.contentId, tap.wallpaperSource)) {
+      if (OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource)) {
         final bool saved = await _performDownload();
         _track(
           DownloadResultEvent(
@@ -720,7 +716,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         _isGuest ||
         (_downloadIsFree(tap.isPremiumContent) &&
             (tap.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (tap.set?.paidItems ?? 1))) ||
-        OriginalAccessService.isUnlockedDropUrl(tap.link, tap.contentId, tap.wallpaperSource);
+        OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource);
     final int cost = _tapSpendAction.cost() * (tap.set?.paidItems ?? 1);
     final _SavedChoice? choice = await showCoinGateSheet<_SavedChoice>(
       context,
