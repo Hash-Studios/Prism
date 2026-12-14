@@ -32,7 +32,7 @@ function normalizeTargetDocId(raw: unknown): string {
   return t;
 }
 
-type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob";
+type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob" | "place";
 
 /** Private AI output. Only its owner sees it, so only its owner can report it. */
 const OWNER_ONLY_CONTENT_TYPES = new Set<ContentType>(["aiGeneration", "photoJob"]);
@@ -49,6 +49,8 @@ const COLLECTION_BY_CONTENT_TYPE: Record<ContentType, string> = {
   // Google Play AI-Generated Content policy: users must be able to flag AI output in the app.
   aiGeneration: "aiGenerations",
   photoJob: "photoJobs",
+  // A Prism Place canvas. The target is its week key; admins roll back the area.
+  place: "placeCanvases",
 };
 
 function normalizeContentType(raw: unknown): ContentType {

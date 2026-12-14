@@ -84,6 +84,19 @@ void main() {
     expect(display.thumbnail, 'https://img/thumb.jpg');
   });
 
+  test('a Place wall shows its own public render, never the preview endpoint', () {
+    final display = WallpaperDisplaySource.of(
+      _prism(
+        id: 'placewall:2027-W01',
+        fullUrl: 'https://r2.example/place/2027-W01.png',
+        thumbnailUrl: 'https://r2.example/place/2027-W01.png',
+      ),
+      projectId: 'prism-test',
+    );
+    expect(display.full, 'https://r2.example/place/2027-W01.png');
+    expect(display.full, isNot(contains('wallpaperPreview')));
+  });
+
   test('unlocked Prism wall still gets the preview URL from the picker', () {
     final display = WallpaperDisplaySource.of(_prism(collections: <String>['Nature']), projectId: 'prism-test');
     expect(display.full, _previewUrl);

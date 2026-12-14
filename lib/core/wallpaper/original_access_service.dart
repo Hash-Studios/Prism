@@ -316,10 +316,19 @@ class OriginalAccessService {
       url.isNotEmpty &&
       CoinsService.instance.currentDropUnlocks[id]?.url == url;
 
+  /// Prism Place wall ids. The wall is a public server render, not a walls doc, so it has no grant or catalog entry.
+  static const String placeWallIdPrefix = 'placewall:';
+
+  static bool isPlaceWall(String? id, WallpaperSource? source) =>
+      source == WallpaperSource.prism && (id?.startsWith(placeWallIdPrefix) ?? false);
+
+  /// True for walls whose full url is served without a grant: an unlocked Drop wall or a Prism Place wall.
+  static bool isGrantFree(String url, String? id, WallpaperSource? source) =>
+      isUnlockedDropUrl(url, id, source) || isPlaceWall(id, source);
+
   static bool requiresGrant(String url, String? id, WallpaperSource? source, {bool desktop = false}) =>
       source == WallpaperSource.prism &&
-      (desktop ||
-          (!(id != null && BundledWallpapers.isStarterIdentity(id, source!)) && !isUnlockedDropUrl(url, id, source)));
+      (desktop || (!(id != null && BundledWallpapers.isStarterIdentity(id, source!)) && !isGrantFree(url, id, source)));
 
   Future<String> resolve({
     required String url,

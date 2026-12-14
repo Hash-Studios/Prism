@@ -75,6 +75,7 @@ UNCHANGED_ENGLISH = {
     'economyCreatorWeekRange': '{start} – {end} UTC',
     'economyDownloadCost': '{label} · {cost}',
     'economyDrawTitle': 'Prism Draw',
+    'placeTitle': 'Prism Place',
     'economyDropBrandTitle': 'THE DROP',
     'economyDropHeader': 'THE DROP · {week}',
     'economyDropTitle': 'Drop',

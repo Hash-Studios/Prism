@@ -1,0 +1,175 @@
+import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/features/place/domain/place_canvas.dart';
+import 'package:cloud_functions/cloud_functions.dart' as cf;
+import 'package:flutter/foundation.dart';
+import 'package:injectable/injectable.dart';
+
+typedef PlaceCaller = Future<Object?> Function(String name, Map<String, Object?> data);
+
+/// Reads Prism Place from Firestore. Every write goes through the Place callables.
+@lazySingleton
+class PlaceRepository {
+  PlaceRepository(this._client) : _call = _callable;
+
+  @visibleForTesting
+  PlaceRepository.withCaller(this._client, this._call);
+
+  final FirestoreClient _client;
+  final PlaceCaller _call;
+
+  static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
+      (await appFunctions
+              .httpsCallable(name, options: cf.HttpsCallableOptions(timeout: const Duration(seconds: 20)))
+              .call<Object?>(data))
+          .data;
+
+  /// The newest canvas, open or frozen, or null when there has never been one.
+  Future<PlaceCanvas?> latest() async {
+    final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
+      const FirestoreQuerySpec(
+        collection: FirebaseCollections.placeCanvases,
+        sourceTag: 'place.latest',
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
+        limit: 1,
+        cachePolicy: FirestoreCachePolicy.serverOnly,
+      ),
+      PlaceCanvas.fromMap,
+    );
+    return rows.nonNulls.firstOrNull;
+  }
+
+  /// One week's canvas, or null when it does not exist.
+  Future<PlaceCanvas?> canvasForWeek(String weekKey) => _client.getById<PlaceCanvas?>(
+    FirebaseCollections.placeCanvases,
+    weekKey,
+    PlaceCanvas.fromMap,
+    sourceTag: 'place.canvas',
+  );
+
+  /// The newest frozen canvas, even when the next week is already open.
+  Future<PlaceCanvas?> latestFrozen() async {
+    final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
+      const FirestoreQuerySpec(
+        collection: FirebaseCollections.placeCanvases,
+        sourceTag: 'place.latest_frozen',
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'status', op: FirestoreFilterOp.isEqualTo, value: 'frozen')],
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
+        limit: 1,
+        cachePolicy: FirestoreCachePolicy.serverOnly,
+      ),
+      PlaceCanvas.fromMap,
+    );
+    return rows.nonNulls.firstOrNull;
+  }
+
+  /// The 15 chunks of an open canvas, live: chunk index -> palette indices. One query listener.
+  Stream<Map<int, Uint8List>> watchChunks(String weekKey) => _client
+      .watchQuery<(int, Uint8List)?>(
+        FirestoreQuerySpec(
+          collection: FirebaseCollections.placeChunks(weekKey),
+          sourceTag: 'place.chunks',
+          isStream: true,
+        ),
+        (Map<String, dynamic> data, String id) {
+          final int? index = int.tryParse(id);
+          if (index == null || index < 0 || index >= placeChunkCount) return null;
+          return (index, decodePlaceChunk(data['base'], data['d']));
+        },
+      )
+      .map(
+        (List<(int, Uint8List)?> rows) => <int, Uint8List>{
+          for (final (int, Uint8List) row in rows.nonNulls) row.$1: row.$2,
+        },
+      );
+
+  /// When [uid] may place next on [weekKey], or null with no placement yet.
+  Future<DateTime?> nextAt(String weekKey, String uid) async {
+    final int? ms = await _client.getById<int?>(
+      FirebaseCollections.placeUsers,
+      '${weekKey}_$uid',
+      (Map<String, dynamic> data, String _) => data['nextAtMs'] is num ? (data['nextAtMs'] as num).toInt() : null,
+      sourceTag: 'place.me',
+    );
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// Function error codes that mean the call may not have reached the server, or not finished there.
+  static const Set<String> _noAnswerCodes = <String>{
+    'unavailable',
+    'deadline-exceeded',
+    'internal',
+    'unknown',
+    'cancelled',
+    'aborted',
+    'data-loss',
+  };
+
+  /// [weekKey] is the canvas the user saw when they tapped. The server refuses the pixel when that week has ended.
+  Future<PlaceResult> place({
+    required int x,
+    required int y,
+    required int colour,
+    required String requestId,
+    required String weekKey,
+  }) async {
+    final Object? raw;
+    try {
+      raw = await _call('placePixel', <String, Object?>{
+        'x': x,
+        'y': y,
+        'colour': colour,
+        'requestId': requestId,
+        'weekKey': weekKey,
+      });
+    } on cf.FirebaseFunctionsException catch (e) {
+      return PlaceRefused(
+        e.code == 'unauthenticated'
+            ? PlaceRefusal.guest
+            : _noAnswerCodes.contains(e.code)
+            ? PlaceRefusal.unconfirmed
+            : PlaceRefusal.failed,
+      );
+    } catch (_) {
+      return const PlaceRefused(PlaceRefusal.unconfirmed);
+    }
+    if (raw is! Map) return const PlaceRefused(PlaceRefusal.unconfirmed);
+    final Object? next = raw['nextAtMs'];
+    final DateTime? nextAt = next is num ? DateTime.fromMillisecondsSinceEpoch(next.toInt()) : null;
+    if (raw['ok'] == true && nextAt != null) {
+      final Object? cooldown = raw['cooldownMs'];
+      return PlacePlaced(nextAt, Duration(milliseconds: cooldown is num ? cooldown.toInt() : 180000));
+    }
+    return PlaceRefused(PlaceRefusal.fromWire(raw['reason']), nextAt: nextAt);
+  }
+
+  /// The caller's pixel indices (y * 90 + x) in a frozen canvas.
+  Future<List<int>> findMyPixels(String weekKey) async {
+    final Object? raw = await _call('findMyPlacePixels', <String, Object?>{'weekKey': weekKey});
+    final Object? pixels = raw is Map ? raw['pixels'] : null;
+    return pixels is List ? pixels.whereType<num>().map((num n) => n.toInt()).toList() : const <int>[];
+  }
+
+  /// Admin only. Returns how many pixels changed.
+  Future<int> rollback({
+    required String weekKey,
+    required int x0,
+    required int y0,
+    required int x1,
+    required int y1,
+    required int hoursAgo,
+  }) async {
+    final Object? raw = await _call('rollbackPlaceArea', <String, Object?>{
+      'weekKey': weekKey,
+      'x0': x0,
+      'y0': y0,
+      'x1': x1,
+      'y1': y1,
+      'hoursAgo': hoursAgo,
+    });
+    final Object? changed = raw is Map ? raw['changed'] : null;
+    return changed is num ? changed.toInt() : 0;
+  }
+}

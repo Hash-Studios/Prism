@@ -1,6 +1,14 @@
 {
   "economyAd": "विज्ञापन",
   "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "economyBadgePixelArtist": "पिक्सल आर्टिस्ट",
+  "@economyBadgePixelArtist": {
+    "description": "Name of the Pixel Artist badge."
+  },
+  "economyBadgePixelArtistDescription": "Prism Place पर एक पिक्सल लगाएँ",
+  "@economyBadgePixelArtistDescription": {
+    "description": "Description of the Pixel Artist badge."
+  },
   "economyWatchAdForCoins": "{reward} सिक्कों के लिए विज्ञापन देखें",
   "@economyWatchAdForCoins": {"description": "Offer for the currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "आपको {count} और सिक्के चाहिए।",
@@ -58,6 +66,193 @@
   "favouritePinFailed": "पिन अपडेट नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "@favouritePinFailed": {
     "description": "Shown when pinning or unpinning a favourite fails."
+  },
+  "hintPrismPlace": "इस हफ़्ते के साझा कैनवास पर अपना पिक्सल जोड़ने के लिए टैप करें।",
+  "@hintPrismPlace": {
+    "description": "One-line feature hint, shown once next to the control it names."
+  },
+  "notifPushPlaceWallReadyTitle": "Prism Place अब एक वॉलपेपर है",
+  "@notifPushPlaceWallReadyTitle": {
+    "description": "Push notification title when the Prism Place wall is ready."
+  },
+  "notifPushPlaceWallReadyBody": "{contributors} लोगों ने इसे एक-एक पिक्सल करके बनाया। अपने पिक्सल खोजें।",
+  "@notifPushPlaceWallReadyBody": {
+    "description": "Push notification body when the Prism Place wall is ready.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      }
+    }
+  },
+  "placeTitle": "Prism Place",
+  "@placeTitle": {
+    "description": "Title of the Prism Place feature."
+  },
+  "placeHomeSubtitle": "सबके साथ मिलकर एक-एक पिक्सल से बनाएँ। सोमवार को यह एक वॉलपेपर बन जाता है।",
+  "@placeHomeSubtitle": {
+    "description": "Subtitle on the Prism Place card on Home."
+  },
+  "placePlacePixel": "पिक्सल लगाएँ",
+  "@placePlacePixel": {
+    "description": "Button that places the picked pixel."
+  },
+  "placeNextPixelIn": "अगला पिक्सल {time} में",
+  "@placeNextPixelIn": {
+    "description": "Cooldown label showing when the next pixel can be placed.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placePickPixel": "पिक्सल चुनने के लिए कैनवास पर टैप करें",
+  "@placePickPixel": {
+    "description": "Hint shown on the canvas until the user picks a pixel."
+  },
+  "placeColourSemantics": "रंग {index}",
+  "@placeColourSemantics": {
+    "description": "Screen reader label for one colour in the palette.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "placeCanvasSemantics": "साझा पिक्सल कैनवास। ज़ूम करने के लिए पिंच करें, हिलाने के लिए खींचें, पिक्सल चुनने के लिए टैप करें।",
+  "@placeCanvasSemantics": {
+    "description": "Screen reader label for the shared pixel canvas."
+  },
+  "placeSignInToDraw": "पिक्सल लगाने के लिए साइन इन करें",
+  "@placeSignInToDraw": {
+    "description": "Button label for signed out users on Prism Place."
+  },
+  "placeRefusedCooldown": "टाइमर खत्म होने तक रुकें, फिर अगला पिक्सल लगाएँ।",
+  "@placeRefusedCooldown": {
+    "description": "Message when a pixel is refused because the timer has not ended."
+  },
+  "placeRefusedTooNew": "नए खाते एक दिन बाद पिक्सल लगा सकते हैं।",
+  "@placeRefusedTooNew": {
+    "description": "Message when a new account is refused a pixel."
+  },
+  "placeRefusedBanned": "आप Prism Place पर पिक्सल नहीं लगा सकते।",
+  "@placeRefusedBanned": {
+    "description": "Message when a banned user is refused a pixel."
+  },
+  "placeRefusedClosed": "यह कैनवास बंद है।",
+  "@placeRefusedClosed": {
+    "description": "Message when the canvas is closed."
+  },
+  "placeRefusedDisabled": "Prism Place अभी बंद है।",
+  "@placeRefusedDisabled": {
+    "description": "Message when Prism Place is switched off remotely."
+  },
+  "placeRefusedGuest": "पिक्सल लगाने के लिए सत्यापित खाते से साइन इन करें।",
+  "@placeRefusedGuest": {
+    "description": "Message when a guest is refused a pixel."
+  },
+  "placeFailed": "आपका पिक्सल नहीं लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
+  "@placeFailed": {
+    "description": "Message when placing a pixel fails for a network or server reason."
+  },
+  "placeUnconfirmed": "आपका पिक्सल पक्का नहीं हो सका। कैनवास देखें।",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
+  "placeLoadFailed": "Prism Place लोड नहीं हो सका",
+  "@placeLoadFailed": {
+    "description": "Message when the Prism Place canvas fails to load."
+  },
+  "placeEndsIn": "{time} में खत्म होगा",
+  "@placeEndsIn": {
+    "description": "Label showing how long until the canvas ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFinalTitle": "इस हफ़्ते का Prism Place",
+  "@placeFinalTitle": {
+    "description": "Title of the finished weekly canvas."
+  },
+  "placeCredits": "{contributors, plural, =1{1 व्यक्ति ने {placements} पिक्सल लगाए} other{{contributors} लोगों ने {placements} पिक्सल लगाए}}",
+  "@placeCredits": {
+    "description": "Credit line under the finished canvas: how many people placed how many pixels.",
+    "placeholders": {
+      "contributors": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "placements": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeFindMine": "मेरे पिक्सल खोजें",
+  "@placeFindMine": {
+    "description": "Button that highlights the user pixels in the final wall."
+  },
+  "placeShowAll": "सभी पिक्सल दिखाएँ",
+  "@placeShowAll": {
+    "description": "Button that clears the highlight of the user pixels."
+  },
+  "placeNoneOfMine": "आपका कोई भी पिक्सल अंतिम वॉलपेपर में नहीं है।",
+  "@placeNoneOfMine": {
+    "description": "Message when none of the user pixels are in the final wall."
+  },
+  "placeMineCount": "{count, plural, =1{आपका 1 पिक्सल वॉलपेपर में है} other{आपके {count} पिक्सल वॉलपेपर में हैं}}",
+  "@placeMineCount": {
+    "description": "Count of the user pixels that are in the final wall.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeReport": "इस कैनवास की शिकायत करें",
+  "@placeReport": {
+    "description": "Menu item that reports the canvas."
+  },
+  "placeRollbackTitle": "एक क्षेत्र वापस लाएँ",
+  "@placeRollbackTitle": {
+    "description": "Title of the moderator roll back sheet."
+  },
+  "placeRollbackBody": "चुने गए क्षेत्र के पिक्सल को पहले जैसा कर देता है।",
+  "@placeRollbackBody": {
+    "description": "Explains what rolling back an area does."
+  },
+  "placeRollbackSelect": "क्षेत्र चुनने के लिए कैनवास पर खींचें",
+  "@placeRollbackSelect": {
+    "description": "Hint to select an area on the canvas for roll back."
+  },
+  "placeRollbackHoursAgo": "{hours, plural, =1{1 घंटा पहले} other{{hours} घंटे पहले}}",
+  "@placeRollbackHoursAgo": {
+    "description": "Time option in the roll back sheet, in hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackAction": "वापस लाएँ",
+  "@placeRollbackAction": {
+    "description": "Button that starts the roll back."
+  },
+  "placeRollbackDone": "{count, plural, =0{कोई पिक्सल नहीं बदला} =1{1 पिक्सल वापस लाया गया} other{{count} पिक्सल वापस लाए गए}}",
+  "@placeRollbackDone": {
+    "description": "Message after a roll back, with the number of pixels changed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeRollbackFailed": "यह क्षेत्र वापस नहीं लाया जा सका। फिर से कोशिश करें।",
+  "@placeRollbackFailed": {
+    "description": "Message when a roll back fails."
   },
   "wallpaperFavouriteSearchCountHint": "{count, plural, =1{1 पसंदीदा में खोजें} other{{count} पसंदीदा में खोजें}}",
   "@wallpaperFavouriteSearchCountHint": {

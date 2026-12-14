@@ -206,7 +206,7 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     final bool needsCanonicalRefresh =
         event.entity.source == WallpaperSource.prism &&
         !BundledWallpapers.isStarter(event.entity) &&
-        !OriginalAccessService.isUnlockedDropUrl(event.entity.fullUrl, event.entity.id, event.entity.source);
+        !OriginalAccessService.isGrantFree(event.entity.fullUrl, event.entity.id, event.entity.source);
 
     // Emit the already-fetched feed entity immediately (stale-while-revalidate) so the detail screen is
     // interactive on frame 0 without blocking behind a canonical network round-trip.

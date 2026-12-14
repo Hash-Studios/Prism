@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "placeUsers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "weekKey", "order": "ASCENDING"},
+        {"fieldPath": "count", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "placeCanvases",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "endsAt", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "creatorFund",
       "queryScope": "COLLECTION",
       "fields": [

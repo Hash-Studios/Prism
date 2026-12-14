@@ -8,6 +8,8 @@ import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_route_catalog.dart';
 import 'package:Prism/core/router/route_access.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/features/place/domain/place_canvas.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +60,74 @@ void main() {
     expect(route, isA<HomeTabRoute>());
     await Future<void>.delayed(Duration.zero);
     expect(toastMessages, <String>['Home screen setups are no longer available.']);
+  });
+
+  group('shared Place final wall', () {
+    PlaceCanvas canvas({PlaceStatus status = PlaceStatus.frozen, String wallUrl = 'https://img.test/w.png'}) =>
+        PlaceCanvas(
+          weekKey: '2027-W01',
+          status: status,
+          startsAt: DateTime(2027, 1, 4),
+          endsAt: DateTime(2027, 1, 11),
+          wallUrl: wallUrl,
+          thumbUrl: 'https://img.test/t.png',
+        );
+    final Uri link = Uri.parse('https://prismwalls.com/share?id=placewall:2027-W01&source=prism');
+    tearDown(() => PlaceConfig.override = null);
+
+    test('a frozen week opens the final wall in wallpaper detail', () async {
+      PlaceConfig.override = true;
+      final List<String> asked = <String>[];
+      final DeepLinkNavigation navigation = DeepLinkNavigation(
+        onPlaceCanvas: (String week) async {
+          asked.add(week);
+          return canvas();
+        },
+      );
+      final PageRouteInfo? route = await navigation.routeForUri(link);
+      expect(route, isA<WallpaperDetailRoute>());
+      expect((route! as WallpaperDetailRoute).args!.entity!.id, 'placewall:2027-W01');
+      expect(asked, <String>['2027-W01']);
+    });
+
+    test('a missing, open or failing week opens the Place page', () async {
+      PlaceConfig.override = true;
+      for (final Future<PlaceCanvas?> Function(String) loader in <Future<PlaceCanvas?> Function(String)>[
+        (_) async => null,
+        (_) async => canvas(status: PlaceStatus.open),
+        (_) async => canvas(wallUrl: ''),
+        (_) async => throw StateError('offline'),
+      ]) {
+        final PageRouteInfo? route = await DeepLinkNavigation(onPlaceCanvas: loader).routeForUri(link);
+        expect(route, isA<PlaceRoute>());
+      }
+    });
+
+    test('with Place off the link opens the Place page and reads nothing', () async {
+      PlaceConfig.override = false;
+      bool read = false;
+      final PageRouteInfo? route = await DeepLinkNavigation(
+        onPlaceCanvas: (_) async {
+          read = true;
+          return canvas();
+        },
+      ).routeForUri(link);
+      expect(route, isA<PlaceRoute>());
+      expect(read, isFalse);
+    });
+
+    test('an ordinary wall id still opens wallpaper detail by id without a Place read', () async {
+      PlaceConfig.override = true;
+      bool read = false;
+      final PageRouteInfo? route = await DeepLinkNavigation(
+        onPlaceCanvas: (_) async {
+          read = true;
+          return null;
+        },
+      ).routeForUri(Uri.parse('https://prismwalls.com/share?id=abc123&source=prism'));
+      expect(route, isA<WallpaperDetailRoute>());
+      expect(read, isFalse);
+    });
   });
 
   test('resolves /l short code and maps to share wallpaper route', () async {

@@ -48,6 +48,7 @@ export {tipCreator} from "./tips";
 export {onCreatorWallDeleted, setWallPrice, unlockCreatorWall} from "./creatorWalls";
 export {addComment, deleteComment, setCommentHidden} from "./comments";
 export {buyDrawTicket, settleDraw} from "./draw";
+export {findMyPlacePixels, placePixel, placeTick, rollbackPlaceArea} from "./place";
 export {snapshotLeaderboard} from "./leaderboard";
 export {checkBadges} from "./badges";
 export {deleteAccount} from "./deleteAccount";

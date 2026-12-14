@@ -2,8 +2,8 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/features/badges/biz/bloc/badges_bloc.dart';
 import 'package:Prism/features/badges/domain/badge_catalog.dart';
-import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -28,12 +28,13 @@ class _BadgesBody extends StatelessWidget {
     return BlocBuilder<BadgesBloc, BadgesState>(
       builder: (context, state) {
         final Set<String> earned = state.earnedIds.toSet();
-        final List<BadgeInfo> earnedBadges = badgeCatalog.where((BadgeInfo b) => earned.contains(b.id)).toList();
+        final List<BadgeInfo> shown = visibleBadges(earned);
+        final List<BadgeInfo> earnedBadges = shown.where((BadgeInfo b) => earned.contains(b.id)).toList();
         final int count = earnedBadges.length;
         // Earned first, each half in catalog order.
         final List<BadgeInfo> badges = <BadgeInfo>[
           ...earnedBadges,
-          ...badgeCatalog.where((BadgeInfo b) => !earned.contains(b.id)),
+          ...shown.where((BadgeInfo b) => !earned.contains(b.id)),
         ];
         return Padding(
           padding: const EdgeInsets.only(top: PrismSpace.xxl),

@@ -19,6 +19,7 @@ import {PHOTO_JOB_CLOSURES, PHOTO_JOB_DAILY, removePhotoJobsForAccount} from "./
 import {r2Secrets} from "./r2Storage";
 import {falKey} from "./wallDepth";
 import {tombstoneUnreferencedLiveUploads} from "./wallLive";
+import {removePlaceOwnership} from "./place";
 
 const USERS = "usersv2";
 const COIN_TRANSACTIONS = "coinTransactions";
@@ -27,10 +28,11 @@ const DRAFT_SETUPS = "draftSetups";
 const BLOCKED_USERS = "blockedUsers";
 const GITHUB_UPLOADS = "githubUploads";
 const DRAW_TICKETS = "drawTickets";
+const PLACE_USERS = "placeUsers";
 const BOOSTS = "boosts";
 const DELETED_NAME = "Deleted Account";
 /** Docs keyed by the bare uid. The last two are legacy collections. */
-const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", "creatorSales", COMMENT_RATE,
+const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", "creatorSales", "placeBans", COMMENT_RATE,
   PHOTO_JOB_DAILY, PHOTO_JOB_CLOSURES];
 /** Docs keyed `<uid>_<day>`. */
 const UID_PREFIX_KEYED = [
@@ -156,6 +158,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
   await removeCommentsForAccount(callerUid);
   await removeDesktopSubmissionsForAccount(callerUid);
   await removePhotoJobsForAccount(callerUid);
+  await removePlaceOwnership(callerUid);
 
   // 1. Favourite/private subcollections — same set the client wipes in delete_account_service.dart.
   await db.recursiveDelete(userRef.collection("images"));
@@ -213,6 +216,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
     }
     await queueDeleteWhereEqual("wallMetadataEditRates", "uid", callerUid, queue);
     await queueDeleteWhereEqual(DRAW_TICKETS, "uid", callerUid, queue);
+    await queueDeleteWhereEqual(PLACE_USERS, "uid", callerUid, queue);
     await queueBoosts(callerUid, queue, queueUpdate);
     // No update-time precondition: the repair trigger updates a folder while its items are deleted above.
     folders.docs.forEach((folder) => queue(folder.ref));
