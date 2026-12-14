@@ -285,16 +285,15 @@ export const placePixel = onCall({region: US_REGION, cors: true},
   (request: CallableRequest<unknown>) => placePixelFor(signedInUid(request), request.data));
 
 /** Folds each chunk's overlay into its base and copies the result, with its owners, to this hour's snapshot. */
-export async function compactCanvas(key: string, nowMs: number): Promise<void> {
+export async function compactCanvas(key: string, nowMs: number, clock: () => number = Date.now): Promise<void> {
   const hour = hourKey(nowMs);
-  const startedMs = Date.now();
   for (let chunk = 0; chunk < PLACE_CHUNKS; chunk += 1) {
     await db.runTransaction(async (tx) => {
       const [chunkSnap, ownersSnap] = await tx.getAll(chunkRef(key, chunk), ownersRef(key, chunk));
       const data = chunkSnap.data() ?? {};
-      // Taken after the read, on every retry: no placement in this snapshot is newer than its atMs. It is nowMs plus the
-      // time spent since this call began, so a caller that passes a past nowMs keeps its own time frame.
-      const atMs = nowMs + (Date.now() - startedMs);
+      // Taken after the read, on every retry: no placement in this snapshot is newer than its atMs. Production uses the
+      // real clock; only tests and the QA tool pass a clock to back-date a snapshot.
+      const atMs = clock();
       const base = compactChunk(data.base, data.d);
       tx.set(chunkRef(key, chunk), {base, d: {}});
       tx.set(snapshotRef(key, hour, chunk), {base, owners: ownersSnap.data()?.o ?? {}, atMs});
@@ -436,7 +435,6 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
 
 /** Hourly: freeze ended canvases, open this week's canvas while the flag is on, then compact and snapshot it. */
 export async function runPlaceTick(nowMs: number): Promise<void> {
-  const startedMs = Date.now();
   const {start, end} = weekBounds(nowMs);
   const key = weekKey(nowMs);
   let failed: unknown;
@@ -463,9 +461,7 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
       });
     });
   }
-  // Freezing and pushing last week can take seconds. Move nowMs forward by that time, so the snapshot's atMs is not
-  // earlier than the placements it holds.
-  if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs + (Date.now() - startedMs));
+  if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs);
   if (failed !== undefined) throw failed;
 }
 

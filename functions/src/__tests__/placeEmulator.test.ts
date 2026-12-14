@@ -237,7 +237,7 @@ test("concurrent placements with rollback keep pixels outside the area and align
   const {key, user, chunk, owners} = await setup(t);
   const [griefer, ...outside] = await Promise.all(Array.from({length: 11}, () => user()));
   const snapAt = Date.now() - HOUR;
-  await compactCanvas(key, snapAt);
+  await compactCanvas(key, snapAt, () => snapAt);
   await placePixelFor(griefer, {x: 2, y: 2, colour: 4, requestId: req()});
   await Promise.all([
     ...outside.map((uid, i) => placePixelFor(uid, {x: 20 + i, y: 2, colour: (i % 23) + 1, requestId: req()})),
@@ -275,7 +275,7 @@ test("rollback restores an area and its owners from the snapshot and leaves the 
   const [good, griefer] = await Promise.all([user(), user()]);
   await placePixelFor(good, {x: 5, y: 12, colour: 14, requestId: req()});
   const snapAt = Date.now() - HOUR;
-  await compactCanvas(key, snapAt);
+  await compactCanvas(key, snapAt, () => snapAt);
   // The griefer paints over the good pixel, a pixel in the next band, and one outside the area.
   for (const [x, y] of [[5, 12], [6, 13], [40, 40]]) {
     await db.collection("placeUsers").doc(`${key}_${griefer}`).set({nextAtMs: 0}, {merge: true});
@@ -358,7 +358,7 @@ test("rollback never restores from an hour whose snapshot is missing a chunk", e
   const uid = await user();
   await placePixelFor(uid, {x: 5, y: 12, colour: 14, requestId: req()});
   const snapAt = Date.now() - HOUR;
-  await compactCanvas(key, snapAt);
+  await compactCanvas(key, snapAt, () => snapAt);
   await db.doc(`placeCanvases/${key}/snapshots/${hourKey(snapAt)}_1`).delete();
   const before = (await chunk(0))?.base;
   await assert.rejects(rollbackArea(key, {x0: 0, y0: 10, x1: 9, y1: 14}, 1, "admin", Date.now()), /No snapshot/);
@@ -373,9 +373,9 @@ test("rollback skips a snapshot taken after targetMs in the same hour", emu, asy
   const griefSnapAt = hourStart - HOUR + 5 * 60_000;
   const rollbackAt = hourStart + 2 * 60_000;
   await db.collection("placeCanvases").doc(key).update({startsAt: hourStart - 3 * HOUR, endsAt: hourStart + 2 * HOUR});
-  await compactCanvas(key, cleanAt);
+  await compactCanvas(key, cleanAt, () => cleanAt);
   await placePixelFor(griefer, {x: 5, y: 12, colour: 4, requestId: req()});
-  await compactCanvas(key, griefSnapAt);
+  await compactCanvas(key, griefSnapAt, () => griefSnapAt);
   const result = await rollbackArea(key, {x0: 0, y0: 10, x1: 9, y1: 14}, 1, "admin", rollbackAt);
   assert.equal(result.snapshotHour, hourKey(cleanAt));
   assert.equal((await chunk(0))?.base[pixelSlot(5, 12).offset], "a");
@@ -550,6 +550,17 @@ test("the tick's snapshot atMs counts the time spent on last week before the com
   assert.ok(atMs >= start + 600, `atMs ${atMs} should be at least ${start + 600}`);
 });
 
+test("a snapshot's atMs is the real time after its read, even when the caller sampled nowMs earlier", emu, async (t) => {
+  const {key} = await setup(t);
+  const sampled = Date.now();
+  // The process pauses between sampling nowMs and the compaction, as a scheduler can.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const called = Date.now();
+  await compactCanvas(key, sampled);
+  const snap = (await db.doc(`placeCanvases/${key}/snapshots/${hourKey(sampled)}_0`).get()).data();
+  assert.ok(snap?.atMs >= called, `atMs ${snap?.atMs} should be at least ${called}`);
+});
+
 test("deleting an account blanks its uid in owners and snapshots and keeps colours and other owners", emu, async (t) => {
   const {key, user, chunk, owners} = await setup(t);
   const [gone, stays] = await Promise.all([user(), user()]);
@@ -581,7 +592,7 @@ test("a rollback after an account deletion restores the colour but not the uid",
   const [gone, other] = await Promise.all([user(), user()]);
   await placePixelFor(gone, {x: 5, y: 12, colour: 14, requestId: req()});
   const snapAt = Date.now() - HOUR;
-  await compactCanvas(key, snapAt);
+  await compactCanvas(key, snapAt, () => snapAt);
   await placePixelFor(other, {x: 5, y: 12, colour: 4, requestId: req()});
   await removePlaceOwnership(gone);
   await rollbackArea(key, {x0: 5, y0: 12, x1: 5, y1: 12}, 1, "admin", Date.now());
@@ -647,7 +658,7 @@ test("a rollback that lands in the middle of an account deletion does not bring 
   const {key, user, owners} = await setup(t);
   const gone = await user();
   await placePixelFor(gone, {x: 5, y: 12, colour: 14, requestId: req()});
-  await compactCanvas(key, Date.now() - HOUR);
+  await compactCanvas(key, Date.now() - HOUR, () => Date.now() - HOUR);
   // The rollback runs right after the first owners doc is scrubbed, while the snapshot still holds the uid.
   const runTransaction = db.runTransaction.bind(db);
   let raced = false;

@@ -564,7 +564,7 @@ async function snapshot() {
   const state = readState();
   const hours = intOpt('hours-ago', 2, 1, 48);
   const at = Date.now() - hours * HOUR_MS;
-  await place.compactCanvas(state.weekKey, at);
+  await place.compactCanvas(state.weekKey, at, () => at);
   console.log(`Snapshot written with hour ${place.hourKey(at)} (labelled ${hours} hours ago). Next: grief.`);
 }
 
