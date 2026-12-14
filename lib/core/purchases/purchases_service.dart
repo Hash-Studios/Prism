@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -12,6 +13,7 @@ import 'package:Prism/core/purchases/purchase_analytics.dart';
 import 'package:Prism/core/purchases/purchase_constants.dart';
 import 'package:Prism/core/purchases/subscription_tier.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
+import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/logger/logger.dart';
@@ -50,7 +52,8 @@ class PurchasesService {
       _apiKey = _resolveApiKey,
       _onCustomerInfo = TrialReminder.instance.apply,
       _resetTrialState = TrialReminder.instance.clear,
-      _syncPurchases = Purchases.syncPurchases;
+      _syncPurchases = Purchases.syncPurchases,
+      _tagAttribution = _tagAdAttribution;
 
   @visibleForTesting
   PurchasesService.forTesting({
@@ -66,6 +69,7 @@ class PurchasesService {
     Future<void> Function(CustomerInfo info, {required String userId})? onCustomerInfo,
     Future<void> Function({String? keepUserId})? resetTrialState,
     Future<void> Function()? syncPurchases,
+    Future<void> Function()? tagAttribution,
   }) : _addCustomerInfoListener = addCustomerInfoListener,
        _syncSubscriptionOverride = syncSubscription,
        _syncRetryBackoff = syncRetryBackoff,
@@ -77,8 +81,10 @@ class PurchasesService {
        _apiKey = apiKey ?? _resolveApiKey,
        _onCustomerInfo = onCustomerInfo ?? _ignoreCustomerInfo,
        _resetTrialState = resetTrialState ?? _ignoreTrialStateReset,
-       _syncPurchases = syncPurchases;
+       _syncPurchases = syncPurchases,
+       _tagAttribution = tagAttribution ?? _noAttribution;
 
+  static Future<void> _noAttribution() async {}
   static Future<void> _ignoreCustomerInfo(CustomerInfo info, {required String userId}) async {}
   static Future<void> _ignoreTrialStateReset({String? keepUserId}) async {}
 
@@ -109,6 +115,9 @@ class PurchasesService {
   /// Sends the store's purchases to RevenueCat for the signed-in account, with no store sign-in prompt. Null in tests
   /// that do not ask for it.
   final Future<void> Function()? _syncPurchases;
+
+  /// Tags the current RevenueCat customer for ad attribution. Runs after configure and after each account switch.
+  final Future<void> Function() _tagAttribution;
   Future<void> _setupQueue = Future<void>.value();
   bool _configured = false;
   bool _customerInfoListenerRegistered = false;
@@ -175,6 +184,44 @@ class PurchasesService {
     _identityRevision++;
     _lastAppliedCustomerInfo = null;
     registerCustomerInfoListener();
+    _startAttributionTagging();
+  }
+
+  /// Attribution is best effort: a failure must never block purchases.
+  void _startAttributionTagging() {
+    unawaited(
+      Future<void>(_tagAttribution).catchError((Object error, StackTrace stackTrace) {
+        logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
+      }),
+    );
+  }
+
+  /// On iOS, RevenueCat sends the AdServices token so Apple Search Ads installs, trials and purchases carry their
+  /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
+  /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
+  /// Google Analytics events join this install's Firebase events.
+  static Future<void> _tagAdAttribution() => tagAdAttribution(
+    isIOS: Platform.isIOS,
+    enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
+    firebaseReady: () => FirebaseInit.readyFuture,
+    appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
+    setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+  );
+
+  /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
+  /// waits for Firebase. Reading it earlier throws, and this customer would never get it.
+  @visibleForTesting
+  static Future<void> tagAdAttribution({
+    required bool isIOS,
+    required Future<void> Function() enableAdServices,
+    required Future<bool> Function() firebaseReady,
+    required Future<String?> Function() appInstanceId,
+    required Future<void> Function(String id) setFirebaseAppInstanceId,
+  }) async {
+    if (isIOS) await enableAdServices();
+    if (!await firebaseReady()) return;
+    final String instanceId = (await appInstanceId())?.trim() ?? '';
+    if (instanceId.isNotEmpty) await setFirebaseAppInstanceId(instanceId);
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
@@ -257,6 +304,7 @@ class PurchasesService {
         try {
           await _logIn(targetUserId);
           _configuredUserId = targetUserId;
+          _startAttributionTagging();
         } on PlatformException catch (e) {
           logger.w('RevenueCat login sync failed: $e');
           rethrow;
@@ -753,6 +801,7 @@ class PurchasesService {
         logger.w('Skipping RevenueCat logout for anonymous user.');
       }
       _configuredUserId = '';
+      _startAttributionTagging();
     } finally {
       _identityTransitionInProgress = false;
     }

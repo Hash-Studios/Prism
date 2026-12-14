@@ -16,6 +16,8 @@ Register these definitions in GA4 Admin before validating Looker Studio cards.
 - `subscription_tier`
 - `premium_content`
 - `is_premium`
+- `free_trial`
+- `method`
 
 ## Event-scoped custom metrics
 - `amount`
@@ -23,11 +25,21 @@ Register these definitions in GA4 Admin before validating Looker Studio cards.
 - `coins_spent`
 - `required_coins`
 
-## Conversion event registration
-Mark these events as key events in GA4:
-- `subscription_conversion`
-- `subscription_purchase_result` (optional, filtered by `result=success` in reporting)
-- `subscription_restore_result` (optional, filtered by `result=success`)
+## Key events (ads funnel)
+Mark these events as key events in GA4. Google Ads imports them as conversions, one event per step:
+- `first_open` (automatic)
+- `onboarding_v2_completed`
+- `first_wallpaper_used` (once per install, `method` is `set` or `download`)
+- `paywall_impression`
+- `rc_trial_start` (sent by the RevenueCat Google Analytics integration)
+- `purchase` (sent by the RevenueCat Google Analytics integration, with `value` and `currency`)
+
+Do not import `trial_started`, `subscription_conversion` or `in_app_purchase` into Google Ads as well, or each trial
+and sale counts twice. `subscription_conversion` stays for in-app reporting. Its `price` is the catalog price, except
+on a trial start (`free_trial=1`), which charges nothing and sends `price` 0.
+
+`first_wallpaper_used` fires once per install. Installs that finished onboarding before the version that added it
+never send it.
 
 ## User properties to register
 - `subscription_tier`

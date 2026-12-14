@@ -376,6 +376,7 @@ class PaywallOrchestrator {
       source: source,
       placement: placement,
       subscriptionTier: PurchasesService.instance.tierFromCustomerInfo(customerInfo).name,
+      freeTrial: startsFreeTrial(customerInfo, transaction.productIdentifier),
     );
     if (events.isEmpty) return;
     _settings.set(transactionKey, recorded);

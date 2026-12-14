@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/app_analytics.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/first_wallpaper_conversion.dart';
 import 'package:Prism/core/analytics/providers/analytics_provider.dart';
 import 'package:Prism/core/analytics/providers/composite_analytics_provider.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
@@ -430,6 +431,11 @@ Future<void> main() async {
       PerformanceProbe.mark('startup.before_di');
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.signIn();
       configureDependencies();
+      // Before the first frame, so onboarding in this launch can't make a new install look existing, and no
+      // wallpaper use is missed. Analytics buffers the event until its providers are set up.
+      FirstWallpaperConversion.instance
+        ..markExistingInstall()
+        ..attach();
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.installFirestore();
       if (Env.localQa) await LocalQaRuntime.installDependenciesAndSession();
       PerformanceProbe.mark('startup.di_ready');
