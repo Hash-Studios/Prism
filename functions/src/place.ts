@@ -350,9 +350,12 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
   const claimed = await db.runTransaction(async (tx) => {
     const [canvasSnap, lastSnap] = await tx.getAll(canvasRef(key), lastRef);
     const canvas = canvasSnap.data();
-    if (canvas?.status !== "frozen" || canvas.pushSentAtMs || canvas.pushClaimAtMs > nowMs - HOUR_MS) return false;
-    if (nowMs - int(lastSnap.data()?.atMs, 0) < PLACE_PUSH_GAP_MS) return false;
+    const last = lastSnap.data();
+    if (canvas?.status !== "frozen" || int(canvas.contributors, 0) < 1 ||
+      canvas.pushSentAtMs || int(canvas.pushClaimAtMs, 0) > nowMs - HOUR_MS) return false;
+    if (nowMs - int(last?.atMs, 0) < PLACE_PUSH_GAP_MS || int(last?.claimAtMs, 0) > nowMs - HOUR_MS) return false;
     tx.update(canvasRef(key), {pushClaimAtMs: nowMs});
+    tx.set(lastRef, {claimAtMs: nowMs, claimWeekKey: key}, {merge: true});
     return true;
   });
   if (!claimed) return false;
@@ -372,7 +375,16 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
     return false;
   });
   if (!delivered) {
-    await canvasRef(key).update({pushClaimAtMs: admin.firestore.FieldValue.delete()});
+    await db.runTransaction(async (tx) => {
+      const last = (await tx.get(lastRef)).data();
+      tx.update(canvasRef(key), {pushClaimAtMs: admin.firestore.FieldValue.delete()});
+      if (last?.claimWeekKey === key) {
+        tx.update(lastRef, {
+          claimAtMs: admin.firestore.FieldValue.delete(),
+          claimWeekKey: admin.firestore.FieldValue.delete(),
+        });
+      }
+    });
     return false;
   }
   await canvasRef(key).update({pushSentAtMs: nowMs});

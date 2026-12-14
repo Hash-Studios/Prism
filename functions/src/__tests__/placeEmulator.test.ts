@@ -366,7 +366,9 @@ test("rollback never restores from an hour whose snapshot is missing a chunk", e
 
 test("a failed push is retried by a later tick, once", emu, async (t) => {
   const {key} = await setup(t);
-  await db.collection("placeCanvases").doc(key).update({status: "frozen", contributors: 1, thumbUrl: "https://img.test/t.png"});
+  await db.collection("placeCanvases").doc(key).update({
+    status: "frozen", contributors: 1, placements: 1, thumbUrl: "https://img.test/t.png",
+  });
   await db.doc("placeState/push").delete();
   t.after(() => db.doc("placeState/push").delete().then(() => undefined));
   t.mock.method(placeIo, "pushEnabled", async () => true);
@@ -378,6 +380,50 @@ test("a failed push is retried by a later tick, once", emu, async (t) => {
   await runPlaceTick(Date.now());
   assert.equal(calls, 2);
   assert.ok((await db.collection("placeCanvases").doc(key).get()).data()?.pushSentAtMs > 0);
+});
+
+test("an empty frozen canvas never sends a push", emu, async (t) => {
+  const {key} = await setup(t);
+  await db.collection("placeCanvases").doc(key).update({
+    status: "frozen", contributors: 0, placements: 0, thumbUrl: "https://img.test/t.png",
+  });
+  await db.doc("placeState/push").delete();
+  t.after(() => db.doc("placeState/push").delete().then(() => undefined));
+  t.mock.method(placeIo, "pushEnabled", async () => true);
+  let calls = 0;
+  t.mock.method(placeIo, "notify", async () => {
+    calls += 1;
+    return true;
+  });
+  assert.equal(await sendPlacePush(key, Date.now()), false);
+  assert.equal(calls, 0);
+});
+
+test("concurrent pushes across two frozen canvases honour the 6 day gap", emu, async (t) => {
+  const {key} = await setup(t);
+  const other = "2026-W01";
+  await db.collection("placeCanvases").doc(key).update({
+    status: "frozen", contributors: 2, placements: 3, thumbUrl: "https://img.test/a.png",
+  });
+  await db.collection("placeCanvases").doc(other).set({
+    weekKey: other, status: "frozen", contributors: 2, placements: 3, thumbUrl: "https://img.test/b.png",
+  });
+  await db.doc("placeState/push").delete();
+  t.after(async () => {
+    await db.collection("placeCanvases").doc(other).delete();
+    await db.doc("placeState/push").delete();
+  });
+  t.mock.method(placeIo, "pushEnabled", async () => true);
+  let calls = 0;
+  t.mock.method(placeIo, "notify", async () => {
+    calls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return true;
+  });
+  const now = Date.now();
+  const results = await Promise.all([sendPlacePush(key, now), sendPlacePush(other, now)]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(calls, 1);
 });
 
 test("the tick opens this week's canvas only while the flag is on", emu, async (t) => {
