@@ -5,6 +5,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/domain/home_fit.dart';
@@ -51,8 +52,17 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
     if (mounted) setState(() {});
   }
 
+  /// A late Remote Config fetch can turn the flag on or off while the Tune sheet is open, with or without a saved mask.
+  static final Listenable _changes = Listenable.merge(<Listenable>[
+    personalizedFeedSettingsRevision,
+    HomeFit.flagRevision,
+  ]);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _changes, builder: (context, _) => _rows(context));
+
+  Widget _rows(BuildContext context) {
     if (!HomeFit.enabled) return const SizedBox.shrink();
     final AppLocalizations l10n = context.l10n;
     final bool hasMask = HomeFit.mask(_settings) != null;

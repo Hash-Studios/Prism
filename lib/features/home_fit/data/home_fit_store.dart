@@ -77,10 +77,16 @@ class HomeFit {
     final bool before = enabled;
     unawaited(
       activation.then<void>((_) {
-        if (enabled != before && _hasSavedMask) personalizedFeedSettingsRevision.value += 1;
+        if (enabled == before) return;
+        flagRevision.value += 1;
+        if (_hasSavedMask) personalizedFeedSettingsRevision.value += 1;
       }, onError: (Object _) {}),
     );
   }
+
+  /// Ticks on every flag flip from [notifyOnActivation], saved mask or not. The Tune rows show without a mask, so they
+  /// listen here; feeds listen to [personalizedFeedSettingsRevision] and do not reload for a user without a mask.
+  static final ValueNotifier<int> flagRevision = ValueNotifier<int>(0);
 
   /// A mask is in the app-wide settings, whatever the flag says.
   static bool get _hasSavedMask {

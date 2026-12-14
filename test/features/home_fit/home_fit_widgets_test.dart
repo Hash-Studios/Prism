@@ -7,6 +7,7 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/home_fit/domain/home_fit.dart';
@@ -383,6 +384,46 @@ void main() {
     expect(events.events.whereType<HomeFitSortChangedEvent>(), isEmpty);
     // Lets the toast's own timer run out.
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('the Tune rows follow a flag change while the sheet is open', (tester) async {
+    await tester.pumpWidget(a11yApp(Scaffold(body: HomeFitTuneSection(settings: settings))));
+    expect(find.text('Fits my Home Screen'), findsOneWidget);
+
+    HomeFit.debugOverride = false;
+    personalizedFeedSettingsRevision.value += 1;
+    await tester.pump();
+    expect(find.text('Fits my Home Screen'), findsNothing);
+
+    HomeFit.debugOverride = true;
+    personalizedFeedSettingsRevision.value += 1;
+    await tester.pump();
+    expect(find.text('Fits my Home Screen'), findsOneWidget);
+  });
+
+  testWidgets('a late Remote Config flip shows or hides the Tune rows for a user with no saved Home Screen', (
+    tester,
+  ) async {
+    HomeFit.debugOverride = false;
+    await tester.pumpWidget(a11yApp(Scaffold(body: HomeFitTuneSection(settings: settings))));
+    expect(find.text('Fits my Home Screen'), findsNothing);
+
+    final Completer<bool> turnOn = Completer<bool>();
+    HomeFit.notifyOnActivation(turnOn.future);
+    HomeFit.debugOverride = true;
+    turnOn.complete(true);
+    await turnOn.future;
+    await tester.pump();
+    expect(find.text('Fits my Home Screen'), findsOneWidget);
+    expect(find.text('Set up your Home Screen'), findsOneWidget);
+
+    final Completer<bool> turnOff = Completer<bool>();
+    HomeFit.notifyOnActivation(turnOff.future);
+    HomeFit.debugOverride = false;
+    turnOff.complete(true);
+    await turnOff.future;
+    await tester.pump();
+    expect(find.text('Fits my Home Screen'), findsNothing);
   });
 
   testWidgets('a score that finishes after the flag turns off shows no badge', (tester) async {
