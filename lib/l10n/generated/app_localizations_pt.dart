@@ -15987,59 +15987,59 @@ class AppLocalizationsPt extends AppLocalizations {
   String get readabilityApplyFailed => 'Não foi possível aplicar a correção. Tente novamente.';
 
   @override
-  String get homeFitTitle => 'Encaixa no teu ecrã inicial';
+  String get homeFitTitle => 'Combina com sua tela inicial';
 
   @override
   String get homeFitIntro =>
-      'Escolhe uma captura do teu ecrã inicial. A Prism encontra os teus ícones e widgets e mostra primeiro os fundos cujas partes movimentadas caem nos espaços vazios.';
+      'Escolha um print da sua tela inicial. A Prism encontra seus ícones e widgets e mostra primeiro os wallpapers cujas partes mais movimentadas caem nos espaços vazios.';
 
   @override
   String get homeFitPrivacy =>
-      'A tua captura fica neste telemóvel. A Prism guarda apenas uma grelha pequena com a posição dos teus ícones, só neste telemóvel, e nunca a envia.';
+      'Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones, apenas neste celular, e nunca envia nada.';
 
   @override
-  String get homeFitPick => 'Escolher captura';
+  String get homeFitPick => 'Escolher print';
 
   @override
-  String get homeFitPickAgain => 'Escolher outra';
+  String get homeFitPickAgain => 'Escolher outro';
 
   @override
-  String get homeFitFixHint => 'Toca num quadrado para o corrigir: vazio, ícone ou widget.';
+  String get homeFitFixHint => 'Toque em um quadrado para ajustar: vazio, ícone ou widget.';
 
   @override
-  String get homeFitSave => 'Guardar';
+  String get homeFitSave => 'Salvar';
 
   @override
-  String get homeFitSaved => 'Ecrã inicial guardado';
+  String get homeFitSaved => 'Tela inicial salva';
 
   @override
-  String get homeFitForget => 'Esquecer o meu ecrã inicial';
+  String get homeFitForget => 'Esquecer minha tela inicial';
 
   @override
-  String get homeFitReadError => 'Não foi possível ler essa imagem. Tenta outra captura.';
+  String get homeFitReadError => 'Não foi possível ler essa imagem. Tente outro print.';
 
   @override
-  String get homeFitSort => 'Encaixa no meu ecrã inicial';
+  String get homeFitSort => 'Combina com minha tela inicial';
 
   @override
-  String get homeFitSortSubtitle => 'Os fundos que combinam com os teus ícones aparecem primeiro';
+  String get homeFitSortSubtitle => 'Wallpapers que combinam com seus ícones aparecem primeiro';
 
   @override
-  String get homeFitSetUp => 'Configura o teu ecrã inicial';
+  String get homeFitSetUp => 'Configure sua tela inicial';
 
   @override
-  String get homeFitChange => 'Altera o teu ecrã inicial';
+  String get homeFitChange => 'Mude sua tela inicial';
 
   @override
   String homeFitBadge(int score) {
-    return '$score % compatível';
+    return '$score% compatível';
   }
 
   @override
-  String get homeFitBadgeTooltip => 'Quão bem este fundo encaixa nos ícones do teu ecrã inicial';
+  String get homeFitBadgeTooltip => 'Quão bem este wallpaper combina com os ícones da sua tela inicial';
 
   @override
-  String get homeFitMyIcons => 'Os meus ícones';
+  String get homeFitMyIcons => 'Meus ícones';
 
   @override
   String get homeFitCellEmpty => 'Vazio';

@@ -4343,74 +4343,74 @@
   "@readabilityApplyFailed": {
     "description": "Error toast when the fix could not be rendered."
   },
-  "homeFitTitle": "Encaixa no teu ecrã inicial",
+  "homeFitTitle": "Combina com sua tela inicial",
   "@homeFitTitle": {
     "description": "Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons."
   },
-  "homeFitIntro": "Escolhe uma captura do teu ecrã inicial. A Prism encontra os teus ícones e widgets e mostra primeiro os fundos cujas partes movimentadas caem nos espaços vazios.",
+  "homeFitIntro": "Escolha um print da sua tela inicial. A Prism encontra seus ícones e widgets e mostra primeiro os wallpapers cujas partes mais movimentadas caem nos espaços vazios.",
   "@homeFitIntro": {
     "description": "Intro text on the Home Screen fit sheet."
   },
-  "homeFitPrivacy": "A tua captura fica neste telemóvel. A Prism guarda apenas uma grelha pequena com a posição dos teus ícones, só neste telemóvel, e nunca a envia.",
+  "homeFitPrivacy": "Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones, apenas neste celular, e nunca envia nada.",
   "@homeFitPrivacy": {
     "description": "Privacy note on the Home Screen fit sheet."
   },
-  "homeFitPick": "Escolher captura",
+  "homeFitPick": "Escolher print",
   "@homeFitPick": {
     "description": "Button that opens the photo picker to choose a Home Screen screenshot."
   },
-  "homeFitPickAgain": "Escolher outra",
+  "homeFitPickAgain": "Escolher outro",
   "@homeFitPickAgain": {
     "description": "Button to choose a different Home Screen screenshot."
   },
-  "homeFitFixHint": "Toca num quadrado para o corrigir: vazio, ícone ou widget.",
+  "homeFitFixHint": "Toque em um quadrado para ajustar: vazio, ícone ou widget.",
   "@homeFitFixHint": {
     "description": "Help text under the detected grid. Each tap cycles the square through empty, icon and widget."
   },
-  "homeFitSave": "Guardar",
+  "homeFitSave": "Salvar",
   "@homeFitSave": {
     "description": "Button that saves the Home Screen grid."
   },
-  "homeFitSaved": "Ecrã inicial guardado",
+  "homeFitSaved": "Tela inicial salva",
   "@homeFitSaved": {
     "description": "Short toast after the grid is saved."
   },
-  "homeFitForget": "Esquecer o meu ecrã inicial",
+  "homeFitForget": "Esquecer minha tela inicial",
   "@homeFitForget": {
     "description": "Button that deletes the saved grid from this phone."
   },
-  "homeFitReadError": "Não foi possível ler essa imagem. Tenta outra captura.",
+  "homeFitReadError": "Não foi possível ler essa imagem. Tente outro print.",
   "@homeFitReadError": {
     "description": "Error when the picked image cannot be decoded."
   },
-  "homeFitSort": "Encaixa no meu ecrã inicial",
+  "homeFitSort": "Combina com minha tela inicial",
   "@homeFitSort": {
     "description": "Sort option in the feed settings and search filters: puts walls that suit the user's icons first."
   },
-  "homeFitSortSubtitle": "Os fundos que combinam com os teus ícones aparecem primeiro",
+  "homeFitSortSubtitle": "Wallpapers que combinam com seus ícones aparecem primeiro",
   "@homeFitSortSubtitle": {
     "description": "Subtitle under the feed sort switch."
   },
-  "homeFitSetUp": "Configura o teu ecrã inicial",
+  "homeFitSetUp": "Configure sua tela inicial",
   "@homeFitSetUp": {
     "description": "Row in the feed settings that opens the Home Screen fit sheet when no grid is saved."
   },
-  "homeFitChange": "Altera o teu ecrã inicial",
+  "homeFitChange": "Mude sua tela inicial",
   "@homeFitChange": {
     "description": "Row in the feed settings that opens the Home Screen fit sheet when a grid is saved."
   },
-  "homeFitBadge": "{score} % compatível",
+  "homeFitBadge": "{score}% compatível",
   "@homeFitBadge": {
     "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
     "placeholders": {
       "score": {"type": "int"}
     }
   },
-  "homeFitBadgeTooltip": "Quão bem este fundo encaixa nos ícones do teu ecrã inicial",
+  "homeFitBadgeTooltip": "Quão bem este wallpaper combina com os ícones da sua tela inicial",
   "@homeFitBadgeTooltip": {
     "description": "Tooltip and screen reader label for the fit badge."
   },
-  "homeFitMyIcons": "Os meus ícones",
+  "homeFitMyIcons": "Meus ícones",
   "@homeFitMyIcons": {
     "description": "Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall."
   },
