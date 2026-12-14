@@ -5,11 +5,13 @@ import * as admin from "firebase-admin";
 import {db} from "../common";
 import {ECONOMY_CONFIG_DOC, resetEconomyCache, weekKey} from "../economy";
 import {installFakeDb} from "./fakeDb";
+import {placeIo} from "../place";
 import {AI_SPEND_SETTLE_MS, BADGES, badgeIo, checkBadges, evaluateBadges, isProfileComplete, settledCount, type BadgeFacts} from "../badges";
 
 beforeEach((t) => {
   if (!("mock" in t)) throw new Error("Badge test isolation requires a test context");
   t.mock.method(badgeIo, "accountCreatedMs", async () => Date.now());
+  t.mock.method(placeIo, "enabled", async () => true);
 });
 
 const NONE: BadgeFacts = {
@@ -667,9 +669,43 @@ test("checkBadges: ai_artist needs 10 settled AI spends, fresh ones do not count
     t.mock.restoreAll();
     t.mock.method(Date, "now", () => now);
     t.mock.method(badgeIo, "accountCreatedMs", async () => now);
+    t.mock.method(placeIo, "enabled", async () => true);
     fakeDb(t, store, counts);
     return (await call()).newBadges.map((b) => b.id);
   };
   assert.ok(!(await run({"coinTransactions:fresh": 10})).includes("ai_artist"));
   assert.ok((await run({"coinTransactions": 10})).includes("ai_artist"));
+});
+
+test("checkBadges: pixel_artist reads placeUsers only while Place is on", async (t) => {
+  const run = async (enabled: boolean) => {
+    const store = baseStore();
+    store.user.coinState = {streakBest: 0};
+    t.mock.restoreAll();
+    t.mock.method(Date, "now", () => 1_700_000_000_000);
+    t.mock.method(badgeIo, "accountCreatedMs", async () => 1_700_000_000_000);
+    t.mock.method(placeIo, "enabled", async () => enabled);
+    const queried: string[] = [];
+    fakeDb(t, store, {"placeUsers": 1}, undefined, (collection) => queried.push(collection));
+    return {ids: (await call()).newBadges.map((b) => b.id), queried};
+  };
+  const off = await run(false);
+  assert.ok(!off.queried.includes("placeUsers"));
+  assert.ok(!off.ids.includes("pixel_artist"));
+  const on = await run(true);
+  assert.ok(on.queried.includes("placeUsers"));
+  assert.ok(on.ids.includes("pixel_artist"));
+});
+
+test("checkBadges: the Place flag is not read when pixel_artist is already owned", async (t) => {
+  const store = baseStore();
+  store.user.badges = [{id: "pixel_artist"}];
+  let reads = 0;
+  t.mock.method(placeIo, "enabled", async () => {
+    reads += 1;
+    return true;
+  });
+  fakeDb(t, store, {});
+  await call();
+  assert.equal(reads, 0);
 });

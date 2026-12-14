@@ -3,6 +3,7 @@ import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
 import {grantXp, loadEconomy, xpReceipt} from "./economy";
+import {placeIo} from "./place";
 import {inventoryOwned, rankRewardsFor} from "./rankRewards";
 
 const USERS = "usersv2";
@@ -102,6 +103,12 @@ async function countSettledAiSpends(uid: string, nowMs: number): Promise<number>
   return settledCount(times, nowMs);
 }
 
+/** Place is behind a Remote Config flag; with it off nobody can have placed, so skip the lookup. */
+async function countPlacePixels(uid: string): Promise<number> {
+  if (!(await placeIo.enabled())) return 0;
+  return countUpTo(db.collection("placeUsers").where("uid", "==", uid), 1);
+}
+
 async function gatherFacts(
   uid: string, data: admin.firestore.DocumentData, owned: Set<string>, nowMs: number, email: string,
 ): Promise<BadgeFacts> {
@@ -114,7 +121,7 @@ async function gatherFacts(
     need("ai_artist") ? countSettledAiSpends(uid, nowMs) : 0,
     need("collector", "art_curator") ? countUpTo(db.collection(`${USERS}/${uid}/images`), 50) : 0,
     need("prism_veteran") && streakBest >= 7 ? badgeIo.accountCreatedMs(uid) : nowMs,
-    need("pixel_artist") ? countUpTo(db.collection("placeUsers").where("uid", "==", uid), 1) : 0,
+    need("pixel_artist") ? countPlacePixels(uid) : 0,
   ]);
   return {
     streakBest,

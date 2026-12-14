@@ -89,7 +89,11 @@ After the freeze, the final wall shows in Drops. It shows credits as counts only
 - Bots and alt accounts (extra accounts for one person): the server requires a verified email and a non-anonymous account. The account must be 24 hours old or more. Each account has its own cooldown. All these checks run on the server.
 - App Check: App Check is a Firebase feature that tells the server whether a request came from the genuine app. App Check is not set up in Prism. The app has no `firebase_app_check` dependency. Adding App Check is a go-live option that the owner must approve.
 - Bans: an admin writes a ban in `placeBans/{uid}`. A banned user cannot place pixels.
-- Offensive drawings: an admin calls `rollbackPlaceArea` with the week key, an area (`x0`, `y0`, `x1`, `y1`) and `hoursAgo` from 1 to 48. The area and its owners return to the newest hourly snapshot at least that old. The rollback runs in one transaction and writes an audit row. Only an open canvas can roll back. After the freeze, use the normal wall takedown.
+- Offensive drawings: an admin calls `rollbackPlaceArea` with the week key, an area (`x0`, `y0`, `x1`, `y1`) and `hoursAgo` from 1 to 48. The area and its owners return to the newest hourly snapshot at least that old. The rollback runs in one transaction and writes an audit row. Only an open canvas can roll back.
+- Takedown of a frozen wall: the normal wall takedown does not work, because a final wall has no `walls` document, and rollback refuses a frozen canvas. Do these steps by hand:
+  1. In the Firestore console, open `placeCanvases/{week}`. Set `status` to `removed`. Delete the fields `final`, `wallUrl` and `thumbUrl`. The app then stops showing the wall in Drops and in shared links, the server sends no push for it, and `findMyPlacePixels` refuses it.
+  2. In the Cloudflare dashboard, delete `place/{week}/wall.png` and `place/{week}/thumb.png` from the R2 preview bucket. Then purge both URLs from the Cloudflare cache.
+  3. Mark the content reports for that week as reviewed. Copies that people already saved on their phones cannot be removed.
 - Reports: reports use the content report flow with contentType `place`. The target is the week key.
 
 ## Guests
@@ -135,7 +139,7 @@ Choose option 2, and only when DAU passes about 30,000. At that scale, placement
 2. Deploy the Cloudflare link worker (`infra/cloudflare/worker`) so `prismwalls.com/place` links open the app.
 3. Deploy the Firestore rules and indexes (including the composite index on `placeUsers` for `weekKey` ASC and `count` ASC required by `freezeCanvas`).
 4. Release an app build that has the feature.
-5. Publish Remote Config `prism_place_enabled` as `true` on a Sunday. The Monday tick then opens the canvas.
+5. Publish Remote Config `prism_place_enabled` as `true` on a Monday, after 00:00 UTC. The next hourly tick (at minute 5) opens this week's canvas. Do not publish it earlier: the first tick with the flag on opens the canvas of the current week, so a Sunday publish opens a canvas that freezes less than a day later.
 6. Read the log of the first hourly tick. Make sure that the canvas document exists.
 7. Decide on `prism_place_push_enabled` before the Monday that freezes the canvas.
 8. To end the event, set `prism_place_enabled` to `false` after the final wall shows in Drops.

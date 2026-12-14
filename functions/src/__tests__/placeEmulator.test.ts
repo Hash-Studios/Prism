@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, {type TestContext} from "node:test";
 import {randomUUID} from "node:crypto";
 import {db} from "../common";
-import {weekKey} from "../economy";
+import {weekBounds, weekKey} from "../economy";
 import {
   compactCanvas, compactChunk, freezeCanvas, hourKey, myFinalPixels, PLACE_BASE_COOLDOWN_MS, PLACE_CHUNK_PIXELS,
   PLACE_HEIGHT, PLACE_PALETTE, PLACE_WIDTH, placeCooldownMs, placeIo, placePixelFor, pixelSlot, renderCanvas,
@@ -120,7 +120,7 @@ test("the cooldown refuses a second pixel, then lets it through once it ends", e
 test("coins and Pro do not shorten the cooldown; the streak does", emu, async (t) => {
   const {user, me} = await setup(t);
   const rich = await user({coins: 1_000_000, premium: true});
-  const streaker = await user({coinState: {streakCount: 30}});
+  const streaker = await user({coinState: {streakCount: 30, lastDailyClaimDate: new Date().toISOString().slice(0, 10), streakTimezoneOffsetMinutes: 0}});
   await placePixelFor(rich, {x: 0, y: 0, colour: 1, requestId: req()});
   await placePixelFor(streaker, {x: 1, y: 0, colour: 1, requestId: req()});
   assert.equal((await me(rich))?.cooldownMs, 180_000);
@@ -452,4 +452,85 @@ test("the tick opens this week's canvas only while the flag is on", emu, async (
   const meta = (await db.collection("placeCanvases").doc(key).get()).data();
   assert.equal(meta?.status, "open");
   assert.equal((await db.doc(`placeCanvases/${key}/chunks/14`).get()).exists, true);
+});
+
+test("the tick still opens this week's canvas when freezing last week fails, then rethrows", emu, async (t) => {
+  const {key} = await setup(t, {open: false});
+  const last = weekKey(weekBounds(Date.now()).start - 1);
+  await db.collection("placeCanvases").doc(last).set({weekKey: last, status: "open", startsAt: 0, endsAt: 1});
+  t.after(() => db.recursiveDelete(db.collection("placeCanvases").doc(last)));
+  t.mock.method(placeIo, "upload", async () => {
+    throw new Error("r2 down");
+  });
+  await assert.rejects(runPlaceTick(Date.now()), /r2 down/);
+  assert.equal((await db.collection("placeCanvases").doc(key).get()).data()?.status, "open");
+  assert.equal((await db.collection("placeCanvases").doc(last).get()).data()?.status, "open");
+});
+
+test("a snapshot's atMs is taken after its read, not at the tick start", emu, async (t) => {
+  const {key} = await setup(t);
+  const real = Date.now();
+  let clock = real;
+  t.mock.method(Date, "now", () => (clock += 1_000));
+  await compactCanvas(key, real);
+  t.mock.restoreAll();
+  const snap = (await db.doc(`placeCanvases/${key}/snapshots/${hourKey(real)}_0`).get()).data();
+  assert.ok(snap?.atMs > real, `atMs ${snap?.atMs} should be after the tick start ${real}`);
+});
+
+test("a long-broken streak gets the base cooldown, a live one the reduced cooldown", emu, async (t) => {
+  const {user, me} = await setup(t);
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const stale = await user({coinState: {streakCount: 30, lastDailyClaimDate: day(21), streakTimezoneOffsetMinutes: 0}});
+  const live = await user({coinState: {streakCount: 30, lastDailyClaimDate: day(0), streakTimezoneOffsetMinutes: 0}});
+  await placePixelFor(stale, {x: 0, y: 0, colour: 1, requestId: req()});
+  await placePixelFor(live, {x: 1, y: 0, colour: 1, requestId: req()});
+  assert.equal((await me(stale))?.cooldownMs, 180_000);
+  assert.equal((await me(live))?.cooldownMs, 150_000);
+});
+
+test("weekKey in a placement: bad format is refused, other week is closed without a write, same or absent places", emu, async (t) => {
+  const {key, user, chunk, me} = await setup(t);
+  const uid = await user();
+  await assert.rejects(placePixelFor(uid, {x: 0, y: 0, colour: 1, requestId: req(), weekKey: "2026-13"}), /weekKey/);
+  const other = weekKey(Date.now() - 14 * 86_400_000);
+  const closed = await placePixelFor(uid, {x: 0, y: 0, colour: 1, requestId: req(), weekKey: other});
+  assert.equal(!closed.ok && closed.reason, "place_closed");
+  assert.equal(await me(uid), undefined);
+  assert.equal((await chunk(0))?.d, undefined);
+  assert.equal((await placePixelFor(uid, {x: 0, y: 0, colour: 1, requestId: req(), weekKey: key})).ok, true);
+  await db.collection("placeUsers").doc(`${key}_${uid}`).update({nextAtMs: Date.now() - 1});
+  assert.equal((await placePixelFor(uid, {x: 1, y: 0, colour: 1, requestId: req()})).ok, true);
+});
+
+test("a retry of a request that landed last week is a duplicate, not a new pixel", emu, async (t) => {
+  const {user, chunk} = await setup(t);
+  const uid = await user();
+  const other = weekKey(Date.now() - 7 * 86_400_000);
+  const id = req();
+  await db.collection("placeUsers").doc(`${other}_${uid}`).set({
+    uid, weekKey: other, recent: [{id, x: 4, y: 2, colour: 3, nextAtMs: 123, cooldownMs: 180_000}],
+  });
+  t.after(() => db.collection("placeUsers").doc(`${other}_${uid}`).delete().then(() => undefined));
+  const res = await placePixelFor(uid, {x: 4, y: 2, colour: 3, requestId: id, weekKey: other});
+  assert.equal(res.ok && res.duplicate, true);
+  assert.equal((await chunk(0))?.d, undefined);
+});
+
+test("a push claim that is old and never finished is not sent again", emu, async (t) => {
+  const {key} = await setup(t);
+  await db.collection("placeCanvases").doc(key).update({
+    status: "frozen", contributors: 1, placements: 1, thumbUrl: "https://img.test/t.png",
+    pushClaimAtMs: Date.now() - 2 * HOUR,
+  });
+  await db.doc("placeState/push").delete();
+  t.after(() => db.doc("placeState/push").delete().then(() => undefined));
+  t.mock.method(placeIo, "pushEnabled", async () => true);
+  let calls = 0;
+  t.mock.method(placeIo, "notify", async () => {
+    calls += 1;
+    return true;
+  });
+  assert.equal(await sendPlacePush(key, Date.now()), false);
+  assert.equal(calls, 0);
 });

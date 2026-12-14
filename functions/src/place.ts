@@ -9,6 +9,7 @@ import {weekBounds, weekKey} from "./economy";
 import {notificationCopyPayload} from "./notificationCatalog";
 import {sendNotification, type NotificationPayload} from "./notificationHelper";
 import {R2Storage, r2Env, r2Secrets} from "./r2Storage";
+import {isStreakAlive, localDateKeyFromUtc, resolveTimezoneOffset, storedTimezoneOffset} from "./streak";
 
 /*
  * Prism Place: one shared pixel canvas a week. Firestore shape:
@@ -189,12 +190,25 @@ function replayResult(me: admin.firestore.DocumentData | undefined, requestId: s
     x, y, colour, duplicate: true};
 }
 
+/** The streak that counts for the cooldown: the stored count only while the streak is still alive today. */
+function liveStreakDays(coinState: Record<string, unknown>, nowMs: number): number {
+  const count = int(coinState.streakCount, 0);
+  if (count <= 0) return 0;
+  const offset = resolveTimezoneOffset(
+    storedTimezoneOffset(coinState, "streakClaimTimezoneOffsetMinutes"),
+    int(coinState.streakTimezoneOffsetMinutes, 330));
+  const today = localDateKeyFromUtc(new Date(nowMs), offset);
+  const freezes = Math.max(0, Math.min(2, int(coinState.streakFreezes, 0)));
+  return isStreakAlive(str(coinState.lastDailyClaimDate), today, freezes) ? count : 0;
+}
+
 export async function placePixelFor(uid: string, data: unknown): Promise<PlaceResponse> {
   const x = intIn(field(data, "x"), 0, PLACE_WIDTH - 1, "x");
   const y = intIn(field(data, "y"), 0, PLACE_HEIGHT - 1, "y");
   const colour = intIn(field(data, "colour"), 0, PLACE_PALETTE.length - 1, "colour");
   const requestId = field(data, "requestId");
   if (!isValidRequestId(requestId)) throw new HttpsError("invalid-argument", "requestId is invalid.");
+  const requestedWeek = field(data, "weekKey") === undefined ? undefined : weekKeyArg(field(data, "weekKey"));
   if (!(await placeIo.enabled())) return {ok: false, reason: "place_disabled"};
 
   const account = await placeIo.account(uid);
@@ -204,6 +218,11 @@ export async function placePixelFor(uid: string, data: unknown): Promise<PlaceRe
   }
 
   const key = weekKey(Date.now());
+  if (requestedWeek !== undefined && requestedWeek !== key) {
+    // The client drew on another week's canvas: answer a retry of a placement that landed, never write to this week.
+    const old = (await db.collection(USERS).doc(`${requestedWeek}_${uid}`).get()).data();
+    return replayResult(old, requestId, x, y, colour, Date.now()) ?? {ok: false, reason: "place_closed"};
+  }
   const {chunk, offset} = pixelSlot(x, y);
   const meRef = db.collection(USERS).doc(`${key}_${uid}`);
   let response: PlaceResponse = {ok: false, reason: "place_closed"};
@@ -238,7 +257,7 @@ export async function placePixelFor(uid: string, data: unknown): Promise<PlaceRe
         return;
       }
       const coinState = user.coinState && typeof user.coinState === "object" ? user.coinState : {};
-      const cooldownMs = placeCooldownMs(int(coinState.streakCount, 0));
+      const cooldownMs = placeCooldownMs(liveStreakDays(coinState, nowMs));
       const nextAtMs = nowMs + cooldownMs;
       tx.set(chunkRef(key, chunk), {d: {[String(offset)]: colourLetter(colour)}}, {merge: true});
       tx.set(ownersRef(key, chunk), {o: {[String(offset)]: uid}}, {merge: true});
@@ -268,13 +287,17 @@ export const placePixel = onCall({region: US_REGION, cors: true},
 /** Folds each chunk's overlay into its base and copies the result, with its owners, to this hour's snapshot. */
 export async function compactCanvas(key: string, nowMs: number): Promise<void> {
   const hour = hourKey(nowMs);
+  const startedMs = Date.now();
   for (let chunk = 0; chunk < PLACE_CHUNKS; chunk += 1) {
     await db.runTransaction(async (tx) => {
       const [chunkSnap, ownersSnap] = await tx.getAll(chunkRef(key, chunk), ownersRef(key, chunk));
       const data = chunkSnap.data() ?? {};
+      // Taken after the read, on every retry: no placement in this snapshot is newer than its atMs. It is nowMs plus the
+      // time spent since this call began, so a caller that passes a past nowMs keeps its own time frame.
+      const atMs = nowMs + (Date.now() - startedMs);
       const base = compactChunk(data.base, data.d);
       tx.set(chunkRef(key, chunk), {base, d: {}});
-      tx.set(snapshotRef(key, hour, chunk), {base, owners: ownersSnap.data()?.o ?? {}, atMs: nowMs});
+      tx.set(snapshotRef(key, hour, chunk), {base, owners: ownersSnap.data()?.o ?? {}, atMs});
     });
   }
 }
@@ -352,7 +375,7 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
     const canvas = canvasSnap.data();
     const last = lastSnap.data();
     if (canvas?.status !== "frozen" || int(canvas.contributors, 0) < 1 ||
-      canvas.pushSentAtMs || int(canvas.pushClaimAtMs, 0) > nowMs - HOUR_MS) return false;
+      canvas.pushSentAtMs || canvas.pushClaimAtMs) return false;
     if (nowMs - int(last?.atMs, 0) < PLACE_PUSH_GAP_MS || int(last?.claimAtMs, 0) > nowMs - HOUR_MS) return false;
     tx.update(canvasRef(key), {pushClaimAtMs: nowMs});
     tx.set(lastRef, {claimAtMs: nowMs, claimWeekKey: key}, {merge: true});
@@ -387,8 +410,9 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
     });
     return false;
   }
-  await canvasRef(key).update({pushSentAtMs: nowMs});
-  await lastRef.set({atMs: nowMs, weekKey: key});
+  // One batch, so a half-written finish cannot make a later tick send again. The canvas claim never expires: a push
+  // that went out must not repeat. Only the global claim above times out, so one stuck canvas cannot block later weeks.
+  await db.batch().update(canvasRef(key), {pushSentAtMs: nowMs}).set(lastRef, {atMs: nowMs, weekKey: key}).commit();
   return true;
 }
 
@@ -396,10 +420,17 @@ export async function sendPlacePush(key: string, nowMs: number): Promise<boolean
 export async function runPlaceTick(nowMs: number): Promise<void> {
   const {start, end} = weekBounds(nowMs);
   const key = weekKey(nowMs);
+  let failed: unknown;
   for (const candidate of [weekKey(start - 1), key]) {
     // The push runs on every tick, not only the one that froze: a failed send or a flag turned on later is retried.
-    await freezeCanvas(candidate, nowMs);
-    await sendPlacePush(candidate, nowMs);
+    // A failure on last week must not stop this week's canvas from opening, so it is rethrown at the end.
+    try {
+      await freezeCanvas(candidate, nowMs);
+      await sendPlacePush(candidate, nowMs);
+    } catch (err: unknown) {
+      logger.error("place: freeze or push failed", {weekKey: candidate, err});
+      failed ??= err;
+    }
   }
   if (await placeIo.enabled()) {
     await db.runTransaction(async (tx) => {
@@ -411,6 +442,7 @@ export async function runPlaceTick(nowMs: number): Promise<void> {
     });
   }
   if (isOpenAt((await canvasRef(key).get()).data(), nowMs)) await compactCanvas(key, nowMs);
+  if (failed !== undefined) throw failed;
 }
 
 export const placeTick = onSchedule(

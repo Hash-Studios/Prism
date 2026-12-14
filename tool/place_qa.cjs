@@ -291,13 +291,16 @@ function withBuildInputs(pairs, build) {
       fs.writeFileSync(target, replacement);
     }
     // Ctrl-C reaches the build child too. Without a listener Node exits here and leaves the QA inputs in place.
-    const keepRunning = () => {};
-    process.on('SIGINT', keepRunning);
+    // SIGTERM gets the same listener. A build child the signal killed fails the command after the restore below.
+    let interrupted = null;
+    const keepRunning = (signal) => { interrupted = signal; };
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, keepRunning);
     try {
       build();
     } finally {
-      process.off('SIGINT', keepRunning);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.off(signal, keepRunning);
     }
+    if (interrupted) throw Error(`QA build interrupted by ${interrupted}`);
   } catch (error) {
     errors.push(error);
   }
