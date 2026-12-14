@@ -9,7 +9,7 @@ import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.da
 import 'package:Prism/features/place/domain/place_canvas.dart';
 
 /// The final wall as a feed item, so wallpaper detail can set, save and share it.
-PrismFeedItem placeWallFeedItem(PlaceCanvas canvas) {
+PrismFeedItem placeWallFeedItem(PlaceCanvas canvas, {required String title}) {
   final String id = 'place_${canvas.weekKey}';
   return PrismFeedItem(
     id: id,
@@ -22,7 +22,7 @@ PrismFeedItem placeWallFeedItem(PlaceCanvas canvas) {
         resolution: '1440x3120',
         authorName: 'Prism Place',
       ),
-      title: 'Prism Place ${canvas.weekKey}',
+      title: title,
       review: true,
       firestoreDocumentId: id,
       // Not a walls doc, so wallpaper detail must not reload it from the catalog.

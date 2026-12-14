@@ -61,7 +61,6 @@ class _PlaceRollbackBodyState extends State<_PlaceRollbackBody> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final PlaceArea area = widget.area;
     return PrismSheetBody(
       title: l10n.placeRollbackTitle,
       message: l10n.placeRollbackBody,
@@ -78,8 +77,6 @@ class _PlaceRollbackBodyState extends State<_PlaceRollbackBody> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text('(${area.x0}, ${area.y0}) → (${area.x1}, ${area.y1})', style: PrismTextStyles.body(context)),
-          const SizedBox(height: PrismSpace.md),
           PrismSegmented<int>(
             values: _hourChoices,
             selected: _hoursAgo,
