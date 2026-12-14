@@ -21,7 +21,9 @@ class _FakeRepo implements PlaceRepository {
   final List<({int x, int y, int colour})> placed = <({int x, int y, int colour})>[];
   PlaceResult answer = PlacePlaced(DateTime(2027, 1, 4, 12, 3), const Duration(minutes: 3));
   Completer<PlaceResult>? hold;
+  Completer<List<int>>? holdMine;
   int watches = 0;
+  int findMineCalls = 0;
   DateTime? next;
 
   @override
@@ -54,7 +56,10 @@ class _FakeRepo implements PlaceRepository {
   }
 
   @override
-  Future<List<int>> findMyPixels(String weekKey) async => <int>[0, 91];
+  Future<List<int>> findMyPixels(String weekKey) async {
+    findMineCalls++;
+    return holdMine?.future ?? <int>[0, 91];
+  }
 
   @override
   Future<int> rollback({
@@ -246,6 +251,88 @@ void main() {
     repo.chunks.add(const <int, Uint8List>{});
     await pumpEventQueue();
     expect(cubit.state.status, LoadStatus.success);
+    await cubit.close();
+  });
+
+  test('a refusal after a rollback during an in-flight placement keeps the rolled-back pixel', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())..hold = Completer<PlaceResult>();
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    repo.chunks.add(<int, Uint8List>{0: Uint8List(placeChunkPixels)..[0] = 14});
+    await pumpEventQueue();
+    cubit
+      ..select(0, 0)
+      ..pickColour(8);
+    final Future<bool> placing = cubit.place();
+    repo.chunks.add(<int, Uint8List>{0: Uint8List(placeChunkPixels)});
+    await pumpEventQueue();
+    repo.hold!.complete(const PlaceRefused(PlaceRefusal.cooldown));
+    expect(await placing, isFalse);
+    expect(cubit.state.pixels![0], 0);
+    await cubit.close();
+  });
+
+  test('a refusal landing after the same week freezes does not overwrite the frozen wall', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())..hold = Completer<PlaceResult>();
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    repo.chunks.add(<int, Uint8List>{0: Uint8List(placeChunkPixels)..[0] = 14});
+    await pumpEventQueue();
+    cubit
+      ..select(0, 0)
+      ..pickColour(8);
+    final Future<bool> placing = cubit.place();
+    repo.canvas = PlaceCanvas(
+      weekKey: '2027-W01',
+      status: PlaceStatus.frozen,
+      startsAt: DateTime(2027, 1, 4),
+      endsAt: DateTime(2027, 1, 11),
+      finalPixels: 'i' * placePixelCount,
+    );
+    await cubit.load();
+    expect(cubit.state.placing, isFalse);
+    expect(cubit.pendingCount, 0);
+    repo.hold!.complete(const PlaceRefused(PlaceRefusal.closed));
+    await placing;
+    expect(cubit.state.pixels![0], 8);
+    await cubit.close();
+  });
+
+  test('reloading while the same week is still open keeps the chunk listener without flashing loading', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas());
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    repo.chunks.add(const <int, Uint8List>{});
+    await pumpEventQueue();
+    final List<LoadStatus> statuses = <LoadStatus>[];
+    final StreamSubscription<PlaceState> sub = cubit.stream.listen((PlaceState s) => statuses.add(s.status));
+    await cubit.load();
+    await pumpEventQueue();
+    expect(statuses, isNot(contains(LoadStatus.loading)));
+    expect(repo.watches, 1);
+    expect(repo.cancelled, 0);
+    await sub.cancel();
+    await cubit.close();
+  });
+
+  test('concurrent toggleMine calls query the server once', () async {
+    final _FakeRepo repo = _FakeRepo(
+      PlaceCanvas(
+        weekKey: '2027-W01',
+        status: PlaceStatus.frozen,
+        startsAt: DateTime(2027, 1, 4),
+        endsAt: DateTime(2027, 1, 11),
+        finalPixels: 'i' * placePixelCount,
+      ),
+    )..holdMine = Completer<List<int>>();
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    final Future<void> first = cubit.toggleMine();
+    final Future<void> second = cubit.toggleMine();
+    repo.holdMine!.complete(<int>[0, 91]);
+    await Future.wait(<Future<void>>[first, second]);
+    expect(repo.findMineCalls, 1);
+    expect(cubit.state.showMine, isTrue);
     await cubit.close();
   });
 

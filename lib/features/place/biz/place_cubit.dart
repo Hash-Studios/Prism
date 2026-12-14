@@ -89,69 +89,109 @@ class PlaceCubit extends Cubit<PlaceState> {
   StreamSubscription<Map<int, Uint8List>>? _chunks;
   Timer? _weekEnd;
   int _loadRun = 0;
+  bool _loadingMine = false;
+  Uint8List? _serverPixels;
   final Map<int, int> _pending = <int, int>{};
+
+  Future<void> _cancelChunks() async {
+    final StreamSubscription<Map<int, Uint8List>>? old = _chunks;
+    _chunks = null;
+    await old?.cancel();
+  }
+
+  void _scheduleWeekEnd(PlaceCanvas canvas) {
+    final Duration left = canvas.endsAt.difference(_now());
+    _weekEnd = Timer(left > Duration.zero ? left + const Duration(seconds: 2) : const Duration(seconds: 30), load);
+  }
+
+  Uint8List _composePixels() {
+    final Uint8List pixels = Uint8List.fromList(_serverPixels ?? Uint8List(placePixelCount));
+    _pending.forEach((int index, int colour) => pixels[index] = colour);
+    return pixels;
+  }
 
   /// Loads the newest canvas. Also runs when the open week ends, so the screen moves to the final wall or the next week.
   Future<void> load() async {
     final int run = ++_loadRun;
     _weekEnd?.cancel();
     _weekEnd = null;
-    final StreamSubscription<Map<int, Uint8List>>? old = _chunks;
-    _chunks = null;
-    await old?.cancel();
-    if (isClosed || run != _loadRun) return;
-    emit(state.copyWith(status: LoadStatus.loading));
+    final bool keepLive = state.status == LoadStatus.success && state.canvas != null && !state.frozen && _chunks != null;
+    if (!keepLive) {
+      await _cancelChunks();
+      if (isClosed || run != _loadRun) return;
+      emit(state.copyWith(status: LoadStatus.loading));
+    }
     try {
       final PlaceCanvas? canvas = frozenOnly ? await _repo.latestFrozen() : await _repo.latest();
       if (isClosed || run != _loadRun) return;
       if (canvas == null) {
-        emit(state.copyWith(status: LoadStatus.success));
+        await _cancelChunks();
+        if (isClosed || run != _loadRun) return;
+        _pending.clear();
+        _serverPixels = null;
+        emit(PlaceState(status: LoadStatus.success, colour: state.colour, refusalSeq: state.refusalSeq));
         return;
       }
+      if (keepLive && state.canvas?.weekKey == canvas.weekKey && canvas.status == PlaceStatus.open) {
+        emit(state.copyWith(canvas: canvas));
+        _scheduleWeekEnd(canvas);
+        return;
+      }
+      if (keepLive) {
+        await _cancelChunks();
+        if (isClosed || run != _loadRun) return;
+      }
       if (state.canvas?.weekKey != canvas.weekKey) {
-        // A new week: nothing from the last one (cooldown, cursor, my pixels, in-flight pixels) carries over.
         _pending.clear();
+        _serverPixels = null;
         emit(PlaceState(status: LoadStatus.loading, colour: state.colour, refusalSeq: state.refusalSeq));
       }
       if (canvas.status == PlaceStatus.frozen) {
+        _pending.clear();
+        _serverPixels = null;
         emit(
-          state.copyWith(
+          PlaceState(
             status: LoadStatus.success,
             canvas: canvas,
             pixels: decodePlacePixels(canvas.finalPixels ?? ''),
+            colour: state.colour,
+            refusalSeq: state.refusalSeq,
           ),
         );
         return;
       }
       emit(state.copyWith(canvas: canvas, pixels: state.pixels ?? Uint8List(placePixelCount)));
       _chunks = _repo.watchChunks(canvas.weekKey).listen(_onChunks, onError: _onChunksError);
-      final Duration left = canvas.endsAt.difference(_now());
-      _weekEnd = Timer(left > Duration.zero ? left + const Duration(seconds: 2) : const Duration(seconds: 30), load);
+      _scheduleWeekEnd(canvas);
       if (uid.isNotEmpty) {
         DateTime? next;
         try {
           next = await _repo.nextAt(canvas.weekKey, uid);
         } catch (error, stackTrace) {
-          // The cooldown read is optional: the server still enforces it.
           logger.e('[PlaceCubit] cooldown read failed', error: error, stackTrace: stackTrace);
         }
         if (!isClosed && run == _loadRun && next != null) emit(state.copyWith(nextAt: next));
       }
     } catch (error, stackTrace) {
       logger.e('[PlaceCubit] load failed', error: error, stackTrace: stackTrace);
-      if (!isClosed && run == _loadRun) emit(state.copyWith(status: LoadStatus.failure));
+      if (!isClosed && run == _loadRun) {
+        if (keepLive) {
+          _scheduleWeekEnd(state.canvas!);
+        } else {
+          emit(state.copyWith(status: LoadStatus.failure));
+        }
+      }
     }
   }
 
   void _onChunks(Map<int, Uint8List> chunks) {
     if (isClosed) return;
-    final Uint8List pixels = Uint8List.fromList(state.pixels ?? Uint8List(placePixelCount));
+    final Uint8List server = Uint8List.fromList(_serverPixels ?? Uint8List(placePixelCount));
     chunks.forEach(
-      (int index, Uint8List chunk) => pixels.setRange(index * placeChunkPixels, (index + 1) * placeChunkPixels, chunk),
+      (int index, Uint8List chunk) => server.setRange(index * placeChunkPixels, (index + 1) * placeChunkPixels, chunk),
     );
-    // A placement in flight stays visible until the listener catches up with it.
-    _pending.forEach((int index, int colour) => pixels[index] = colour);
-    emit(state.copyWith(status: LoadStatus.success, pixels: pixels));
+    _serverPixels = server;
+    emit(state.copyWith(status: LoadStatus.success, pixels: _composePixels()));
   }
 
   void _onChunksError(Object error, StackTrace stackTrace) {
@@ -185,27 +225,22 @@ class PlaceCubit extends Cubit<PlaceState> {
     if (!canPlaceAt(now) || cursor == null) return false;
     final int index = cursor.y * placeWidth + cursor.x;
     final int colour = state.colour;
-    final Uint8List shown = Uint8List.fromList(state.pixels!);
-    final int previous = shown[index];
-    shown[index] = colour;
     _pending[index] = colour;
-    emit(state.copyWith(placing: true, pixels: shown));
+    emit(state.copyWith(placing: true, pixels: _composePixels()));
     final String week = state.canvas!.weekKey;
     final PlaceResult result = await _repo.place(x: cursor.x, y: cursor.y, colour: colour, requestId: _requestId(now));
     if (isClosed) return result is PlacePlaced;
-    if (state.canvas?.weekKey != week) return result is PlacePlaced; // the week moved on; its state was reset
+    if (state.canvas?.weekKey != week || state.frozen) return result is PlacePlaced;
     _pending.remove(index);
     switch (result) {
       case PlacePlaced(:final DateTime nextAt, :final Duration cooldown):
         emit(state.copyWith(placing: false, nextAt: nextAt, cooldown: cooldown));
         return true;
       case PlaceRefused(:final PlaceRefusal refusal, nextAt: final DateTime? nextAt):
-        final Uint8List reverted = Uint8List.fromList(state.pixels!);
-        if (reverted[index] == colour) reverted[index] = previous;
         emit(
           state.copyWith(
             placing: false,
-            pixels: reverted,
+            pixels: _composePixels(),
             nextAt: nextAt,
             refusal: refusal,
             refusalSeq: state.refusalSeq + 1,
@@ -218,17 +253,22 @@ class PlaceCubit extends Cubit<PlaceState> {
   /// Turns "find my pixels" on or off. The first time it asks the server which pixels are the caller's.
   Future<void> toggleMine() async {
     final PlaceCanvas? canvas = state.canvas;
-    if (canvas == null || !state.frozen || uid.isEmpty) return;
+    if (canvas == null || !state.frozen || uid.isEmpty || _loadingMine) return;
     if (state.mine != null) {
       emit(state.copyWith(showMine: !state.showMine));
       return;
     }
+    _loadingMine = true;
     try {
       final List<int> mine = await _repo.findMyPixels(canvas.weekKey);
-      if (!isClosed) emit(state.copyWith(mine: mine, showMine: true));
+      if (!isClosed && state.canvas?.weekKey == canvas.weekKey) emit(state.copyWith(mine: mine, showMine: true));
     } catch (error, stackTrace) {
       logger.e('[PlaceCubit] find my pixels failed', error: error, stackTrace: stackTrace);
-      if (!isClosed) emit(state.copyWith(refusal: PlaceRefusal.failed, refusalSeq: state.refusalSeq + 1));
+      if (!isClosed && state.canvas?.weekKey == canvas.weekKey) {
+        emit(state.copyWith(refusal: PlaceRefusal.failed, refusalSeq: state.refusalSeq + 1));
+      }
+    } finally {
+      _loadingMine = false;
     }
   }
 
