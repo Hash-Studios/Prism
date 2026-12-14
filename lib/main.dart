@@ -431,8 +431,11 @@ Future<void> main() async {
       PerformanceProbe.mark('startup.before_di');
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.signIn();
       configureDependencies();
-      // Before the first frame, so onboarding in this launch can't make a new install look existing.
-      FirstWallpaperConversion.instance.markExistingInstall();
+      // Before the first frame, so onboarding in this launch can't make a new install look existing, and no
+      // wallpaper use is missed. Analytics buffers the event until its providers are set up.
+      FirstWallpaperConversion.instance
+        ..markExistingInstall()
+        ..attach();
       if (CreatorStatsEmulator.enabled) await CreatorStatsEmulator.installFirestore();
       if (Env.localQa) await LocalQaRuntime.installDependenciesAndSession();
       PerformanceProbe.mark('startup.di_ready');
@@ -575,7 +578,6 @@ Future<void> _configureAnalyticsRuntime({required bool firebaseInitialized}) asy
   AnalyticsRuntime.instance = ProviderBackedAppAnalytics(provider: CompositeAnalyticsProvider(providers));
   // Starts listening for feature use, so a hint retires once its feature is used.
   FeatureHints.instance.attach();
-  FirstWallpaperConversion.instance.attach();
 }
 
 Future<AnalyticsProvider?> _buildMixpanelProvider({required bool enabled}) async {

@@ -33,7 +33,7 @@ class FirstWallpaperConversion {
   bool _done = false;
   bool _attached = false;
 
-  /// Call once at launch, after analytics is set up.
+  /// Call once at launch, before the first frame. Events tracked earlier are not seen.
   void attach() {
     if (_attached) return;
     _attached = true;
