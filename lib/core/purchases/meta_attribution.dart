@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
@@ -45,6 +47,7 @@ class MetaAttribution {
     required Future<void> Function(Map<String, String> attributes) setAttributes,
     required Future<void> Function() collectDeviceIdentifiers,
     DateTime Function() now = DateTime.now,
+    void Function(MetaGate gate)? reportGate,
   }) : _flagEnabled = flagEnabled,
        _configured = configured,
        _tracking = tracking,
@@ -55,7 +58,10 @@ class MetaAttribution {
        _setFBAnonymousID = setFBAnonymousID,
        _setAttributes = setAttributes,
        _collectDeviceIdentifiers = collectDeviceIdentifiers,
-       _now = now;
+       _now = now,
+       _reportGate = reportGate ?? _ignoreGate;
+
+  static void _ignoreGate(MetaGate gate) {}
 
   static final bool _ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -70,6 +76,7 @@ class MetaAttribution {
     setFBAnonymousID: Purchases.setFBAnonymousID,
     setAttributes: Purchases.setAttributes,
     collectDeviceIdentifiers: Purchases.collectDeviceIdentifiers,
+    reportGate: _platformReportGate,
   );
 
   /// Request removal of every ID that can qualify a customer for Meta delivery.
@@ -86,6 +93,7 @@ class MetaAttribution {
   final Future<void> Function(Map<String, String> attributes) _setAttributes;
   final Future<void> Function() _collectDeviceIdentifiers;
   final DateTime Function() _now;
+  final void Function(MetaGate gate) _reportGate;
 
   /// Meta's own session timeout: a return within it is the same session, not a new app open.
   static const Duration _sessionTimeout = Duration(seconds: 60);
@@ -188,6 +196,7 @@ class MetaAttribution {
       });
     }
     logger.i('Meta attribution: ${gate.name}', tag: 'MetaAttribution');
+    if (gate != MetaGate.flagOff) _reportGate(gate);
     _gate.complete(gate);
   }
 
@@ -223,6 +232,17 @@ class MetaAttribution {
   /// SDK error messages can carry IDs or request detail, so only the type and the platform code are logged.
   static String _describe(Object error) =>
       error is PlatformException ? 'PlatformException(${error.code})' : error.runtimeType.toString();
+
+  /// One event per launch with the final gate, so a release build shows which check failed. Carries the raw UMP
+  /// answer once the consent check ran. No IDs.
+  static void _platformReportGate(MetaGate gate) {
+    final bool umpRead = gate == MetaGate.consentRequired || gate == MetaGate.allowed;
+    unawaited(
+      analytics
+          .track(MetaAttributionGateEvent(gate: gate.name, ump: umpRead ? AdConsent.instance.umpSummary : null))
+          .catchError((Object _) {}),
+    );
+  }
 
   /// Starts the SDK held back by FacebookAutoInitEnabled=false (iOS) and the removed init provider (Android), then
   /// logs the first app activation, which is the install. Automatic logging stays off.

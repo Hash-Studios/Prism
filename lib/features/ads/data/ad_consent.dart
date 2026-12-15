@@ -22,6 +22,7 @@ typedef TrackingRequest = Future<bool> Function();
 typedef AdIdentifierConsent = Future<void> Function({required bool allowed});
 
 typedef ConsentStatusRead = Future<ConsentStatus> Function();
+typedef PrivacyOptionsStatusRead = Future<PrivacyOptionsRequirementStatus> Function();
 
 /// True when the device lets apps use its advertising ID.
 typedef AdIdStatus = Future<bool> Function();
@@ -37,6 +38,7 @@ class AdConsent {
     TrackingRequest? requestTracking,
     AdIdentifierConsent? allowAdIdentifiers,
     ConsentStatusRead? consentStatus,
+    PrivacyOptionsStatusRead? privacyOptionsStatus,
     AdIdStatus? adIdAllowed,
     this.updateTimeout = const Duration(seconds: 10),
     this.trackingTimeout = const Duration(seconds: 12),
@@ -48,6 +50,7 @@ class AdConsent {
        _requestTracking = requestTracking ?? _platformRequestTracking,
        _allowAdIdentifiers = allowAdIdentifiers ?? _platformAllowAdIdentifiers,
        _consentStatus = consentStatus ?? ConsentInformation.instance.getConsentStatus,
+       _privacyOptionsStatus = privacyOptionsStatus ?? ConsentInformation.instance.getPrivacyOptionsRequirementStatus,
        _adIdAllowed = adIdAllowed ?? _platformAdIdAllowed;
 
   static AdConsent instance = AdConsent();
@@ -60,6 +63,7 @@ class AdConsent {
   final TrackingRequest _requestTracking;
   final AdIdentifierConsent _allowAdIdentifiers;
   final ConsentStatusRead _consentStatus;
+  final PrivacyOptionsStatusRead _privacyOptionsStatus;
   final AdIdStatus _adIdAllowed;
   final Duration updateTimeout;
   final Duration trackingTimeout;
@@ -83,18 +87,32 @@ class AdConsent {
   Future<void> _updateInfo() =>
       _updating ??= _requestInfoUpdate().timeout(updateTimeout).whenComplete(() => _updating = null);
 
-  /// A stored UMP answer can refer to another region. Attribution needs a fresh answer even for users who see no ads.
+  /// The raw UMP answer of the last [consentNotRequired] check, as `<consentStatus>/<privacyOptions>`, for
+  /// diagnostics. No IDs.
+  String umpSummary = 'unread';
+
+  /// True only outside the regions that need consent. UMP marks those with a privacy options entry point that the
+  /// user must be able to reopen: GDPR (EEA, UK, Switzerland) and the US state regulations. `consentStatus` is not
+  /// a region signal: an IDFA explainer message makes it `required` or `obtained` everywhere on iOS.
+  /// A stored UMP answer can refer to another region, so this needs a fresh update, even for users who see no ads.
   Future<bool> consentNotRequired() async {
+    umpSummary = 'not_checked';
+    String failure = 'tracking_failed';
     try {
       final int before = generation;
       if (privacyOptionsOpen) return false;
       if (!await requestTracking()) return false;
       if (privacyOptionsOpen || before != generation) return false;
+      failure = 'update_failed';
       await _updateInfo();
       if (privacyOptionsOpen || before != generation) return false;
+      failure = 'read_failed';
       final ConsentStatus status = await _consentStatus();
-      return status == ConsentStatus.notRequired && !privacyOptionsOpen && before == generation;
+      final PrivacyOptionsRequirementStatus options = await _privacyOptionsStatus();
+      umpSummary = '${status.name}/${options.name}';
+      return options == PrivacyOptionsRequirementStatus.notRequired && !privacyOptionsOpen && before == generation;
     } catch (error, stackTrace) {
+      umpSummary = failure;
       logger.w('Could not read the consent status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);
       return false;
     }

@@ -21,7 +21,7 @@
 2. The native build has both a Meta app ID and a client token.
 3. iOS: the user allowed App Tracking Transparency (ATT). There is no second ATT prompt; the service reads the answer of the existing prompt.
 4. Android: the Google ad ID is not limited or deleted.
-5. Google's consent tool (UMP) returns `ConsentStatus.notRequired`. UMP uses the [privacy messages configured for the app in AdMob](https://developers.google.com/admob/flutter/privacy). Prism does not check geography separately.
+5. Google's consent tool (UMP) returns `PrivacyOptionsRequirementStatus.notRequired`. UMP asks for a privacy options entry point only for the messages that the user must be able to reopen: GDPR (EEA, UK, Switzerland) and the US state regulations. `ConsentStatus` is not a region signal: on iOS an IDFA explainer message makes it `required` or `obtained` in every region, so a gate on it refused every iOS user (found on a device in India). UMP uses the [privacy messages configured for the app in AdMob](https://developers.google.com/admob/flutter/privacy). Prism does not check geography separately.
    - The check refreshes UMP without showing a form, even for premium users. A stored answer can refer to another region.
    - A failed or timed-out update, or a privacy options change while it runs, counts as refused. Concurrent checks share one update.
 
@@ -44,7 +44,7 @@
 | iOS "Ask App Not to Track" | Not started | Requests removal of `$fbAnonId`, `$gpsAdId` and `$idfa`. No identifier collection. |
 | iOS ATT not answered yet | Waits. The resume after the ATT alert decides again, also when that resume arrives during a running decision. | Waits |
 | Android ad ID limited or deleted (ad personalization off) | Not started | Requests the same three removals |
-| UMP reports `required`, `obtained` or `unknown` | Not started, even when the user accepted the UMP form. Meta is not a vendor in that form. | Requests the same three removals |
+| UMP privacy options `required` or `unknown` | Not started, even when the user accepted the UMP form. Meta is not a vendor in that form. | Requests the same three removals |
 | Guest (no account) | Same rules as a signed-in user | Tags the anonymous RevenueCat customer |
 | Sign-out | No change | Tags the new anonymous customer again |
 | Sign-in or account switch | No change | Tags the new customer again |
@@ -112,5 +112,6 @@ Only the owner can do these. Do them in this order.
 ## Verify
 
 - `fvm flutter test test/core/purchases/meta_attribution_test.dart test/core/purchases/meta_native_config_test.dart test/features/ads/ad_consent_test.dart`
+- Each launch with the flag on sends the analytics event `meta_attribution_gate` with `gate` (the final `MetaGate` name) and, after the consent check, `ump` (`<consentStatus>/<privacyOptions>`, or `update_failed` / `read_failed`). No IDs. Use it to see which check failed in a release build.
 - On a test device, check that a disabled flag or denied consent produces no Meta traffic. With consent, compare the `MetaAttribution` gate result with Meta Events Manager. Keep SDK network logging off.
 - Confirm a sandbox purchase produces one Meta Ads request in RevenueCat Customer History. Revoke consent, relaunch, and let RevenueCat sync. Check the same customer's attributes and confirm the next sandbox renewal generates no Meta request. Repeat for Android ad ID deletion and for UMP refusal with ATT still authorized.

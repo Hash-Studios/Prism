@@ -2491,6 +2491,15 @@ events:
       - name: status
         key: status
         type: string
+  - id: meta_attribution_gate
+    fields:
+      - name: gate
+        key: gate
+        type: string
+      - name: ump
+        key: ump
+        type: string
+        required: false
   - id: download_attempt
     fields:
       - name: request_id

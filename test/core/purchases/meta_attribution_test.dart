@@ -27,6 +27,9 @@ class _Fake {
 
   /// Every call that reaches Meta, RevenueCat, or a consent source, in order.
   final List<String> calls = <String>[];
+
+  /// Final gates sent as the release-visible analytics event.
+  final List<MetaGate> reports = <MetaGate>[];
   DateTime clock = DateTime(2026, 12, 15);
 
   /// Background for [away], then come back.
@@ -72,6 +75,7 @@ class _Fake {
       if (rcThrows) throw PlatformException(code: 'not_configured');
     },
     now: () => clock,
+    reportGate: reports.add,
   );
 
   Iterable<String> get metaCalls => calls.where((String c) => c.startsWith('meta:'));
@@ -97,6 +101,23 @@ void main() {
 
     MetaAdsFlag.resetForTesting();
     expect(await MetaAdsFlag.settled(wait: const Duration(milliseconds: 10)), isFalse, reason: 'no fetch: default');
+  });
+
+  test('each launch reports its final gate once, and flag off reports nothing', () async {
+    final off = _Fake(flag: false);
+    await off.meta.start();
+    expect(off.reports, isEmpty, reason: 'no event for users without the flag');
+
+    final waiting = _Fake(tracking: <bool?>[null, true]);
+    await waiting.meta.start();
+    expect(waiting.reports, isEmpty, reason: 'an unanswered ATT prompt is not final');
+    await waiting.meta.onResumed();
+    await waiting.meta.onResumed();
+    expect(waiting.reports, <MetaGate>[MetaGate.allowed]);
+
+    final eea = _Fake(consentNotRequired: false);
+    await eea.meta.start();
+    expect(eea.reports, <MetaGate>[MetaGate.consentRequired]);
   });
 
   test('flag off reads only the flag: no consent, Meta or RevenueCat call', () async {
