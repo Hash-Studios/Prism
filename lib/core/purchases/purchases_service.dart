@@ -175,7 +175,9 @@ class PurchasesService {
     if (kDebugMode) {
       await Purchases.setLogLevel(LogLevel.debug);
     }
-    final configuration = PurchasesConfiguration(_apiKey());
+    // The SDK default is on. It would collect the IDFA, IDFV and IP when Meta consent is refused, so identifiers go
+    // only through explicit calls that MetaAttribution makes after the flag and consent allow it.
+    final configuration = PurchasesConfiguration(_apiKey())..automaticDeviceIdentifierCollectionEnabled = false;
     if (userId.isNotEmpty) {
       configuration.appUserID = userId;
     }
