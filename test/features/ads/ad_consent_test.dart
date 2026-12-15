@@ -6,6 +6,7 @@ import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../support/fake_app_analytics.dart';
 
@@ -595,6 +596,69 @@ void main() {
 
     test('a refused consent is reported as refused', () async {
       expect(await statuses(false), <String>['refused']);
+    });
+  });
+
+  group('Meta attribution inputs', () {
+    test('consentNotRequired is true only for notRequired, after a fresh update', () async {
+      for (final (ConsentStatus status, bool expected) in <(ConsentStatus, bool)>[
+        (ConsentStatus.notRequired, true),
+        (ConsentStatus.obtained, false),
+        (ConsentStatus.required, false),
+        (ConsentStatus.unknown, false),
+      ]) {
+        final steps = <String>[];
+        final consent = AdConsent(
+          requestInfoUpdate: () async => steps.add('update'),
+          showFormIfRequired: () async => steps.add('form'),
+          consentStatus: () async {
+            steps.add('status');
+            return status;
+          },
+        );
+        expect(await consent.consentNotRequired(), expected, reason: status.name);
+        expect(steps, <String>['update', 'status'], reason: 'never shows a form');
+      }
+    });
+
+    test('consentNotRequired uses the stored status when the update fails, and is false on a read error', () async {
+      final offline = AdConsent(
+        requestInfoUpdate: () async => throw StateError('offline'),
+        consentStatus: () async => ConsentStatus.notRequired,
+      );
+      expect(await offline.consentNotRequired(), isTrue);
+
+      final broken = AdConsent(requestInfoUpdate: () async {}, consentStatus: () async => throw StateError('no ump'));
+      expect(await broken.consentNotRequired(), isFalse);
+    });
+
+    test('consentNotRequired and trackingAnswer wait for a final ATT answer on iOS', () async {
+      final consent = AdConsent(
+        requestTracking: () async => throw StateError('notDetermined'),
+        requestInfoUpdate: () async => fail('UMP must wait for ATT'),
+        consentStatus: () async => ConsentStatus.notRequired,
+        trackingTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await consent.trackingAnswer(), isNull);
+      expect(await consent.consentNotRequired(), isFalse);
+    });
+
+    test('trackingAnswer reports the final ATT answer', () async {
+      final allowed = AdConsent(
+        requestTracking: () async => true,
+        allowAdIdentifiers: ({required bool allowed}) async {},
+      );
+      final denied = AdConsent(
+        requestTracking: () async => false,
+        allowAdIdentifiers: ({required bool allowed}) async {},
+      );
+      expect(await allowed.trackingAnswer(), isTrue);
+      expect(await denied.trackingAnswer(), isFalse);
+    });
+
+    test('adIdAllowed is false on any error', () async {
+      expect(await AdConsent(adIdAllowed: () async => true).adIdAllowed(), isTrue);
+      expect(await AdConsent(adIdAllowed: () async => throw PlatformException(code: 'gms')).adIdAllowed(), isFalse);
     });
   });
 }

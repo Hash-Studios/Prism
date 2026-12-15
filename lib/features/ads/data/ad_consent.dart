@@ -21,6 +21,11 @@ typedef TrackingRequest = Future<bool> Function();
 /// Sets whether SDKs other than ads may use the advertising identifier. Runs once per final ATT answer.
 typedef AdIdentifierConsent = Future<void> Function({required bool allowed});
 
+typedef ConsentStatusRead = Future<ConsentStatus> Function();
+
+/// True when the device lets apps use its advertising ID.
+typedef AdIdStatus = Future<bool> Function();
+
 /// Google UMP consent. Ads load only after [ensure] returns true. It never throws.
 class AdConsent {
   AdConsent({
@@ -31,6 +36,8 @@ class AdConsent {
     ConsentStep? showPrivacyOptions,
     TrackingRequest? requestTracking,
     AdIdentifierConsent? allowAdIdentifiers,
+    ConsentStatusRead? consentStatus,
+    AdIdStatus? adIdAllowed,
     this.updateTimeout = const Duration(seconds: 10),
     this.trackingTimeout = const Duration(seconds: 12),
   }) : _requestInfoUpdate = requestInfoUpdate ?? _platformRequestInfoUpdate,
@@ -39,7 +46,9 @@ class AdConsent {
        _privacyOptionsRequired = privacyOptionsRequired ?? _platformPrivacyOptionsRequired,
        _showPrivacyOptions = showPrivacyOptions ?? _platformShowPrivacyOptions,
        _requestTracking = requestTracking ?? _platformRequestTracking,
-       _allowAdIdentifiers = allowAdIdentifiers ?? _platformAllowAdIdentifiers;
+       _allowAdIdentifiers = allowAdIdentifiers ?? _platformAllowAdIdentifiers,
+       _consentStatus = consentStatus ?? ConsentInformation.instance.getConsentStatus,
+       _adIdAllowed = adIdAllowed ?? _platformAdIdAllowed;
 
   static AdConsent instance = AdConsent();
 
@@ -50,6 +59,8 @@ class AdConsent {
   final ConsentStep _showPrivacyOptions;
   final TrackingRequest _requestTracking;
   final AdIdentifierConsent _allowAdIdentifiers;
+  final ConsentStatusRead _consentStatus;
+  final AdIdStatus _adIdAllowed;
   final Duration updateTimeout;
   final Duration trackingTimeout;
 
@@ -63,6 +74,44 @@ class AdConsent {
 
   /// True until tracking is allowed. Ad requests then ask Google for non-personalized ads.
   bool get nonPersonalizedAds => !_trackingAllowed;
+
+  /// The final tracking answer: true when allowed, false when refused, null while iOS has no final ATT answer.
+  /// Platforms without App Tracking Transparency answer true.
+  Future<bool?> trackingAnswer() async => await requestTracking() ? _trackingAllowed : null;
+
+  /// False unless Google's consent tool says this user needs no consent (outside the EEA, the UK, Switzerland and
+  /// the regulated US states). It refreshes the consent info without showing a form, and never throws.
+  Future<bool> consentNotRequired() async {
+    try {
+      // The UMP calls on iOS wait for a final ATT answer, as in the ads flow.
+      if (!await requestTracking()) return false;
+      try {
+        await _requestInfoUpdate().timeout(updateTimeout);
+      } catch (error, stackTrace) {
+        logger.w(
+          'Consent info update failed; using the stored status.',
+          tag: 'AdConsent',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return await _consentStatus() == ConsentStatus.notRequired;
+    } catch (error, stackTrace) {
+      logger.w('Could not read the consent status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);
+      return false;
+    }
+  }
+
+  /// True when the advertising ID is available: ATT allowed on iOS, ad ID not limited or deleted on Android.
+  /// False on any error.
+  Future<bool> adIdAllowed() async {
+    try {
+      return await _adIdAllowed();
+    } catch (error, stackTrace) {
+      logger.w('Could not read the ad ID status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);
+      return false;
+    }
+  }
 
   /// Asks for App Tracking Transparency (iOS only). Every ad request waits for a terminal answer first.
   Future<bool> requestTracking() {
@@ -203,6 +252,13 @@ class AdConsent {
     if (status == 'authorized') return true;
     if (status == 'denied' || status == 'restricted') return false;
     throw StateError('Tracking permission did not reach a terminal status: $status');
+  }
+
+  static Future<bool> _platformAdIdAllowed() async {
+    if (kIsWeb) return false;
+    if (defaultTargetPlatform == TargetPlatform.iOS) return await instance.trackingAnswer() ?? false;
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    return await _trackingChannel.invokeMethod<bool>('adIdAllowed') ?? false;
   }
 
   static Future<void> _platformAllowAdIdentifiers({required bool allowed}) async {

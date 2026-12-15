@@ -9,6 +9,7 @@ import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
+import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:Prism/core/purchases/purchase_analytics.dart';
 import 'package:Prism/core/purchases/purchase_constants.dart';
 import 'package:Prism/core/purchases/subscription_tier.dart';
@@ -199,14 +200,17 @@ class PurchasesService {
   /// On iOS, RevenueCat sends the AdServices token so Apple Search Ads installs, trials and purchases carry their
   /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
   /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
-  /// Google Analytics events join this install's Firebase events.
-  static Future<void> _tagAdAttribution() => tagAdAttribution(
-    isIOS: Platform.isIOS,
-    enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
-    firebaseReady: () => FirebaseInit.readyFuture,
-    appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
-    setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
-  );
+  /// Google Analytics events join this install's Firebase events. Meta tagging waits for its own gate and never throws.
+  static Future<void> _tagAdAttribution() {
+    unawaited(MetaAttribution.instance.tagCustomer());
+    return tagAdAttribution(
+      isIOS: Platform.isIOS,
+      enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
+      firebaseReady: () => FirebaseInit.readyFuture,
+      appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
+      setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+    );
+  }
 
   /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
   /// waits for Firebase. Reading it earlier throws, and this customer would never get it.

@@ -40,6 +40,7 @@ import 'package:Prism/core/platform/launch_night_mode.dart';
 import 'package:Prism/core/platform/review_live_activity_sync.dart';
 import 'package:Prism/core/platform/streak_widget_sync.dart';
 import 'package:Prism/core/platform/system_color_schemes.dart';
+import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/purchases_service.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -378,6 +379,7 @@ Future<void> main() async {
         if (CreatorStatsEmulator.enabled || Env.localQa) return;
         unawaited(AdConsent.instance.requestTracking());
         unawaited(PurchasesService.instance.configureEarly());
+        unawaited(MetaAttribution.instance.start());
         unawaited(
           FirebaseInit.readyFuture.then(
             (firebaseInitialized) => _deferredStartup(firebaseInitialized: firebaseInitialized),
@@ -1032,6 +1034,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       }
       unawaited(NotificationSignals.instance.onResumed());
       unawaited(_shortLinkRetry.onResumed());
+      if (!CreatorStatsEmulator.enabled && !Env.localQa) unawaited(MetaAttribution.instance.onResumed());
       if (shouldTriggerResumeThrottledTask(lastRun: _lastCoinSyncResume, now: now, throttle: _coinSyncResumeThrottle)) {
         _lastCoinSyncResume = now;
         unawaited(_syncCoinEconomy(sourceTag: 'app_resumed'));

@@ -29,6 +29,9 @@ class Env {
   // Debug builds only: turns Prism Place on without Remote Config, for emulator QA.
   static const bool placeQaOpen = bool.fromEnvironment('PLACE_QA_OPEN');
 
+  // Debug builds only: turns meta_ads_enabled on without Remote Config. Consent checks still apply.
+  static const bool metaAdsQaOn = bool.fromEnvironment('META_ADS_QA_ON');
+
   // Debug and profile builds only: a local time, as yyyyMMddHHmm, that the seasonal themes read as now. 0 is off.
   // See docs/features/themes.md.
   static const int seasonDate = int.fromEnvironment('PRISM_SEASON_DATE');
