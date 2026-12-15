@@ -292,7 +292,8 @@ export default function PrivacyPage() {
                   <strong className="text-black">Ad attribution events</strong> - when ad
                   attribution is on, RevenueCat sends trial starts, purchases and renewals (product,
                   price, currency, time) to Meta from its servers. RevenueCat also gets the Meta
-                  anonymous ID and, with permission, your advertising ID and IP address. It keeps
+                  anonymous ID and, with permission, your advertising ID, iOS vendor ID (IDFV) and IP
+                  address. RevenueCat also sends a hashed form of your account ID to Meta. It keeps
                   these IDs with the purchase record. Prism does not send purchases from your
                   device to Meta.
                 </li>
@@ -408,8 +409,9 @@ export default function PrivacyPage() {
                   of ad personalization.
                 </li>
                 <li>
-                  The change applies the next time Prism starts. In the EEA, UK and Switzerland, ad
-                  attribution stays off.
+                  The change stops ad attribution from your device the next time Prism starts. It
+                  does not guarantee that RevenueCat stops sending events for purchases it already
+                  linked to a Meta ID. In the EEA, UK and Switzerland, ad attribution stays off.
                 </li>
                 <li>
                   <strong className="text-black">Push notifications</strong> - You can disable

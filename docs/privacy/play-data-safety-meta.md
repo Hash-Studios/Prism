@@ -11,6 +11,7 @@ Keep every answer that is there now. Add only these.
 | Section > data type | Collected | Shared | Who gets it | Purposes to add | Optional |
 |---|---|---|---|---|---|
 | Device or other IDs > Device or other IDs | Yes (already, for AdMob) | Add **Shared** | Meta (Meta SDK: Meta anonymous ID, Google ad ID; RevenueCat server: same IDs) | Analytics, Advertising or marketing | Yes. The user can delete the ad ID or opt out of ad personalization. |
+| Personal info > User IDs | Yes (already, for the account and RevenueCat) | Add **Shared** | Meta (RevenueCat server: hashed RevenueCat app user ID, which is the Prism account ID for signed-in users) | Analytics, Advertising or marketing | Yes |
 | App activity > App interactions | Yes (already, for analytics) | Add **Shared** | Meta (install and app open events) | Analytics, Advertising or marketing | Yes |
 | Financial info > Purchase history | Yes (already, for RevenueCat) | Add **Shared** | Meta (RevenueCat sends trial start, purchase and renewal: product, price, currency, time) | Analytics, Advertising or marketing | Yes |
 

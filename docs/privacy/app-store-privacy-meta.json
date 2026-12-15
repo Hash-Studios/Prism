@@ -177,6 +177,21 @@
       "dataProtections": [
         "DATA_LINKED_TO_YOU"
       ]
+    },
+    {
+      "category": "USER_ID",
+      "purposes": [
+        "DEVELOPERS_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "USER_ID",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
     }
   ]
 }
