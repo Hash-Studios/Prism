@@ -793,10 +793,12 @@
         <meta-data
             android:name="com.facebook.sdk.AutoLogMetaDataEnabled"
             android:value="false" />
-        <!-- The SDK starts itself at process start through this provider. Without it, it starts only when Dart calls initializeSdk(). -->
+        <!-- The SDK starts itself at process start through this provider. Without it, it starts only when Dart calls initializeSdk().
+             facebook-core declares it, but the plugin keeps facebook-core off the app classpath, so lint cannot see the class. -->
         <provider
             android:name="com.facebook.internal.FacebookInitProvider"
             android:authorities="${applicationId}.FacebookInitProvider"
+            tools:ignore="MissingClass"
             tools:node="remove" />
         <meta-data
             android:name="flutterEmbedding"
