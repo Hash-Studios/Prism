@@ -337,7 +337,7 @@ void main() {
         'setAdvertiserIdCollectionEnabled',
         'activateApp',
         'getAnonymousId',
-        'activateApp',
+        'logEvent',
       ]);
     });
 
@@ -365,14 +365,15 @@ void main() {
       expect((sent.single.arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
     });
 
-    test('iOS start and resume use activateApp only', () async {
+    test('iOS publishes the install once and explicitly logs subsequent opens', () async {
       await MetaAttribution.platformActivateSdk(isIOS: true);
       expect(methods(), <String>['initializeSdk', 'setAdvertiserIdCollectionEnabled', 'activateApp', 'getAnonymousId']);
       expect(sent[1].arguments, isTrue);
 
       sent.clear();
       await MetaAttribution.platformLogAppOpen(isIOS: true);
-      expect(methods(), <String>['activateApp']);
+      expect(methods(), <String>['logEvent']);
+      expect((sent.single.arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
     });
   });
 
