@@ -621,13 +621,80 @@ void main() {
       }
     });
 
-    test('consentNotRequired uses the stored status when the update fails, and is false on a read error', () async {
+    test('consentNotRequired is false when the update fails or times out, even with a stored notRequired', () async {
       final offline = AdConsent(
         requestInfoUpdate: () async => throw StateError('offline'),
         consentStatus: () async => ConsentStatus.notRequired,
       );
-      expect(await offline.consentNotRequired(), isTrue);
+      expect(await offline.consentNotRequired(), isFalse);
 
+      final hung = AdConsent(
+        requestInfoUpdate: () => Completer<void>().future,
+        consentStatus: () async => ConsentStatus.notRequired,
+        updateTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await hung.consentNotRequired(), isFalse);
+    });
+
+    test('consentNotRequired is false while privacy options are open or open meanwhile', () async {
+      final form = Completer<void>();
+      final whileOpen = AdConsent(
+        requestInfoUpdate: () async {},
+        consentStatus: () async => ConsentStatus.notRequired,
+        showPrivacyOptions: () => form.future,
+      );
+      final opening = whileOpen.showPrivacyOptions();
+      expect(await whileOpen.consentNotRequired(), isFalse);
+      form.complete();
+      await opening;
+
+      final update = Completer<void>();
+      final meanwhile = AdConsent(
+        requestInfoUpdate: () => update.future,
+        consentStatus: () async => ConsentStatus.notRequired,
+        showPrivacyOptions: () async {},
+      );
+      final result = meanwhile.consentNotRequired();
+      await pumpEventQueue();
+      await meanwhile.showPrivacyOptions();
+      update.complete();
+      expect(await result, isFalse);
+    });
+
+    test('ads and the Meta check share one consent info update and show the form only for ads', () async {
+      final update = Completer<void>();
+      var updates = 0;
+      var forms = 0;
+      final consent = AdConsent(
+        requestInfoUpdate: () {
+          updates++;
+          return update.future;
+        },
+        showFormIfRequired: () async => forms++,
+        canRequestAds: () async => true,
+        consentStatus: () async => ConsentStatus.notRequired,
+      );
+
+      final ensured = consent.ensure();
+      final notRequired = consent.consentNotRequired();
+      await pumpEventQueue();
+      update.complete();
+
+      expect(await notRequired, isTrue);
+      expect(await ensured, isTrue);
+      expect(updates, 1);
+      expect(forms, 1);
+
+      // A premium user who never runs the ads flow gets no form from the Meta check.
+      final premium = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async => fail('no form for the Meta check'),
+        consentStatus: () async => ConsentStatus.notRequired,
+      );
+      expect(await premium.consentNotRequired(), isTrue);
+    });
+
+    test('consentNotRequired is false on a read error', () async {
       final broken = AdConsent(requestInfoUpdate: () async {}, consentStatus: () async => throw StateError('no ump'));
       expect(await broken.consentNotRequired(), isFalse);
     });
