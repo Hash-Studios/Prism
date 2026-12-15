@@ -23,6 +23,9 @@ APP_KEYS = (
     'ADMOB_IOS_REWARDED_AD_UNIT_ID',
 )
 SENTRY_OVERRIDES = ('SENTRY_DSN', 'SENTRY_ENV', 'SENTRY_RELEASE', 'SENTRY_DIST', 'SENTRY_ENABLED')
+# Native-only Meta App Events config, never dart-defines. Each is exported as PRISM_<KEY> for
+# ios/Flutter/*.xcconfig and android/app/build.gradle. META_APP_ID is also an app define above.
+META_NATIVE_KEYS = ('META_APP_ID', 'META_CLIENT_TOKEN', 'META_DISPLAY_NAME')
 
 
 def download():
@@ -61,6 +64,15 @@ def defines(payload, sentry_overrides=None):
     return args
 
 
+def export_meta_native(payload):
+    for key in META_NATIVE_KEYS:
+        value = payload.get(key, '')
+        if not isinstance(value, str) or any(char in value for char in '\0\n\r$'):
+            raise ValueError('App configuration failed: invalid Doppler JSON or app value.')
+        # Children, Gradle and xcodebuild included, inherit it.
+        os.environ['PRISM_' + key] = value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release-platform', choices=('android', 'ios'))
@@ -79,6 +91,7 @@ def main():
             raise ValueError('Release configuration failed: unchecked define files and Firebase skip flags are forbidden.')
         prepare(args.release_platform)
     payload = download()
+    export_meta_native(payload)
     if args.release_platform == 'ios':
         app_id = payload.get('ADMOB_IOS_APP_ID', '')
         validate(app_id, payload.get('ADMOB_IOS_REWARDED_AD_UNIT_ID', ''))

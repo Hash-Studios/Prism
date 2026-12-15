@@ -72,6 +72,7 @@ if sys.argv[1:2] == ['config']:
     sys.exit(0)
 pathlib.Path(os.environ['CAPTURE']).write_text(json.dumps(sys.argv[1:]))
 pathlib.Path(os.environ['CAPTURE'] + '.env').write_text(os.environ.get('PRISM_ADMOB_IOS_APP_ID', ''))
+pathlib.Path(os.environ['CAPTURE'] + '.meta').write_text(json.dumps({k: v for k, v in os.environ.items() if k.startswith('PRISM_META_')}))
 sys.exit(int(os.environ.get('FLUTTER_EXIT', '0')))
 ''')
 
@@ -125,6 +126,28 @@ class ReleaseToolsTest(ReleaseFixture, unittest.TestCase):
         self.assertEqual(Path(self.env['CAPTURE'] + '.env').read_text(), IOS_ADMOB_APP)
         self.assertIn('--dart-define=ADMOB_IOS_REWARDED_AD_UNIT_ID=' + IOS_ADMOB_UNIT,
                       json.loads(Path(self.env['CAPTURE']).read_text()))
+
+    def test_meta_native_config_is_exported_to_native_builds_and_kept_out_of_defines(self):
+        self.values.update(META_APP_ID='1234567890', META_CLIENT_TOKEN='fixture-client-token', META_DISPLAY_NAME='Prism')
+        self.write_payload()
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(Path(self.env['CAPTURE'] + '.meta').read_text()), {
+            'PRISM_META_APP_ID': '1234567890', 'PRISM_META_CLIENT_TOKEN': 'fixture-client-token',
+            'PRISM_META_DISPLAY_NAME': 'Prism'})
+        argv = Path(self.env['CAPTURE']).read_text()
+        self.assertIn('--dart-define=META_APP_ID=1234567890', argv)
+        self.assertNotIn('fixture-client-token', argv)
+        self.assertNotIn('fixture-client-token', result.stdout + result.stderr)
+
+        Path(self.env['CAPTURE']).unlink()
+        for value in ('$(SRCROOT)', 'line\nbreak'):
+            with self.subTest(value=value):
+                self.values['META_CLIENT_TOKEN'] = value
+                self.write_payload()
+                result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(Path(self.env['CAPTURE']).exists())
 
     def test_native_release_guard_checks_encoded_defines(self):
         guard = ROOT / 'tool/check_ios_admob.py'
