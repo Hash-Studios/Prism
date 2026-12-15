@@ -89,6 +89,9 @@ class MetaAttribution {
 
   /// Meta's own session timeout: a return within it is the same session, not a new app open.
   static const Duration _sessionTimeout = Duration(seconds: 60);
+
+  /// Meta's standard app-open event name. It is a Meta SDK event, not a Prism analytics event.
+  static const String _appOpenEvent = 'fb_mobile_activate_app';
   DateTime? _pausedAt;
 
   bool _sdkStarted = false;
@@ -241,5 +244,5 @@ class MetaAttribution {
 
   /// iOS can restore the session before Flutter resumes, making a second `activateApp` skip the open event.
   @visibleForTesting
-  static Future<void> platformLogAppOpen() => FacebookAppEvents().logEvent(name: 'fb_mobile_activate_app');
+  static Future<void> platformLogAppOpen() => FacebookAppEvents().logEvent(name: _appOpenEvent);
 }
