@@ -66,6 +66,7 @@ class AdConsent {
 
   Future<bool>? _pending;
   Future<bool>? _tracking;
+  Future<void>? _updating;
   bool _trackingAllowed = false;
   bool _trackingAnswered = false;
   int generation = 0;
@@ -79,23 +80,20 @@ class AdConsent {
   /// Platforms without App Tracking Transparency answer true.
   Future<bool?> trackingAnswer() async => await requestTracking() ? _trackingAllowed : null;
 
-  /// False unless Google's consent tool says this user needs no consent (outside the EEA, the UK, Switzerland and
-  /// the regulated US states). It refreshes the consent info without showing a form, and never throws.
+  Future<void> _updateInfo() =>
+      _updating ??= _requestInfoUpdate().timeout(updateTimeout).whenComplete(() => _updating = null);
+
+  /// A stored UMP answer can refer to another region. Attribution needs a fresh answer even for users who see no ads.
   Future<bool> consentNotRequired() async {
     try {
-      // The UMP calls on iOS wait for a final ATT answer, as in the ads flow.
+      final int before = generation;
+      if (privacyOptionsOpen) return false;
       if (!await requestTracking()) return false;
-      try {
-        await _requestInfoUpdate().timeout(updateTimeout);
-      } catch (error, stackTrace) {
-        logger.w(
-          'Consent info update failed; using the stored status.',
-          tag: 'AdConsent',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-      return await _consentStatus() == ConsentStatus.notRequired;
+      if (privacyOptionsOpen || before != generation) return false;
+      await _updateInfo();
+      if (privacyOptionsOpen || before != generation) return false;
+      final ConsentStatus status = await _consentStatus();
+      return status == ConsentStatus.notRequired && !privacyOptionsOpen && before == generation;
     } catch (error, stackTrace) {
       logger.w('Could not read the consent status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);
       return false;
@@ -216,7 +214,7 @@ class AdConsent {
       }
 
       try {
-        await _requestInfoUpdate().timeout(updateTimeout);
+        await _updateInfo();
         if (privacyOptionsOpen || generationAtStart != generation) {
           unawaited(analytics.track(const AdConsentResultEvent(status: 'refused')));
           return false;

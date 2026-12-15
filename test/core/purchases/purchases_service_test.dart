@@ -448,6 +448,51 @@ void main() {
     expect(loginCalls, <String>['user-2']);
   });
 
+  test('configures RevenueCat without automatic device identifier collection, before any tagging', () async {
+    final List<String> events = <String>[];
+    bool? automaticCollection;
+    final PurchasesService service = buildService(
+      apiKey: () => 'test-key',
+      configurePurchases: (PurchasesConfiguration configuration) async {
+        events.add('configure');
+        automaticCollection = configuration.automaticDeviceIdentifierCollectionEnabled;
+      },
+      tagAttribution: () async => events.add('tag'),
+    );
+
+    await service.configureEarly();
+    await pumpEventQueue();
+
+    expect(automaticCollection, isFalse);
+    expect(events, <String>['configure', 'tag']);
+  });
+
+  test('tagging runs after each login and logout, never before the SDK call finishes', () async {
+    final List<String> events = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('purchases_flutter'),
+      (call) async {
+        if (call.method == 'setLogLevel') return null;
+        events.add(call.method);
+        if (call.method == 'logOut') return _freeCustomerJson;
+        throw StateError('Unexpected RevenueCat call: ${call.method}');
+      },
+    );
+    final PurchasesService service = buildService(
+      logIn: (String userId) async => events.add('logIn:$userId'),
+      tagAttribution: () async => events.add('tag'),
+    );
+
+    await service.ensureConfigured('u1');
+    await pumpEventQueue();
+    await service.ensureConfigured('u2');
+    await pumpEventQueue();
+    await service.logOut();
+    await pumpEventQueue();
+
+    expect(events, <String>['tag', 'logIn:u2', 'tag', 'logOut', 'tag']);
+  });
+
   test('ad attribution waits for Firebase before reading the instance id, and skips it when Firebase failed', () async {
     Future<List<String>> tag({required bool isIOS, required Completer<bool> firebase}) async {
       final List<String> calls = <String>[];

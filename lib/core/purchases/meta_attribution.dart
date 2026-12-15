@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
-import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:facebook_app_events/facebook_app_events.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 /// Why Meta attribution is on or off for this launch. The first check that fails names the gate.
@@ -35,51 +35,62 @@ class MetaAttribution {
   MetaAttribution({
     required Future<bool> Function() flagEnabled,
     required bool Function() configured,
-    required bool isIOS,
     required Future<bool?> Function() tracking,
     required Future<bool> Function() adIdAllowed,
     required Future<bool> Function() consentNotRequired,
     required Future<String> Function() activateSdk,
     required Future<void> Function() logAppOpen,
     required Future<void> Function(String id) setFBAnonymousID,
+    required Future<void> Function(Map<String, String> attributes) setAttributes,
     required Future<void> Function() collectDeviceIdentifiers,
   }) : _flagEnabled = flagEnabled,
        _configured = configured,
-       _isIOS = isIOS,
        _tracking = tracking,
        _adIdAllowed = adIdAllowed,
        _consentNotRequired = consentNotRequired,
        _activateSdk = activateSdk,
        _logAppOpen = logAppOpen,
        _setFBAnonymousID = setFBAnonymousID,
+       _setAttributes = setAttributes,
        _collectDeviceIdentifiers = collectDeviceIdentifiers;
+
+  static final bool _ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static final MetaAttribution instance = MetaAttribution(
     flagEnabled: MetaAdsFlag.settled,
-    configured: () => Env.normalize(Env.metaAppId).isNotEmpty,
-    isIOS: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
+    configured: () => const bool.fromEnvironment('META_NATIVE_CONFIGURED'),
     tracking: AdConsent.instance.trackingAnswer,
     adIdAllowed: AdConsent.instance.adIdAllowed,
     consentNotRequired: AdConsent.instance.consentNotRequired,
-    activateSdk: _platformActivateSdk,
-    logAppOpen: () => FacebookAppEvents().activateApp(),
+    activateSdk: () => platformActivateSdk(isIOS: _ios),
+    logAppOpen: platformLogAppOpen,
     setFBAnonymousID: Purchases.setFBAnonymousID,
+    setAttributes: Purchases.setAttributes,
     collectDeviceIdentifiers: Purchases.collectDeviceIdentifiers,
   );
 
+  /// Request removal of every ID that can qualify a customer for Meta delivery.
+  static const Map<String, String> _clearedKeys = <String, String>{r'$fbAnonId': '', r'$gpsAdId': '', r'$idfa': ''};
+
   final Future<bool> Function() _flagEnabled;
   final bool Function() _configured;
-  final bool _isIOS;
   final Future<bool?> Function() _tracking;
   final Future<bool> Function() _adIdAllowed;
   final Future<bool> Function() _consentNotRequired;
   final Future<String> Function() _activateSdk;
   final Future<void> Function() _logAppOpen;
   final Future<void> Function(String id) _setFBAnonymousID;
+  final Future<void> Function(Map<String, String> attributes) _setAttributes;
   final Future<void> Function() _collectDeviceIdentifiers;
+
+  bool _sdkStarted = false;
 
   final Completer<MetaGate> _gate = Completer<MetaGate>();
   Future<void>? _deciding;
+
+  bool _recheck = false;
+  Future<void>? _tagging;
+  bool _tagAgain = false;
   String _anonymousId = '';
 
   /// The gate once it is final. It does not change for the rest of the process: iOS ends the app when the user
@@ -89,27 +100,64 @@ class MetaAttribution {
   /// Runs at launch. With the flag off it reads only the flag, so no consent or Meta call happens.
   Future<void> start() {
     if (_gate.isCompleted) return Future<void>.value();
-    return _deciding ??= _decideAndActivate().whenComplete(() => _deciding = null);
+    final Future<void>? running = _deciding;
+    if (running != null) {
+      _recheck = true;
+      return running;
+    }
+    return _deciding = _decideUntilFinal();
   }
 
-  /// The ATT alert ends with a resume, so an unanswered gate decides again here. On iOS each later resume is an app
-  /// open; the Android SDK counts those itself once activated.
+  Future<void> _decideUntilFinal() async {
+    try {
+      do {
+        _recheck = false;
+        await _decideAndActivate();
+      } while (!_gate.isCompleted && _recheck);
+    } finally {
+      _deciding = null;
+    }
+  }
+
+  /// The ATT alert ends with a resume, so an unanswered gate decides again here. Each later resume is an app open,
+  /// but only on a started SDK.
   Future<void> onResumed() async {
     if (!_gate.isCompleted) return start();
-    if (!_isIOS || await _gate.future != MetaGate.allowed) return;
+    if (await _gate.future != MetaGate.allowed || !_sdkStarted) return;
     await _safely('log the app open', _logAppOpen);
   }
 
   /// Tags the current RevenueCat customer. PurchasesService runs it after configure and after each account change.
-  Future<void> tagCustomer() async {
+  ///
+  /// Pending calls share the consent decision. A switch during a write needs another pass for the latest customer.
+  Future<void> tagCustomer() {
+    final Future<void>? running = _tagging;
+    if (running != null) {
+      if (_gate.isCompleted) _tagAgain = true;
+      return running;
+    }
+    return _tagging = _tagUntilIdle();
+  }
+
+  Future<void> _tagUntilIdle() async {
+    try {
+      do {
+        _tagAgain = false;
+        await _tagOnce();
+      } while (_tagAgain);
+    } finally {
+      _tagging = null;
+    }
+  }
+
+  Future<void> _tagOnce() async {
     final MetaGate gate = await _gate.future;
     if (gate == MetaGate.allowed) {
       final String id = _anonymousId;
       if (id.isNotEmpty) await _safely('set the Meta anonymous ID', () => _setFBAnonymousID(id));
       await _safely('collect device identifiers', _collectDeviceIdentifiers);
     } else if (gate.refused) {
-      // A Meta ID from an earlier launch with consent must not keep linking this customer's renewals.
-      await _safely('clear the Meta anonymous ID', () => _setFBAnonymousID(''));
+      await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys));
     }
   }
 
@@ -117,7 +165,10 @@ class MetaAttribution {
     final MetaGate gate = await _decide();
     if (gate == MetaGate.trackingUnanswered) return;
     if (gate == MetaGate.allowed) {
-      await _safely('start the Meta SDK', () async => _anonymousId = (await _activateSdk()).trim());
+      await _safely('start the Meta SDK', () async {
+        _anonymousId = (await _activateSdk()).trim();
+        _sdkStarted = true;
+      });
     }
     logger.i('Meta attribution: ${gate.name}', tag: 'MetaAttribution');
     _gate.complete(gate);
@@ -137,7 +188,7 @@ class MetaAttribution {
       logger.w(
         'Meta attribution check failed; leaving it off.',
         tag: 'MetaAttribution',
-        error: error,
+        error: _describe(error),
         stackTrace: stackTrace,
       );
       return MetaGate.unavailable;
@@ -148,19 +199,31 @@ class MetaAttribution {
     try {
       await call();
     } catch (error, stackTrace) {
-      logger.w('Could not $action.', tag: 'MetaAttribution', error: error, stackTrace: stackTrace);
+      logger.w('Could not $action.', tag: 'MetaAttribution', error: _describe(error), stackTrace: stackTrace);
     }
   }
 
+  /// SDK error messages can carry IDs or request detail, so only the type and the platform code are logged.
+  static String _describe(Object error) =>
+      error is PlatformException ? 'PlatformException(${error.code})' : error.runtimeType.toString();
+
   /// Starts the SDK held back by FacebookAutoInitEnabled=false (iOS) and the removed init provider (Android), then
-  /// logs the app activation: the first one is the install. Automatic logging stays off.
-  static Future<String> _platformActivateSdk() async {
+  /// logs the first app activation, which is the install. Automatic logging stays off.
+  @visibleForTesting
+  static Future<String> platformActivateSdk({required bool isIOS}) async {
     final FacebookAppEvents sdk = FacebookAppEvents();
     await sdk.initializeSdk();
-    if (kDebugMode) await sdk.setDebugLoggingEnabled(true);
-    // Reached only with tracking allowed: ATT on iOS, an ad ID that is not limited on Android.
     await sdk.setAdvertiserIdCollectionEnabled(true);
     await sdk.activateApp();
-    return await sdk.getAnonymousId() ?? '';
+    if (!isIOS) await _safely('log the app open', platformLogAppOpen);
+    String id = '';
+    await _safely('read the Meta anonymous ID', () async {
+      id = await sdk.getAnonymousId() ?? '';
+    });
+    return id;
   }
+
+  /// iOS can restore the session before Flutter resumes, making a second `activateApp` skip the open event.
+  @visibleForTesting
+  static Future<void> platformLogAppOpen() => FacebookAppEvents().logEvent(name: 'fb_mobile_activate_app');
 }
