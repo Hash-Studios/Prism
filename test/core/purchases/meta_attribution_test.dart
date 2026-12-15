@@ -27,6 +27,14 @@ class _Fake {
 
   /// Every call that reaches Meta, RevenueCat, or a consent source, in order.
   final List<String> calls = <String>[];
+  DateTime clock = DateTime(2026, 12, 15);
+
+  /// Background for [away], then come back.
+  Future<void> returnAfter(Duration away) {
+    meta.onPaused();
+    clock = clock.add(away);
+    return meta.onResumed();
+  }
 
   late final MetaAttribution meta = MetaAttribution(
     flagEnabled: () async {
@@ -63,6 +71,7 @@ class _Fake {
       calls.add('rc:collect');
       if (rcThrows) throw PlatformException(code: 'not_configured');
     },
+    now: () => clock,
   );
 
   Iterable<String> get metaCalls => calls.where((String c) => c.startsWith('meta:'));
@@ -271,9 +280,18 @@ void main() {
   test('later resumes log app opens once the SDK started', () async {
     final fake = _Fake();
     await fake.meta.start();
-    await fake.meta.onResumed();
-    await fake.meta.onResumed();
+    await fake.returnAfter(const Duration(minutes: 2));
+    await fake.returnAfter(const Duration(seconds: 61));
     expect(fake.metaCalls, <String>['meta:activate', 'meta:appOpen', 'meta:appOpen']);
+  });
+
+  test('a return within Meta session timeout is the same session, not an app open', () async {
+    final fake = _Fake();
+    await fake.meta.start();
+    await fake.meta.onResumed();
+    await fake.returnAfter(const Duration(seconds: 5));
+    await fake.returnAfter(const Duration(seconds: 59));
+    expect(fake.metaCalls, <String>['meta:activate'], reason: 'an alert or a quick app switch is not a new session');
   });
 
   test('a throw in the Meta SDK or RevenueCat never escapes, and a failed start gets no resume events', () async {
@@ -314,6 +332,7 @@ void main() {
     List<String> methods() => sent.map((MethodCall c) => c.method).toList();
 
     test('an anonymous ID lookup failure preserves activation and later app opens', () async {
+      DateTime clock = DateTime(2026, 12, 15);
       failingMethod = 'getAnonymousId';
       final List<String> tags = <String>[];
       final meta = MetaAttribution(
@@ -327,9 +346,12 @@ void main() {
         setFBAnonymousID: (id) async => tags.add(id),
         setAttributes: (_) async => tags.add('clear'),
         collectDeviceIdentifiers: () async => tags.add('collect'),
+        now: () => clock,
       );
       await meta.start();
       await meta.tagCustomer();
+      meta.onPaused();
+      clock = clock.add(const Duration(minutes: 5));
       await meta.onResumed();
       expect(tags, <String>['collect']);
       expect(methods(), <String>[

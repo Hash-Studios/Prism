@@ -61,6 +61,11 @@ void main() {
       manifest,
       matches(RegExp(r'android:name="com\.facebook\.internal\.FacebookInitProvider"[^>]*tools:node="remove"')),
     );
+    expect(
+      manifest,
+      matches(RegExp(r'android:name="android\.permission\.ACCESS_ADSERVICES_CUSTOM_AUDIENCE"\s*tools:node="remove"')),
+      reason: 'attribution only: no Privacy Sandbox custom audiences',
+    );
     final String gradle = File('android/app/build.gradle').readAsStringSync();
     expect(gradle, contains("System.getenv('PRISM_META_CLIENT_TOKEN')"));
   });

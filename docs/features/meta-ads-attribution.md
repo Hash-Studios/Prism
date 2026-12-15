@@ -9,7 +9,7 @@
 | Event | Source | Identifiers sent | Needs |
 |---|---|---|---|
 | Install | Meta SDK on the device. The first `activateApp` call is the install. | Meta anonymous ID, IDFA or Google ad ID, device model, OS, app version, IP | Flag on and consent allowed |
-| App open | Meta SDK. Prism logs `fb_mobile_activate_app` on resume on both platforms. | Same as install | Flag on and consent allowed |
+| App open | Meta SDK. Prism logs `fb_mobile_activate_app` at launch (Android) and on a resume after 60 seconds or more in the background (both platforms), the same session rule that Meta uses. With automatic logging off, the SDK logs no app opens itself. | Same as install | Flag on and consent allowed |
 | Trial start (`StartTrial`) | RevenueCat server to Meta | `$fbAnonId` or the platform ad ID. Other matching fields can include `$ip` and `$idfv`. | Integration on, eligible identifiers on file and ATT authorized for App Store events with the recommended settings |
 | Purchase, trial conversion, renewal (`Subscribe`) | RevenueCat server to Meta | Same as trial start | Same as trial start |
 | Non-renewing purchase (`fb_mobile_purchase`) | RevenueCat server to Meta | Same as trial start | Same as trial start |
@@ -74,6 +74,7 @@ Both platforms keep the SDK off until Dart starts it:
 - iOS also lists Meta's SKAdNetwork IDs `v9wttpbfk9.skadnetwork` and `n38lu8286q.skadnetwork`.
 - The app does not register the `fb<APP_ID>` URL scheme. Only Facebook Login and Share need it.
 - After consent, Dart calls `initializeSdk`, `setAdvertiserIdCollectionEnabled(true)` and `activateApp`. It logs the Android app open and reads `getAnonymousId` on both platforms.
+- Android removes `ACCESS_ADSERVICES_CUSTOM_AUDIENCE`, which the Meta SDK adds for Privacy Sandbox custom audiences. Prism uses Meta only for attribution.
 - `test/core/purchases/meta_native_config_test.dart` fails if a native off switch changes.
 
 ## Build-time values (Doppler)
@@ -104,7 +105,7 @@ Only the owner can do these. Do them in this order.
 5. Done: `META_APP_ID` and `META_CLIENT_TOKEN` are in Doppler `prism/dev` and `prism/prd`. If you rotate the client token, update both configs. Check names only: `doppler secrets --project prism --config prd --only-names`.
 6. In Events Manager, link a dataset to the app, then generate a Conversions API access token (dataset Settings > Generate access token).
 7. In RevenueCat, open Integrations > Meta Ads. Test the Conversions API with a sandbox dataset ID and token. Keep "Send events when ATT consent is not authorized" off. Verify revocation before enabling production delivery for Trial Started, Initial Purchase, Trial Converted, Renewal and Non-Renewing Purchase.
-8. Update App Store App Privacy and Google Play Data safety for the identifiers, app opens and purchase events listed above. Check that the localized ATT explanations cover ad measurement.
+8. Update App Store App Privacy and Google Play Data safety for the identifiers, app opens and purchase events listed above. The ATT text in `ios/Runner/Info.plist` and the six `InfoPlist.strings` files now names ad measurement.
 9. Ship a store build. This is a native change, so Shorebird cannot ship it. See the `prism-release` skill.
 10. Verify how UMP responds in the EEA, the UK, Switzerland and regulated US states with the app's AdMob messages. Then set `meta_ads_enabled` to `true` in Remote Config.
 

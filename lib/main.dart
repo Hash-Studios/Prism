@@ -1051,6 +1051,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused) {
       unawaited(analytics.flush());
+      MetaAttribution.instance.onPaused();
     }
   }
 

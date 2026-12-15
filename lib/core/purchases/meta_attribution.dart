@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
+import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:facebook_app_events/facebook_app_events.dart';
@@ -43,6 +44,7 @@ class MetaAttribution {
     required Future<void> Function(String id) setFBAnonymousID,
     required Future<void> Function(Map<String, String> attributes) setAttributes,
     required Future<void> Function() collectDeviceIdentifiers,
+    DateTime Function() now = DateTime.now,
   }) : _flagEnabled = flagEnabled,
        _configured = configured,
        _tracking = tracking,
@@ -52,13 +54,14 @@ class MetaAttribution {
        _logAppOpen = logAppOpen,
        _setFBAnonymousID = setFBAnonymousID,
        _setAttributes = setAttributes,
-       _collectDeviceIdentifiers = collectDeviceIdentifiers;
+       _collectDeviceIdentifiers = collectDeviceIdentifiers,
+       _now = now;
 
   static final bool _ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static final MetaAttribution instance = MetaAttribution(
     flagEnabled: MetaAdsFlag.settled,
-    configured: () => const bool.fromEnvironment('META_NATIVE_CONFIGURED'),
+    configured: () => Env.metaNativeConfigured,
     tracking: AdConsent.instance.trackingAnswer,
     adIdAllowed: AdConsent.instance.adIdAllowed,
     consentNotRequired: AdConsent.instance.consentNotRequired,
@@ -82,6 +85,11 @@ class MetaAttribution {
   final Future<void> Function(String id) _setFBAnonymousID;
   final Future<void> Function(Map<String, String> attributes) _setAttributes;
   final Future<void> Function() _collectDeviceIdentifiers;
+  final DateTime Function() _now;
+
+  /// Meta's own session timeout: a return within it is the same session, not a new app open.
+  static const Duration _sessionTimeout = Duration(seconds: 60);
+  DateTime? _pausedAt;
 
   bool _sdkStarted = false;
 
@@ -119,10 +127,16 @@ class MetaAttribution {
     }
   }
 
-  /// The ATT alert ends with a resume, so an unanswered gate decides again here. Each later resume is an app open,
-  /// but only on a started SDK.
+  /// Main calls this when the app goes to the background.
+  void onPaused() => _pausedAt = _now();
+
+  /// The ATT alert ends with a resume, so an unanswered gate decides again here. A later resume after at least
+  /// [_sessionTimeout] in the background is an app open, but only on a started SDK.
   Future<void> onResumed() async {
     if (!_gate.isCompleted) return start();
+    final DateTime? pausedAt = _pausedAt;
+    _pausedAt = null;
+    if (pausedAt == null || _now().difference(pausedAt) < _sessionTimeout) return;
     if (await _gate.future != MetaGate.allowed || !_sdkStarted) return;
     await _safely('log the app open', _logAppOpen);
   }
