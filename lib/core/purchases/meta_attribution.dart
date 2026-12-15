@@ -227,6 +227,8 @@ class MetaAttribution {
   static Future<String> platformActivateSdk({required bool isIOS}) async {
     final FacebookAppEvents sdk = FacebookAppEvents();
     await sdk.initializeSdk();
+    // QA builds only, for device proof. Release builds never log SDK traffic.
+    if (kDebugMode && Env.metaAdsQaOn) await _safely('turn on SDK debug logs', () => sdk.setDebugLoggingEnabled(true));
     await sdk.setAdvertiserIdCollectionEnabled(true);
     await sdk.activateApp();
     if (!isIOS) await _safely('log the app open', platformLogAppOpen);
