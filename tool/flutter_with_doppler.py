@@ -69,8 +69,10 @@ def export_meta_native(payload):
         value = payload.get(key, '')
         if not isinstance(value, str) or any(char in value for char in '\0\n\r$'):
             raise ValueError('App configuration failed: invalid Doppler JSON or app value.')
-        # Children, Gradle and xcodebuild included, inherit it.
-        os.environ['PRISM_' + key] = value
+        # Children, Gradle and xcodebuild included, inherit it. Without a Doppler value, a value already in the
+        # environment stays, for QA builds with placeholder IDs.
+        if value:
+            os.environ['PRISM_' + key] = value
 
 
 def main():

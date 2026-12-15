@@ -76,7 +76,8 @@ Both platforms keep the SDK off until Dart starts it:
 | `META_CLIENT_TOKEN` | `dev`, `prd` | `PRISM_META_CLIENT_TOKEN` for native config only. Never a Dart define. | Yes. Never print it. |
 | `META_DISPLAY_NAME` | `dev`, `prd` | `PRISM_META_DISPLAY_NAME` for iOS only. Use `Prism`. | No |
 
-- `tool/flutter_with_doppler.py` exports the three `PRISM_META_*` variables. `ios/Flutter/Debug.xcconfig`, `ios/Flutter/Release.xcconfig` and `android/app/build.gradle` read them.
+- `tool/flutter_with_doppler.py` exports the three `PRISM_META_*` variables. `ios/Flutter/Debug.xcconfig`, `ios/Flutter/Release.xcconfig` and `android/app/build.gradle` read them. When Doppler has no value, a `PRISM_META_*` value already in the shell stays. QA builds use this for placeholder IDs.
+- Debug builds only: `--dart-define=META_ADS_QA_ON=true` turns the flag on without Remote Config. The consent checks still apply.
 - An empty `META_APP_ID` keeps Meta off: the gate stops at "not configured".
 - A Meta app ID is not secret. The client token is in the app bundle by Meta's design, but keep it out of logs and Dart.
 

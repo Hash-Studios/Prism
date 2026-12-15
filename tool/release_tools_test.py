@@ -140,6 +140,14 @@ class ReleaseToolsTest(ReleaseFixture, unittest.TestCase):
         self.assertNotIn('fixture-client-token', argv)
         self.assertNotIn('fixture-client-token', result.stdout + result.stderr)
 
+        self.values.update(META_APP_ID='', META_CLIENT_TOKEN='', META_DISPLAY_NAME='')
+        self.write_payload()
+        self.env['PRISM_META_APP_ID'] = '42'
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(Path(self.env['CAPTURE'] + '.meta').read_text()), {'PRISM_META_APP_ID': '42'})
+        self.env.pop('PRISM_META_APP_ID')
+
         Path(self.env['CAPTURE']).unlink()
         for value in ('$(SRCROOT)', 'line\nbreak'):
             with self.subTest(value=value):
