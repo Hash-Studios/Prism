@@ -120,6 +120,16 @@ void main() {
     expect(eea.reports, <MetaGate>[MetaGate.consentRequired]);
   });
 
+  test('the resume that answers ATT uses up its background interval, so the next resume logs no app open', () async {
+    final fake = _Fake(tracking: <bool?>[null, true]);
+    await fake.meta.start();
+    await fake.returnAfter(const Duration(seconds: 61)); // the alert closed; the gate completes here
+    expect(await fake.meta.gate, MetaGate.allowed);
+    fake.clock = fake.clock.add(const Duration(seconds: 1));
+    await fake.meta.onResumed(); // inactive to resumed, with no new pause
+    expect(fake.metaCalls, <String>['meta:activate']);
+  });
+
   test('a failed gate report still completes the gate, so a refusal clears the RevenueCat IDs', () async {
     final List<String> calls = <String>[];
     final meta = MetaAttribution(

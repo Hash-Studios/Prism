@@ -144,9 +144,10 @@ class MetaAttribution {
   /// The ATT alert ends with a resume, so an unanswered gate decides again here. A later resume after at least
   /// [_sessionTimeout] in the background is an app open, but only on a started SDK.
   Future<void> onResumed() async {
-    if (!_gate.isCompleted) return start();
+    // Every resume consumes the background interval, so a later resume cannot count it again.
     final DateTime? pausedAt = _pausedAt;
     _pausedAt = null;
+    if (!_gate.isCompleted) return start();
     if (pausedAt == null || _now().difference(pausedAt) < _sessionTimeout) return;
     if (await _gate.future != MetaGate.allowed || !_sdkStarted) return;
     await _safely('log the app open', _logAppOpen);
