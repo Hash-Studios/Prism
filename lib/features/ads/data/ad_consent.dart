@@ -27,6 +27,19 @@ typedef PrivacyOptionsStatusRead = Future<PrivacyOptionsRequirementStatus> Funct
 /// True when the device lets apps use its advertising ID.
 typedef AdIdStatus = Future<bool> Function();
 
+/// A failed UMP consent info update. [code] is UMP's native error code: iOS `UMPRequestErrorCode` (1 internal,
+/// 2 invalid app ID, 3 network, 4 misconfiguration) or Android `FormError.ErrorCode` (1 internal, 2 internet,
+/// 3 invalid operation, 4 timeout). The message can name the app ID, so it stays out of analytics.
+class UmpUpdateException implements Exception {
+  const UmpUpdateException(this.code, this.message);
+
+  final int code;
+  final String message;
+
+  @override
+  String toString() => 'UmpUpdateException($code): $message';
+}
+
 /// Google UMP consent. Ads load only after [ensure] returns true. It never throws.
 class AdConsent {
   AdConsent({
@@ -87,8 +100,8 @@ class AdConsent {
   Future<void> _updateInfo() =>
       _updating ??= _requestInfoUpdate().timeout(updateTimeout).whenComplete(() => _updating = null);
 
-  /// The raw UMP answer of the last [consentNotRequired] check, as `<consentStatus>/<privacyOptions>`, for
-  /// diagnostics. No IDs.
+  /// The raw UMP answer of the last [consentNotRequired] check, as `<consentStatus>/<privacyOptions>`, or the step
+  /// that failed: `update_failed:<code_N|timeout|type>` or `read_failed`. For diagnostics. No IDs.
   String umpSummary = 'unread';
 
   /// True only outside the regions that need consent. UMP marks those with a privacy options entry point that the
@@ -112,11 +125,17 @@ class AdConsent {
       umpSummary = '${status.name}/${options.name}';
       return options == PrivacyOptionsRequirementStatus.notRequired && !privacyOptionsOpen && before == generation;
     } catch (error, stackTrace) {
-      umpSummary = failure;
+      umpSummary = failure == 'update_failed' ? 'update_failed:${_updateFailure(error)}' : failure;
       logger.w('Could not read the consent status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);
       return false;
     }
   }
+
+  static String _updateFailure(Object error) => switch (error) {
+    UmpUpdateException(:final int code) => 'code_$code',
+    TimeoutException() => 'timeout',
+    _ => error.runtimeType.toString(),
+  };
 
   /// True when the advertising ID is available: ATT allowed on iOS, ad ID not limited or deleted on Android.
   /// False on any error.
@@ -303,7 +322,7 @@ class AdConsent {
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
       completer.complete,
-      (FormError error) => completer.completeError(StateError('${error.errorCode}: ${error.message}')),
+      (FormError error) => completer.completeError(UmpUpdateException(error.errorCode, error.message)),
     );
     return completer.future;
   }

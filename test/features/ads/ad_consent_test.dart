@@ -632,9 +632,29 @@ void main() {
     });
 
     test('umpSummary names the step that failed', () async {
-      final offline = AdConsent(requestInfoUpdate: () async => throw StateError('offline'));
-      expect(await offline.consentNotRequired(), isFalse);
-      expect(offline.umpSummary, 'update_failed');
+      for (final (Object error, String summary) in <(Object, String)>[
+        (
+          const UmpUpdateException(4, 'Publisher misconfiguration for ca-app-pub-0000000000000000~0'),
+          'update_failed:code_4',
+        ),
+        (const UmpUpdateException(3, 'The Internet connection appears to be offline.'), 'update_failed:code_3'),
+        (StateError('offline'), 'update_failed:StateError'),
+      ]) {
+        final failing = AdConsent(requestInfoUpdate: () async => throw error);
+        expect(await failing.consentNotRequired(), isFalse);
+        expect(
+          failing.umpSummary,
+          summary,
+          reason: 'the code names the cause; the message, which can hold IDs, stays out',
+        );
+      }
+
+      final hung = AdConsent(
+        requestInfoUpdate: () => Completer<void>().future,
+        updateTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await hung.consentNotRequired(), isFalse);
+      expect(hung.umpSummary, 'update_failed:timeout');
 
       final broken = AdConsent(
         requestInfoUpdate: () async {},
