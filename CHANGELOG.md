@@ -1,5 +1,9 @@
 ## Changelog
 
+### v3.39.0
+- Clearer wording when Prism asks for tracking permission on iPhone
+- Security and stability fixes
+
 ### v3.38.0
 - Groundwork for new features that arrive in the next weeks
 - Security and stability fixes
