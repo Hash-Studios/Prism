@@ -26,6 +26,9 @@ SENTRY_OVERRIDES = ('SENTRY_DSN', 'SENTRY_ENV', 'SENTRY_RELEASE', 'SENTRY_DIST',
 # Native-only Meta App Events config, never dart-defines. Each is exported as PRISM_<KEY> for
 # ios/Flutter/*.xcconfig and android/app/build.gradle. META_APP_ID is also an app define above.
 META_NATIVE_KEYS = ('META_APP_ID', 'META_CLIENT_TOKEN', 'META_DISPLAY_NAME')
+# The native SDK needs both. Dart gets only this bool, never a value, so it starts Meta only in builds that have them.
+META_NATIVE_REQUIRED = ('META_APP_ID', 'META_CLIENT_TOKEN')
+META_NATIVE_DEFINE = '--dart-define=META_NATIVE_CONFIGURED=true'
 
 
 def download():
@@ -61,6 +64,10 @@ def defines(payload, sentry_overrides=None):
                 args.append(f'--dart-define={key}={value}')
     except (ValueError, TypeError):
         raise ValueError('App configuration failed: invalid Doppler JSON or app value.') from None
+    # Read after export_meta_native, so a QA value kept in the shell counts. Part of the Shorebird define fingerprint,
+    # so a patch cannot claim native config that its release was built without.
+    if all(os.environ.get('PRISM_' + key, '').strip() for key in META_NATIVE_REQUIRED):
+        args.append(META_NATIVE_DEFINE)
     return args
 
 

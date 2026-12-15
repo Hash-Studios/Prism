@@ -10,7 +10,6 @@ class _Fake {
   _Fake({
     this.flag = true,
     this.configured = true,
-    this.isIOS = true,
     List<bool?>? tracking,
     this.adId = true,
     this.consentNotRequired = true,
@@ -20,7 +19,6 @@ class _Fake {
 
   bool flag;
   bool configured;
-  bool isIOS;
   List<bool?> tracking;
   bool adId;
   bool consentNotRequired;
@@ -36,7 +34,6 @@ class _Fake {
       return flag;
     },
     configured: () => configured,
-    isIOS: isIOS,
     tracking: () async {
       calls.add('tracking');
       return tracking.length > 1 ? tracking.removeAt(0) : tracking.first;
@@ -59,6 +56,9 @@ class _Fake {
       calls.add('rc:fbAnonId=$id');
       if (rcThrows) throw PlatformException(code: 'not_configured');
     },
+    setAttributes: (Map<String, String> attributes) async {
+      calls.add('rc:attrs=${(attributes.entries.map((e) => '${e.key}=${e.value}').toList()..sort()).join(',')}');
+    },
     collectDeviceIdentifiers: () async {
       calls.add('rc:collect');
       if (rcThrows) throw PlatformException(code: 'not_configured');
@@ -69,7 +69,10 @@ class _Fake {
   Iterable<String> get rcCalls => calls.where((String c) => c.startsWith('rc:'));
 }
 
+const String _cleared = r'rc:attrs=$fbAnonId=,$gpsAdId=,$idfa=';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(MetaAdsFlag.resetForTesting);
 
   test('the flag waits for the Remote Config fetch of this launch, and defaults to off', () async {
@@ -123,30 +126,47 @@ void main() {
     ]);
   });
 
-  test('ATT denied: no SDK start, no collectDeviceIdentifiers, and an old Meta ID is cleared', () async {
+  test('ATT denied: no SDK start, no collectDeviceIdentifiers, and every Meta key is cleared in one call', () async {
     final fake = _Fake(tracking: <bool?>[false]);
     await fake.meta.start();
     await fake.meta.tagCustomer();
 
     expect(await fake.meta.gate, MetaGate.trackingDenied);
     expect(fake.metaCalls, isEmpty);
-    expect(fake.rcCalls, <String>['rc:fbAnonId=']);
+    expect(fake.rcCalls, <String>[_cleared]);
   });
 
-  test('a limited Android ad ID or a consent region keeps Meta off', () async {
-    final limited = _Fake(isIOS: false, adId: false);
+  test('a limited Android ad ID or a consent region keeps Meta off and clears the Meta keys', () async {
+    final limited = _Fake(adId: false);
     await limited.meta.start();
     await limited.meta.tagCustomer();
     expect(await limited.meta.gate, MetaGate.adIdLimited);
     expect(limited.metaCalls, isEmpty);
-    expect(limited.rcCalls, <String>['rc:fbAnonId=']);
+    expect(limited.rcCalls, <String>[_cleared]);
 
     final eea = _Fake(consentNotRequired: false);
     await eea.meta.start();
     await eea.meta.tagCustomer();
     expect(await eea.meta.gate, MetaGate.consentRequired);
     expect(eea.metaCalls, isEmpty);
-    expect(eea.rcCalls, <String>['rc:fbAnonId=']);
+    expect(eea.rcCalls, <String>[_cleared]);
+  });
+
+  test('a failed clear never escapes', () async {
+    final meta = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => false,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => 'anon',
+      logAppOpen: () async {},
+      setFBAnonymousID: (String id) async {},
+      setAttributes: (Map<String, String> attributes) async => throw PlatformException(code: 'not_configured'),
+      collectDeviceIdentifiers: () async {},
+    );
+    await meta.start();
+    await expectLater(meta.tagCustomer(), completes);
   });
 
   test('no ATT answer yet waits, and the resume after the alert decides', () async {
@@ -165,6 +185,79 @@ void main() {
     expect(fake.rcCalls, <String>['rc:fbAnonId=anon-1', 'rc:collect']);
   });
 
+  test('a resume during the ATT decision is not lost', () async {
+    final Completer<bool?> first = Completer<bool?>();
+    final List<String> calls = <String>[];
+    int reads = 0;
+    final MetaAttribution meta = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () => reads++ == 0 ? first.future : Future<bool?>.value(true),
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async {
+        calls.add('meta:activate');
+        return 'anon';
+      },
+      logAppOpen: () async {},
+      setFBAnonymousID: (String id) async {},
+      setAttributes: (Map<String, String> attributes) async {},
+      collectDeviceIdentifiers: () async {},
+    );
+    final Future<void> starting = meta.start();
+    await Future<void>.delayed(Duration.zero);
+    final Future<void> resumed = meta.onResumed(); // the alert closed while the first read is still open
+    first.complete(null); // that read ran before the answer
+    await Future.wait(<Future<void>>[starting, resumed]);
+
+    expect(await meta.gate.timeout(const Duration(seconds: 1)), MetaGate.allowed);
+    expect(calls, <String>['meta:activate']);
+  });
+
+  test('tag calls while the gate is pending collapse into one run', () async {
+    final fake = _Fake(tracking: <bool?>[null, true]);
+    await fake.meta.start();
+    final List<Future<void>> tags = <Future<void>>[
+      fake.meta.tagCustomer(),
+      fake.meta.tagCustomer(),
+      fake.meta.tagCustomer(),
+    ];
+    await fake.meta.onResumed();
+    await Future.wait(tags);
+
+    expect(fake.rcCalls, <String>['rc:fbAnonId=anon-1', 'rc:collect']);
+  });
+
+  test('a tag asked for during a running tag runs once more, never overlapping', () async {
+    final Completer<void> hold = Completer<void>();
+    final List<String> calls = <String>[];
+    int collects = 0;
+    final MetaAttribution meta = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => true,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => 'anon',
+      logAppOpen: () async {},
+      setFBAnonymousID: (String id) async => calls.add('id'),
+      setAttributes: (Map<String, String> attributes) async {},
+      collectDeviceIdentifiers: () async {
+        calls.add('collect:start');
+        if (collects++ == 0) await hold.future;
+        calls.add('collect:end');
+      },
+    );
+    await meta.start();
+    final Future<void> first = meta.tagCustomer();
+    await Future<void>.delayed(Duration.zero);
+    final Future<void> second = meta.tagCustomer(); // the account changed mid-run
+    hold.complete();
+    await Future.wait(<Future<void>>[first, second]);
+
+    expect(calls, <String>['id', 'collect:start', 'collect:end', 'id', 'collect:start', 'collect:end']);
+  });
+
   test('an account switch tags the new customer again', () async {
     final fake = _Fake();
     await fake.meta.start();
@@ -175,25 +268,75 @@ void main() {
     expect(fake.metaCalls, <String>['meta:activate'], reason: 'the SDK starts once per process');
   });
 
-  test('later resumes log app opens on iOS only', () async {
-    final ios = _Fake();
-    await ios.meta.start();
-    await ios.meta.onResumed();
-    expect(ios.metaCalls, <String>['meta:activate', 'meta:appOpen']);
-
-    final android = _Fake(isIOS: false);
-    await android.meta.start();
-    await android.meta.onResumed();
-    expect(android.metaCalls, <String>['meta:activate']);
+  test('later resumes log app opens once the SDK started', () async {
+    final fake = _Fake();
+    await fake.meta.start();
+    await fake.meta.onResumed();
+    await fake.meta.onResumed();
+    expect(fake.metaCalls, <String>['meta:activate', 'meta:appOpen', 'meta:appOpen']);
   });
 
-  test('a throw in the Meta SDK or RevenueCat never escapes', () async {
+  test('a throw in the Meta SDK or RevenueCat never escapes, and a failed start gets no resume events', () async {
     final fake = _Fake(activateThrows: true, rcThrows: true);
     await expectLater(fake.meta.start(), completes);
     await expectLater(fake.meta.tagCustomer(), completes);
+    await expectLater(fake.meta.onResumed(), completes);
 
     expect(await fake.meta.gate, MetaGate.allowed);
     expect(fake.rcCalls, <String>['rc:collect'], reason: 'no anonymous ID to send when the SDK failed');
+    expect(fake.metaCalls, <String>['meta:activate'], reason: 'the SDK never started, so no app open');
+  });
+
+  group('platform calls on the Meta channel', () {
+    final List<MethodCall> sent = <MethodCall>[];
+
+    setUp(() {
+      sent.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('flutter.oddbit.id/facebook_app_events'),
+        (MethodCall call) async {
+          sent.add(call);
+          return call.method == 'getAnonymousId' ? 'anon-1' : null;
+        },
+      );
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('flutter.oddbit.id/facebook_app_events'),
+        null,
+      );
+    });
+
+    List<String> methods() => sent.map((MethodCall c) => c.method).toList();
+
+    test('Android publishes the install once and logs opens without SDK network logging', () async {
+      expect(await MetaAttribution.platformActivateSdk(isIOS: false), 'anon-1');
+      expect(methods(), <String>[
+        'initializeSdk',
+        'setAdvertiserIdCollectionEnabled',
+        'activateApp',
+        'logEvent',
+        'getAnonymousId',
+      ]);
+      expect(sent[1].arguments, isTrue);
+      expect((sent[3].arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
+
+      sent.clear();
+      await MetaAttribution.platformLogAppOpen(isIOS: false);
+      expect(methods(), <String>['logEvent']);
+      expect((sent.single.arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
+    });
+
+    test('iOS start and resume use activateApp only', () async {
+      await MetaAttribution.platformActivateSdk(isIOS: true);
+      expect(methods(), <String>['initializeSdk', 'setAdvertiserIdCollectionEnabled', 'activateApp', 'getAnonymousId']);
+      expect(sent[1].arguments, isTrue);
+
+      sent.clear();
+      await MetaAttribution.platformLogAppOpen(isIOS: true);
+      expect(methods(), <String>['activateApp']);
+    });
   });
 
   test('a throw while reading consent leaves Meta off and RevenueCat untouched', () async {
@@ -201,7 +344,6 @@ void main() {
     final meta = MetaAttribution(
       flagEnabled: () async => true,
       configured: () => true,
-      isIOS: true,
       tracking: () async => throw StateError('channel gone'),
       adIdAllowed: () async => true,
       consentNotRequired: () async => true,
@@ -211,6 +353,7 @@ void main() {
       },
       logAppOpen: () async {},
       setFBAnonymousID: (String id) async => fake.calls.add('rc:fbAnonId=$id'),
+      setAttributes: (Map<String, String> attributes) async => fake.calls.add('rc:attrs'),
       collectDeviceIdentifiers: () async => fake.calls.add('rc:collect'),
     );
     await meta.start();
