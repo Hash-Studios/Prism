@@ -1,0 +1,107 @@
+# Meta ads attribution
+
+- Meta ads measure installs, trials, purchases and renewals for Prism on Google Play and the App Store.
+- Remote Config flag `meta_ads_enabled`, default `false`. With the flag off, the app sends nothing to Meta.
+- Code: `lib/core/purchases/meta_attribution.dart` (the service), `lib/core/purchases/meta_ads_flag.dart` (the flag), `lib/features/ads/data/ad_consent.dart` (consent inputs).
+
+## What is sent, where, and when
+
+| Event | Source | Identifiers sent | Needs |
+|---|---|---|---|
+| Install | Meta SDK on the device. The first `activateApp` call is the install. | Meta anonymous ID, IDFA or Google ad ID, device model, OS, app version, IP | Flag on and consent allowed |
+| App open | Meta SDK. Android counts each foreground itself. iOS calls `activateApp` on each resume. | Same as install | Flag on and consent allowed |
+| Trial start (`StartTrial`) | RevenueCat server to Meta | `$fbAnonId`, and `$idfa` or `$gpsAdId` with `$attConsentStatus` and `$ip` | Flag on and consent allowed, then RevenueCat Meta integration on |
+| Purchase, trial conversion, renewal (`Subscribe`) | RevenueCat server to Meta | Same as trial start | Same as trial start |
+| Non-renewing purchase (`fb_mobile_purchase`) | RevenueCat server to Meta | Same as trial start | Same as trial start |
+| Cancel, refund | Not sent. RevenueCat's Meta integration has no event for them. | None | None |
+
+"Consent allowed" means all of these, checked in this order. The first check that fails names the gate (`MetaGate`):
+
+1. `meta_ads_enabled` is on. The first launch waits up to 10 seconds for the Remote Config fetch, so the install is not lost to the default.
+2. The build has a Meta app ID (`META_APP_ID`).
+3. iOS: the user allowed App Tracking Transparency (ATT). There is no second ATT prompt; the service reads the answer of the existing prompt.
+4. Android: the Google ad ID is not limited or deleted.
+5. Google's consent tool (UMP) says that the user needs no consent (`ConsentStatus.notRequired`). This is false in the EEA, the UK, Switzerland and the regulated US states.
+
+## How the app stops double counting
+
+- Meta counts each purchase once, from RevenueCat.
+- The SDK's automatic event logging stays off in native config and is never turned on. Its in-app purchase logging runs only with automatic logging on, so it never starts.
+- The app calls `activateApp` itself. That logs the install and app opens only.
+- No code calls `logPurchase`, `logSubscribe`, `logStartTrial` or `logInitiatedCheckout`. `test/core/purchases/meta_attribution_test.dart` fails if any file calls them, or if a file other than `meta_attribution.dart` imports the SDK.
+- Also set "Log In-App Events Automatically" to **No** in the Meta app settings (owner step 4).
+
+## Cases
+
+| Case | Meta SDK | RevenueCat |
+|---|---|---|
+| Flag off | Not started. No Meta call. No consent read. | No change |
+| Flag on, consent allowed | Started once per launch. Install and app opens are sent. | `setFBAnonymousID`, then `collectDeviceIdentifiers` |
+| iOS "Ask App Not to Track" | Not started | `$fbAnonId` set to empty. `collectDeviceIdentifiers` is not called. |
+| iOS ATT not answered yet | Waits. The resume after the ATT alert decides again. | Waits |
+| Android ad ID limited or deleted (ad personalization off) | Not started | `$fbAnonId` set to empty |
+| EEA, UK, Switzerland, regulated US states | Not started, even when the user accepted the UMP form. Meta is not a vendor in that form. | `$fbAnonId` set to empty |
+| Guest (no account) | Same rules as a signed-in user | Tags the anonymous RevenueCat customer |
+| Sign-out | No change | Tags the new anonymous customer again |
+| Sign-in or account switch | No change | Tags the new customer again |
+| Meta SDK throws | Logged. Startup and purchases continue. | `collectDeviceIdentifiers` still runs when allowed. No anonymous ID is sent. |
+
+- The gate is decided once per launch. iOS ends the app when the user changes Tracking in Settings, so the next launch reads the new answer. An Android ad ID change applies at the next launch.
+- When consent is refused after an earlier allow, the old `$idfa` or `$gpsAdId` can stay on the RevenueCat customer. RevenueCat sends App Store events only with `$attConsentStatus` authorized, which its SDK updates itself. Keep "Send events when ATT consent is not authorized" off in RevenueCat.
+
+## Native config
+
+Both platforms keep the SDK off until Dart starts it:
+
+| Setting | iOS (`ios/Runner/Info.plist`) | Android (`android/app/src/main/AndroidManifest.xml`) |
+|---|---|---|
+| Do not start at launch | `FacebookAutoInitEnabled` `false` | `com.facebook.sdk.AutoInitEnabled` `false`, and `FacebookInitProvider` removed |
+| No automatic events | `FacebookAutoLogAppEventsEnabled` `false` | `com.facebook.sdk.AutoLogAppEventsEnabled` `false` |
+| No ad ID until allowed | `FacebookAdvertiserIDCollectionEnabled` `false` | `com.facebook.sdk.AdvertiserIDCollectionEnabled` `false` |
+| No screen titles or URLs on events | `FBSDKAutoLogMetaDataEnabled` `false` | `com.facebook.sdk.AutoLogMetaDataEnabled` `false` |
+| App ID | `FacebookAppID` = `$(META_APP_ID)` | `@string/facebook_app_id` |
+| Client token | `FacebookClientToken` = `$(META_CLIENT_TOKEN)` | `@string/facebook_client_token` |
+| Display name | `FacebookDisplayName` = `$(META_DISPLAY_NAME)` | Not used |
+
+- iOS also lists Meta's SKAdNetwork IDs `v9wttpbfk9.skadnetwork` and `n38lu8286q.skadnetwork`.
+- The app does not register the `fb<APP_ID>` URL scheme. Only Facebook Login and Share need it.
+- When the user allows it, Dart calls `initializeSdk`, `setAdvertiserIdCollectionEnabled(true)` and `activateApp`, then reads `getAnonymousId`.
+- `test/core/purchases/meta_native_config_test.dart` fails if a native off switch changes.
+
+## Build-time values (Doppler)
+
+| Doppler key | Configs | Goes to | Secret |
+|---|---|---|---|
+| `META_APP_ID` | `dev`, `prd` | Dart define (already used by Instagram Stories sharing) and `PRISM_META_APP_ID` for native config | No |
+| `META_CLIENT_TOKEN` | `dev`, `prd` | `PRISM_META_CLIENT_TOKEN` for native config only. Never a Dart define. | Yes. Never print it. |
+| `META_DISPLAY_NAME` | `dev`, `prd` | `PRISM_META_DISPLAY_NAME` for iOS only. Use `Prism`. | No |
+
+- `tool/flutter_with_doppler.py` exports the three `PRISM_META_*` variables. `ios/Flutter/Debug.xcconfig`, `ios/Flutter/Release.xcconfig` and `android/app/build.gradle` read them.
+- An empty `META_APP_ID` keeps Meta off: the gate stops at "not configured".
+- A Meta app ID is not secret. The client token is in the app bundle by Meta's design, but keep it out of logs and Dart.
+
+## How to turn it off
+
+- For everyone: set `meta_ads_enabled` to `false` in Remote Config. It applies at the next launch. To also stop RevenueCat's server events for customers that already have a Meta ID, turn off the Meta Ads integration in RevenueCat.
+- For one user: iOS Settings > Privacy & Security > Tracking > Prism off. Android Settings > Google > Ads > Delete advertising ID.
+
+## Owner steps
+
+Only the owner can do these. Do them in this order.
+
+1. In Meta Business Suite, create the business account and an ad account.
+2. In Meta for Developers, create an app (type Business). Add the Android platform with package `com.hash.prism` and the iOS platform with bundle `com.hash.prism` and App Store ID `6670200846`.
+3. Copy the App ID and the Client Token (App settings > Advanced > Client token).
+4. In the Meta app, set Settings > Platform > "Log In-App Events Automatically" to **No**.
+5. Add `META_APP_ID`, `META_CLIENT_TOKEN` and `META_DISPLAY_NAME` (`Prism`) to Doppler `prism/dev` and `prism/prd`. Check names only: `doppler secrets --project prism --config prd --only-names`.
+6. In Events Manager, link a dataset to the app, then generate a Conversions API access token (dataset Settings > Generate access token).
+7. In RevenueCat, open Integrations > Meta Ads. Use the Conversions API: enter the dataset ID and the token. Keep "Send events when ATT consent is not authorized" off. Turn on Trial Started, Initial Purchase, Trial Converted, Renewal and Non-Renewing Purchase. For sandbox tests, add a sandbox dataset ID and token.
+8. Apply the App Store App Privacy change in `docs/privacy/app-store-privacy-meta.json` and the Play Data safety change in `docs/privacy/play-data-safety-meta.md`.
+9. Ship a store build. This is a native change, so Shorebird cannot ship it. See the `prism-release` skill.
+10. Set `meta_ads_enabled` to `true` in Remote Config.
+
+## Verify
+
+- `fvm flutter test test/core/purchases/meta_attribution_test.dart test/core/purchases/meta_native_config_test.dart test/features/ads/ad_consent_test.dart`
+- iOS debug build: the SDK logs only after the gate says `allowed`. Filter the device log for `MetaAttribution` and `graph.facebook.com`.
+- RevenueCat customer page: `$fbAnonId` shows after a sandbox purchase. The Meta Ads row in Customer History shows the request.

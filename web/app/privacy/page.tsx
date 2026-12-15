@@ -104,6 +104,12 @@ const PROVIDERS: Array<{ name: string; purpose: string; href: string; label: str
     label: "policies.google.com/privacy",
   },
   {
+    name: "Meta (Facebook) SDK",
+    purpose: "Ad attribution: which Meta ads lead to installs and purchases",
+    href: "https://www.facebook.com/privacy/policy/",
+    label: "facebook.com/privacy/policy",
+  },
+  {
     name: "Google Cloud Vision",
     purpose:
       "Search by photo (signed-in users): finds what is in a photo you pick. Prism sends a small copy, at most 512 px with no location or other metadata. Neither Prism nor the request stores it. Photo to wallpaper: checks the photo you pick and the result for unsafe content. Neither is stored by this check.",
@@ -242,12 +248,53 @@ export default function PrivacyPage() {
               </ul>
             </SubSection>
 
+            <SubSection heading="Ad Attribution (Meta)">
+              <p>
+                Prism uses the Meta (Facebook) SDK to measure which Meta ad campaigns lead to
+                installs and purchases. It is off unless both are true: we turned it on, and you
+                allowed it. On iOS, you must allow tracking in the App Tracking Transparency prompt.
+                On Android, you must not have turned off or deleted your advertising ID. In the EEA,
+                UK and Switzerland, and in other regions where Google&apos;s consent tool asks for
+                consent, it stays off.
+              </p>
+              <p>When it is on, the Meta SDK sends to Meta:</p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>App install and app open events</li>
+                <li>A Meta anonymous app ID</li>
+                <li>
+                  Your device advertising ID (IDFA on iOS, Google advertising ID on Android)
+                </li>
+                <li>Basic device data (model, OS version, app version, IP address)</li>
+              </ul>
+              <p>
+                It does not send your name, email, or the wallpapers you use. Meta uses the data
+                for measuring the performance of Prism&apos;s own ads, under its own{" "}
+                <a
+                  href="https://www.facebook.com/privacy/policy/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent underline"
+                >
+                  privacy policy
+                </a>
+                .
+              </p>
+            </SubSection>
+
             <SubSection heading="Purchase Information">
               <p>If you purchase a subscription or lifetime access:</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>
                   <strong className="text-black">Purchase history and entitlement status</strong>{" "}
                   - managed by RevenueCat and Apple&apos;s StoreKit
+                </li>
+                <li>
+                  <strong className="text-black">Ad attribution events</strong> - when ad
+                  attribution is on, RevenueCat sends trial starts, purchases and renewals (product,
+                  price, currency, time) to Meta from its servers. RevenueCat also gets the Meta
+                  anonymous ID and, with permission, your advertising ID and IP address. It keeps
+                  these IDs with the purchase record. Prism does not send purchases from your
+                  device to Meta.
                 </li>
               </ul>
             </SubSection>
@@ -350,6 +397,19 @@ export default function PrivacyPage() {
                   <strong className="text-black">Analytics opt-out</strong> - You can limit ad
                   tracking through your device&apos;s privacy settings (iOS: Settings → Privacy
                   &amp; Security → Tracking).
+                </li>
+                <li>
+                  <strong className="text-black">Ad attribution (iOS)</strong> - Turn off Prism in
+                  Settings &gt; Privacy &amp; Security &gt; Tracking.
+                </li>
+                <li>
+                  <strong className="text-black">Ad attribution (Android)</strong> - In Settings,
+                  go to Google &gt; Ads (or Privacy &gt; Ads). Delete the advertising ID or opt out
+                  of ad personalization.
+                </li>
+                <li>
+                  The change applies the next time Prism starts. In the EEA, UK and Switzerland, ad
+                  attribution stays off.
                 </li>
                 <li>
                   <strong className="text-black">Push notifications</strong> - You can disable
