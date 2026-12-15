@@ -105,7 +105,7 @@ Only the owner can do these. Do them in this order.
 5. Done: `META_APP_ID` and `META_CLIENT_TOKEN` are in Doppler `prism/dev` and `prism/prd`. If you rotate the client token, update both configs. Check names only: `doppler secrets --project prism --config prd --only-names`.
 6. In Events Manager, link a dataset to the app, then generate a Conversions API access token (dataset Settings > Generate access token).
 7. In RevenueCat, open Integrations > Meta Ads. Test the Conversions API with a sandbox dataset ID and token. Keep "Send events when ATT consent is not authorized" off. Verify revocation before enabling production delivery for Trial Started, Initial Purchase, Trial Converted, Renewal and Non-Renewing Purchase.
-8. Update App Store App Privacy and Google Play Data safety for the identifiers, app opens and purchase events listed above. The ATT text in `ios/Runner/Info.plist` and the six `InfoPlist.strings` files now names ad measurement.
+8. Apply the App Store App Privacy draft `docs/privacy/app-store-privacy-meta.json` (current state in `docs/privacy/app-store-privacy-current.json`; check with `asc web privacy plan` first) and the Play Data safety draft `docs/privacy/play-data-safety-meta.md`. The ATT text in `ios/Runner/Info.plist` and the six `InfoPlist.strings` files now names ad measurement.
 9. Ship a store build. This is a native change, so Shorebird cannot ship it. See the `prism-release` skill.
 10. Verify how UMP responds in the EEA, the UK, Switzerland and regulated US states with the app's AdMob messages. Then set `meta_ads_enabled` to `true` in Remote Config.
 

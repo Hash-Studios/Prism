@@ -24,7 +24,7 @@ ENV_EXEMPT = {
 }
 # Flags that only a developer sets on a local run, so .env.example does not list them.
 DEV_ONLY_ENV = re.compile(r'^(PRISM_LOCAL_QA|PRISM_PERF_AUTODRIVE|PRISM_SEASON_DATE|AI_STYLE_SAMPLES_LOCAL|'
-                          r'WRAPPED_QA_OPEN|PLACE_QA_OPEN|CREATOR_STATS_EMULATOR|SKIP_FIREBASE_INIT)')
+                          r'WRAPPED_QA_OPEN|PLACE_QA_OPEN|META_ADS_QA_ON|CREATOR_STATS_EMULATOR|SKIP_FIREBASE_INIT)')
 OTA_WORDS = re.compile(r'shorebird|over-the-air|code push|ota patch', re.IGNORECASE)
 
 
