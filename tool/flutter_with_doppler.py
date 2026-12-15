@@ -25,7 +25,7 @@ APP_KEYS = (
 SENTRY_OVERRIDES = ('SENTRY_DSN', 'SENTRY_ENV', 'SENTRY_RELEASE', 'SENTRY_DIST', 'SENTRY_ENABLED')
 # Native-only Meta App Events config, never dart-defines. Each is exported as PRISM_<KEY> for
 # ios/Flutter/*.xcconfig and android/app/build.gradle. META_APP_ID is also an app define above.
-META_NATIVE_KEYS = ('META_APP_ID', 'META_CLIENT_TOKEN', 'META_DISPLAY_NAME')
+META_NATIVE_KEYS = ('META_APP_ID', 'META_CLIENT_TOKEN')
 
 
 def download():

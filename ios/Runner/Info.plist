@@ -81,7 +81,7 @@
 	<key>FacebookClientToken</key>
 	<string>$(META_CLIENT_TOKEN)</string>
 	<key>FacebookDisplayName</key>
-	<string>$(META_DISPLAY_NAME)</string>
+	<string>Prism</string>
 	<key>FacebookAutoInitEnabled</key>
 	<false/>
 	<key>FacebookAutoLogAppEventsEnabled</key>

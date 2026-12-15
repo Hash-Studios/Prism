@@ -128,19 +128,18 @@ class ReleaseToolsTest(ReleaseFixture, unittest.TestCase):
                       json.loads(Path(self.env['CAPTURE']).read_text()))
 
     def test_meta_native_config_is_exported_to_native_builds_and_kept_out_of_defines(self):
-        self.values.update(META_APP_ID='1234567890', META_CLIENT_TOKEN='fixture-client-token', META_DISPLAY_NAME='Prism')
+        self.values.update(META_APP_ID='1234567890', META_CLIENT_TOKEN='fixture-client-token')
         self.write_payload()
         result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(Path(self.env['CAPTURE'] + '.meta').read_text()), {
-            'PRISM_META_APP_ID': '1234567890', 'PRISM_META_CLIENT_TOKEN': 'fixture-client-token',
-            'PRISM_META_DISPLAY_NAME': 'Prism'})
+            'PRISM_META_APP_ID': '1234567890', 'PRISM_META_CLIENT_TOKEN': 'fixture-client-token'})
         argv = Path(self.env['CAPTURE']).read_text()
         self.assertIn('--dart-define=META_APP_ID=1234567890', argv)
         self.assertNotIn('fixture-client-token', argv)
         self.assertNotIn('fixture-client-token', result.stdout + result.stderr)
 
-        self.values.update(META_APP_ID='', META_CLIENT_TOKEN='', META_DISPLAY_NAME='')
+        self.values.update(META_APP_ID='', META_CLIENT_TOKEN='')
         self.write_payload()
         self.env['PRISM_META_APP_ID'] = '42'
         result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')

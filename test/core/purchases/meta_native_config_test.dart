@@ -22,7 +22,7 @@ void main() {
     }
     expect(plistValue(plist, 'FacebookAppID'), r'$(META_APP_ID)');
     expect(plistValue(plist, 'FacebookClientToken'), r'$(META_CLIENT_TOKEN)');
-    expect(plistValue(plist, 'FacebookDisplayName'), r'$(META_DISPLAY_NAME)');
+    expect(plistValue(plist, 'FacebookDisplayName'), plistValue(plist, 'CFBundleDisplayName'));
     expect(plist, isNot(contains('<string>fb')), reason: 'an empty app ID would register the Facebook app scheme');
     for (final String config in <String>['Debug', 'Release']) {
       final String xcconfig = File('ios/Flutter/$config.xcconfig').readAsStringSync();

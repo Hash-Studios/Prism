@@ -61,7 +61,7 @@ Both platforms keep the SDK off until Dart starts it:
 | No screen titles or URLs on events | `FBSDKAutoLogMetaDataEnabled` `false` | `com.facebook.sdk.AutoLogMetaDataEnabled` `false` |
 | App ID | `FacebookAppID` = `$(META_APP_ID)` | `@string/facebook_app_id` |
 | Client token | `FacebookClientToken` = `$(META_CLIENT_TOKEN)` | `@string/facebook_client_token` |
-| Display name | `FacebookDisplayName` = `$(META_DISPLAY_NAME)` | Not used |
+| Display name | `FacebookDisplayName` = `Prism`, the same as `CFBundleDisplayName` | Not used |
 
 - iOS also lists Meta's SKAdNetwork IDs `v9wttpbfk9.skadnetwork` and `n38lu8286q.skadnetwork`.
 - The app does not register the `fb<APP_ID>` URL scheme. Only Facebook Login and Share need it.
@@ -74,9 +74,8 @@ Both platforms keep the SDK off until Dart starts it:
 |---|---|---|---|
 | `META_APP_ID` | `dev`, `prd` | Dart define (already used by Instagram Stories sharing) and `PRISM_META_APP_ID` for native config | No |
 | `META_CLIENT_TOKEN` | `dev`, `prd` | `PRISM_META_CLIENT_TOKEN` for native config only. Never a Dart define. | Yes. Never print it. |
-| `META_DISPLAY_NAME` | `dev`, `prd` | `PRISM_META_DISPLAY_NAME` for iOS only. Use `Prism`. | No |
 
-- `tool/flutter_with_doppler.py` exports the three `PRISM_META_*` variables. `ios/Flutter/Debug.xcconfig`, `ios/Flutter/Release.xcconfig` and `android/app/build.gradle` read them. When Doppler has no value, a `PRISM_META_*` value already in the shell stays. QA builds use this for placeholder IDs.
+- `tool/flutter_with_doppler.py` exports `PRISM_META_APP_ID` and `PRISM_META_CLIENT_TOKEN`. `ios/Flutter/Debug.xcconfig`, `ios/Flutter/Release.xcconfig` and `android/app/build.gradle` read them. When Doppler has no value, a `PRISM_META_*` value already in the shell stays. QA builds use this for placeholder IDs.
 - Debug builds only: `--dart-define=META_ADS_QA_ON=true` turns the flag on without Remote Config. The consent checks still apply.
 - An empty `META_APP_ID` keeps Meta off: the gate stops at "not configured".
 - A Meta app ID is not secret. The client token is in the app bundle by Meta's design, but keep it out of logs and Dart.
@@ -94,7 +93,7 @@ Only the owner can do these. Do them in this order.
 2. In Meta for Developers, create an app (type Business). Add the Android platform with package `com.hash.prism` and the iOS platform with bundle `com.hash.prism` and App Store ID `6670200846`.
 3. Copy the App ID and the Client Token (App settings > Advanced > Client token).
 4. In the Meta app, set Settings > Platform > "Log In-App Events Automatically" to **No**.
-5. Add `META_APP_ID`, `META_CLIENT_TOKEN` and `META_DISPLAY_NAME` (`Prism`) to Doppler `prism/dev` and `prism/prd`. Check names only: `doppler secrets --project prism --config prd --only-names`.
+5. Done: `META_APP_ID` and `META_CLIENT_TOKEN` are in Doppler `prism/dev` and `prism/prd`. If you rotate the client token, update both configs. Check names only: `doppler secrets --project prism --config prd --only-names`.
 6. In Events Manager, link a dataset to the app, then generate a Conversions API access token (dataset Settings > Generate access token).
 7. In RevenueCat, open Integrations > Meta Ads. Use the Conversions API: enter the dataset ID and the token. Keep "Send events when ATT consent is not authorized" off. Turn on Trial Started, Initial Purchase, Trial Converted, Renewal and Non-Renewing Purchase. For sandbox tests, add a sandbox dataset ID and token.
 8. Apply the App Store App Privacy change in `docs/privacy/app-store-privacy-meta.json` and the Play Data safety change in `docs/privacy/play-data-safety-meta.md`.
