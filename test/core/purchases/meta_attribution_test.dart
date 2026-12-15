@@ -289,13 +289,16 @@ void main() {
 
   group('platform calls on the Meta channel', () {
     final List<MethodCall> sent = <MethodCall>[];
+    String? failingMethod;
 
     setUp(() {
       sent.clear();
+      failingMethod = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('flutter.oddbit.id/facebook_app_events'),
         (MethodCall call) async {
           sent.add(call);
+          if (call.method == failingMethod) throw PlatformException(code: 'unavailable');
           return call.method == 'getAnonymousId' ? 'anon-1' : null;
         },
       );
@@ -309,6 +312,40 @@ void main() {
     });
 
     List<String> methods() => sent.map((MethodCall c) => c.method).toList();
+
+    test('an anonymous ID lookup failure preserves activation and later app opens', () async {
+      failingMethod = 'getAnonymousId';
+      final List<String> tags = <String>[];
+      final meta = MetaAttribution(
+        flagEnabled: () async => true,
+        configured: () => true,
+        tracking: () async => true,
+        adIdAllowed: () async => true,
+        consentNotRequired: () async => true,
+        activateSdk: () => MetaAttribution.platformActivateSdk(isIOS: true),
+        logAppOpen: () => MetaAttribution.platformLogAppOpen(isIOS: true),
+        setFBAnonymousID: (id) async => tags.add(id),
+        setAttributes: (_) async => tags.add('clear'),
+        collectDeviceIdentifiers: () async => tags.add('collect'),
+      );
+      await meta.start();
+      await meta.tagCustomer();
+      await meta.onResumed();
+      expect(tags, <String>['collect']);
+      expect(methods(), <String>[
+        'initializeSdk',
+        'setAdvertiserIdCollectionEnabled',
+        'activateApp',
+        'getAnonymousId',
+        'activateApp',
+      ]);
+    });
+
+    test('a failed Android open event does not lose the anonymous ID after activation', () async {
+      failingMethod = 'logEvent';
+      expect(await MetaAttribution.platformActivateSdk(isIOS: false), 'anon-1');
+      expect(methods(), containsAllInOrder(<String>['activateApp', 'logEvent', 'getAnonymousId']));
+    });
 
     test('Android publishes the install once and logs opens without SDK network logging', () async {
       expect(await MetaAttribution.platformActivateSdk(isIOS: false), 'anon-1');
