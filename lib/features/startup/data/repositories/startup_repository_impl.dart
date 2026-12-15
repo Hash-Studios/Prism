@@ -9,6 +9,7 @@ import 'package:Prism/core/monitoring/field_diagnostics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/personalization/ranking_rules.dart';
+import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/notifications/notifications.dart';
@@ -77,6 +78,7 @@ Future<void> prepareRemoteConfig(
     RankingRules.remoteConfigKey: RankingRules.defaultEnabled,
     CreatorWallsFlag.remoteConfigKey: CreatorWallsFlag.defaultEnabled,
     CoinPacksFlag.remoteConfigKey: CoinPacksFlag.defaultEnabled,
+    MetaAdsFlag.remoteConfigKey: MetaAdsFlag.defaultEnabled,
   });
   try {
     await remoteConfig.activate();
@@ -90,6 +92,7 @@ Future<void> prepareRemoteConfig(
   final Future<bool> fetch = remoteConfig.fetchAndActivate();
   unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
   HomeFit.notifyOnActivation(fetch);
+  MetaAdsFlag.notifyOnActivation(fetch);
   if (fresh) return;
   try {
     await fetch.timeout(fetchBudget);

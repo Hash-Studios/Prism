@@ -6,6 +6,7 @@ import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../support/fake_app_analytics.dart';
 
@@ -595,6 +596,205 @@ void main() {
 
     test('a refused consent is reported as refused', () async {
       expect(await statuses(false), <String>['refused']);
+    });
+  });
+
+  group('Meta attribution inputs', () {
+    test('consentNotRequired follows the privacy options status, not consentStatus, after a fresh update', () async {
+      for (final (ConsentStatus status, PrivacyOptionsRequirementStatus options, bool expected)
+          in <(ConsentStatus, PrivacyOptionsRequirementStatus, bool)>[
+            // Outside the regulated regions, with no message.
+            (ConsentStatus.notRequired, PrivacyOptionsRequirementStatus.notRequired, true),
+            // Outside the regulated regions on iOS with an IDFA explainer message: the device test in India.
+            (ConsentStatus.obtained, PrivacyOptionsRequirementStatus.notRequired, true),
+            (ConsentStatus.required, PrivacyOptionsRequirementStatus.notRequired, true),
+            // GDPR (EEA, UK, Switzerland) and US state messages need a privacy options entry point.
+            (ConsentStatus.obtained, PrivacyOptionsRequirementStatus.required, false),
+            (ConsentStatus.required, PrivacyOptionsRequirementStatus.required, false),
+            (ConsentStatus.notRequired, PrivacyOptionsRequirementStatus.required, false),
+            (ConsentStatus.unknown, PrivacyOptionsRequirementStatus.unknown, false),
+            // An unknown consent status is not a fresh answer, whatever the privacy options say.
+            (ConsentStatus.unknown, PrivacyOptionsRequirementStatus.notRequired, false),
+            (ConsentStatus.obtained, PrivacyOptionsRequirementStatus.unknown, false),
+          ]) {
+        final steps = <String>[];
+        final consent = AdConsent(
+          requestInfoUpdate: () async => steps.add('update'),
+          showFormIfRequired: () async => steps.add('form'),
+          consentStatus: () async => status,
+          privacyOptionsStatus: () async {
+            steps.add('options');
+            return options;
+          },
+        );
+        expect(await consent.consentNotRequired(), expected, reason: '${status.name}/${options.name}');
+        expect(steps, <String>['update', 'options'], reason: 'never shows a form');
+        expect(consent.umpSummary, '${status.name}/${options.name}');
+      }
+    });
+
+    test('umpSummary names the step that failed', () async {
+      for (final (Object error, String summary) in <(Object, String)>[
+        (
+          const UmpUpdateException(4, 'Publisher misconfiguration for ca-app-pub-0000000000000000~0'),
+          'update_failed:code_4',
+        ),
+        (const UmpUpdateException(3, 'The Internet connection appears to be offline.'), 'update_failed:code_3'),
+        (StateError('offline'), 'update_failed:StateError'),
+      ]) {
+        final failing = AdConsent(requestInfoUpdate: () async => throw error);
+        expect(await failing.consentNotRequired(), isFalse);
+        expect(
+          failing.umpSummary,
+          summary,
+          reason: 'the code names the cause; the message, which can hold IDs, stays out',
+        );
+      }
+
+      final hung = AdConsent(
+        requestInfoUpdate: () => Completer<void>().future,
+        updateTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await hung.consentNotRequired(), isFalse);
+      expect(hung.umpSummary, 'update_failed:timeout');
+
+      final broken = AdConsent(
+        requestInfoUpdate: () async {},
+        consentStatus: () async => ConsentStatus.obtained,
+        privacyOptionsStatus: () async => throw StateError('no ump'),
+      );
+      expect(await broken.consentNotRequired(), isFalse);
+      expect(broken.umpSummary, 'read_failed');
+    });
+
+    test('consentNotRequired is false when the update fails or times out, even with a stored notRequired', () async {
+      final offline = AdConsent(
+        requestInfoUpdate: () async => throw StateError('offline'),
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+      );
+      expect(await offline.consentNotRequired(), isFalse);
+
+      final hung = AdConsent(
+        requestInfoUpdate: () => Completer<void>().future,
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+        updateTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await hung.consentNotRequired(), isFalse);
+    });
+
+    test('consentNotRequired is false while privacy options are open or open meanwhile', () async {
+      final form = Completer<void>();
+      final whileOpen = AdConsent(
+        requestInfoUpdate: () async {},
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+        showPrivacyOptions: () => form.future,
+      );
+      final opening = whileOpen.showPrivacyOptions();
+      expect(await whileOpen.consentNotRequired(), isFalse);
+      form.complete();
+      await opening;
+
+      final update = Completer<void>();
+      final meanwhile = AdConsent(
+        requestInfoUpdate: () => update.future,
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+        showPrivacyOptions: () async {},
+      );
+      final result = meanwhile.consentNotRequired();
+      await pumpEventQueue();
+      await meanwhile.showPrivacyOptions();
+      update.complete();
+      expect(await result, isFalse);
+    });
+
+    test('ads and the Meta check share one consent info update and show the form only for ads', () async {
+      final update = Completer<void>();
+      var updates = 0;
+      var forms = 0;
+      final consent = AdConsent(
+        requestInfoUpdate: () {
+          updates++;
+          return update.future;
+        },
+        showFormIfRequired: () async => forms++,
+        canRequestAds: () async => true,
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+      );
+
+      final ensured = consent.ensure();
+      final notRequired = consent.consentNotRequired();
+      await pumpEventQueue();
+      update.complete();
+
+      expect(await notRequired, isTrue);
+      expect(await ensured, isTrue);
+      expect(updates, 1);
+      expect(forms, 1);
+
+      // A premium user who never runs the ads flow gets no form from the Meta check.
+      final premium = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async => fail('no form for the Meta check'),
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+      );
+      expect(await premium.consentNotRequired(), isTrue);
+    });
+
+    test('umpSummary does not report an allowed answer for a check the privacy options stopped', () async {
+      final Completer<PrivacyOptionsRequirementStatus> read = Completer<PrivacyOptionsRequirementStatus>();
+      final consent = AdConsent(
+        requestInfoUpdate: () async {},
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () => read.future,
+        showPrivacyOptions: () async {},
+      );
+      final Future<bool> result = consent.consentNotRequired();
+      await Future<void>.delayed(Duration.zero);
+      await consent.showPrivacyOptions();
+      read.complete(PrivacyOptionsRequirementStatus.notRequired);
+      expect(await result, isFalse);
+      expect(consent.umpSummary, 'not_checked', reason: 'notRequired/notRequired next to a refused gate misleads');
+    });
+
+    test('consentNotRequired is false on a read error', () async {
+      final broken = AdConsent(requestInfoUpdate: () async {}, consentStatus: () async => throw StateError('no ump'));
+      expect(await broken.consentNotRequired(), isFalse);
+    });
+
+    test('consentNotRequired and trackingAnswer wait for a final ATT answer on iOS', () async {
+      final consent = AdConsent(
+        requestTracking: () async => throw StateError('notDetermined'),
+        requestInfoUpdate: () async => fail('UMP must wait for ATT'),
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+        trackingTimeout: const Duration(milliseconds: 10),
+      );
+      expect(await consent.trackingAnswer(), isNull);
+      expect(await consent.consentNotRequired(), isFalse);
+    });
+
+    test('trackingAnswer reports the final ATT answer', () async {
+      final allowed = AdConsent(
+        requestTracking: () async => true,
+        allowAdIdentifiers: ({required bool allowed}) async {},
+      );
+      final denied = AdConsent(
+        requestTracking: () async => false,
+        allowAdIdentifiers: ({required bool allowed}) async {},
+      );
+      expect(await allowed.trackingAnswer(), isTrue);
+      expect(await denied.trackingAnswer(), isFalse);
+    });
+
+    test('adIdAllowed is false on any error', () async {
+      expect(await AdConsent(adIdAllowed: () async => true).adIdAllowed(), isTrue);
+      expect(await AdConsent(adIdAllowed: () async => throw PlatformException(code: 'gms')).adIdAllowed(), isFalse);
     });
   });
 }

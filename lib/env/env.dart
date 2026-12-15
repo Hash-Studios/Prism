@@ -29,6 +29,12 @@ class Env {
   // Debug builds only: turns Prism Place on without Remote Config, for emulator QA.
   static const bool placeQaOpen = bool.fromEnvironment('PLACE_QA_OPEN');
 
+  // Debug builds only: turns meta_ads_enabled on without Remote Config. Consent checks still apply.
+  static const bool metaAdsQaOn = bool.fromEnvironment('META_ADS_QA_ON');
+
+  // Set by tool/flutter_with_doppler.py only when the native Meta app ID and client token are both in the build.
+  static const bool metaNativeConfigured = bool.fromEnvironment('META_NATIVE_CONFIGURED');
+
   // Debug and profile builds only: a local time, as yyyyMMddHHmm, that the seasonal themes read as now. 0 is off.
   // See docs/features/themes.md.
   static const int seasonDate = int.fromEnvironment('PRISM_SEASON_DATE');

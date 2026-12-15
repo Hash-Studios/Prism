@@ -300,6 +300,17 @@ asc publish testflight --app 6670200846 --ipa build/ios/ipa/<name>.ipa --group "
 ```
 Add `--test-notes "<text>" --locale en-US` for What to Test.
 
+**Marketing URL.** AdMob verifies the iOS app by reading app-ads.txt from the App Store Marketing URL ("Developer
+Website"). It must be `https://prismwalls.com`, which `metadata/app-store/version/*/` also holds. Apple accepts the
+edit only on a version in Prepare for Submission, never on a live one. After the new App Store version exists, set
+it on every locale and read it back (use `--profile prism` when the default `asc` profile cannot see the app):
+```sh
+asc versions list --app 6670200846 --platform IOS
+asc apps info edit --app 6670200846 --version-id <VERSION_ID> \
+  --locales "de-DE,en-GB,en-US,es-ES,es-MX,hi,id,pt-BR,pt-PT" --marketing-url "https://prismwalls.com"
+```
+When that version is live, open AdMob > Apps > Prism (iOS) > app-ads.txt and press "Check for updates".
+
 App Store submission is a separate human-approved step: get explicit confirmation before `--submit`. App Review
 needs in-app account deletion (`lib/core/account/delete_account_service.dart`) and Sign in with Apple
 (`lib/auth/apple_auth.dart`, entitlement in `ios/Runner/Runner.entitlements`).

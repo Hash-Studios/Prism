@@ -3085,6 +3085,21 @@ class AdConsentResultEvent extends AnalyticsEvent {
   }
 }
 
+class MetaAttributionGateEvent extends AnalyticsEvent {
+  const MetaAttributionGateEvent({required this.gate, this.ump});
+
+  final String gate;
+  final String? ump;
+
+  @override
+  String get eventName => 'meta_attribution_gate';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'gate': gate, if (ump != null) 'ump': ump!};
+  }
+}
+
 class DownloadAttemptEvent extends AnalyticsEvent {
   const DownloadAttemptEvent({
     this.requestId,
