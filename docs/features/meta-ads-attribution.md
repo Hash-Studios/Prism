@@ -21,7 +21,7 @@
 2. The native build has both a Meta app ID and a client token.
 3. iOS: the user allowed App Tracking Transparency (ATT). There is no second ATT prompt; the service reads the answer of the existing prompt.
 4. Android: the Google ad ID is not limited or deleted.
-5. Google's consent tool (UMP) says that the user needs no consent (`ConsentStatus.notRequired`). This is false in the EEA, the UK, Switzerland and the regulated US states.
+5. Google's consent tool (UMP) returns `ConsentStatus.notRequired`. UMP uses the [privacy messages configured for the app in AdMob](https://developers.google.com/admob/flutter/privacy). Prism does not check geography separately.
    - The check refreshes UMP without showing a form, even for premium users. A stored answer can refer to another region.
    - A failed or timed-out update, or a privacy options change while it runs, counts as refused. Concurrent checks share one update.
 
@@ -43,11 +43,12 @@
 | iOS "Ask App Not to Track" | Not started | `$fbAnonId`, `$gpsAdId` and `$idfa` set to empty. `collectDeviceIdentifiers` is not called. |
 | iOS ATT not answered yet | Waits. The resume after the ATT alert decides again, also when that resume arrives during a running decision. | Waits |
 | Android ad ID limited or deleted (ad personalization off) | Not started | The same three attributes set to empty |
-| EEA, UK, Switzerland, regulated US states | Not started, even when the user accepted the UMP form. Meta is not a vendor in that form. | The same three attributes set to empty |
+| UMP reports `required`, `obtained` or `unknown` | Not started, even when the user accepted the UMP form. Meta is not a vendor in that form. | The same three attributes set to empty |
 | Guest (no account) | Same rules as a signed-in user | Tags the anonymous RevenueCat customer |
 | Sign-out | No change | Tags the new anonymous customer again |
 | Sign-in or account switch | No change | Tags the new customer again |
-| Meta SDK throws | Logged. Startup and purchases continue. | `collectDeviceIdentifiers` still runs when allowed. No anonymous ID is sent. |
+| SDK startup fails | Startup and purchases continue. No resume events. | `collectDeviceIdentifiers` still runs when allowed. No anonymous ID is sent. |
+| Anonymous ID lookup fails after activation | App opens continue. | Collects device identifiers without sending a Facebook ID. |
 
 - The gate is decided once per launch. iOS ends the app when the user changes Tracking in Settings, so the next launch reads the new answer. An Android ad ID change applies at the next launch.
 - Prism sets RevenueCat's `automaticDeviceIdentifierCollectionEnabled` to false. Otherwise even setting an empty Facebook ID can collect device identifiers. Prism requests collection explicitly after consent.
@@ -104,7 +105,7 @@ Only the owner can do these. Do them in this order.
 7. In RevenueCat, open Integrations > Meta Ads. Use the Conversions API: enter the dataset ID and the token. Keep "Send events when ATT consent is not authorized" off. Turn on Trial Started, Initial Purchase, Trial Converted, Renewal and Non-Renewing Purchase. For sandbox tests, add a sandbox dataset ID and token.
 8. Update App Store App Privacy and Google Play Data safety for the identifiers, app opens and purchase events listed above. Check that the localized ATT explanations cover ad measurement.
 9. Ship a store build. This is a native change, so Shorebird cannot ship it. See the `prism-release` skill.
-10. Set `meta_ads_enabled` to `true` in Remote Config.
+10. Verify how UMP responds in the EEA, the UK, Switzerland and regulated US states with the app's AdMob messages. Then set `meta_ads_enabled` to `true` in Remote Config.
 
 ## Verify
 

@@ -215,8 +215,12 @@ class MetaAttribution {
     await sdk.initializeSdk();
     await sdk.setAdvertiserIdCollectionEnabled(true);
     await sdk.activateApp();
-    if (!isIOS) await platformLogAppOpen(isIOS: false);
-    return await sdk.getAnonymousId() ?? '';
+    if (!isIOS) await _safely('log the app open', () => platformLogAppOpen(isIOS: false));
+    String id = '';
+    await _safely('read the Meta anonymous ID', () async {
+      id = await sdk.getAnonymousId() ?? '';
+    });
+    return id;
   }
 
   /// With automatic logging off, Android's `activateApp` only publishes the install and logs no event, so Android
