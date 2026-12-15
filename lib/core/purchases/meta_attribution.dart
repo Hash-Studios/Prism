@@ -63,13 +63,13 @@ class MetaAttribution {
     adIdAllowed: AdConsent.instance.adIdAllowed,
     consentNotRequired: AdConsent.instance.consentNotRequired,
     activateSdk: () => platformActivateSdk(isIOS: _ios),
-    logAppOpen: () => platformLogAppOpen(isIOS: _ios),
+    logAppOpen: platformLogAppOpen,
     setFBAnonymousID: Purchases.setFBAnonymousID,
     setAttributes: Purchases.setAttributes,
     collectDeviceIdentifiers: Purchases.collectDeviceIdentifiers,
   );
 
-  /// RevenueCat sends to Meta only when `$fbAnonId` or an ad ID is set, so a refusal clears all three.
+  /// Request removal of every ID that can qualify a customer for Meta delivery.
   static const Map<String, String> _clearedKeys = <String, String>{r'$fbAnonId': '', r'$gpsAdId': '', r'$idfa': ''};
 
   final Future<bool> Function() _flagEnabled;
@@ -215,7 +215,7 @@ class MetaAttribution {
     await sdk.initializeSdk();
     await sdk.setAdvertiserIdCollectionEnabled(true);
     await sdk.activateApp();
-    if (!isIOS) await _safely('log the app open', () => platformLogAppOpen(isIOS: false));
+    if (!isIOS) await _safely('log the app open', platformLogAppOpen);
     String id = '';
     await _safely('read the Meta anonymous ID', () async {
       id = await sdk.getAnonymousId() ?? '';
@@ -223,11 +223,7 @@ class MetaAttribution {
     return id;
   }
 
-  /// With automatic logging off, Android's `activateApp` only publishes the install and logs no event, so Android
-  /// logs the standard activation event itself. iOS `activateApp` logs it.
+  /// iOS can restore the session before Flutter resumes, making a second `activateApp` skip the open event.
   @visibleForTesting
-  static Future<void> platformLogAppOpen({required bool isIOS}) {
-    final FacebookAppEvents sdk = FacebookAppEvents();
-    return isIOS ? sdk.activateApp() : sdk.logEvent(name: 'fb_mobile_activate_app');
-  }
+  static Future<void> platformLogAppOpen() => FacebookAppEvents().logEvent(name: 'fb_mobile_activate_app');
 }

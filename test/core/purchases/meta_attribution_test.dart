@@ -323,7 +323,7 @@ void main() {
         adIdAllowed: () async => true,
         consentNotRequired: () async => true,
         activateSdk: () => MetaAttribution.platformActivateSdk(isIOS: true),
-        logAppOpen: () => MetaAttribution.platformLogAppOpen(isIOS: true),
+        logAppOpen: MetaAttribution.platformLogAppOpen,
         setFBAnonymousID: (id) async => tags.add(id),
         setAttributes: (_) async => tags.add('clear'),
         collectDeviceIdentifiers: () async => tags.add('collect'),
@@ -360,7 +360,7 @@ void main() {
       expect((sent[3].arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
 
       sent.clear();
-      await MetaAttribution.platformLogAppOpen(isIOS: false);
+      await MetaAttribution.platformLogAppOpen();
       expect(methods(), <String>['logEvent']);
       expect((sent.single.arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
     });
@@ -371,7 +371,7 @@ void main() {
       expect(sent[1].arguments, isTrue);
 
       sent.clear();
-      await MetaAttribution.platformLogAppOpen(isIOS: true);
+      await MetaAttribution.platformLogAppOpen();
       expect(methods(), <String>['logEvent']);
       expect((sent.single.arguments as Map<Object?, Object?>)['name'], 'fb_mobile_activate_app');
     });
