@@ -101,7 +101,8 @@ class AdConsent {
       _updating ??= _requestInfoUpdate().timeout(updateTimeout).whenComplete(() => _updating = null);
 
   /// The raw UMP answer of the last [consentNotRequired] check, as `<consentStatus>/<privacyOptions>`, or the step
-  /// that failed: `update_failed:<code_N|timeout|type>` or `read_failed`. For diagnostics. No IDs.
+  /// that failed: `update_failed:<code_N|timeout|type>` or `read_failed`. `not_checked` means the check stopped
+  /// before the read: no final ATT answer, or the privacy options opened. For diagnostics. No IDs.
   String umpSummary = 'unread';
 
   /// True only outside the regions that need consent. UMP marks those with a privacy options entry point that the
@@ -122,8 +123,10 @@ class AdConsent {
       failure = 'read_failed';
       final ConsentStatus status = await _consentStatus();
       final PrivacyOptionsRequirementStatus options = await _privacyOptionsStatus();
+      if (privacyOptionsOpen || before != generation) return false;
       umpSummary = '${status.name}/${options.name}';
-      return options == PrivacyOptionsRequirementStatus.notRequired && !privacyOptionsOpen && before == generation;
+      // After a real update UMP knows the consent status. `unknown` means the answer is not from this update.
+      return options == PrivacyOptionsRequirementStatus.notRequired && status != ConsentStatus.unknown;
     } catch (error, stackTrace) {
       umpSummary = failure == 'update_failed' ? 'update_failed:${_updateFailure(error)}' : failure;
       logger.w('Could not read the consent status.', tag: 'AdConsent', error: error, stackTrace: stackTrace);

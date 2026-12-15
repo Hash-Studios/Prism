@@ -196,8 +196,9 @@ class MetaAttribution {
       });
     }
     logger.i('Meta attribution: ${gate.name}', tag: 'MetaAttribution');
-    if (gate != MetaGate.flagOff) _reportGate(gate);
+    // The gate completes first: a failed report must not hold back the refusal clear in [tagCustomer].
     _gate.complete(gate);
+    if (gate != MetaGate.flagOff) await _safely('report the gate', () async => _reportGate(gate));
   }
 
   Future<MetaGate> _decide() async {

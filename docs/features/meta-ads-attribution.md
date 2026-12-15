@@ -23,7 +23,7 @@
 4. Android: the Google ad ID is not limited or deleted.
 5. Google's consent tool (UMP) returns `PrivacyOptionsRequirementStatus.notRequired`. UMP asks for a privacy options entry point only for the messages that the user must be able to reopen: GDPR (EEA, UK, Switzerland) and the US state regulations. `ConsentStatus` is not a region signal: on iOS an IDFA explainer message makes it `required` or `obtained` in every region, so a gate on it refused every iOS user (found on a device in India). UMP uses the [privacy messages configured for the app in AdMob](https://developers.google.com/admob/flutter/privacy). Prism does not check geography separately.
    - The check refreshes UMP without showing a form, even for premium users. A stored answer can refer to another region.
-   - A failed or timed-out update, or a privacy options change while it runs, counts as refused. Concurrent checks share one update.
+   - A failed or timed-out update, a `ConsentStatus.unknown` answer, or a privacy options change while it runs, counts as refused. Concurrent checks share one update.
 
 ## How the app stops double counting
 
@@ -112,6 +112,6 @@ Only the owner can do these. Do them in this order.
 ## Verify
 
 - `fvm flutter test test/core/purchases/meta_attribution_test.dart test/core/purchases/meta_native_config_test.dart test/features/ads/ad_consent_test.dart`
-- Each launch with the flag on sends the analytics event `meta_attribution_gate` with `gate` (the final `MetaGate` name) and, after the consent check, `ump` (`<consentStatus>/<privacyOptions>`, `update_failed:<code_N|timeout|type>` or `read_failed`). `code_N` is UMP's native error code: iOS `UMPRequestErrorCode` (1 internal, 2 invalid app ID, 3 network, 4 misconfiguration), Android `FormError.ErrorCode` (1 internal, 2 internet, 3 invalid operation, 4 timeout). The error message stays out because it can name the app ID. No IDs. Use it to see which check failed in a release build.
+- Each launch with the flag on sends the analytics event `meta_attribution_gate` with `gate` (the final `MetaGate` name) and, after the consent check, `ump` (`<consentStatus>/<privacyOptions>`, `update_failed:<code_N|timeout|type>`, `read_failed`, or `not_checked` when the privacy options opened during the check). `code_N` is UMP's native error code: iOS `UMPRequestErrorCode` (1 internal, 2 invalid app ID, 3 network, 4 misconfiguration), Android `FormError.ErrorCode` (1 internal, 2 internet, 3 invalid operation, 4 timeout). The error message stays out because it can name the app ID. No IDs. Use it to see which check failed in a release build.
 - On a test device, check that a disabled flag or denied consent produces no Meta traffic. With consent, compare the `MetaAttribution` gate result with Meta Events Manager. Keep SDK network logging off.
 - Confirm a sandbox purchase produces one Meta Ads request in RevenueCat Customer History. Revoke consent, relaunch, and let RevenueCat sync. Check the same customer's attributes and confirm the next sandbox renewal generates no Meta request. Repeat for Android ad ID deletion and for UMP refusal with ATT still authorized.

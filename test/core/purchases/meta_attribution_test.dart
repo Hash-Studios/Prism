@@ -120,6 +120,27 @@ void main() {
     expect(eea.reports, <MetaGate>[MetaGate.consentRequired]);
   });
 
+  test('a failed gate report still completes the gate, so a refusal clears the RevenueCat IDs', () async {
+    final List<String> calls = <String>[];
+    final meta = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => false,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => fail('refused'),
+      logAppOpen: () async {},
+      setFBAnonymousID: (String id) async => fail('refused'),
+      setAttributes: (Map<String, String> attributes) async => calls.add(attributes.keys.join(',')),
+      collectDeviceIdentifiers: () async => fail('refused'),
+      reportGate: (MetaGate gate) => throw StateError('analytics down'),
+    );
+    await expectLater(meta.start(), completes);
+    expect(await meta.gate.timeout(const Duration(seconds: 1)), MetaGate.trackingDenied);
+    await meta.tagCustomer().timeout(const Duration(seconds: 1));
+    expect(calls, <String>[r'$fbAnonId,$gpsAdId,$idfa']);
+  });
+
   test('flag off reads only the flag: no consent, Meta or RevenueCat call', () async {
     final fake = _Fake(flag: false);
     await fake.meta.start();

@@ -613,6 +613,8 @@ void main() {
             (ConsentStatus.required, PrivacyOptionsRequirementStatus.required, false),
             (ConsentStatus.notRequired, PrivacyOptionsRequirementStatus.required, false),
             (ConsentStatus.unknown, PrivacyOptionsRequirementStatus.unknown, false),
+            // An unknown consent status is not a fresh answer, whatever the privacy options say.
+            (ConsentStatus.unknown, PrivacyOptionsRequirementStatus.notRequired, false),
             (ConsentStatus.obtained, PrivacyOptionsRequirementStatus.unknown, false),
           ]) {
         final steps = <String>[];
@@ -742,6 +744,22 @@ void main() {
         privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
       );
       expect(await premium.consentNotRequired(), isTrue);
+    });
+
+    test('umpSummary does not report an allowed answer for a check the privacy options stopped', () async {
+      final Completer<PrivacyOptionsRequirementStatus> read = Completer<PrivacyOptionsRequirementStatus>();
+      final consent = AdConsent(
+        requestInfoUpdate: () async {},
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () => read.future,
+        showPrivacyOptions: () async {},
+      );
+      final Future<bool> result = consent.consentNotRequired();
+      await Future<void>.delayed(Duration.zero);
+      await consent.showPrivacyOptions();
+      read.complete(PrivacyOptionsRequirementStatus.notRequired);
+      expect(await result, isFalse);
+      expect(consent.umpSummary, 'not_checked', reason: 'notRequired/notRequired next to a refused gate misleads');
     });
 
     test('consentNotRequired is false on a read error', () async {
