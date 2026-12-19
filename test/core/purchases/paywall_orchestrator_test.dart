@@ -1101,9 +1101,9 @@ void main() {
         expect(purchaseCalls, 0);
         expect(find.byType(TrialTimelinePage), findsNothing);
 
-        // v3_weekly: the timeline, its trial purchase and the paywall all use the same offering and context.
+        // v3_weekly skips the trial timeline, even for a trial-eligible user, and opens its own plan list.
         Object? weeklyPaywallArguments;
-        Object? weeklyPurchaseArguments;
+        var weeklyPurchaseCalls = 0;
         final Map<String, Object?> weeklyWithTrial = v3OfferingJson(
           'v3_weekly',
           weekly: true,
@@ -1111,30 +1111,20 @@ void main() {
         );
         await installPaywall(
           placementReply: () => weeklyWithTrial,
-          purchaseSucceeds: true,
           onPaywallCall: (call) => weeklyPaywallArguments = call.arguments,
-          onPurchaseCall: (call) => weeklyPurchaseArguments = call.arguments,
+          onPurchaseCall: (_) => weeklyPurchaseCalls++,
           present: () async => 'CANCELLED',
         );
+        final int timelinesBefore = fakeAnalytics.events.whereType<TrialTimelineShownEvent>().length;
         result = null;
         unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
-        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
-        await tester.scrollUntilVisible(find.text('See all plans'), 200, scrollable: find.byType(Scrollable).last);
-        await tester.tap(find.text('See all plans'));
         await pumpUntil(tester, () => result != null);
         await tester.pumpAndSettle();
+        expect(result, PaywallResultValue.cancelled);
+        expect(find.byType(TrialTimelinePage), findsNothing);
+        expect(fakeAnalytics.events.whereType<TrialTimelineShownEvent>().length, timelinesBefore);
+        expect(weeklyPurchaseCalls, 0);
         expectWeeklyContext(weeklyPaywallArguments);
-        result = null;
-        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
-        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
-        await tester.tap(find.text('Start 7-day free trial'));
-        await pumpUntil(tester, () => result != null);
-        await tester.pumpAndSettle();
-        expect(result, PaywallResultValue.purchased);
-        final Map<Object?, Object?> purchaseContext =
-            (weeklyPurchaseArguments! as Map<Object?, Object?>)['presentedOfferingContext']! as Map<Object?, Object?>;
-        expect(purchaseContext['offeringIdentifier'], 'v3_weekly');
-        expect(purchaseContext['placementIdentifier'], 'pro_paywall');
 
         // The refresh finds a newer offering without a trial: "See all plans" must show that one, not the stale one.
         Map<String, Object?> placed = v3OfferingJson('v3_default', annualProduct: annualProductJson(trialDays: 7));

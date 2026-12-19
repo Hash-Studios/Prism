@@ -227,9 +227,16 @@ class PaywallOrchestrator {
       StartupModalSlot.markPromptShown();
       PaywallResultValue? timelineResult;
       Offering sheetOffering = offering;
-      final TrialOfferLookup trial = await PurchasesService.instance
-          .trialOffer(offering)
-          .timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
+      // The weekly plan test opens on its plan list, so the two test groups differ on the first screen. The annual
+      // trial stays available there through the paywall's own intro-offer text.
+      final TrialOfferLookup trial = offering.weekly != null
+          ? (offer: null, reason: null)
+          : await PurchasesService.instance
+                .trialOffer(offering)
+                .timeout(
+                  _loadTimeout,
+                  onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown),
+                );
       if (!isCurrentAccount()) return PaywallResultValue.error;
       final TrialOffer? trialOffer = trial.offer;
       final BuildContext? timelineContext = navigatorContext?.call() ?? context;
