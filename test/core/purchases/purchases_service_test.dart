@@ -1660,6 +1660,119 @@ void main() {
     expect(calls.last.arguments, <String, Object?>{'placementIdentifier': 'main_upsell'});
   });
 
+  group('proOffering', () {
+    late int placementCalls;
+    late int offeringsCalls;
+
+    Map<String, Object?> offeringJson(String id) => <String, Object?>{
+      'identifier': id,
+      'serverDescription': '',
+      'metadata': <String, Object?>{},
+      'availablePackages': <Object?>[],
+    };
+
+    void mockStore({required Future<Object?> Function() placement, Future<Object?> Function()? offerings}) {
+      placementCalls = 0;
+      offeringsCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('purchases_flutter'),
+        (call) async {
+          switch (call.method) {
+            case 'setLogLevel':
+              return null;
+            case 'getCurrentOfferingForPlacement':
+              placementCalls++;
+              return placement();
+            case 'getOfferings':
+              offeringsCalls++;
+              return (offerings ?? () async => <String, Object?>{'all': <String, Object?>{}})();
+          }
+          throw StateError('Unexpected RevenueCat call: ${call.method}');
+        },
+      );
+    }
+
+    Future<Object?> catalogWithV3Default() async => <String, Object?>{
+      'all': <String, Object?>{'v3_default': offeringJson('v3_default')},
+    };
+
+    test('returns a v3 placement offering and skips the catalog', () async {
+      mockStore(placement: () async => offeringJson('v3_weekly'), offerings: catalogWithV3Default);
+
+      expect((await buildService().proOffering())?.identifier, 'v3_weekly');
+      expect(offeringsCalls, 0);
+    });
+
+    final Map<String, Future<Object?> Function()> fallbackPlacements = <String, Future<Object?> Function()>{
+      'null': () async => null,
+      'default': () async => offeringJson('default'),
+      'ultra': () async => offeringJson('ultra'),
+      'platform error': () async => throw PlatformException(code: 'offline'),
+      'malformed': () async => <String, Object?>{'identifier': 123},
+    };
+    fallbackPlacements.forEach((String name, Future<Object?> Function() placement) {
+      test('falls back to v3_default when the placement is $name', () async {
+        mockStore(placement: placement, offerings: catalogWithV3Default);
+
+        expect((await buildService().proOffering())?.identifier, 'v3_default');
+        expect(offeringsCalls, 1);
+      });
+    });
+
+    test('returns null when the placement and the catalog both come up empty', () async {
+      mockStore(placement: () async => null);
+      expect(await buildService().proOffering(), isNull);
+
+      mockStore(
+        placement: () async => offeringJson('default'),
+        offerings: () async => throw PlatformException(code: 'offline'),
+      );
+      expect(await buildService().proOffering(), isNull);
+    });
+
+    test('a timed out placement lookup never starts a late catalog fetch', () async {
+      final Completer<Object?> placement = Completer<Object?>();
+      mockStore(placement: () => placement.future, offerings: catalogWithV3Default);
+
+      await expectLater(
+        buildService().proOffering(timeout: const Duration(milliseconds: 20)),
+        throwsA(isA<TimeoutException>()),
+      );
+      placement.complete(null);
+      await pumpEventQueue();
+
+      expect(offeringsCalls, 0);
+    });
+
+    test('one timeout bounds the placement lookup and the catalog fetch together', () async {
+      mockStore(placement: () async => offeringJson('default'), offerings: () => Completer<Object?>().future);
+
+      await expectLater(
+        buildService().proOffering(timeout: const Duration(milliseconds: 40)),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(offeringsCalls, 1);
+    });
+
+    for (final String placed in <String>['default', 'v3_weekly']) {
+      test('an account switch during a "$placed" placement lookup returns null', () async {
+        final Completer<Object?> placement = Completer<Object?>();
+        mockStore(placement: () => placement.future, offerings: catalogWithV3Default);
+        final PurchasesService service = buildService();
+        await service.ensureConfigured('u1');
+
+        final Future<Offering?> pending = service.proOffering();
+        await pumpEventQueue();
+        expect(placementCalls, 1);
+        await service.ensureConfigured('u2');
+        placement.complete(offeringJson(placed));
+
+        expect(await pending, isNull);
+        expect(offeringsCalls, 0);
+      });
+    }
+  });
+
   test('logout avoids the native SDK before setup, tolerates anonymous users and propagates store failures', () async {
     final calls = <String>[];
     var anonymous = true;

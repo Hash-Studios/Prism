@@ -767,6 +767,44 @@ class PurchasesService {
     }
   }
 
+  /// The offering the Pro paywall and its trial timeline use. A RevenueCat Experiment or targeting rule on the
+  /// [PurchaseConstants.placementProPaywall] placement may pick a `v3_*` variant. The legacy `default` offering is what
+  /// RevenueCat returns when nothing matches, so anything outside `v3_` falls back to `v3_default`.
+  ///
+  /// When [timeout] is set, it bounds both the placement lookup and any `v3_default` fallback together and prevents a
+  /// timed-out placement lookup from starting a late fallback fetch. Non-platform errors from `getOfferings()` still
+  /// propagate to callers, matching the previous catalog-only path.
+  Future<Offering?> proOffering({Duration? timeout}) {
+    if (kDebugMode && Env.localQa) return Future<Offering?>.value();
+    bool cancelled = false;
+    Future<Offering?> resolve() async {
+      final int revision = _identityRevision;
+      if (_identityTransitionInProgress) return null;
+      try {
+        final Offering? placed = await getCurrentOfferingForPlacement(PurchaseConstants.placementProPaywall);
+        if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+        if (placed != null && placed.identifier.startsWith('v3_')) return placed;
+      } catch (error, stackTrace) {
+        if (cancelled) return null;
+        logger.w('Pro placement offering failed, using v3_default.', error: error, stackTrace: stackTrace);
+      }
+      if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+      final Offerings? offerings = await getOfferings();
+      if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+      return offerings?.all[PurchaseConstants.offeringV3Default];
+    }
+
+    final Future<Offering?> lookup = resolve();
+    if (timeout == null) return lookup;
+    return lookup.timeout(
+      timeout,
+      onTimeout: () {
+        cancelled = true;
+        throw TimeoutException('Pro offering lookup timed out.', timeout);
+      },
+    );
+  }
+
   Future<Offering?> getCurrentOfferingForPlacement(String placementIdentifier) async {
     if (kDebugMode && Env.localQa) return null;
     final String placement = placementIdentifier.trim();

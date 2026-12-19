@@ -38,4 +38,7 @@ class PurchaseConstants {
 
   /// Canonical v3 offering containing monthly/annual/lifetime packages.
   static const String offeringV3Default = 'v3_default';
+
+  /// RevenueCat placement an Experiment can target to swap the Pro offering (for example `v3_weekly`).
+  static const String placementProPaywall = 'pro_paywall';
 }
