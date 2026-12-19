@@ -767,6 +767,19 @@ class PurchasesService {
     }
   }
 
+  /// The offering the Pro paywall and its trial timeline use. A RevenueCat Experiment or targeting rule on the
+  /// [PurchaseConstants.placementProPaywall] placement may pick a `v3_*` variant. The legacy `default` offering is what
+  /// RevenueCat returns when nothing matches, so anything outside `v3_` falls back to `v3_default`.
+  Future<Offering?> proOffering() async {
+    try {
+      final Offering? placed = await getCurrentOfferingForPlacement(PurchaseConstants.placementProPaywall);
+      if (placed != null && placed.identifier.startsWith('v3_')) return placed;
+    } catch (error, stackTrace) {
+      logger.w('Pro placement offering failed, using v3_default.', error: error, stackTrace: stackTrace);
+    }
+    return (await getOfferings())?.all[PurchaseConstants.offeringV3Default];
+  }
+
   Future<Offering?> getCurrentOfferingForPlacement(String placementIdentifier) async {
     if (kDebugMode && Env.localQa) return null;
     final String placement = placementIdentifier.trim();

@@ -88,6 +88,8 @@ void main() {
       List<MethodCall> laterPaywallEvents = const <MethodCall>[],
       String legacyOffering = 'v3_default',
       Map<String, Object?>? annualProduct,
+      String? placementOffering,
+      bool placementThrows = false,
     }) async {
       final backend = CoinsTestBackend();
       await backend.install();
@@ -156,7 +158,9 @@ void main() {
             return <String, Object?>{'customerInfo': customer, 'created': false};
           case 'getCurrentOfferingForPlacement':
             await beforePlacementReply?.call();
-            return offering;
+            if (placementThrows) throw PlatformException(code: 'placement_failed');
+            final String placed = placementOffering ?? legacyOffering;
+            return placed == 'v3_default' ? v3Offering : <String, Object?>{...offering, 'identifier': placed};
           case 'getOfferings':
             if (offeringsFail) throw PlatformException(code: 'offerings_failed');
             final Map<String, Object?> offers = <String, Object?>{
@@ -241,7 +245,32 @@ void main() {
       return backend;
     }
 
-    test('loads the catalog without calling unused getCurrentOfferingForPlacement', () async {
+    Future<String?> presentedOffering({String? placementOffering, bool placementThrows = false}) async {
+      String? selected;
+      await installPaywall(
+        legacyOffering: 'default',
+        placementOffering: placementOffering,
+        placementThrows: placementThrows,
+        onPaywallCall: (call) => selected = (call.arguments as Map)['offeringIdentifier'] as String?,
+        present: () async => 'CANCELLED',
+      );
+      await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test');
+      return selected;
+    }
+
+    test('placement v3_weekly is the offering the paywall shows', () async {
+      expect(await presentedOffering(placementOffering: 'v3_weekly'), 'v3_weekly');
+    });
+
+    test('placement returning the legacy default falls back to v3_default', () async {
+      expect(await presentedOffering(placementOffering: 'default'), 'v3_default');
+    });
+
+    test('a placement error falls back to v3_default', () async {
+      expect(await presentedOffering(placementThrows: true), 'v3_default');
+    });
+
+    test('asks the pro_paywall placement once and skips the catalog when it returns a v3 offering', () async {
       var placementCalls = 0;
       var offeringsCalls = 0;
       await installPaywall(
@@ -256,8 +285,8 @@ void main() {
         await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test'),
         PaywallResultValue.cancelled,
       );
-      expect(offeringsCalls, 1);
-      expect(placementCalls, 0);
+      expect(placementCalls, 1);
+      expect(offeringsCalls, 0);
     });
 
     test('daily moment waits until a presented purchase is dismissed', () async {
@@ -917,8 +946,7 @@ void main() {
         var timeoutFetches = 0;
         await installPaywall(
           annualProduct: annualProductJson(trialDays: 7),
-          offeringsReply: (Map<String, Object?> offers) =>
-              ++timeoutFetches == 2 ? Completer<Object?>().future : Future<Object?>.value(offers),
+          beforePlacementReply: () => ++timeoutFetches == 2 ? Completer<void>().future : Future<void>.value(),
           onPaywallCall: (_) => paywallCalls++,
           onPurchaseCall: (_) => purchaseCalls++,
           present: () async => 'CANCELLED',
@@ -1109,12 +1137,11 @@ void main() {
         var purchaseAfterCloseCalls = 0;
         await installPaywall(
           annualProduct: annualProductJson(trialDays: 7),
-          offeringsReply: (Map<String, Object?> offers) async {
+          beforePlacementReply: () async {
             if (++offeringFetches == 2) {
               refreshStarted.complete();
               await finishRefresh.future;
             }
-            return offers;
           },
           onPurchaseCall: (_) => purchaseAfterCloseCalls++,
           present: () async => 'CANCELLED',

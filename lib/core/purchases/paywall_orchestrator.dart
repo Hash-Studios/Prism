@@ -209,10 +209,9 @@ class PaywallOrchestrator {
     try {
       await PurchasesService.instance.ensureConfigured(requestedUserId).timeout(_loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
-      final Offerings? offerings = await PurchasesService.instance.getOfferings().timeout(_loadTimeout);
-      if (!isCurrentAccount()) return PaywallResultValue.error;
       // Never substitute legacy pricing when the v3 catalog is unavailable.
-      final Offering? offering = offerings?.all[PurchaseConstants.offeringV3Default];
+      final Offering? offering = await PurchasesService.instance.proOffering().timeout(_loadTimeout);
+      if (!isCurrentAccount()) return PaywallResultValue.error;
       if (offering == null) {
         analytics.track(
           PaywallResultEvent(
@@ -457,7 +456,7 @@ class PaywallOrchestrator {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
-      final Offerings? latestOfferings = await PurchasesService.instance.getOfferings().timeout(
+      final Offering? latestOffering = await PurchasesService.instance.proOffering().timeout(
         _loadTimeout,
         onTimeout: () => null,
       );
@@ -466,7 +465,6 @@ class PaywallOrchestrator {
         return PaywallResultValue.cancelled;
       }
       if (!isTimelineCurrent()) return PaywallResultValue.cancelled;
-      final Offering? latestOffering = latestOfferings?.all[PurchaseConstants.offeringV3Default];
       final TrialOfferLookup? latestLookup = latestOffering == null
           ? null
           : await PurchasesService.instance
