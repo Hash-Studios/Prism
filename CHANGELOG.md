@@ -1,5 +1,9 @@
 ## Changelog
 
+### v3.40.0
+- Setting a wallpaper on both screens at once is more reliable
+- Security and stability fixes
+
 ### v3.39.0
 - Clearer wording when Prism asks for tracking permission on iPhone
 - Security and stability fixes
