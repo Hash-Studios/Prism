@@ -90,6 +90,8 @@ void main() {
       Map<String, Object?>? annualProduct,
       String? placementOffering,
       bool placementThrows = false,
+      Object? Function()? placementReply,
+      Map<String, Object?>? emittedPackage,
     }) async {
       final backend = CoinsTestBackend();
       await backend.install();
@@ -159,6 +161,7 @@ void main() {
           case 'getCurrentOfferingForPlacement':
             await beforePlacementReply?.call();
             if (placementThrows) throw PlatformException(code: 'placement_failed');
+            if (placementReply != null) return placementReply();
             final String placed = placementOffering ?? legacyOffering;
             return placed == 'v3_default' ? v3Offering : <String, Object?>{...offering, 'identifier': placed};
           case 'getOfferings':
@@ -213,25 +216,31 @@ void main() {
           });
         }
         if (emitPurchase) {
-          await emit('onPurchaseStarted', <String, Object?>{
-            'identifier': 'annual',
-            'packageType': 'ANNUAL',
-            'presentedOfferingContext': <String, Object?>{'offeringIdentifier': 'v3_default'},
-            'product': <String, Object?>{
-              'identifier': 'prism_pro_yearly',
-              'description': '',
-              'title': '',
-              'price': 499,
-              'priceString': '499',
-              'currencyCode': 'INR',
-            },
-          });
+          final String emittedProductId =
+              (emittedPackage?['product'] as Map<String, Object?>?)?['identifier'] as String? ?? 'prism_pro_yearly';
+          await emit(
+            'onPurchaseStarted',
+            emittedPackage ??
+                <String, Object?>{
+                  'identifier': 'annual',
+                  'packageType': 'ANNUAL',
+                  'presentedOfferingContext': <String, Object?>{'offeringIdentifier': 'v3_default'},
+                  'product': <String, Object?>{
+                    'identifier': 'prism_pro_yearly',
+                    'description': '',
+                    'title': '',
+                    'price': 499,
+                    'priceString': '499',
+                    'currencyCode': 'INR',
+                  },
+                },
+          );
           for (var duplicate = 0; duplicate < 2; duplicate++) {
             await emit('onPurchaseCompleted', <String, Object?>{
               'customerInfo': customer,
               'storeTransaction': <String, Object?>{
                 'transactionIdentifier': 'tx-one',
-                'productIdentifier': 'prism_pro_yearly',
+                'productIdentifier': emittedProductId,
                 'purchaseDate': '2026-10-19T00:00:00Z',
               },
             });
@@ -243,6 +252,58 @@ void main() {
         return present();
       });
       return backend;
+    }
+
+    /// A realistic v3 offering. [weekly] adds the weekly and lifetime packages and leaves out monthly.
+    Map<String, Object?> v3OfferingJson(String id, {Map<String, Object?>? annualProduct, bool weekly = false}) {
+      final Map<String, Object?> context = <String, Object?>{
+        'offeringIdentifier': id,
+        'placementIdentifier': 'pro_paywall',
+      };
+      Map<String, Object?> product(String productId, num price) => <String, Object?>{
+        'identifier': productId,
+        'description': '',
+        'title': '',
+        'price': price,
+        'priceString': '\$$price',
+        'currencyCode': 'USD',
+      };
+      Map<String, Object?> package(String identifier, String type, Map<String, Object?> product) => <String, Object?>{
+        'identifier': identifier,
+        'packageType': type,
+        'product': product,
+        'presentedOfferingContext': context,
+      };
+      final Map<String, Object?>? weeklyPackage = weekly
+          ? package(r'$rc_weekly', 'WEEKLY', product('prism_v3_pro_weekly', 4.99))
+          : null;
+      final Map<String, Object?>? annualPackage = annualProduct == null
+          ? null
+          : package(r'$rc_annual', 'ANNUAL', annualProduct);
+      final Map<String, Object?>? lifetimePackage = weekly
+          ? package(r'$rc_lifetime', 'LIFETIME', product('prism_v3_pro_lifetime', 79.99))
+          : null;
+      return <String, Object?>{
+        'identifier': id,
+        'serverDescription': '',
+        'metadata': <String, Object?>{},
+        'availablePackages': <Object?>[
+          if (weeklyPackage != null) weeklyPackage,
+          if (annualPackage != null) annualPackage,
+          if (lifetimePackage != null) lifetimePackage,
+        ],
+        'weekly': weeklyPackage,
+        'annual': annualPackage,
+        'lifetime': lifetimePackage,
+      };
+    }
+
+    void expectWeeklyContext(Object? arguments) {
+      final Map<Object?, Object?> args = arguments! as Map<Object?, Object?>;
+      expect(args['offeringIdentifier'], 'v3_weekly');
+      final Map<Object?, Object?> context = args['presentedOfferingContext']! as Map<Object?, Object?>;
+      expect(context['offeringIdentifier'], 'v3_weekly');
+      expect(context['placementIdentifier'], 'pro_paywall');
     }
 
     Future<String?> presentedOffering({String? placementOffering, bool placementThrows = false}) async {
@@ -268,6 +329,47 @@ void main() {
 
     test('a placement error falls back to v3_default', () async {
       expect(await presentedOffering(placementThrows: true), 'v3_default');
+    });
+
+    test('a malformed placement payload falls back to v3_default', () async {
+      String? selected;
+      await installPaywall(
+        placementReply: () => <String, Object?>{'identifier': 123},
+        onPaywallCall: (call) => selected = (call.arguments as Map)['offeringIdentifier'] as String?,
+        present: () async => 'CANCELLED',
+      );
+
+      await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test');
+
+      expect(selected, 'v3_default');
+    });
+
+    test('v3_weekly shows with its presented context and a weekly purchase is recorded', () async {
+      final Map<String, Object?> weekly = v3OfferingJson('v3_weekly', weekly: true);
+      Object? paywallArguments;
+      await installPaywall(
+        placementReply: () => weekly,
+        emitPurchase: true,
+        emittedPackage: weekly['weekly']! as Map<String, Object?>,
+        onPaywallCall: (call) => paywallArguments = call.arguments,
+        present: () async => 'PURCHASED',
+      );
+
+      expect(
+        await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test'),
+        PaywallResultValue.purchased,
+      );
+      await AnalyticsRuntime.instance.flush();
+
+      expectWeeklyContext(paywallArguments);
+      expect(fakeAnalytics.events.whereType<PurchaseVerifiedEvent>().single.productId, 'prism_v3_pro_weekly');
+      final SubscriptionConversionEvent conversion = fakeAnalytics.events
+          .whereType<SubscriptionConversionEvent>()
+          .single;
+      expect(conversion.productId, 'prism_v3_pro_weekly');
+      expect(conversion.packageType, 'weekly');
+      expect(conversion.subscriptionTier, 'pro');
+      expect(conversion.freeTrial, isFalse);
     });
 
     test('asks the pro_paywall placement once and skips the catalog when it returns a v3 offering', () async {
@@ -944,9 +1046,16 @@ void main() {
         paywallCalls = 0;
         purchaseCalls = 0;
         var timeoutFetches = 0;
+        var offeringsCalls = 0;
+        final Completer<void> hungPlacement = Completer<void>();
         await installPaywall(
           annualProduct: annualProductJson(trialDays: 7),
-          beforePlacementReply: () => ++timeoutFetches == 2 ? Completer<void>().future : Future<void>.value(),
+          placementOffering: 'default',
+          beforePlacementReply: () => ++timeoutFetches == 2 ? hungPlacement.future : Future<void>.value(),
+          offeringsReply: (offers) async {
+            offeringsCalls++;
+            return offers;
+          },
           onPaywallCall: (_) => paywallCalls++,
           onPurchaseCall: (_) => purchaseCalls++,
           present: () async => 'CANCELLED',
@@ -961,6 +1070,89 @@ void main() {
         expect(result, PaywallResultValue.cancelled);
         expect(purchaseCalls, 0);
         expect(find.byType(TrialTimelinePage), findsNothing);
+        // The timed-out lookup must not fall back to getOfferings once its placement call finally returns.
+        final int offeringsAfterTimeout = offeringsCalls;
+        hungPlacement.complete();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(offeringsCalls, offeringsAfterTimeout);
+
+        // A getOfferings call that never settles on the refresh also times out into the paywall.
+        paywallCalls = 0;
+        purchaseCalls = 0;
+        var offeringFetchCount = 0;
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          placementOffering: 'default',
+          offeringsReply: (offers) =>
+              ++offeringFetchCount == 2 ? Completer<Object?>().future : Future<Object?>.value(offers),
+          onPaywallCall: (_) => paywallCalls++,
+          onPurchaseCall: (_) => purchaseCalls++,
+          present: () async => 'CANCELLED',
+        );
+        result = null;
+        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        await tester.tap(find.text('Start 7-day free trial'));
+        await pumpUntil(tester, () => paywallCalls == 1);
+        await tester.pumpAndSettle();
+        await pumpUntil(tester, () => result != null);
+        expect(result, PaywallResultValue.cancelled);
+        expect(purchaseCalls, 0);
+        expect(find.byType(TrialTimelinePage), findsNothing);
+
+        // v3_weekly: the timeline, its trial purchase and the paywall all use the same offering and context.
+        Object? weeklyPaywallArguments;
+        Object? weeklyPurchaseArguments;
+        final Map<String, Object?> weeklyWithTrial = v3OfferingJson(
+          'v3_weekly',
+          weekly: true,
+          annualProduct: annualProductJson(trialDays: 7),
+        );
+        await installPaywall(
+          placementReply: () => weeklyWithTrial,
+          purchaseSucceeds: true,
+          onPaywallCall: (call) => weeklyPaywallArguments = call.arguments,
+          onPurchaseCall: (call) => weeklyPurchaseArguments = call.arguments,
+          present: () async => 'CANCELLED',
+        );
+        result = null;
+        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        await tester.scrollUntilVisible(find.text('See all plans'), 200, scrollable: find.byType(Scrollable).last);
+        await tester.tap(find.text('See all plans'));
+        await pumpUntil(tester, () => result != null);
+        await tester.pumpAndSettle();
+        expectWeeklyContext(weeklyPaywallArguments);
+        result = null;
+        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        await tester.tap(find.text('Start 7-day free trial'));
+        await pumpUntil(tester, () => result != null);
+        await tester.pumpAndSettle();
+        expect(result, PaywallResultValue.purchased);
+        final Map<Object?, Object?> purchaseContext =
+            (weeklyPurchaseArguments! as Map<Object?, Object?>)['presentedOfferingContext']! as Map<Object?, Object?>;
+        expect(purchaseContext['offeringIdentifier'], 'v3_weekly');
+        expect(purchaseContext['placementIdentifier'], 'pro_paywall');
+
+        // The refresh finds a newer offering without a trial: "See all plans" must show that one, not the stale one.
+        Map<String, Object?> placed = v3OfferingJson('v3_default', annualProduct: annualProductJson(trialDays: 7));
+        Object? refreshedPaywallArguments;
+        await installPaywall(
+          placementReply: () => placed,
+          onPaywallCall: (call) => refreshedPaywallArguments = call.arguments,
+          present: () async => 'CANCELLED',
+        );
+        result = null;
+        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        placed = v3OfferingJson('v3_weekly', weekly: true, annualProduct: annualProductJson());
+        await tester.tap(find.text('Start 7-day free trial'));
+        await pumpUntil(tester, () => result != null);
+        await tester.pumpAndSettle();
+        expect(result, PaywallResultValue.cancelled);
+        expectWeeklyContext(refreshedPaywallArguments);
 
         toasts.clear();
         await installPaywall(

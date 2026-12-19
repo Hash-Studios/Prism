@@ -56,6 +56,36 @@ void main() {
     expect(events.whereType<SubscriptionConversionEvent>(), isEmpty);
   });
 
+  test('weekly package maps to a catalog conversion with its own tier and price', () {
+    const weekly = Package(
+      '\$rc_weekly',
+      PackageType.weekly,
+      StoreProduct('prism_v3_pro_weekly', '', '', 4.99, '\$4.99', 'USD'),
+      PresentedOfferingContext('v3_weekly', 'pro_paywall', null),
+    );
+    final events = verifiedPurchaseEvents(
+      transaction: const StoreTransaction('tx5', 'prism_v3_pro_weekly', ''),
+      selectedPackage: weekly,
+      recordedTransactions: <String>[],
+      source: 'settings',
+      placement: 'upsell',
+      subscriptionTier: 'pro',
+    );
+    final receipt = events.whereType<PurchaseVerifiedEvent>().single;
+    expect(receipt.productId, 'prism_v3_pro_weekly');
+    expect(receipt.restored, isFalse);
+    expect(receipt.transactionId, 'tx5');
+    expect(receipt.amount, isNull);
+    final conversion = events.whereType<SubscriptionConversionEvent>().single;
+    expect(conversion.productId, 'prism_v3_pro_weekly');
+    expect(conversion.packageType, 'weekly');
+    expect(conversion.subscriptionTier, 'pro');
+    expect(conversion.price, 4.99);
+    expect(conversion.currency, 'USD');
+    expect(conversion.priceType, 'catalog');
+    expect(conversion.freeTrial, isFalse);
+  });
+
   test('a trial start has price 0 and says no money was charged', () {
     final conversion = purchase('tx3', <String>[], freeTrial: true).whereType<SubscriptionConversionEvent>().single;
     expect(conversion.freeTrial, isTrue);

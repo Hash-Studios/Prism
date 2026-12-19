@@ -210,7 +210,7 @@ class PaywallOrchestrator {
       await PurchasesService.instance.ensureConfigured(requestedUserId).timeout(_loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
       // Never substitute legacy pricing when the v3 catalog is unavailable.
-      final Offering? offering = await PurchasesService.instance.proOffering().timeout(_loadTimeout);
+      final Offering? offering = await PurchasesService.instance.proOffering(timeout: _loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
       if (offering == null) {
         analytics.track(
@@ -226,6 +226,7 @@ class PaywallOrchestrator {
 
       StartupModalSlot.markPromptShown();
       PaywallResultValue? timelineResult;
+      Offering sheetOffering = offering;
       final TrialOfferLookup trial = await PurchasesService.instance
           .trialOffer(offering)
           .timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
@@ -233,13 +234,16 @@ class PaywallOrchestrator {
       final TrialOffer? trialOffer = trial.offer;
       final BuildContext? timelineContext = navigatorContext?.call() ?? context;
       if (trialOffer != null && timelineContext != null && timelineContext.mounted) {
-        timelineResult = await _presentTrialTimeline(
+        final timeline = await _presentTrialTimeline(
           timelineContext,
           offer: trialOffer,
           placement: placement,
           source: source,
           isCurrentAccount: isCurrentAccount,
         );
+        timelineResult = timeline.result;
+        // The trial purchase refreshes the offering, so "See all plans" must show that one, not the stale one.
+        sheetOffering = timeline.offering ?? sheetOffering;
         if (!isCurrentAccount()) return PaywallResultValue.error;
         if (timelineResult == PaywallResultValue.cancelled) {
           analytics.track(
@@ -258,7 +262,7 @@ class PaywallOrchestrator {
 
       if (!isCurrentAccount()) return PaywallResultValue.error;
       final PaywallResultValue resultValue =
-          timelineResult ?? await _presentRevenueCatSheet(offering, placement: placement, source: source);
+          timelineResult ?? await _presentRevenueCatSheet(sheetOffering, placement: placement, source: source);
       if (resultValue == PaywallResultValue.notPresented ||
           resultValue == PaywallResultValue.error ||
           resultValue == PaywallResultValue.paymentPending) {
@@ -386,7 +390,7 @@ class PaywallOrchestrator {
 
   /// Starting the trial buys the annual package from the timeline. "See all plans" returns null, so the RevenueCat
   /// paywall shows next.
-  Future<PaywallResultValue?> _presentTrialTimeline(
+  Future<({PaywallResultValue? result, Offering? offering})> _presentTrialTimeline(
     BuildContext context, {
     required TrialOffer offer,
     required String placement,
@@ -397,8 +401,9 @@ class PaywallOrchestrator {
       TrialTimelineShownEvent(source: source, placement: placement, productId: offer.productId, trialDays: offer.days),
     );
     await TrialReminder.instance.setOptIn(true);
-    if (!context.mounted || !isCurrentAccount()) return null;
+    if (!context.mounted || !isCurrentAccount()) return (result: null, offering: null);
     Future<PaywallResultValue>? purchaseInFlight;
+    Offering? refreshedOffering;
     final TrialTimelineChoice? choice = await Navigator.of(context, rootNavigator: true).push<TrialTimelineChoice>(
       MaterialPageRoute<TrialTimelineChoice>(
         fullscreenDialog: true,
@@ -415,6 +420,7 @@ class PaywallOrchestrator {
               placement: placement,
               source: source,
               isCurrentAccount: isCurrentAccount,
+              onOfferingRefreshed: (Offering refreshed) => refreshedOffering = refreshed,
               isTimelineCurrent: () => pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true,
               dismissTimeline: (TrialTimelineChoice choice) {
                 if (pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true) {
@@ -428,13 +434,14 @@ class PaywallOrchestrator {
       ),
     );
     if (choice == TrialTimelineChoice.closed || choice == null) {
-      return await purchaseInFlight ?? PaywallResultValue.cancelled;
+      return (result: await purchaseInFlight ?? PaywallResultValue.cancelled, offering: refreshedOffering);
     }
-    return switch (choice) {
+    final PaywallResultValue? result = switch (choice) {
       TrialTimelineChoice.started => PaywallResultValue.purchased,
       TrialTimelineChoice.seeAllPlans => null,
       TrialTimelineChoice.closed => PaywallResultValue.cancelled,
     };
+    return (result: result, offering: refreshedOffering);
   }
 
   Future<PaywallResultValue> _purchaseTrial(
@@ -445,6 +452,7 @@ class PaywallOrchestrator {
     required bool Function() isCurrentAccount,
     required bool Function() isTimelineCurrent,
     required ValueChanged<TrialTimelineChoice> dismissTimeline,
+    required ValueChanged<Offering> onOfferingRefreshed,
   }) async {
     if (!isCurrentAccount()) {
       dismissTimeline(TrialTimelineChoice.closed);
@@ -456,15 +464,18 @@ class PaywallOrchestrator {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
-      final Offering? latestOffering = await PurchasesService.instance.proOffering().timeout(
-        _loadTimeout,
-        onTimeout: () => null,
-      );
+      Offering? latestOffering;
+      try {
+        latestOffering = await PurchasesService.instance.proOffering(timeout: _loadTimeout);
+      } on TimeoutException {
+        latestOffering = null;
+      }
       if (!isCurrentAccount()) {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
       if (!isTimelineCurrent()) return PaywallResultValue.cancelled;
+      if (latestOffering != null) onOfferingRefreshed(latestOffering);
       final TrialOfferLookup? latestLookup = latestOffering == null
           ? null
           : await PurchasesService.instance
