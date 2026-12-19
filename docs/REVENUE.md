@@ -100,7 +100,7 @@ Everything else (coin economy, better conversion, etc.) is optimization on top o
 
 - Lifetime went from $29.99 to $79.99, so it no longer costs less than annual.
 - Play sold v3 Pro only in the US, India and Ethiopia. Monthly, annual (with the 7-day trial offer) and lifetime are now on sale in all 174 Play regions.
-- Country prices on both stores: countries with a World Bank price level of 0.75 or more keep the store's converted price. Lower-income countries pay about (1 + price level) / 2 of it. India keeps its old prices. On iOS, no country got a higher subscription price, and existing subscribers keep their price.
+- Country prices on both stores: countries with a World Bank price level of 0.75 or more keep the store's converted price. Lower-income countries pay about (1 + price level) / 2 of it. India keeps the prices it had before this change on each store (App Store lifetime was already ₹2,999). On iOS, no country got a higher subscription price, and existing subscribers keep their price.
 - Weekly test: `prism_v3_pro_weekly` ($4.99 US, ₹119 India) is in offering `v3_weekly` (weekly, annual, lifetime). RevenueCat experiment "Weekly vs monthly plan (v3)" serves it on the `pro_paywall` placement to half of new customers on app 3.40.0 and later. The app reads that placement and falls back to `v3_default` (`PurchasesService.proOffering`).
 - RevenueCat sends Meta a `QualifiedTrial` event 12 hours after a trial starts, if the trial is still set to renew.
 
