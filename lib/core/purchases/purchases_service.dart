@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/constants/app_functions.dart';
@@ -481,8 +482,13 @@ class PurchasesService {
   }
 
   Future<void> _syncAnalyticsSubscriptionState({required bool isPremium, required SubscriptionTier tier}) async {
-    await analytics.setUserProperty(name: AnalyticsUserProperty.subscriptionTier.wireName, value: tier.name);
-    await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: isPremium ? '1' : '0');
+    await AnalyticsIdentitySync().sync(
+      loggedIn: app_state.prismUser.loggedIn,
+      userId: app_state.prismUser.id,
+      subscriptionTier: tier.name,
+      isPremium: isPremium,
+      sourceTag: 'purchases_service.entitlement_sync',
+    );
   }
 
   /// Checks canonical + grandfathered paid entitlements; updates local user state in local persistence.

@@ -103,6 +103,10 @@ Map<String, List<String>> analyticsEnumWireValues() => <String, List<String>>{
   'wall_open_entry': WallOpenEntryValue.values.map((value) => value.wireValue).toList(),
   'wall_id_kind': WallIdKindValue.values.map((value) => value.wireValue).toList(),
   'wall_open_error': WallOpenErrorValue.values.map((value) => value.wireValue).toList(),
+  'session_launch_type': SessionLaunchTypeValue.values.map((value) => value.wireValue).toList(),
+  'session_entry_source': SessionEntrySourceValue.values.map((value) => value.wireValue).toList(),
+  'session_exit_reason': SessionExitReasonValue.values.map((value) => value.wireValue).toList(),
+  'screen_exit_action': ScreenExitActionValue.values.map((value) => value.wireValue).toList(),
 };
 
 class ContentReportSubmitEvent extends AnalyticsEvent {
@@ -6467,5 +6471,116 @@ class PlaceAreaRolledBackEvent extends AnalyticsEvent {
   @override
   Map<String, Object?> toWireParameters() {
     return <String, Object?>{'changed': changed, 'hours_ago': hoursAgo};
+  }
+}
+
+class AppSessionStartEvent extends AnalyticsEvent {
+  const AppSessionStartEvent({
+    required this.launchType,
+    required this.entrySource,
+    required this.sessionNumber,
+    required this.daysSinceInstall,
+    this.daysSinceLastSession,
+  });
+
+  final SessionLaunchTypeValue launchType;
+  final SessionEntrySourceValue entrySource;
+  final int sessionNumber;
+  final int daysSinceInstall;
+  final int? daysSinceLastSession;
+
+  @override
+  String get eventName => 'app_session_start';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'launch_type': launchType.wireValue,
+      'entry_source': entrySource.wireValue,
+      'session_number': sessionNumber,
+      'days_since_install': daysSinceInstall,
+      if (daysSinceLastSession != null) 'days_since_last_session': daysSinceLastSession!,
+    };
+  }
+}
+
+class AppSessionEndEvent extends AnalyticsEvent {
+  const AppSessionEndEvent({
+    required this.durationMs,
+    this.segmentDurationMs,
+    this.endSequence,
+    required this.screensViewed,
+    required this.wallpapersViewed,
+    required this.wallpapersUsed,
+    required this.searchesCount,
+    required this.aiGenerationsCount,
+    required this.hadError,
+    required this.isBounce,
+    this.exitScreen,
+    required this.exitReason,
+  });
+
+  final int durationMs;
+  final int? segmentDurationMs;
+  final int? endSequence;
+  final int screensViewed;
+  final int wallpapersViewed;
+  final int wallpapersUsed;
+  final int searchesCount;
+  final int aiGenerationsCount;
+  final bool hadError;
+  final bool isBounce;
+  final String? exitScreen;
+  final SessionExitReasonValue exitReason;
+
+  @override
+  String get eventName => 'app_session_end';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'duration_ms': durationMs,
+      if (segmentDurationMs != null) 'segment_duration_ms': segmentDurationMs!,
+      if (endSequence != null) 'end_sequence': endSequence!,
+      'screens_viewed': screensViewed,
+      'wallpapers_viewed': wallpapersViewed,
+      'wallpapers_used': wallpapersUsed,
+      'searches_count': searchesCount,
+      'ai_generations_count': aiGenerationsCount,
+      'had_error': hadError ? 1 : 0,
+      'is_bounce': isBounce ? 1 : 0,
+      if (exitScreen != null) 'exit_screen': exitScreen!,
+      'exit_reason': exitReason.wireValue,
+    };
+  }
+}
+
+class ScreenDwellEvent extends AnalyticsEvent {
+  const ScreenDwellEvent({
+    required this.screenName,
+    this.screenClass,
+    required this.durationMs,
+    required this.exitAction,
+    this.nextScreenName,
+  });
+
+  final String screenName;
+  final String? screenClass;
+  final int durationMs;
+  final ScreenExitActionValue exitAction;
+  final String? nextScreenName;
+
+  @override
+  String get eventName => 'screen_dwell';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'screen_name': screenName,
+      if (screenClass != null) 'screen_class': screenClass!,
+      'duration_ms': durationMs,
+      'exit_action': exitAction.wireValue,
+      if (nextScreenName != null) 'next_screen_name': nextScreenName!,
+    };
   }
 }

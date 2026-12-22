@@ -5,6 +5,8 @@ abstract class AnalyticsProvider {
 
   Future<void> setUserProperty({required String name, String? value});
 
+  Future<void> setUserPropertyOnce({required String name, String? value});
+
   Future<void> logScreenView({
     required String screenName,
     String? screenClass,

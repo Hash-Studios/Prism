@@ -685,6 +685,44 @@ enum WallOpenErrorValue {
   String get wireValue => _snakeCase(name);
 }
 
+enum SessionLaunchTypeValue {
+  cold,
+  warm,
+  resumeRotated;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionEntrySourceValue {
+  launcher,
+  push,
+  deepLink,
+  widget,
+  shareIn,
+  quickAction;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionExitReasonValue {
+  background,
+  detached,
+  idleRotated;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum ScreenExitActionValue {
+  push,
+  pop,
+  replace,
+  remove,
+  background,
+  tabSwitch;
+
+  String get wireValue => _snakeCase(name);
+}
+
 String _snakeCase(String name) => name.replaceAllMapped(RegExp('[A-Z]'), (Match m) => '_${m[0]!.toLowerCase()}');
 
 PaywallResultValue paywallResultValueFromSdkName(String rawResult) {

@@ -8,6 +8,7 @@ class RecordingAnalyticsProvider implements AnalyticsProvider {
       <({String name, String? screenClass, Map<String, Object> parameters})>[];
   final List<String?> userIds = <String?>[];
   final Map<String, String?> userProperties = <String, String?>{};
+  final Map<String, String?> onceUserProperties = <String, String?>{};
 
   @override
   Future<void> logEvent({required String name, Map<String, Object> parameters = const <String, Object>{}}) async {
@@ -25,6 +26,12 @@ class RecordingAnalyticsProvider implements AnalyticsProvider {
   Future<void> setUserProperty({required String name, String? value}) async {
     calls.add('set_user_property');
     userProperties[name] = value;
+  }
+
+  @override
+  Future<void> setUserPropertyOnce({required String name, String? value}) async {
+    calls.add('set_user_property_once');
+    onceUserProperties[name] = value;
   }
 
   @override
