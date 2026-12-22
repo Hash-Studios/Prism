@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
@@ -150,6 +153,11 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
   LiveApplyOutcome? _screensSet;
   String? _screensSetOwner;
   StreamSubscription<Object?>? _session;
+  final DwellTracker _dwell = DwellTracker();
+  LiveWallpaperBloc? _bloc;
+  bool _applied = false;
+  bool _previewOpened = false;
+  WallpaperTarget? _confirmedTarget;
 
   bool get _ownsScreensSet => app_state.prismUser.loggedIn && _screensSetOwner == app_state.prismUser.id;
 
@@ -157,6 +165,7 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _dwell.start();
     if (getIt.isRegistered<SessionRepository>()) {
       String? previousOwner = app_state.prismUser.loggedIn ? app_state.prismUser.id : null;
       _session = getIt<SessionRepository>().watchCurrentUser().listen((user) {
@@ -168,7 +177,42 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bloc = context.read<LiveWallpaperBloc>();
+  }
+
+  LiveWallpaperStyleValue? _activeStyle() {
+    final LiveWallpaperState? state = _bloc?.state;
+    if (state == null) return null;
+    return switch (_mode) {
+      _LiveMode.photo => LiveWallpaperBloc.motionAnalytics(state.motionStyle),
+      _LiveMode.gradients => LiveWallpaperBloc.gradientAnalytics(state.gradientStyle),
+      _LiveMode.video => LiveWallpaperStyleValue.video,
+    };
+  }
+
+  @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    final String outcome = _applied
+        ? 'applied'
+        : _previewOpened
+        ? 'confirm_in_preview'
+        : 'abandoned';
+    unawaited(
+      analytics.track(
+        LiveWallpaperSessionEvent(
+          durationMs: durationMs,
+          applied: _applied,
+          mode: _mode.name,
+          style: _activeStyle(),
+          confirmedTarget: _confirmedTarget,
+          abandoned: !_applied && !_previewOpened,
+          outcome: outcome,
+        ),
+      ),
+    );
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_session?.cancel());
     super.dispose();
@@ -177,6 +221,7 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
   /// An unlock may have ended, or been bought on another device, while the app was away.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _dwell.onLifecycleChanged(state);
     if (state != AppLifecycleState.resumed) return;
     if (_screensSet != null && !_ownsScreensSet) setState(() => _screensSet = null);
     context.read<LiveWallpaperBloc>()
@@ -201,11 +246,18 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
   Future<void> _onOutcome(BuildContext context, LiveApplyOutcome outcome) async {
     final LiveWallpaperBloc bloc = context.read<LiveWallpaperBloc>()..add(const LiveWallpaperEvent.outcomeHandled());
     if (outcome.screens != null) {
+      _applied = true;
+      _confirmedTarget = outcome.target;
       setState(() {
         _screensSet = outcome;
         _screensSetOwner = app_state.prismUser.id;
       });
       return;
+    }
+    if (outcome.status == LiveApplyStatus.applied) {
+      _applied = true;
+    } else if (outcome.status == LiveApplyStatus.confirmInPreview) {
+      _previewOpened = true;
     }
     switch (outcome.status) {
       case LiveApplyStatus.cancelled:

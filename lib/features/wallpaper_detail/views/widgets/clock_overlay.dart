@@ -314,6 +314,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   String get _wallKey => widget.wallpaperId ?? widget.link;
 
+  String? get _analyticsWallId => ReadabilityTips.sanitizeItemId(widget.wallpaperId);
+
   /// True when this screen can apply a fix: Set renders it on Android, Save stores it on iOS.
   bool get _canFix => hideSetWallpaperUi ? widget.saveAction != null : widget.request?.onApplyFixes != null;
 
@@ -559,6 +561,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
         key,
         () => decodeForFrame(provider, frameHeight * 2),
         tint: _tint,
+        surface: 'clock_overlay',
+        itemId: _analyticsWallId,
       );
       if (!mounted || generation != _inputGeneration || _completed || timer.elapsed > ReadabilityTips.budget) return;
       setState(() => _readability = result);
@@ -579,7 +583,14 @@ class _ClockOverlayState extends State<ClockOverlay> {
   void _trackTipShown(ReadabilityZone zone) {
     if (!_tipsTracked.add(zone)) return;
     ReadabilityTips.instance.markShown(_wallKey);
-    analytics.track(ReadabilityTipShownEvent(zone: zone));
+    analytics.track(
+      ReadabilityTipShownEvent(
+        zone: zone,
+        surface: 'clock_overlay',
+        itemId: _analyticsWallId,
+        suggestedFixKind: _readability?[zone]?.fix,
+      ),
+    );
   }
 
   Future<void> _openFix(ReadabilityZone zone) async {
@@ -597,12 +608,19 @@ class _ClockOverlayState extends State<ClockOverlay> {
         tint: _tint,
       ),
       fix,
+      surface: 'clock_overlay',
     );
     if (!mounted || _completed || generation != _inputGeneration) return;
-    if (apply == false) analytics.track(ReadabilityFixKeptEvent(zone: zone));
+    if (apply == false) {
+      analytics.track(
+        ReadabilityFixKeptEvent(zone: zone, surface: 'clock_overlay', itemId: _analyticsWallId, suggestedFixKind: kind),
+      );
+    }
     if (apply != true) return;
     if (await _applyFixes(<ReadabilityFix>[..._fixes, fix])) {
-      analytics.track(ReadabilityFixAppliedEvent(zone: zone, fixKind: kind));
+      analytics.track(
+        ReadabilityFixAppliedEvent(zone: zone, fixKind: kind, surface: 'clock_overlay', itemId: _analyticsWallId),
+      );
     }
   }
 

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -15,7 +17,9 @@ import 'package:async_wallpaper/src/wallpaper_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../../support/fake_app_analytics.dart';
 import '../../../support/profile_user_fixture.dart';
 import '../../../support/wait_for_real_io.dart';
 
@@ -611,4 +615,132 @@ void main() {
     expect(requestsBeforeCrop, 2);
     await tester.pump(const Duration(seconds: 1));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('set with phone records success outcome and applied session instead of abandon', (tester) async {
+    AnalyticsRuntime.reset();
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+
+    final _LockRefusingClient client = _LockRefusingClient();
+    const MethodChannel cropChannel = MethodChannel('prism/wallpaper_crop');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      cropChannel,
+      (_) async => 'content://com.hash.prism.wallpaper_crop/wallpaper_crop/edit.png',
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(cropChannel, null));
+
+    await _startLockFailure(tester, client);
+    await _openPhoneFallback(tester);
+    await waitForRealIo(
+      tester,
+      () => client.requests.any((request) => request.strategy == aw.WallpaperApplyStrategy.systemCropper),
+      reason: 'phone fallback cropper request',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+
+    final List<WallpaperFilterActionOutcomeEvent> outcomes = analytics.events
+        .whereType<WallpaperFilterActionOutcomeEvent>()
+        .where((event) => event.action == 'set')
+        .toList();
+    expect(outcomes.map((event) => event.result), <EventResultValue>[
+      EventResultValue.failure,
+      EventResultValue.success,
+    ]);
+    final WallpaperFilterSessionEvent session = analytics.events.whereType<WallpaperFilterSessionEvent>().single;
+    expect(session.applied, isTrue);
+    expect(session.cancelled, isFalse);
+    expect(session.action, 'set');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('editor download omits item_id when the edited file has no resolved wall id', (tester) async {
+    AnalyticsRuntime.reset();
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+
+    final Directory directory = Directory.systemTemp.createTempSync('wallpaper_filter_dl_id_');
+    final File source = File('${directory.path}/source.img')..writeAsBytesSync((await tester.runAsync(_smallPng))!);
+    addTearDown(() => directory.deleteSync(recursive: true));
+    app_state.prismUser = profileUser(premium: true);
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    const MethodChannel pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
+    const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProviderChannel, (_) async => directory.path);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProviderChannel, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null);
+    });
+    const String channelName = 'dev.flutter.pigeon.Prism.PrismMediaHostApi.saveMedia';
+    tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+      channelName,
+      (_) async => PrismMediaHostApi.pigeonChannelCodec.encodeMessage(<Object?>[OperationResult(success: true)]),
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMessageHandler(channelName, null));
+
+    await tester.pumpWidget(_screenHost(source.path));
+    await _waitForReady(tester);
+    await tester.tap(find.byTooltip('Download'));
+    await waitForRealIo(
+      tester,
+      () => analytics.events.whereType<DownloadWallpaperEvent>().isNotEmpty,
+      reason: 'download event tracked',
+    );
+
+    final DownloadWallpaperEvent download = analytics.events.whereType<DownloadWallpaperEvent>().single;
+    expect(download.itemId, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('dismissed share sheet is logged as cancelled rather than success', (tester) async {
+    AnalyticsRuntime.reset();
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+
+    final Future<ShareResult> Function(ShareParams) originalShare = WallpaperFilterScreen.share;
+    WallpaperFilterScreen.share = (_) async => const ShareResult('', ShareResultStatus.dismissed);
+    addTearDown(() => WallpaperFilterScreen.share = originalShare);
+
+    final Directory directory = Directory.systemTemp.createTempSync('wallpaper_filter_share_dismiss_');
+    final File source = File('${directory.path}/source.png')..writeAsBytesSync((await tester.runAsync(_smallPng))!);
+    addTearDown(() => directory.deleteSync(recursive: true));
+    app_state.prismUser = profileUser(premium: true);
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    const MethodChannel pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
+    const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProviderChannel, (_) async => directory.path);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProviderChannel, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null);
+    });
+
+    await tester.pumpWidget(_screenHost(source.path));
+    await _waitForReady(tester);
+    await tester.tap(find.byTooltip('Share'));
+    await waitForRealIo(
+      tester,
+      () => analytics.events.whereType<WallpaperFilterActionOutcomeEvent>().isNotEmpty,
+      reason: 'share outcome tracked',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+
+    final WallpaperFilterActionOutcomeEvent outcome = analytics.events
+        .whereType<WallpaperFilterActionOutcomeEvent>()
+        .single;
+    expect(outcome.action, 'share');
+    expect(outcome.result, EventResultValue.cancelled);
+    expect(outcome.reason, 'user_cancelled');
+    final WallpaperFilterSessionEvent session = analytics.events.whereType<WallpaperFilterSessionEvent>().single;
+    expect(session.applied, isFalse);
+    expect(session.cancelled, isTrue);
+    expect(session.action, 'abandon');
+  });
 }

@@ -149,7 +149,7 @@ return proLapseAcknowledged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult Function( DayNightSlot slot,  DayNightWall wall)?  wallPicked,TResult Function( DayNightSlot slot,  List<ReadabilityFix> fixes)?  fixesChanged,TResult Function( DayNightWall day,  DayNightWall night)?  variantsPicked,TResult Function( DayTime dayStart,  DayTime nightStart)?  timesChanged,TResult Function( WallpaperTarget target)?  targetChanged,TResult Function( bool enabled)?  toggled,TResult Function()?  retryPressed,TResult Function()?  proLapseAcknowledged,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult Function( DayNightSlot slot,  DayNightWall wall)?  wallPicked,TResult Function( DayNightSlot slot,  List<ReadabilityFix> fixes)?  fixesChanged,TResult Function( DayNightWall day,  DayNightWall night)?  variantsPicked,TResult Function( DayTime dayStart,  DayTime nightStart)?  timesChanged,TResult Function( WallpaperTarget target)?  targetChanged,TResult Function( bool enabled,  AutomationDisableReasonValue? disableReason)?  toggled,TResult Function()?  retryPressed,TResult Function()?  proLapseAcknowledged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _EntitlementChanged() when entitlementChanged != null:
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _WallPicked() when wallPicked != null:
@@ -158,7 +158,7 @@ return fixesChanged(_that.slot,_that.fixes);case _VariantsPicked() when variants
 return variantsPicked(_that.day,_that.night);case _TimesChanged() when timesChanged != null:
 return timesChanged(_that.dayStart,_that.nightStart);case _TargetChanged() when targetChanged != null:
 return targetChanged(_that.target);case _Toggled() when toggled != null:
-return toggled(_that.enabled);case _RetryPressed() when retryPressed != null:
+return toggled(_that.enabled,_that.disableReason);case _RetryPressed() when retryPressed != null:
 return retryPressed();case _ProLapseAcknowledged() when proLapseAcknowledged != null:
 return proLapseAcknowledged();case _:
   return orElse();
@@ -178,7 +178,7 @@ return proLapseAcknowledged();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool isPro,  String userId,  DateTime? passUntil)  entitlementChanged,required TResult Function( DayNightSlot slot,  DayNightWall wall)  wallPicked,required TResult Function( DayNightSlot slot,  List<ReadabilityFix> fixes)  fixesChanged,required TResult Function( DayNightWall day,  DayNightWall night)  variantsPicked,required TResult Function( DayTime dayStart,  DayTime nightStart)  timesChanged,required TResult Function( WallpaperTarget target)  targetChanged,required TResult Function( bool enabled)  toggled,required TResult Function()  retryPressed,required TResult Function()  proLapseAcknowledged,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool isPro,  String userId,  DateTime? passUntil)  entitlementChanged,required TResult Function( DayNightSlot slot,  DayNightWall wall)  wallPicked,required TResult Function( DayNightSlot slot,  List<ReadabilityFix> fixes)  fixesChanged,required TResult Function( DayNightWall day,  DayNightWall night)  variantsPicked,required TResult Function( DayTime dayStart,  DayTime nightStart)  timesChanged,required TResult Function( WallpaperTarget target)  targetChanged,required TResult Function( bool enabled,  AutomationDisableReasonValue? disableReason)  toggled,required TResult Function()  retryPressed,required TResult Function()  proLapseAcknowledged,}) {final _that = this;
 switch (_that) {
 case _EntitlementChanged():
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _WallPicked():
@@ -187,7 +187,7 @@ return fixesChanged(_that.slot,_that.fixes);case _VariantsPicked():
 return variantsPicked(_that.day,_that.night);case _TimesChanged():
 return timesChanged(_that.dayStart,_that.nightStart);case _TargetChanged():
 return targetChanged(_that.target);case _Toggled():
-return toggled(_that.enabled);case _RetryPressed():
+return toggled(_that.enabled,_that.disableReason);case _RetryPressed():
 return retryPressed();case _ProLapseAcknowledged():
 return proLapseAcknowledged();case _:
   throw StateError('Unexpected subclass');
@@ -206,7 +206,7 @@ return proLapseAcknowledged();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult? Function( DayNightSlot slot,  DayNightWall wall)?  wallPicked,TResult? Function( DayNightSlot slot,  List<ReadabilityFix> fixes)?  fixesChanged,TResult? Function( DayNightWall day,  DayNightWall night)?  variantsPicked,TResult? Function( DayTime dayStart,  DayTime nightStart)?  timesChanged,TResult? Function( WallpaperTarget target)?  targetChanged,TResult? Function( bool enabled)?  toggled,TResult? Function()?  retryPressed,TResult? Function()?  proLapseAcknowledged,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult? Function( DayNightSlot slot,  DayNightWall wall)?  wallPicked,TResult? Function( DayNightSlot slot,  List<ReadabilityFix> fixes)?  fixesChanged,TResult? Function( DayNightWall day,  DayNightWall night)?  variantsPicked,TResult? Function( DayTime dayStart,  DayTime nightStart)?  timesChanged,TResult? Function( WallpaperTarget target)?  targetChanged,TResult? Function( bool enabled,  AutomationDisableReasonValue? disableReason)?  toggled,TResult? Function()?  retryPressed,TResult? Function()?  proLapseAcknowledged,}) {final _that = this;
 switch (_that) {
 case _EntitlementChanged() when entitlementChanged != null:
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _WallPicked() when wallPicked != null:
@@ -215,7 +215,7 @@ return fixesChanged(_that.slot,_that.fixes);case _VariantsPicked() when variants
 return variantsPicked(_that.day,_that.night);case _TimesChanged() when timesChanged != null:
 return timesChanged(_that.dayStart,_that.nightStart);case _TargetChanged() when targetChanged != null:
 return targetChanged(_that.target);case _Toggled() when toggled != null:
-return toggled(_that.enabled);case _RetryPressed() when retryPressed != null:
+return toggled(_that.enabled,_that.disableReason);case _RetryPressed() when retryPressed != null:
 return retryPressed();case _ProLapseAcknowledged() when proLapseAcknowledged != null:
 return proLapseAcknowledged();case _:
   return null;
@@ -679,10 +679,11 @@ as WallpaperTarget,
 
 
 class _Toggled with DiagnosticableTreeMixin implements DayNightEvent {
-  const _Toggled(this.enabled);
+  const _Toggled(this.enabled, {this.disableReason});
   
 
  final  bool enabled;
+ final  AutomationDisableReasonValue? disableReason;
 
 /// Create a copy of DayNightEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -695,21 +696,21 @@ _$ToggledCopyWith<_Toggled> get copyWith => __$ToggledCopyWithImpl<_Toggled>(thi
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   properties
     ..add(DiagnosticsProperty('type', 'DayNightEvent.toggled'))
-    ..add(DiagnosticsProperty('enabled', enabled));
+    ..add(DiagnosticsProperty('enabled', enabled))..add(DiagnosticsProperty('disableReason', disableReason));
 }
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Toggled&&(identical(other.enabled, enabled) || other.enabled == enabled));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Toggled&&(identical(other.enabled, enabled) || other.enabled == enabled)&&(identical(other.disableReason, disableReason) || other.disableReason == disableReason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,enabled);
+int get hashCode => Object.hash(runtimeType,enabled,disableReason);
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'DayNightEvent.toggled(enabled: $enabled)';
+  return 'DayNightEvent.toggled(enabled: $enabled, disableReason: $disableReason)';
 }
 
 
@@ -720,7 +721,7 @@ abstract mixin class _$ToggledCopyWith<$Res> implements $DayNightEventCopyWith<$
   factory _$ToggledCopyWith(_Toggled value, $Res Function(_Toggled) _then) = __$ToggledCopyWithImpl;
 @useResult
 $Res call({
- bool enabled
+ bool enabled, AutomationDisableReasonValue? disableReason
 });
 
 
@@ -737,10 +738,11 @@ class __$ToggledCopyWithImpl<$Res>
 
 /// Create a copy of DayNightEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? enabled = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? enabled = null,Object? disableReason = freezed,}) {
   return _then(_Toggled(
 null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,disableReason: freezed == disableReason ? _self.disableReason : disableReason // ignore: cast_nullable_to_non_nullable
+as AutomationDisableReasonValue?,
   ));
 }
 

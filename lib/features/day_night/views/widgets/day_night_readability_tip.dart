@@ -100,11 +100,16 @@ class _DayNightReadabilityTipState extends State<DayNightReadabilityTip> {
         clockText: _clockText.toARGB32(),
         frameHeight: frameHeight,
       );
-      final Map<ReadabilityZone, ReadabilityResult> result =
-          await (DayNightReadabilityTip.checkOverride ?? ReadabilityTips.instance.check)(
-            key,
-            () => decodeForFrame(provider, frameHeight * 2),
-          );
+      final Future<Map<ReadabilityZone, ReadabilityResult>> Function(ReadabilityKey, Future<ui.Image> Function())?
+      override = DayNightReadabilityTip.checkOverride;
+      final Map<ReadabilityZone, ReadabilityResult> result = override != null
+          ? await override(key, () => decodeForFrame(provider, frameHeight * 2))
+          : await ReadabilityTips.instance.check(
+              key,
+              () => decodeForFrame(provider, frameHeight * 2),
+              surface: 'day_night',
+              itemId: widget.wall.id,
+            );
       if (mounted && generation == _generation) setState(() => _result = result);
     } catch (error, stackTrace) {
       logger.w('Day and night: readability check failed', error: error, stackTrace: stackTrace);
@@ -127,10 +132,19 @@ class _DayNightReadabilityTipState extends State<DayNightReadabilityTip> {
     return null;
   }
 
+  String? get _analyticsWallId => ReadabilityTips.sanitizeItemId(widget.wall.id);
+
   void _track(ReadabilityZone zone) {
     if (!_tracked.add(zone)) return;
     ReadabilityTips.instance.markShown(widget.wall.id);
-    analytics.track(ReadabilityTipShownEvent(zone: zone));
+    analytics.track(
+      ReadabilityTipShownEvent(
+        zone: zone,
+        surface: 'day_night',
+        itemId: _analyticsWallId,
+        suggestedFixKind: _result?[zone]?.fix,
+      ),
+    );
   }
 
   Future<void> _open(ReadabilityZone zone) async {
@@ -138,17 +152,21 @@ class _DayNightReadabilityTipState extends State<DayNightReadabilityTip> {
     if (kind == null) return;
     final int generation = _generation;
     final String wallId = widget.wall.id;
+    final String? analyticsWallId = _analyticsWallId;
     final DayNightSlot slot = widget.slot;
     final WallpaperTarget target = widget.target;
     final ReadabilityFix fix = ReadabilityFix(zone, kind);
     final DayNightBloc bloc = context.read<DayNightBloc>();
-    final Future<bool?> Function(BuildContext, ReadabilityPreviewSource, ReadabilityFix) showSheet =
-        DayNightReadabilityTip.sheetOverride ?? showReadabilityFixSheet;
-    final bool? apply = await showSheet(
-      context,
-      ReadabilityPreviewSource(provider: _provider, screen: MediaQuery.sizeOf(context), textColor: _clockText),
-      fix,
+    final Future<bool?> Function(BuildContext, ReadabilityPreviewSource, ReadabilityFix)? override =
+        DayNightReadabilityTip.sheetOverride;
+    final ReadabilityPreviewSource source = ReadabilityPreviewSource(
+      provider: _provider,
+      screen: MediaQuery.sizeOf(context),
+      textColor: _clockText,
     );
+    final bool? apply = override != null
+        ? await override(context, source, fix)
+        : await showReadabilityFixSheet(context, source, fix, surface: 'day_night');
     if (!mounted ||
         generation != _generation ||
         wallId != widget.wall.id ||
@@ -156,10 +174,16 @@ class _DayNightReadabilityTipState extends State<DayNightReadabilityTip> {
         target != widget.target) {
       return;
     }
-    if (apply == false) analytics.track(ReadabilityFixKeptEvent(zone: zone));
+    if (apply == false) {
+      analytics.track(
+        ReadabilityFixKeptEvent(zone: zone, surface: 'day_night', itemId: analyticsWallId, suggestedFixKind: kind),
+      );
+    }
     if (apply != true) return;
     bloc.add(DayNightEvent.fixesChanged(slot, <ReadabilityFix>[...widget.wall.fixes, fix]));
-    analytics.track(ReadabilityFixAppliedEvent(zone: zone, fixKind: kind));
+    analytics.track(
+      ReadabilityFixAppliedEvent(zone: zone, fixKind: kind, surface: 'day_night', itemId: analyticsWallId),
+    );
   }
 
   @override

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -10,9 +14,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Where a wall is from and where the credit opens, at the start of the info panel.
 class WallCreditRow extends StatelessWidget {
-  const WallCreditRow({super.key, required this.credit});
+  const WallCreditRow({super.key, required this.credit, this.itemId});
 
   final WallCredit credit;
+  final String? itemId;
 
   @override
   Widget build(BuildContext context) {
@@ -62,12 +67,22 @@ class WallCreditRow extends StatelessWidget {
   Future<void> _open(BuildContext context) async {
     final String? profileUid = credit.profileUid;
     if (profileUid != null) {
+      unawaited(
+        analytics.track(
+          CreatorAttributionTappedEvent(itemId: itemId, provenance: credit.provenance.name, target: 'profile'),
+        ),
+      );
       PrismHaptics.tap();
       context.router.push(ProfileRoute(profileIdentifier: profileUid));
       return;
     }
     final Uri? externalUrl = credit.externalUrl;
     if (externalUrl == null) return;
+    unawaited(
+      analytics.track(
+        CreatorAttributionTappedEvent(itemId: itemId, provenance: credit.provenance.name, target: 'external'),
+      ),
+    );
     final bool ok = await launchUrl(externalUrl, mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) toasts.error(context.l10n.wallpaperProfileOpenError);
   }

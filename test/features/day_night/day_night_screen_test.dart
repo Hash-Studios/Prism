@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -203,7 +204,11 @@ void main() {
     await tester.tap(find.text('Turn off auto-rotate'));
     await tester.pumpAndSettle();
 
-    verify(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false))).called(1);
+    verify(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).called(1);
     verifyNever(() => bloc.add(const DayNightEvent.toggled(true)));
 
     states.add(AutoRotateState.initial());
@@ -224,7 +229,11 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false)));
+    verifyNever(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    );
     verifyNever(() => bloc.add(const DayNightEvent.toggled(true)));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 

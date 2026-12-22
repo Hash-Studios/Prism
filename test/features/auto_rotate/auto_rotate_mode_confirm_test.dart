@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
@@ -64,8 +65,16 @@ void main() {
 
     expect(results, <bool>[true]);
     expect(find.text('Turn off Day and night?'), findsNothing);
-    verifyNever(() => dayNightBloc.add(const DayNightEvent.toggled(false)));
-    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false)));
+    verifyNever(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    );
+    verifyNever(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    );
   });
 
   testWidgets('playlist mode with Day and night on asks, and confirm turns it off and returns true', (tester) async {
@@ -73,7 +82,11 @@ void main() {
     final StreamController<DayNightState> states = StreamController<DayNightState>();
     addTearDown(states.close);
     whenListen(dayNightBloc, states.stream, initialState: DayNightState(pair: _enabledPair));
-    when(() => dayNightBloc.add(const DayNightEvent.toggled(false))).thenAnswer((_) {
+    when(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).thenAnswer((_) {
       states.add(DayNightState(pair: _enabledPair.copyWith(enabled: false)));
     });
     await pumpHarness(tester, mode: AutoRotateMode.playlist, results: results);
@@ -90,7 +103,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(results, <bool>[true]);
-    verify(() => dayNightBloc.add(const DayNightEvent.toggled(false))).called(1);
+    verify(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).called(1);
   });
 
   testWidgets('playlist mode waits for Day and night to stop before allowing the new mode', (tester) async {
@@ -98,14 +115,22 @@ void main() {
     final StreamController<DayNightState> states = StreamController<DayNightState>();
     addTearDown(states.close);
     whenListen(dayNightBloc, states.stream, initialState: DayNightState(pair: _enabledPair));
-    when(() => dayNightBloc.add(const DayNightEvent.toggled(false))).thenAnswer((_) {});
+    when(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).thenAnswer((_) {});
     await pumpHarness(tester, mode: AutoRotateMode.playlist, results: results);
 
     await tapGo(tester);
     await tester.tap(find.text('Turn off Day and night'));
     await tester.pump();
 
-    verify(() => dayNightBloc.add(const DayNightEvent.toggled(false))).called(1);
+    verify(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).called(1);
     expect(results, isEmpty);
 
     states.add(DayNightState(pair: _enabledPair.copyWith(enabled: false)));
@@ -124,7 +149,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(results, <bool>[false]);
-    verifyNever(() => dayNightBloc.add(const DayNightEvent.toggled(false)));
+    verifyNever(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    );
   });
 
   testWidgets('confirm accepts a playlist that stopped while the sheet was open', (tester) async {
@@ -145,7 +174,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(results, <bool>[true]);
-    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false)));
+    verifyNever(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    );
   });
 
   testWidgets('failed playlist stop refuses the new mode instead of waiting forever', (tester) async {
@@ -157,7 +190,11 @@ void main() {
       states.stream,
       initialState: AutoRotateState.initial().copyWith(config: const AutoRotateConfig(enabled: true)),
     );
-    when(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false))).thenAnswer((_) {
+    when(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).thenAnswer((_) {
       states.add(
         AutoRotateState.initial().copyWith(status: const AutoRotateStatus(isRunning: true, lastError: 'Stop failed')),
       );
@@ -176,7 +213,11 @@ void main() {
     final StreamController<DayNightState> states = StreamController<DayNightState>();
     addTearDown(states.close);
     whenListen(dayNightBloc, states.stream, initialState: DayNightState(pair: _enabledPair));
-    when(() => dayNightBloc.add(const DayNightEvent.toggled(false))).thenAnswer((_) {
+    when(
+      () => dayNightBloc.add(
+        const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).thenAnswer((_) {
       states.add(DayNightState(pair: _enabledPair, issue: DayNightIssue.offlineCopyFailed));
     });
     await pumpHarness(tester, mode: AutoRotateMode.playlist, results: results);
@@ -197,7 +238,11 @@ void main() {
       states.stream,
       initialState: AutoRotateState.initial().copyWith(status: const AutoRotateStatus(isRunning: true)),
     );
-    when(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false))).thenAnswer((_) {
+    when(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).thenAnswer((_) {
       states.add(AutoRotateState.initial());
     });
     await pumpHarness(tester, mode: AutoRotateMode.dayNight, results: results);
@@ -210,7 +255,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(results, <bool>[true]);
-    verify(() => autoRotateBloc.add(const AutoRotateEvent.toggled(false))).called(1);
+    verify(
+      () => autoRotateBloc.add(
+        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+      ),
+    ).called(1);
   });
 }
 

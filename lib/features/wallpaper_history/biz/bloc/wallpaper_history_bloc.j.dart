@@ -69,6 +69,7 @@ class WallpaperHistoryBloc extends Bloc<WallpaperHistoryEvent, WallpaperHistoryS
     items: mergeHistoryRows(_store.items(), _synced.items()),
     viewed: _viewed.items(),
     viewingHistoryOn: _viewed.enabled,
+    loaded: true,
   );
 
   /// Restores [item], even when the history page's bloc has already been disposed.

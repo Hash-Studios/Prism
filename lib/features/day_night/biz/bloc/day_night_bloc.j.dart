@@ -28,6 +28,7 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
           final DayNightWall? wall = state.pair.wallFor(event.slot);
           if (wall == null) return;
           final DayNightWall fixed = wall.withFixes(event.fixes);
+          unawaited(analytics.track(const DayNightConfigChangedEvent(field: 'fixes')));
           await _applyChange(
             event.slot == DayNightSlot.day ? state.pair.copyWith(day: fixed) : state.pair.copyWith(night: fixed),
             emit,
@@ -36,8 +37,15 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
         variantsPicked: (event) =>
             _applyChange(state.pair.copyWith(day: event.day, night: event.night, fromVariants: true), emit),
         timesChanged: (event) => _onTimesChanged(event, emit),
-        targetChanged: (event) => _applyChange(state.pair.copyWith(target: event.target), emit),
-        toggled: (event) => event.enabled ? _enable(emit) : _turnOff(emit),
+        targetChanged: (event) async {
+          if (event.target != state.pair.target) {
+            unawaited(analytics.track(DayNightConfigChangedEvent(field: 'target', target: event.target)));
+          }
+          await _applyChange(state.pair.copyWith(target: event.target), emit);
+        },
+        toggled: (event) => event.enabled
+            ? _enable(emit)
+            : _turnOff(emit, reason: event.disableReason ?? AutomationDisableReasonValue.userToggled),
         retryPressed: (event) => _enable(emit),
         proLapseAcknowledged: (event) async => emit(state.copyWith(proLapsed: false)),
       ),
@@ -46,6 +54,9 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
   }
 
   final DayNightRepository _repository;
+
+  static String _issueWire(DayNightIssue issue) =>
+      issue.name.replaceAllMapped(RegExp('[A-Z]'), (Match m) => '_${m.group(0)!.toLowerCase()}');
 
   @visibleForTesting
   DateTime Function() clock = DateTime.now;
@@ -158,9 +169,19 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
   Future<void> _onTimesChanged(_TimesChanged event, Emitter<DayNightState> emit) async {
     final DayNightTimes? times = DayNightTimes.tryCreate(event.dayStart, event.nightStart);
     if (times == null) {
+      unawaited(analytics.track(DayNightIssueShownEvent(issue: _issueWire(DayNightIssue.timesEqual))));
       emit(state.copyWith(issue: DayNightIssue.timesEqual));
       return;
     }
+    unawaited(
+      analytics.track(
+        DayNightConfigChangedEvent(
+          field: 'schedule',
+          dayStartMinutes: times.dayStart.minutes,
+          nightStartMinutes: times.nightStart.minutes,
+        ),
+      ),
+    );
     await _applyChange(state.pair.copyWith(times: times), emit);
   }
 
@@ -200,20 +221,31 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
     await _repository.save(off, ownerId: owner);
     if (!_ownsCurrentUser(owner)) return;
     emit(state.copyWith(pair: off, preparing: false, issue: issue));
-    analytics.track(const DayNightDisabledEvent());
+    unawaited(analytics.track(DayNightIssueShownEvent(issue: _issueWire(issue))));
+    analytics.track(
+      DayNightDisabledEvent(reason: AutomationDisableReasonValue.publishFailed, issue: _issueWire(issue)),
+    );
   }
 
   Future<void> _enable(Emitter<DayNightState> emit) async {
     if (!state.isPro || state.userId.isEmpty || !_ownsCurrentUser(state.userId)) return;
     if (!state.pair.isComplete) {
+      unawaited(analytics.track(DayNightIssueShownEvent(issue: _issueWire(DayNightIssue.needsBothWalls))));
       emit(state.copyWith(issue: DayNightIssue.needsBothWalls));
       return;
     }
     final DayNightPair on = state.pair.copyWith(enabled: true);
     emit(state.copyWith(preparing: true, issue: null));
+    final Stopwatch publishTimer = Stopwatch()..start();
     final DayNightIssue? issue = await _publish(on, ownerId: state.userId);
+    publishTimer.stop();
     if (!_ownsCurrentUser(state.userId)) return;
     if (issue != null) {
+      unawaited(
+        analytics.track(
+          DayNightIssueShownEvent(issue: _issueWire(issue), publishDurationMs: publishTimer.elapsedMilliseconds),
+        ),
+      );
       emit(state.copyWith(preparing: false, issue: issue));
       return;
     }
@@ -229,12 +261,30 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
       );
       await _unpublishQuietly();
       if (!_ownsCurrentUser(state.userId)) return;
+      unawaited(
+        analytics.track(
+          DayNightIssueShownEvent(
+            issue: _issueWire(DayNightIssue.offlineCopyFailed),
+            publishDurationMs: publishTimer.elapsedMilliseconds,
+          ),
+        ),
+      );
       emit(state.copyWith(preparing: false, issue: DayNightIssue.offlineCopyFailed));
       return;
     }
     if (!_ownsCurrentUser(state.userId)) return;
     emit(state.copyWith(pair: on, preparing: false, issue: null));
-    analytics.track(DayNightEnabledEvent(target: on.target, fromVariants: on.fromVariants));
+    final bool hasFixes = (on.day?.fixes.isNotEmpty ?? false) || (on.night?.fixes.isNotEmpty ?? false);
+    analytics.track(
+      DayNightEnabledEvent(
+        target: on.target,
+        fromVariants: on.fromVariants,
+        publishDurationMs: publishTimer.elapsedMilliseconds,
+        hasReadabilityFixes: hasFixes,
+        dayStartMinutes: on.times.dayStart.minutes,
+        nightStartMinutes: on.times.nightStart.minutes,
+      ),
+    );
   }
 
   /// Null when the offline copies are ready, otherwise the issue to show.
@@ -251,7 +301,7 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
     }
   }
 
-  Future<void> _turnOff(Emitter<DayNightState> emit) async {
+  Future<void> _turnOff(Emitter<DayNightState> emit, {required AutomationDisableReasonValue reason}) async {
     final String owner = state.userId;
     if (owner.isNotEmpty && !_ownsCurrentUser(owner)) return;
     await _unpublishQuietly();
@@ -262,7 +312,7 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
       if (!_ownsCurrentUser(owner)) return;
     }
     emit(state.copyWith(pair: off, issue: null));
-    analytics.track(const DayNightDisabledEvent());
+    analytics.track(DayNightDisabledEvent(reason: reason));
   }
 
   /// Turns the feature off because Pro ended. [notice] shows the lapse message, which only a returning user needs.
@@ -274,7 +324,7 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
     await _repository.save(off, ownerId: state.userId);
     if (!_ownsCurrentUser(state.userId)) return;
     emit(state.copyWith(pair: off, isPro: false, proLapsed: notice));
-    analytics.track(const DayNightDisabledEvent());
+    analytics.track(const DayNightDisabledEvent(reason: AutomationDisableReasonValue.proLapsed));
   }
 
   Future<void> _unpublishQuietly() async {

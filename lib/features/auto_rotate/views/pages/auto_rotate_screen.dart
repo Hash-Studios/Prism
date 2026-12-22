@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -182,6 +184,7 @@ class _AutoRotateScreenState extends State<AutoRotateScreen> {
         ),
       );
     } catch (_) {
+      unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'init_failed')));
       if (mounted) setState(() => _initializationFailed = true);
     }
   }
@@ -324,9 +327,30 @@ class _ProPrompt extends StatefulWidget {
 class _ProPromptState extends State<_ProPrompt> {
   bool _buying = false;
 
-  Future<void> _buyPass() async {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.gateShown, cost: CoinPolicy.autoRotatePass7d),
+      ),
+    );
+  }
+
+  Future<void> _buyPass({bool fromSignIn = false}) async {
+    if (!fromSignIn) {
+      unawaited(
+        analytics.track(
+          AutoRotatePassActionEvent(
+            action: AutoRotatePassActionKindValue.passTapped,
+            cost: CoinPolicy.autoRotatePass7d,
+          ),
+        ),
+      );
+    }
     if (!app_state.prismUser.loggedIn) {
-      googleSignInPopUp(context, () => unawaited(_buyPass()));
+      unawaited(analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.signInPrompted)));
+      googleSignInPopUp(context, () => unawaited(_buyPass(fromSignIn: true)));
       return;
     }
     if (_buying) return;
@@ -338,6 +362,14 @@ class _ProPromptState extends State<_ProPrompt> {
     if (!mounted) return;
     setState(() => _buying = false);
     if (result.success) {
+      unawaited(
+        analytics.track(
+          AutoRotatePassActionEvent(
+            action: AutoRotatePassActionKindValue.passPurchased,
+            cost: CoinPolicy.autoRotatePass7d,
+          ),
+        ),
+      );
       context.read<AutoRotateBloc>().add(
         AutoRotateEvent.entitlementChanged(
           isPro: true,
@@ -347,8 +379,24 @@ class _ProPromptState extends State<_ProPrompt> {
       );
       toasts.success(context.l10n.wallpaperAutoRotatePassEnabled);
     } else if (result.insufficientBalance) {
+      unawaited(
+        analytics.track(
+          AutoRotatePassActionEvent(
+            action: AutoRotatePassActionKindValue.passShortfall,
+            cost: CoinPolicy.autoRotatePass7d,
+          ),
+        ),
+      );
       showCoinShortfall(context, message: context.l10n.wallpaperInsufficientCoins, source: 'auto_rotate');
     } else {
+      unawaited(
+        analytics.track(
+          AutoRotatePassActionEvent(
+            action: AutoRotatePassActionKindValue.passFailed,
+            cost: CoinPolicy.autoRotatePass7d,
+          ),
+        ),
+      );
       toasts.error(context.l10n.wallpaperAutoRotateUnlockError);
     }
   }
@@ -389,6 +437,9 @@ class _ProPromptState extends State<_ProPrompt> {
                 expand: true,
                 variant: PrismButtonVariant.ghost,
                 onPressed: () {
+                  unawaited(
+                    analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.proTapped)),
+                  );
                   if (!app_state.prismUser.loggedIn) {
                     googleSignInPopUp(context, () => _presentAutoRotatePaywall(context));
                   } else {
@@ -592,6 +643,7 @@ class _Controls extends StatelessWidget {
                   variant: PrismButtonVariant.tonal,
                   size: PrismButtonSize.compact,
                   onPressed: () {
+                    unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'battery_tip_copied')));
                     unawaited(Clipboard.setData(ClipboardData(text: context.l10n.wallpaperAutoRotateBatterySteps)));
                     toasts.info(context.l10n.wallpaperAutoRotateStepsCopied);
                   },
@@ -695,6 +747,7 @@ Future<void> _pickCategory(BuildContext context, String current) async {
   final AutoRotateBloc bloc = context.read<AutoRotateBloc>();
   final String? picked = await showPrismSheet<String>(
     context,
+    routeName: 'auto_rotate_category_sheet',
     builder: (sheetContext) => PrismSheetBody(
       title: context.l10n.wallpaperAutoRotatePickCategory,
       child: PrismGroup(

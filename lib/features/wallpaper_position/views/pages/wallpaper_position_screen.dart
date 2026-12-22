@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -55,6 +59,9 @@ class _WallpaperPositionView extends StatefulWidget {
 
 class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
   final TransformationController _controller = TransformationController();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  WallpaperPositionBloc? _bloc;
+  WallpaperPositionResultValue? _sessionResult;
 
   /// The last tokens the listener acted on. A render error keeps the earlier [PlacedWallpaper],
   /// so the token tells the two cases apart.
@@ -62,7 +69,56 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
   int _handledRenderErrorToken = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bloc = context.read<WallpaperPositionBloc>();
+  }
+
+  @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    final WallpaperPositionBloc? bloc = _bloc;
+    if (bloc != null) {
+      final WallpaperPositionState state = bloc.state;
+      final WallpaperPlacement placement = state.placement;
+      final bool isDefaultPlacement =
+          placement.fit == PlacementFit.fill &&
+          placement.dx == 0 &&
+          placement.dy == 0 &&
+          placement.zoom == 1 &&
+          placement.dim == 0;
+      final WallpaperPositionResultValue result =
+          _sessionResult ??
+          (state.status == WallpaperPositionStatus.failed
+              ? WallpaperPositionResultValue.failed
+              : bloc.resetCount > 0 && isDefaultPlacement
+              ? WallpaperPositionResultValue.reset
+              : WallpaperPositionResultValue.cancelled);
+      unawaited(
+        analytics.track(
+          WallpaperPositionSessionEvent(
+            source: widget.entryPoint ?? 'unknown',
+            durationMs: durationMs,
+            adjusted: bloc.everAdjusted || !isDefaultPlacement,
+            zoomed: bloc.everZoomed || placement.zoom != 1,
+            panned: bloc.everPanned || placement.dx != 0 || placement.dy != 0,
+            result: result,
+            fit: placement.fit.name,
+            resetCount: bloc.resetCount,
+            loadMs: bloc.lastLoadMs,
+            renderMs: bloc.lastRenderMs,
+          ),
+        ),
+      );
+    }
     _controller.dispose();
     super.dispose();
   }
@@ -79,7 +135,10 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
         if (state.placedToken != _handledPlacedToken) {
           _handledPlacedToken = state.placedToken;
           final PlacedWallpaper? placed = state.placed;
-          if (placed != null) Navigator.of(context).pop<StudioResult>(placed);
+          if (placed != null) {
+            _sessionResult = WallpaperPositionResultValue.applied;
+            Navigator.of(context).pop<StudioResult>(placed);
+          }
         }
         if (state.renderErrorToken != _handledRenderErrorToken) {
           _handledRenderErrorToken = state.renderErrorToken;
@@ -155,6 +214,7 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
                   onSystemEditor: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
                       ? () async {
                           if (!await requireSignedInAction(context) || !context.mounted) return;
+                          _sessionResult = WallpaperPositionResultValue.systemEditor;
                           Navigator.of(context).pop<StudioResult>(const SystemEditorRequested());
                         }
                       : null,
@@ -240,6 +300,7 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
           onSystemEditor: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
               ? () async {
                   if (!await requireSignedInAction(context) || !context.mounted) return;
+                  _sessionResult = WallpaperPositionResultValue.systemEditor;
                   Navigator.of(context).pop<StudioResult>(const SystemEditorRequested());
                 }
               : null,

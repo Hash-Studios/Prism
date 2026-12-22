@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
-import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/day_night/biz/bloc/day_night_bloc.j.dart';
@@ -151,7 +151,10 @@ void main() {
     expect: () => <DayNightState>[DayNightState(pair: _complete(), loaded: true, isPro: true, userId: 'u1')],
     verify: (_) {
       verify(() => repository.unpublish()).called(1);
-      expect(analytics.events.single, isA<DayNightDisabledEvent>());
+      expect(
+        analytics.events.single,
+        isA<DayNightDisabledEvent>().having((e) => e.reason, 'reason', AutomationDisableReasonValue.userToggled),
+      );
     },
   );
 
@@ -196,7 +199,16 @@ void main() {
     ],
     verify: (_) {
       verify(() => repository.unpublish()).called(1);
-      expect(analytics.events.single, isA<DayNightDisabledEvent>());
+      expect(
+        analytics.events.whereType<DayNightIssueShownEvent>().single,
+        isA<DayNightIssueShownEvent>().having((e) => e.issue, 'issue', 'needs_download_night'),
+      );
+      expect(
+        analytics.events.whereType<DayNightDisabledEvent>().single,
+        isA<DayNightDisabledEvent>()
+            .having((e) => e.reason, 'reason', AutomationDisableReasonValue.publishFailed)
+            .having((e) => e.issue, 'issue', 'needs_download_night'),
+      );
     },
   );
 
@@ -214,7 +226,10 @@ void main() {
     verify: (_) {
       verify(() => repository.unpublish()).called(1);
       verify(() => repository.save(_complete(), ownerId: 'u1')).called(1);
-      expect(analytics.events.single, isA<DayNightDisabledEvent>());
+      expect(
+        analytics.events.single,
+        isA<DayNightDisabledEvent>().having((e) => e.reason, 'reason', AutomationDisableReasonValue.proLapsed),
+      );
     },
   );
 
@@ -716,7 +731,11 @@ void main() {
       verify: (_) {
         verify(() => repository.save(_complete(), ownerId: 'u1')).called(1);
         verify(() => repository.unpublish()).called(1);
-        expect(analytics.events.single, isA<DayNightDisabledEvent>());
+        expect(
+          analytics.events.whereType<DayNightIssueShownEvent>().single,
+          isA<DayNightIssueShownEvent>().having((e) => e.issue, 'issue', 'offline_copy_failed'),
+        );
+        expect(analytics.events.whereType<DayNightDisabledEvent>().single, isA<DayNightDisabledEvent>());
       },
     );
 

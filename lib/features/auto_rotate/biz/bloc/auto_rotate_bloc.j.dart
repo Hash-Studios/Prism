@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
@@ -26,19 +27,31 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         favouritesChanged: (event) => _onFavouritesChanged(event, emit),
         favouritesSettled: (event) => _onFavouritesSettled(emit),
         toggled: (event) => _onToggled(event, emit),
-        intervalChanged: (event) => _onConfigChanged(state.config.copyWith(intervalMinutes: event.minutes), emit),
-        targetChanged: (event) => _onConfigChanged(state.config.copyWith(target: event.target), emit),
-        shuffleChanged: (event) => _onConfigChanged(state.config.copyWith(shuffle: event.shuffle), emit),
+        intervalChanged: (event) =>
+            _onConfigChanged(state.config.copyWith(intervalMinutes: event.minutes), emit, changedField: 'interval'),
+        targetChanged: (event) =>
+            _onConfigChanged(state.config.copyWith(target: event.target), emit, changedField: 'target'),
+        shuffleChanged: (event) =>
+            _onConfigChanged(state.config.copyWith(shuffle: event.shuffle), emit, changedField: 'shuffle'),
         sourceChanged: (event) => _onSourceChanged(event, emit),
         categoryChanged: (event) => _onCategoryChanged(event, emit),
         folderChosen: (event) => _onFolderChosen(event, emit),
         folderChanged: (event) => _onFolderChanged(event, emit),
         folderSettled: (event) => _onFolderSettled(emit),
         folderStopAcknowledged: (event) async => emit(state.copyWith(folderStop: null)),
-        chargingOnlyChanged: (event) => _onConfigChanged(state.config.copyWith(chargingOnly: event.chargingOnly), emit),
+        chargingOnlyChanged: (event) => _onConfigChanged(
+          state.config.copyWith(chargingOnly: event.chargingOnly),
+          emit,
+          changedField: 'charging_only',
+        ),
         rotateNowPressed: (event) => _onRotateNow(event, emit),
         statusRefreshed: (event) => _onStatusRefreshed(emit),
-        batteryTipDismissed: (event) async => emit(state.copyWith(showBatteryTip: false)),
+        batteryTipDismissed: (event) async {
+          if (state.showBatteryTip) {
+            unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'battery_tip_dismissed')));
+          }
+          emit(state.copyWith(showBatteryTip: false));
+        },
         proLapseAcknowledged: (event) async => emit(state.copyWith(proLapsed: false)),
       ),
       transformer: (events, mapper) => events.asyncExpand(mapper),
@@ -82,6 +95,61 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
   int _pollsLeft = _maxStatusPolls;
   String? _requestedUserId;
   int _sessionGeneration = 0;
+  String? _lastReportedWorkerError;
+  AutoRotateSource? _lastReportedCappedSource;
+  AutoRotateSource? _lastReportedTooFewSource;
+
+  static String _workerErrorCode(String raw) {
+    final String lower = raw.trim().toLowerCase();
+    if (lower.isEmpty) return 'unknown';
+    if (lower.contains('unsafe_source') || lower.contains('unsafe source')) return 'unsafe_source';
+    if (lower.contains('permission')) return 'permission_denied';
+    if (lower.contains('timeout') || lower.contains('timed out')) return 'timeout';
+    if (lower.contains('network') ||
+        lower.contains('socket') ||
+        lower.contains('connect') ||
+        lower.contains('offline')) {
+      return 'network_error';
+    }
+    if (lower.contains('out of memory') || lower.contains('oom')) return 'out_of_memory';
+    if (lower.contains('decode') || lower.contains('corrupt') || lower.contains('invalid image')) {
+      return 'decode_failed';
+    }
+    if (lower.contains('not found') || lower.contains('no such file') || lower.contains('missing')) {
+      return 'source_missing';
+    }
+    if (lower.contains('stop')) return 'stop_failed';
+    if (lower.contains('apply') || lower.contains('set wallpaper') || lower.contains('rotate')) {
+      return 'apply_failed';
+    }
+    return 'worker_error';
+  }
+
+  static AutomationDisableReasonValue _errorDisableReason(String? lastError) {
+    if (lastError == null) return AutomationDisableReasonValue.workerError;
+    return _workerErrorCode(lastError) == 'unsafe_source'
+        ? AutomationDisableReasonValue.unsafeSource
+        : AutomationDisableReasonValue.workerError;
+  }
+
+  AutomationDisableReasonValue _cannotRotateReason(AutoRotateStopReason? folderStop) {
+    if (!state.isPro || state.config.passExpired(clock())) {
+      return AutomationDisableReasonValue.proLapsed;
+    }
+    return folderStop != null ? AutomationDisableReasonValue.folderEmpty : AutomationDisableReasonValue.tooFewWalls;
+  }
+
+  void _reportBackgroundWorkerError(AutoRotateStatus status, AutoRotateSource source) {
+    final String? err = status.lastError?.trim();
+    if (err == null || err.isEmpty) {
+      _lastReportedWorkerError = null;
+      return;
+    }
+    final String code = _workerErrorCode(err);
+    if (code == _lastReportedWorkerError) return;
+    _lastReportedWorkerError = code;
+    unawaited(analytics.track(AutoRotateFrictionEvent(kind: 'worker_error', source: source.name, errorCode: code)));
+  }
 
   Set<WallpaperTarget> _supportedTargets = const <WallpaperTarget>{
     WallpaperTarget.home,
@@ -181,7 +249,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (state.config.source != AutoRotateSource.folder || !_folderMissing) return false;
     _folderMissing = false;
     if (state.config.enabled || state.status.isRunning) {
-      await _disable(emit, folderStop: AutoRotateStopReason.folderDeleted);
+      await _disable(
+        emit,
+        reason: AutomationDisableReasonValue.folderDeleted,
+        folderStop: AutoRotateStopReason.folderDeleted,
+      );
     }
     final AutoRotateConfig next = state.config.copyWith(
       enabled: false,
@@ -378,23 +450,54 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     await _loadApplied();
     final AutoRotateStatus status = await _status();
     if (sessionGeneration != _sessionGeneration) return;
+    _reportBackgroundWorkerError(status, config.source);
     _pollsLeft = _maxStatusPolls;
-    emit(_snapshot(config, status: status, isPro: isPro, loaded: true));
+    final AutoRotateState nextState = _snapshot(config, status: status, isPro: isPro, loaded: true);
+    emit(nextState);
+    if (nextState.sourcesCapped && _lastReportedCappedSource != config.source) {
+      _lastReportedCappedSource = config.source;
+      unawaited(
+        analytics.track(
+          AutoRotateFrictionEvent(kind: 'sources_capped', source: config.source.name, itemCount: nextState.sourceCount),
+        ),
+      );
+    }
+    if (isPro &&
+        nextState.sourceCount < minWallpapers &&
+        !nextState.sourceLoadFailed &&
+        _lastReportedTooFewSource != config.source) {
+      _lastReportedTooFewSource = config.source;
+      unawaited(
+        analytics.track(
+          AutoRotateFrictionEvent(kind: 'too_few', source: config.source.name, itemCount: nextState.sourceCount),
+        ),
+      );
+    }
 
     if (!isPro) {
-      if (config.enabled || status.isRunning || status.lastError != null) await _disable(emit);
+      if (config.enabled || status.isRunning || status.lastError != null) {
+        await _disable(emit, reason: AutomationDisableReasonValue.proLapsed);
+      }
       return;
     }
     if (await _dropMissingFolder(emit)) return;
     if (!config.enabled) {
-      if (status.isRunning || status.lastError != null) await _disable(emit);
+      if (status.isRunning || status.lastError != null) {
+        await _disable(
+          emit,
+          reason: status.lastError != null
+              ? _errorDisableReason(status.lastError)
+              : AutomationDisableReasonValue.userToggled,
+        );
+      }
       return;
     }
     if (_remoteUnavailable(config) && status.isRunning && status.lastError == null) return;
     if (!_canRotate) {
-      await _disable(emit, folderStop: _folderTooFew);
+      final AutoRotateStopReason? folderStop = _folderTooFew;
+      await _disable(emit, reason: _cannotRotateReason(folderStop), folderStop: folderStop);
     } else if (!status.isRunning && status.lastError != null) {
-      await _disable(emit);
+      await _disable(emit, reason: _errorDisableReason(status.lastError));
     } else if (!status.isRunning || !await _urlsMatchApplied(config)) {
       await _start(config, emit);
     }
@@ -442,23 +545,35 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       _remoteFailed = !loaded;
     }
     if (sessionGeneration != _sessionGeneration) return;
+    _reportBackgroundWorkerError(status, config.source);
     emit(_snapshot(config, status: status, isPro: isPro, loaded: true));
     final bool somethingToStop = config.enabled || status.isRunning || status.lastError != null;
     if (!isPro || accountChanged) {
-      if (somethingToStop) await _disable(emit);
+      if (somethingToStop) {
+        await _disable(
+          emit,
+          reason: accountChanged ? AutomationDisableReasonValue.accountChanged : AutomationDisableReasonValue.proLapsed,
+        );
+      }
       if (!isPro && !accountChanged && event.userId.isNotEmpty && (config.enabled || status.isRunning)) {
         emit(state.copyWith(proLapsed: true));
       }
     } else if (await _dropMissingFolder(emit)) {
       return;
     } else if (!config.enabled && somethingToStop) {
-      await _disable(emit);
+      await _disable(
+        emit,
+        reason: status.lastError != null
+            ? _errorDisableReason(status.lastError)
+            : AutomationDisableReasonValue.userToggled,
+      );
     } else if (!status.isRunning && status.lastError != null) {
-      await _disable(emit);
+      await _disable(emit, reason: _errorDisableReason(status.lastError));
     } else if (config.source == AutoRotateSource.folder) {
       if (!config.enabled || _remoteUnavailable(config)) return;
       if (!_canRotate) {
-        await _disable(emit, folderStop: _folderTooFew);
+        final AutoRotateStopReason? folderStop = _folderTooFew;
+        await _disable(emit, reason: _cannotRotateReason(folderStop), folderStop: folderStop);
       } else if (!status.isRunning || !await _urlsMatchApplied(config)) {
         await _start(config, emit);
       }
@@ -494,17 +609,18 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (state.status.isRunning && _canRotate && await _urlsMatchApplied(state.config)) return;
     if (sessionGeneration != _sessionGeneration) return;
     if (!_canRotate && (state.config.enabled || state.status.isRunning || state.status.lastError != null)) {
-      await _disable(emit, folderStop: _folderTooFew);
+      final AutoRotateStopReason? folderStop = _folderTooFew;
+      await _disable(emit, reason: _cannotRotateReason(folderStop), folderStop: folderStop);
       return;
     }
     if (!state.status.isRunning && state.status.lastError != null) {
-      await _disable(emit);
+      await _disable(emit, reason: _errorDisableReason(state.status.lastError));
       return;
     }
     if (state.config.enabled && _canRotate && state.isPro) {
       await _start(state.config, emit);
     } else if (state.config.enabled || state.status.isRunning || state.status.lastError != null) {
-      await _disable(emit);
+      await _disable(emit, reason: AutomationDisableReasonValue.userToggled);
     }
   }
 
@@ -513,7 +629,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (event.enabled) {
       final AutoRotateConfig? failedSource = _failedSourceConfig;
       if (failedSource != null) {
-        await _switchSource(failedSource.copyWith(enabled: true), emit);
+        await _switchSource(failedSource.copyWith(enabled: true), emit, changedField: 'source');
         return;
       }
       if (state.isPro && _isRemote(state.config.source) && (_remoteFailed || _remoteUrls.isEmpty)) {
@@ -525,7 +641,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     } else {
       _failedSourceConfig = null;
       if (!state.config.enabled && !state.status.isRunning && state.status.lastError == null) return;
-      await _disable(emit);
+      await _disable(emit, reason: event.disableReason ?? AutomationDisableReasonValue.userToggled);
     }
   }
 
@@ -534,7 +650,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       _failedSourceConfig = null;
       return;
     }
-    await _switchSource(state.config.copyWith(source: event.source), emit);
+    await _switchSource(state.config.copyWith(source: event.source), emit, changedField: 'source');
   }
 
   Future<void> _onCategoryChanged(_CategoryChanged event, Emitter<AutoRotateState> emit) async {
@@ -546,7 +662,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       _failedSourceConfig = null;
       return;
     }
-    await _switchSource(next, emit);
+    await _switchSource(next, emit, changedField: 'category');
   }
 
   Future<void> _onFolderChosen(_FolderChosen event, Emitter<AutoRotateState> emit) async {
@@ -560,7 +676,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       _failedSourceConfig = null;
       return;
     }
-    await _switchSource(next, emit);
+    await _switchSource(next, emit, changedField: 'folder');
     if (state.config.source == AutoRotateSource.folder && state.config.folderId == event.folderId) {
       analytics.track(AutoRotateFolderSetEvent(itemCountBucket: folderCountBucket(_remoteUrls.length)));
     }
@@ -597,14 +713,15 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     emit(_snapshot(config));
     if (await _dropMissingFolder(emit) || !config.enabled) return;
     if (!_canRotate) {
-      await _disable(emit, folderStop: _folderTooFew);
+      final AutoRotateStopReason? folderStop = _folderTooFew;
+      await _disable(emit, reason: _cannotRotateReason(folderStop), folderStop: folderStop);
     } else if (!state.status.isRunning || !await _urlsMatchApplied(config)) {
       await _start(config, emit);
     }
   }
 
   /// Loads the list for [next] first. When it cannot be loaded the old source and its rotation stay as they are.
-  Future<void> _switchSource(AutoRotateConfig next, Emitter<AutoRotateState> emit) async {
+  Future<void> _switchSource(AutoRotateConfig next, Emitter<AutoRotateState> emit, {String? changedField}) async {
     if (_userId != _requestedUserId) return;
     final int sessionGeneration = _sessionGeneration;
     final List<String> previousRemoteUrls = _remoteUrls;
@@ -624,27 +741,60 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         _folderMissing = previousFolderMissing;
         _folderCheckedAt = previousFolderCheckedAt;
         _folderCheckedId = previousFolderCheckedId;
+        unawaited(analytics.track(AutoRotateFrictionEvent(kind: 'source_load_failed', source: next.source.name)));
         emit(state.copyWith(loadingSource: false, sourceLoadFailed: true));
         return;
       }
       _remoteFailed = false;
     }
     _failedSourceConfig = null;
-    await _onConfigChanged(next, emit);
+    await _onConfigChanged(next, emit, changedField: changedField);
   }
 
-  Future<void> _onConfigChanged(AutoRotateConfig next, Emitter<AutoRotateState> emit) async {
+  Future<void> _onConfigChanged(AutoRotateConfig next, Emitter<AutoRotateState> emit, {String? changedField}) async {
     if (_userId != _requestedUserId) return;
     if (next == state.config) return;
     final int sessionGeneration = _sessionGeneration;
     final AutoRotateConfig previous = state.config;
+    final bool wasRunning = state.status.isRunning;
     await _repository.saveConfig(next, ownerId: _userId);
     if (sessionGeneration != _sessionGeneration) return;
     _failedSourceConfig = null;
-    emit(_snapshot(next));
+    final AutoRotateState nextState = _snapshot(next);
+    emit(nextState);
+    if (changedField != null) {
+      unawaited(
+        analytics.track(
+          AutoRotateConfigUpdatedEvent(
+            field: changedField,
+            isRunning: wasRunning,
+            intervalMinutes: next.intervalMinutes,
+            target: next.target,
+            source: next.source.name,
+            chargingOnly: next.chargingOnly,
+          ),
+        ),
+      );
+    }
+    if (nextState.sourcesCapped && _lastReportedCappedSource != next.source) {
+      _lastReportedCappedSource = next.source;
+      unawaited(
+        analytics.track(
+          AutoRotateFrictionEvent(kind: 'sources_capped', source: next.source.name, itemCount: nextState.sourceCount),
+        ),
+      );
+    }
+    if (state.isPro && nextState.sourceCount < minWallpapers && _lastReportedTooFewSource != next.source) {
+      _lastReportedTooFewSource = next.source;
+      unawaited(
+        analytics.track(
+          AutoRotateFrictionEvent(kind: 'too_few', source: next.source.name, itemCount: nextState.sourceCount),
+        ),
+      );
+    }
     if (!next.enabled) return;
     if (!_canRotate) {
-      await _disable(emit);
+      await _disable(emit, reason: _cannotRotateReason(_folderTooFew));
     } else if (!state.status.isRunning || _rotationChanged(previous, next)) {
       await _start(next, emit);
     }
@@ -652,13 +802,25 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
 
   Future<void> _onRotateNow(_RotateNowPressed event, Emitter<AutoRotateState> emit) async {
     if (!state.config.enabled) return;
+    final Stopwatch stopwatch = Stopwatch()..start();
     bool rotated = false;
+    String? errorCode;
     try {
       rotated = await _repository.rotateNow();
-    } on PlatformException {
+      if (!rotated) errorCode = 'rotate_failed';
+    } on PlatformException catch (error) {
       rotated = false;
+      errorCode = analyticsErrorCode(error);
     }
-    analytics.track(AutoRotateRunResultEvent(result: rotated ? BinaryResultValue.success : BinaryResultValue.failure));
+    stopwatch.stop();
+    analytics.track(
+      AutoRotateRunResultEvent(
+        result: rotated ? BinaryResultValue.success : BinaryResultValue.failure,
+        durationMs: stopwatch.elapsedMilliseconds,
+        trigger: 'manual',
+        errorCode: errorCode,
+      ),
+    );
     final AutoRotateStatus status = await _status();
     if (status.isRunning) {
       emit(
@@ -674,11 +836,12 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       );
       return;
     }
-    await _disable(emit);
+    await _disable(emit, reason: _errorDisableReason(status.lastError));
   }
 
   Future<void> _onStatusRefreshed(Emitter<AutoRotateState> emit) async {
     final AutoRotateStatus status = await _status();
+    _reportBackgroundWorkerError(status, state.config.source);
     if (!state.status.isRunning || !status.isRunning) return;
     if (status == state.status) {
       _schedulePoll(status);
@@ -707,11 +870,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       final List<String> urls = await _repository.resolveSources(sourceUrls);
       if (sessionGeneration != _sessionGeneration) return;
       if (urls.length < minWallpapers) {
-        await _disable(emit, startFailed: true);
+        await _disable(emit, reason: AutomationDisableReasonValue.tooFewWalls, startFailed: true);
         return;
       }
       if (!await _repository.start(config, urls)) {
-        await _disable(emit, startFailed: true);
+        await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
         return;
       }
       if (sessionGeneration != _sessionGeneration) {
@@ -724,7 +887,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         return;
       }
       if (!status.isRunning) {
-        await _disable(emit, startFailed: true);
+        await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
         return;
       }
       await _repository.saveConfig(config, ownerId: _userId);
@@ -756,6 +919,9 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         return;
       }
       final bool showTip = userInitiated && !wasRunning && await _repository.consumeBatteryTip();
+      if (showTip && !state.showBatteryTip) {
+        unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'battery_tip_shown')));
+      }
       emit(
         state.copyWith(
           config: config,
@@ -774,11 +940,16 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
             wallpaperCount: urls.length,
             source: config.source.name,
             category: config.source == AutoRotateSource.category ? config.categoryName : null,
+            chargingOnly: config.chargingOnly,
+            entitlementType: config.passUntil != null
+                ? AutomationEntitlementValue.coinPass7d
+                : AutomationEntitlementValue.pro,
+            sourcesCapped: _isCapped(config.source),
           ),
         );
       }
     } on PlatformException {
-      await _disable(emit, startFailed: true);
+      await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
     } finally {
       if (state.starting) emit(state.copyWith(starting: false));
     }
@@ -786,9 +957,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
 
   Future<void> _disable(
     Emitter<AutoRotateState> emit, {
+    required AutomationDisableReasonValue reason,
     bool startFailed = false,
     AutoRotateStopReason? folderStop,
   }) async {
+    final bool wasEnabled = state.config.enabled;
     final bool wasRunning = state.status.isRunning;
     bool stopped = false;
     try {
@@ -816,8 +989,14 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         folderStop: folderStop == null ? state.folderStop : (reason: folderStop, folderName: next.folderName),
       ),
     );
-    if (wasRunning && stopped) {
-      analytics.track(const AutoRotateDisabledEvent());
+    if (startFailed) {
+      unawaited(analytics.track(AutoRotateFrictionEvent(kind: 'start_failed', source: next.source.name)));
+    }
+    if (!stopped && wasRunning) {
+      unawaited(analytics.track(AutoRotateFrictionEvent(kind: 'stop_failed', source: next.source.name)));
+    }
+    if ((wasEnabled || wasRunning) && stopped) {
+      analytics.track(AutoRotateDisabledEvent(reason: reason));
     }
     if (folderStop != null) analytics.track(AutoRotateStoppedEvent(reason: folderStop.name));
   }

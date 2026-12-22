@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -247,6 +248,7 @@ class _FeedStep extends InheritedWidget {
     required this.active,
     required this.hasPrevious,
     required this.hasNext,
+    required this.swipeIndex,
     required super.child,
   });
 
@@ -256,6 +258,7 @@ class _FeedStep extends InheritedWidget {
   final bool active;
   final bool hasPrevious;
   final bool hasNext;
+  final int swipeIndex;
 
   static _FeedStep? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_FeedStep>();
 
@@ -266,7 +269,10 @@ class _FeedStep extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_FeedStep oldWidget) =>
-      active != oldWidget.active || hasPrevious != oldWidget.hasPrevious || hasNext != oldWidget.hasNext;
+      active != oldWidget.active ||
+      hasPrevious != oldWidget.hasPrevious ||
+      hasNext != oldWidget.hasNext ||
+      swipeIndex != oldWidget.swipeIndex;
 }
 
 /// Immersive mode for one detail route: the wall fills the screen, and every control and the system bars hide. The walls
@@ -612,6 +618,7 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
   late final AnimationController _position = AnimationController.unbounded(vsync: this, value: widget.start.toDouble())
     ..addListener(_onMove);
   late int _target = widget.start;
+  int _swipeIndex = 0;
   late (int, int) _span = (widget.start, widget.start);
   double _width = 1;
   final Set<String> _prefetched = <String>{};
@@ -686,6 +693,19 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
   void _settle(int target, double velocity) {
     final int next = target.clamp(0, _tiles.length - 1);
     if (next != _target) {
+      final SwipeDirectionValue direction = next > _target ? SwipeDirectionValue.next : SwipeDirectionValue.prev;
+      _swipeIndex++;
+      final FeedItemEntity nextItem = _tiles[next].item;
+      unawaited(
+        analytics.track(
+          WallpaperDetailSwipedEvent(
+            direction: direction,
+            swipeIndex: _swipeIndex,
+            itemId: nextItem.id,
+            provider: nextItem.source.name,
+          ),
+        ),
+      );
       PrismHaptics.selection();
       setState(() => _target = next);
       _prefetchNeighbours(next);
@@ -747,6 +767,7 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
                     active: active,
                     hasPrevious: index > 0,
                     hasNext: index < _tiles.length - 1,
+                    swipeIndex: _swipeIndex,
                     child: BlocProvider<WallpaperDetailBloc>(
                       create: (_) => getIt<WallpaperDetailBloc>(),
                       child: WallpaperDetailScreen(
@@ -1027,6 +1048,21 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   bool _openRecorded = false;
   late final ViewRecorder _views = ViewRecorder(_recordView);
   FeedItemEntity? _viewEntity;
+  late final LifecycleDwellSession _dwellSession = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  FeedItemEntity? _dwellEntity;
+  int _dwellSwipeIndex = 0;
+  bool _didApply = false;
+  bool _didDownload = false;
+  bool _didFavourite = false;
+  bool _didShare = false;
+  bool _didEdit = false;
+  String? _similarShownKey;
+  Stopwatch? _imageLoadWatch;
+  String? _imageLoadWallKey;
+  bool _imageLoadReported = false;
+  bool _imageLoadIsRetry = false;
+  bool _pendingImageLoadRetry = false;
+  bool _routeIsCurrent = true;
   bool _loaded = false;
   String? _favouriteLoadRequestedUserId;
   String? _offlinePreviewKey;
@@ -1048,6 +1084,21 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   bool get _onScreen => _FeedStep.maybeOf(context)?.active ?? true;
 
+  bool get _appIsResumed {
+    final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  bool get _canDwell => mounted && _onScreen && _routeIsCurrent && _appIsResumed;
+
+  void _resetDwellFlags() {
+    _didApply = false;
+    _didDownload = false;
+    _didFavourite = false;
+    _didShare = false;
+    _didEdit = false;
+  }
+
   Future<void> _recordView() async {
     final FeedItemEntity? entity = _viewEntity;
     final HistoryWall? wall = entity == null ? null : _historyWall(entity, HistoryAction.view);
@@ -1059,7 +1110,124 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     }
   }
 
+  void _onDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (_canDwell && _dwellEntity != null) {
+          if (_dwellSession.tracker.isActive) {
+            _dwellSession.resume();
+          } else {
+            _startDwellFor(_dwellEntity!);
+          }
+        }
+      case AppLifecycleState.inactive:
+        _dwellSession.pause();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _flushDwell();
+    }
+  }
+
+  void _startDwellFor(FeedItemEntity entity) {
+    if (!mounted || !_onScreen) return;
+    final FeedItemEntity? current = _dwellEntity;
+    if (current != null && (current.id != entity.id || current.source != entity.source)) {
+      _flushDwell();
+    }
+    _dwellEntity = entity;
+    if (!_routeIsCurrent || !_appIsResumed) return;
+    if (!_dwellSession.tracker.isActive) {
+      _dwellSwipeIndex = _FeedStep.maybeOf(context)?.swipeIndex ?? 0;
+      _resetDwellFlags();
+      _dwellSession.start();
+    } else if (!_dwellSession.isRunning) {
+      _dwellSession.resume();
+    }
+  }
+
+  void _flushDwell() {
+    final FeedItemEntity? entity = _dwellEntity;
+    if (entity == null || !_dwellSession.tracker.isActive) return;
+    final int durationMs = _dwellSession.finish();
+    final bool didApply = _didApply;
+    final bool didDownload = _didDownload;
+    final bool didFavourite = _didFavourite;
+    final bool didShare = _didShare;
+    final bool didEdit = _didEdit;
+    _resetDwellFlags();
+    unawaited(
+      analytics.track(
+        WallpaperDetailDwellEvent(
+          itemId: entity.id,
+          provider: entity.source.name,
+          source: widget.analyticsSurface.wireValue,
+          swipeIndex: _dwellSwipeIndex,
+          durationMs: durationMs,
+          didApply: didApply,
+          didDownload: didDownload,
+          didFavourite: didFavourite,
+          didShare: didShare,
+          didEdit: didEdit,
+        ),
+      ),
+    );
+  }
+
+  void _maybeTrackSimilarShown(WallpaperDetailLoaded state) {
+    if (!mounted || !_onScreen || state.recommendations.items.isEmpty) return;
+    final String key = '${state.entity.source.name}:${state.entity.id}';
+    if (_similarShownKey == key) return;
+    _similarShownKey = key;
+    unawaited(
+      analytics.track(
+        SimilarWallsShownEvent(
+          itemId: state.entity.id,
+          provider: state.entity.source.name,
+          itemCount: state.recommendations.items.length,
+          kind: state.recommendations.kind.name,
+        ),
+      ),
+    );
+  }
+
+  void _beginImageLoadTracking(FeedItemEntity entity, {bool isRetry = false}) {
+    if (!_onScreen) return;
+    final String key = '${entity.source.name}:${entity.id}';
+    if (!isRetry && _imageLoadWallKey == key) return;
+    _imageLoadWallKey = key;
+    _imageLoadReported = false;
+    final bool retrying = isRetry || _pendingImageLoadRetry;
+    _imageLoadIsRetry = retrying;
+    if (!retrying || _imageLoadWatch == null) {
+      _imageLoadWatch = Stopwatch()..start();
+    }
+  }
+
+  void _reportImageLoadResult({required BinaryResultValue result, FeedItemEntity? entityOverride}) {
+    if (_imageLoadReported || !_onScreen) return;
+    final FeedItemEntity? entity = entityOverride ?? _dwellEntity ?? _viewEntity ?? widget.entity;
+    if (entity == null) return;
+    if (_imageLoadWallKey == null) _beginImageLoadTracking(entity);
+    _imageLoadReported = true;
+    _pendingImageLoadRetry = false;
+    _imageLoadWatch?.stop();
+    unawaited(
+      analytics.track(
+        WallpaperImageLoadResultEvent(
+          itemId: entity.id,
+          provider: entity.source.name,
+          result: result,
+          durationMs: _imageLoadWatch?.elapsedMilliseconds ?? 0,
+          isRetry: _imageLoadIsRetry,
+        ),
+      ),
+    );
+  }
+
   void _observeLoaded(WallpaperDetailLoaded state) {
+    _startDwellFor(state.entity);
+    _maybeTrackSimilarShown(state);
     if (_openRecorded || !_onScreen) return;
     _openRecorded = true;
     _recordTaste(TasteAction.open, state.entity);
@@ -1174,6 +1342,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   @override
   void initState() {
     super.initState();
+    _dwellSession.attach();
     _scroll.addListener(_onDiscoveryScroll);
     _watchBlockedCreators();
   }
@@ -1222,6 +1391,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _routeIsCurrent = ModalRoute.isCurrentOf(context) ?? true;
     final Animation<double>? animation = ModalRoute.of(context)?.animation;
     if (!identical(animation, _routeAnimation)) {
       _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
@@ -1254,14 +1424,20 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       if (_onScreen) _observeLoaded(state);
     }
     if (!_onScreen) {
+      _flushDwell();
       _views.hidden();
+    } else if (!_routeIsCurrent) {
+      _dwellSession.pause();
     } else if (_viewEntity != null) {
+      _startDwellFor(_viewEntity!);
       _views.shown();
     }
   }
 
   @override
   void dispose() {
+    _flushDwell();
+    _dwellSession.dispose();
     unawaited(_picks?.close());
     _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     _shapeMorph.dispose();
@@ -1554,6 +1730,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         display: WallpaperDisplaySource(thumbnail: '', full: localFile.path),
         decodeBox: card,
         onPictureSize: _onPictureSize,
+        onError: () => _reportImageLoadResult(result: BinaryResultValue.failure),
         errorBuilder: (_, _) =>
             GlintState(kind: GlintStateKind.error, title: context.l10n.wallpaperDownloadedWallpaperUnavailable),
       );
@@ -1562,6 +1739,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         display: _routeDisplay(thumbnail),
         decodeBox: card,
         onPictureSize: _onPictureSize,
+        onError: () => _reportImageLoadResult(result: BinaryResultValue.failure),
       );
     } else {
       image = GlintState(kind: GlintStateKind.loading, title: context.l10n.wallpaperLoadingWallpaper);
@@ -1875,7 +2053,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       WallpaperDetailLoadFailure.unavailable => context.l10n.wallpaperCheckConnection,
                     },
                     actionLabel: context.l10n.wallpaperTryAgain,
-                    onAction: () => _loadWallpaper(context),
+                    onAction: () {
+                      _pendingImageLoadRetry = true;
+                      _imageLoadWallKey = null;
+                      _imageLoadIsRetry = true;
+                      _imageLoadReported = false;
+                      _imageLoadWatch = Stopwatch()..start();
+                      _loadWallpaper(context);
+                    },
                   ),
                 ),
                 PrismButton(
@@ -2111,14 +2296,29 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                                   state: state.recommendations,
                                   heroScope: _recommendationHeroScope,
                                   onLoadMore: _loadMoreRecommendations,
-                                  onOpen: (item, hero, feed) => context.router.push(
-                                    WallpaperDetailRoute(
-                                      entity: item,
-                                      thumbnailUrl: item.thumbnailUrl,
-                                      heroTag: hero,
-                                      feed: feed,
-                                    ),
-                                  ),
+                                  onOpen: (item, hero, feed) {
+                                    final int pos = state.recommendations.items.indexWhere(
+                                      (w) => w.id == item.id && w.source == item.source,
+                                    );
+                                    unawaited(
+                                      analytics.track(
+                                        SimilarWallTappedEvent(
+                                          sourceItemId: state.entity.id,
+                                          itemId: item.id,
+                                          provider: item.source.name,
+                                          position: pos < 0 ? 0 : pos,
+                                        ),
+                                      ),
+                                    );
+                                    context.router.push(
+                                      WallpaperDetailRoute(
+                                        entity: item,
+                                        thumbnailUrl: item.thumbnailUrl,
+                                        heroTag: hero,
+                                        feed: feed,
+                                      ),
+                                    );
+                                  },
                                 ),
                                 SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
                               ],
@@ -2355,6 +2555,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   void _onPictureSize(Size size) {
     if (!mounted || size.isEmpty) return;
+    _reportImageLoadResult(result: BinaryResultValue.success);
     final double aspect = size.width / size.height;
     final double? known = _pictureAspect;
     if (known != null && (known - aspect).abs() < 0.01) return;
@@ -2846,8 +3047,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ...header,
-          HomeFitSavedBadge(thumbnailUrl: thumbnailUrl),
-          WallCreditRow(credit: credit),
+          HomeFitSavedBadge(thumbnailUrl: thumbnailUrl, itemId: _dwellEntity?.id ?? widget.entity?.id ?? widget.wallId),
+          WallCreditRow(credit: credit, itemId: _dwellEntity?.id ?? widget.entity?.id ?? widget.wallId),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: PrismSpace.sm),
             LayoutBuilder(
@@ -3121,6 +3322,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         sourceContext: _getSourceContext(state),
         requestId: widget.requestId,
         onDownloaded: () {
+          _didDownload = true;
           if (!mounted || historyOwner != (app_state.prismUser.id, app_state.prismUser.loggedIn)) return;
           if (live != null) {
             unawaited(analytics.track(const LiveWallSetEvent(platform: 'ios', action: 'poster', result: 'ok')));
@@ -3247,6 +3449,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                             wall: FavouriteWallEntity.fromFeedItem(entity),
                             trash: false,
                             onFavourited: () {
+                              _didFavourite = true;
                               _recordTaste(TasteAction.favourite, entity);
                               _actedOn(entity);
                             },
@@ -3273,7 +3476,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                     creator: entity.wallpaperCore.authorName,
                     palette: _sharePalette(entity),
                     duoReveal: isDuoWallpaper(entity),
-                    onShareTapped: () => _recordTaste(TasteAction.share, entity),
+                    onShareTapped: () {
+                      _didShare = true;
+                      _recordTaste(TasteAction.share, entity);
+                    },
                     createLink: (id, source, url, thumbUrl) => createDynamicLink(
                       id,
                       source,
@@ -3299,6 +3505,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
                       prepareSource: prepareSource ?? localSource,
                       prepareAuthorized: prepareAuthorized,
+                      onEditTapped: () => _didEdit = true,
                     ),
                   ),
               ],
@@ -3377,6 +3584,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }
 
   Future<void> _onWallpaperSet(FeedItemEntity entity) async {
+    _didApply = true;
     AdExperimentService.instance.recordSuccessfulWallpaperAction();
     _recordTaste(TasteAction.set, entity);
     _actedOn(entity);
@@ -3875,6 +4083,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// It decodes for the whole screen, so immersive mode shows the same picture with no new decode.
   Widget _buildWallpaperImage(BuildContext context, WallpaperDetailLoaded state, bool paletteLoading) {
     final FeedItemEntity entity = state.entity;
+    if (_onScreen) _beginImageLoadTracking(entity);
     final File? localFile = _localFileFor(state);
     final Widget still = localFile != null
         ? ProgressiveWallpaperImage(
@@ -3884,12 +4093,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
               pixelSize: wallpaperPixelSize(entity.wallpaperCore),
             ),
             onPictureSize: _onPictureSize,
+            onError: () => _reportImageLoadResult(result: BinaryResultValue.failure, entityOverride: entity),
             errorBuilder: (_, _) =>
                 GlintState(kind: GlintStateKind.error, title: context.l10n.wallpaperDownloadedWallpaperUnavailable),
           )
         : ProgressiveWallpaperImage(
             display: WallpaperDisplaySource.of(entity),
             onPictureSize: _onPictureSize,
+            onError: () => _reportImageLoadResult(result: BinaryResultValue.failure, entityOverride: entity),
             errorBuilder: (_, _) =>
                 Center(child: Icon(Icons.cancel_rounded, color: _chromeColor(context, paletteLoading, state))),
           );

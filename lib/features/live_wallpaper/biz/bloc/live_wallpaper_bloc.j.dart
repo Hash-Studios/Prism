@@ -27,9 +27,29 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
         proChanged: (event) async => emit(state.copyWith(isPro: event.isPro)),
         unlockedStylesChanged: (event) async => emit(state.copyWith(unlockedStyles: event.unlockedStyles)),
         motionSelected: (event) async {
-          if (!event.style.needsDepthMap || depthMapUrl != null) emit(state.copyWith(motionStyle: event.style));
+          if (!event.style.needsDepthMap || depthMapUrl != null) {
+            if (event.style == state.motionStyle) return;
+            emit(state.copyWith(motionStyle: event.style));
+            analytics.track(
+              LiveWallpaperStylePreviewedEvent(
+                style: motionAnalytics(event.style),
+                mode: 'photo',
+                isLocked: state.isLocked(event.style.name, isFree: event.style.isFree),
+              ),
+            );
+          }
         },
-        gradientSelected: (event) async => emit(state.copyWith(gradientStyle: event.style)),
+        gradientSelected: (event) async {
+          if (event.style == state.gradientStyle) return;
+          emit(state.copyWith(gradientStyle: event.style));
+          analytics.track(
+            LiveWallpaperStylePreviewedEvent(
+              style: gradientAnalytics(event.style),
+              mode: 'gradients',
+              isLocked: state.isLocked(event.style.name, isFree: event.style.isFree),
+            ),
+          );
+        },
         batterySaverChanged: (event) async => emit(state.copyWith(batterySaver: event.enabled)),
         targetSelected: (event) async => emit(state.copyWith(target: event.target)),
         screensChecked: (event) => _onScreensChecked(emit),
@@ -149,7 +169,9 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     final String? url = imageUrl;
     if (state.applying || url == null) return;
     if (state.isLocked(state.motionStyle.name, isFree: state.motionStyle.isFree)) {
-      emit(state.copyWith(outcome: const LiveApplyOutcome.proRequired()));
+      const LiveApplyOutcome proOutcome = LiveApplyOutcome.proRequired();
+      _trackApplied(motionAnalytics(state.motionStyle), proOutcome, target: _applyTarget);
+      emit(state.copyWith(outcome: proOutcome));
       return;
     }
     final String? owner = _currentOwner;
@@ -158,6 +180,7 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     emit(state.copyWith(applying: true, pendingTag: null));
     final LiveContentTag tag = _newTag(state.motionStyle);
     final WallpaperTarget target = _applyTarget;
+    final Stopwatch stopwatch = Stopwatch()..start();
     final LiveApplyOutcome outcome = await _repository.applyMotion(
       imageUrl: url,
       style: state.motionStyle,
@@ -169,15 +192,34 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
       depthMapUrl: depthMapUrl,
       tilt: state.capabilities.supportsTilt,
     );
+    stopwatch.stop();
     if (owner != _currentOwner || sessionRevision != _sessionRevision) {
       emit(state.copyWith(applying: false, outcome: null, pendingTag: null));
       return;
     }
-    _trackApplied(_motionAnalytics(state.motionStyle), outcome, target: target);
+    _trackApplied(
+      motionAnalytics(state.motionStyle),
+      outcome,
+      target: target,
+      durationMs: stopwatch.elapsedMilliseconds,
+    );
     emit(state.copyWith(applying: false, outcome: outcome, pendingTag: _pendingFor(outcome, tag, owner)));
   }
 
-  void _trackApplied(LiveWallpaperStyleValue style, LiveApplyOutcome outcome, {WallpaperTarget? target}) {
+  void _trackApplied(
+    LiveWallpaperStyleValue style,
+    LiveApplyOutcome outcome, {
+    WallpaperTarget? target,
+    int? durationMs,
+  }) {
+    final String? errorCode = switch (outcome.failure) {
+      final LiveApplyFailure failure => _snakeCase(failure.name),
+      null => switch (outcome.status) {
+        LiveApplyStatus.proRequired => 'pro_required',
+        LiveApplyStatus.unsupported => 'unsupported',
+        _ => null,
+      },
+    };
     analytics.track(
       LiveWallpaperAppliedEvent(
         style: style,
@@ -185,11 +227,13 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
         target: target,
         perScreen: target != null && state.capabilities.supportsPerScreen,
         fallback: outcome.fallback,
+        errorCode: errorCode,
+        durationMs: durationMs,
       ),
     );
   }
 
-  static LiveWallpaperStyleValue _motionAnalytics(MotionStyle style) => switch (style) {
+  static LiveWallpaperStyleValue motionAnalytics(MotionStyle style) => switch (style) {
     MotionStyle.drift => LiveWallpaperStyleValue.drift,
     MotionStyle.breathe => LiveWallpaperStyleValue.breathe,
     MotionStyle.ripple => LiveWallpaperStyleValue.ripple,
@@ -197,7 +241,7 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     MotionStyle.depth => LiveWallpaperStyleValue.threeD,
   };
 
-  static LiveWallpaperStyleValue _gradientAnalytics(GradientStyle style) => switch (style) {
+  static LiveWallpaperStyleValue gradientAnalytics(GradientStyle style) => switch (style) {
     GradientStyle.aurora => LiveWallpaperStyleValue.aurora,
     GradientStyle.mesh => LiveWallpaperStyleValue.mesh,
     GradientStyle.waves => LiveWallpaperStyleValue.waves,
@@ -205,10 +249,15 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     GradientStyle.starfield => LiveWallpaperStyleValue.starfield,
   };
 
+  static String _snakeCase(String name) =>
+      name.replaceAllMapped(RegExp('[A-Z]'), (Match match) => '_${match.group(0)!.toLowerCase()}');
+
   Future<void> _onGradientApplied(_GradientApplied event, Emitter<LiveWallpaperState> emit) async {
     if (state.applying) return;
     if (state.isLocked(state.gradientStyle.name, isFree: state.gradientStyle.isFree)) {
-      emit(state.copyWith(outcome: const LiveApplyOutcome.proRequired()));
+      const LiveApplyOutcome proOutcome = LiveApplyOutcome.proRequired();
+      _trackApplied(gradientAnalytics(state.gradientStyle), proOutcome, target: _applyTarget);
+      emit(state.copyWith(outcome: proOutcome));
       return;
     }
     final String? owner = _currentOwner;
@@ -217,6 +266,7 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     emit(state.copyWith(applying: true, pendingTag: null));
     final LiveContentTag tag = _newTag(state.gradientStyle);
     final WallpaperTarget target = _applyTarget;
+    final Stopwatch stopwatch = Stopwatch()..start();
     final LiveApplyOutcome outcome = await _repository.applyGradient(
       style: state.gradientStyle,
       palette: event.palette,
@@ -224,18 +274,26 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
       target: target,
       tag: tag,
     );
+    stopwatch.stop();
     if (owner != _currentOwner || sessionRevision != _sessionRevision) {
       emit(state.copyWith(applying: false, outcome: null, pendingTag: null));
       return;
     }
-    _trackApplied(_gradientAnalytics(state.gradientStyle), outcome, target: target);
+    _trackApplied(
+      gradientAnalytics(state.gradientStyle),
+      outcome,
+      target: target,
+      durationMs: stopwatch.elapsedMilliseconds,
+    );
     emit(state.copyWith(applying: false, outcome: outcome, pendingTag: _pendingFor(outcome, tag, owner)));
   }
 
   Future<void> _onVideoPicked(_VideoPicked event, Emitter<LiveWallpaperState> emit) async {
     final LiveApplyFailure? problem = await _repository.validateVideo(event.path);
     if (problem != null) {
-      emit(state.copyWith(videoPath: null, outcome: LiveApplyOutcome.failed(problem)));
+      final LiveApplyOutcome outcome = LiveApplyOutcome.failed(problem);
+      _trackApplied(LiveWallpaperStyleValue.video, outcome);
+      emit(state.copyWith(videoPath: null, outcome: outcome));
       return;
     }
     emit(state.copyWith(videoPath: event.path));
@@ -245,9 +303,11 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
     final String? path = state.videoPath;
     if (state.applying || path == null) return;
     emit(state.copyWith(applying: true, pendingTag: null));
+    final Stopwatch stopwatch = Stopwatch()..start();
     final LiveApplyOutcome applied = await _repository.applyVideo(path);
+    stopwatch.stop();
     final LiveApplyOutcome outcome = LiveApplyOutcome(applied.status, failure: applied.failure);
-    _trackApplied(LiveWallpaperStyleValue.video, outcome);
+    _trackApplied(LiveWallpaperStyleValue.video, outcome, durationMs: stopwatch.elapsedMilliseconds);
     emit(state.copyWith(applying: false, outcome: outcome));
   }
 }

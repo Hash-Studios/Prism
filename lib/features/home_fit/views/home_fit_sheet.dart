@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -80,6 +81,7 @@ Future<HomeScreenMask> detectHomeShot(ui.Image shot, TargetPlatform platform) as
 Future<bool> showHomeFitSheet(BuildContext context, {HomeShotPicker? pick}) async {
   final bool? saved = await showPrismSheet<bool>(
     context,
+    routeName: 'home_fit_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.large],
     builder: (_) => HomeFitSheet(pick: pick ?? _pickFromGallery),
   );
@@ -99,12 +101,23 @@ class HomeFitSheet extends StatefulWidget {
 }
 
 class _HomeFitSheetState extends State<HomeFitSheet> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   late final SettingsLocalDataSource _settings = widget.settings ?? getIt<SettingsLocalDataSource>();
   late final HomeScreenMask? _saved = HomeFit.mask(_settings);
   late ui.Image? _shot = HomeFit.sessionShot?.clone();
   HomeScreenMask? _detected;
   late HomeScreenMask? _mask = _saved;
   bool _busy = false;
+  String _sessionResult = 'cancelled';
+  int? _lastDetectMs;
+  int? _lastFixedCells;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
 
   Future<void> _pick() async {
     if (_busy || !HomeFit.enabled) return;
@@ -113,8 +126,11 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
     try {
       final Uint8List? bytes = await widget.pick();
       if (bytes == null || !mounted || !HomeFit.enabled) return;
+      final Stopwatch detectTimer = Stopwatch()..start();
       image = await decodeHomeShot(bytes);
       final HomeScreenMask mask = await detectHomeShot(image, defaultTargetPlatform);
+      detectTimer.stop();
+      _lastDetectMs = detectTimer.elapsedMilliseconds;
       if (!mounted) return;
       _shot?.dispose();
       setState(() {
@@ -125,6 +141,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
       image = null;
     } catch (error) {
       // The type only. The screenshot and its bytes never reach a log.
+      _sessionResult = 'failed';
       logger.w('[HomeFit] screenshot unreadable: ${error.runtimeType}');
       if (mounted) toasts.error(context.l10n.homeFitReadError);
     } finally {
@@ -162,10 +179,13 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
     if (!HomeFit.enabled) {
       sessionShot?.dispose();
       HomeFit.setSessionShot(null);
+      _sessionResult = 'feature_disabled';
       if (mounted) Navigator.of(context).pop(false);
       return;
     }
     HomeFit.setSessionShot(sessionShot);
+    _sessionResult = 'saved';
+    _lastFixedCells = fixed;
     unawaited(
       analytics.track(
         HomeFitMaskSavedEvent(
@@ -173,6 +193,8 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
           iconCells: mask.count(HomeCell.icon),
           widgetCells: mask.count(HomeCell.widget),
           fixedCells: fixed,
+          isUpdate: _saved != null,
+          durationMs: _dwell.elapsedMs,
         ),
       ),
     );
@@ -190,10 +212,12 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
       _writeFailed(error);
       return;
     }
+    _sessionResult = 'forgotten';
     if (mounted) Navigator.of(context).pop(false);
   }
 
   void _writeFailed(Object error) {
+    _sessionResult = 'failed';
     logger.w('[HomeFit] settings write failed: ${error.runtimeType}');
     if (!mounted) return;
     setState(() => _busy = false);
@@ -202,6 +226,19 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(
+      analytics.track(
+        HomeFitSessionEvent(
+          durationMs: durationMs,
+          isUpdate: _saved != null,
+          result: _sessionResult,
+          detectMs: _lastDetectMs,
+          fixedCells: _lastFixedCells,
+        ),
+      ),
+    );
     _shot?.dispose();
     super.dispose();
   }
