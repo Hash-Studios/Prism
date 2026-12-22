@@ -867,6 +867,61 @@ void main() {
     await tester.pump();
     expect(find.bySemanticsLabel('Share link'), findsNothing);
   });
+
+  testWidgets('delayed first click reports positive time_to_click_ms and resets after refresh', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final _MockStackRouter router = _MockStackRouter();
+    when(() => router.push(any())).thenAnswer((_) async => null);
+    when(
+      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(2)]);
+
+    DateTime now = DateTime.utc(2026, 12, 22, 12);
+    await tester.pumpWidget(
+      _compactGrid(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: StackRouterScope(
+            controller: router,
+            stateHash: 0,
+            child: Scaffold(
+              body: SearchGrid(
+                query: 'landscape',
+                provider: SearchProviderValue.pexels,
+                initialResults: <FeedItemEntity>[_wallpaper(1)],
+                searchId: 'search-ttc',
+                clock: () => now,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    now = now.add(const Duration(milliseconds: 350));
+    await tester.tap(find.byKey(const ValueKey<String>('wallpaper-1')));
+    await tester.pump();
+
+    final SearchResultOpenedEvent firstClick = analytics.events.whereType<SearchResultOpenedEvent>().single;
+    expect(firstClick.timeToClickMs, 350);
+    expect(firstClick.timeToClickMs, greaterThan(0));
+
+    now = now.add(const Duration(seconds: 5));
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pump();
+
+    now = now.add(const Duration(milliseconds: 120));
+    await tester.tap(find.byKey(const ValueKey<String>('wallpaper-2')));
+    await tester.pump();
+
+    final List<SearchResultOpenedEvent> opens = analytics.events.whereType<SearchResultOpenedEvent>().toList();
+    expect(opens, hasLength(2));
+    expect(opens.last.timeToClickMs, 120);
+  });
 }
 
 /// These cases were written for three columns, so they pin the Compact density.

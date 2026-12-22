@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -356,7 +357,11 @@ class _QaHome extends StatelessWidget {
           ),
           SizedBox(
             height: 900,
-            child: WallIdsGrid(walls: <PrismWallpaper>[for (int i = 0; i < 6; i++) _wall(i + 4, 'Nature')]),
+            child: WallIdsGrid(
+              walls: <PrismWallpaper>[for (int i = 0; i < 6; i++) _wall(i + 4, 'Nature')],
+              surface: AnalyticsSurfaceValue.moodScreen,
+              sourceContext: 'qa_followed_topics',
+            ),
           ),
         ],
       ),

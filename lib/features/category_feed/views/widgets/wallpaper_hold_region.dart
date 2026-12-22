@@ -35,6 +35,8 @@ class WallpaperHoldRegion extends StatefulWidget {
     this.readIsPinned,
     this.dayNightLabel,
     this.tone,
+    this.onOpened,
+    this.onCancelled,
   });
 
   final Object identity;
@@ -59,6 +61,12 @@ class WallpaperHoldRegion extends StatefulWidget {
 
   /// The wall's main colour. A dark one gets a white press ring. Null uses the theme's ink over a light wash.
   final Color? tone;
+
+  /// Called when the radial hold menu opens, with the number of actions shown.
+  final ValueChanged<int>? onOpened;
+
+  /// Called when an opened hold menu is dismissed without picking an action.
+  final VoidCallback? onCancelled;
 
   @override
   State<WallpaperHoldRegion> createState() => _WallpaperHoldRegionState();
@@ -227,7 +235,11 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
       }
       return;
     }
+    final bool wasCancelled = action == null && (_phase == _HoldPhase.open || _phase == _HoldPhase.entering);
     _phase = _HoldPhase.exiting;
+    if (wasCancelled) {
+      widget.onCancelled?.call();
+    }
     _view = null;
     _viewGeometry = null;
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_routePointer);
@@ -366,6 +378,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     GestureBinding.instance.pointerRouter.addGlobalRoute(_routePointer);
     overlay.insert(_entry!);
     _phase = _reduceMotion ? _HoldPhase.open : _HoldPhase.entering;
+    widget.onOpened?.call(actions.length);
     _syncActiveListeners();
     setState(() {});
   }

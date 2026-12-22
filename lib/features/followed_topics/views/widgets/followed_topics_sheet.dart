@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -58,20 +59,53 @@ class _SettingsRowState extends State<_SettingsRow> {
 }
 
 Future<void> showFollowedTopicsSheet(BuildContext context) =>
-    showPrismSheet<void>(context, builder: (_) => const FollowedTopicsSheet());
+    showPrismSheet<void>(context, routeName: 'followed_topics_sheet', builder: (_) => const FollowedTopicsSheet());
 
 /// The followed topics, in follow order. A tap opens the topic page; Unfollow removes it.
-class FollowedTopicsSheet extends StatelessWidget {
+class FollowedTopicsSheet extends StatefulWidget {
   const FollowedTopicsSheet({super.key});
 
   @override
+  State<FollowedTopicsSheet> createState() => _FollowedTopicsSheetState();
+}
+
+class _FollowedTopicsSheetState extends State<FollowedTopicsSheet> {
+  final FollowedTopicsStore _store = getIt<FollowedTopicsStore>();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  int _unfollowedCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
+
+  @override
+  void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    if (durationMs > 0 || _unfollowedCount > 0) {
+      unawaited(
+        analytics.track(
+          FollowedTopicsSheetDwellEvent(
+            durationMs: durationMs,
+            topicCount: _store.topics.length,
+            unfollowedCount: _unfollowedCount,
+          ),
+        ),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final FollowedTopicsStore store = getIt<FollowedTopicsStore>();
     final l10n = context.l10n;
     return ListenableBuilder(
-      listenable: store,
+      listenable: _store,
       builder: (context, _) {
-        final List<FollowedTopic> topics = store.topics;
+        final List<FollowedTopic> topics = _store.topics;
         return PrismSheetBody(
           title: l10n.followedTopicsTitle,
           child: topics.isEmpty
@@ -88,8 +122,14 @@ class FollowedTopicsSheet extends StatelessWidget {
                 )
               : PrismGroup(
                   children: <Widget>[
-                    for (final FollowedTopic topic in topics)
-                      _TopicRow(key: ValueKey<String>(topic.key), topic: topic, store: store),
+                    for (int index = 0; index < topics.length; index++)
+                      _TopicRow(
+                        key: ValueKey<String>(topics[index].key),
+                        topic: topics[index],
+                        index: index,
+                        store: _store,
+                        onUnfollowed: () => _unfollowedCount++,
+                      ),
                   ],
                 ),
         );
@@ -99,10 +139,18 @@ class FollowedTopicsSheet extends StatelessWidget {
 }
 
 class _TopicRow extends StatefulWidget {
-  const _TopicRow({super.key, required this.topic, required this.store});
+  const _TopicRow({
+    super.key,
+    required this.topic,
+    required this.index,
+    required this.store,
+    required this.onUnfollowed,
+  });
 
   final FollowedTopic topic;
+  final int index;
   final FollowedTopicsStore store;
+  final VoidCallback onUnfollowed;
 
   @override
   State<_TopicRow> createState() => _TopicRowState();
@@ -124,8 +172,30 @@ class _TopicRowState extends State<_TopicRow> {
     }
     try {
       if (await pending) {
-        unawaited(analytics.track(TopicUnfollowedEvent(kind: topic.kind.name, topicId: topic.id)));
+        widget.onUnfollowed();
+        unawaited(
+          analytics.track(
+            TopicUnfollowedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              source: TopicFollowSourceValue.settingsSheet,
+              followedCount: widget.store.topics.length,
+            ),
+          ),
+        );
       } else {
+        unawaited(
+          analytics.track(
+            TopicFollowFailedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              action: 'unfollow',
+              outcome: TopicFollowOutcomeValue.failed,
+              source: TopicFollowSourceValue.settingsSheet,
+              followedCount: widget.store.topics.length,
+            ),
+          ),
+        );
         toasts.error(failed);
       }
     } finally {
@@ -145,6 +215,20 @@ class _TopicRowState extends State<_TopicRow> {
           ? null
           : () {
               PrismHaptics.tap();
+              unawaited(
+                analytics.track(
+                  TopicChipTappedEvent(
+                    kind: topic.kind.name,
+                    topicId: topic.id,
+                    hasNewDot: widget.store.hasNew(topic),
+                    position: widget.index,
+                    source: TopicFollowSourceValue.settingsSheet,
+                  ),
+                ),
+              );
+              if (topic.kind == TopicKind.category) {
+                unawaited(analytics.track(CategoryOpenedEvent(category: topic.id, entry: 'settings_sheet')));
+              }
               final StackRouter router = context.router;
               Navigator.of(context).pop();
               unawaited(router.push(topic.route(source: 'settings')));

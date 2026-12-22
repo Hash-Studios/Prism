@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
@@ -29,17 +30,82 @@ class _EditorsChoiceScreenState extends State<EditorsChoiceScreen> {
   static const int _loadLimit = 60;
 
   late final EditorsChoiceCubit _cubit;
+  late final LifecycleDwellSession _dwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  int _itemsOpened = 0;
+  int? _ttfoMs;
+  bool _isVisible = false;
 
   @override
   void initState() {
     super.initState();
+    _dwell.attach();
     _cubit = getIt<EditorsChoiceCubit>();
     unawaited(_cubit.load(limit: _loadLimit));
     unawaited(analytics.track(EditorsChoiceOpenedEvent(source: widget.source)));
   }
 
+  void _onDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (!_isVisible) return;
+        if (_dwell.tracker.isActive) {
+          _dwell.resume();
+        } else {
+          _itemsOpened = 0;
+          _ttfoMs = null;
+          _dwell.start();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _flushDwell();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        _dwell.pause();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _isVisible = visible;
+    _dwell.setVisible(visible);
+    if (visible && _dwell.isResumed && !_dwell.tracker.isActive) {
+      _itemsOpened = 0;
+      _ttfoMs = null;
+      _dwell.start();
+    }
+  }
+
+  void _recordTileOpened() {
+    _ttfoMs ??= _dwell.elapsedMs;
+    _itemsOpened++;
+  }
+
+  void _flushDwell() {
+    if (!_dwell.tracker.isActive) return;
+    final int durationMs = _dwell.finish();
+    final int itemsOpened = _itemsOpened;
+    final int? ttfoMs = _ttfoMs;
+    _itemsOpened = 0;
+    _ttfoMs = null;
+    if (durationMs <= 0 && itemsOpened == 0) return;
+    unawaited(
+      analytics.track(
+        DiscoveryDwellEvent(
+          surface: AnalyticsSurfaceValue.editorsChoiceScreen,
+          durationMs: durationMs,
+          itemsOpened: itemsOpened,
+          timeToFirstOpenMs: ttfoMs,
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    _flushDwell();
+    _dwell.dispose();
     unawaited(_cubit.close());
     super.dispose();
   }
@@ -66,7 +132,14 @@ class _EditorsChoiceScreenState extends State<EditorsChoiceScreen> {
           title: l10n.editorsChoiceLoadError,
           body: l10n.wallpaperCheckConnection,
           actionLabel: l10n.wallpaperTryAgain,
-          onAction: () => unawaited(_cubit.load(limit: _loadLimit)),
+          onAction: () {
+            unawaited(
+              analytics.track(
+                const FeedEmptyCtaTappedEvent(surface: AnalyticsSurfaceValue.editorsChoiceScreen, cta: 'retry'),
+              ),
+            );
+            unawaited(_cubit.load(limit: _loadLimit));
+          },
         );
       case EditorsChoiceLoaded(:final walls) when walls.isEmpty:
         return GlintState(
@@ -75,7 +148,14 @@ class _EditorsChoiceScreenState extends State<EditorsChoiceScreen> {
           body: l10n.editorsChoiceEmptyBody,
         );
       case EditorsChoiceLoaded(:final walls):
-        return WallIdsGrid(walls: walls, header: l10n.editorsChoiceRowBody);
+        return WallIdsGrid(
+          walls: walls,
+          header: l10n.editorsChoiceRowBody,
+          surface: AnalyticsSurfaceValue.editorsChoiceScreen,
+          sourceContext: 'editors_choice_screen',
+          scrollListName: ScrollListNameValue.editorsChoiceGrid,
+          onTileOpened: _recordTileOpened,
+        );
     }
   }
 }

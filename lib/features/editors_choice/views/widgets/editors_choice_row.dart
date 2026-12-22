@@ -18,10 +18,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// The Editors' Choice strip between For you grid tiles: title, one line, See all, and up to 10 picks.
 /// Nothing while it loads, fails or has fewer than [minPicks] picks.
 class EditorsChoiceRow extends StatefulWidget {
-  const EditorsChoiceRow({super.key, this.cubit});
+  const EditorsChoiceRow({super.key, this.cubit, this.onItemOpened});
 
   /// Supplied by tests. Otherwise the row creates and closes its own cubit.
   final EditorsChoiceCubit? cubit;
+
+  /// Called when a tile in this row is tapped to open detail.
+  final VoidCallback? onItemOpened;
 
   static const int minPicks = 4;
 
@@ -44,7 +47,13 @@ class _EditorsChoiceRowState extends State<EditorsChoiceRow> {
     _ownsCubit = widget.cubit == null;
     _cubit = widget.cubit ?? getIt<EditorsChoiceCubit>();
     _impressionSession = WallpaperImpressionSession();
-    unawaited(_cubit.load(limit: _loadLimit));
+    unawaited(
+      _cubit.load(
+        limit: _loadLimit,
+        surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+        sourceContext: 'home_editors_choice_row_load',
+      ),
+    );
   }
 
   @override
@@ -121,7 +130,18 @@ class _EditorsChoiceRowState extends State<EditorsChoiceRow> {
               label: l10n.moodSeeAll,
               variant: PrismButtonVariant.ghost,
               size: PrismButtonSize.compact,
-              onPressed: () => unawaited(context.router.pushPath('/editors-choice?source=row')),
+              onPressed: () {
+                unawaited(
+                  analytics.track(
+                    const SurfaceActionTappedEvent(
+                      surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+                      action: AnalyticsActionValue.seeMoreTapped,
+                      sourceContext: 'home_editors_choice_row',
+                    ),
+                  ),
+                );
+                unawaited(context.router.pushPath('/editors-choice?source=row'));
+              },
             ),
           ),
         ],
@@ -164,6 +184,7 @@ class _EditorsChoiceRowState extends State<EditorsChoiceRow> {
             sourceContext: 'home_editors_choice_row',
             feed: items,
             onVisible: () => _seen(walls.length),
+            onOpened: widget.onItemOpened,
           ),
         ),
       ),

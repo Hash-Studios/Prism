@@ -147,6 +147,16 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
   /// Paints the cached first page at once, then loads the fresh one behind it.
   Future<void> _onStarted(_Started event, Emitter<PersonalizedFeedState> emit) async {
+    final HomeFeedChip? savedTab = _layout?.savedFeedTab;
+    unawaited(
+      analytics.track(
+        FeedChipExposedEvent(
+          chip: state.chip,
+          isRestored: savedTab != null && savedTab == state.chip,
+          isGuest: !app_state.prismUser.loggedIn,
+        ),
+      ),
+    );
     add(const PersonalizedFeedEvent.liveDropRequested());
     final int loadVersion = _loadVersion;
     PersonalizedFeedPage? cached;
@@ -211,6 +221,11 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
         ),
       ),
     );
+    unawaited(
+      analytics.track(
+        FeedChipExposedEvent(chip: event.chip, isRestored: false, isGuest: !app_state.prismUser.loggedIn),
+      ),
+    );
   }
 
   /// Counts a wallpaper as shown when its tile is first built, not when its page is fetched. Reports go out in one
@@ -237,7 +252,18 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
   Future<void> _onLessLikeThisRequested(_LessLikeThisRequested event, Emitter<PersonalizedFeedState> emit) async {
     final String key = event.item.canonicalKey;
+    final int index = state.items.indexWhere((item) => item.canonicalKey == key);
     emit(state.copyWith(items: state.items.where((item) => item.canonicalKey != key).toList(growable: false)));
+    unawaited(
+      analytics.track(
+        FeedLessLikeThisEvent(
+          itemId: event.item.id,
+          provider: event.item.source.name,
+          undone: false,
+          index: index >= 0 ? index : null,
+        ),
+      ),
+    );
     await _afterPendingHide(() => _repository.lessLikeThis(event.item), 'less-like-this');
   }
 
@@ -256,6 +282,16 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
         ..insert(event.index.clamp(0, state.items.length), event.item);
       emit(state.copyWith(items: restored));
     }
+    unawaited(
+      analytics.track(
+        FeedLessLikeThisEvent(
+          itemId: event.item.id,
+          provider: event.item.source.name,
+          undone: true,
+          index: event.index,
+        ),
+      ),
+    );
     await _afterPendingHide(() => _repository.undoLessLikeThis(event.item), 'undo less-like-this');
   }
 
@@ -312,6 +348,9 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
             loadTimeMs: loadMoreMs,
             sourceContext: 'personalized_feed_more',
             itemCount: merged.length,
+            fromCache: page.fromCache,
+            isStale: page.isStale,
+            page: nextPage,
           ),
         );
       },
@@ -324,6 +363,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
             loadTimeMs: loadMoreMs,
             sourceContext: 'personalized_feed_more',
             reason: AnalyticsReasonValue.error,
+            page: nextPage,
           ),
         );
       },
@@ -399,6 +439,9 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
             loadTimeMs: initialLoadMs,
             sourceContext: sourceContext,
             itemCount: page.items.length,
+            fromCache: page.fromCache,
+            isStale: page.isStale,
+            page: 1,
           ),
         );
       },
@@ -420,6 +463,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
             loadTimeMs: initialLoadMs,
             sourceContext: sourceContext,
             reason: AnalyticsReasonValue.error,
+            page: 1,
           ),
         );
       },

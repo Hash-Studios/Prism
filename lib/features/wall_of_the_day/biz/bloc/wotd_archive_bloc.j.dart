@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -37,11 +41,41 @@ class WotdArchiveBloc extends Bloc<WotdArchiveEvent, WotdArchiveState> {
     } else {
       emit(state.copyWith(status: LoadStatus.loading, failure: null));
     }
+    final Stopwatch stopwatch = Stopwatch()..start();
     final result = await _fetchWotdArchiveUseCase(const NoParams());
+    final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (requestId != _latestRequestId) return;
+    final String sourceContext = allowCache ? 'wotd_archive_initial' : 'wotd_archive_refresh';
     result.fold(
-      onSuccess: (picks) => emit(state.copyWith(status: LoadStatus.success, picks: picks)),
-      onFailure: (failure) => emit(state.copyWith(status: LoadStatus.failure, failure: failure)),
+      onSuccess: (picks) {
+        emit(state.copyWith(status: LoadStatus.success, picks: picks));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.wotdArchivePage,
+              result: picks.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: sourceContext,
+              itemCount: picks.length,
+            ),
+          ),
+        );
+      },
+      onFailure: (failure) {
+        emit(state.copyWith(status: LoadStatus.failure, failure: failure));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.wotdArchivePage,
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: sourceContext,
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+            ),
+          ),
+        );
+      },
     );
   }
 }

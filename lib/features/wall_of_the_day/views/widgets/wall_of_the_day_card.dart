@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
@@ -28,20 +30,29 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-class WallOfTheDayCard extends StatefulWidget {
-  const WallOfTheDayCard({super.key});
+String? _wotdFeaturedDate(DateTime? featuredDayUtc) =>
+    featuredDayUtc == null ? null : featuredDayUtc.toUtc().toIso8601String().substring(0, 10);
 
-  @override
-  State<WallOfTheDayCard> createState() => _WallOfTheDayCardState();
-}
+class WallOfTheDayCard extends StatelessWidget {
+  const WallOfTheDayCard({super.key, this.onItemOpened});
 
-class _WallOfTheDayCardState extends State<WallOfTheDayCard> {
+  /// Called when the user taps the card to open the Wall of the Day wallpaper.
+  final VoidCallback? onItemOpened;
+
   // The home carousel rebuilds this card on every loop, so count one view per wall per app session.
   static final Set<String> _viewedWallIds = <String>{};
 
-  void _fireImpression(WallOfTheDayEntity entity) {
+  void _recordViewed(BuildContext context, WallOfTheDayEntity entity) {
     if (!_viewedWallIds.add(entity.wallId)) return;
-    unawaited(analytics.track(WotdViewedEvent(wallId: entity.wallId)));
+    unawaited(
+      analytics.track(
+        WotdViewedEvent(
+          wallId: entity.wallId,
+          featuredDate: _wotdFeaturedDate(entity.featuredDayUtc),
+          requestId: WallpaperImpressionScope.maybeOf(context)?.requestId,
+        ),
+      ),
+    );
   }
 
   @override
@@ -50,17 +61,26 @@ class _WallOfTheDayCardState extends State<WallOfTheDayCard> {
       builder: (context, state) {
         final entity = state.entity;
         if (entity == null) return const SizedBox.shrink();
-        _fireImpression(entity);
-        return _WotdCardContent(entity: entity);
+        final WallpaperSource source = entity.source == WallpaperSource.unknown ? WallpaperSource.prism : entity.source;
+        return WallpaperImpression(
+          itemId: entity.wallId,
+          provider: source.name,
+          surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+          source: 'wotd_card',
+          index: 0,
+          onVisible: () => _recordViewed(context, entity),
+          child: _WotdCardContent(entity: entity, onItemOpened: onItemOpened),
+        );
       },
     );
   }
 }
 
 class _WotdCardContent extends StatelessWidget {
-  const _WotdCardContent({required this.entity});
+  const _WotdCardContent({required this.entity, this.onItemOpened});
 
   final WallOfTheDayEntity entity;
+  final VoidCallback? onItemOpened;
 
   FeedItemEntity? get _quickActionItem {
     final PrismWallpaper? wallpaper = entity.wallpaper;
@@ -92,7 +112,19 @@ class _WotdCardContent extends StatelessWidget {
   }
 
   void _openWallpaper(BuildContext context, String? heroTag) {
-    unawaited(analytics.track(WotdOpenedEvent(wallId: entity.wallId, source: 'card_tap')));
+    onItemOpened?.call();
+    final String? scopeRequestId = WallpaperImpressionScope.maybeOf(context)?.requestId;
+    final String routeRequestId = scopeRequestId ?? AnalyticsCorrelation.newId();
+    unawaited(
+      analytics.track(
+        WotdOpenedEvent(
+          wallId: entity.wallId,
+          source: 'card_tap',
+          featuredDate: _wotdFeaturedDate(entity.featuredDayUtc),
+          requestId: scopeRequestId,
+        ),
+      ),
+    );
     CoinsService.instance.reportQuestEvent(QuestEvent.viewWotd);
     final PrismWallpaper? wallpaper = entity.wallpaper;
     final WallpaperSource source = entity.source == WallpaperSource.unknown ? WallpaperSource.prism : entity.source;
@@ -107,13 +139,20 @@ class _WotdCardContent extends StatelessWidget {
           ? WallpaperDetailRoute(
               entity: PrismFeedItem(id: wallpaper.id, wallpaper: wallpaper),
               heroTag: heroTag,
+              requestId: routeRequestId,
             )
-          : WallpaperDetailRoute(wallId: entity.wallId, source: source, thumbnailUrl: display.placeholder),
+          : WallpaperDetailRoute(
+              wallId: entity.wallId,
+              source: source,
+              thumbnailUrl: display.placeholder,
+              requestId: routeRequestId,
+            ),
     );
   }
 
   void _openArchive(BuildContext context) {
     PrismHaptics.tap();
+    unawaited(analytics.track(WotdArchiveOpenedEvent(source: 'wotd_card', wallId: entity.wallId)));
     context.router.push(const WotdArchiveRoute());
   }
 
@@ -132,20 +171,7 @@ class _WotdCardContent extends StatelessWidget {
     final Widget image = ProgressiveWallpaperImage(
       display: display,
       decodeBox: decodeBox,
-      errorBuilder: (context, retry) => ColoredBox(
-        color: cs.surfaceContainerHighest,
-        child: Align(
-          alignment: AlignmentDirectional.bottomEnd,
-          child: PrismIconButton(
-            tooltip: context.l10n.coreRetryImage,
-            onPressed: () {
-              PrismHaptics.tap();
-              retry();
-            },
-            icon: Icons.refresh_rounded,
-          ),
-        ),
-      ),
+      errorBuilder: (context, retry) => _WotdImageError(wallId: entity.wallId, retry: retry),
     );
     final Widget card = Stack(
       fit: StackFit.expand,
@@ -186,6 +212,44 @@ class _WotdCardContent extends StatelessWidget {
 }
 
 const double _pillEnd = 16;
+
+class _WotdImageError extends StatefulWidget {
+  const _WotdImageError({required this.wallId, required this.retry});
+
+  final String wallId;
+  final VoidCallback retry;
+
+  @override
+  State<_WotdImageError> createState() => _WotdImageErrorState();
+}
+
+class _WotdImageErrorState extends State<_WotdImageError> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(analytics.track(WotdImageFailedEvent(wallId: widget.wallId, retried: false)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: cs.surfaceContainerHighest,
+      child: Align(
+        alignment: AlignmentDirectional.bottomEnd,
+        child: PrismIconButton(
+          tooltip: context.l10n.coreRetryImage,
+          onPressed: () {
+            PrismHaptics.tap();
+            unawaited(analytics.track(WotdImageFailedEvent(wallId: widget.wallId, retried: true)));
+            widget.retry();
+          },
+          icon: Icons.refresh_rounded,
+        ),
+      ),
+    );
+  }
+}
 
 /// The label of the pill. The pill grows with it up to 1.5x text.
 TextStyle _pillLabelStyle(BuildContext context) =>

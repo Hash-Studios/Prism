@@ -23,7 +23,13 @@ class FetchPersonalizedFeedUseCase implements UseCase<PersonalizedFeedPage, Fetc
     final List<FeedItemEntity> items = await WallFitScorer.instance.rank(page.items, mask);
     if (HomeFit.feedSortMask != mask) return result;
     return Result.success<PersonalizedFeedPage>(
-      PersonalizedFeedPage(items: items, hasMore: page.hasMore, usedKeys: page.usedKeys, isStale: page.isStale),
+      PersonalizedFeedPage(
+        items: items,
+        hasMore: page.hasMore,
+        usedKeys: page.usedKeys,
+        isStale: page.isStale,
+        fromCache: page.fromCache,
+      ),
     );
   }
 }

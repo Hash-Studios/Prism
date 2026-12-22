@@ -497,7 +497,13 @@ enum AnalyticsSurfaceValue {
   homeLatestGrid,
   homeFollowingGrid,
   homePopularGrid,
-  favouriteWallsGrid;
+  favouriteWallsGrid,
+  homeTrendingGrid,
+  moodScreen,
+  galleryScreen,
+  editorsChoiceScreen,
+  wotdArchivePage,
+  publicFolder;
 
   String get wireValue => _snakeCase(name);
 }
@@ -507,7 +513,14 @@ enum ScrollListNameValue {
   wallhavenGrid,
   pexelsGrid,
   collectionsViewGrid,
-  favouriteWallsGrid;
+  favouriteWallsGrid,
+  homeFeedGrid,
+  trendingGrid,
+  moodGrid,
+  galleryGrid,
+  editorsChoiceGrid,
+  wotdArchiveGrid,
+  searchResultsGrid;
 
   String get wireValue => _snakeCase(name);
 }
@@ -807,6 +820,42 @@ enum RemoteConfigStatusValue {
   fetched,
   timeout,
   fetchFailed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum QuickActionResultValue {
+  done,
+  cancelled,
+  authRequired,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TopicFollowSourceValue {
+  topicPage,
+  settingsSheet,
+  followingRow;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TopicFollowOutcomeValue {
+  limit,
+  failed,
+  signInCancelled;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SearchSuggestionKindValue {
+  recent,
+  tag,
+  color,
+  depth,
+  spatial,
+  live;
 
   String get wireValue => _snakeCase(name);
 }
