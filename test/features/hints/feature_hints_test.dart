@@ -132,7 +132,7 @@ void main() {
     expect(hints.active, isNull);
     expect(hints.enabled, isFalse);
     expect(paramsOf(analytics, 'hint_dismissed'), <Map<String, Object?>>[
-      <String, Object?>{'hint_id': 'variant_dots', 'method': 'interrupted'},
+      <String, Object?>{'hint_id': 'variant_dots', 'method': 'interrupted', 'dwell_ms': 0},
     ]);
 
     expect(hints.view(HintId.photoSearch), isFalse);
@@ -202,7 +202,7 @@ void main() {
     expect(hints.active, isNull);
     expect(store['hints.last_prompt_at'], isA<int>());
     expect(paramsOf(analytics, 'hint_dismissed'), <Map<String, Object?>>[
-      <String, Object?>{'hint_id': 'variant_dots', 'method': 'interrupted'},
+      <String, Object?>{'hint_id': 'variant_dots', 'method': 'interrupted', 'dwell_ms': 0},
     ]);
 
     expect(hints.view(HintId.photoSearch), isFalse);
@@ -221,7 +221,7 @@ void main() {
     await settle();
 
     expect(paramsOf(analytics, 'hint_feature_used'), <Map<String, Object?>>[
-      <String, Object?>{'hint_id': 'photo_search'},
+      <String, Object?>{'hint_id': 'photo_search', 'seconds_since_shown': 0},
     ]);
     expect(hints.record(HintId.photoSearch).used, isTrue);
   });
@@ -258,12 +258,13 @@ void main() {
   test('dismiss with gotIt tracks hint_dismissed', () async {
     expect(hints.view(HintId.variantDots), isTrue);
 
+    clockNow = clockNow.add(const Duration(milliseconds: 1250));
     hints.dismiss(HintId.variantDots, HintDismissMethod.gotIt);
     await settle();
 
     expect(hints.active, isNull);
     expect(paramsOf(analytics, 'hint_dismissed'), <Map<String, Object?>>[
-      <String, Object?>{'hint_id': 'variant_dots', 'method': 'got_it'},
+      <String, Object?>{'hint_id': 'variant_dots', 'method': 'got_it', 'dwell_ms': 1250},
     ]);
   });
   test('reset retains the daily budget after restart', () async {

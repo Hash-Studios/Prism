@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:Prism/core/analytics/events/analytics_enums.dart';
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -58,13 +59,16 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   /// Tabs that already asked for their list. Each tab loads the first time it shows.
   final Set<WallRequestTab> _requested = <WallRequestTab>{};
   int _hapticIndex = 0;
+  int _trackedTabIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: _tabOrder.length, vsync: this, initialIndex: _tabOrder.indexOf(widget.initialTab));
     _hapticIndex = _tabs.index;
+    _trackedTabIndex = _tabs.index;
     _tabs.addListener(_onTabChanged);
+    unawaited(analytics.track(WallRequestsActionEvent(action: 'page_opened', tab: widget.initialTab.name)));
     _ensureLoaded(widget.initialTab);
     // Short Top and New lists show filled walls under the rows, so the Filled list loads at once.
     _ensureLoaded(WallRequestTab.filled);
@@ -83,7 +87,12 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
       PrismHaptics.selection();
     }
     if (_tabs.indexIsChanging) return;
-    _ensureLoaded(_tabOrder[_tabs.index]);
+    final WallRequestTab currentTab = _tabOrder[_tabs.index];
+    if (_tabs.index != _trackedTabIndex) {
+      _trackedTabIndex = _tabs.index;
+      unawaited(analytics.track(WallRequestsActionEvent(action: 'tab_switched', tab: currentTab.name)));
+    }
+    _ensureLoaded(currentTab);
   }
 
   void _ensureLoaded(WallRequestTab tab) {
@@ -147,7 +156,10 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
             isAdmin: isAdmin,
             onVote: (WallRequest request) => _vote(context.read<WallRequestsCubit>(), request, tab),
             onAsk: () => unawaited(_ask()),
-            onSeeAllFilled: () => _tabs.animateTo(_tabOrder.indexOf(WallRequestTab.filled)),
+            onSeeAllFilled: () {
+              unawaited(analytics.track(const WallRequestsActionEvent(action: 'see_all_filled')));
+              _tabs.animateTo(_tabOrder.indexOf(WallRequestTab.filled));
+            },
           ),
       ],
     );
@@ -157,6 +169,11 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
       listener: (BuildContext context, WallRequestsState state) {
         final WallRequestError? error = state.error;
         if (error == null) return;
+        unawaited(
+          analytics.track(
+            WallRequestsActionEvent(action: 'error', tab: _tabOrder[_tabs.index].name, detail: error.name),
+          ),
+        );
         toasts.error(wallRequestErrorText(context, error));
         context.read<WallRequestsCubit>().clearError();
       },
@@ -217,6 +234,11 @@ class _FilledWalls extends StatelessWidget {
               InkWell(
                 onTap: () {
                   PrismHaptics.tap();
+                  unawaited(
+                    analytics.track(
+                      WallRequestsActionEvent(action: 'filled_wall_opened', requestId: wall.id, detail: 'short_list'),
+                    ),
+                  );
                   unawaited(context.router.pushPath('/gallery?ids=${wall.filledWallId}&source=request'));
                 },
                 child: Semantics(
@@ -341,7 +363,18 @@ class _TabBody extends StatelessWidget {
                   isAdmin: isAdmin,
                   onVote: request.canVote ? () => onVote(request) : null,
                   onOpenWall: request.isFilled
-                      ? () => context.router.pushPath('/gallery?ids=${request.filledWallId}&source=request')
+                      ? () {
+                          unawaited(
+                            analytics.track(
+                              WallRequestsActionEvent(
+                                action: 'filled_wall_opened',
+                                tab: tab.name,
+                                requestId: request.id,
+                              ),
+                            ),
+                          );
+                          context.router.pushPath('/gallery?ids=${request.filledWallId}&source=request');
+                        }
                       : null,
                   onReport: request.mine
                       ? null

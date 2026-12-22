@@ -1,5 +1,6 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/profile/profile_completeness_evaluator.dart';
@@ -82,11 +83,14 @@ class ProfileCompletenessNudgeService {
       return;
     }
 
+    final String missingSteps = status.missingSteps.map((ProfileCompletenessStep step) => step.name).join(',');
     await _trackEvent(
       ProfileCompletenessNudgeViewedEvent(
         sourceContext: sourceContext,
         progressPercent: status.percent,
         missingStepsCount: status.missingSteps.length,
+        missingSteps: missingSteps,
+        surface: 'nudge_sheet',
       ),
     );
 
@@ -94,14 +98,26 @@ class ProfileCompletenessNudgeService {
       return;
     }
 
-    final ProfileCompletenessNudgeAction action =
-        await _sheetLauncher(context, status: status) ?? ProfileCompletenessNudgeAction.notNow;
+    final LifecycleDwellSession dwell = LifecycleDwellSession()
+      ..attach()
+      ..start();
+    final ProfileCompletenessNudgeAction action;
+    final int durationMs;
+    try {
+      action = await _sheetLauncher(context, status: status) ?? ProfileCompletenessNudgeAction.notNow;
+      durationMs = dwell.finish();
+    } finally {
+      dwell.dispose();
+    }
 
     await _trackEvent(
       ProfileCompletenessActionTappedEvent(
         sourceContext: sourceContext,
         action: _actionName(action),
         progressPercent: status.percent,
+        missingSteps: missingSteps,
+        surface: 'nudge_sheet',
+        durationMs: durationMs,
       ),
     );
 
@@ -109,6 +125,15 @@ class ProfileCompletenessNudgeService {
 
     if (action == ProfileCompletenessNudgeAction.completeNow && context.mounted) {
       await _openEditProfile(context);
+      final ProfileCompletenessStatus after = ProfileCompletenessEvaluator.evaluate(
+        app_state.prismUser,
+        defaultProfilePhotoUrl: app_state.defaultProfilePhotoUrl,
+      );
+      if (after.isComplete) {
+        await _trackEvent(
+          ProfileCompletenessCompletedEvent(sourceContext: sourceContext, progressPercent: after.percent),
+        );
+      }
     }
   }
 

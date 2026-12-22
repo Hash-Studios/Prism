@@ -37,12 +37,15 @@ enum _PublicFolderMenuAction { report }
 
 /// Someone else's public folder, read-only: the header with the owner, counts, Follow and Share, then the walls.
 class PublicFolderView extends StatefulWidget {
-  const PublicFolderView({super.key, required this.folderId, this.cubit});
+  const PublicFolderView({super.key, required this.folderId, this.cubit, this.source});
 
   final String folderId;
 
   /// For tests. The page makes its own otherwise.
   final PublicFolderCubit? cubit;
+
+  /// Explicit navigation source for analytics; falls back to router stack inspection when null.
+  final String? source;
 
   @override
   State<PublicFolderView> createState() => _PublicFolderViewState();
@@ -96,12 +99,15 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
     final PublicFolderEntity? folder = _cubit.state.folder;
     if (!mounted || _tracked || _cubit.state.status != PublicFolderStatus.ready || folder == null) return;
     _tracked = true;
-    final List<String?> stack = context.router.stack.map((route) => route.name).toList();
-    final String source = stack.contains(ProfileRoute.name)
-        ? 'profile'
-        : stack.contains(LibraryRoute.name)
-        ? 'library'
-        : 'link';
+    String resolveFallbackSource() {
+      final List<String?> stack = context.router.stack.map((route) => route.name).toList();
+      if (stack.contains(FoldersDiscoverRoute.name)) return 'discover';
+      if (stack.contains(ProfileRoute.name)) return 'profile';
+      if (stack.contains(LibraryRoute.name)) return 'library';
+      return 'link';
+    }
+
+    final String source = widget.source ?? resolveFallbackSource();
     unawaited(analytics.track(PublicFolderViewedEvent(source: source, itemCount: folder.itemCount)));
   }
 
@@ -129,6 +135,15 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
       unawaited(analytics.track(FolderFollowChangedEvent(following: following, source: 'folder_page')));
       return;
     }
+    unawaited(
+      analytics.track(
+        FolderManagementActionEvent(
+          action: 'follow_failed',
+          folderId: widget.folderId,
+          reason: failure.refusal?.name ?? 'failed',
+        ),
+      ),
+    );
     toasts.error(switch (failure.refusal) {
       PublicFolderRefusal.unavailable => l10n.foldersUnavailableTitle,
       PublicFolderRefusal.limit => l10n.foldersLimitRefused,

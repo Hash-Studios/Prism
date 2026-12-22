@@ -34,5 +34,6 @@ abstract class PublicProfileEvent with _$PublicProfileEvent {
     required String targetUserId,
     required String targetUserEmail,
     @Default('') String targetName,
+    @Default('public_profile') String source,
   }) = _FollowChangeRequested;
 }

@@ -90,6 +90,7 @@ class FeatureHints extends ChangeNotifier {
 
   HintId? _active;
   String? _activeUserId;
+  DateTime? _activeShownAt;
   final Map<String, Map<HintId, HintRecord>> _recordCache = <String, Map<HintId, HintRecord>>{};
   final Map<String, List<DateTime>> _historyCache = <String, List<DateTime>>{};
   bool _disposed = false;
@@ -165,6 +166,7 @@ class FeatureHints extends ChangeNotifier {
       );
       _active = id;
       _activeUserId = _userId();
+      _activeShownAt = shownAt;
       unawaited(analytics.track(HintShownEvent(hintId: id)));
     }
     unawaited(_save(records));
@@ -174,9 +176,12 @@ class FeatureHints extends ChangeNotifier {
 
   void dismiss(HintId id, HintDismissMethod method, {String? userId}) {
     if (_disposed || _active != id || (userId != null && userId != _activeUserId)) return;
+    final DateTime? shownAt = _activeShownAt;
+    final int? dwellMs = shownAt == null ? null : _clock().difference(shownAt).inMilliseconds.clamp(0, 86400000);
     _active = null;
     _activeUserId = null;
-    unawaited(analytics.track(HintDismissedEvent(hintId: id, method: method)));
+    _activeShownAt = null;
+    unawaited(analytics.track(HintDismissedEvent(hintId: id, method: method, dwellMs: dwellMs)));
     notifyListeners();
   }
 
@@ -222,7 +227,7 @@ class FeatureHints extends ChangeNotifier {
       final DateTime? shownAt = current.shownAt;
       final Duration? age = shownAt == null ? null : _clock().difference(shownAt);
       if (age != null && !age.isNegative && age < HintBudget.day) {
-        unawaited(analytics.track(HintFeatureUsedEvent(hintId: hint.id)));
+        unawaited(analytics.track(HintFeatureUsedEvent(hintId: hint.id, secondsSinceShown: age.inSeconds)));
       }
       records[hint.id] = current.copyWith(used: true);
       unawaited(_save(records));

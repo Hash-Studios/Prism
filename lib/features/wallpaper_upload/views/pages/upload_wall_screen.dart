@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -193,6 +194,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   bool _leaving = false;
   GitHubContent? _liveVideo;
   final List<GitHubContent> _liveFrames = <GitHubContent>[];
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   bool get _isBusy =>
       _stage == _UploadStage.processing ||
@@ -209,6 +211,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   @override
   void dispose() {
+    _dwell.dispose();
     if (!_leaving && !_submitted && !_submissionAttempted && !_isBusy && _hasStagedFiles) {
       unawaited(_deleteFile());
     }
@@ -248,6 +251,33 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       _draftId = draft.draftId;
       _restoreDraft(draft);
     }
+    _dwell
+      ..attach()
+      ..start();
+    final String entryMode = widget.resumedDraft != null
+        ? 'resumed_draft'
+        : widget.resubmission != null
+        ? 'resubmission'
+        : widget.live != null
+        ? 'live'
+        : (widget.batch?.challengeSeed ?? widget.challengeSeed) != null
+        ? 'challenge'
+        : widget.variantSeed != null
+        ? 'variant'
+        : widget.batch != null
+        ? 'batch'
+        : 'fresh';
+    unawaited(
+      analytics.track(
+        UploadFlowStartedEvent(
+          entryMode: entryMode,
+          isLive: widget.live != null,
+          isBatch: widget.batch != null,
+          batchSize: widget.batch?.total,
+          batchIndex: widget.batch?.position,
+        ),
+      ),
+    );
     unawaited(_prepareImage());
   }
 
@@ -550,11 +580,12 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       if (_activeDraftOwner != _draftOwner) await _deleteFile();
       if (!mounted || _leaving) return false;
       final failure = UploadFailure.from(error);
+      final String? liveErrorCode = _liveRefusalCode(error);
       setState(() {
         _stage = _UploadStage.failedUpload;
         _errorMessage = _liveRefusalMessage(error) ?? failure.message(context.l10n);
       });
-      _trackFailure(failure.weeklyLimit ? 'weekly_limit' : 'upload');
+      _trackFailure(failure.weeklyLimit ? 'weekly_limit' : 'upload', liveErrorCode: liveErrorCode);
       if (failure.weeklyLimit) unawaited(_presentUploadLimitPaywall());
       return false;
     }
@@ -627,6 +658,13 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   };
 
   /// The server refuses a video it cannot prove, and its details name the reason under `liveVideo`.
+  String? _liveRefusalCode(Object error) {
+    if (error is! FirebaseFunctionsException || error.code != 'invalid-argument') return null;
+    final Object? details = error.details;
+    if (details is! Map || !details.containsKey('liveVideo')) return null;
+    return (liveVideoErrorFromCode(details['liveVideo']) ?? LiveVideoError.malformed).name;
+  }
+
   String? _liveRefusalMessage(Object error) {
     if (error is! FirebaseFunctionsException || error.code != 'invalid-argument') return null;
     final Object? details = error.details;
@@ -637,7 +675,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   void _trackStage(String stage) => unawaited(analytics.track(UploadStageEvent(stage: stage)));
 
-  void _trackFailure(String reason) => unawaited(analytics.track(UploadFailedEvent(reason: reason)));
+  void _trackFailure(String reason, {String? liveErrorCode}) =>
+      unawaited(analytics.track(UploadFailedEvent(reason: reason, liveErrorCode: liveErrorCode)));
 
   Future<void> _presentUploadLimitPaywall() async {
     if (widget.presentPaywallForTesting case final presentPaywallForTesting?) {
@@ -652,6 +691,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   Future<void> _retryUpload() async {
     if (_stage == _UploadStage.failedProcessing) {
+      unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_upload', detail: 'processing')));
       await _prepareImage();
     }
   }
@@ -689,6 +729,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   Future<void> _retrySubmit() async {
     if (_stage != _UploadStage.failedSubmission || _submitted || _leaving) return;
+    unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_submit')));
     await _saveRecord();
   }
 
@@ -705,10 +746,13 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       case WallPriceOutcome.removed:
         break;
       case WallPriceOutcome.ineligible:
+        unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'price_failed', detail: 'ineligible')));
         toasts.info(l10n.creatorWallPriceIneligible);
       case WallPriceOutcome.notOriginal:
+        unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'price_failed', detail: 'not_original')));
         toasts.info(l10n.creatorWallPriceNotOriginal);
       case WallPriceOutcome.disabled || WallPriceOutcome.failed:
+        unawaited(analytics.track(UploadFlowInteractionEvent(action: 'price_failed', detail: outcome.name)));
         toasts.error(l10n.creatorWallPriceFailed);
     }
   }
@@ -861,6 +905,16 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       );
     }
     _trackStage('submitted');
+    unawaited(
+      analytics.track(
+        UploadFlowExitedEvent(
+          outcome: 'submitted',
+          stage: 'submitted',
+          durationMs: _dwell.finish(),
+          isBatch: widget.batch != null,
+        ),
+      ),
+    );
     if (!mounted || _leaving || _activeDraftOwner != _draftOwner) return;
     widget.batch?.releaseAt = _metadata.releaseAt;
     widget.batch?.finishCurrent(UploadItemOutcome.submitted);
@@ -905,7 +959,19 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       unawaited(router.replace(EditWallRoute(image: batch.current, batch: batch)));
       return;
     }
-    if (batch != null && batch.isMulti) toasts.info(batch.summary(context.l10n));
+    if (batch != null && batch.isMulti) {
+      unawaited(
+        analytics.track(
+          UploadBatchCompletedEvent(
+            total: batch.total,
+            submitted: batch.submittedCount,
+            skipped: batch.outcomes.where((o) => o == UploadItemOutcome.skipped).length,
+            failed: batch.outcomes.where((o) => o == UploadItemOutcome.failed).length,
+          ),
+        ),
+      );
+      toasts.info(batch.summary(context.l10n));
+    }
     if (batch == null || batch.submittedCount > 0) {
       showGlintToast(context);
       if (router.stackData.any((route) => route.name == ReviewRoute.name)) {
@@ -934,6 +1000,11 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       return;
     }
     if (!mounted) return;
+    unawaited(
+      analytics.track(
+        UploadFlowExitedEvent(outcome: 'skipped', stage: _stage.name, durationMs: _dwell.finish(), isBatch: true),
+      ),
+    );
     batch.finishCurrent(failed ? UploadItemOutcome.failed : UploadItemOutcome.skipped);
     await _goToNextOrFinish();
   }
@@ -949,6 +1020,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     if (draftId != null) {
       final _UploadExitChoice? choice = await showPrismSheet<_UploadExitChoice>(
         context,
+        routeName: 'upload_exit_sheet',
         builder: (sheetContext) => PrismSheetBody(
           title: context.l10n.wallpaperUploadLeaveTitle,
           message: context.l10n.wallpaperUploadLeaveBody,
@@ -973,7 +1045,15 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
           ],
         ),
       );
-      if (!mounted || choice == null || choice == _UploadExitChoice.cancel) return;
+      if (!mounted) return;
+      if (choice == null || choice == _UploadExitChoice.cancel) {
+        unawaited(
+          analytics.track(
+            UploadFlowInteractionEvent(action: 'exit_cancelled', detail: _stage.name, durationMs: _dwell.elapsedMs),
+          ),
+        );
+        return;
+      }
       if (choice == _UploadExitChoice.keepDraft) {
         if (_discarding) return;
         setState(() => _discarding = true);
@@ -984,6 +1064,16 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
           toasts.error(context.l10n.wallpaperUploadDraftSaveError);
           return;
         }
+        unawaited(
+          analytics.track(
+            UploadFlowExitedEvent(
+              outcome: 'keep_draft',
+              stage: _stage.name,
+              durationMs: _dwell.finish(),
+              isBatch: widget.batch != null,
+            ),
+          ),
+        );
         Navigator.pop(context);
         return;
       }
@@ -995,7 +1085,15 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         confirmLabel: context.l10n.wallpaperDiscard,
         destructive: true,
       );
-      if (!discard || !mounted) return;
+      if (!discard) {
+        unawaited(
+          analytics.track(
+            UploadFlowInteractionEvent(action: 'exit_cancelled', detail: _stage.name, durationMs: _dwell.elapsedMs),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
     }
     if (_discarding) return;
     setState(() => _discarding = true);
@@ -1017,6 +1115,16 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       }
     }
     if (!mounted) return;
+    unawaited(
+      analytics.track(
+        UploadFlowExitedEvent(
+          outcome: 'discard',
+          stage: _stage.name,
+          durationMs: _dwell.finish(),
+          isBatch: widget.batch != null,
+        ),
+      ),
+    );
     Navigator.pop(context);
   }
 
@@ -1268,11 +1376,14 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                       label: context.l10n.wallpaperUploadCheckReviewStatus,
                       variant: PrismButtonVariant.ghost,
                       size: PrismButtonSize.compact,
-                      onPressed: () => unawaited(
-                        context.router.push(
-                          ReviewRoute(earnedCoins: _uploadAwardCoins, earnedCoinsOwnerId: _uploadAwardOwner),
-                        ),
-                      ),
+                      onPressed: () {
+                        unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'check_review_status')));
+                        unawaited(
+                          context.router.push(
+                            ReviewRoute(earnedCoins: _uploadAwardCoins, earnedCoinsOwnerId: _uploadAwardOwner),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ] else ...<Widget>[
@@ -1328,6 +1439,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                   ChallengeContextChip(
                     seed: seed,
                     onRemove: () {
+                      unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'challenge_removed')));
                       setState(() {
                         _challengeRemoved = true;
                         _metadata = _metadata.copyWith(challengeId: '', challengeTheme: '', challengeRemoved: true);
@@ -1340,6 +1452,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                   VariantContextChip(
                     seed: seed,
                     onRemove: () {
+                      unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'variant_removed')));
                       setState(() {
                         _variantRemoved = true;
                         _metadata = _metadata.copyWith(
@@ -1356,6 +1469,14 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                   FillsRequestRow(
                     requestText: _metadata.requestText,
                     onChanged: (WallRequest? request) {
+                      unawaited(
+                        analytics.track(
+                          UploadFlowInteractionEvent(
+                            action: request != null ? 'request_linked' : 'request_cleared',
+                            detail: request?.id,
+                          ),
+                        ),
+                      );
                       setState(() {
                         _metadata = _metadata.copyWith(requestId: request?.id ?? '', requestText: request?.text ?? '');
                       });

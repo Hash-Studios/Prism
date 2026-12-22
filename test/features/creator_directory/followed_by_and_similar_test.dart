@@ -284,6 +284,7 @@ void main() {
           targetUserId: 'a',
           targetUserEmail: '',
           targetName: 'Lia',
+          source: 'similar_creators',
         ),
       );
       expect(find.descendant(of: find.byType(PrismSheetBody), matching: find.text('More like Kai')), findsOneWidget);

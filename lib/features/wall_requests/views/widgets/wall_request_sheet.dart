@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/analytics_enums.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
@@ -24,6 +25,7 @@ Future<WallRequest?> showWallRequestSheet(
   unawaited(analytics.track(WallRequestSheetOpenedEvent(source: source)));
   return showPrismSheet<WallRequest>(
     context,
+    routeName: 'wall_request_sheet',
     // Search and Home have their own navigators under the floating nav bar; the root one puts the sheet above it.
     useRootNavigator: true,
     dismissKeyboardOnDrag: true,
@@ -53,9 +55,32 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
   );
   final List<String> _tags = <String>[];
   WallRequestSheetDuplicate? _lastDuplicate;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _completed = false;
+  String? _trackedDuplicateId;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
 
   @override
   void dispose() {
+    if (!_completed) {
+      unawaited(
+        analytics.track(
+          WallRequestsActionEvent(
+            action: 'sheet_dismissed',
+            detail: _lastDuplicate != null ? 'after_duplicate' : widget.source.wireValue,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -77,7 +102,21 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     if (!app_state.prismUser.loggedIn) return _signedOut(context);
     return BlocListener<WallRequestSheetCubit, WallRequestSheetState>(
       listener: (BuildContext context, WallRequestSheetState state) {
+        if (state is WallRequestSheetDuplicate && _trackedDuplicateId != state.request.id) {
+          _trackedDuplicateId = state.request.id;
+          unawaited(
+            analytics.track(
+              WallRequestsActionEvent(
+                action: 'duplicate_shown',
+                requestId: state.request.id,
+                detail: state.exact ? 'exact' : 'similar',
+              ),
+            ),
+          );
+          return;
+        }
         if (state is! WallRequestSheetDone) return;
+        _completed = true;
         final AppLocalizations l10n = context.l10n;
         showGlintToast(context);
         toasts.success(state.upvoted ? l10n.wallRequestUpvoted : l10n.wallRequestCreated);
@@ -251,7 +290,12 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
           label: l10n.wallRequestEditText,
           expand: true,
           variant: PrismButtonVariant.ghost,
-          onPressed: busy ? null : cubit.edit,
+          onPressed: busy
+              ? null
+              : () {
+                  unawaited(analytics.track(WallRequestsActionEvent(action: 'edit_text', requestId: request.id)));
+                  cubit.edit();
+                },
         ),
       ],
       child: Column(

@@ -104,9 +104,19 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
   }
 
   Future<void> _copy() async {
+    unawaited(analytics.track(const InviteShareTappedEvent(sourceContext: 'share_prism_copy')));
     if (!await _authorizeLink() || !mounted) return;
     final AppLocalizations l10n = context.l10n;
     await Clipboard.setData(ClipboardData(text: link));
+    unawaited(
+      analytics.track(
+        const InviteShareResultEvent(
+          channel: ShareChannelValue.copyLink,
+          result: EventResultValue.success,
+          sourceContext: 'share_prism_screen',
+        ),
+      ),
+    );
     toasts.success(l10n.accountLinkCopied);
   }
 

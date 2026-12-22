@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/drops/views/preview/phone_frame.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
@@ -14,13 +15,19 @@ Future<bool> iosSupportsWidgets() async => defaultTargetPlatform == TargetPlatfo
 
 Future<void> showWidgetGuideSheet(BuildContext context, {required WidgetGuideSourceValue source}) async {
   unawaited(analytics.track(WidgetGuideOpenedEvent(source: source)));
-  await showPrismSheet<void>(context, builder: (_) => const WidgetGuideSheet());
+  await showPrismSheet<void>(
+    context,
+    routeName: 'widget_guide_sheet',
+    builder: (_) => WidgetGuideSheet(source: source.wireValue),
+  );
 }
 
 enum _Surface { home, lock }
 
 class WidgetGuideSheet extends StatefulWidget {
-  const WidgetGuideSheet({super.key});
+  const WidgetGuideSheet({super.key, this.source});
+
+  final String? source;
 
   @override
   State<WidgetGuideSheet> createState() => _WidgetGuideSheetState();
@@ -28,6 +35,31 @@ class WidgetGuideSheet extends StatefulWidget {
 
 class _WidgetGuideSheetState extends State<WidgetGuideSheet> {
   _Surface _surface = _Surface.home;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
+
+  @override
+  void dispose() {
+    unawaited(
+      analytics.track(
+        IosWidgetActionEvent(
+          action: 'guide_dismissed',
+          surface: _surface.name,
+          source: widget.source,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
+    _dwell.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +84,16 @@ class _WidgetGuideSheetState extends State<WidgetGuideSheet> {
               _Surface.home => l10n.widgetsGuideHomeTab,
               _Surface.lock => l10n.widgetsGuideLockTab,
             },
-            onChanged: (surface) => setState(() => _surface = surface),
+            onChanged: (surface) {
+              if (surface != _surface) {
+                unawaited(
+                  analytics.track(
+                    IosWidgetActionEvent(action: 'surface_switched', surface: surface.name, source: widget.source),
+                  ),
+                );
+              }
+              setState(() => _surface = surface);
+            },
           ),
           const SizedBox(height: PrismSpace.md),
           Center(

@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -55,6 +59,22 @@ class _EditWallScreenState extends State<EditWallScreen> {
   EditCropRatio cropRatio = EditCropRatio.r9x18;
   bool _transformed = false;
   bool _saving = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(EditWallActionEvent(action: 'opened', isBatch: widget.batch != null)));
+  }
+
+  @override
+  void dispose() {
+    _dwell.dispose();
+    super.dispose();
+  }
 
   List<double> calculateContrastMatrix(double contrast) {
     final m = List<double>.from(defaultColorMatrix);
@@ -68,6 +88,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
   void _resetAdjustments() {
     PrismHaptics.tap();
+    unawaited(analytics.track(EditWallActionEvent(action: 'reset', isBatch: widget.batch != null)));
     setState(() {
       sat = 1;
       bright = 0;
@@ -82,6 +103,15 @@ class _EditWallScreenState extends State<EditWallScreen> {
       message: context.l10n.wallpaperUploadDiscardEditsBody,
       confirmLabel: context.l10n.wallpaperDiscard,
       destructive: true,
+    );
+    unawaited(
+      analytics.track(
+        EditWallActionEvent(
+          action: discard ? 'discard_confirmed' : 'discard_cancelled',
+          isBatch: widget.batch != null,
+          durationMs: _dwell.elapsedMs,
+        ),
+      ),
     );
     if (discard && mounted) Navigator.pop(context);
   }
@@ -133,7 +163,20 @@ class _EditWallScreenState extends State<EditWallScreen> {
                 padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.md, PrismSpace.page, PrismSpace.md),
                 child: EditAdjustmentsCard(
                   cropRatio: cropRatio,
-                  onCropRatio: (EditCropRatio ratio) => setState(() => cropRatio = ratio),
+                  onCropRatio: (EditCropRatio ratio) {
+                    if (ratio != cropRatio) {
+                      unawaited(
+                        analytics.track(
+                          EditWallActionEvent(
+                            action: 'crop_ratio',
+                            cropRatio: ratio.name,
+                            isBatch: widget.batch != null,
+                          ),
+                        ),
+                      );
+                    }
+                    setState(() => cropRatio = ratio);
+                  },
                   onFlip: flip,
                   onRotate: rotate,
                   saturation: sat,
@@ -178,6 +221,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
     final Rect? rect = state?.getCropRect();
     final EditActionDetails? action = state?.editAction;
     if (state == null || rect == null || action == null) {
+      unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
       toasts.error(context.l10n.wallpaperUploadEditSaveError);
       return;
     }
@@ -204,13 +248,25 @@ class _EditWallScreenState extends State<EditWallScreen> {
       final Uint8List? result = await ImageEditor.editImage(image: img, imageEditorOption: option);
       if (!mounted) return;
       if (result == null) {
+        unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
         toasts.error(context.l10n.wallpaperUploadEditSaveError);
         return;
       }
 
       widget.image.writeAsBytesSync(result);
+      unawaited(
+        analytics.track(
+          EditWallActionEvent(
+            action: 'saved',
+            cropRatio: cropRatio.name,
+            isBatch: widget.batch != null,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
       await context.router.replace(UploadWallRoute(image: widget.image, batch: widget.batch));
     } catch (_) {
+      unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
       if (mounted) toasts.error(context.l10n.wallpaperUploadEditSaveError);
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -219,12 +275,14 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
   void flip() {
     PrismHaptics.tap();
+    unawaited(analytics.track(EditWallActionEvent(action: 'flip', isBatch: widget.batch != null)));
     editorKey.currentState!.flip();
     setState(() => _transformed = true);
   }
 
   void rotate(bool right) {
     PrismHaptics.tap();
+    unawaited(analytics.track(EditWallActionEvent(action: 'rotate', isBatch: widget.batch != null)));
     editorKey.currentState!.rotate(degree: right ? 90 : -90);
     setState(() => _transformed = true);
   }

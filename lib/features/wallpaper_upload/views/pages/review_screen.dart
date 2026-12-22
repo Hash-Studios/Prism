@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -56,6 +60,7 @@ class _WallReviewState extends State<_WallReview> {
 
   late Stream<List<FirestoreDocument>> _rejected = _watchRejected();
   late Stream<List<FirestoreDocument>> _pending = _watchPending();
+  bool _trackedLoad = false;
 
   Stream<List<FirestoreDocument>> _watchRejected() => firestoreClient.watchQuery<FirestoreDocument>(
     FirestoreQuerySpec(
@@ -86,13 +91,18 @@ class _WallReviewState extends State<_WallReview> {
     (data, docId) => FirestoreDocument(docId, data),
   );
 
-  void _retry() => setState(() {
-    _rejected = _watchRejected();
-    _pending = _watchPending();
-  });
+  void _retry() {
+    _trackedLoad = false;
+    unawaited(analytics.track(const ReviewScreenActionEvent(action: 'retry')));
+    setState(() {
+      _rejected = _watchRejected();
+      _pending = _watchPending();
+    });
+  }
 
   void _openUploadSheet() {
-    showPrismSheet<void>(context, builder: (_) => const UploadBottomPanel());
+    unawaited(analytics.track(const ReviewScreenActionEvent(action: 'empty_upload_cta')));
+    showPrismSheet<void>(context, routeName: 'upload_bottom_panel', builder: (_) => const UploadBottomPanel());
   }
 
   static bool _resolved(AsyncSnapshot<List<FirestoreDocument>> s) => s.hasData || s.hasError;
@@ -106,6 +116,10 @@ class _WallReviewState extends State<_WallReview> {
         builder: (context, rejected) {
           if (!_resolved(pending) && !_resolved(rejected)) return PrismSkeleton.cards(height: 152);
           if (pending.hasError && rejected.hasError) {
+            if (!_trackedLoad) {
+              _trackedLoad = true;
+              unawaited(analytics.track(const ReviewScreenActionEvent(action: 'load_failed')));
+            }
             return GlintState(
               kind: GlintStateKind.error,
               title: context.l10n.wallpaperUploadReviewLoadError,
@@ -116,6 +130,18 @@ class _WallReviewState extends State<_WallReview> {
           }
           final List<FirestoreDocument> pendingDocs = pending.data ?? const <FirestoreDocument>[];
           final List<FirestoreDocument> rejectedDocs = rejected.data ?? const <FirestoreDocument>[];
+          if (!_trackedLoad && _resolved(pending) && _resolved(rejected)) {
+            _trackedLoad = true;
+            unawaited(
+              analytics.track(
+                ReviewScreenActionEvent(
+                  action: 'opened',
+                  pendingCount: pendingDocs.length,
+                  rejectedCount: rejectedDocs.length,
+                ),
+              ),
+            );
+          }
           if (pending.hasData && rejected.hasData && pendingDocs.isEmpty && rejectedDocs.isEmpty) {
             return GlintState(
               kind: GlintStateKind.empty,

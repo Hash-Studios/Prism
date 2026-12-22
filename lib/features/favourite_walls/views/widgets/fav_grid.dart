@@ -197,6 +197,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           action: SnackBarAction(
             label: l10n.notifUndo,
             onPressed: () async {
+              unawaited(analytics.track(const FavouritesActionEvent(action: 'undo_tapped')));
               if (!await undo()) toasts.error(l10n.wallpaperFavouriteRestoreError);
             },
           ),
@@ -215,6 +216,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       toasts.error(l10n.wallpaperFavouriteRemoveError);
       return;
     }
+    unawaited(analytics.track(FavouritesActionEvent(action: 'bulk_removed', count: walls.length)));
     _exitSelection();
     if (!mounted) return;
     _showUndo(
@@ -240,7 +242,11 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       confirmLabel: context.l10n.wallpaperFavouriteClearAll,
       destructive: true,
     );
-    if (!confirmed || !mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
+    if (!confirmed) {
+      unawaited(analytics.track(FavouritesActionEvent(action: 'clear_all_cancelled', count: all.length)));
+      return;
+    }
+    if (!mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
     final FavouriteWallsAdapter adapter = context.favouriteWallsAdapter(listen: false);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final List<FavouriteWallEntity> before = List<FavouriteWallEntity>.of(all);
@@ -251,6 +257,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       toasts.error(l10n.wallpaperFavouriteClearError);
       return;
     }
+    unawaited(analytics.track(FavouritesActionEvent(action: 'clear_all_confirmed', count: before.length)));
     if (!mounted) return;
     _showUndo(
       messenger,
@@ -315,7 +322,10 @@ class _FavouriteGridState extends State<FavouriteGrid> {
               PrismIconButton(
                 icon: Icons.close_rounded,
                 tooltip: context.l10n.wallpaperDismiss,
-                onPressed: () => setState(() => _guestBannerDismissed = true),
+                onPressed: () {
+                  unawaited(analytics.track(const FavouritesActionEvent(action: 'guest_banner_dismissed')));
+                  setState(() => _guestBannerDismissed = true);
+                },
               ),
             ],
           ),
@@ -356,6 +366,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
               .join('\n');
       if (text.isEmpty) return;
       await ShareService.shareText(text: text, context: context);
+      unawaited(analytics.track(FavouritesActionEvent(action: 'bulk_shared', count: walls.length)));
     } catch (error, stackTrace) {
       logger.e('Could not share favourites', error: error, stackTrace: stackTrace);
       toasts.error(context.l10n.wallpaperFavouriteShareError);
@@ -375,22 +386,31 @@ class _FavouriteGridState extends State<FavouriteGrid> {
 
   Future<void> _openViewSheet() {
     final FavouriteWallsBloc bloc = context.read<FavouriteWallsBloc>();
+    unawaited(analytics.track(const FavouritesActionEvent(action: 'sort_sheet_opened')));
     return showPrismSheet<void>(
       context,
+      routeName: 'favourite_view_sheet',
       builder: (sheetContext) => BlocBuilder<FavouriteWallsBloc, FavouriteWallsState>(
         bloc: bloc,
         builder: (sheetContext, state) {
           final AppLocalizations l10n = sheetContext.l10n;
           final bool changed = state.sort != FavouriteSort.recentlyAdded || state.sourceFilter != null;
-          void source(WallpaperSource? value) => bloc.add(FavouriteWallsEvent.sourceFilterChanged(source: value));
+          void source(WallpaperSource? value) {
+            unawaited(analytics.track(FavouritesActionEvent(action: 'source_filtered', detail: value?.name ?? 'all')));
+            bloc.add(FavouriteWallsEvent.sourceFilterChanged(source: value));
+          }
+
           return PrismSheetBody(
             title: l10n.wallpaperFavouriteSortAndFilter,
             trailingAction: PrismSheetAction(
               label: l10n.wallpaperReset,
               onTap: changed
-                  ? () => bloc
-                      ..add(const FavouriteWallsEvent.sortChanged(sort: FavouriteSort.recentlyAdded))
-                      ..add(const FavouriteWallsEvent.sourceFilterChanged())
+                  ? () {
+                      unawaited(analytics.track(const FavouritesActionEvent(action: 'filters_reset')));
+                      bloc
+                        ..add(const FavouriteWallsEvent.sortChanged(sort: FavouriteSort.recentlyAdded))
+                        ..add(const FavouriteWallsEvent.sourceFilterChanged());
+                    }
                   : null,
             ),
             child: Column(
@@ -409,7 +429,10 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                       PrismChip(
                         label: _sortLabel(l10n, sort),
                         selected: state.sort == sort,
-                        onTap: () => bloc.add(FavouriteWallsEvent.sortChanged(sort: sort)),
+                        onTap: () {
+                          unawaited(analytics.track(FavouritesActionEvent(action: 'sort_changed', detail: sort.name)));
+                          bloc.add(FavouriteWallsEvent.sortChanged(sort: sort));
+                        },
                       ),
                   ],
                 ),

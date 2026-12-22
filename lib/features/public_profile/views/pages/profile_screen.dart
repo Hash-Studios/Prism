@@ -6,6 +6,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -71,6 +72,9 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
+  late final LifecycleDwellSession _dwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  bool _appForeground = true;
+  bool _routeVisible = true;
   PublicProfileBloc? _profileBloc;
   StreamSubscription<PrismUsersV2>? _sessionSubscription;
   late String _viewerKey;
@@ -137,6 +141,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _viewerKey = _viewerKeyFor(app_state.prismUser);
     _contentLoadTracker.start();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(
+      analytics.track(
+        ProfileInteractionEvent(
+          action: 'opened',
+          isOwnProfile: _isOwnProfile,
+          source: widget.profileIdentifier == null ? 'own_tab' : 'profile_route',
+        ),
+      ),
+    );
     if (getIt.isRegistered<UserBlockRepository>()) {
       _blocks = getIt<UserBlockRepository>();
       _blockedCreatorsStream = _blocks!.watchBlockedCreators();
@@ -147,7 +163,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.valuesOf(context).enabled;
+    if (routeVisible != _routeVisible) {
+      _routeVisible = routeVisible;
+      _syncDwell();
+    }
+  }
+
+  void _onDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _appForeground = true;
+        _syncDwell();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _appForeground = false;
+        _dwell.pause();
+    }
+  }
+
+  void _syncDwell() {
+    if (_appForeground && _routeVisible) {
+      _dwell.resume();
+    } else {
+      _dwell.pause();
+    }
+  }
+
+  @override
   void dispose() {
+    unawaited(
+      analytics.track(
+        ProfileInteractionEvent(action: 'dwell', isOwnProfile: _isOwnProfile, durationMs: _dwell.finish()),
+      ),
+    );
+    _dwell.dispose();
     _sessionSubscription?.cancel();
     unawaited(_profileBloc?.close());
     super.dispose();
@@ -416,12 +470,29 @@ class _ProfileChildState extends State<_ProfileChild> {
   }
 
   Future<void> _openEditProfilePanel({required String sourceContext}) async {
+    final bool wasComplete = ProfileCompletenessEvaluator.evaluate(
+      app_state.prismUser,
+      defaultProfilePhotoUrl: app_state.defaultProfilePhotoUrl,
+    ).isComplete;
     _trackAction(AnalyticsActionValue.editProfileTapped, sourceContext: sourceContext);
     // Push on root stack: ProfileScreen is often shown via root ProfileRoute
     // (/user/:id); nested /dashboard/profile/edit is not in that subtree.
     await context.router.root.push(const EditProfilePanelRoute());
     if (!mounted) {
       return;
+    }
+    if (!wasComplete) {
+      final ProfileCompletenessStatus after = ProfileCompletenessEvaluator.evaluate(
+        app_state.prismUser,
+        defaultProfilePhotoUrl: app_state.defaultProfilePhotoUrl,
+      );
+      if (after.isComplete) {
+        unawaited(
+          analytics.track(
+            ProfileCompletenessCompletedEvent(sourceContext: sourceContext, progressPercent: after.percent),
+          ),
+        );
+      }
     }
     widget.onProfileEdited?.call();
   }
@@ -457,20 +528,24 @@ class _ProfileChildState extends State<_ProfileChild> {
 
   void _openFollowingList() {
     PrismHaptics.tap();
+    unawaited(analytics.track(ProfileInteractionEvent(action: 'following_tapped', isOwnProfile: widget.ownProfile)));
     context.router.push(FollowingListRoute(userId: _profile.id));
   }
 
   void _openFollowersList() {
     PrismHaptics.tap();
+    unawaited(analytics.track(ProfileInteractionEvent(action: 'followers_tapped', isOwnProfile: widget.ownProfile)));
     context.router.push(FollowersRoute(userId: _profile.id));
   }
 
   Future<void> _openGiftSheet() async {
     PrismHaptics.tap();
+    unawaited(analytics.track(const ProfileInteractionEvent(action: 'gift_opened', isOwnProfile: false)));
     final PublicProfileEntity profile = _profile;
     await widget.runSignedInAction(
       (context, _) => showPrismSheet<void>(
         context,
+        routeName: 'gift_pass_sheet',
         builder: (BuildContext sheetContext) => GiftPassSheet(
           recipientUid: profile.id,
           recipientName: creatorLabel(
@@ -486,6 +561,11 @@ class _ProfileChildState extends State<_ProfileChild> {
   Future<void> _onMenuSelected(_ProfileMenuAction action) async {
     final PublicProfileEntity profile = _profile;
     final String uid = profile.id.trim();
+    unawaited(
+      analytics.track(
+        ProfileInteractionEvent(action: 'menu_selected', isOwnProfile: widget.ownProfile, detail: action.name),
+      ),
+    );
     switch (action) {
       case _ProfileMenuAction.tip:
         if (uid.isEmpty) return;
@@ -519,12 +599,14 @@ class _ProfileChildState extends State<_ProfileChild> {
               username: profile.username,
               fallback: context.l10n.accountCreatorFallback,
             ),
+            source: 'profile_menu',
           ),
         );
     }
   }
 
   Future<void> _refresh() async {
+    unawaited(analytics.track(ProfileInteractionEvent(action: 'refreshed', isOwnProfile: widget.ownProfile)));
     final PublicProfileBloc bloc = context.read<PublicProfileBloc>();
     bloc.add(const PublicProfileEvent.refreshRequested());
     // orElse: a closed bloc (screen left mid refresh) must not throw StateError out of the refresh.
@@ -536,6 +618,7 @@ class _ProfileChildState extends State<_ProfileChild> {
     _trackAction(AnalyticsActionValue.actionChipTapped, sourceContext: 'profile_screen_more_links');
     showPrismSheet<void>(
       context,
+      routeName: 'profile_more_links_sheet',
       builder: (BuildContext sheetContext) => PrismSheetBody(
         title: context.l10n.accountMoreLinks,
         child: Wrap(

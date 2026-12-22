@@ -10,12 +10,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// One person in a list: avatar, name, username and a Follow or Following button.
 class UserSummaryTile extends StatelessWidget {
-  const UserSummaryTile({super.key, required this.user, required this.onTap});
+  const UserSummaryTile({super.key, required this.user, required this.onTap, this.source = 'user_search'});
 
   final UserSummaryEntity user;
 
   /// Called when the person (not the follow button) is tapped.
   final VoidCallback onTap;
+
+  /// Where this tile is shown, for follow analytics.
+  final String source;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +85,7 @@ class UserSummaryTile extends StatelessWidget {
           // Hidden for the viewer's own account and when signed out.
           if (!isOwnAccount && app_state.prismUser.loggedIn) ...<Widget>[
             const SizedBox(width: PrismSpace.sm),
-            _FollowPill(user: user),
+            _FollowPill(user: user, source: source),
           ],
         ],
       ),
@@ -92,9 +95,10 @@ class UserSummaryTile extends StatelessWidget {
 
 /// "Follow" tinted with the accent, "Following" neutral. The fill and label change in [PrismDurations.fast].
 class _FollowPill extends StatelessWidget {
-  const _FollowPill({required this.user});
+  const _FollowPill({required this.user, required this.source});
 
   final UserSummaryEntity user;
+  final String source;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +154,7 @@ class _FollowPill extends StatelessWidget {
         targetUserId: user.id,
         targetUserEmail: '',
         targetName: user.name,
+        source: source,
       ),
     );
   }

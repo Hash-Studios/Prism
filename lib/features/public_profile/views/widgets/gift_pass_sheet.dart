@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -24,12 +25,57 @@ class GiftPassSheet extends StatefulWidget {
 
 class _GiftPassSheetState extends State<GiftPassSheet> {
   bool _sending = false;
+  bool _completedAction = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    final bool short = CoinsService.instance.balanceNotifier.value < CoinPolicy.giftPremiumPass;
+    unawaited(
+      analytics.track(GiftPassActionEvent(action: 'opened', recipientUid: widget.recipientUid, isShort: short)),
+    );
+  }
+
+  @override
+  void dispose() {
+    if (!_completedAction) {
+      final bool short = CoinsService.instance.balanceNotifier.value < CoinPolicy.giftPremiumPass;
+      unawaited(
+        analytics.track(
+          GiftPassActionEvent(
+            action: 'dismissed',
+            recipientUid: widget.recipientUid,
+            isShort: short,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
+    super.dispose();
+  }
 
   Future<void> _send() async {
+    _completedAction = true;
     setState(() => _sending = true);
     final GiftResult result = await CoinsService.instance.giftPremiumPass(widget.recipientUid);
     if (result.outcome == GiftOutcome.sent) {
       unawaited(analytics.track(GiftSentEvent(recipientUid: widget.recipientUid)));
+    } else {
+      unawaited(
+        analytics.track(
+          GiftPassActionEvent(
+            action: 'outcome',
+            recipientUid: widget.recipientUid,
+            outcome: result.outcome.name,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
     }
     if (!mounted) return;
     final AppLocalizations l10n = context.l10n;
@@ -59,6 +105,17 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
   }
 
   void _earnCoins() {
+    _completedAction = true;
+    unawaited(
+      analytics.track(
+        GiftPassActionEvent(
+          action: 'earn_coins',
+          recipientUid: widget.recipientUid,
+          isShort: true,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
     final StackRouter router = context.router;
     Navigator.of(context).pop();
     router.pushPath('/rewards');
@@ -88,7 +145,21 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
                   label: context.l10n.coinPacksBuyCoins,
                   expand: true,
                   variant: PrismButtonVariant.tonal,
-                  onPressed: _sending ? null : () => showCoinPacksSheet(context, source: 'gift_pass'),
+                  onPressed: _sending
+                      ? null
+                      : () {
+                          unawaited(
+                            analytics.track(
+                              GiftPassActionEvent(
+                                action: 'buy_coins',
+                                recipientUid: widget.recipientUid,
+                                isShort: true,
+                                durationMs: _dwell.elapsedMs,
+                              ),
+                            ),
+                          );
+                          showCoinPacksSheet(context, source: 'gift_pass');
+                        },
                 ),
               if (short)
                 PrismButton(

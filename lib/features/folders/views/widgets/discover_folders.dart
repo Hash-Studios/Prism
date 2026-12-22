@@ -23,13 +23,22 @@ enum _CardAction { report }
 /// One public folder to discover: the 2x2 cover, the name, the owner, the wall count, Follow and a Report menu.
 /// It reads and changes the follow state through the [FolderDiscoverCubit] above it.
 class DiscoverFolderCard extends StatelessWidget {
-  const DiscoverFolderCard({super.key, required this.folder, required this.tab, required this.width});
+  const DiscoverFolderCard({
+    super.key,
+    required this.folder,
+    required this.tab,
+    required this.width,
+    this.source = 'discover',
+  });
 
   final DiscoverFolder folder;
 
   /// The tab the card is on, for analytics.
   final FolderDiscoverTab tab;
   final double width;
+
+  /// Analytics source attributed when opening the folder.
+  final String source;
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +119,8 @@ class DiscoverFolderCard extends StatelessWidget {
 
   void _open(BuildContext context) {
     PrismHaptics.tap();
-    context.router.push(FolderRoute(folderId: folder.id));
+    unawaited(analytics.track(FolderDiscoverActionEvent(action: 'card_opened', tab: tab.wire, folderId: folder.id)));
+    context.router.push(FolderRoute(folderId: folder.id, source: source));
   }
 
   Future<void> _report(BuildContext context) async {
@@ -144,9 +154,14 @@ class _FollowButton extends StatelessWidget {
       if (!await requireSignedInAction(context)) return;
       final PublicFolderFailure? failure = await cubit.toggleFollow(folder);
       if (failure != null) {
+        unawaited(
+          analytics.track(FolderDiscoverActionEvent(action: 'follow_failed', tab: tab.wire, folderId: folder.id)),
+        );
         toasts.error(l10n.foldersFollowFailed);
       } else if (!following) {
         analytics.track(FolderDiscoverFollowedEvent(tab: tab.wire));
+      } else {
+        unawaited(analytics.track(FolderDiscoverActionEvent(action: 'unfollowed', tab: tab.wire, folderId: folder.id)));
       }
     }
 
@@ -170,9 +185,12 @@ class _FollowButton extends StatelessWidget {
 /// "Folders to follow" in Search: the first trending folders, or the new ones when nothing trends yet. It hides
 /// while both lists are empty.
 class FoldersDiscoverSection extends StatelessWidget {
-  const FoldersDiscoverSection({super.key});
+  const FoldersDiscoverSection({super.key, this.source = 'discover'});
 
   static const int rowSize = 10;
+
+  /// Analytics source attributed when opening a folder from this section.
+  final String source;
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +213,10 @@ class FoldersDiscoverSection extends StatelessWidget {
                 child: PrismSectionHeader(
                   title: context.l10n.foldersDiscoverSectionTitle,
                   actionLabel: context.l10n.creatorsSeeAll,
-                  onAction: () => context.router.push(FoldersDiscoverRoute()),
+                  onAction: () {
+                    unawaited(analytics.track(const FolderDiscoverActionEvent(action: 'see_all')));
+                    context.router.push(FoldersDiscoverRoute());
+                  },
                   padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xl, PrismSpace.page, PrismSpace.sm),
                 ),
               ),
@@ -212,6 +233,7 @@ class FoldersDiscoverSection extends StatelessWidget {
                         folder: folder,
                         tab: trending ? FolderDiscoverTab.trending : FolderDiscoverTab.fresh,
                         width: width,
+                        source: source,
                       ),
                     ],
                   ],

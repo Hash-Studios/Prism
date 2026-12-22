@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -41,6 +42,7 @@ Future<void> showTipSheet(
   PrismHaptics.tap();
   return showPrismSheet<void>(
     context,
+    routeName: 'tip_sheet',
     builder: (BuildContext sheetContext) =>
         TipSheet(creatorUid: creatorUid, creatorName: creatorName, source: source, wallId: wallId),
   );
@@ -65,11 +67,46 @@ class _TipSheetState extends State<TipSheet> {
   _Stage _stage = _Stage.choose;
   int _amount = tipAmounts[1];
   int _sentAmount = 0;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _exitedViaAction = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(analytics.track(TipSheetOpenedEvent(source: widget.source)));
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(
+      analytics.track(
+        TipSheetOpenedEvent(
+          source: widget.source,
+          creatorId: widget.creatorUid,
+          wallId: widget.wallId,
+          balance: CoinsService.instance.balanceNotifier.value,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_stage != _Stage.sent && !_exitedViaAction) {
+      final int balance = CoinsService.instance.balanceNotifier.value;
+      unawaited(
+        analytics.track(
+          TipSheetActionEvent(
+            action: 'dismissed',
+            creatorId: widget.creatorUid,
+            wallId: widget.wallId,
+            amount: _amount,
+            isShort: balance < _amount,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
+    super.dispose();
   }
 
   Future<void> _send() async {
@@ -82,14 +119,34 @@ class _TipSheetState extends State<TipSheet> {
     if (!mounted) return;
     if (result.outcome == TipOutcome.sent) {
       PrismHaptics.success();
-      unawaited(analytics.track(TipSentEvent(amount: result.amount)));
+      unawaited(
+        analytics.track(
+          TipSentEvent(
+            amount: result.amount,
+            creatorId: widget.creatorUid,
+            wallId: widget.wallId,
+            source: widget.source,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
       setState(() {
         _stage = _Stage.sent;
         _sentAmount = result.amount;
       });
       return;
     }
-    unawaited(analytics.track(TipFailedEvent(reason: result.reason.isEmpty ? result.outcome.name : result.reason)));
+    unawaited(
+      analytics.track(
+        TipFailedEvent(
+          reason: result.reason.isEmpty ? result.outcome.name : result.reason,
+          creatorId: widget.creatorUid,
+          wallId: widget.wallId,
+          source: widget.source,
+          amount: _amount,
+        ),
+      ),
+    );
     final AppLocalizations l10n = context.l10n;
     final String name = widget.creatorName;
     switch (result.outcome) {
@@ -116,12 +173,38 @@ class _TipSheetState extends State<TipSheet> {
   }
 
   void _earnCoins() {
+    _exitedViaAction = true;
+    unawaited(
+      analytics.track(
+        TipSheetActionEvent(
+          action: 'earn_coins',
+          creatorId: widget.creatorUid,
+          wallId: widget.wallId,
+          amount: _amount,
+          isShort: true,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
     final StackRouter router = context.router;
     Navigator.of(context).pop();
     router.pushPath('/rewards');
   }
 
   void _buyCoins() {
+    _exitedViaAction = true;
+    unawaited(
+      analytics.track(
+        TipSheetActionEvent(
+          action: 'buy_coins',
+          creatorId: widget.creatorUid,
+          wallId: widget.wallId,
+          amount: _amount,
+          isShort: true,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
     Navigator.of(context).pop();
     showCoinPacksSheet(context, source: 'tip');
   }
@@ -193,7 +276,24 @@ class _TipSheetState extends State<TipSheet> {
                             leading: const PrismCoinIcon(size: 16),
                             selected: amount == _amount,
                             // PrismChip plays the selection haptic itself.
-                            onTap: sending ? null : () => setState(() => _amount = amount),
+                            onTap: sending
+                                ? null
+                                : () {
+                                    if (amount != _amount) {
+                                      unawaited(
+                                        analytics.track(
+                                          TipSheetActionEvent(
+                                            action: 'amount_selected',
+                                            creatorId: widget.creatorUid,
+                                            wallId: widget.wallId,
+                                            amount: amount,
+                                            isShort: balance < amount,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    setState(() => _amount = amount);
+                                  },
                           ),
                         ),
                     ],

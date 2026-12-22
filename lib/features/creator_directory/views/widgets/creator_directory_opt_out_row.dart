@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/creator_directory/biz/creator_directory_opt_out_cubit.dart';
@@ -28,6 +32,12 @@ class CreatorDirectoryOptOutRow extends StatelessWidget {
 
   Future<void> _set(BuildContext context, bool show) async {
     final String failed = context.l10n.coreSomethingWentWrong;
-    if (!await context.read<CreatorDirectoryOptOutCubit>().setOptedOut(!show)) toasts.error(failed);
+    final bool ok = await context.read<CreatorDirectoryOptOutCubit>().setOptedOut(!show);
+    if (ok) {
+      unawaited(analytics.track(CreatorsDirectoryActionEvent(action: 'opt_out_changed', value: !show)));
+    } else {
+      unawaited(analytics.track(CreatorsDirectoryActionEvent(action: 'opt_out_failed', value: !show)));
+      toasts.error(failed);
+    }
   }
 }

@@ -160,6 +160,7 @@ enums:
       - upload
       - save
       - failed
+      - dismissed
   - name: rc_or_fallback
     dart_type: RcOrFallbackValue
     values:
@@ -275,6 +276,10 @@ enums:
       - sketchy_wallpapers
       - recommendations_notifications
       - haptics
+      - shake_to_report
+      - show_tips
+      - following_row
+      - match_system_accent
   - name: analytics_action
     dart_type: AnalyticsActionValue
     values:
@@ -320,6 +325,7 @@ enums:
       - carousel_item_opened
       - tile_opened
       - see_more_tapped
+      - settings_opened
   - name: event_result
     dart_type: EventResultValue
     values:
@@ -376,6 +382,7 @@ enums:
     values:
       - share_sheet
       - link
+      - copy_link
   - name: share_format
     dart_type: ShareFormatValue
     values:
@@ -441,6 +448,8 @@ enums:
       - streak_reminders
       - folders
       - topics
+      - wotd
+      - drops
   - name: deep_link_source
     dart_type: DeepLinkSourceValue
     values:
@@ -897,6 +906,18 @@ events:
         key: result
         type: string
         required: false
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: blocked_count
+        key: blocked_count
+        type: int
+        required: false
+      - name: sync_status
+        key: sync_status
+        type: string
+        required: false
   - id: download_own_wall
     fields:
       - name: link
@@ -1040,11 +1061,23 @@ events:
       - name: color
         key: color
         type: string
+      - name: brightness
+        key: brightness
+        type: string
+        required: false
+      - name: is_custom
+        key: is_custom
+        type: bool
+        required: false
   - id: theme_changed
     fields:
       - name: theme_id
         key: theme_id
         type: string
+      - name: brightness
+        key: brightness
+        type: string
+        required: false
   - id: paywall_impression
     fields:
       - name: source
@@ -1762,6 +1795,14 @@ events:
         key: kind
         type: enum
         enum: SharedItemKindValue
+      - name: failure_reason
+        key: failure_reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: photo_job_done
     fields:
       - name: mode
@@ -2201,6 +2242,14 @@ events:
       - name: missing_steps_count
         key: missing_steps_count
         type: int
+      - name: missing_steps
+        key: missing_steps
+        type: string
+        required: false
+      - name: surface
+        key: surface
+        type: string
+        required: false
   - id: profile_completeness_action_tapped
     fields:
       - name: source_context
@@ -2212,6 +2261,18 @@ events:
       - name: progress_percent
         key: progress_percent
         type: int
+      - name: missing_steps
+        key: missing_steps
+        type: string
+        required: false
+      - name: surface
+        key: surface
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: tomorrow_hook_permission_result
     fields:
       - name: result
@@ -3340,6 +3401,10 @@ events:
       - name: reason
         key: reason
         type: string
+      - name: live_error_code
+        key: live_error_code
+        type: string
+        required: false
   - id: onboarding_started
   - id: terms_accepted
   - id: browse_as_guest_tapped
@@ -3688,6 +3753,14 @@ events:
       - name: tab
         key: tab
         type: string
+      - name: previous_tab
+        key: previous_tab
+        type: string
+        required: false
+      - name: previous_dwell_ms
+        key: previous_dwell_ms
+        type: int
+        required: false
   - id: library_history_set_again
     fields:
       - name: provider
@@ -4105,16 +4178,60 @@ events:
       - name: source
         key: source
         type: string
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
   - id: tip_sent
     fields:
       - name: amount
         key: amount
         type: int
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: tip_failed
     fields:
       - name: reason
         key: reason
         type: string
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: amount
+        key: amount
+        type: int
+        required: false
   - id: tip_received_push_opened
     fields: []
   - id: creator_wall_price_set
@@ -4130,6 +4247,22 @@ events:
       - name: price
         key: price
         type: int
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
+      - name: short_by
+        key: short_by
+        type: int
+        required: false
   - id: creator_wall_unlocked
     fields:
       - name: price
@@ -4138,6 +4271,18 @@ events:
       - name: outcome
         key: outcome
         type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: draw_ticket_bought
     fields:
       - name: week_key
@@ -4355,6 +4500,10 @@ events:
       - name: replace
         key: replace
         type: bool
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: desktop_upload_approved
     fields:
       - name: wall_id
@@ -4517,6 +4666,10 @@ events:
       - name: metric
         key: metric
         type: string
+      - name: surface
+        key: surface
+        type: string
+        required: false
   - id: creator_fund_viewed
     fields:
       - name: state
@@ -4525,6 +4678,18 @@ events:
       - name: reason
         key: reason
         type: string
+        required: false
+      - name: coins
+        key: coins
+        type: int
+        required: false
+      - name: share_bps
+        key: share_bps
+        type: int
+        required: false
+      - name: distinct_users
+        key: distinct_users
+        type: int
         required: false
   - id: creator_wall_stats_opened
     fields:
@@ -4957,9 +5122,34 @@ events:
         key: shown
         type: bool
   - id: comments_sheet_opened
-    fields: []
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: comment_count
+        key: comment_count
+        type: int
+        required: false
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
   - id: comment_posted
-    fields: []
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: comment_count
+        key: comment_count
+        type: int
+        required: false
+      - name: role
+        key: role
+        type: enum
+        enum: CommentRoleValue
+        required: false
   - id: comment_refused
     fields:
       - name: reason
@@ -4971,8 +5161,25 @@ events:
         key: role
         type: enum
         enum: CommentRoleValue
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
   - id: comment_reported
-    fields: []
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: comment_count
+        key: comment_count
+        type: int
+        required: false
+      - name: role
+        key: role
+        type: enum
+        enum: CommentRoleValue
+        required: false
   - id: ota_check_started
     fields:
       - name: trigger
@@ -5088,12 +5295,20 @@ events:
         key: method
         type: enum
         enum: HintDismissMethod
+      - name: dwell_ms
+        key: dwell_ms
+        type: int
+        required: false
   - id: hint_feature_used
     fields:
       - name: hint_id
         key: hint_id
         type: enum
         enum: HintId
+      - name: seconds_since_shown
+        key: seconds_since_shown
+        type: int
+        required: false
   - id: readability_tip_shown
     fields:
       - name: zone
@@ -7592,3 +7807,538 @@ events:
       - name: original_wall_id
         key: original_wall_id
         type: string
+  - id: library_tab_dwell
+    fields:
+      - name: tab
+        key: tab
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: exit_reason
+        key: exit_reason
+        type: string
+        required: false
+  - id: theme_mode_changed
+    fields:
+      - name: mode
+        key: mode
+        type: string
+      - name: previous_mode
+        key: previous_mode
+        type: string
+        required: false
+  - id: custom_accent_sheet_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: brightness
+        key: brightness
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: shop_theme_locked_tapped
+    fields:
+      - name: theme_id
+        key: theme_id
+        type: string
+      - name: shop_item_id
+        key: shop_item_id
+        type: string
+  - id: wall_removed_from_folder
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+      - name: provider
+        key: provider
+        type: string
+      - name: folder_count
+        key: folder_count
+        type: int
+      - name: source
+        key: source
+        type: string
+  - id: folder_sheet_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: folder_management_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: folder_id
+        key: folder_id
+        type: string
+      - name: reason
+        key: reason
+        type: string
+        required: false
+  - id: folder_invite_viewed
+    fields:
+      - name: state
+        key: state
+        type: string
+      - name: folder_id
+        key: folder_id
+        type: string
+        required: false
+      - name: member_count
+        key: member_count
+        type: int
+        required: false
+  - id: folder_discover_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: tab
+        key: tab
+        type: string
+        required: false
+      - name: folder_id
+        key: folder_id
+        type: string
+        required: false
+  - id: edit_wall_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: crop_ratio
+        key: crop_ratio
+        type: string
+        required: false
+      - name: is_batch
+        key: is_batch
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: upload_flow_started
+    fields:
+      - name: entry_mode
+        key: entry_mode
+        type: string
+      - name: is_live
+        key: is_live
+        type: bool
+      - name: is_batch
+        key: is_batch
+        type: bool
+      - name: batch_size
+        key: batch_size
+        type: int
+        required: false
+      - name: batch_index
+        key: batch_index
+        type: int
+        required: false
+  - id: upload_flow_exited
+    fields:
+      - name: outcome
+        key: outcome
+        type: string
+      - name: stage
+        key: stage
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: is_batch
+        key: is_batch
+        type: bool
+        required: false
+  - id: upload_batch_completed
+    fields:
+      - name: total
+        key: total
+        type: int
+      - name: submitted
+        key: submitted
+        type: int
+      - name: skipped
+        key: skipped
+        type: int
+      - name: failed
+        key: failed
+        type: int
+  - id: upload_flow_interaction
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: creator_pricing_selected
+    fields:
+      - name: price
+        key: price
+        type: int
+      - name: previous_price
+        key: previous_price
+        type: int
+        required: false
+  - id: resubmit_wall_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: image_state
+        key: image_state
+        type: string
+        required: false
+      - name: wall_doc_id
+        key: wall_doc_id
+        type: string
+        required: false
+  - id: review_screen_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: pending_count
+        key: pending_count
+        type: int
+        required: false
+      - name: rejected_count
+        key: rejected_count
+        type: int
+        required: false
+  - id: desktop_upload_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+      - name: replace
+        key: replace
+        type: bool
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: admin_review_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: mode
+        key: mode
+        type: string
+        required: false
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: count
+        key: count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: creators_directory_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: creator_id
+        key: creator_id
+        type: string
+        required: false
+      - name: value
+        key: value
+        type: bool
+        required: false
+  - id: creator_fund_action
+    fields:
+      - name: action
+        key: action
+        type: string
+  - id: creator_stats_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: surface
+        key: surface
+        type: string
+        required: false
+      - name: period
+        key: period
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: tip_sheet_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: creator_id
+        key: creator_id
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: amount
+        key: amount
+        type: int
+        required: false
+      - name: is_short
+        key: is_short
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: creator_wall_unlock_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: price
+        key: price
+        type: int
+        required: false
+      - name: is_short
+        key: is_short
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: profile_interaction
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: is_own_profile
+        key: is_own_profile
+        type: bool
+        required: false
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: count
+        key: count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: gift_pass_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: recipient_uid
+        key: recipient_uid
+        type: string
+      - name: outcome
+        key: outcome
+        type: string
+        required: false
+      - name: is_short
+        key: is_short
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: wall_requests_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: tab
+        key: tab
+        type: string
+        required: false
+      - name: request_id
+        key: request_id
+        type: string
+        required: false
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: favourites_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: count
+        key: count
+        type: int
+        required: false
+  - id: settings_maintenance_result
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: result
+        key: result
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: count
+        key: count
+        type: int
+        required: false
+      - name: bytes
+        key: bytes
+        type: int
+        required: false
+  - id: notification_inbox_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: count
+        key: count
+        type: int
+        required: false
+      - name: unread_count
+        key: unread_count
+        type: int
+        required: false
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: value
+        key: value
+        type: bool
+        required: false
+  - id: ios_shortcuts_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: ios_widget_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: surface
+        key: surface
+        type: string
+        required: false
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: quick_tile_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: tile
+        key: tile
+        type: string
+        required: false
+      - name: category
+        key: category
+        type: string
+        required: false
+      - name: target
+        key: target
+        type: string
+        required: false
+      - name: can_add_tile
+        key: can_add_tile
+        type: bool
+        required: false
+  - id: profile_completeness_completed
+    fields:
+      - name: source_context
+        key: source_context
+        type: string
+      - name: progress_percent
+        key: progress_percent
+        type: int
+  - id: comment_interaction
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+      - name: comment_count
+        key: comment_count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false

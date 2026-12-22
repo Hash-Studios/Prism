@@ -232,6 +232,7 @@ void main() {
           targetUserId: 'a',
           targetUserEmail: '',
           targetName: 'Creator a',
+          source: 'creator_directory',
         ),
       ),
     ).called(1);
@@ -255,6 +256,7 @@ void main() {
           targetUserId: 'a',
           targetUserEmail: '',
           targetName: 'Creator a',
+          source: 'creator_directory',
         ),
       ),
     ).called(1);

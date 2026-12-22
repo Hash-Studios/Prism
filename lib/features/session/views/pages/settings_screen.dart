@@ -348,8 +348,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         context: context,
         l10n: l10n,
       );
+      unawaited(
+        analytics.track(
+          const SettingsMaintenanceResultEvent(action: 'share_profile', result: 'success', detail: 'settings'),
+        ),
+      );
     } catch (error, stackTrace) {
       logger.w('Sharing the profile link failed.', error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(
+          const SettingsMaintenanceResultEvent(action: 'share_profile', result: 'failure', detail: 'settings'),
+        ),
+      );
       toasts.error(l10n.accountShareProfileLinkFailed);
     }
   }
@@ -463,6 +473,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showDefaultApplyTargetSheet() {
     showPrismSheet<void>(
       context,
+      routeName: 'default_apply_target_sheet',
       builder: (ctx) {
         final ColorScheme cs = Theme.of(ctx).colorScheme;
         return PrismSheetBody(
@@ -479,6 +490,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     PrismHaptics.selection();
                     setState(() => _defaultApplyTarget = option.key);
                     _settingsLocal.set(PersistenceKeys.defaultApplyTarget, option.key);
+                    unawaited(
+                      analytics.track(
+                        SettingsMaintenanceResultEvent(
+                          action: 'default_apply_target',
+                          result: 'selected',
+                          detail: option.key,
+                        ),
+                      ),
+                    );
                     Navigator.pop(ctx);
                   },
                 ),
@@ -552,7 +572,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       icon: Icons.notifications_none_rounded,
       title: context.l10n.accountNotificationPreferences,
       subtitle: context.l10n.accountNotificationTypes,
-      onTap: _tap(() => showNotificationSettingsSheet(context)),
+      onTap: _tap(() => showNotificationSettingsSheet(context, source: 'settings')),
     ),
     const FollowedTopicsSettingsRow(),
   ];
@@ -675,11 +695,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: context.l10n.accountClearCache,
       destructive: true,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_cache', result: 'cancelled')));
+      return;
+    }
     final int? before = await _imageCacheBytes();
     await _cacheMaintenance.clearTransientCache();
     final int? after = await _imageCacheBytes();
     final int freed = (before ?? 0) - (after ?? 0);
+    unawaited(
+      analytics.track(
+        SettingsMaintenanceResultEvent(action: 'clear_cache', result: 'success', bytes: freed > 0 ? freed : 0),
+      ),
+    );
     toasts.success(
       freed > 0 ? l10n.accountCacheClearedBytes(formatStorageBytes(l10n, freed)) : l10n.accountCacheCleared,
     );
@@ -698,7 +726,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: context.l10n.accountDeleteAll,
       destructive: true,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_downloads', result: 'cancelled')));
+      return;
+    }
     OperationResult? result;
     try {
       result = await PrismMediaHostApi().clearDownloads();
@@ -707,11 +738,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     if (result != null && result.success) {
       await getIt<DownloadedWallIndex>().clear();
+      unawaited(
+        analytics.track(SettingsMaintenanceResultEvent(action: 'clear_downloads', result: 'success', count: count)),
+      );
       toasts.success(l10n.accountDownloadsDeleted);
       if (mounted) setState(() => _downloads = 0);
     } else if (result?.errorCode == 'NO_DOWNLOADS') {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_downloads', result: 'empty')));
       toasts.success(l10n.accountNoDownloadsToRemove, haptic: false);
     } else {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_downloads', result: 'failure')));
       toasts.error(l10n.accountCouldNotDeleteDownloads);
     }
   }
@@ -728,14 +764,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: context.l10n.accountRemoveSavedOffline,
       destructive: true,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      unawaited(
+        analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_saved_offline', result: 'cancelled')),
+      );
+      return;
+    }
     try {
       await _cacheMaintenance.clearRetainedAssets();
     } catch (error, stackTrace) {
       logger.w('Clearing saved offline wallpapers failed.', error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_saved_offline', result: 'failure')),
+      );
       toasts.error(l10n.accountCouldNotRemoveSavedOffline);
       return;
     }
+    unawaited(
+      analytics.track(SettingsMaintenanceResultEvent(action: 'clear_saved_offline', result: 'success', bytes: size)),
+    );
     int? after;
     try {
       after = await _cacheMaintenance.retainedAssetBytes();
@@ -765,9 +812,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: context.l10n.accountClearFavourites,
       destructive: true,
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed) {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'clear_favourites', result: 'cancelled')));
+      return;
+    }
+    if (!mounted) return;
     _trackSettingsAction(AnalyticsActionValue.clearFavouriteWallsConfirmed);
     final cleared = await context.favouriteWallsAdapter(listen: false).deleteData();
+    unawaited(
+      analytics.track(
+        SettingsMaintenanceResultEvent(
+          action: 'clear_favourites',
+          result: cleared ? 'success' : 'failure',
+          count: count,
+        ),
+      ),
+    );
     if (!mounted) return;
     if (cleared) {
       toasts.success(l10n.accountFavouritesCleared);
@@ -845,15 +905,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final PurchaseEntitlementStatus status = await PurchasesService.instance.restore();
       if (!mounted || !isCurrentAccount()) return;
       if (status == PurchaseEntitlementStatus.serverConfirmed) {
+        unawaited(
+          analytics.track(
+            const SettingsMaintenanceResultEvent(
+              action: 'restore_purchases',
+              result: 'success',
+              detail: 'server_confirmed',
+            ),
+          ),
+        );
         toasts.success(l10n.accountPurchasesRestored);
       } else if (status == PurchaseEntitlementStatus.guestSignInRequired) {
+        unawaited(
+          analytics.track(
+            const SettingsMaintenanceResultEvent(
+              action: 'restore_purchases',
+              result: 'blocked',
+              detail: 'guest_sign_in_required',
+            ),
+          ),
+        );
         toasts.success(l10n.premiumGuestStorePurchaseActive);
       } else if (app_state.prismUser.premium) {
+        unawaited(
+          analytics.track(
+            const SettingsMaintenanceResultEvent(action: 'restore_purchases', result: 'success', detail: 'pending'),
+          ),
+        );
         toasts.success(l10n.accountPurchasesRestoredPending);
       } else {
+        unawaited(
+          analytics.track(
+            const SettingsMaintenanceResultEvent(action: 'restore_purchases', result: 'empty', detail: 'no_purchases'),
+          ),
+        );
         toasts.error(l10n.accountNoPurchasesToRestore);
       }
     } catch (e) {
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'restore_purchases', result: 'failure')));
       if (!mounted || !isCurrentAccount()) return;
       toasts.error(l10n.accountCouldNotRestorePurchases);
     } finally {
@@ -861,7 +950,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _openManageSubscription() => openManageSubscription(context.l10n);
+  Future<void> _openManageSubscription() {
+    unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'manage_subscription', result: 'tapped')));
+    return openManageSubscription(context.l10n);
+  }
 
   Icon _external(BuildContext context) => Icon(
     Icons.open_in_new_rounded,
@@ -938,14 +1030,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: l10n.accountClear,
       destructive: true,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      unawaited(
+        analytics.track(
+          SettingsMaintenanceResultEvent(action: 'clear_learned_taste', result: 'cancelled', count: learned),
+        ),
+      );
+      return;
+    }
     try {
       await store.clear();
     } catch (error) {
       logger.w('Clearing learned taste failed.', error: error);
+      unawaited(
+        analytics.track(
+          SettingsMaintenanceResultEvent(action: 'clear_learned_taste', result: 'failure', count: learned),
+        ),
+      );
       toasts.error(l10n.accountCouldNotClearLearnedTaste);
       return;
     }
+    unawaited(
+      analytics.track(SettingsMaintenanceResultEvent(action: 'clear_learned_taste', result: 'success', count: learned)),
+    );
     personalizedFeedSettingsRevision.value += 1;
     toasts.success(l10n.accountLearnedTasteCleared);
   }
@@ -989,6 +1096,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onChanged: (value) {
         setState(() => _shakeToReport = value);
         unawaited(ShakeToReport.set(value));
+        _trackSettingsToggle(SettingValue.shakeToReport, value);
       },
     ),
     PrismRow(
@@ -1022,7 +1130,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       message: context.l10n.accountLogoutConfirmation,
       confirmLabel: context.l10n.accountLogOut,
     );
-    if (!ok || !mounted) return;
+    if (!ok) {
+      _trackSettingsAuthResult(
+        action: AnalyticsActionValue.logoutTapped,
+        result: EventResultValue.cancelled,
+        reason: AnalyticsReasonValue.userCancelled,
+      );
+      return;
+    }
+    if (!mounted) return;
     await _logout();
   }
 

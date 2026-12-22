@@ -13,6 +13,7 @@ Future<ProfileCompletenessNudgeAction?> showProfileCompletenessNudgeSheet(
 }) {
   return showPrismSheet<ProfileCompletenessNudgeAction>(
     context,
+    routeName: 'profile_completeness_nudge_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     barrierDismissible: false,
     swipeDismissible: false,

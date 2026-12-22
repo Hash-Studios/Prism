@@ -56,6 +56,7 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
 
   Future<void> _loadAddTileSupport() async {
     final bool supported = await const QuickSettingsChannel().canRequestAddTile;
+    unawaited(analytics.track(QuickTileActionEvent(action: 'screen_opened', canAddTile: supported)));
     if (mounted && supported) setState(() => _canAddTile = true);
   }
 
@@ -98,6 +99,7 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
       });
     } catch (e, stackTrace) {
       logger.e('Failed to load quick tile settings', error: e, stackTrace: stackTrace);
+      unawaited(analytics.track(const QuickTileActionEvent(action: 'load_failed')));
       if (mounted) {
         setState(() {
           _loading = false;
@@ -122,6 +124,7 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
       ]);
     } catch (e, stackTrace) {
       logger.e('Failed to save quick tile settings', error: e, stackTrace: stackTrace);
+      unawaited(analytics.track(const QuickTileActionEvent(action: 'save_failed')));
       if (!mounted) return;
       toasts.error(context.l10n.wallpaperQuickTileSaveError);
     }
@@ -166,6 +169,7 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
         body: context.l10n.wallpaperCheckConnection,
         actionLabel: context.l10n.wallpaperTryAgain,
         onAction: () {
+          unawaited(analytics.track(const QuickTileActionEvent(action: 'load_retry')));
           setState(() {
             _loading = true;
             _loadFailed = false;
@@ -194,6 +198,13 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
                   label: categoryDisplayName(cat.name, context.l10n),
                   selected: cat.name == _selectedCategoryName,
                   onTap: () {
+                    if (cat.name != _selectedCategoryName) {
+                      unawaited(
+                        analytics.track(
+                          QuickTileActionEvent(action: 'category_changed', tile: 'shuffle', category: cat.name),
+                        ),
+                      );
+                    }
                     setState(() {
                       _selectedCategoryName = cat.name;
                       _selectedCategorySource = cat.source;
@@ -206,6 +217,11 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
           value: _categoryTarget,
           onAddToQuickSettings: _canAddTile ? () => _addTile(QuickTileKind.shuffle) : null,
           onChanged: (v) {
+            if (v != _categoryTarget) {
+              unawaited(
+                analytics.track(QuickTileActionEvent(action: 'target_changed', tile: 'shuffle', target: v.wireValue)),
+              );
+            }
             setState(() => _categoryTarget = v);
             unawaited(_saveAll());
           },
@@ -217,6 +233,11 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
           value: _wotdTarget,
           onAddToQuickSettings: _canAddTile ? () => _addTile(QuickTileKind.wotd) : null,
           onChanged: (v) {
+            if (v != _wotdTarget) {
+              unawaited(
+                analytics.track(QuickTileActionEvent(action: 'target_changed', tile: 'wotd', target: v.wireValue)),
+              );
+            }
             setState(() => _wotdTarget = v);
             unawaited(_saveAll());
           },
@@ -228,6 +249,11 @@ class _QuickTileSettingsScreenState extends State<QuickTileSettingsScreen> {
           value: _favsTarget,
           onAddToQuickSettings: _canAddTile ? () => _addTile(QuickTileKind.favs) : null,
           onChanged: (v) {
+            if (v != _favsTarget) {
+              unawaited(
+                analytics.track(QuickTileActionEvent(action: 'target_changed', tile: 'favs', target: v.wireValue)),
+              );
+            }
             setState(() => _favsTarget = v);
             unawaited(_saveAll());
           },

@@ -53,6 +53,23 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
     if (!mounted) return;
     if (result.data case FolderInviteRefused(:final refusal)) {
       unawaited(analytics.track(FolderJoinRefusedEvent(reason: refusal.wireValue)));
+    } else if (result.data case final FolderInviteOpen open) {
+      final bool isGuest = !app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty;
+      unawaited(
+        analytics.track(
+          FolderInviteViewedEvent(
+            state: isGuest
+                ? 'guest'
+                : open.isMember
+                ? 'already_member'
+                : 'open',
+            folderId: open.folderId,
+            memberCount: open.memberCount,
+          ),
+        ),
+      );
+    } else if (result.isFailure) {
+      unawaited(analytics.track(const FolderInviteViewedEvent(state: 'load_failed')));
     }
     setState(() => _preview = result);
   }

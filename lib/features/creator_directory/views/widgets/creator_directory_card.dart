@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
@@ -75,6 +76,10 @@ class CreatorFollowButton extends StatelessWidget {
     // PrismButton plays the tap haptic, so none here.
     if (follow) {
       _trackFollow();
+    } else {
+      unawaited(
+        analytics.track(CreatorsDirectoryActionEvent(action: 'unfollowed', source: source, creatorId: creator.uid)),
+      );
     }
     bloc.add(
       PublicProfileEvent.followChangeRequested(
@@ -84,6 +89,7 @@ class CreatorFollowButton extends StatelessWidget {
         targetUserId: creator.uid,
         targetUserEmail: '',
         targetName: creator.displayName,
+        source: source == 'similar' ? 'similar_creators' : 'creator_directory',
       ),
     );
   }
@@ -143,7 +149,10 @@ class CreatorIdentity extends StatelessWidget {
     );
   }
 
-  void _open(BuildContext context) => context.router.push(ProfileRoute(profileIdentifier: creator.uid));
+  void _open(BuildContext context) {
+    unawaited(analytics.track(CreatorsDirectoryActionEvent(action: 'profile_tapped', creatorId: creator.uid)));
+    context.router.push(ProfileRoute(profileIdentifier: creator.uid));
+  }
 }
 
 /// Who the creator is and a Follow button. At large text sizes the button moves under the name, so the name keeps
@@ -230,6 +239,11 @@ class CreatorWallStrip extends StatelessWidget {
                       semanticLabel: label,
                       onTap: () {
                         PrismHaptics.tap();
+                        unawaited(
+                          analytics.track(
+                            CreatorsDirectoryActionEvent(action: 'wall_tapped', creatorId: creator.entry.uid),
+                          ),
+                        );
                         context.router.push(
                           WallpaperDetailRoute(
                             entity: tiles[i].item,

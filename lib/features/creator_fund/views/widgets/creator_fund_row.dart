@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -17,6 +19,7 @@ class CreatorFundRow extends StatefulWidget {
 
 class _CreatorFundRowState extends State<CreatorFundRow> {
   bool _viewed = false;
+  bool _failedTracked = false;
 
   @override
   Widget build(BuildContext context) {
@@ -25,11 +28,28 @@ class _CreatorFundRowState extends State<CreatorFundRow> {
     return BlocBuilder<CreatorFundBloc, CreatorFundState>(
       builder: (context, state) {
         final status = state.status;
+        if (state.failed && !_failedTracked) {
+          _failedTracked = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(analytics.track(const CreatorFundActionEvent(action: 'load_failed')));
+          });
+        }
         if (!_viewed && status != null && !state.failed) {
           _viewed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted)
-              analytics.track(CreatorFundViewedEvent(state: _stateName(status), reason: _reasonName(status)));
+            if (mounted) {
+              unawaited(
+                analytics.track(
+                  CreatorFundViewedEvent(
+                    state: _stateName(status),
+                    reason: _reasonName(status),
+                    coins: status is CreatorFundPaid ? status.coins : null,
+                    shareBps: status is CreatorFundPaid ? status.shareBps : null,
+                    distinctUsers: status is CreatorFundNotQualified ? status.distinctUsers : null,
+                  ),
+                ),
+              );
+            }
           });
         }
         final lines = _lines(l10n, state, locale);
@@ -55,7 +75,11 @@ class _CreatorFundRowState extends State<CreatorFundRow> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(
-                  onPressed: () => context.read<CreatorFundBloc>().add(const CreatorFundEvent.load()),
+                  onPressed: () {
+                    _failedTracked = false;
+                    unawaited(analytics.track(const CreatorFundActionEvent(action: 'retry_tapped')));
+                    context.read<CreatorFundBloc>().add(const CreatorFundEvent.load());
+                  },
                   child: Text(l10n.statsRetry),
                 ),
               ),

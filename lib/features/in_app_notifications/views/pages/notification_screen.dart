@@ -77,6 +77,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
   final Set<String> _expandedNotificationGroups = <String>{};
   List<InAppNotificationEntity>? _memoizedItems;
   List<InAppNotificationTitleGroup> _memoizedGroups = const <InAppNotificationTitleGroup>[];
+  bool _trackedInboxLoad = false;
 
   List<InAppNotificationTitleGroup> _groupsFor(List<InAppNotificationEntity> items) {
     if (identical(_memoizedItems, items)) return _memoizedGroups;
@@ -102,7 +103,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
         sourceContext: 'notification_screen',
       ),
     );
-    showNotificationSettingsSheet(context);
+    showNotificationSettingsSheet(context, source: 'inbox');
   }
 
   /// Asks first. The snack bar then offers Undo, which puts every removed notification back.
@@ -115,7 +116,11 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
       confirmLabel: l10n.notifClearInbox,
       destructive: true,
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed) {
+      unawaited(analytics.track(NotificationInboxActionEvent(action: 'clear_cancelled', count: count)));
+      return;
+    }
+    if (!mounted) return;
     // A sync can add rows while the sheet is open, so Undo uses the list as it is now.
     final InAppNotificationsBloc bloc = context.read<InAppNotificationsBloc>();
     final List<InAppNotificationEntity> removed = bloc.state.items;
@@ -133,7 +138,10 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
       message,
       action: (
         label: context.l10n.notifUndo,
-        onPressed: () => bloc.add(InAppNotificationsEvent.restoreRequested(items: removed)),
+        onPressed: () {
+          unawaited(analytics.track(NotificationInboxActionEvent(action: 'undo_restored', count: removed.length)));
+          bloc.add(InAppNotificationsEvent.restoreRequested(items: removed));
+        },
       ),
     );
   }
@@ -164,6 +172,15 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
                   switch (action) {
                     case _InboxAction.markAllRead:
                       PrismHaptics.tap();
+                      unawaited(
+                        analytics.track(
+                          NotificationInboxActionEvent(
+                            action: 'mark_all_read',
+                            count: notifications.length,
+                            unreadCount: state.unreadCount,
+                          ),
+                        ),
+                      );
                       context.read<InAppNotificationsBloc>().add(const InAppNotificationsEvent.markAllReadRequested());
                     case _InboxAction.clear:
                       unawaited(_clearInbox(notifications.length));
@@ -200,12 +217,27 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
     final notifications = state.items;
     if (initialLoading) return PrismSkeleton.rows();
     if (state.status == LoadStatus.failure && notifications.isEmpty) {
+      if (!_trackedInboxLoad) {
+        _trackedInboxLoad = true;
+        unawaited(analytics.track(const NotificationInboxActionEvent(action: 'load_failed')));
+      }
       return GlintState(
         kind: GlintStateKind.error,
         title: context.l10n.notifLoadErrorTitle,
         body: context.l10n.errorNetwork,
         actionLabel: context.l10n.actionRetry,
-        onAction: _refresh,
+        onAction: () {
+          _trackedInboxLoad = false;
+          _refresh();
+        },
+      );
+    }
+    if (!_trackedInboxLoad) {
+      _trackedInboxLoad = true;
+      unawaited(
+        analytics.track(
+          NotificationInboxActionEvent(action: 'opened', count: notifications.length, unreadCount: state.unreadCount),
+        ),
       );
     }
     if (notifications.isEmpty) {
@@ -326,6 +358,11 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
       key: ValueKey<String>('grp:${group.items.map((InAppNotificationEntity e) => e.id).join('|')}'),
       onDismissed: (_) {
         PrismHaptics.impact();
+        unawaited(
+          analytics.track(
+            NotificationInboxActionEvent(action: 'group_dismissed', count: group.items.length, detail: group.kind.name),
+          ),
+        );
         context.read<InAppNotificationsBloc>().add(
           InAppNotificationsEvent.deleteManyRequested(
             ids: group.items.map((InAppNotificationEntity e) => e.id).toList(),
@@ -355,6 +392,17 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
               child: InkWell(
                 onTap: () {
                   PrismHaptics.tap();
+                  final bool nextExpanded = !expanded;
+                  unawaited(
+                    analytics.track(
+                      NotificationInboxActionEvent(
+                        action: 'group_toggled',
+                        count: group.items.length,
+                        detail: group.kind.name,
+                        value: nextExpanded,
+                      ),
+                    ),
+                  );
                   setState(() {
                     if (expanded) {
                       _expandedNotificationGroups.remove(group.key);

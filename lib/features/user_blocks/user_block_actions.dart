@@ -13,8 +13,17 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
-void _trackBlockAction(String action, {required bool success}) {
-  unawaited(analytics.track(UserBlockActionEvent(action: action, result: success ? 'success' : 'failure')));
+void _trackBlockAction(String action, {required bool success, String? source, String? syncStatus}) {
+  unawaited(
+    analytics.track(
+      UserBlockActionEvent(
+        action: action,
+        result: success ? 'success' : 'failure',
+        source: source,
+        syncStatus: syncStatus,
+      ),
+    ),
+  );
 }
 
 bool _isPendingSync(Result<void> result) => result.failure?.message.startsWith('Pending sync:') ?? false;
@@ -30,16 +39,22 @@ void _showBlockResult(BuildContext context, Result<void> result, {required Strin
 }
 
 /// Unblocks a user and tells the viewer how it went. Returns whether it worked.
-Future<bool> unblockUserWithFeedback(BuildContext context, String targetUserId) async {
+Future<bool> unblockUserWithFeedback(BuildContext context, String targetUserId, {String source = 'unknown'}) async {
   final AppLocalizations l10n = context.l10n;
   final Result<void> result = await getIt<UserBlockRepository>().unblockUser(targetUserId: targetUserId);
   if (!context.mounted) {
     return false;
   }
-  _trackBlockAction('unblock', success: result.isSuccess || _isPendingSync(result));
+  final bool pendingSync = _isPendingSync(result);
+  _trackBlockAction(
+    'unblock',
+    success: result.isSuccess || pendingSync,
+    source: source,
+    syncStatus: pendingSync ? 'pending_sync' : (result.isSuccess ? 'synced' : null),
+  );
   if (result.isFailure) {
     _showBlockResult(context, result, successMessage: l10n.accountUserUnblocked);
-    return _isPendingSync(result);
+    return pendingSync;
   }
   _showBlockResult(context, result, successMessage: l10n.accountUserUnblocked);
   return true;
@@ -50,6 +65,7 @@ Future<void> confirmAndBlockUser({
   required BuildContext context,
   required String targetUserId,
   String? displayName,
+  String source = 'unknown',
 }) async {
   final AppLocalizations l10n = context.l10n;
   final String name = displayName == null || displayName.trim().isEmpty
@@ -62,7 +78,11 @@ Future<void> confirmAndBlockUser({
     confirmLabel: l10n.accountBlock,
     destructive: true,
   );
-  if (!ok || !context.mounted) {
+  if (!ok) {
+    unawaited(analytics.track(UserBlockActionEvent(action: 'block_cancelled', result: 'cancelled', source: source)));
+    return;
+  }
+  if (!context.mounted) {
     return;
   }
 
@@ -71,7 +91,13 @@ Future<void> confirmAndBlockUser({
   if (!context.mounted) {
     return;
   }
-  _trackBlockAction('block', success: result.isSuccess || _isPendingSync(result));
+  final bool pendingSync = _isPendingSync(result);
+  _trackBlockAction(
+    'block',
+    success: result.isSuccess || pendingSync,
+    source: source,
+    syncStatus: pendingSync ? 'pending_sync' : (result.isSuccess ? 'synced' : null),
+  );
   if (result.isFailure) {
     _showBlockResult(context, result, successMessage: l10n.accountUserBlocked(name));
     return;

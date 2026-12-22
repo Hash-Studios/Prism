@@ -159,7 +159,8 @@ enum ShareActionValue {
   fit,
   upload,
   save,
-  failed;
+  failed,
+  dismissed;
 
   String get wireValue => _snakeCase(name);
 }
@@ -241,7 +242,11 @@ enum SettingValue {
   aiWallpapers,
   sketchyWallpapers,
   recommendationsNotifications,
-  haptics;
+  haptics,
+  shakeToReport,
+  showTips,
+  followingRow,
+  matchSystemAccent;
 
   String get wireValue => _snakeCase(name);
 }
@@ -288,7 +293,8 @@ enum AnalyticsActionValue {
   homeChipSelected,
   carouselItemOpened,
   tileOpened,
-  seeMoreTapped;
+  seeMoreTapped,
+  settingsOpened;
 
   String get wireValue => _snakeCase(name);
 }
@@ -360,7 +366,8 @@ enum LaunchStateValue {
 
 enum ShareChannelValue {
   shareSheet,
-  link;
+  link,
+  copyLink;
 
   String get wireValue => _snakeCase(name);
 }
@@ -436,7 +443,9 @@ enum NotificationPreferenceValue {
   recommendations,
   streakReminders,
   folders,
-  topics;
+  topics,
+  wotd,
+  drops;
 
   String get wireValue => _snakeCase(name);
 }

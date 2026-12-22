@@ -53,6 +53,24 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
         _rows = List<BlockedUserListRow>.of(result.data ?? const <BlockedUserListRow>[]);
       }
     });
+    if (result.isFailure) {
+      unawaited(
+        analytics.track(
+          const UserBlockActionEvent(action: 'blocked_list_load_failed', result: 'failure', source: 'blocked_list'),
+        ),
+      );
+    } else {
+      unawaited(
+        analytics.track(
+          UserBlockActionEvent(
+            action: 'blocked_list_loaded',
+            result: 'success',
+            source: 'blocked_list',
+            blockedCount: _rows?.length ?? 0,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _refresh() => _load(showSkeleton: _rows == null);
@@ -70,7 +88,15 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
       message: context.l10n.accountUnblockUserMessage,
       confirmLabel: context.l10n.accountUnblock,
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed) {
+      unawaited(
+        analytics.track(
+          const UserBlockActionEvent(action: 'unblock_cancelled', result: 'cancelled', source: 'blocked_list'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
     final List<BlockedUserListRow>? currentRows = _rows;
     if (currentRows == null) return;
     final int index = currentRows.indexWhere((BlockedUserListRow item) => item.blockedUid == row.blockedUid);
@@ -78,7 +104,7 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
     setState(() {
       currentRows.removeAt(index);
     });
-    final bool done = await unblockUserWithFeedback(context, row.blockedUid);
+    final bool done = await unblockUserWithFeedback(context, row.blockedUid, source: 'blocked_list');
     if (!done && mounted) {
       final List<BlockedUserListRow>? rows = _rows;
       if (rows != null && !rows.any((BlockedUserListRow item) => item.blockedUid == row.blockedUid)) {
