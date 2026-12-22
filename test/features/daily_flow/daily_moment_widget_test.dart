@@ -1,4 +1,5 @@
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/persistence_runtime.dart';
@@ -17,7 +18,11 @@ import '../../support/fake_daily_moment_repository.dart';
 import '../../support/in_memory_local_store.dart';
 
 void main() {
-  setUp(() => AnalyticsRuntime.instance = FakeAppAnalytics());
+  late FakeAppAnalytics analytics;
+  setUp(() {
+    analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+  });
   tearDown(AnalyticsRuntime.reset);
 
   Future<void> showMoment(WidgetTester tester, FakeDailyMomentRepository repository) async {
@@ -71,6 +76,60 @@ void main() {
     expect(repository.calls, <String>['refresh', 'chest:20', 'spin:0']);
     await tap(tester, 'Continue');
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  testWidgets('streak -> chest -> spin tracks viewed, done, and completed dwell for every step', (tester) async {
+    final repository = FakeDailyMomentRepository();
+    await showMoment(tester, repository);
+    await tap(tester, 'Continue');
+    await tap(tester, 'Open for 20 coins');
+    await tap(tester, 'Continue');
+    await tap(tester, 'Take free spin');
+    await tap(tester, 'Continue');
+    expect(find.text('Done'), findsOneWidget);
+
+    final List<DailyMomentStepViewedEvent> viewed = analytics.events.whereType<DailyMomentStepViewedEvent>().toList();
+    final List<DailyMomentStepDoneEvent> done = analytics.events.whereType<DailyMomentStepDoneEvent>().toList();
+    final List<DailyMomentStepDwellEvent> dwell = analytics.events.whereType<DailyMomentStepDwellEvent>().toList();
+    final DailyMomentCompletedEvent completed = analytics.events.whereType<DailyMomentCompletedEvent>().single;
+
+    expect(viewed.map((e) => e.step), <DailyMomentStepValue>[
+      DailyMomentStepValue.streak,
+      DailyMomentStepValue.chest,
+      DailyMomentStepValue.spin,
+    ]);
+    expect(done.map((e) => e.step), <DailyMomentStepValue>[
+      DailyMomentStepValue.streak,
+      DailyMomentStepValue.chest,
+      DailyMomentStepValue.spin,
+    ]);
+    expect(done.every((e) => (e.durationMs ?? -1) >= 0), isTrue);
+    expect(dwell.map((e) => e.step), <DailyMomentStepValue>[
+      DailyMomentStepValue.streak,
+      DailyMomentStepValue.chest,
+      DailyMomentStepValue.spin,
+    ]);
+    expect(dwell.every((e) => e.outcome == 'completed'), isTrue);
+    expect(completed.stepsCompleted, 3);
+  });
+
+  testWidgets('unavailable spin does not log spin as completed', (tester) async {
+    final repository = FakeDailyMomentRepository()..freeSpinAvailable = false;
+    await showMoment(tester, repository);
+    await tap(tester, 'Continue');
+    await tap(tester, 'Open for 20 coins');
+    await tap(tester, 'Continue');
+    expect(find.text('Done'), findsOneWidget);
+
+    final List<DailyMomentStepDoneEvent> done = analytics.events.whereType<DailyMomentStepDoneEvent>().toList();
+    final List<DailyMomentStepDwellEvent> dwell = analytics.events.whereType<DailyMomentStepDwellEvent>().toList();
+    final DailyMomentCompletedEvent completed = analytics.events.whereType<DailyMomentCompletedEvent>().single;
+
+    expect(done.map((e) => e.step), <DailyMomentStepValue>[DailyMomentStepValue.streak, DailyMomentStepValue.chest]);
+    expect(dwell.where((e) => e.step == DailyMomentStepValue.streak).single.outcome, 'completed');
+    expect(dwell.where((e) => e.step == DailyMomentStepValue.chest).single.outcome, 'completed');
+    expect(dwell.where((e) => e.step == DailyMomentStepValue.spin).every((e) => e.outcome != 'completed'), isTrue);
+    expect(completed.stepsCompleted, 2);
   });
 
   for (final step in DailyMomentStep.values) {

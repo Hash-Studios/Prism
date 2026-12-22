@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/platform/app_icon_channel.dart';
@@ -25,6 +28,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 Future<void> showShopItemSheet(BuildContext context, ShopItem item) {
   return showPrismSheet<void>(
     context,
+    routeName: 'shop_item_sheet',
     builder: (_) => BlocProvider<ShopBloc>(
       create: (_) => getIt<ShopBloc>()..add(const ShopEvent.started()),
       child: ShopItemSheet(item: item),
@@ -45,8 +49,24 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
   ShopItem get item => widget.item;
   bool _watching = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        ShopActionEvent(
+          action: 'item_viewed',
+          itemId: item.id,
+          itemKind: item.kind.name,
+          balance: CoinsService.instance.balanceNotifier.value,
+        ),
+      ),
+    );
+  }
+
   Future<void> _watchAndBuy({required bool buyAfter}) async {
     if (_watching) return;
+    unawaited(analytics.track(ShopActionEvent(action: 'watch_ad', itemId: item.id, itemKind: item.kind.name)));
     setState(() => _watching = true);
     final ShopBloc bloc = context.read<ShopBloc>();
     final String owner = app_state.prismUser.id;
@@ -71,16 +91,37 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
     } else {
       context.setPrismDarkTheme(themeId);
     }
+    unawaited(analytics.track(CosmeticEquippedEvent(slot: 'theme', itemId: item.id, action: 'equip')));
     Navigator.of(context).pop();
   }
 
   Future<void> _useIcon() async {
-    final bool changed = await AppIconChannel.setIcon(item == defaultAppIcon ? null : item.id);
+    final bool isDefault = item == defaultAppIcon;
+    final bool changed = await AppIconChannel.setIcon(isDefault ? null : item.id);
     if (!mounted) return;
     if (changed) {
+      unawaited(
+        analytics.track(
+          CosmeticEquippedEvent(
+            slot: 'appIcon',
+            itemId: isDefault ? null : item.id,
+            action: isDefault ? 'unequip' : 'equip',
+          ),
+        ),
+      );
       toasts.success(context.l10n.economyShopIconEnabled(shopItemName(item, context.l10n)));
       Navigator.of(context).pop();
     } else {
+      unawaited(
+        analytics.track(
+          ShopActionEvent(
+            action: 'equip_failed',
+            itemId: item.id,
+            itemKind: item.kind.name,
+            reason: 'native_icon_failed',
+          ),
+        ),
+      );
       toasts.error(context.l10n.economyShopChangeIconFailed);
     }
   }
@@ -89,17 +130,20 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
       context.read<ShopBloc>().add(ShopEvent.equipRequested(itemId: item.id, equip: equip));
 
   void _earnCoins() {
+    unawaited(analytics.track(ShopActionEvent(action: 'earn_coins', itemId: item.id, itemKind: item.kind.name)));
     final StackRouter router = context.router;
     Navigator.of(context).pop();
     router.pushPath('/rewards');
   }
 
   void _buyCoins() {
+    unawaited(analytics.track(ShopActionEvent(action: 'buy_coins', itemId: item.id, itemKind: item.kind.name)));
     Navigator.of(context).pop();
     showCoinPacksSheet(context, source: 'shop');
   }
 
   Future<void> _getPro() async {
+    unawaited(analytics.track(ShopActionEvent(action: 'get_pro', itemId: item.id, itemKind: item.kind.name)));
     final BuildContext host = context;
     Navigator.of(host).pop();
     await PaywallOrchestrator.instance.presentOrRequireSignIn(

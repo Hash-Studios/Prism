@@ -850,6 +850,29 @@ enums:
       - pick
       - set
       - guide
+  - name: premium_cta_value
+    dart_type: PremiumCtaValue
+    values:
+      - upgrade
+      - restore
+      - terms
+      - privacy
+      - manage
+      - start_trial
+      - see_all_plans
+      - close
+  - name: get_coins_choice_value
+    dart_type: GetCoinsChoiceValue
+    values:
+      - watch_ad
+      - buy_coins
+      - dismiss
+  - name: redownload_choice_value
+    dart_type: RedownloadChoiceValue
+    values:
+      - open
+      - again
+      - dismiss
 
 events:
   - id: content_report_submit
@@ -1421,6 +1444,26 @@ events:
         key: refund_result
         type: string
         required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_variation
+        key: is_variation
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+      - name: prompt_length
+        key: prompt_length
+        type: int
+        required: false
+      - name: has_challenge
+        key: has_challenge
+        type: bool
+        required: false
   - id: ai_generate_success
     fields:
       - name: provider
@@ -1456,6 +1499,30 @@ events:
       - name: refund_result
         key: refund_result
         type: string
+        required: false
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: model
+        key: model
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+      - name: aspect_mismatch
+        key: aspect_mismatch
+        type: bool
         required: false
   - id: ai_variation_used
     fields:
@@ -1493,6 +1560,26 @@ events:
         key: refund_result
         type: string
         required: false
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: model
+        key: model
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
   - id: ai_generate_failed
     fields:
       - name: error
@@ -1526,16 +1613,84 @@ events:
         key: refund_result
         type: string
         required: false
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: model
+        key: model
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_variation
+        key: is_variation
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+      - name: stage
+        key: stage
+        type: string
+        required: false
   - id: ai_submit_started
     fields:
       - name: generation_id
         key: generation_id
         type: string
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+      - name: has_challenge
+        key: has_challenge
+        type: bool
+        required: false
   - id: ai_submit_success
     fields:
       - name: generation_id
         key: generation_id
         type: string
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+      - name: has_challenge
+        key: has_challenge
+        type: bool
+        required: false
   - id: ai_result_applied
     fields:
       - name: platform
@@ -1545,6 +1700,22 @@ events:
         key: from
         type: enum
         enum: AiApplyFromValue
+      - name: generation_id
+        key: generation_id
+        type: string
+        required: false
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
   - id: ai_follow_up_used
     fields:
       - name: chip_id
@@ -1604,6 +1775,22 @@ events:
       - name: cost
         key: cost
         type: int
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: style_id
+        key: style_id
+        type: string
+        required: false
+      - name: is_pro
+        key: is_pro
+        type: bool
+        required: false
+      - name: placement_adjusted
+        key: placement_adjusted
+        type: bool
+        required: false
   - id: photo_job_failed
     fields:
       - name: mode
@@ -1620,6 +1807,22 @@ events:
       - name: refunded
         key: refunded
         type: bool
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: style_id
+        key: style_id
+        type: string
+        required: false
+      - name: is_pro
+        key: is_pro
+        type: bool
+        required: false
+      - name: placement_adjusted
+        key: placement_adjusted
+        type: bool
+        required: false
   - id: photo_job_result_set
     fields:
       - name: mode
@@ -2682,6 +2885,10 @@ events:
       - name: coins
         key: coins
         type: int
+      - name: total_badges_earned
+        key: total_badges_earned
+        type: int
+        required: false
   - id: app_crash_fatal
   - id: app_error
     fields:
@@ -2727,12 +2934,49 @@ events:
       - name: streak_count
         key: streak_count
         type: int
+      - name: surface
+        key: surface
+        type: string
+        required: false
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
+      - name: can_afford
+        key: can_afford
+        type: bool
+        required: false
   - id: streak_rescue_used
     fields:
       - name: result
         key: result
         type: string
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: streak_count
+        key: streak_count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: coin_history_opened
+    fields:
+      - name: cached_count
+        key: cached_count
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
   - id: coin_pack_viewed
     fields:
       - name: source
@@ -2741,6 +2985,18 @@ events:
       - name: pack_count
         key: pack_count
         type: int
+      - name: load_failed
+        key: load_failed
+        type: bool
+        required: false
+      - name: load_duration_ms
+        key: load_duration_ms
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
   - id: coin_pack_purchase_started
     fields:
       - name: pack
@@ -2749,6 +3005,18 @@ events:
       - name: source
         key: source
         type: string
+      - name: coins
+        key: coins
+        type: int
+        required: false
+      - name: bonus_percent
+        key: bonus_percent
+        type: int
+        required: false
+      - name: price
+        key: price
+        type: string
+        required: false
   - id: coin_pack_purchased
     fields:
       - name: pack
@@ -2761,6 +3029,18 @@ events:
       - name: source
         key: source
         type: string
+      - name: failure_reason
+        key: failure_reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: coins
+        key: coins
+        type: int
+        required: false
   - id: push_opened
     fields:
       - name: kind
@@ -2863,6 +3143,22 @@ events:
         key: reason
         type: string
         required: false
+      - name: placement
+        key: placement
+        type: string
+        required: false
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
   - id: ad_show_result
     fields:
       - name: result
@@ -2870,6 +3166,22 @@ events:
         type: string
       - name: reason
         key: reason
+        type: string
+        required: false
+      - name: placement
+        key: placement
+        type: string
+        required: false
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: error_code
+        key: error_code
         type: string
         required: false
   - id: ad_consent_result
@@ -3679,6 +3991,10 @@ events:
       - name: target
         key: target
         type: int
+      - name: scope
+        key: scope
+        type: string
+        required: false
   - id: quest_completed
     fields:
       - name: quest_id
@@ -3698,6 +4014,22 @@ events:
       - name: price
         key: price
         type: int
+      - name: item_kind
+        key: item_kind
+        type: string
+        required: false
+      - name: is_founders_sale
+        key: is_founders_sale
+        type: bool
+        required: false
+      - name: is_premium
+        key: is_premium
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: cosmetic_equipped
     fields:
       - name: slot
@@ -3707,11 +4039,31 @@ events:
         key: item_id
         type: string
         required: false
+      - name: action
+        key: action
+        type: string
+        required: false
   - id: drop_viewed
     fields:
       - name: week_key
         key: week_key
         type: string
+      - name: surface
+        key: surface
+        type: string
+        required: false
+      - name: is_live
+        key: is_live
+        type: bool
+        required: false
+      - name: unlocked_count
+        key: unlocked_count
+        type: int
+        required: false
+      - name: total_count
+        key: total_count
+        type: int
+        required: false
   - id: drop_unlocked
     fields:
       - name: week_key
@@ -3726,6 +4078,18 @@ events:
       - name: price
         key: price
         type: int
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: is_pro_price
+        key: is_pro_price
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: boost_purchased
     fields:
       - name: wall_id
@@ -3782,11 +4146,27 @@ events:
       - name: tickets
         key: tickets
         type: int
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: leaderboard_viewed
     fields:
       - name: tab
         key: tab
         type: string
+      - name: entries_count
+        key: entries_count
+        type: int
+        required: false
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
   - id: rank_up
     fields:
       - name: rank
@@ -4060,6 +4440,18 @@ events:
         key: source_wall_type
         type: enum
         enum: RemixSourceType
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+        required: false
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: model
+        key: model
+        type: string
+        required: false
   - id: remix_generated
     fields:
       - name: source_wall_type
@@ -4069,11 +4461,19 @@ events:
       - name: quality
         key: quality
         type: string
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+        required: false
   - id: remix_submitted
     fields:
       - name: generation_id
         key: generation_id
         type: string
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+        required: false
   - id: remix_link_dropped
     fields:
       - name: source_wall_type
@@ -4085,6 +4485,14 @@ events:
       - name: count
         key: count
         type: int
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+        required: false
+      - name: total_count
+        key: total_count
+        type: int
+        required: false
   - id: wall_resubmitted
     fields:
       - name: asset_id
@@ -4124,19 +4532,60 @@ events:
         key: wall_id
         type: string
   - id: daily_moment_shown
-    fields: []
+    fields:
+      - name: entry_surface
+        key: entry_surface
+        type: string
+        required: false
+      - name: requested_step
+        key: requested_step
+        type: enum
+        enum: DailyMomentStepValue
+        required: false
+      - name: is_sheet
+        key: is_sheet
+        type: bool
+        required: false
   - id: daily_moment_step_done
     fields:
       - name: step
         key: step
         type: enum
         enum: DailyMomentStepValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: coins_won
+        key: coins_won
+        type: int
+        required: false
+      - name: item_id
+        key: item_id
+        type: string
+        required: false
   - id: daily_moment_stopped_early
     fields:
       - name: step
         key: step
         type: enum
         enum: DailyMomentStepValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: steps_completed
+        key: steps_completed
+        type: int
+        required: false
+      - name: had_error
+        key: had_error
+        type: bool
+        required: false
+      - name: was_unavailable
+        key: was_unavailable
+        type: bool
+        required: false
   - id: daily_moment_deep_link_opened
     fields:
       - name: step
@@ -4148,6 +4597,18 @@ events:
       - name: challenge_id
         key: challenge_id
         type: string
+      - name: state
+        key: state
+        type: string
+        required: false
+      - name: entry_count
+        key: entry_count
+        type: int
+        required: false
+      - name: my_entry_count
+        key: my_entry_count
+        type: int
+        required: false
   - id: challenge_entered
     fields:
       - name: challenge_id
@@ -4162,11 +4623,27 @@ events:
       - name: challenge_id
         key: challenge_id
         type: string
+      - name: entry_id
+        key: entry_id
+        type: string
+        required: false
+      - name: sort_mode
+        key: sort_mode
+        type: string
+        required: false
   - id: challenge_unvoted
     fields:
       - name: challenge_id
         key: challenge_id
         type: string
+      - name: entry_id
+        key: entry_id
+        type: string
+        required: false
+      - name: sort_mode
+        key: sort_mode
+        type: string
+        required: false
   - id: challenge_shared
     fields:
       - name: challenge_id
@@ -4247,18 +4724,60 @@ events:
         key: source
         type: enum
         enum: RedeemSheetSource
+      - name: has_initial_code
+        key: has_initial_code
+        type: bool
+        required: false
   - id: redeem_succeeded
     fields:
       - name: type
         key: type
         type: enum
         enum: PromoRewardType
+      - name: source
+        key: source
+        type: enum
+        enum: RedeemSheetSource
+        required: false
+      - name: reward_amount
+        key: reward_amount
+        type: int
+        required: false
+      - name: replayed
+        key: replayed
+        type: bool
+        required: false
+      - name: attempt_count
+        key: attempt_count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: redeem_failed
     fields:
       - name: reason
         key: reason
         type: enum
         enum: RedeemFailureReason
+      - name: source
+        key: source
+        type: enum
+        enum: RedeemSheetSource
+        required: false
+      - name: attempt_count
+        key: attempt_count
+        type: int
+        required: false
+      - name: was_client_check
+        key: was_client_check
+        type: bool
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: store_code_sheet_opened
     fields:
       - name: platform
@@ -4271,11 +4790,35 @@ events:
         key: source
         type: enum
         enum: WrappedSourceValue
+      - name: year
+        key: year
+        type: int
+        required: false
+      - name: card_count
+        key: card_count
+        type: int
+        required: false
+      - name: still_mode
+        key: still_mode
+        type: bool
+        required: false
   - id: wrapped_card_viewed
     fields:
       - name: card_id
         key: card_id
         type: string
+      - name: slide_index
+        key: slide_index
+        type: int
+        required: false
+      - name: card_count
+        key: card_count
+        type: int
+        required: false
+      - name: advance_method
+        key: advance_method
+        type: string
+        required: false
   - id: wrapped_card_shared
     fields:
       - name: card_id
@@ -4287,13 +4830,34 @@ events:
         enum: ShareTargetValue
         required: false
   - id: wrapped_finished
-    fields: []
+    fields:
+      - name: source
+        key: source
+        type: enum
+        enum: WrappedSourceValue
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: cards_viewed
+        key: cards_viewed
+        type: int
+        required: false
+      - name: shares_count
+        key: shares_count
+        type: int
+        required: false
   - id: wrapped_not_eligible
     fields:
       - name: source
         key: source
         type: enum
         enum: WrappedSourceValue
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
   - id: seasonal_theme_applied
     fields:
       - name: season
@@ -4704,16 +5268,52 @@ events:
       - name: status
         key: status
         type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
+      - name: contributors
+        key: contributors
+        type: int
+        required: false
+      - name: placements
+        key: placements
+        type: int
+        required: false
   - id: place_pixel_placed
     fields:
       - name: colour
         key: colour
         type: int
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: placements_in_session
+        key: placements_in_session
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: place_pixel_refused
     fields:
       - name: reason
         key: reason
         type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: action
+        key: action
+        type: string
+        required: false
   - id: place_find_mine
     fields:
       - name: count
@@ -6341,3 +6941,654 @@ events:
         key: item_count
         type: int
         required: false
+  - id: coin_gate_reward_quote
+    fields:
+      - name: outcome
+        key: outcome
+        type: string
+      - name: reward_coins
+        key: reward_coins
+        type: int
+      - name: estimated_coins
+        key: estimated_coins
+        type: int
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+  - id: coin_gate_refund_result
+    fields:
+      - name: action
+        key: action
+        type: enum
+        enum: CoinSpendAction
+      - name: result
+        key: result
+        type: string
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+      - name: amount
+        key: amount
+        type: int
+        required: false
+  - id: ad_daily_cap_hit
+    fields:
+      - name: surface
+        key: surface
+        type: string
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+  - id: ad_interstitial_outcome
+    fields:
+      - name: outcome
+        key: outcome
+        type: string
+      - name: placement
+        key: placement
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: redownload_sheet_choice
+    fields:
+      - name: choice
+        key: choice
+        type: enum
+        enum: RedownloadChoiceValue
+      - name: source
+        key: source
+        type: string
+        required: false
+      - name: is_free
+        key: is_free
+        type: bool
+        required: false
+  - id: premium_page_cta
+    fields:
+      - name: cta
+        key: cta
+        type: enum
+        enum: PremiumCtaValue
+      - name: surface
+        key: surface
+        type: string
+      - name: is_trial_active
+        key: is_trial_active
+        type: bool
+        required: false
+      - name: unavailable_retry
+        key: unavailable_retry
+        type: bool
+        required: false
+  - id: premium_restore_result
+    fields:
+      - name: result
+        key: result
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: coin_packs_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: source
+        key: source
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: pack_count
+        key: pack_count
+        type: int
+        required: false
+  - id: coin_shortfall_shown
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+      - name: missing
+        key: missing
+        type: int
+        required: false
+      - name: packs_available
+        key: packs_available
+        type: bool
+  - id: daily_chest_viewed
+    fields:
+      - name: free
+        key: free
+        type: bool
+      - name: cost
+        key: cost
+        type: int
+      - name: opened
+        key: opened
+        type: bool
+      - name: balance
+        key: balance
+        type: int
+  - id: daily_chest_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: free
+        key: free
+        type: bool
+        required: false
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: daily_chest_session_end
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: opened
+        key: opened
+        type: bool
+      - name: won_prize
+        key: won_prize
+        type: string
+        required: false
+  - id: spin_wheel_viewed
+    fields:
+      - name: free_available
+        key: free_available
+        type: bool
+      - name: spins_left
+        key: spins_left
+        type: int
+      - name: balance
+        key: balance
+        type: int
+  - id: spin_wheel_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: free
+        key: free
+        type: bool
+        required: false
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: spin_wheel_session_end
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: spins_count
+        key: spins_count
+        type: int
+  - id: get_coins_sheet_choice
+    fields:
+      - name: choice
+        key: choice
+        type: enum
+        enum: GetCoinsChoiceValue
+      - name: source_tag
+        key: source_tag
+        type: string
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+      - name: missing
+        key: missing
+        type: int
+        required: false
+      - name: ads_remaining
+        key: ads_remaining
+        type: int
+        required: false
+  - id: quests_board_viewed
+    fields:
+      - name: daily_done
+        key: daily_done
+        type: int
+      - name: daily_total
+        key: daily_total
+        type: int
+      - name: has_weekly
+        key: has_weekly
+        type: bool
+      - name: chest_stage
+        key: chest_stage
+        type: string
+  - id: quest_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: quest_id
+        key: quest_id
+        type: string
+        required: false
+      - name: result
+        key: result
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: daily_moment_step_viewed
+    fields:
+      - name: step
+        key: step
+        type: enum
+        enum: DailyMomentStepValue
+      - name: was_error
+        key: was_error
+        type: bool
+        required: false
+      - name: was_unavailable
+        key: was_unavailable
+        type: bool
+        required: false
+  - id: daily_moment_step_dwell
+    fields:
+      - name: step
+        key: step
+        type: enum
+        enum: DailyMomentStepValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: outcome
+        key: outcome
+        type: string
+  - id: daily_moment_completed
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: steps_completed
+        key: steps_completed
+        type: int
+  - id: daily_moment_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: step
+        key: step
+        type: enum
+        enum: DailyMomentStepValue
+        required: false
+  - id: streak_freeze_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: freezes_held
+        key: freezes_held
+        type: int
+      - name: balance
+        key: balance
+        type: int
+      - name: cost
+        key: cost
+        type: int
+        required: false
+  - id: streak_shop_loaded
+    fields:
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+      - name: item_count
+        key: item_count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: rewards_hub_viewed
+    fields:
+      - name: is_tab
+        key: is_tab
+        type: bool
+      - name: is_guest
+        key: is_guest
+        type: bool
+      - name: daily_moment_enabled
+        key: daily_moment_enabled
+        type: bool
+      - name: balance
+        key: balance
+        type: int
+        required: false
+      - name: scroll_to_earn
+        key: scroll_to_earn
+        type: bool
+        required: false
+  - id: rewards_cta_tapped
+    fields:
+      - name: section
+        key: section
+        type: string
+      - name: cta
+        key: cta
+        type: string
+  - id: coin_history_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: filter
+        key: filter
+        type: string
+        required: false
+  - id: badge_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: badge_id
+        key: badge_id
+        type: string
+        required: false
+      - name: earned_count
+        key: earned_count
+        type: int
+        required: false
+      - name: total_count
+        key: total_count
+        type: int
+        required: false
+  - id: leaderboard_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: tab
+        key: tab
+        type: string
+      - name: position
+        key: position
+        type: int
+        required: false
+  - id: shop_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: item_id
+        key: item_id
+        type: string
+        required: false
+      - name: item_kind
+        key: item_kind
+        type: string
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
+  - id: draw_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: my_tickets
+        key: my_tickets
+        type: int
+        required: false
+  - id: drop_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: challenge_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: challenge_id
+        key: challenge_id
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+  - id: wrapped_slide_dwell
+    fields:
+      - name: slide_index
+        key: slide_index
+        type: int
+      - name: slide_id
+        key: slide_id
+        type: string
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: advance_method
+        key: advance_method
+        type: string
+        required: false
+  - id: wrapped_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: slide_index
+        key: slide_index
+        type: int
+        required: false
+      - name: slide_id
+        key: slide_id
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: place_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+      - name: colour
+        key: colour
+        type: int
+        required: false
+  - id: place_session_end
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: pixels_placed
+        key: pixels_placed
+        type: int
+      - name: status
+        key: status
+        type: string
+      - name: week_key
+        key: week_key
+        type: string
+        required: false
+  - id: promo_code_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: source
+        key: source
+        type: enum
+        enum: RedeemSheetSource
+        required: false
+      - name: attempt_count
+        key: attempt_count
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: ai_studio_session_end
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: generations_started
+        key: generations_started
+        type: int
+      - name: generations_applied
+        key: generations_applied
+        type: int
+  - id: ai_studio_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+  - id: ai_submit_failed
+    fields:
+      - name: generation_id
+        key: generation_id
+        type: string
+      - name: reason
+        key: reason
+        type: string
+      - name: style
+        key: style
+        type: string
+        required: false
+      - name: quality
+        key: quality
+        type: string
+        required: false
+      - name: is_duo
+        key: is_duo
+        type: bool
+        required: false
+      - name: is_remix
+        key: is_remix
+        type: bool
+        required: false
+  - id: photo_wall_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: detail
+        key: detail
+        type: string
+        required: false
+      - name: reason
+        key: reason
+        type: string
+        required: false
+  - id: remix_credit_shown
+    fields:
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+  - id: remix_credit_tapped
+    fields:
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+  - id: remix_tile_tapped
+    fields:
+      - name: original_wall_id
+        key: original_wall_id
+        type: string
+      - name: remix_wall_id
+        key: remix_wall_id
+        type: string
+      - name: position
+        key: position
+        type: int
+  - id: remix_load_failed
+    fields:
+      - name: surface
+        key: surface
+        type: string
+      - name: original_wall_id
+        key: original_wall_id
+        type: string

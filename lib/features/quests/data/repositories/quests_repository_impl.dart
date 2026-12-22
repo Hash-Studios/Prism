@@ -16,7 +16,7 @@ class QuestsRepositoryImpl implements QuestsRepository {
   Stream<List<QuestAward>> watchAwards() => _watch(_coins.questAwardsNotifier);
 
   @override
-  Future<void> refresh() => _coins.progressQuest(null);
+  Future<bool> refresh() => _coins.refreshQuests();
 
   @override
   void consumeAwards() => _coins.consumeQuestAwards();

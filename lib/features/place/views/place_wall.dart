@@ -32,12 +32,31 @@ PrismFeedItem placeWallFeedItem(PlaceCanvas canvas, {required String title}) {
   );
 }
 
-void placeTrackOpened(String source, PlaceCanvas? canvas) =>
-    unawaited(analytics.track(PlaceOpenedEvent(source: source, status: canvas?.status.name ?? 'none')));
+void placeTrackOpened(String source, PlaceCanvas? canvas, {bool? isGuest}) => unawaited(
+  analytics.track(
+    PlaceOpenedEvent(
+      source: source,
+      status: canvas?.status.name ?? 'none',
+      weekKey: canvas?.weekKey,
+      isGuest: isGuest,
+      contributors: canvas?.contributors,
+      placements: canvas?.placements,
+    ),
+  ),
+);
 
-void placeTrackRefused(PlaceRefusal refusal) =>
-    unawaited(analytics.track(PlacePixelRefusedEvent(reason: refusal.name)));
+void placeTrackRefused(PlaceRefusal refusal, {String? weekKey, String? action}) =>
+    unawaited(analytics.track(PlacePixelRefusedEvent(reason: refusal.name, weekKey: weekKey, action: action)));
 
-void placeTrackPlaced(int colour) => unawaited(analytics.track(PlacePixelPlacedEvent(colour: colour)));
+void placeTrackPlaced(int colour, {String? weekKey, int? placementsInSession, int? durationMs}) => unawaited(
+  analytics.track(
+    PlacePixelPlacedEvent(
+      colour: colour,
+      weekKey: weekKey,
+      placementsInSession: placementsInSession,
+      durationMs: durationMs,
+    ),
+  ),
+);
 
 void placeTrackFindMine(int count) => unawaited(analytics.track(PlaceFindMineEvent(count: count)));

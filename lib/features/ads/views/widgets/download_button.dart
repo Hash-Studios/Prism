@@ -723,6 +723,8 @@ class _DownloadButtonState extends State<DownloadButton> {
       title: context.l10n.economyDownloadAlreadyInDownloads,
       cost: 0,
       message: (_) => context.l10n.economyDownloadSavedBefore,
+      action: _tapSpendAction,
+      sourceTag: _sourceLabel,
       options: <CoinGateOption<_SavedChoice>>[
         CoinGateOption(label: context.l10n.economyOpen, value: _SavedChoice.open),
         CoinGateOption(
@@ -735,6 +737,17 @@ class _DownloadButtonState extends State<DownloadButton> {
           outlined: true,
         ),
       ],
+    );
+    _track(
+      RedownloadSheetChoiceEvent(
+        choice: switch (choice) {
+          _SavedChoice.open => RedownloadChoiceValue.open,
+          _SavedChoice.again => RedownloadChoiceValue.again,
+          null => RedownloadChoiceValue.dismiss,
+        },
+        source: _sourceLabel,
+        isFree: free,
+      ),
     );
     if (choice == _SavedChoice.open && mounted) {
       final VoidCallback? override = widget.onOpenDownloads;
@@ -812,9 +825,11 @@ class _DownloadButtonState extends State<DownloadButton> {
     bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
-      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.economyNotEnoughCoins,
       cost: prompt.cost,
+      action: _tapSpendAction,
+      sourceTag: 'coins.download.insufficient_balance_nudge',
+      onGetCoins: () => tappedGetCoins = true,
       message: (int sheetMissing) {
         final int adReward = CoinsService.instance.adsRewardNow;
         return context.l10n.economyDownloadCoinsNeeded(
@@ -987,22 +1002,24 @@ class _DownloadButtonState extends State<DownloadButton> {
                 }
                 return _performDownload();
               },
-        choose: (prompt) async {
-          final actualPrompt = CoinGatePrompt(
-            phase: prompt.phase,
-            cost: serverRequiredCoins ?? prompt.cost,
-            balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
-            adsAllowed: prompt.adsAllowed,
-            adsRemaining: prompt.adsRemaining,
-          );
+        resolvePrompt: (prompt) => CoinGatePrompt(
+          phase: prompt.phase,
+          cost: serverRequiredCoins ?? prompt.cost,
+          balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
+          adsAllowed: prompt.adsAllowed,
+          adsRemaining: prompt.adsRemaining,
+        ),
+        choose: (actualPrompt) async {
           if (!mounted) return CoinGateChoice.cancel;
           if (originalAccess && actualPrompt.canSpend) {
             bool tappedGetCoins = false;
             final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
               context,
-              onGetCoins: () => tappedGetCoins = true,
               title: context.l10n.economyDownload,
               cost: actualPrompt.cost,
+              action: _tapSpendAction,
+              sourceTag: 'coins.download.insufficient_balance_nudge',
+              onGetCoins: () => tappedGetCoins = true,
               message: (_) => context.l10n.economyDownloadCost(context.l10n.economyDownload, actualPrompt.cost),
               options: [CoinGateOption(label: context.l10n.economyDownload, value: CoinGateChoice.spend)],
             );

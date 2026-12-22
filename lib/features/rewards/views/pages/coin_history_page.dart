@@ -65,11 +65,13 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
   @override
   void initState() {
     super.initState();
-    analytics.track(const CoinHistoryOpenedEvent());
     _owner = _currentOwner;
     final List<CoinTransactionEntry>? cached = CoinHistoryRepository.cachedRecent(
       user: app_state.prismUser,
       balance: CoinsService.instance.balanceNotifier.value,
+    );
+    analytics.track(
+      CoinHistoryOpenedEvent(cachedCount: cached?.length ?? 0, balance: CoinsService.instance.balanceNotifier.value),
     );
     if (cached != null && cached.isNotEmpty) {
       _items.addAll(cached);
@@ -170,6 +172,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       });
     } catch (_) {
       if (!isCurrent()) return;
+      unawaited(analytics.track(CoinHistoryActionEvent(action: 'load_failed', filter: _filter?.name ?? 'all')));
       setState(() => _failed = true);
     } finally {
       if (isCurrent()) {
@@ -193,6 +196,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
     final _HistoryFilter? filter = _filter;
     final List<CoinTransactionEntry> shown = _visible(_items);
     void select(_HistoryFilter? next) {
+      unawaited(analytics.track(CoinHistoryActionEvent(action: 'filter_changed', filter: next?.name ?? 'all')));
       setState(() => _filter = next);
     }
 
@@ -228,7 +232,10 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                   title: l10n.economyCoinHistoryLoadFailed,
                   body: l10n.errorNetwork,
                   actionLabel: l10n.economyAiTryAgain,
-                  onAction: _load,
+                  onAction: () {
+                    unawaited(analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')));
+                    _load();
+                  },
                 ),
               ),
             )
@@ -267,7 +274,12 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                   child: _failed
                       ? PrismButton(
                           label: l10n.economyAiTryAgain,
-                          onPressed: _load,
+                          onPressed: () {
+                            unawaited(
+                              analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')),
+                            );
+                            _load();
+                          },
                           variant: PrismButtonVariant.ghost,
                           size: PrismButtonSize.compact,
                         )
@@ -276,7 +288,14 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                       : _hasMore
                       ? PrismButton(
                           label: l10n.economyShowMore,
-                          onPressed: _load,
+                          onPressed: () {
+                            unawaited(
+                              analytics.track(
+                                CoinHistoryActionEvent(action: 'load_more', filter: filter?.name ?? 'all'),
+                              ),
+                            );
+                            _load();
+                          },
                           variant: PrismButtonVariant.ghost,
                           size: PrismButtonSize.compact,
                         )

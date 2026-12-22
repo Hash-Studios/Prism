@@ -1,4 +1,7 @@
-import 'package:Prism/core/analytics/events/analytics_enums.dart';
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/manage_subscription.dart';
@@ -28,6 +31,17 @@ class _PremiumPageState extends State<PremiumPage> {
 
   Future<void> _viewPlans() async {
     if (_presenting) return;
+    final bool wasUnavailable = _unavailable;
+    unawaited(
+      analytics.track(
+        PremiumPageCtaEvent(
+          cta: PremiumCtaValue.upgrade,
+          surface: 'premium_page',
+          isTrialActive: false,
+          unavailableRetry: wasUnavailable,
+        ),
+      ),
+    );
     setState(() {
       _presenting = true;
       _unavailable = false;
@@ -56,9 +70,17 @@ class _PremiumPageState extends State<PremiumPage> {
   // Same outcomes and messages as Restore purchases in Settings.
   Future<void> _restore() async {
     if (_restoring) return;
+    unawaited(
+      analytics.track(
+        const PremiumPageCtaEvent(cta: PremiumCtaValue.restore, surface: 'premium_page', isTrialActive: false),
+      ),
+    );
     setState(() => _restoring = true);
     try {
-      if (!await requireSignedInAction(context) || !mounted) return;
+      if (!await requireSignedInAction(context) || !mounted) {
+        unawaited(analytics.track(const PremiumRestoreResultEvent(result: 'sign_in_cancelled')));
+        return;
+      }
       await _restoreSignedIn();
     } finally {
       if (mounted) setState(() => _restoring = false);
@@ -66,6 +88,7 @@ class _PremiumPageState extends State<PremiumPage> {
   }
 
   Future<void> _restoreSignedIn() async {
+    final Stopwatch stopwatch = Stopwatch()..start();
     final String requestedUserId = app_state.prismUser.id.trim();
     final bool requestedLoggedIn = app_state.prismUser.loggedIn;
     bool isCurrentAccount() =>
@@ -75,16 +98,33 @@ class _PremiumPageState extends State<PremiumPage> {
       final PurchaseEntitlementStatus status = await PurchasesService.instance.restore();
       if (!mounted || !isCurrentAccount()) return;
       if (status == PurchaseEntitlementStatus.serverConfirmed) {
+        unawaited(
+          analytics.track(PremiumRestoreResultEvent(result: 'confirmed', durationMs: stopwatch.elapsedMilliseconds)),
+        );
         toasts.success(l10n.accountPurchasesRestored);
       } else if (status == PurchaseEntitlementStatus.guestSignInRequired) {
+        unawaited(
+          analytics.track(PremiumRestoreResultEvent(result: 'guest', durationMs: stopwatch.elapsedMilliseconds)),
+        );
         toasts.success(l10n.premiumGuestStorePurchaseActive);
       } else if (app_state.prismUser.premium) {
+        unawaited(
+          analytics.track(PremiumRestoreResultEvent(result: 'pending', durationMs: stopwatch.elapsedMilliseconds)),
+        );
         toasts.success(l10n.accountPurchasesRestoredPending);
       } else {
+        unawaited(
+          analytics.track(PremiumRestoreResultEvent(result: 'none', durationMs: stopwatch.elapsedMilliseconds)),
+        );
         toasts.error(l10n.accountNoPurchasesToRestore);
       }
     } catch (_) {
-      if (mounted && isCurrentAccount()) toasts.error(l10n.accountCouldNotRestorePurchases);
+      if (mounted && isCurrentAccount()) {
+        unawaited(
+          analytics.track(PremiumRestoreResultEvent(result: 'error', durationMs: stopwatch.elapsedMilliseconds)),
+        );
+        toasts.error(l10n.accountCouldNotRestorePurchases);
+      }
     }
   }
 
@@ -173,7 +213,18 @@ class _PremiumPageState extends State<PremiumPage> {
               variant: PrismButtonVariant.tonal,
               expand: true,
               trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-              onPressed: () => openManageSubscription(l10n),
+              onPressed: () {
+                unawaited(
+                  analytics.track(
+                    const PremiumPageCtaEvent(
+                      cta: PremiumCtaValue.manage,
+                      surface: 'premium_page',
+                      isTrialActive: true,
+                    ),
+                  ),
+                );
+                openManageSubscription(l10n);
+              },
             ),
     );
   }

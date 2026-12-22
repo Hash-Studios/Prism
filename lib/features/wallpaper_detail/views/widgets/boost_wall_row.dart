@@ -78,7 +78,12 @@ class _BoostWallRowState extends State<BoostWallRow> {
               : context.l10n.wallpaperBoostSlotsTakenUntil(_time(next, context)),
         );
       case BoostOutcome.insufficient:
-        showCoinShortfall(context, message: context.l10n.wallpaperInsufficientCoins, source: 'boost_wall');
+        showCoinShortfall(
+          context,
+          message: context.l10n.wallpaperInsufficientCoins,
+          source: 'boost_wall',
+          cost: CoinPolicy.boostWall,
+        );
       case BoostOutcome.notOwner:
       case BoostOutcome.notApproved:
         toasts.error(context.l10n.wallpaperBoostOnlyApproved);

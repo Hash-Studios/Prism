@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -42,7 +46,10 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
     );
     result.fold(
       onSuccess: (entries) => emit(state.copyWith(friendsStatus: LoadStatus.success, friends: entries)),
-      onFailure: (_) => emit(state.copyWith(friendsStatus: LoadStatus.failure)),
+      onFailure: (_) {
+        unawaited(analytics.track(const LeaderboardActionEvent(action: 'load_failed', tab: 'friends')));
+        emit(state.copyWith(friendsStatus: LoadStatus.failure));
+      },
     );
     // A short Following list shows the global top 5 under it. Load it once, in place: the tab does not change.
     final LoadStatus global = state.globalStatus;
@@ -61,7 +68,10 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
     final Result<List<LeaderboardEntry>> result = await _repository.fetchGlobal();
     result.fold(
       onSuccess: (entries) => emit(state.copyWith(globalStatus: LoadStatus.success, global: entries)),
-      onFailure: (_) => emit(state.copyWith(globalStatus: LoadStatus.failure)),
+      onFailure: (_) {
+        unawaited(analytics.track(const LeaderboardActionEvent(action: 'load_failed', tab: 'global')));
+        emit(state.copyWith(globalStatus: LoadStatus.failure));
+      },
     );
   }
 }

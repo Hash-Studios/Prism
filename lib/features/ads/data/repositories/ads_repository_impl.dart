@@ -76,6 +76,12 @@ class AdsRepositoryImpl implements AdsRepository {
   Future<Result<AdsEntity>> _createRewardedAd() async {
     final int generation = _generation;
     if (_fullscreen || (app_state.prismUser.loggedIn && _session == null)) {
+      final String reason = _fullscreen ? 'fullscreen_busy' : 'missing_session';
+      unawaited(
+        analytics.track(
+          AdLoadResultEvent(result: 'failed', reason: reason, placement: _journey.placement, durationMs: 0),
+        ),
+      );
       return Result.error(const ValidationFailure('Verified reward session required'));
     }
     if (_state.loadingAd || _state.adLoaded) {
@@ -94,17 +100,28 @@ class AdsRepositoryImpl implements AdsRepository {
     if (adUnitId == null) {
       logger.w('iOS rewarded ad unit is not configured.', tag: 'Ads');
       _state = _state.copyWith(loadingAd: false, adLoaded: false, adFailed: true, failureReason: AdFailureReason.other);
-      unawaited(analytics.track(const AdLoadResultEvent(result: 'failed', reason: 'other')));
+      unawaited(
+        analytics.track(
+          AdLoadResultEvent(
+            result: 'failed',
+            reason: 'other',
+            placement: journey.placement,
+            durationMs: 0,
+            errorCode: 'missing_ad_unit',
+          ),
+        ),
+      );
       return Result.error(const ValidationFailure('iOS rewarded ad unit is not configured'));
     }
 
     _state = _state.copyWith(loadingAd: true, adLoaded: false, adFailed: false);
+    final Stopwatch loadTimer = Stopwatch()..start();
     final completer = Completer<Result<AdsEntity>>();
     int failedAttempts = 0;
     Timer? retry;
     late final Timer timeout;
 
-    void fail(AdFailureReason reason, {bool timedOut = false}) {
+    void fail(AdFailureReason reason, {bool timedOut = false, String? errorCode}) {
       if (completer.isCompleted) return;
       retry?.cancel();
       timeout.cancel();
@@ -113,7 +130,17 @@ class AdsRepositoryImpl implements AdsRepository {
         return;
       }
       _state = _state.copyWith(loadingAd: false, adLoaded: false, adFailed: true, failureReason: reason);
-      unawaited(analytics.track(AdLoadResultEvent(result: 'failed', reason: reason.name)));
+      unawaited(
+        analytics.track(
+          AdLoadResultEvent(
+            result: 'failed',
+            reason: reason.name,
+            placement: journey.placement,
+            durationMs: loadTimer.elapsedMilliseconds,
+            errorCode: errorCode,
+          ),
+        ),
+      );
       journey.record('load_${reason.name}');
       completer.complete(
         timedOut ? Result.error(const NetworkFailure('Timed out while loading rewarded ad')) : Result.success(_state),
@@ -165,7 +192,15 @@ class AdsRepositoryImpl implements AdsRepository {
               };
               _rewardedAd = ad;
               _state = _state.copyWith(loadingAd: false, adLoaded: true, adFailed: false);
-              unawaited(analytics.track(const AdLoadResultEvent(result: 'loaded')));
+              unawaited(
+                analytics.track(
+                  AdLoadResultEvent(
+                    result: 'loaded',
+                    placement: journey.placement,
+                    durationMs: loadTimer.elapsedMilliseconds,
+                  ),
+                ),
+              );
               journey.record('loaded');
               if (!completer.isCompleted) {
                 completer.complete(Result.success(_state));
@@ -191,7 +226,7 @@ class AdsRepositoryImpl implements AdsRepository {
                 tag: 'Ads',
                 fields: {'domain': error.domain, 'code': error.code, 'message': error.message},
               );
-              fail(_loadFailureReason(error));
+              fail(_loadFailureReason(error), errorCode: '${error.code}');
             },
           ),
         );
@@ -232,8 +267,16 @@ class AdsRepositoryImpl implements AdsRepository {
 
   @override
   Future<Result<AdsEntity>> showRewardedAd() async {
-    if (_fullscreen) return Result.error(const ValidationFailure('An ad is already showing'));
+    if (_fullscreen) {
+      unawaited(
+        analytics.track(AdShowResultEvent(result: 'failed', reason: 'fullscreen_busy', placement: _journey.placement)),
+      );
+      return Result.error(const ValidationFailure('An ad is already showing'));
+    }
     if (!await AdConsent.instance.canShow()) {
+      unawaited(
+        analytics.track(AdShowResultEvent(result: 'failed', reason: 'consent_changed', placement: _journey.placement)),
+      );
       _invalidate();
       return Result.error(const ValidationFailure('Ad consent changed'));
     }
@@ -244,6 +287,12 @@ class AdsRepositoryImpl implements AdsRepository {
         (session == null ||
             session.userId != app_state.prismUser.id ||
             DateTime.now().millisecondsSinceEpoch >= session.showBeforeMs)) {
+      final String reason = session == null
+          ? 'missing_session'
+          : session.userId != app_state.prismUser.id
+          ? 'auth_lost'
+          : 'expired';
+      unawaited(analytics.track(AdShowResultEvent(result: 'failed', reason: reason, placement: journey.placement)));
       _invalidate();
       return Result.error(const ValidationFailure('Verified reward session required'));
     }
@@ -251,15 +300,28 @@ class AdsRepositoryImpl implements AdsRepository {
     final ad = _rewardedAd;
     if (ad == null) {
       logger.d('Warning: attempt to show rewarded before loaded.');
-      unawaited(analytics.track(const AdShowResultEvent(result: 'failed', reason: 'not_loaded')));
+      unawaited(
+        analytics.track(AdShowResultEvent(result: 'failed', reason: 'not_loaded', placement: journey.placement)),
+      );
       return Result.error(const ValidationFailure('Rewarded ad is not loaded'));
     }
 
+    Stopwatch? watchTimer;
     bool reported = false;
-    void report(String result, [String? reason]) {
+    void report(String result, {String? reason, String? errorCode}) {
       if (reported) return;
       reported = true;
-      unawaited(analytics.track(AdShowResultEvent(result: result, reason: reason)));
+      unawaited(
+        analytics.track(
+          AdShowResultEvent(
+            result: result,
+            reason: reason,
+            placement: journey.placement,
+            durationMs: watchTimer?.elapsedMilliseconds,
+            errorCode: errorCode,
+          ),
+        ),
+      );
     }
 
     final completer = Completer<Result<AdsEntity>>();
@@ -270,6 +332,7 @@ class AdsRepositoryImpl implements AdsRepository {
         unawaited(AdExperimentService.instance.recordFullscreen().catchError((Object _) {}));
       },
       onAdShowedFullScreenContent: (RewardedAd ad) {
+        watchTimer = Stopwatch()..start();
         unawaited(AdExperimentService.instance.recordFullscreen().catchError((Object _) {}));
         logger.d('ad onAdShowedFullScreenContent.');
       },
@@ -278,7 +341,7 @@ class AdsRepositoryImpl implements AdsRepository {
         _fullscreen = false;
         _session = null;
         logger.d('$ad onAdDismissedFullScreenContent.');
-        report('dismissed', 'closed_early');
+        report('dismissed', reason: 'closed_early');
         ad.dispose();
         if (session != null) unawaited(CoinsService.instance.reconcileRewardedSession());
         if (!completer.isCompleted) {
@@ -290,7 +353,7 @@ class AdsRepositoryImpl implements AdsRepository {
         _fullscreen = false;
         _session = null;
         logger.d('$ad onAdFailedToShowFullScreenContent: $error');
-        report('failed', 'show_failed');
+        report('failed', reason: 'show_failed', errorCode: '${error.code}');
         ad.dispose();
         _state = _state.copyWith(adFailed: true);
         if (!completer.isCompleted) {
@@ -299,6 +362,14 @@ class AdsRepositoryImpl implements AdsRepository {
       },
     );
 
+    String? authorizationFailureReason(bool consentOk) {
+      if (!consentOk || showGeneration != _generation) return 'consent_changed';
+      if (session == null) return null;
+      if (!app_state.prismUser.loggedIn || app_state.prismUser.id != session.userId) return 'auth_lost';
+      if (DateTime.now().millisecondsSinceEpoch >= session.showBeforeMs) return 'expired';
+      return null;
+    }
+
     _rewardedAd = null;
     try {
       if (session != null) {
@@ -306,23 +377,17 @@ class AdsRepositoryImpl implements AdsRepository {
           ServerSideVerificationOptions(userId: session.userId, customData: session.customData),
         );
       }
-      if (!await AdConsent.instance.canShow() ||
-          showGeneration != _generation ||
-          (session != null &&
-              (!app_state.prismUser.loggedIn ||
-                  session.userId != app_state.prismUser.id ||
-                  DateTime.now().millisecondsSinceEpoch >= session.showBeforeMs))) {
+      final String? preMarkReason = authorizationFailureReason(await AdConsent.instance.canShow());
+      if (preMarkReason != null) {
         _fullscreen = false;
+        report('failed', reason: preMarkReason);
         await ad.dispose();
         return Result.error(const ValidationFailure('Ad authorization changed'));
       }
       if (session != null) await CoinsService.instance.markRewardedSessionShown(session);
-      if (!await AdConsent.instance.canShow() ||
-          showGeneration != _generation ||
-          (session != null &&
-              (!app_state.prismUser.loggedIn ||
-                  app_state.prismUser.id != session.userId ||
-                  DateTime.now().millisecondsSinceEpoch >= session.showBeforeMs))) {
+      final String? postMarkReason = authorizationFailureReason(await AdConsent.instance.canShow());
+      if (postMarkReason != null) {
+        report('failed', reason: postMarkReason);
         throw StateError('Reward authorization changed');
       }
       await ad.show(
@@ -339,7 +404,7 @@ class AdsRepositoryImpl implements AdsRepository {
       _session = null;
       await ad.dispose();
       logger.w('Rewarded ad show failed.', tag: 'Ads', error: error, stackTrace: stackTrace);
-      report('failed', 'show_failed');
+      report('failed', reason: 'show_failed');
       return Result.error(const ValidationFailure('Rewarded ad could not be shown'));
     }
 

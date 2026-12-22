@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -57,14 +60,65 @@ class _PlaceView extends StatefulWidget {
 }
 
 class _PlaceViewState extends State<_PlaceView> {
+  late final LifecycleDwellSession _dwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  bool _visible = true;
+  bool _appResumed = true;
   bool _selecting = false;
   PlaceArea? _area;
   Timer? _readyTimer;
   bool _opened = false;
   int _lastRefusalSeq = 0;
+  int _pixelsPlaced = 0;
+  bool _zoomTracked = false;
+  bool _guestBlockedTracked = false;
+  bool _findMinePending = false;
+  String? _lastWeekKey;
+  String _lastStatus = 'none';
+
+  void _onDwellLifecycle(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _syncDwell();
+  }
+
+  void _syncDwell() {
+    if (_visible && _appResumed) {
+      _dwell.resume();
+    } else {
+      _dwell.pause();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final bool tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _visible = isCurrent && tickerEnabled;
+    _syncDwell();
+  }
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(
+      analytics.track(
+        PlaceSessionEndEvent(
+          durationMs: durationMs,
+          pixelsPlaced: _pixelsPlaced,
+          status: _lastStatus,
+          weekKey: _lastWeekKey,
+        ),
+      ),
+    );
     _readyTimer?.cancel();
     super.dispose();
   }
@@ -90,9 +144,18 @@ class _PlaceViewState extends State<_PlaceView> {
 
   Future<void> _place(PlaceCubit cubit) async {
     final int colour = cubit.state.colour;
+    final String? weekKey = cubit.state.canvas?.weekKey;
+    final Stopwatch timer = Stopwatch()..start();
+    unawaited(analytics.track(PlaceActionEvent(action: 'place_attempt', weekKey: weekKey, colour: colour)));
     if (!await cubit.place()) return;
+    _pixelsPlaced++;
     PrismHaptics.success();
-    placeTrackPlaced(colour);
+    placeTrackPlaced(
+      colour,
+      weekKey: weekKey,
+      placementsInSession: _pixelsPlaced,
+      durationMs: timer.elapsedMilliseconds,
+    );
   }
 
   Future<void> _rollback(PlaceCanvas canvas, PlaceArea area) async {
@@ -117,16 +180,27 @@ class _PlaceViewState extends State<_PlaceView> {
             _area = null;
           });
         }
+        if (state.canvas != null) {
+          _lastWeekKey = state.canvas!.weekKey;
+          _lastStatus = state.canvas!.status.name;
+        }
+        if (state.status == LoadStatus.failure) {
+          unawaited(analytics.track(PlaceActionEvent(action: 'load_failed', weekKey: _lastWeekKey)));
+        }
         if (state.status == LoadStatus.success && !_opened) {
           _opened = true;
-          placeTrackOpened(widget.source, state.canvas);
+          placeTrackOpened(widget.source, state.canvas, isGuest: context.read<PlaceCubit>().uid.isEmpty);
         }
         if (state.refusalSeq != _lastRefusalSeq) {
           _lastRefusalSeq = state.refusalSeq;
           final PlaceRefusal? refusal = state.refusal;
           if (refusal != null) {
             PrismHaptics.error();
-            placeTrackRefused(refusal);
+            placeTrackRefused(
+              refusal,
+              weekKey: state.canvas?.weekKey,
+              action: _findMinePending ? 'find_mine' : 'place',
+            );
             toasts.error(_refusalText(context, refusal));
           }
         }
@@ -164,7 +238,10 @@ class _PlaceViewState extends State<_PlaceView> {
               title: context.l10n.placeLoadFailed,
               body: context.l10n.errorNetwork,
               actionLabel: context.l10n.actionRetry,
-              onAction: () => context.read<PlaceCubit>().load(),
+              onAction: () {
+                unawaited(analytics.track(PlaceActionEvent(action: 'retry', weekKey: _lastWeekKey)));
+                context.read<PlaceCubit>().load();
+              },
             ),
             LoadStatus.success when canvas == null || state.pixels == null => GlintState(
               kind: GlintStateKind.nothingNew,
@@ -203,10 +280,20 @@ class _PlaceViewState extends State<_PlaceView> {
             pixels: state.pixels!,
             cursor: open && !selecting ? state.cursor : null,
             highlight: state.showMine ? state.mine?.toSet() : null,
-            onTapPixel: open ? cubit.select : null,
+            onTapPixel: open
+                ? (int x, int y) {
+                    unawaited(analytics.track(PlaceActionEvent(action: 'pixel_selected', weekKey: canvas.weekKey)));
+                    cubit.select(x, y);
+                  }
+                : null,
             selectingArea: selecting,
             area: selecting ? _area : null,
             onArea: (PlaceArea area) => setState(() => _area = area),
+            onInteraction: () {
+              if (_zoomTracked) return;
+              _zoomTracked = true;
+              unawaited(analytics.track(PlaceActionEvent(action: 'canvas_zoomed', weekKey: canvas.weekKey)));
+            },
           ),
         ),
         const SizedBox(height: PrismSpace.md),
@@ -232,13 +319,27 @@ class _PlaceViewState extends State<_PlaceView> {
 
   Widget _placeActions(BuildContext context, PlaceState state, PlaceCubit cubit) {
     if (cubit.uid.isEmpty) {
+      if (!_guestBlockedTracked) {
+        _guestBlockedTracked = true;
+        unawaited(analytics.track(PlaceActionEvent(action: 'guest_blocked', weekKey: state.canvas?.weekKey)));
+      }
       return Text(context.l10n.placeSignInToDraw, style: PrismTextStyles.body(context), textAlign: TextAlign.center);
     }
     final bool ready = cubit.canPlaceAt(DateTime.now());
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        PlacePaletteBar(selected: state.colour, onSelected: cubit.pickColour),
+        PlacePaletteBar(
+          selected: state.colour,
+          onSelected: (int colour) {
+            unawaited(
+              analytics.track(
+                PlaceActionEvent(action: 'colour_picked', weekKey: state.canvas?.weekKey, colour: colour),
+              ),
+            );
+            cubit.pickColour(colour);
+          },
+        ),
         const SizedBox(height: PrismSpace.sm),
         Row(
           children: <Widget>[
@@ -282,7 +383,12 @@ class _PlaceViewState extends State<_PlaceView> {
                   expand: true,
                   onPressed: () async {
                     final bool first = state.mine == null;
-                    await cubit.toggleMine();
+                    _findMinePending = true;
+                    try {
+                      await cubit.toggleMine();
+                    } finally {
+                      _findMinePending = false;
+                    }
                     final List<int>? found = cubit.state.mine;
                     if (mounted && first && found != null) placeTrackFindMine(found.length);
                   },
@@ -294,9 +400,12 @@ class _PlaceViewState extends State<_PlaceView> {
                 child: PrismButton(
                   label: context.l10n.coreSetWallpaper,
                   expand: true,
-                  onPressed: () => context.router.push(
-                    WallpaperDetailRoute(entity: placeWallFeedItem(canvas, title: context.l10n.placeFinalTitle)),
-                  ),
+                  onPressed: () {
+                    unawaited(analytics.track(PlaceActionEvent(action: 'set_wallpaper', weekKey: canvas.weekKey)));
+                    context.router.push(
+                      WallpaperDetailRoute(entity: placeWallFeedItem(canvas, title: context.l10n.placeFinalTitle)),
+                    );
+                  },
                 ),
               ),
           ],

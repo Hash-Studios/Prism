@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/features/badges/biz/bloc/badges_bloc.dart';
@@ -20,8 +24,15 @@ class RewardsBadgesSection extends StatelessWidget {
   }
 }
 
-class _BadgesBody extends StatelessWidget {
+class _BadgesBody extends StatefulWidget {
   const _BadgesBody();
+
+  @override
+  State<_BadgesBody> createState() => _BadgesBodyState();
+}
+
+class _BadgesBodyState extends State<_BadgesBody> {
+  bool _viewedTracked = false;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +47,12 @@ class _BadgesBody extends StatelessWidget {
           ...earnedBadges,
           ...shown.where((BadgeInfo b) => !earned.contains(b.id)),
         ];
+        if (!_viewedTracked && (state.status == BadgesStatus.success || state.status == BadgesStatus.failure)) {
+          _viewedTracked = true;
+          unawaited(
+            analytics.track(BadgeActionEvent(action: 'grid_viewed', earnedCount: count, totalCount: badges.length)),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(top: PrismSpace.xxl),
           child: Column(

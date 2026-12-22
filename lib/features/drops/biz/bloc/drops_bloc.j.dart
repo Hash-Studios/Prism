@@ -38,13 +38,42 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
   Timer? _timer;
   String? _weekKey;
   bool _loadVault = true;
+  bool _trackView = true;
+  String _surface = 'drops_page';
+  final Set<String> _viewedWeeks = <String>{};
 
   /// Skips loading past vault Drops (up to 52 server reads) for surfaces like [DropCard] that only show the live Drop.
   void disableVault() {
     _loadVault = false;
   }
 
+  /// Disables emitting [DropViewedEvent] for passive card previews (like [DropCard] on RewardsPage).
+  void disableViewTracking() {
+    _trackView = false;
+  }
+
+  /// Labels the surface emitting [DropViewedEvent] (e.g. `drops_page`, `drop_detail`, `drop_preview`).
+  void setSurface(String surface) {
+    _surface = surface;
+  }
+
   void _onUnlockedNotifier() => add(DropsEvent.unlockedChanged(CoinsService.instance.dropsUnlockedNotifier.value));
+
+  void _trackDropViewed(DropEntity? drop) {
+    if (_trackView && drop != null && _viewedWeeks.add(drop.weekKey)) {
+      unawaited(
+        analytics.track(
+          DropViewedEvent(
+            weekKey: drop.weekKey,
+            surface: _surface,
+            isLive: state.isLive,
+            unlockedCount: state.unlockedCount,
+            totalCount: drop.count,
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _onStarted(_Started event, Emitter<DropsState> emit) async {
     _weekKey = event.weekKey;
@@ -57,8 +86,6 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
       ),
     );
     await _load(emit);
-    final DropEntity? drop = state.drop;
-    if (drop != null) unawaited(analytics.track(DropViewedEvent(weekKey: drop.weekKey)));
   }
 
   Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) => _load(emit);
@@ -69,15 +96,27 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     if (weekKey != null) {
       final Result<DropEntity?> result = await _repository.fetchByWeekKey(weekKey);
       result.fold(
-        onSuccess: (drop) => emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop)),
-        onFailure: (_) => emit(state.copyWith(status: LoadStatus.failure)),
+        onSuccess: (drop) {
+          emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop));
+          _trackDropViewed(drop);
+        },
+        onFailure: (_) {
+          unawaited(analytics.track(DropActionEvent(action: 'load_failed', weekKey: weekKey)));
+          emit(state.copyWith(status: LoadStatus.failure));
+        },
       );
       return;
     }
     final Result<DropEntity?> live = await _repository.fetchLive(now);
     live.fold(
-      onSuccess: (drop) => emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop)),
-      onFailure: (_) => emit(state.copyWith(status: LoadStatus.failure)),
+      onSuccess: (drop) {
+        emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop));
+        _trackDropViewed(drop);
+      },
+      onFailure: (_) {
+        unawaited(analytics.track(const DropActionEvent(action: 'load_failed')));
+        emit(state.copyWith(status: LoadStatus.failure));
+      },
     );
     if (live.isSuccess && _loadVault) await _fillVault(emit);
   }
@@ -120,6 +159,7 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
         ? drop.packPrice(remaining: state.lockedWalls.length, isPro: isPro)
         : drop.wallPrice(isPro: isPro);
     emit(state.copyWith(busyKey: event.wallId ?? packKey));
+    final Stopwatch timer = Stopwatch()..start();
     DropUnlockResult result;
     try {
       result = await CoinsService.instance.unlockDrop(weekKey: drop.weekKey, wallId: event.wallId);
@@ -130,11 +170,41 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     if (result.outcome == DropUnlockOutcome.unlocked && result.unlocked.isNotEmpty) {
       unawaited(
         analytics.track(
-          DropUnlockedEvent(weekKey: drop.weekKey, pack: pack, count: result.unlocked.length, price: price),
+          DropUnlockedEvent(
+            weekKey: drop.weekKey,
+            pack: pack,
+            count: result.unlocked.length,
+            price: price,
+            wallId: event.wallId,
+            isProPrice: isPro,
+            durationMs: timer.elapsedMilliseconds,
+          ),
+        ),
+      );
+    } else {
+      unawaited(
+        analytics.track(
+          DropActionEvent(
+            action: 'unlock_refused',
+            weekKey: drop.weekKey,
+            wallId: event.wallId,
+            detail: result.outcome.name,
+            durationMs: timer.elapsedMilliseconds,
+          ),
         ),
       );
     }
-    emit(state.copyWith(busyKey: null, lastResult: result));
+    emit(
+      state.copyWith(
+        busyKey: null,
+        lastResult: DropUnlockResult(
+          result.outcome,
+          unlocked: result.unlocked,
+          reason: result.reason,
+          price: result.price ?? price,
+        ),
+      ),
+    );
   }
 
   Future<void> _onRenameRequested(_RenameRequested event, Emitter<DropsState> emit) async {

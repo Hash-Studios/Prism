@@ -169,13 +169,15 @@ class BadgeRepositoryImpl implements BadgeRepository {
         _unseen.value = <EarnedBadge>[..._unseen.value, ...added];
       }
       for (final EarnedBadge b in added) {
-        analytics.track(BadgeEarnedEvent(badgeId: b.id, coins: b.coins));
+        analytics.track(BadgeEarnedEvent(badgeId: b.id, coins: b.coins, totalBadgesEarned: badges.length));
       }
       await _recordCheckSucceeded(uid);
       return Result.success(badges);
     } on cf.FirebaseFunctionsException catch (e) {
+      analytics.track(const BadgeActionEvent(action: 'check_failed'));
       return Result.error(ServerFailure('Failed to check badges: ${e.message ?? e.code}'));
     } catch (e) {
+      analytics.track(const BadgeActionEvent(action: 'check_failed'));
       return Result.error(ServerFailure('Failed to check badges: $e'));
     } finally {
       balanceNotifier.removeListener(onBalanceChanged);

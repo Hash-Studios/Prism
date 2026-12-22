@@ -137,14 +137,27 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
       );
       if (_viewed != id) {
         _viewed = id;
-        analytics.track(ChallengeViewedEvent(challengeId: id));
+        analytics.track(
+          ChallengeViewedEvent(
+            challengeId: id,
+            state: detail.challenge.state.name,
+            entryCount: entries.length,
+            myEntryCount: detail.myEntryCount,
+          ),
+        );
       }
     } on ChallengeException catch (e) {
       if (!isClosed && version == _load) {
+        unawaited(analytics.track(ChallengeActionEvent(action: 'load_failed', challengeId: id, detail: e.error.name)));
         emit(WeeklyChallengesState(loading: false, failed: true, error: e.error, sort: selected));
       }
     } catch (_) {
       if (!isClosed && version == _load) {
+        unawaited(
+          analytics.track(
+            ChallengeActionEvent(action: 'load_failed', challengeId: id, detail: ChallengeError.unknown.name),
+          ),
+        );
         emit(WeeklyChallengesState(loading: false, failed: true, error: ChallengeError.unknown, sort: selected));
       }
     }
@@ -191,17 +204,18 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
       }
       analytics.track(
         result.voted
-            ? ChallengeVotedEvent(challengeId: detail.challenge.id)
-            : ChallengeUnvotedEvent(challengeId: detail.challenge.id),
+            ? ChallengeVotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: state.sort.name)
+            : ChallengeUnvotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: state.sort.name),
       );
     } catch (e) {
       if (isClosed || challengeVersion != _challengeVersion) return;
-      _replace(
-        current.id,
-        current.voted,
-        current.voteCount,
-        error: e is ChallengeException ? e.error : ChallengeError.unknown,
+      final ChallengeError voteError = e is ChallengeException ? e.error : ChallengeError.unknown;
+      unawaited(
+        analytics.track(
+          ChallengeActionEvent(action: 'vote_failed', challengeId: detail.challenge.id, detail: voteError.name),
+        ),
       );
+      _replace(current.id, current.voted, current.voteCount, error: voteError);
       if (e is ChallengeException &&
           [ChallengeError.missing, ChallengeError.closed, ChallengeError.signedOut].contains(e.error)) {
         await load(detail.challenge.id);

@@ -234,13 +234,16 @@ class ShopPurchaseResult {
 enum DropUnlockOutcome { unlocked, alreadyUnlocked, notLive, insufficient, failed }
 
 class DropUnlockResult {
-  const DropUnlockResult(this.outcome, {this.unlocked = const <DropUnlock>[], this.reason = ''});
+  const DropUnlockResult(this.outcome, {this.unlocked = const <DropUnlock>[], this.reason = '', this.price});
 
   final DropUnlockOutcome outcome;
 
   /// The walls this call unlocked.
   final List<DropUnlock> unlocked;
   final String reason;
+
+  /// Quoted coin price of the unlock attempt, when known.
+  final int? price;
 }
 
 enum BoostOutcome { boosted, active, notOwner, notApproved, slotsFull, insufficient, failed }

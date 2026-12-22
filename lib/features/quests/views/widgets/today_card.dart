@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
@@ -35,6 +37,7 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
   late final Timer _clock;
   List<QuestAward> _visibleAwards = const <QuestAward>[];
   String? _awardsDayKey;
+  String? _viewedBoardDayKey;
 
   @override
   void initState() {
@@ -125,6 +128,19 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
                   _visibleAwards = const <QuestAward>[];
                   _awardsDayKey = null;
                   return const SizedBox.shrink();
+                }
+                if (_viewedBoardDayKey != quests.dayKey) {
+                  _viewedBoardDayKey = quests.dayKey;
+                  unawaited(
+                    analytics.track(
+                      QuestsBoardViewedEvent(
+                        dailyDone: board.doneCount,
+                        dailyTotal: board.daily.length,
+                        hasWeekly: board.weekly != null,
+                        chestStage: board.stage.name,
+                      ),
+                    ),
+                  );
                 }
                 return _TodayView(board: board, now: now, onOpenSpin: widget.onOpenSpin, awards: _visibleAwards);
               },

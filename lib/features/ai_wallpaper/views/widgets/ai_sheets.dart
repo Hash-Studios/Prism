@@ -26,6 +26,7 @@ Future<AiSubmissionMetadata?> showAiSubmitSheet(
   final String quoted = (metadata.title.isNotEmpty ? metadata.title : prompt).split(',').first.trim();
   return showPrismSheet<AiSubmissionMetadata>(
     context,
+    routeName: 'ai_submit_sheet',
     builder: (sheetContext) => PrismSheetBody(
       title: l10n.economyAiShareWithCommunity,
       message: l10n.economyAiShareReviewNotice,
@@ -129,6 +130,7 @@ Future<void> showAiRefineSheet(
   final AppLocalizations l10n = AppLocalizations.of(context);
   return showPrismSheet<void>(
     context,
+    routeName: 'ai_refine_sheet',
     dismissKeyboardOnDrag: true,
     builder: (sheetContext) => PrismSheetBody(
       title: l10n.economyAiTryAnotherVersion,
@@ -173,6 +175,7 @@ Future<bool> showAiFollowUpConfirmSheet(BuildContext context, {required int cost
   final AppLocalizations l10n = AppLocalizations.of(context);
   final bool? confirmed = await showPrismSheet<bool>(
     context,
+    routeName: 'ai_follow_up_confirm_sheet',
     builder: (sheetContext) => PrismSheetBody(
       title: l10n.aiFollowUpConfirmTitle,
       message: l10n.aiFollowUpConfirmBody(cost),

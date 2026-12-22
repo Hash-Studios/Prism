@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -19,11 +22,14 @@ Future<void> showGetCoinsSheet(
   required String upsellSource,
   int? cost,
 }) async {
-  final int? missing = cost == null ? null : math.max(0, cost - CoinsService.instance.balanceNotifier.value);
+  final int balance = CoinsService.instance.balanceNotifier.value;
+  final int? adsRemaining = CoinsService.instance.adsRemainingToday;
+  final int? missing = cost == null ? null : math.max(0, cost - balance);
   final int? remainder = missing == null ? null : (missing - CoinsService.instance.adsRewardNow).clamp(0, missing);
   final _ShortBalanceChoice choice =
       await showPrismSheet<_ShortBalanceChoice>(
         context,
+        routeName: 'get_coins_sheet',
         builder: (BuildContext sheetContext) => PrismSheetBody(
           title: sheetContext.l10n.economyNotEnoughCoins,
           message: [
@@ -58,6 +64,22 @@ Future<void> showGetCoinsSheet(
         ),
       ) ??
       _ShortBalanceChoice.none;
+  unawaited(
+    analytics.track(
+      GetCoinsSheetChoiceEvent(
+        choice: switch (choice) {
+          _ShortBalanceChoice.watch => GetCoinsChoiceValue.watchAd,
+          _ShortBalanceChoice.buy => GetCoinsChoiceValue.buyCoins,
+          _ShortBalanceChoice.none => GetCoinsChoiceValue.dismiss,
+        },
+        sourceTag: sourceTag,
+        cost: cost,
+        balance: balance,
+        missing: missing,
+        adsRemaining: adsRemaining,
+      ),
+    ),
+  );
   if (choice == _ShortBalanceChoice.buy) {
     if (context.mounted) await showCoinPacksSheet(context, source: sourceTag);
     return;

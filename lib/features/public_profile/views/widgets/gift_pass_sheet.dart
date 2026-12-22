@@ -39,7 +39,12 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
       case GiftOutcome.sent:
         toasts.success(l10n.accountPassSentToPerson(name));
       case GiftOutcome.insufficient:
-        showCoinShortfall(context, message: l10n.accountNotEnoughCoinsEarnInRewards, source: 'gift_pass');
+        showCoinShortfall(
+          context,
+          message: l10n.accountNotEnoughCoinsEarnInRewards,
+          source: 'gift_pass',
+          cost: CoinPolicy.giftPremiumPass,
+        );
       case GiftOutcome.limit:
         toasts.info(l10n.accountGiftLimitReached);
       case GiftOutcome.recipientPremium:

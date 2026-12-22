@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/prism_sheet/prism_sheet_route.dart';
 import 'package:Prism/features/coin_packs/data/coin_pack_gateway.dart';
 import 'package:Prism/features/coin_packs/domain/coin_packs_flag.dart';
@@ -26,13 +32,32 @@ Future<void> showCoinPacksSheet(
   final CoinPackGateway sheetGateway = gateway ?? coinPackGatewayFactory();
   await showPrismSheet<void>(
     context,
+    routeName: 'coin_packs_sheet',
     builder: (_) => CoinPacksSheet(source: source, message: message, gateway: sheetGateway),
   );
 }
 
 /// The short-balance answer for places that showed only a toast: the "Get coins" sheet with [message] when coin
 /// packs are on, else the old error toast.
-Future<void> showCoinShortfall(BuildContext context, {required String message, required String source}) async {
+Future<void> showCoinShortfall(
+  BuildContext context, {
+  required String message,
+  required String source,
+  int? cost,
+}) async {
+  final int balance = CoinsService.instance.balanceNotifier.value;
+  final int? missing = cost == null ? null : math.max(0, cost - balance);
+  unawaited(
+    analytics.track(
+      CoinShortfallShownEvent(
+        action: source,
+        cost: cost,
+        balance: balance,
+        missing: missing,
+        packsAvailable: CoinPacksFlag.available,
+      ),
+    ),
+  );
   if (!CoinPacksFlag.available) {
     toasts.error(message);
     return;

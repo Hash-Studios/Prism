@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -25,6 +26,7 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
   }
 
   final DrawRepository _repository;
+  bool _viewTracked = false;
 
   Future<void> _load(Emitter<DrawState> emit) async {
     emit(state.copyWith(status: LoadStatus.loading));
@@ -36,25 +38,39 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
     ).wait;
     final draw = results.$1.data;
     if (draw == null) {
+      unawaited(analytics.track(DrawActionEvent(action: 'load_failed', weekKey: weekKey)));
       emit(state.copyWith(status: LoadStatus.failure));
       return;
     }
-    emit(
-      state.copyWith(
-        status: LoadStatus.success,
-        draw: draw,
-        lastWinner: results.$2.data,
-        myTickets: results.$3.data ?? state.myTickets,
-      ),
-    );
+    final int myTickets = results.$3.data ?? state.myTickets;
+    if (!_viewTracked) {
+      _viewTracked = true;
+      unawaited(analytics.track(DrawActionEvent(action: 'page_viewed', weekKey: draw.weekKey, myTickets: myTickets)));
+    }
+    emit(state.copyWith(status: LoadStatus.success, draw: draw, lastWinner: results.$2.data, myTickets: myTickets));
   }
 
   Future<void> _onTicketRequested(_TicketRequested event, Emitter<DrawState> emit) async {
     if (state.busy) return;
+    final Stopwatch timer = Stopwatch()..start();
+    unawaited(
+      analytics.track(
+        DrawActionEvent(action: 'ticket_attempt', weekKey: state.draw?.weekKey, myTickets: state.myTickets),
+      ),
+    );
     emit(state.copyWith(busy: true, purchase: null));
     final DrawTicketResult result = await CoinsService.instance.buyDrawTicket();
     if (result.outcome == DrawTicketOutcome.bought) {
-      unawaited(analytics.track(DrawTicketBoughtEvent(weekKey: result.weekKey, tickets: result.tickets)));
+      unawaited(
+        analytics.track(
+          DrawTicketBoughtEvent(
+            weekKey: result.weekKey,
+            tickets: result.tickets,
+            cost: CoinPolicy.drawTicket,
+            durationMs: timer.elapsedMilliseconds,
+          ),
+        ),
+      );
       final DrawEntity? draw = state.draw;
       emit(
         state.copyWith(
@@ -68,6 +84,16 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
         ),
       );
     } else {
+      unawaited(
+        analytics.track(
+          DrawActionEvent(
+            action: 'ticket_refused',
+            weekKey: state.draw?.weekKey,
+            reason: result.outcome.name,
+            myTickets: state.myTickets,
+          ),
+        ),
+      );
       emit(state.copyWith(busy: false, purchase: result));
     }
   }

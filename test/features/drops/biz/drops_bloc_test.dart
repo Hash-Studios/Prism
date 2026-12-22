@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -221,7 +222,14 @@ void main() {
       expect(settled.unlocked['A']!.url, 'https://full.test/A.jpg');
       expect(settled.lockedWalls.length, 3);
       final event = analytics.events.firstWhere((e) => e.eventName == 'drop_unlocked');
-      expect(event.toWireParameters(), <String, Object?>{'week_key': '2026-W42', 'pack': 0, 'count': 1, 'price': 30});
+      final Map<String, Object?> params = event.toWireParameters();
+      expect(params['week_key'], '2026-W42');
+      expect(params['pack'], 0);
+      expect(params['count'], 1);
+      expect(params['price'], 30);
+      expect(params['wall_id'], 'A');
+      expect(params['is_pro_price'], 0);
+      expect(params['duration_ms'], isA<int>());
     });
 
     test('the pack is capped by the pack price, halved for Pro', () async {
@@ -235,7 +243,13 @@ void main() {
 
       expect(calls.single.$2['wallId'], isNull);
       final event = analytics.events.firstWhere((e) => e.eventName == 'drop_unlocked');
-      expect(event.toWireParameters(), <String, Object?>{'week_key': '2026-W42', 'pack': 1, 'count': 4, 'price': 50});
+      final Map<String, Object?> params = event.toWireParameters();
+      expect(params['week_key'], '2026-W42');
+      expect(params['pack'], 1);
+      expect(params['count'], 4);
+      expect(params['price'], 50);
+      expect(params['is_pro_price'], 1);
+      expect(params['duration_ms'], isA<int>());
     });
 
     test('too few coins gives an insufficient result and no unlock event', () async {
@@ -364,5 +378,41 @@ void main() {
     final after = await bloc.stream.firstWhere((s) => s.now.isAfter(before));
 
     expect(after.now.isAfter(before), isTrue);
+  });
+
+  test('disableViewTracking prevents DropCard from inflating drop_viewed', () async {
+    stubLoad(live: dropEntity());
+    bloc.disableViewTracking();
+    await loaded();
+    await pumpEventQueue();
+
+    expect(analytics.events.whereType<DropViewedEvent>(), isEmpty);
+  });
+
+  test('repeated started calls dedupe drop_viewed for the same week', () async {
+    stubLoad(live: dropEntity());
+    await loaded();
+    await pumpEventQueue();
+    bloc.add(const DropsEvent.started());
+    await pumpEventQueue();
+
+    expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
+  });
+
+  test('retry after a failed initial load emits drop_viewed once', () async {
+    when(() => repository.fetchLive(any())).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+    await loaded();
+    await pumpEventQueue();
+    expect(analytics.events.whereType<DropViewedEvent>(), isEmpty);
+
+    stubLoad(live: dropEntity());
+    bloc.add(const DropsEvent.refreshed());
+    await bloc.stream.firstWhere((DropsState s) => s.status == LoadStatus.success);
+    await pumpEventQueue();
+    expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
+
+    bloc.add(const DropsEvent.refreshed());
+    await pumpEventQueue();
+    expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
   });
 }

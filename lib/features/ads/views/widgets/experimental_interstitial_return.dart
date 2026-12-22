@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
@@ -38,6 +40,7 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
   bool _returning = false;
   bool _loading = false;
   bool _preloadInFlight = false;
+  bool _lastLoadNoFill = false;
   StreamSubscription<void>? _sessionSubscription;
 
   @override
@@ -91,6 +94,7 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
     _generation++;
     _loading = false;
     _preloadInFlight = false;
+    _lastLoadNoFill = false;
     _ad?.dispose();
     _ad = null;
   }
@@ -115,6 +119,7 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
   Future<void> _preload() async {
     _loading = true;
     _preloadInFlight = true;
+    _lastLoadNoFill = false;
     final generation = _generation;
     bool awaitingCallback = false;
     try {
@@ -144,7 +149,10 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
           _event('loaded');
         },
         onAdFailedToLoad: (_) {
-          if (generation == _generation) _preloadInFlight = false;
+          if (generation == _generation) {
+            _preloadInFlight = false;
+            _lastLoadNoFill = true;
+          }
           _event('no_fill');
         },
       );
@@ -177,9 +185,16 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
     _ad = null;
     _detachListeners();
     if (ad == null) {
+      final String outcome = generation != _generation
+          ? 'skipped_inactive'
+          : _lastLoadNoFill
+          ? 'no_fill'
+          : 'skipped_late_load';
       // Discard any late load that finishes after the return window has passed.
       _generation++;
       _preloadInFlight = false;
+      _lastLoadNoFill = false;
+      unawaited(analytics.track(AdInterstitialOutcomeEvent(outcome: outcome, placement: 'return_to_browse')));
       return;
     }
     if (generation != _generation ||
@@ -189,20 +204,46 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
         AdConsent.instance.privacyOptionsOpen ||
         !_service.config.enabled(AdExperimentFormat.interstitial)) {
+      unawaited(
+        analytics.track(const AdInterstitialOutcomeEvent(outcome: 'skipped_inactive', placement: 'return_to_browse')),
+      );
       ad.dispose();
       return;
     }
+    Stopwatch? showTimer;
+    bool outcomeReported = false;
+    void trackOutcome(String outcome) {
+      if (outcomeReported) return;
+      outcomeReported = true;
+      unawaited(
+        analytics.track(
+          AdInterstitialOutcomeEvent(
+            outcome: outcome,
+            placement: 'return_to_browse',
+            durationMs: showTimer?.elapsedMilliseconds,
+          ),
+        ),
+      );
+    }
+
     ad.onPaidEvent = (_, value, precision, currency) =>
         _event('paid', value: value, precision: precision.name, currency: currency);
     ad.fullScreenContentCallback = FullScreenContentCallback<InterstitialAd>(
-      onAdShowedFullScreenContent: (_) => unawaited(_service.recordFullscreen().catchError((Object _) {})),
+      onAdShowedFullScreenContent: (_) {
+        showTimer = Stopwatch()..start();
+        unawaited(_service.recordFullscreen().catchError((Object _) {}));
+      },
       onAdImpression: (_) {
         unawaited(_service.recordInterstitialImpression().catchError((Object _) {}));
         _event('impression');
       },
-      onAdDismissedFullScreenContent: (ad) => ad.dispose(),
+      onAdDismissedFullScreenContent: (ad) {
+        trackOutcome('dismissed');
+        ad.dispose();
+      },
       onAdFailedToShowFullScreenContent: (ad, _) {
         _event('failed_to_show');
+        trackOutcome('failed_to_show');
         ad.dispose();
       },
     );
@@ -210,6 +251,7 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
       await ad.show();
     } catch (_) {
       _event('failed_to_show');
+      trackOutcome('failed_to_show');
       ad.dispose();
     }
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
@@ -35,6 +36,7 @@ Future<void> showDailyMoment(
     await showPrismSheet<void>(
       context,
       useRootNavigator: true,
+      routeName: 'daily_moment_sheet',
       detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
       builder: (_) =>
           DailyMomentContent(requestedStep: requestedStep, receipt: receipt, deepLink: deepLink, sheet: true),
@@ -82,14 +84,82 @@ class DailyMomentContent extends StatefulWidget {
 
 class _DailyMomentContentState extends State<DailyMomentContent> {
   bool _ownsPresentation = false;
+  final LifecycleDwellSession _sessionDwell = LifecycleDwellSession();
+  final LifecycleDwellSession _stepDwell = LifecycleDwellSession();
+  final Set<DailyMomentStep> _completedSteps = <DailyMomentStep>{};
+  DailyMomentStep? _activeStep;
+  bool _completedTracked = false;
   late final DailyMomentRepository _repository = widget.repository ?? CoinsDailyMomentRepository();
   late final DailyMomentCubit _cubit = DailyMomentCubit(
     _repository,
     requestedStep: widget.requestedStep,
     receipt: widget.receipt,
-    onStepDone: (step) =>
-        unawaited(analytics.track(DailyMomentStepDoneEvent(step: DailyMomentStepValue.values[step.index]))),
+    onStepDone: (step) {
+      _syncStepTracking(_cubit.state);
+      _completedSteps.add(step);
+      final int stepDurationMs = _stepDwell.elapsedMs;
+      unawaited(
+        analytics.track(
+          DailyMomentStepDoneEvent(
+            step: DailyMomentStepValue.values[step.index],
+            durationMs: stepDurationMs,
+            coinsWon: _cubit.state.coins ?? _cubit.state.receipt?.totalReward,
+            itemId: _cubit.state.itemId,
+          ),
+        ),
+      );
+    },
   );
+
+  void _syncStepTracking(DailyMomentState state) {
+    final DailyMomentStep? step = state.step;
+    if (state.done && !_completedTracked) {
+      _completedTracked = true;
+      final DailyMomentStep? active = _activeStep;
+      if (active != null) {
+        _flushActiveStep(_completedSteps.contains(active) ? 'completed' : 'unavailable');
+      }
+      unawaited(
+        analytics.track(
+          DailyMomentCompletedEvent(durationMs: _sessionDwell.elapsedMs, stepsCompleted: _completedSteps.length),
+        ),
+      );
+      return;
+    }
+    if (step != null && step != _activeStep) {
+      final DailyMomentStep? previous = _activeStep;
+      if (previous != null) {
+        _flushActiveStep(_completedSteps.contains(previous) ? 'completed' : 'skipped');
+      }
+      _activeStep = step;
+      _stepDwell.start();
+      unawaited(
+        analytics.track(
+          DailyMomentStepViewedEvent(
+            step: DailyMomentStepValue.values[step.index],
+            wasError: state.error,
+            wasUnavailable: state.unavailable,
+          ),
+        ),
+      );
+    }
+  }
+
+  void _flushActiveStep(String outcome) {
+    final DailyMomentStep? step = _activeStep;
+    if (step == null) return;
+    final int durationMs = _stepDwell.finish();
+    _activeStep = null;
+    unawaited(
+      analytics.track(
+        DailyMomentStepDwellEvent(
+          step: DailyMomentStepValue.values[step.index],
+          durationMs: durationMs,
+          outcome: outcome,
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -102,11 +172,31 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
     }
     _activeContent = true;
     _ownsPresentation = true;
-    unawaited(analytics.track(const DailyMomentShownEvent()));
-    unawaited(_repository.markShown(_repository.accountId, _repository.now()));
+    _sessionDwell
+      ..attach()
+      ..start();
+    _stepDwell.attach();
     unawaited(
-      _cubit.start().then((_) {
-        if (!mounted || !widget.deepLink) return;
+      analytics.track(
+        DailyMomentShownEvent(
+          entrySurface: widget.deepLink
+              ? 'deep_link'
+              : widget.sheet
+              ? 'sheet'
+              : 'page',
+          requestedStep: widget.requestedStep == null ? null : DailyMomentStepValue.values[widget.requestedStep!.index],
+          isSheet: widget.sheet,
+        ),
+      ),
+    );
+    unawaited(_repository.markShown(_repository.accountId, _repository.now()));
+    final Future<void> startFuture = _cubit.start();
+    _syncStepTracking(_cubit.state);
+    unawaited(
+      startFuture.then((_) {
+        if (!mounted) return;
+        _syncStepTracking(_cubit.state);
+        if (!widget.deepLink) return;
         final DailyMomentStep? step = widget.requestedStep ?? _cubit.state.step;
         if (step != null) {
           unawaited(analytics.track(DailyMomentDeepLinkOpenedEvent(step: DailyMomentStepValue.values[step.index])));
@@ -122,9 +212,39 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
       return;
     }
     _activeContent = false;
-    final DailyMomentStep? step = _cubit.state.step;
-    if (!_cubit.state.done && step != null && !(step == DailyMomentStep.spin && _cubit.state.hasReceipt)) {
-      unawaited(analytics.track(DailyMomentStoppedEarlyEvent(step: DailyMomentStepValue.values[step.index])));
+    final DailyMomentState state = _cubit.state;
+    final DailyMomentStep? step = state.step;
+    final int totalDurationMs = _sessionDwell.finish();
+    final bool finishedSpinReceipt = step == DailyMomentStep.spin && state.hasReceipt;
+    final DailyMomentStep? active = _activeStep;
+    _flushActiveStep(
+      active != null && _completedSteps.contains(active)
+          ? 'completed'
+          : state.error
+          ? 'error'
+          : state.unavailable
+          ? 'unavailable'
+          : 'stopped',
+    );
+    _sessionDwell.dispose();
+    _stepDwell.dispose();
+    if (!state.done && step != null && !finishedSpinReceipt) {
+      unawaited(
+        analytics.track(
+          DailyMomentStoppedEarlyEvent(
+            step: DailyMomentStepValue.values[step.index],
+            durationMs: totalDurationMs,
+            stepsCompleted: _completedSteps.length,
+            hadError: state.error,
+            wasUnavailable: state.unavailable,
+          ),
+        ),
+      );
+    } else if (finishedSpinReceipt && !_completedTracked) {
+      _completedTracked = true;
+      unawaited(
+        analytics.track(DailyMomentCompletedEvent(durationMs: totalDurationMs, stepsCompleted: _completedSteps.length)),
+      );
     }
     _cubit.stop();
     unawaited(_cubit.close());
@@ -134,8 +254,9 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
   @override
   Widget build(BuildContext context) => !_ownsPresentation
       ? const SizedBox.shrink()
-      : BlocBuilder<DailyMomentCubit, DailyMomentState>(
+      : BlocConsumer<DailyMomentCubit, DailyMomentState>(
           bloc: _cubit,
+          listener: (_, state) => _syncStepTracking(state),
           builder: (context, state) {
             final l10n = context.l10n;
             final String title = state.done
@@ -197,7 +318,18 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                   ? null
                   : finish
                   ? () => Navigator.of(context).pop()
-                  : _cubit.primary,
+                  : () {
+                      final DailyMomentStep? currentStep = state.step;
+                      unawaited(
+                        analytics.track(
+                          DailyMomentActionEvent(
+                            action: state.error ? 'retry_tapped' : 'primary_tapped',
+                            step: currentStep == null ? null : DailyMomentStepValue.values[currentStep.index],
+                          ),
+                        ),
+                      );
+                      unawaited(_cubit.primary());
+                    },
             );
             final Widget details = Column(
               children: <Widget>[
@@ -214,9 +346,22 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                     icon: Icons.info_outline_rounded,
                     variant: PrismButtonVariant.ghost,
                     size: PrismButtonSize.compact,
-                    onPressed: () => state.step == DailyMomentStep.chest
-                        ? showChestOdds(context, CoinPolicy.dailyChest)
-                        : showWheelOdds(context, CoinPolicy.spinWheel),
+                    onPressed: () {
+                      final DailyMomentStep currentStep = state.step!;
+                      unawaited(
+                        analytics.track(
+                          DailyMomentActionEvent(
+                            action: 'odds_opened',
+                            step: DailyMomentStepValue.values[currentStep.index],
+                          ),
+                        ),
+                      );
+                      if (currentStep == DailyMomentStep.chest) {
+                        unawaited(showChestOdds(context, CoinPolicy.dailyChest));
+                      } else {
+                        unawaited(showWheelOdds(context, CoinPolicy.spinWheel));
+                      }
+                    },
                   ),
                 ],
                 const SizedBox(height: PrismSpace.md),

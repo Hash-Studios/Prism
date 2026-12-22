@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_action.dart';
@@ -48,7 +49,7 @@ enum CoinGateChoice {
   /// Open the paywall.
   upgrade,
 
-  /// Open the Get coins / coin packs flow.
+  /// Open coin packs / rewards to get more coins.
   getCoins,
 
   /// Stop.
@@ -128,6 +129,7 @@ class CoinGateSpec {
     required this.perform,
     required this.choose,
     required this.isMounted,
+    this.resolvePrompt,
     this.reason,
     this.label,
     this.pendingDownloadLink,
@@ -166,6 +168,9 @@ class CoinGateSpec {
   /// Shows the caller's sheet. The gate logs the nudge event before calling it.
   final Future<CoinGateChoice> Function(CoinGatePrompt prompt) choose;
   final bool Function() isMounted;
+
+  /// Optional override that adjusts the prompt (e.g. server-quoted cost/balance) before analytics and [choose].
+  final CoinGatePrompt Function(CoinGatePrompt prompt)? resolvePrompt;
   final String? reason;
 
   /// Text for the coin history row of this spend.
@@ -237,8 +242,16 @@ class CoinGate {
       isPresentationCurrent: () => context.mounted,
       confirmRewardQuote: (rewardCoins) async {
         if (!context.mounted) return false;
-        return await showPrismSheet<bool>(
+        final int estimated = CoinsService.instance.adsRewardNow;
+        unawaited(
+          analytics.track(
+            CoinGateRewardQuoteEvent(outcome: 'shown', rewardCoins: rewardCoins, estimatedCoins: estimated),
+          ),
+        );
+        final bool accepted =
+            await showPrismSheet<bool>(
               context,
+              routeName: 'reward_quote_sheet',
               builder: (sheetContext) => PrismSheetBody(
                 title: sheetContext.l10n.economyWatchAdForCoins(rewardCoins),
                 actions: <Widget>[
@@ -257,6 +270,16 @@ class CoinGate {
               ),
             ) ??
             false;
+        unawaited(
+          analytics.track(
+            CoinGateRewardQuoteEvent(
+              outcome: accepted ? 'accepted' : 'cancelled',
+              rewardCoins: rewardCoins,
+              estimatedCoins: estimated,
+            ),
+          ),
+        );
+        return accepted;
       },
     ),
     l10n: context.l10n,
@@ -308,9 +331,13 @@ class CoinGate {
         if (shouldLogInsufficient || (current.phase == CoinGatePhase.nudge && low)) {
           _port.logLowBalanceNudge(sourceTag: promptSourceTag, requiredCoins: cost);
         }
-        final CoinGatePrompt promptWithAdState = await _withAdState(current);
+        final CoinGatePrompt baseEnriched = await _withAdState(current);
+        final CoinGatePrompt promptWithAdState = spec.resolvePrompt?.call(baseEnriched) ?? baseEnriched;
         if (!spec.isMounted()) {
           return CoinGateResult.cancelled;
+        }
+        if (promptWithAdState.adsRemaining == 0) {
+          unawaited(analytics.track(AdDailyCapHitEvent(surface: 'coin_gate', sourceTag: spec.tags.ad)));
         }
         final String phase = promptWithAdState.phase.name;
         final LifecycleDwellSession? dwell = spec.trackPromptAnalytics
@@ -340,19 +367,11 @@ class CoinGate {
           dwell?.dispose();
         }
         if (spec.trackPromptAnalytics) {
-          final CoinGateChoiceValue trackedChoice = switch (choice) {
-            CoinGateChoice.spend => CoinGateChoiceValue.spend,
-            CoinGateChoice.watchAd => CoinGateChoiceValue.watchAd,
-            CoinGateChoice.upgrade => CoinGateChoiceValue.upgrade,
-            CoinGateChoice.getCoins => CoinGateChoiceValue.getCoins,
-            CoinGateChoice.cancel => CoinGateChoiceValue.cancel,
-            CoinGateChoice.proceed => CoinGateChoiceValue.proceed,
-          };
           unawaited(
             analytics.track(
               CoinGateChoiceEvent(
                 action: spec.action,
-                choice: trackedChoice,
+                choice: _choiceValue(choice),
                 durationMs: durationMs,
                 phase: phase,
                 cost: promptWithAdState.cost,
@@ -369,8 +388,7 @@ class CoinGate {
           return CoinGateResult.cancelled;
         }
         switch (choice) {
-          case CoinGateChoice.getCoins:
-          case CoinGateChoice.cancel:
+          case CoinGateChoice.cancel || CoinGateChoice.getCoins:
             return CoinGateResult.cancelled;
           case CoinGateChoice.upgrade:
             if (spec.isMounted()) {
@@ -600,6 +618,17 @@ class CoinGate {
       );
       if (refund.success && refund.changed) {
         await _clear(tag, txId);
+        unawaited(
+          analytics.track(
+            CoinGateRefundResultEvent(
+              action: spec.action,
+              result: 'failed_refunded',
+              reason: spec.refundReason,
+              sourceTag: refundTag,
+              amount: refund.delta,
+            ),
+          ),
+        );
         if (spec.isMounted()) {
           _port.showSuccess(
             _l10n.economyCoinGateRefunded(spec.failureLabel ?? _l10n.economyDownloadFailedLabel, refund.delta),
@@ -608,8 +637,28 @@ class CoinGate {
         return CoinGateResult.failedRefunded;
       }
       _port.logCoinError(sourceTag: refundTag, error: StateError('Coin refund was not applied: ${refund.reason}'));
+      unawaited(
+        analytics.track(
+          CoinGateRefundResultEvent(
+            action: spec.action,
+            result: 'failed_not_refunded',
+            reason: refund.reason.isNotEmpty ? refund.reason : spec.refundReason,
+            sourceTag: refundTag,
+          ),
+        ),
+      );
     } catch (error, stackTrace) {
       _port.logCoinError(sourceTag: refundTag, error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(
+          CoinGateRefundResultEvent(
+            action: spec.action,
+            result: 'failed_not_refunded',
+            reason: analyticsErrorCode(error),
+            sourceTag: refundTag,
+          ),
+        ),
+      );
     }
     await _release(tag, txId);
     if (spec.isMounted()) {
@@ -617,6 +666,15 @@ class CoinGate {
     }
     return CoinGateResult.failedNotRefunded;
   }
+
+  static CoinGateChoiceValue _choiceValue(CoinGateChoice choice) => switch (choice) {
+    CoinGateChoice.spend => CoinGateChoiceValue.spend,
+    CoinGateChoice.watchAd => CoinGateChoiceValue.watchAd,
+    CoinGateChoice.upgrade => CoinGateChoiceValue.upgrade,
+    CoinGateChoice.getCoins => CoinGateChoiceValue.getCoins,
+    CoinGateChoice.cancel => CoinGateChoiceValue.cancel,
+    CoinGateChoice.proceed => CoinGateChoiceValue.proceed,
+  };
 
   Future<void> _clear(String tag, String txId) async {
     if (txId.isEmpty) return;

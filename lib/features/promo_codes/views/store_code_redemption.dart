@@ -44,9 +44,13 @@ Future<void> openStoreCodeRedemption(BuildContext context) async {
             .then((_) => true),
       StoreCodePlatform.android => await storeCodeIo.openExternal(playRedeemUri),
     };
-    if (!opened) toasts.error(failed);
+    if (!opened) {
+      unawaited(analytics.track(const PromoCodeActionEvent(action: 'store_code_failed')));
+      toasts.error(failed);
+    }
   } catch (error) {
     logger.w('Store code redemption did not open.', error: error);
+    unawaited(analytics.track(const PromoCodeActionEvent(action: 'store_code_failed')));
     toasts.error(failed);
   }
 }

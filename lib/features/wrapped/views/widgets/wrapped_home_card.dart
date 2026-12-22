@@ -1,4 +1,7 @@
-import 'package:Prism/core/analytics/events/analytics_enums.dart';
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_hero_card.dart';
@@ -29,7 +32,10 @@ class WrappedHomeCard extends StatelessWidget {
       semanticLabel: title,
       title: title,
       subtitle: context.l10n.wrappedHomeSubtitle,
-      onTap: () => context.router.push(PrismWrappedRoute(source: WrappedSourceValue.home)),
+      onTap: () {
+        unawaited(analytics.track(const WrappedActionEvent(action: 'card_tapped')));
+        context.router.push(PrismWrappedRoute(source: WrappedSourceValue.home));
+      },
     );
   }
 }
