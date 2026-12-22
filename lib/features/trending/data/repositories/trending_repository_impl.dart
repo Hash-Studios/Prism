@@ -58,7 +58,7 @@ class TrendingRepositoryImpl implements TrendingRepository {
   Future<TrendingFetch> fetch({bool forceRefresh = false}) async {
     if (!forceRefresh) {
       final List<PrismWallpaper>? fresh = await _readCached(onlyIfFresh: true);
-      if (fresh != null) return TrendingFetch.success(fresh);
+      if (fresh != null) return TrendingFetch.success(fresh, fromCache: true, isStale: false);
     }
     final Future<bool> initialization = _initializationReady().catchError((Object _) => false);
     final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
@@ -83,7 +83,7 @@ class TrendingRepositoryImpl implements TrendingRepository {
       final List<PrismWallpaper>? cached = await _readCached();
       if (cached != null) {
         logger.w('[TrendingRepository] fetch failed; returning the saved list', error: error, stackTrace: stackTrace);
-        return TrendingFetch.success(cached, retryAfterInitialization: retry);
+        return TrendingFetch.success(cached, retryAfterInitialization: retry, fromCache: true, isStale: true);
       }
       logger.e('[TrendingRepository] fetch failed', error: error, stackTrace: stackTrace);
       return TrendingFetch.error(const ServerFailure(trendingLoadFailureMessage), retryAfterInitialization: retry);

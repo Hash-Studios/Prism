@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/moods/biz/moods_cubit.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
@@ -41,11 +43,21 @@ class MoodWallsCubit extends Cubit<MoodWallsState> {
   final Future<int?> Function() _iosMajor;
   late final StreamSubscription<void> _visibility;
   int _loadVersion = 0;
-  ({WallMood mood, int? limit, List<String>? wallIds})? _request;
+  ({WallMood mood, int? limit, List<String>? wallIds, AnalyticsSurfaceValue surface, String? sourceContext})? _request;
 
   void _reload() {
     final request = _request;
-    if (request != null) unawaited(load(request.mood, limit: request.limit, wallIds: request.wallIds));
+    if (request != null) {
+      unawaited(
+        load(
+          request.mood,
+          limit: request.limit,
+          wallIds: request.wallIds,
+          surface: request.surface,
+          sourceContext: request.sourceContext,
+        ),
+      );
+    }
   }
 
   @override
@@ -56,16 +68,35 @@ class MoodWallsCubit extends Cubit<MoodWallsState> {
 
   /// Loads the first [limit] wall ids of [mood], or all of them when [limit] is null. A mood that this device does not
   /// show, for example from a link, loads no walls.
-  Future<void> load(WallMood mood, {int? limit, List<String>? wallIds}) async {
+  Future<void> load(
+    WallMood mood, {
+    int? limit,
+    List<String>? wallIds,
+    AnalyticsSurfaceValue surface = AnalyticsSurfaceValue.moodScreen,
+    String? sourceContext,
+  }) async {
     if (isClosed) return;
-    _request = (mood: mood, limit: limit, wallIds: wallIds);
+    _request = (mood: mood, limit: limit, wallIds: wallIds, surface: surface, sourceContext: sourceContext);
+    final String resolvedSourceContext = sourceContext ?? 'mood_walls_${mood.id}';
     final int loadVersion = ++_loadVersion;
     emit(const MoodWallsLoading());
+    final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final int? iosMajor = await _iosMajor();
       if (isClosed || loadVersion != _loadVersion) return;
       if (!mood.shownOn(iosMajor: iosMajor)) {
         emit(const MoodWallsLoaded(<PrismWallpaper>[]));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: surface,
+              result: EventResultValue.empty,
+              loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+              sourceContext: resolvedSourceContext,
+              itemCount: 0,
+            ),
+          ),
+        );
         return;
       }
       final List<String> ids;
@@ -79,11 +110,35 @@ class MoodWallsCubit extends Cubit<MoodWallsState> {
       final List<PrismWallpaper> walls = await _repository.fetchMoodWalls(
         limit == null ? ids : ids.take(limit).toList(growable: false),
       );
-      if (!isClosed && loadVersion == _loadVersion) emit(MoodWallsLoaded(walls));
+      if (!isClosed && loadVersion == _loadVersion) {
+        emit(MoodWallsLoaded(walls));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: surface,
+              result: walls.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+              sourceContext: resolvedSourceContext,
+              itemCount: walls.length,
+            ),
+          ),
+        );
+      }
     } catch (error, stackTrace) {
       if (loadVersion != _loadVersion) return;
       logger.w('[MoodWallsCubit] load failed for ${mood.id}', error: error, stackTrace: stackTrace);
       if (!isClosed) emit(const MoodWallsFailed());
+      unawaited(
+        analytics.track(
+          SurfaceContentLoadedEvent(
+            surface: surface,
+            result: EventResultValue.failure,
+            loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+            sourceContext: resolvedSourceContext,
+            reason: AnalyticsReasonValue.error,
+          ),
+        ),
+      );
     }
   }
 }

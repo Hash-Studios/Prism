@@ -217,6 +217,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         items: starters.take(_cachedPageSize).toList(growable: false),
         hasMore: false,
         usedKeys: starters.map((item) => item.canonicalKey).toList(growable: false),
+        fromCache: true,
       );
     }
     final List<FeedItemEntity> items = _dedupeVariants(cached.items).take(_cachedPageSize).toList(growable: false);
@@ -226,6 +227,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       hasMore: true,
       usedKeys: items.map((item) => item.canonicalKey).toList(growable: false),
       isStale: DateTime.now().toUtc().difference(cached.cachedAt) > const Duration(hours: _cacheTtlHours),
+      fromCache: true,
     );
   }
 
@@ -677,6 +679,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
               items: unseenCachedItems,
               hasMore: !fallbackItems.every(BundledWallpapers.isStarter),
               usedKeys: unseenCachedItems.map((item) => item.canonicalKey).toList(growable: false),
+              isStale: true,
+              fromCache: true,
             ),
           );
         }
@@ -728,6 +732,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       hasMore: page.hasMore,
       usedKeys: items.map((item) => item.canonicalKey).toList(growable: false),
       isStale: page.isStale,
+      fromCache: page.fromCache,
     );
   }
 

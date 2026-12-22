@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -95,7 +96,17 @@ class TrendingSection extends StatelessWidget {
                 kind: GlintStateKind.error,
                 title: context.l10n.accountCouldNotLoadTrending,
                 actionLabel: context.l10n.accountTryAgain,
-                onAction: () => context.read<SearchDiscoveryBloc>().add(const SearchDiscoveryEvent.refreshRequested()),
+                onAction: () {
+                  unawaited(
+                    analytics.track(
+                      const FeedEmptyCtaTappedEvent(
+                        surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                        cta: 'trending_retry',
+                      ),
+                    ),
+                  );
+                  context.read<SearchDiscoveryBloc>().add(const SearchDiscoveryEvent.refreshRequested());
+                },
                 glintSize: 64,
                 padding: const EdgeInsets.symmetric(horizontal: PrismSpace.page, vertical: PrismSpace.xs),
               )
@@ -140,28 +151,51 @@ class _TrendingList extends StatelessWidget {
         );
         return SizedBox(
           width: _trendingWidth,
-          child: FavouriteWallpaperCard(
-            item: WallhavenFeedItem(id: wall.id, wallpaper: wall),
-            child: PrismWallTile(
-              url: wall.thumbnailUrl,
-              fallbackUrl: wall.core.fullUrl,
-              placeholderColor: placeholderColorOf(
-                WallhavenFeedItem(id: wall.id, wallpaper: wall),
-                Theme.of(context).colorScheme.surface,
+          child: WallpaperImpression(
+            itemId: wall.id,
+            provider: 'wallhaven',
+            surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+            source: 'search_trending_now',
+            index: index,
+            child: FavouriteWallpaperCard(
+              item: WallhavenFeedItem(id: wall.id, wallpaper: wall),
+              child: PrismWallTile(
+                url: wall.thumbnailUrl,
+                fallbackUrl: wall.core.fullUrl,
+                placeholderColor: placeholderColorOf(
+                  WallhavenFeedItem(id: wall.id, wallpaper: wall),
+                  Theme.of(context).colorScheme.surface,
+                ),
+                memCacheHeight: _decodeHeight(context, _trendingWidth),
+                heroTag: heroTag,
+                semanticLabel: wallpaperSemanticLabel(wall.core.authorName, context.l10n),
+                onTap: () {
+                  PrismHaptics.tap();
+                  final String requestId = WallpaperImpressionSession.forContext(context).requestId;
+                  unawaited(
+                    analytics.track(
+                      SurfaceActionTappedEvent(
+                        surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                        action: AnalyticsActionValue.tileOpened,
+                        sourceContext: 'search_trending_now',
+                        itemType: ItemTypeValue.wallpaper,
+                        itemId: wall.id,
+                        index: index,
+                        requestId: requestId,
+                        provider: 'wallhaven',
+                      ),
+                    ),
+                  );
+                  context.router.push(
+                    WallpaperDetailRoute(
+                      entity: WallhavenFeedItem(id: wall.id, wallpaper: wall),
+                      heroTag: heroTag,
+                      requestId: requestId,
+                      analyticsSurface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                    ),
+                  );
+                },
               ),
-              memCacheHeight: _decodeHeight(context, _trendingWidth),
-              heroTag: heroTag,
-              semanticLabel: wallpaperSemanticLabel(wall.core.authorName, context.l10n),
-              onTap: () {
-                PrismHaptics.tap();
-                context.router.push(
-                  WallpaperDetailRoute(
-                    entity: WallhavenFeedItem(id: wall.id, wallpaper: wall),
-                    heroTag: heroTag,
-                    analyticsSurface: AnalyticsSurfaceValue.searchWallpaperScreen,
-                  ),
-                );
-              },
             ),
           ),
         );

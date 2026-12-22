@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
+import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -34,7 +35,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 class CollectionViewGrid extends StatefulWidget {
-  const CollectionViewGrid();
+  const CollectionViewGrid({super.key, this.onItemOpened});
+
+  /// Called when any wallpaper tile in the collection is tapped to open detail.
+  final VoidCallback? onItemOpened;
+
   @override
   _CollectionViewGridState createState() => _CollectionViewGridState();
 }
@@ -42,6 +47,7 @@ class CollectionViewGrid extends StatefulWidget {
 class _CollectionViewGridState extends State<CollectionViewGrid> {
   final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
   final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
+  WallpaperImpressionSession _impressions = WallpaperImpressionSession();
 
   static const int _maxEmptyPages = 5;
 
@@ -111,6 +117,11 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
   bool _isAiWall(Map<String, dynamic> wall) => AiContentFilter.isAi(_entityFor(wall).wallpaper);
 
   Future<void> _showAiAgain() async {
+    unawaited(
+      analytics.track(
+        const FeedEmptyCtaTappedEvent(surface: AnalyticsSurfaceValue.homeCollectionsViewGrid, cta: 'show_ai_walls'),
+      ),
+    );
     try {
       await setShowAiWallpapers(getIt<SettingsLocalDataSource>(), true);
     } catch (_) {
@@ -120,9 +131,25 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
     if (mounted) await _refresh();
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool fromPull = false}) async {
+    _scrollMilestoneTracker.reset();
+    if (fromPull) {
+      unawaited(
+        analytics.track(
+          const FeedPullRefreshEvent(
+            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+            sourceContext: 'home_collections_grid_refresh',
+          ),
+        ),
+      );
+    }
     try {
       await refreshCollectionWithName();
+      if (mounted) {
+        setState(() {
+          _impressions = WallpaperImpressionSession();
+        });
+      }
     } catch (error, stackTrace) {
       logger.w('Failed to refresh the collection.', error: error, stackTrace: stackTrace);
       if (mounted) toasts.error(context.l10n.wallpaperCollectionRefreshError);
@@ -242,6 +269,20 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       );
     }
     if (walls.isEmpty && !collectionHasMore) {
+      _contentLoadTracker.success(
+        itemCount: 0,
+        onSuccess: ({required int loadTimeMs, int? itemCount}) async {
+          await analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+              result: EventResultValue.empty,
+              loadTimeMs: loadTimeMs,
+              sourceContext: 'home_collections_grid_initial',
+              itemCount: 0,
+            ),
+          );
+        },
+      );
       return GlintState(
         kind: GlintStateKind.empty,
         title: context.l10n.wallpaperCollectionsEmptyTitle,
@@ -269,7 +310,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
     final int columns = PrismWallGrid.columns(context);
     final int decodeHeight = gridTileDecodeHeight(context, crossAxisCount: columns, aspectRatio: 0.6625);
     return PrismRefresh(
-      onRefresh: _refresh,
+      onRefresh: () => _refresh(fromPull: true),
       child: NotificationListener<ScrollNotification>(
         onNotification: (ScrollNotification notification) {
           _scrollMilestoneTracker.onScroll(
@@ -351,42 +392,54 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             final FeedItemEntity entity = _entityFor(wall, wallId);
             return KeyedSubtree(
               key: ValueKey<String>(wallId),
-              child: FavouriteWallpaperCard(
-                item: entity,
-                child: PrismWallTile(
-                  url: wallpaperThumb,
-                  fallbackUrl: wallpaperUrl,
-                  memCacheHeight: decodeHeight,
-                  heroTag: prismHeroTag(this, index, wallId),
-                  placeholderColor: placeholderColorOf(entity, Theme.of(context).colorScheme.surface),
-                  semanticLabel: wallpaperSemanticLabel(_wallString(wall, 'by'), context.l10n),
-                  overlay: stackTags(<Widget?>[
-                    liveFeedLayerFor(entity, radius: PrismWallGrid.tileRadius),
-                    depthTagFor(depthTierOf(entity)),
-                    spatialTagFor(spatialOf(entity)?.tier),
-                  ]),
-                  onTap: () {
-                    PrismHaptics.tap();
-                    unawaited(
-                      analytics.track(
-                        SurfaceActionTappedEvent(
-                          surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
-                          action: AnalyticsActionValue.tileOpened,
-                          sourceContext: 'home_collections_grid_tile',
-                          itemType: ItemTypeValue.wallpaper,
-                          itemId: wallId,
-                          index: index,
+              child: WallpaperImpression(
+                itemId: wallId,
+                provider: entity.source.name,
+                surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+                source: 'home_collections_grid_tile',
+                index: index,
+                session: _impressions,
+                child: FavouriteWallpaperCard(
+                  item: entity,
+                  child: PrismWallTile(
+                    url: wallpaperThumb,
+                    fallbackUrl: wallpaperUrl,
+                    memCacheHeight: decodeHeight,
+                    heroTag: prismHeroTag(this, index, wallId),
+                    placeholderColor: placeholderColorOf(entity, Theme.of(context).colorScheme.surface),
+                    semanticLabel: wallpaperSemanticLabel(_wallString(wall, 'by'), context.l10n),
+                    overlay: stackTags(<Widget?>[
+                      liveFeedLayerFor(entity, radius: PrismWallGrid.tileRadius),
+                      depthTagFor(depthTierOf(entity)),
+                      spatialTagFor(spatialOf(entity)?.tier),
+                    ]),
+                    onTap: () {
+                      PrismHaptics.tap();
+                      widget.onItemOpened?.call();
+                      unawaited(
+                        analytics.track(
+                          SurfaceActionTappedEvent(
+                            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+                            action: AnalyticsActionValue.tileOpened,
+                            sourceContext: 'home_collections_grid_tile',
+                            itemType: ItemTypeValue.wallpaper,
+                            itemId: wallId,
+                            index: index,
+                            requestId: _impressions.requestId,
+                            provider: entity.source.name,
+                          ),
                         ),
-                      ),
-                    );
-                    context.router.push(
-                      WallpaperDetailRoute(
-                        entity: entity,
-                        analyticsSurface: AnalyticsSurfaceValue.shareWallpaperView,
-                        heroTag: prismHeroTag(this, index, wallId),
-                      ),
-                    );
-                  },
+                      );
+                      context.router.push(
+                        WallpaperDetailRoute(
+                          entity: entity,
+                          analyticsSurface: AnalyticsSurfaceValue.shareWallpaperView,
+                          requestId: _impressions.requestId,
+                          heroTag: prismHeroTag(this, index, wallId),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             );

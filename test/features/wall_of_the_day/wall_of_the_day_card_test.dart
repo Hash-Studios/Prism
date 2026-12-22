@@ -61,6 +61,8 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
     }
 
     expect(analytics.events.where((e) => e.eventName == 'wotd_viewed'), hasLength(1));

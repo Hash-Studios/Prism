@@ -31,10 +31,13 @@ class WallpaperTile extends StatelessWidget {
     this.memCacheHeight,
     this.crossAxisCount,
     this.onShowLessLikeThis,
+    this.surface,
     this.sourceContext,
     this.overlay,
     this.impressionSession,
     this.onVisible,
+    this.onOpened,
+    this.isBoosted,
     this.feed,
     this.gridItems,
     this.desktopDownload = false,
@@ -44,6 +47,15 @@ class WallpaperTile extends StatelessWidget {
   final int index;
   final WallpaperImpressionSession? impressionSession;
   final VoidCallback? onVisible;
+
+  /// Called when the tile is tapped to open the detail screen.
+  final VoidCallback? onOpened;
+
+  /// Whether this tile is currently boosted.
+  final bool? isBoosted;
+
+  /// Replaces the analytics surface that the tile derives from the wallpaper source.
+  final AnalyticsSurfaceValue? surface;
 
   /// The loaded walls of this tile's feed, for swiping between them in the detail page.
   final List<FeedItemEntity>? feed;
@@ -70,11 +82,13 @@ class WallpaperTile extends StatelessWidget {
   /// Opens the detail page with Download set to the desktop version.
   final bool desktopDownload;
 
-  AnalyticsSurfaceValue get _surface => switch (item.source) {
-    WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
-    WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
-    _ => AnalyticsSurfaceValue.homeWallpaperGrid,
-  };
+  AnalyticsSurfaceValue get _surface =>
+      surface ??
+      switch (item.source) {
+        WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
+        WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
+        _ => AnalyticsSurfaceValue.homeWallpaperGrid,
+      };
 
   String get _sourceContext =>
       sourceContext ??
@@ -148,6 +162,7 @@ class WallpaperTile extends StatelessWidget {
           overlay: _overlay(context, holdHint: _showsHoldHint(context, scrollable)),
           onTap: () {
             PrismHaptics.tap();
+            onOpened?.call();
             unawaited(
               analytics.track(
                 SurfaceActionTappedEvent(
@@ -159,6 +174,7 @@ class WallpaperTile extends StatelessWidget {
                   index: index,
                   requestId: session.requestId,
                   provider: item.source.name,
+                  isBoosted: isBoosted,
                 ),
               ),
             );

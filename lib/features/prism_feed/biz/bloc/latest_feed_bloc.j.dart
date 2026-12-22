@@ -27,6 +27,8 @@ class LatestFeedBloc extends PagedFeedBloc {
             .map((wall) => FeedItemEntity.prism(id: wall.id, wallpaper: wall))
             .toList(growable: false),
         hasMore: _repository.hasMore,
+        fromCache: result.fromCache,
+        isStale: result.isStale,
       ),
     );
   }

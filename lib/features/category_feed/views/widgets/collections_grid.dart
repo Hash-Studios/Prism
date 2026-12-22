@@ -49,6 +49,14 @@ class _CollectionsGridState extends State<CollectionsGrid> {
       return;
     }
     if (!app_state.prismUser.loggedIn) {
+      unawaited(
+        analytics.track(
+          const FeedEmptyCtaTappedEvent(
+            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+            cta: 'guest_sign_in_collection',
+          ),
+        ),
+      );
       googleSignInPopUp(context, () {
         unawaited(_handleCollectionTap(isPremium: isPremium, collectionName: normalizedCollectionName));
       });
@@ -85,7 +93,18 @@ class _CollectionsGridState extends State<CollectionsGrid> {
   }
 
   void _openCollection(String collectionName) {
-    context.router.push(CollectionViewRoute(collectionName: collectionName.trim().toLowerCase()));
+    final String normalized = collectionName.trim().toLowerCase();
+    unawaited(
+      analytics.track(
+        SurfaceActionTappedEvent(
+          surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+          action: AnalyticsActionValue.tileOpened,
+          sourceContext: 'collections_grid_collection',
+          itemId: normalized,
+        ),
+      ),
+    );
+    context.router.push(CollectionViewRoute(collectionName: normalized));
   }
 
   Future<CoinGateChoice> _choosePreviewAction(CoinGatePrompt prompt) async {
@@ -177,7 +196,17 @@ class _CollectionsGridState extends State<CollectionsGrid> {
     return CoinGate.forContext(context).run(previewSpec());
   }
 
-  Future<void> refreshList() async {
+  Future<void> refreshList({bool fromPull = false}) async {
+    if (fromPull) {
+      unawaited(
+        analytics.track(
+          const FeedPullRefreshEvent(
+            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+            sourceContext: 'collections_grid_refresh',
+          ),
+        ),
+      );
+    }
     try {
       await c_data.getCollections(forceRefresh: true);
     } catch (error, stackTrace) {
@@ -241,7 +270,7 @@ class _CollectionsGridState extends State<CollectionsGrid> {
 
     return PrismRefresh(
       onRefresh: () {
-        return refreshList();
+        return refreshList(fromPull: true);
       },
       child: CustomScrollView(
         scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),

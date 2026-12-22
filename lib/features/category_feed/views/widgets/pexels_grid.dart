@@ -4,15 +4,18 @@ import 'package:Prism/features/category_feed/views/widgets/source_feed_grid.dart
 import 'package:flutter/material.dart';
 
 class PexelsGrid extends StatelessWidget {
-  const PexelsGrid({super.key});
+  const PexelsGrid({super.key, this.onItemOpened});
+
+  final VoidCallback? onItemOpened;
 
   @override
   Widget build(BuildContext context) {
-    return const SourceFeedGrid<PexelsFeedItem>(
+    return SourceFeedGrid<PexelsFeedItem>(
       surface: AnalyticsSurfaceValue.homePexelsGrid,
       listName: ScrollListNameValue.pexelsGrid,
       sourceContextPrefix: 'home_pexels_grid',
       includePrism: true,
+      onItemOpened: onItemOpened,
     );
   }
 }

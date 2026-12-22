@@ -4,15 +4,18 @@ import 'package:Prism/features/category_feed/views/widgets/source_feed_grid.dart
 import 'package:flutter/material.dart';
 
 class WallHavenGrid extends StatelessWidget {
-  const WallHavenGrid({super.key});
+  const WallHavenGrid({super.key, this.onItemOpened});
+
+  final VoidCallback? onItemOpened;
 
   @override
   Widget build(BuildContext context) {
-    return const SourceFeedGrid<WallhavenFeedItem>(
+    return SourceFeedGrid<WallhavenFeedItem>(
       surface: AnalyticsSurfaceValue.homeWallhavenGrid,
       listName: ScrollListNameValue.wallhavenGrid,
       sourceContextPrefix: 'home_wallhaven_grid',
       includePrism: true,
+      onItemOpened: onItemOpened,
     );
   }
 }

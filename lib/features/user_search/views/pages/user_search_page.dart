@@ -49,13 +49,16 @@ class _UserSearchState extends State<UserSearch> {
     _debounce?.cancel();
     final String trimmed = text.trim();
     if (trimmed.isEmpty) {
+      _bloc.activeSearchId = null;
       _bloc.add(const UserSearchEvent.cleared());
       return;
     }
-    setState(() => _searchId = AnalyticsCorrelation.newId());
+    final String searchId = AnalyticsCorrelation.newId();
+    setState(() => _searchId = searchId);
+    _bloc.activeSearchId = searchId;
     unawaited(
       analytics.track(
-        UserSearchSubmittedEvent(queryLength: trimmed.length, sourceContext: sourceContext, searchId: _searchId),
+        UserSearchSubmittedEvent(queryLength: trimmed.length, sourceContext: sourceContext, searchId: searchId),
       ),
     );
     _bloc.add(UserSearchEvent.searchRequested(query: trimmed));
@@ -135,7 +138,19 @@ class _UserSearchLoader extends StatelessWidget {
             title: context.l10n.accountCouldNotSearchCreators,
             body: context.l10n.accountCheckConnectionTryAgain,
             actionLabel: context.l10n.accountTryAgain,
-            onAction: () => context.read<UserSearchBloc>().add(UserSearchEvent.searchRequested(query: state.query)),
+            onAction: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                    cta: 'user_search_retry',
+                  ),
+                ),
+              );
+              final UserSearchBloc bloc = context.read<UserSearchBloc>();
+              bloc.activeSearchId = searchId;
+              bloc.add(UserSearchEvent.searchRequested(query: state.query));
+            },
           );
         }
         if (state.users.isEmpty) {
@@ -144,10 +159,25 @@ class _UserSearchLoader extends StatelessWidget {
             title: context.l10n.accountNoCreatorsFound,
             body: context.l10n.accountCreatorSearchEmptyBody,
             actionLabel: context.l10n.accountBrowseCreators,
-            onAction: () => _openCreators(context),
+            onAction: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                    cta: 'user_search_browse_creators',
+                  ),
+                ),
+              );
+              _openCreators(context);
+            },
           );
         }
-        return _CreatorList(users: state.users, queryLength: state.query.trim().length, searchId: searchId);
+        return _CreatorList(
+          key: ValueKey<String>('${state.query}:${searchId ?? ''}'),
+          users: state.users,
+          queryLength: state.query.trim().length,
+          searchId: searchId,
+        );
       },
     );
   }
@@ -241,31 +271,58 @@ class _SearchHint extends StatelessWidget {
   }
 }
 
-class _CreatorList extends StatelessWidget {
-  const _CreatorList({required this.users, required this.queryLength, this.searchId});
+class _CreatorList extends StatefulWidget {
+  const _CreatorList({super.key, required this.users, required this.queryLength, this.searchId});
   final String? searchId;
 
   final List<UserSearchUser> users;
   final int queryLength;
 
   @override
+  State<_CreatorList> createState() => _CreatorListState();
+}
+
+class _CreatorListState extends State<_CreatorList> {
+  late DateTime _shownAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownAt = DateTime.now();
+  }
+
+  @override
+  void didUpdateWidget(_CreatorList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchId != widget.searchId || !identical(oldWidget.users, widget.users)) {
+      _shownAt = DateTime.now();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListView.builder(
       padding: EdgeInsets.only(top: PrismSpace.xxs, bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
-      itemCount: users.length,
-      itemBuilder: (context, index) =>
-          _CreatorRow(user: users[index], index: index, queryLength: queryLength, searchId: searchId),
+      itemCount: widget.users.length,
+      itemBuilder: (context, index) => _CreatorRow(
+        user: widget.users[index],
+        index: index,
+        queryLength: widget.queryLength,
+        searchId: widget.searchId,
+        shownAt: _shownAt,
+      ),
     );
   }
 }
 
 class _CreatorRow extends StatelessWidget {
-  const _CreatorRow({required this.user, required this.index, required this.queryLength, this.searchId});
+  const _CreatorRow({required this.user, required this.index, required this.queryLength, this.searchId, this.shownAt});
   final String? searchId;
 
   final UserSearchUser user;
   final int index;
   final int queryLength;
+  final DateTime? shownAt;
 
   @override
   Widget build(BuildContext context) {
@@ -277,12 +334,16 @@ class _CreatorRow extends StatelessWidget {
       subtitle: '@${user.username} · $followers',
       onTap: () {
         PrismHaptics.tap();
+        final int? timeToClickMs = shownAt == null
+            ? null
+            : DateTime.now().difference(shownAt!).inMilliseconds.clamp(0, 86400000);
         analytics.track(
           UserSearchResultOpenedEvent(
             resultUserId: user.id.trim().isNotEmpty ? user.id : 'unknown',
             index: index,
             queryLength: queryLength,
             searchId: searchId,
+            timeToClickMs: timeToClickMs,
           ),
         );
         context.router.push(ProfileRoute(profileIdentifier: user.id));

@@ -15,10 +15,20 @@ abstract class TrendingRepository {
 /// A load that failed because Firebase was not ready permits one refresh after successful initialization without
 /// delaying its cache or error result.
 class TrendingFetch {
-  TrendingFetch.success(List<PrismWallpaper> walls, {this.retryAfterInitialization}) : result = Result.success(walls);
+  TrendingFetch.success(
+    List<PrismWallpaper> walls, {
+    this.retryAfterInitialization,
+    this.fromCache = false,
+    this.isStale = false,
+  }) : result = Result.success(walls);
 
-  TrendingFetch.error(Failure failure, {this.retryAfterInitialization}) : result = Result.error(failure);
+  TrendingFetch.error(Failure failure, {this.retryAfterInitialization})
+    : result = Result.error(failure),
+      fromCache = false,
+      isStale = false;
 
   final Result<List<PrismWallpaper>> result;
   final Future<bool>? retryAfterInitialization;
+  final bool fromCache;
+  final bool isStale;
 }

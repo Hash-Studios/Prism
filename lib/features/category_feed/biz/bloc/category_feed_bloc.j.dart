@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
 import 'package:Prism/features/category_feed/domain/entities/category_feed_page.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -109,28 +112,64 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
       ),
     );
 
+    final Stopwatch stopwatch = Stopwatch()..start();
     final result = await _fetchPage(category, refresh: true, preferCache: preferCache, generation: generation);
+    final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (generation != _generation || emit.isDone) return;
 
     result.fold(
-      onSuccess: (page) => emit(
-        state.copyWith(
-          status: LoadStatus.success,
-          actionStatus: ActionStatus.success,
-          items: distinctWalls(BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators)),
-          hasMore: page.hasMore,
-          isFetchingMore: false,
-          failure: null,
-        ),
-      ),
-      onFailure: (failure) => emit(
-        state.copyWith(
-          status: LoadStatus.failure,
-          actionStatus: ActionStatus.failure,
-          isFetchingMore: false,
-          failure: failure,
-        ),
-      ),
+      onSuccess: (page) {
+        final List<FeedItemEntity> visible = distinctWalls(
+          BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
+        );
+        emit(
+          state.copyWith(
+            status: LoadStatus.success,
+            actionStatus: ActionStatus.success,
+            items: visible,
+            hasMore: page.hasMore,
+            isFetchingMore: false,
+            failure: null,
+          ),
+        );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(category.source),
+              result: visible.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: preferCache ? 'category_feed_selected' : 'category_feed_refresh',
+              itemCount: visible.length,
+              fromCache: page.fromCache,
+              isStale: page.isStale,
+              provider: category.source.name,
+            ),
+          ),
+        );
+      },
+      onFailure: (failure) {
+        emit(
+          state.copyWith(
+            status: LoadStatus.failure,
+            actionStatus: ActionStatus.failure,
+            isFetchingMore: false,
+            failure: failure,
+          ),
+        );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(category.source),
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: preferCache ? 'category_feed_selected' : 'category_feed_refresh',
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+              provider: category.source.name,
+            ),
+          ),
+        );
+      },
     );
     await _reloadAfterBlockRecoveryDuringLoad(emit);
   }
@@ -147,7 +186,9 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     final int generation = _generation;
     emit(state.copyWith(isFetchingMore: true, actionStatus: ActionStatus.inProgress));
 
+    final Stopwatch stopwatch = Stopwatch()..start();
     final result = await _fetchPage(selected, refresh: false, generation: generation);
+    final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (generation != _generation || emit.isDone) return;
 
     result.fold(
@@ -167,9 +208,37 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
             failure: null,
           ),
         );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(selected.source),
+              result: page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: 'category_feed_more',
+              itemCount: page.items.length,
+              fromCache: page.fromCache,
+              isStale: page.isStale,
+              provider: selected.source.name,
+            ),
+          ),
+        );
       },
-      onFailure: (failure) =>
-          emit(state.copyWith(actionStatus: ActionStatus.failure, isFetchingMore: false, failure: failure)),
+      onFailure: (failure) {
+        emit(state.copyWith(actionStatus: ActionStatus.failure, isFetchingMore: false, failure: failure));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(selected.source),
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: 'category_feed_more',
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+              provider: selected.source.name,
+            ),
+          ),
+        );
+      },
     );
     await _reloadAfterBlockRecoveryDuringLoad(emit);
   }
@@ -209,4 +278,10 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     }
     await _selectCategory(selected, emit, preferCache: false);
   }
+
+  AnalyticsSurfaceValue _surfaceForSource(WallpaperSource source) => switch (source) {
+    WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
+    WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
+    _ => AnalyticsSurfaceValue.homeWallpaperGrid,
+  };
 }

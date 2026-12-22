@@ -70,6 +70,8 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     PersonalizedFeedPage merged = PersonalizedFeedPage(
       items: _uniqueItems(firstPage.items),
       hasMore: firstPage.hasMore,
+      isStale: firstPage.isStale,
+      fromCache: firstPage.fromCache,
     );
     int page = first;
     for (int fetched = 1; fetched < _maxHiddenPages; fetched++) {
@@ -84,6 +86,8 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
       merged = PersonalizedFeedPage(
         items: _uniqueItems(<FeedItemEntity>[...merged.items, ...next.items]),
         hasMore: next.hasMore,
+        isStale: merged.isStale || next.isStale,
+        fromCache: merged.fromCache || next.fromCache,
       );
     }
     return _VisiblePageLoad(result: Result.success<PersonalizedFeedPage>(merged), page: page, partialPage: merged);
@@ -124,7 +128,14 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: null,
           ),
         );
-        _trackLoad(page.items.isEmpty ? EventResultValue.empty : EventResultValue.success, loadMs, page.items.length);
+        _trackLoad(
+          page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+          loadMs,
+          page.items.length,
+          page: visiblePage.page,
+          fromCache: page.fromCache,
+          isStale: page.isStale,
+        );
       },
       onFailure: (failure) {
         final PersonalizedFeedPage? partialPage = visiblePage.partialPage;
@@ -138,7 +149,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: failure,
           ),
         );
-        _trackLoad(EventResultValue.failure, loadMs, null);
+        _trackLoad(EventResultValue.failure, loadMs, null, page: visiblePage.page);
       },
     );
   }
@@ -169,6 +180,15 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: null,
           ),
         );
+        _trackLoad(
+          page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+          loadMs,
+          page.items.length,
+          sourceContextOverride: '${sourceContext}_more',
+          page: visiblePage.page,
+          fromCache: page.fromCache,
+          isStale: page.isStale,
+        );
       },
       onFailure: (failure) {
         final PersonalizedFeedPage? partialPage = visiblePage.partialPage;
@@ -186,21 +206,38 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: failure,
           ),
         );
-        _trackLoad(EventResultValue.failure, loadMs, null);
+        _trackLoad(
+          EventResultValue.failure,
+          loadMs,
+          null,
+          sourceContextOverride: '${sourceContext}_more',
+          page: visiblePage.page,
+        );
       },
     );
   }
 
-  void _trackLoad(EventResultValue result, int loadMs, int? itemCount) {
+  void _trackLoad(
+    EventResultValue result,
+    int loadMs,
+    int? itemCount, {
+    String? sourceContextOverride,
+    int? page,
+    bool? fromCache,
+    bool? isStale,
+  }) {
     unawaited(
       analytics.track(
         SurfaceContentLoadedEvent(
           surface: surface,
           result: result,
           loadTimeMs: loadMs,
-          sourceContext: sourceContext,
+          sourceContext: sourceContextOverride ?? sourceContext,
           itemCount: itemCount,
           reason: result == EventResultValue.failure ? AnalyticsReasonValue.error : null,
+          fromCache: fromCache,
+          isStale: isStale,
+          page: page,
         ),
       ),
     );
