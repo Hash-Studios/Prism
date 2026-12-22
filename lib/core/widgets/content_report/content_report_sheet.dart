@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/content_reports/content_report_repository.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -79,13 +81,14 @@ Future<void> showContentReportSheet(
           initialDetails: initialDetails,
         ),
       );
-    });
+    }, triggerSource: 'content_report.$contentType');
     return;
   }
 
   PrismHaptics.tap();
   await showPrismSheet<void>(
     context,
+    routeName: 'content_report_sheet',
     dismissKeyboardOnDrag: true,
     builder: (BuildContext sheetContext) {
       return ContentReportSheetBody(
@@ -145,7 +148,9 @@ String _contentTypeLabel(String contentType, AppLocalizations l10n) {
 class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
   late String? _selectedWire = kContentReportReasons.contains(widget.initialReason) ? widget.initialReason : null;
   late final TextEditingController _details = TextEditingController(text: widget.initialDetails);
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   bool _submitting = false;
+  bool _submitAttempted = false;
 
   @visibleForTesting
   static void resetAppVersionCache() {
@@ -154,7 +159,28 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(ContentReportOpenedEvent(contentType: widget.contentType)));
+  }
+
+  @override
   void dispose() {
+    if (!_submitAttempted) {
+      unawaited(
+        analytics.track(
+          ContentReportDismissedEvent(
+            contentType: widget.contentType,
+            hadReason: _selectedWire != null,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     _details.dispose();
     super.dispose();
   }
@@ -168,6 +194,7 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       return;
     }
     setState(() => _submitting = true);
+    _submitAttempted = true;
     final String contentType = widget.contentType;
     final String targetFirestoreDocId = widget.targetFirestoreDocId;
     final String details = _details.text;
@@ -185,6 +212,15 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       );
     } catch (error, stackTrace) {
       logger.w('Content report submit threw', error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(
+          ContentReportSubmitEvent(
+            contentType: contentType,
+            result: BinaryResultValue.failure,
+            reason: analyticsErrorCode(error),
+          ),
+        ),
+      );
       if (mounted) setState(() => _submitting = false);
       toasts.error(l10n.coreReportCouldNotSubmit);
       return;
@@ -196,7 +232,11 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
     result.fold(
       onFailure: (f) {
         analytics.track(
-          ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.failure, reason: f.message),
+          ContentReportSubmitEvent(
+            contentType: contentType,
+            result: BinaryResultValue.failure,
+            reason: analyticsErrorCode(f),
+          ),
         );
         toasts.error(l10n.coreReportCouldNotSubmit);
       },

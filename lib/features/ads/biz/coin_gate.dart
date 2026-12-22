@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
@@ -42,6 +47,9 @@ enum CoinGateChoice {
 
   /// Open the paywall.
   upgrade,
+
+  /// Open the Get coins / coin packs flow.
+  getCoins,
 
   /// Stop.
   cancel,
@@ -142,6 +150,7 @@ class CoinGateSpec {
     this.onSpent,
     this.retrySpec,
     this.premiumBypass = true,
+    this.trackPromptAnalytics = true,
   });
 
   final CoinSpendAction action;
@@ -213,6 +222,9 @@ class CoinGateSpec {
 
   /// False makes Pro users go through the spend too, for sinks that Pro pays for.
   final bool premiumBypass;
+
+  /// False suppresses `coin_gate_shown` / `coin_gate_choice` when a non-interactive caller runs without a sheet.
+  final bool trackPromptAnalytics;
 }
 
 /// One place for the premium bypass, spend, low-balance sheet, rewarded ad, credit, retry, refund sequence.
@@ -288,21 +300,76 @@ class CoinGate {
         }
         final CoinGatePrompt current = prompt;
         prompt = null;
+        final String promptSourceTag = current.phase == CoinGatePhase.nudge
+            ? spec.tags.nudge ?? spec.tags.insufficient
+            : spec.tags.insufficient;
         final bool shouldLogInsufficient =
             current.phase == CoinGatePhase.insufficient && (!spec.logInsufficientOnlyWhenLow || _port.balance < cost);
         if (shouldLogInsufficient || (current.phase == CoinGatePhase.nudge && low)) {
-          _port.logLowBalanceNudge(
-            sourceTag: current.phase == CoinGatePhase.nudge
-                ? spec.tags.nudge ?? spec.tags.insufficient
-                : spec.tags.insufficient,
-            requiredCoins: cost,
+          _port.logLowBalanceNudge(sourceTag: promptSourceTag, requiredCoins: cost);
+        }
+        final CoinGatePrompt promptWithAdState = await _withAdState(current);
+        if (!spec.isMounted()) {
+          return CoinGateResult.cancelled;
+        }
+        final String phase = promptWithAdState.phase.name;
+        final LifecycleDwellSession? dwell = spec.trackPromptAnalytics
+            ? (LifecycleDwellSession()
+                ..attach()
+                ..start())
+            : null;
+        final CoinGateChoice choice;
+        final int durationMs;
+        try {
+          if (spec.trackPromptAnalytics) {
+            unawaited(
+              analytics.track(
+                CoinGateShownEvent(
+                  action: spec.action,
+                  phase: phase,
+                  cost: promptWithAdState.cost,
+                  balance: promptWithAdState.balance,
+                  canWatchAd: promptWithAdState.canWatchAd,
+                ),
+              ),
+            );
+          }
+          choice = await spec.choose(promptWithAdState);
+          durationMs = dwell?.finish() ?? 0;
+        } finally {
+          dwell?.dispose();
+        }
+        if (spec.trackPromptAnalytics) {
+          final CoinGateChoiceValue trackedChoice = switch (choice) {
+            CoinGateChoice.spend => CoinGateChoiceValue.spend,
+            CoinGateChoice.watchAd => CoinGateChoiceValue.watchAd,
+            CoinGateChoice.upgrade => CoinGateChoiceValue.upgrade,
+            CoinGateChoice.getCoins => CoinGateChoiceValue.getCoins,
+            CoinGateChoice.cancel => CoinGateChoiceValue.cancel,
+            CoinGateChoice.proceed => CoinGateChoiceValue.proceed,
+          };
+          unawaited(
+            analytics.track(
+              CoinGateChoiceEvent(
+                action: spec.action,
+                choice: trackedChoice,
+                durationMs: durationMs,
+                phase: phase,
+                cost: promptWithAdState.cost,
+                balance: promptWithAdState.balance,
+                missing: promptWithAdState.missing,
+                canWatchAd: promptWithAdState.canWatchAd,
+                adsRemaining: promptWithAdState.adsRemaining,
+                sourceTag: promptSourceTag,
+              ),
+            ),
           );
         }
-        final CoinGateChoice choice = await spec.choose(await _withAdState(current));
         if (!spec.isMounted()) {
           return CoinGateResult.cancelled;
         }
         switch (choice) {
+          case CoinGateChoice.getCoins:
           case CoinGateChoice.cancel:
             return CoinGateResult.cancelled;
           case CoinGateChoice.upgrade:

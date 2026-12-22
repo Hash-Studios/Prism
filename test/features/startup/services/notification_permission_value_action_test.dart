@@ -145,6 +145,7 @@ void main() {
     expect(settings.get<bool>('notificationPermissionPromptedV2'), isTrue);
     expect(event().result, EventResultValue.success);
     expect(event().subscribedToWotd, isTrue);
+    expect(event().sourceTag, 'download');
     final topics = calls
         .where((call) => call.method == 'Messaging#subscribeToTopic')
         .map((call) => (call.arguments as Map<Object?, Object?>)['topic']);
@@ -265,7 +266,9 @@ void main() {
     expect(calls.where((call) => call.method == 'Messaging#requestPermission'), hasLength(1));
   });
 
-  testOnIOS('declining soft prompt leaves permission eligible for another session', (tester) async {
+  testOnIOS('declining soft prompt leaves permission eligible for another session and tracks cancellation', (
+    tester,
+  ) async {
     final context = await host(tester);
     final result = NotificationPermissionPromptService.instance.maybePromptAfterValueAction(context, sourceTag: 'save');
     await settle(tester);
@@ -273,7 +276,10 @@ void main() {
     await settle(tester);
     await result;
     expect(settings.get<bool>('notificationPermissionPromptedV2', defaultValue: false), isFalse);
-    expect(analytics.events, isEmpty);
+    expect(event().result, EventResultValue.cancelled);
+    expect(event().reason, AnalyticsReasonValue.userCancelled);
+    expect(event().subscribedToWotd, isFalse);
+    expect(event().sourceTag, 'save');
     expect(calls.where((call) => call.method == 'Messaging#requestPermission'), isEmpty);
   });
 }

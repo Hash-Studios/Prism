@@ -49,7 +49,7 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
 
   void _openUploadSheet() {
     if (!mounted) return;
-    showPrismSheet<void>(context, builder: (context) => const UploadBottomPanel());
+    showPrismSheet<void>(context, routeName: 'upload_sheet', builder: (context) => const UploadBottomPanel());
   }
 
   void _onPressed() {
@@ -63,7 +63,7 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
     if (!app_state.prismUser.loggedIn) {
       googleSignInPopUp(context, () {
         if (mounted) _openUploadSheet();
-      });
+      }, triggerSource: 'bottom_nav_upload');
       return;
     }
     _openUploadSheet();

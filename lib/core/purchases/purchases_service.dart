@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
@@ -741,6 +742,7 @@ class PurchasesService {
       );
     } catch (error, stackTrace) {
       // The caller tells the user; "no purchases found" would be wrong when the store call itself failed.
+      unawaited(analytics.track(PurchaseRestoreFailedEvent(errorCode: analyticsErrorCode(error))));
       logger.w('restorePurchases failed.', error: error, stackTrace: stackTrace);
       rethrow;
     }

@@ -89,8 +89,10 @@ class _CollectionsGridState extends State<CollectionsGrid> {
   }
 
   Future<CoinGateChoice> _choosePreviewAction(CoinGatePrompt prompt) async {
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
+      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.wallpaperPremiumCollection,
       cost: CoinPolicy.premiumPreview24h,
       message: (missing) => missing > 0
@@ -113,6 +115,10 @@ class _CollectionsGridState extends State<CollectionsGrid> {
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 

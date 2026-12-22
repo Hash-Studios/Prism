@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -20,6 +21,54 @@ import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
+
+class _FakeStopwatch implements Stopwatch {
+  _FakeStopwatch(this._clock);
+
+  final DateTime Function() _clock;
+  DateTime? _startedAt;
+  int _accumulatedUs = 0;
+
+  @override
+  int get frequency => 1000000;
+
+  @override
+  bool get isRunning => _startedAt != null;
+
+  @override
+  void start() {
+    _startedAt ??= _clock();
+  }
+
+  @override
+  void stop() {
+    if (_startedAt != null) {
+      _accumulatedUs += _clock().difference(_startedAt!).inMicroseconds;
+      _startedAt = null;
+    }
+  }
+
+  @override
+  void reset() {
+    _accumulatedUs = 0;
+    if (_startedAt != null) {
+      _startedAt = _clock();
+    }
+  }
+
+  @override
+  int get elapsedMicroseconds =>
+      _accumulatedUs + (_startedAt == null ? 0 : _clock().difference(_startedAt!).inMicroseconds);
+
+  @override
+  int get elapsedMilliseconds => elapsedMicroseconds ~/ 1000;
+
+  @override
+  int get elapsedTicks => elapsedMicroseconds;
+
+  @override
+  Duration get elapsed => Duration(microseconds: elapsedMicroseconds);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -63,6 +112,9 @@ void main() {
     AnalyticsRuntime.reset();
     signedInActionSignIn = originalSignIn;
     orchestrator.navigatorContext = null;
+    orchestrator.rcStopwatchFactory = Stopwatch.new;
+    orchestrator.dwellClock = null;
+    orchestrator.trialOfferLookupOverride = null;
     app_state.prismUser = profileUser(id: '', loggedIn: false);
   });
 
@@ -861,6 +913,65 @@ void main() {
       });
     });
 
+    group('paywall_result.duration_ms (B2)', () {
+      test(
+        'RevenueCat paywall duration uses Stopwatch across Android lifecycle pause and excludes trialOffer and entitlement checks',
+        () async {
+          DateTime now = DateTime.utc(2026, 6, 1, 12);
+          orchestrator.rcStopwatchFactory = () => _FakeStopwatch(() => now);
+          orchestrator.trialOfferLookupOverride = (_) async {
+            now = now.add(const Duration(milliseconds: 500));
+            return (offer: null, reason: TrialUnavailableReason.noTrialOffer);
+          };
+          final CoinsTestBackend backend = await installPaywall(
+            paid: true,
+            confirmed: true,
+            present: () async {
+              WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+              now = now.add(const Duration(milliseconds: 2400));
+              WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+              return 'PURCHASED';
+            },
+          );
+          backend.onCall = (_, _) async {
+            now = now.add(const Duration(milliseconds: 900));
+            return <String, Object?>{'premium': true, 'subscriptionTier': 'pro'};
+          };
+
+          final PaywallResultValue result = await orchestrator.present(
+            placement: PaywallPlacement.mainUpsell,
+            source: 'test',
+          );
+          await AnalyticsRuntime.instance.flush();
+
+          expect(result, PaywallResultValue.purchased);
+          final PaywallResultEvent event = fakeAnalytics.events.whereType<PaywallResultEvent>().single;
+          expect(event.durationMs, 2400);
+        },
+      );
+
+      test('real Stopwatch keeps counting when app lifecycle pauses during native PaywallActivity', () async {
+        await installPaywall(
+          present: () async {
+            WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+            await Future<void>.delayed(const Duration(milliseconds: 35));
+            WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+            return 'CANCELLED';
+          },
+        );
+
+        final PaywallResultValue result = await orchestrator.present(
+          placement: PaywallPlacement.mainUpsell,
+          source: 'test',
+        );
+        await AnalyticsRuntime.instance.flush();
+
+        expect(result, PaywallResultValue.cancelled);
+        final PaywallResultEvent event = fakeAnalytics.events.whereType<PaywallResultEvent>().single;
+        expect(event.durationMs, greaterThanOrEqualTo(20));
+      });
+    });
+
     test('tells the user when no paywall can be shown', () async {
       final result = await orchestrator.present(placement: PaywallPlacement.lowBalance, source: 'test');
       final AppLocalizations messages = await loadAppLocalizations(WidgetsBinding.instance.platformDispatcher.locale);
@@ -1175,8 +1286,46 @@ void main() {
         await pumpUntil(tester, () => result != null);
         expect(toasts, <String>['Your payment is pending. Pro unlocks when the payment goes through.']);
         expect(result, PaywallResultValue.paymentPending);
+        await AnalyticsRuntime.instance.flush();
+        expect(
+          fakeAnalytics.events.whereType<TrialTimelineActionEvent>().last.action,
+          TrialTimelineActionValue.paymentPending,
+        );
         await tester.pumpAndSettle();
         expect(find.byType(TrialTimelinePage), findsNothing);
+
+        // Trial purchase cancellation logs purchase_cancelled and timeline dwell excludes background pauses.
+        DateTime timelineNow = DateTime.utc(2026, 6, 1, 12);
+        orchestrator.dwellClock = () => timelineNow;
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          purchaseException: PlatformException(code: '${PurchasesErrorCode.purchaseCancelledError.index}'),
+          present: () async => 'CANCELLED',
+        );
+        final int actionsBeforeCancel = fakeAnalytics.events.whereType<TrialTimelineActionEvent>().length;
+        result = null;
+        unawaited(orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'test').then((v) => result = v));
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        timelineNow = timelineNow.add(const Duration(milliseconds: 1000));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        timelineNow = timelineNow.add(const Duration(milliseconds: 4000));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        timelineNow = timelineNow.add(const Duration(milliseconds: 500));
+        await tester.tap(find.text('Start 7-day free trial'));
+        await pumpUntil(
+          tester,
+          () => fakeAnalytics.events.whereType<TrialTimelineActionEvent>().length > actionsBeforeCancel,
+        );
+        final TrialTimelineActionEvent cancelAction = fakeAnalytics.events.whereType<TrialTimelineActionEvent>().last;
+        expect(cancelAction.action, TrialTimelineActionValue.purchaseCancelled);
+        expect(cancelAction.durationMs, 1500);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        await pumpUntil(tester, () => result != null);
+        await AnalyticsRuntime.instance.flush();
+        expect(result, PaywallResultValue.cancelled);
+        expect(fakeAnalytics.events.whereType<PaywallResultEvent>().last.durationMs, 1500);
+        orchestrator.dwellClock = null;
 
         purchaseCalls = 0;
         await installPaywall(

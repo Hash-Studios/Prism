@@ -809,8 +809,10 @@ class _DownloadButtonState extends State<DownloadButton> {
     final int missing = prompt.missing;
     final int? adsLeft = prompt.adsRemaining;
     final String adState = !prompt.adsAllowed ? 'disabled' : (adsLeft != null && adsLeft <= 0 ? 'limit' : 'none');
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
+      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.economyNotEnoughCoins,
       cost: prompt.cost,
       message: (int sheetMissing) {
@@ -833,6 +835,10 @@ class _DownloadButtonState extends State<DownloadButton> {
         CoinGateOption(label: context.l10n.economyUpgradeToPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 
@@ -991,14 +997,20 @@ class _DownloadButtonState extends State<DownloadButton> {
           );
           if (!mounted) return CoinGateChoice.cancel;
           if (originalAccess && actualPrompt.canSpend) {
-            return await showCoinGateSheet<CoinGateChoice>(
-                  context,
-                  title: context.l10n.economyDownload,
-                  cost: actualPrompt.cost,
-                  message: (_) => context.l10n.economyDownloadCost(context.l10n.economyDownload, actualPrompt.cost),
-                  options: [CoinGateOption(label: context.l10n.economyDownload, value: CoinGateChoice.spend)],
-                ) ??
-                CoinGateChoice.cancel;
+            bool tappedGetCoins = false;
+            final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
+              context,
+              onGetCoins: () => tappedGetCoins = true,
+              title: context.l10n.economyDownload,
+              cost: actualPrompt.cost,
+              message: (_) => context.l10n.economyDownloadCost(context.l10n.economyDownload, actualPrompt.cost),
+              options: [CoinGateOption(label: context.l10n.economyDownload, value: CoinGateChoice.spend)],
+            );
+            if (tappedGetCoins) {
+              if (mounted) openCoinGateGetCoins(context);
+              return CoinGateChoice.getCoins;
+            }
+            return choice ?? CoinGateChoice.cancel;
           }
           return _chooseLowBalanceAction(actualPrompt);
         },

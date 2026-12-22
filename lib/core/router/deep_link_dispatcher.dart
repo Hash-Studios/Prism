@@ -282,6 +282,7 @@ class DeepLinkDispatcher {
               _ => EventResultValue.failure,
             },
             reason: reason,
+            isRetry: isRetry ? true : null,
           ),
         );
       }
@@ -324,6 +325,7 @@ class DeepLinkDispatcher {
       );
       if (route == null && resolution.isNetwork && action is ShortCodeIntent && !isRetry && onRetryNeeded != null) {
         _deferred.add((action, source));
+        _record(DeepLinkDeferredEvent(targetType: targetType, source: source));
         onRetryNeeded!(action, source);
         final l10n = await loadDeviceAppLocalizations();
         toasts.info(l10n.appLinkRetryWhenOnline);
