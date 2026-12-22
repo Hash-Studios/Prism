@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_audience_sync.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/analytics_route_observer.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -54,6 +55,7 @@ import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/launch_link_buffer.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/short_link_retry.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
@@ -314,7 +316,15 @@ Future<void> main() async {
 
       PlatformDispatcher.instance.onError = (Object error, StackTrace stackTrace) {
         logger.e('Uncaught platform error', tag: 'PlatformError', error: error, stackTrace: stackTrace);
-        unawaited(analytics.track(const AppErrorEvent(errorSource: 'platform_dispatcher')));
+        unawaited(
+          analytics.track(
+            AppErrorEvent(
+              errorSource: 'platform_dispatcher',
+              errorType: analyticsErrorCode(error),
+              screenName: AnalyticsRouteObserver.activeScreenName,
+            ),
+          ),
+        );
         return true;
       };
       installFlutterFrameworkErrorHandler();
@@ -506,7 +516,15 @@ Future<void> main() async {
     },
     (obj, stacktrace) {
       logger.e('Uncaught zone error', tag: 'ZoneError', error: obj, stackTrace: stacktrace);
-      unawaited(analytics.track(const AppErrorEvent(errorSource: 'zone')));
+      unawaited(
+        analytics.track(
+          AppErrorEvent(
+            errorSource: 'zone',
+            errorType: analyticsErrorCode(obj),
+            screenName: AnalyticsRouteObserver.activeScreenName,
+          ),
+        ),
+      );
     },
   );
 }
@@ -1105,7 +1123,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     AnalyticsRouteObserver.sharedTracker.reset();
     _appRouter = AppRouter();
     _routerConfig = _appRouter.config(
-      deepLinkTransformer: (uri) async => _deepLinkParser.transform(uri),
+      deepLinkTransformer: (uri) async => transformAndRecordIncomingDeepLink(_deepLinkParser, uri),
       deepLinkBuilder: _routerDeepLinkBuilder,
       navigatorObservers: () => [
         ...AnalyticsRuntime.buildNavigatorObservers(),

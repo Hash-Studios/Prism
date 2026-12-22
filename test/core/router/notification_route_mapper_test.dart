@@ -271,7 +271,14 @@ void main() {
         NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'wall', 'report_id': 'r1'}),
         PushKindValue.moderation,
       );
-      expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'announcement'}), isNull);
+      expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'announcement'}), PushKindValue.general);
+      for (final String featureRoute in <String>['home', 'ai', 'rewards', 'creator_stats', 'wrapped', 'challenge']) {
+        expect(
+          NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': featureRoute}),
+          PushKindValue.feature,
+          reason: featureRoute,
+        );
+      }
       expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{}), isNull);
       expect(
         NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'home', 'push_kind': 'win_back'}),

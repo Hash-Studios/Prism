@@ -530,6 +530,8 @@ enums:
       - rejection
       - win_back
       - drop
+      - general
+      - feature
   - name: immersive_toggle_source
     dart_type: ImmersiveToggleSourceValue
     values:
@@ -695,6 +697,72 @@ enums:
       - remove
       - background
       - tab_switch
+  - name: account_delete_fail_reason
+    dart_type: AccountDeleteFailReasonValue
+    values:
+      - wrong_account
+      - requires_recent_login
+      - error
+  - name: sign_in_prompt_result
+    dart_type: SignInPromptResultValue
+    values:
+      - signed_in
+      - dismissed
+      - cancelled
+      - failed
+  - name: session_ended_action
+    dart_type: SessionEndedActionValue
+    values:
+      - re_sign_in
+      - continue_guest
+      - dismissed
+  - name: trial_timeline_action
+    dart_type: TrialTimelineActionValue
+    values:
+      - continue_trial
+      - see_all_plans
+      - closed
+      - purchase_cancelled
+      - payment_pending
+      - error
+  - name: manage_subscription_result
+    dart_type: ManageSubscriptionResultValue
+    values:
+      - opened
+      - failed
+  - name: coin_gate_choice_value
+    dart_type: CoinGateChoiceValue
+    values:
+      - spend
+      - watch_ad
+      - upgrade
+      - get_coins
+      - dismissed
+      - cancel
+      - proceed
+  - name: store_update_prompt_action
+    dart_type: StoreUpdatePromptActionValue
+    values:
+      - update
+      - dismissed
+  - name: ota_skip_reason
+    dart_type: OtaSkipReasonValue
+    values:
+      - low_data_mode
+  - name: onboarding_step_action
+    dart_type: OnboardingStepActionValue
+    values:
+      - next
+      - skip
+      - back
+      - complete
+  - name: remote_config_status
+    dart_type: RemoteConfigStatusValue
+    values:
+      - fresh
+      - fetched
+      - timeout
+      - fetch_failed
 
 events:
   - id: content_report_submit
@@ -879,6 +947,10 @@ events:
         key: rc_or_fallback
         type: enum
         enum: RcOrFallbackValue
+      - name: offering_id
+        key: offering_id
+        type: string
+        required: false
   - id: paywall_result
     fields:
       - name: source
@@ -914,6 +986,10 @@ events:
       - name: error
         key: error
         type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
         required: false
   - id: subscription_trigger_low_balance
     fields:
@@ -1816,6 +1892,10 @@ events:
       - name: subscribed_to_wotd
         key: subscribed_to_wotd
         type: bool
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
   - id: wotd_viewed
     fields:
       - name: wall_id
@@ -2041,6 +2121,10 @@ events:
         key: reason
         type: enum
         enum: AnalyticsReasonValue
+        required: false
+      - name: is_retry
+        key: is_retry
+        type: bool
         required: false
   - id: invite_share_tapped
     fields:
@@ -2275,6 +2359,10 @@ events:
       - name: platform
         key: platform
         type: string
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
   - id: first_wallpaper_used
     fields:
       - name: method
@@ -2292,12 +2380,20 @@ events:
       - name: total_elapsed_ms
         key: total_elapsed_ms
         type: int
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
   - id: taste_quiz_started
     fields:
       - name: source
         key: source
         type: enum
         enum: TasteQuizSource
+      - name: total_rounds
+        key: total_rounds
+        type: int
+        required: false
   - id: taste_quiz_round_picked
     fields:
       - name: source
@@ -2314,6 +2410,14 @@ events:
       - name: wild_card
         key: wild_card
         type: bool
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: total_rounds
+        key: total_rounds
+        type: int
+        required: false
   - id: taste_quiz_skipped
     fields:
       - name: source
@@ -2323,12 +2427,28 @@ events:
       - name: round_index
         key: round_index
         type: int
+      - name: total_rounds
+        key: total_rounds
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: taste_quiz_completed
     fields:
       - name: source
         key: source
         type: enum
         enum: TasteQuizSource
+      - name: rounds_completed
+        key: rounds_completed
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
   - id: taste_quiz_retake_opened
   - id: badge_earned
     fields:
@@ -2344,6 +2464,14 @@ events:
       - name: error_source
         key: error_source
         type: string
+      - name: error_type
+        key: error_type
+        type: string
+        required: false
+      - name: screen_name
+        key: screen_name
+        type: string
+        required: false
   - id: quick_tile_add_requested
     fields:
       - name: tile
@@ -2457,6 +2585,10 @@ events:
       - name: trigger
         key: trigger
         type: string
+      - name: session_number
+        key: session_number
+        type: int
+        required: false
   - id: rate_prompt_result
     fields:
       - name: result
@@ -2680,6 +2812,19 @@ events:
       - name: step
         key: step
         type: string
+      - name: step_index
+        key: step_index
+        type: int
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: action
+        key: action
+        type: enum
+        enum: OnboardingStepActionValue
+        required: false
   - id: folder_created
     fields:
       - name: source
@@ -4281,3 +4426,480 @@ events:
         key: next_screen_name
         type: string
         required: false
+  - id: account_delete_started
+    fields:
+      - name: is_premium
+        key: is_premium
+        type: bool
+  - id: account_delete_cancelled
+    fields:
+      - name: stage
+        key: stage
+        type: string
+  - id: account_delete_failed
+    fields:
+      - name: reason
+        key: reason
+        type: enum
+        enum: AccountDeleteFailReasonValue
+  - id: account_delete_completed
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: sign_in_prompt_shown
+    fields:
+      - name: trigger_source
+        key: trigger_source
+        type: string
+  - id: sign_in_prompt_result
+    fields:
+      - name: trigger_source
+        key: trigger_source
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: SignInPromptResultValue
+      - name: auth_method
+        key: auth_method
+        type: enum
+        enum: AuthMethodValue
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+  - id: session_ended_shown
+    fields:
+      - name: guest_allowed
+        key: guest_allowed
+        type: bool
+  - id: session_ended_action
+    fields:
+      - name: action
+        key: action
+        type: enum
+        enum: SessionEndedActionValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: username_claim_result
+    fields:
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+      - name: initial
+        key: initial
+        type: bool
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+  - id: profile_saved
+    fields:
+      - name: fields_changed
+        key: fields_changed
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+  - id: trial_timeline_action
+    fields:
+      - name: source
+        key: source
+        type: string
+      - name: placement
+        key: placement
+        type: string
+      - name: product_id
+        key: product_id
+        type: string
+      - name: action
+        key: action
+        type: enum
+        enum: TrialTimelineActionValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+  - id: manage_subscription_tapped
+    fields:
+      - name: source
+        key: source
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: ManageSubscriptionResultValue
+  - id: purchase_restore_failed
+    fields:
+      - name: error_code
+        key: error_code
+        type: string
+  - id: coin_operation_failed
+    fields:
+      - name: source_tag
+        key: source_tag
+        type: string
+      - name: error_code
+        key: error_code
+        type: string
+  - id: coin_gate_shown
+    fields:
+      - name: action
+        key: action
+        type: enum
+        enum: CoinSpendAction
+      - name: phase
+        key: phase
+        type: string
+      - name: cost
+        key: cost
+        type: int
+      - name: balance
+        key: balance
+        type: int
+      - name: can_watch_ad
+        key: can_watch_ad
+        type: bool
+  - id: coin_gate_choice
+    fields:
+      - name: action
+        key: action
+        type: enum
+        enum: CoinSpendAction
+      - name: choice
+        key: choice
+        type: enum
+        enum: CoinGateChoiceValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: phase
+        key: phase
+        type: string
+        required: false
+      - name: cost
+        key: cost
+        type: int
+        required: false
+      - name: balance
+        key: balance
+        type: int
+        required: false
+      - name: missing
+        key: missing
+        type: int
+        required: false
+      - name: can_watch_ad
+        key: can_watch_ad
+        type: bool
+        required: false
+      - name: ads_remaining
+        key: ads_remaining
+        type: int
+        required: false
+      - name: source_tag
+        key: source_tag
+        type: string
+        required: false
+  - id: share_sheet_opened
+    fields:
+      - name: source_context
+        key: source_context
+        type: string
+      - name: format
+        key: format
+        type: enum
+        enum: ShareFormatValue
+      - name: has_instagram
+        key: has_instagram
+        type: bool
+      - name: has_computer_link
+        key: has_computer_link
+        type: bool
+  - id: share_sheet_dismissed
+    fields:
+      - name: source_context
+        key: source_context
+        type: string
+      - name: format
+        key: format
+        type: enum
+        enum: ShareFormatValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+  - id: share_format_changed
+    fields:
+      - name: source_context
+        key: source_context
+        type: string
+      - name: from_format
+        key: from_format
+        type: enum
+        enum: ShareFormatValue
+      - name: to_format
+        key: to_format
+        type: enum
+        enum: ShareFormatValue
+  - id: share_card_render_failed
+    fields:
+      - name: source_context
+        key: source_context
+        type: string
+      - name: format
+        key: format
+        type: enum
+        enum: ShareFormatValue
+      - name: error_type
+        key: error_type
+        type: string
+        required: false
+  - id: store_update_prompt_shown
+    fields:
+      - name: current_version
+        key: current_version
+        type: string
+        required: false
+  - id: store_update_prompt_action
+    fields:
+      - name: action
+        key: action
+        type: enum
+        enum: StoreUpdatePromptActionValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: ota_download_skipped
+    fields:
+      - name: reason
+        key: reason
+        type: enum
+        enum: OtaSkipReasonValue
+      - name: patch_number
+        key: patch_number
+        type: int
+  - id: changelog_opened
+    fields:
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+        required: false
+      - name: full_link_tapped
+        key: full_link_tapped
+        type: bool
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+  - id: deep_link_deferred
+    fields:
+      - name: target_type
+        key: target_type
+        type: enum
+        enum: TargetTypeValue
+      - name: source
+        key: source
+        type: enum
+        enum: DeepLinkSourceValue
+  - id: not_found_viewed
+    fields:
+      - name: path
+        key: path
+        type: string
+        required: false
+  - id: connectivity_changed
+    fields:
+      - name: online
+        key: online
+        type: bool
+      - name: offline_duration_ms
+        key: offline_duration_ms
+        type: int
+        required: false
+  - id: offline_asset_limit_hit
+    fields:
+      - name: limit_kind
+        key: limit_kind
+        type: string
+      - name: limit_value
+        key: limit_value
+        type: int
+  - id: content_report_opened
+    fields:
+      - name: content_type
+        key: content_type
+        type: string
+  - id: content_report_dismissed
+    fields:
+      - name: content_type
+        key: content_type
+        type: string
+      - name: had_reason
+        key: had_reason
+        type: bool
+      - name: duration_ms
+        key: duration_ms
+        type: int
+  - id: startup_bootstrap_completed
+    fields:
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: is_obsolete
+        key: is_obsolete
+        type: bool
+      - name: is_firebase_ready
+        key: is_firebase_ready
+        type: bool
+        required: false
+      - name: remote_config_status
+        key: remote_config_status
+        type: enum
+        enum: RemoteConfigStatusValue
+        required: false
+  - id: old_version_viewed
+    fields:
+      - name: current_version
+        key: current_version
+        type: string
+      - name: apk_offered
+        key: apk_offered
+        type: bool
+  - id: old_version_update_tapped
+    fields:
+      - name: current_version
+        key: current_version
+        type: string
+  - id: onboarding_step_viewed
+    fields:
+      - name: step_id
+        key: step_id
+        type: string
+      - name: step_index
+        key: step_index
+        type: int
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
+  - id: onboarding_step_exited
+    fields:
+      - name: step_id
+        key: step_id
+        type: string
+      - name: step_index
+        key: step_index
+        type: int
+      - name: action
+        key: action
+        type: enum
+        enum: OnboardingStepActionValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+  - id: onboarding_step_abandoned
+    fields:
+      - name: step_id
+        key: step_id
+        type: string
+      - name: step_index
+        key: step_index
+        type: int
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: reason
+        key: reason
+        type: string
+      - name: is_guest
+        key: is_guest
+        type: bool
+        required: false
+  - id: onboarding_error_shown
+    fields:
+      - name: step_id
+        key: step_id
+        type: string
+      - name: error_type
+        key: error_type
+        type: string
+      - name: is_retry
+        key: is_retry
+        type: bool
+        required: false
+  - id: taste_quiz_abandoned
+    fields:
+      - name: source
+        key: source
+        type: enum
+        enum: TasteQuizSource
+      - name: rounds_completed
+        key: rounds_completed
+        type: int
+      - name: total_rounds
+        key: total_rounds
+        type: int
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: phase
+        key: phase
+        type: string
+  - id: deep_link_input_opened
+    fields:
+      - name: workflow
+        key: workflow
+        type: string
+  - id: deep_link_input_submitted
+    fields:
+      - name: workflow
+        key: workflow
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: EventResultValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: cancelled
+        key: cancelled
+        type: bool
+  - id: tune_feed_saved
+    fields:
+      - name: interests_count
+        key: interests_count
+        type: int
+      - name: feed_mix
+        key: feed_mix
+        type: string
+      - name: hide_ai
+        key: hide_ai
+        type: bool
+      - name: result
+        key: result
+        type: enum
+        enum: BinaryResultValue
+      - name: duration_ms
+        key: duration_ms
+        type: int

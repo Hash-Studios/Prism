@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_profile_sync.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/account/username_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/profile_links.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -375,6 +378,12 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         toasts.success(l10n.coreProfileUpdated);
       }
 
+      final String fieldsChanged = (<String>[
+        if (optimisticBio != null) 'bio',
+        if (optimisticLinks != null) 'links',
+        if (optimisticName != null) 'name',
+      ]..sort()).join(',');
+
       unawaited(() async {
         try {
           if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
@@ -385,9 +394,21 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
             sourceTag: 'profile.edit.save',
           );
           if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
+          unawaited(
+            analytics.track(ProfileSavedEvent(fieldsChanged: fieldsChanged, result: BinaryResultValue.success)),
+          );
           unawaited(CoinsService.instance.maybeAwardProfileCompletion());
         } catch (e) {
           logger.d(e.toString());
+          unawaited(
+            analytics.track(
+              ProfileSavedEvent(
+                fieldsChanged: fieldsChanged,
+                result: BinaryResultValue.failure,
+                errorCode: analyticsErrorCode(e),
+              ),
+            ),
+          );
           if (identical(app_state.prismUser, user) && user.id == ownerId) {
             // Roll back only keys written by this save whose current value still matches our optimistic value.
             if (optimisticName != null && user.name == optimisticName) {
@@ -417,6 +438,15 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       }());
       return;
     }
+
+    final String fieldsChanged = (<String>[
+      if (bioEdit) 'bio',
+      if (_cover != null && coverEdit) 'cover',
+      if (linkEdit) 'links',
+      if (nameEdit && nameController.text.isNotEmpty) 'name',
+      if (_pfp != null && pfpEdit) 'photo',
+      if (needsUsernameClaim) 'username',
+    ]..sort()).join(',');
 
     setState(() => isLoading = true);
     try {
@@ -466,6 +496,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       await app_state.persistPrismUser();
       if (!ownsSession()) return;
 
+      unawaited(analytics.track(ProfileSavedEvent(fieldsChanged: fieldsChanged, result: BinaryResultValue.success)));
       unawaited(CoinsService.instance.maybeAwardProfileCompletion());
       if (mounted && ownsSession()) {
         Navigator.pop(context);
@@ -473,6 +504,15 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       }
     } catch (e) {
       logger.d(e.toString());
+      unawaited(
+        analytics.track(
+          ProfileSavedEvent(
+            fieldsChanged: fieldsChanged,
+            result: BinaryResultValue.failure,
+            errorCode: analyticsErrorCode(e),
+          ),
+        ),
+      );
       if (ownsSession()) toasts.error(l10n.coreProfileSaveFailed);
     } finally {
       if (mounted) setState(() => isLoading = false);

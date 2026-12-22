@@ -1059,8 +1059,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final String? userId = authenticatedUserId;
     if (userId == null) return;
     final bool premium = app_state.prismUser.premium;
+    unawaited(analytics.track(AccountDeleteStartedEvent(isPremium: premium)));
     final bool? ok = await showPrismSheet<bool>(
       context,
+      routeName: 'delete_account_confirm_sheet',
       builder: (sheetContext) => PrismSheetBody(
         title: sheetContext.l10n.accountDeleteYourAccountQuestion,
         message: sheetContext.l10n.accountDeleteAccountConfirmation,
@@ -1098,14 +1100,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: sheetContext.l10n.accountManageSubscription,
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
-                onPressed: _openManageSubscription,
+                onPressed: () => openManageSubscription(context.l10n, source: 'delete_account_sheet'),
               ),
             ],
           ],
         ),
       ),
     );
-    if (ok != true || !mounted || authenticatedUserId != userId) return;
+    if (ok != true) {
+      unawaited(analytics.track(const AccountDeleteCancelledEvent(stage: 'confirm_sheet')));
+      return;
+    }
+    if (!mounted || authenticatedUserId != userId) return;
     await _deleteAccount(userId);
   }
 
@@ -1115,6 +1121,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     unawaited(
       showPrismSheet<void>(
         context,
+        routeName: 'delete_account_progress_sheet',
         barrierDismissible: false,
         swipeDismissible: false,
         useRootNavigator: true,

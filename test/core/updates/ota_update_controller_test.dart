@@ -145,6 +145,11 @@ void main() {
     expect(updater.checkCalls, 1);
     expect(updater.downloadCalls, 0);
     expect(eventsNamed('ota_update_available'), hasLength(1));
+    expect(eventsNamed('ota_download_skipped'), hasLength(1));
+    expect(eventsNamed('ota_download_skipped').single.toWireParameters(), <String, Object?>{
+      'reason': 'low_data_mode',
+      'patch_number': 0,
+    });
     expect(eventsNamed('ota_download_done'), isEmpty);
   });
 

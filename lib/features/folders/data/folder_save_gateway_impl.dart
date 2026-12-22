@@ -395,6 +395,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     pendingDownloadLink: wall.identity,
     premiumBypass: premiumBypass,
     refundOnFailure: refundOnFailure,
+    trackPromptAnalytics: false,
     onPaid: onPaid,
   );
 

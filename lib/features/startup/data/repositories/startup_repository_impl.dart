@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
@@ -40,7 +41,7 @@ const Duration remoteConfigReleaseMinimumFetchInterval = Duration(hours: 12);
 /// whether it touches the network. The splash skips the wait while the last fetch is fresh. Otherwise it waits at most
 /// [fetchBudget] for fresh values; a slow fetch keeps running and activates on its own.
 @visibleForTesting
-Future<void> prepareRemoteConfig(
+Future<RemoteConfigStatusValue> prepareRemoteConfig(
   FirebaseRemoteConfig remoteConfig, {
   required bool release,
   Duration fetchBudget = remoteConfigFetchBudget,
@@ -93,12 +94,17 @@ Future<void> prepareRemoteConfig(
   unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
   HomeFit.notifyOnActivation(fetch);
   MetaAdsFlag.notifyOnActivation(fetch);
-  if (fresh) return;
+  if (fresh) return RemoteConfigStatusValue.fresh;
   try {
     await fetch.timeout(fetchBudget);
+    return RemoteConfigStatusValue.fetched;
+  } on TimeoutException catch (error) {
+    logger.w('Remote Config fetch timed out; using cached values.', tag: 'StartupRepository', error: error);
+    return RemoteConfigStatusValue.timeout;
   } catch (error) {
     // Offline, throttled or slow: keep the defaults and last activated values instead of failing startup.
     logger.w('Remote Config fetch failed; using cached values.', tag: 'StartupRepository', error: error);
+    return RemoteConfigStatusValue.fetchFailed;
   }
 }
 
@@ -116,6 +122,9 @@ class StartupRepositoryImpl implements StartupRepository {
   // which happens in the background after runApp(). Injecting it here would cause
   // the DI factory to call Firebase.instance before Firebase is ready.
   // Instead, it is accessed lazily inside bootstrap() after awaiting FirebaseInit.readyFuture.
+
+  static bool? lastFirebaseReady;
+  static RemoteConfigStatusValue? lastRemoteConfigStatus;
 
   StartupConfigEntity? _currentConfig;
 
@@ -136,6 +145,7 @@ class StartupRepositoryImpl implements StartupRepository {
   Future<Result<StartupConfigEntity>> bootstrap() async {
     // Wait for Firebase (started in background from main()) before touching RemoteConfig.
     final bool firebaseReady = await FirebaseInit.waitUntilReady();
+    lastFirebaseReady = firebaseReady;
 
     final FirebaseRemoteConfig? remoteConfig = firebaseReady ? FirebaseInit.remoteConfigIfInitialized : null;
 
@@ -153,17 +163,20 @@ class StartupRepositoryImpl implements StartupRepository {
     try {
       if (remoteConfig != null) {
         try {
-          await PerformanceProbe.measure(
+          lastRemoteConfigStatus = await PerformanceProbe.measure(
             'startup',
             'remote_config',
             () => prepareRemoteConfig(remoteConfig, release: kReleaseMode).timeout(remoteConfigFetchBudget),
           );
         } on TimeoutException {
+          lastRemoteConfigStatus = RemoteConfigStatusValue.timeout;
           logger.w('Remote Config preparation timed out; using locally activated values.', tag: 'StartupRepository');
         } catch (error) {
+          lastRemoteConfigStatus = RemoteConfigStatusValue.fetchFailed;
           logger.w('Remote Config preparation failed; using local defaults.', tag: 'StartupRepository', error: error);
         }
       } else {
+        lastRemoteConfigStatus = RemoteConfigStatusValue.fetchFailed;
         logger.w('Firebase not ready; using hardcoded default config values.', tag: 'StartupRepository');
       }
 

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
@@ -131,6 +133,7 @@ Future<void> showShareSheet(
 }) {
   return showPrismSheet<void>(
     context,
+    routeName: 'share_sheet',
     builder: (_) => ShareSheet(
       content: _shareSafe(content),
       ready: ready?.then((ShareCardContent? content) => content == null ? null : _shareSafe(content)),
@@ -214,6 +217,9 @@ class _ShareSheetState extends State<ShareSheet> {
   bool _ownerInvalidated = false;
   Uri? _resolvedComputerLink;
   Future<Uri?>? _watchedComputerLink;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _openedTracked = false;
+  bool _acted = false;
 
   bool get _ownerSessionValid =>
       !_ownerInvalidated &&
@@ -228,6 +234,9 @@ class _ShareSheetState extends State<ShareSheet> {
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     final String? ownerUserId = widget.ownerUserId;
     if (ownerUserId != null) {
       _ownerInvalidated = !app_state.prismUser.loggedIn || app_state.prismUser.id != ownerUserId;
@@ -275,11 +284,40 @@ class _ShareSheetState extends State<ShareSheet> {
     } catch (error, stackTrace) {
       logger.w('Instagram availability check failed', error: error, stackTrace: stackTrace);
     }
-    if (mounted && available) setState(() => _instagram = true);
+    if (!mounted) return;
+    if (available) setState(() => _instagram = true);
+    _trackSheetOpened();
+  }
+
+  void _trackSheetOpened() {
+    if (_openedTracked) return;
+    _openedTracked = true;
+    unawaited(
+      analytics.track(
+        ShareSheetOpenedEvent(
+          sourceContext: widget.sourceContext,
+          format: _format.analytics,
+          hasInstagram: _instagram,
+          hasComputerLink: (_content.computerLink ?? _resolvedComputerLink) != null,
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    if (!_acted) {
+      unawaited(
+        analytics.track(
+          ShareSheetDismissedEvent(
+            sourceContext: widget.sourceContext,
+            format: _format.analytics,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     unawaited(_ownerSessionSubscription?.cancel());
     _pages.dispose();
     if (_busy == null) _deleteRenders();
@@ -324,6 +362,15 @@ class _ShareSheetState extends State<ShareSheet> {
           })
           .onError((Object error, StackTrace stackTrace) {
             _failedRenders.add(format);
+            unawaited(
+              analytics.track(
+                ShareCardRenderFailedEvent(
+                  sourceContext: widget.sourceContext,
+                  format: format.analytics,
+                  errorType: analyticsErrorCode(error),
+                ),
+              ),
+            );
             Error.throwWithStackTrace(error, stackTrace);
           }),
     );
@@ -350,7 +397,7 @@ class _ShareSheetState extends State<ShareSheet> {
 
   Future<void> _run(ShareTargetValue target, Future<bool> Function() action) async {
     if (!_ownerSessionValid) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    if (!await requireSignedInAction(context, triggerSource: 'share_sheet.${widget.sourceContext}') || !mounted) return;
     if (!_ownerSessionValid) return;
     if (_busy != null) return;
     _actionUserId = app_state.prismUser.id;
@@ -371,6 +418,7 @@ class _ShareSheetState extends State<ShareSheet> {
         _deleteRenders();
       }
     }
+    if (done) _acted = true;
     if (done && _ownerSessionValid) widget.onTargetDone?.call(target);
     if (done && mounted) Navigator.of(context).maybePop();
   }
@@ -510,8 +558,21 @@ class _ShareSheetState extends State<ShareSheet> {
               controller: _pages,
               itemCount: _formats.length,
               onPageChanged: (int index) {
+                final ShareCardFormat previous = _format;
+                final ShareCardFormat next = _formats[index];
                 PrismHaptics.selection();
-                setState(() => _format = _formats[index]);
+                setState(() => _format = next);
+                if (next != previous) {
+                  unawaited(
+                    analytics.track(
+                      ShareFormatChangedEvent(
+                        sourceContext: widget.sourceContext,
+                        fromFormat: previous.analytics,
+                        toFormat: next.analytics,
+                      ),
+                    ),
+                  );
+                }
               },
               itemBuilder: (BuildContext context, int index) {
                 final ShareCardFormat format = _formats[index];
@@ -564,12 +625,15 @@ class _ShareSheetState extends State<ShareSheet> {
                     icon: Icons.computer_rounded,
                     label: l10n.coreShareOpenOnComputer,
                     busy: false,
-                    onTap: () => showOpenOnComputerSheet(
-                      context,
-                      link: computerLink,
-                      sourceContext: widget.sourceContext,
-                      copyText: widget.services.copyText,
-                    ),
+                    onTap: () {
+                      _acted = true;
+                      showOpenOnComputerSheet(
+                        context,
+                        link: computerLink,
+                        sourceContext: widget.sourceContext,
+                        copyText: widget.services.copyText,
+                      );
+                    },
                   ),
                 _ShareTarget(
                   key: const ValueKey<ShareTargetValue>(ShareTargetValue.saveImage),

@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/deep_link_input/biz/deep_link_input_service.dart';
@@ -18,8 +23,39 @@ class DeepLinkInputPage extends StatefulWidget {
 
 class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
   final DeepLinkInputService _service = DeepLinkInputService();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   bool _choosing = false;
+  bool _resultTracked = false;
+  bool _hadFailure = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(DeepLinkInputOpenedEvent(workflow: widget.workflow.name)));
+  }
+
+  @override
+  void dispose() {
+    if (!_resultTracked) {
+      _resultTracked = true;
+      unawaited(
+        analytics.track(
+          DeepLinkInputSubmittedEvent(
+            workflow: widget.workflow.name,
+            result: _hadFailure ? EventResultValue.failure : EventResultValue.cancelled,
+            durationMs: _dwell.finish(),
+            cancelled: !_hadFailure,
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
+    super.dispose();
+  }
 
   Future<void> _chooseImage() async {
     if (_choosing) return;
@@ -27,11 +63,11 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
       _choosing = true;
       _error = null;
     });
+    PageRouteInfo? destination;
     try {
-      final PageRouteInfo? destination = await _service.chooseDestination(widget.workflow);
-      if (!mounted) return;
-      if (destination != null) await context.router.replace<void>(destination);
+      destination = await _service.chooseDestination(widget.workflow);
     } catch (_) {
+      _hadFailure = true;
       if (mounted) {
         PrismHaptics.error();
         setState(() => _error = context.l10n.deepLinkInputGalleryError);
@@ -39,6 +75,21 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
     } finally {
       if (mounted) setState(() => _choosing = false);
     }
+    if (!mounted || destination == null) return;
+    if (!_resultTracked) {
+      _resultTracked = true;
+      unawaited(
+        analytics.track(
+          DeepLinkInputSubmittedEvent(
+            workflow: widget.workflow.name,
+            result: EventResultValue.navigated,
+            durationMs: _dwell.finish(),
+            cancelled: false,
+          ),
+        ),
+      );
+    }
+    await context.router.replace<void>(destination);
   }
 
   @override

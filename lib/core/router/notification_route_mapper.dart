@@ -64,6 +64,8 @@ class NotificationRouteMapper {
       'wall_of_the_day' => PushKindValue.wotd,
       'drops' || 'place' => PushKindValue.drop,
       'content_report' => PushKindValue.moderation,
+      'home' || 'ai' || 'rewards' || 'creator_stats' || 'wrapped' || 'challenge' => PushKindValue.feature,
+      'announcement' => PushKindValue.general,
       _ => null,
     };
   }

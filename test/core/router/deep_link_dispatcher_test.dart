@@ -733,6 +733,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(await first, DeepLinkDispatchResult.deferred);
     expect(results(), isEmpty);
+    expect(events.whereType<DeepLinkDeferredEvent>(), hasLength(1));
+    expect(events.whereType<DeepLinkDeferredEvent>().single.source, DeepLinkSourceValue.push);
     final second = dispatcher.openAction(retry!.$1, source: retry!.$2, isRetry: true);
     await tester.pumpAndSettle();
     expect(await second, DeepLinkDispatchResult.navigated);
@@ -740,6 +742,7 @@ void main() {
     expect(events.whereType<DeepLinkResolvedEvent>(), hasLength(2));
     expect(results(), hasLength(1));
     expect(results().single.source, DeepLinkSourceValue.push);
+    expect(results().single.isRetry, isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 

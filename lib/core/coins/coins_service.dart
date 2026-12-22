@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/authenticated_user.dart';
 import 'package:Prism/core/coins/coin_action.dart';
@@ -921,7 +922,12 @@ class CoinsService with WidgetsBindingObserver {
       if (error.code != 'failed-precondition') {
         rethrow;
       }
-      logCoinError(sourceTag: 'coins.transactions.fetch.missing_index_fallback', error: error, stackTrace: stackTrace);
+      logCoinError(
+        sourceTag: 'coins.transactions.fetch.missing_index_fallback',
+        error: error,
+        stackTrace: stackTrace,
+        recovered: true,
+      );
       final fallbackRows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
           collection: _txCollection,
@@ -3662,10 +3668,17 @@ class CoinsService with WidgetsBindingObserver {
           passUntil: _msToUtc(data['passUntil']),
         );
       } on FirebaseFunctionsException catch (error, stackTrace) {
-        logCoinError(sourceTag: '$sourceTag.callable', error: error, stackTrace: stackTrace);
         final bool retryable = error.code == 'deadline-exceeded' || error.code == 'unavailable';
+        final bool willRetry = retryable && attempt < attempts;
+        logCoinError(
+          sourceTag: '$sourceTag.callable',
+          error: error,
+          stackTrace: stackTrace,
+          recovered: willRetry,
+          attempt: attempt,
+        );
         mayHaveCommitted = mayHaveCommitted || retryable || error.code == 'internal';
-        if (retryable && attempt < attempts) continue;
+        if (willRetry) continue;
         return CoinMutationResult.noChange(
           balance: app_state.prismUser.coins,
           success: false,
@@ -3894,14 +3907,34 @@ class CoinsService with WidgetsBindingObserver {
     analytics.track(CoinWatchAndDownloadUsedEvent(isPremiumContent: isPremiumContent, sourceTag: sourceTag));
   }
 
-  void logCoinError({required String sourceTag, required Object error, StackTrace? stackTrace}) {
+  bool _trackingCoinError = false;
+
+  void logCoinError({
+    required String sourceTag,
+    required Object error,
+    StackTrace? stackTrace,
+    bool recovered = false,
+    int? attempt,
+  }) {
     logger.e(
       'Coin service error',
       tag: 'Coins',
       error: error,
       stackTrace: stackTrace,
-      fields: <String, Object?>{'sourceTag': sourceTag},
+      fields: <String, Object?>{'sourceTag': sourceTag, if (attempt != null) 'attempt': attempt},
     );
+    if (recovered || _trackingCoinError) return;
+    _trackingCoinError = true;
+    try {
+      final String errorCode = analyticsErrorCode(error);
+      unawaited(
+        analytics.track(CoinOperationFailedEvent(sourceTag: sourceTag, errorCode: errorCode)).catchError((Object _) {}),
+      );
+    } catch (_) {
+      // Telemetry failures must never disrupt or recurse inside coin error logging.
+    } finally {
+      _trackingCoinError = false;
+    }
   }
 }
 

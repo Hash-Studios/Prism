@@ -439,8 +439,10 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   }
 
   Future<CoinGateChoice> _choosePremiumFilterAction(CoinGatePrompt prompt) async {
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
+      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.wallpaperFilterNeedCoins,
       cost: CoinPolicy.premiumFilter,
       message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
@@ -449,6 +451,10 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 

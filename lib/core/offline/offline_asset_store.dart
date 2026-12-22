@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:crypto/crypto.dart';
@@ -255,7 +257,10 @@ class OfflineAssetStore {
       return oldFile;
     }
     final sourceLength = await _validatedImageLength(suppliedFile);
-    if (sourceLength > maxRetainedBytes) throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    if (sourceLength > maxRetainedBytes) {
+      _trackLimitHit('bytes', maxRetainedBytes);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    }
     final records = await manifest.readAll();
     var retainedBytes = 0;
     var retainedCount = 0;
@@ -270,11 +275,15 @@ class OfflineAssetStore {
     final oldBytes = oldRecord?['bytes'];
     final replacingValid = oldFile != null && oldBytes is int && await _matchesRecord(oldFile, oldRecord!);
     if (!replacingValid && retainedCount >= maxRetainedAssets) {
+      _trackLimitHit('count', maxRetainedAssets);
       throw OfflineAssetStoreLimitException(maxRetainedBytes, reason: 'The retained asset count limit is full.');
     }
     final replacedBytes = replacingValid ? oldBytes : 0;
     final totalAfterSave = retainedBytes - replacedBytes + sourceLength;
-    if (totalAfterSave > maxRetainedBytes) throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    if (totalAfterSave > maxRetainedBytes) {
+      _trackLimitHit('bytes', maxRetainedBytes);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    }
 
     final assets = await _assetsDirectory(create: true);
     final basename = '${_sourceId(source)}-${DateTime.now().microsecondsSinceEpoch}-${_fileId++}.asset';
@@ -318,6 +327,9 @@ class OfflineAssetStore {
         if (chunk.isEmpty) break;
         copied += chunk.length;
         if (copied > expectedLength || copied > maxRetainedBytes) {
+          if (copied > maxRetainedBytes) {
+            _trackLimitHit('bytes', maxRetainedBytes);
+          }
           throw OfflineAssetStoreLimitException(maxRetainedBytes);
         }
         await output.writeFrom(chunk);
@@ -536,6 +548,18 @@ class OfflineAssetStore {
   }
 
   static String _sourceId(String source) => sha256.convert(utf8.encode(source)).toString();
+
+  static void _trackLimitHit(String limitKind, int limitValue) {
+    try {
+      unawaited(
+        analytics
+            .track(OfflineAssetLimitHitEvent(limitKind: limitKind, limitValue: limitValue))
+            .catchError((Object _) {}),
+      );
+    } catch (_) {
+      // Telemetry never interferes with offline storage limits.
+    }
+  }
 }
 
 class _PendingRetain {
