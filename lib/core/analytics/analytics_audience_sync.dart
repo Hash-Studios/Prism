@@ -99,6 +99,9 @@ class AnalyticsAudienceSync {
   String _activeOwner = 'guest';
   bool _attached = false;
 
+  /// The last known device push permission. Most syncs do not read it, but an identity change must send it again.
+  String? _pushPermStatus;
+
   /// Goes up on every identity change. A sync that started for an earlier identity stops writing.
   int _identityGeneration = 0;
 
@@ -164,6 +167,7 @@ class AnalyticsAudienceSync {
     invalidate();
     _lastAnalytics = null;
     _activeOwner = 'guest';
+    _pushPermStatus = null;
     _inMemoryWallsUsedByOwner.clear();
   }
 
@@ -203,6 +207,7 @@ class AnalyticsAudienceSync {
     final AppAnalytics analytics = _analytics();
     final SettingsLocalDataSource? settings = _settings();
     _resetIfAnalyticsChanged(analytics);
+    _pushPermStatus = pushPermStatus ?? _pushPermStatus;
 
     if (ownerId != null) {
       final String next = _normalizeOwner(ownerId);
@@ -323,9 +328,9 @@ class AnalyticsAudienceSync {
     if (lowDataMode != null) {
       await set(AnalyticsUserProperty.lowDataMode, _boolWire(lowDataMode));
     }
-    if (pushPermStatus != null) {
-      // Belongs to the device, not the account, and the next account's sync may not read it.
-      await _setProperty(analytics, AnalyticsUserProperty.pushPermStatus, pushPermStatus);
+    if (_pushPermStatus != null) {
+      // Belongs to the device, not the account, so a sync that an identity change overtakes still sends it.
+      await _setProperty(analytics, AnalyticsUserProperty.pushPermStatus, _pushPermStatus);
     }
 
     // Retention Adoption (1)

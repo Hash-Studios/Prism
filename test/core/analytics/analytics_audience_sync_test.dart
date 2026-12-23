@@ -356,6 +356,18 @@ void main() {
       );
     });
 
+    test('an identity change re-sends the push permission, which most syncs do not read', () async {
+      await syncer.sync(ownerId: 'a', pushPermStatus: 'granted');
+      syncer.invalidate();
+      await syncer.sync(ownerId: 'b', themeMode: 'dark');
+      expect(
+        analytics.userProperties
+            .where((MapEntry<String, String?> entry) => entry.key == 'push_perm_status')
+            .map((MapEntry<String, String?> entry) => entry.value),
+        <String?>['granted', 'granted'],
+      );
+    });
+
     test('truncates long property values without splitting UTF-16 surrogate pairs', () async {
       final String valueWithEmojiAtBoundary = '${'a' * 35}🔥suffix';
       await syncer.sync(rankId: valueWithEmojiAtBoundary);
