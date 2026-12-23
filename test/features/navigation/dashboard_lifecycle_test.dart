@@ -294,6 +294,31 @@ void main() {
 
       expect(find.text('User search'), findsOneWidget);
       expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
+
+      // The page is still on top of the Search tab after a page over the dashboard closes.
+      final NavigatorState root = router.navigatorKey.currentState!;
+      unawaited(
+        root.push(
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: 'cover'),
+            builder: (_) => const Scaffold(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(AnalyticsRouteObserver.activeScreenName, 'cover');
+      root.pop();
+      await tester.pumpAndSettle();
+      expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
+
+      // The same holds after a visit to another tab.
+      final TabsRouter tabs = AutoTabsRouter.of(tester.element(find.text('User search')));
+      tabs.setActiveIndex(0);
+      await tester.pumpAndSettle();
+      expect(AnalyticsRouteObserver.activeScreenName, 'dashboard_home');
+      tabs.setActiveIndex(1);
+      await tester.pumpAndSettle();
+      expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
     });
   }
 }

@@ -47,6 +47,7 @@ class BufferedAppAnalytics implements AppAnalytics {
   BufferedAppAnalytics({this.capacity = 256, this.maxAge = const Duration(minutes: 2)}) : assert(capacity >= 32);
 
   static const int _maxRetainedProperties = 64;
+  static const String _oncePrefix = 'once:';
   static const Set<String> _nonExpiringEvents = <String>{'app_session_start', 'app_session_end'};
 
   final int capacity;
@@ -120,7 +121,7 @@ class BufferedAppAnalytics implements AppAnalytics {
   }
 
   /// Keeps the last write of each property between two other calls, so an identity change or a session boundary still
-  /// replays with the properties that were set before it.
+  /// replays with the properties that were set before it. A once-property keeps its first write.
   void _compactStateCalls() {
     final Set<String> seen = <String>{};
     final List<_BufferedCall> kept = <_BufferedCall>[];
@@ -129,7 +130,8 @@ class BufferedAppAnalytics implements AppAnalytics {
       if (key == null) {
         seen.clear();
       } else if (!seen.add(key)) {
-        continue;
+        if (!key.startsWith(_oncePrefix)) continue;
+        kept.removeAt(kept.lastIndexWhere((_BufferedCall later) => later.propertyKey == key));
       }
       kept.add(call);
     }
@@ -208,7 +210,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     return _enqueue(
       (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: name, value: value),
       expires: false,
-      propertyKey: 'once:$name',
+      propertyKey: '$_oncePrefix$name',
     );
   }
 
@@ -244,7 +246,7 @@ class _BufferedCall {
   final DateTime createdAt;
   final bool expires;
 
-  /// Set for a property write. A later write with the same key replaces it.
+  /// Set for a property write. Compaction keeps one write per key.
   final String? propertyKey;
 }
 

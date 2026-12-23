@@ -53,6 +53,7 @@ class AnalyticsScreenTracker {
       <Route<dynamic>, ({String screenName, String? screenClass})>{};
 
   NavigatorState? _rootNavigator;
+  Route<dynamic>? _nestedTopRoute;
   Route<dynamic>? _activeRootRoute;
   Route<dynamic>? _activeRoute;
   String? _currentScreenName;
@@ -102,18 +103,21 @@ class AnalyticsScreenTracker {
     if (trimmed.isEmpty) {
       return;
     }
-    final String normalizedName = _normalizer.normalizeScreenName(trimmed);
-    final String? normalizedClass = _nonEmptyOrNull(screenClass);
+    final ({String screenName, String? screenClass}) tab = (
+      screenName: _normalizer.normalizeScreenName(trimmed),
+      screenClass: _nonEmptyOrNull(screenClass),
+    );
 
     final Route<dynamic>? targetRoute = ownerRoute ?? _activeRootRoute ?? _activeRoute;
     if (targetRoute != null) {
-      _syntheticScreens[targetRoute] = (screenName: normalizedName, screenClass: normalizedClass);
+      _syntheticScreens[targetRoute] = tab;
     }
 
     if (ownerRoute != null && _activeRootRoute != null && !identical(_activeRootRoute, ownerRoute)) {
       return;
     }
 
+    final (screenName: String normalizedName, screenClass: String? normalizedClass) = _visibleTabScreen(tab);
     if (_currentScreenName == normalizedName && _currentScreenClass == normalizedClass && _dwellSession.isRunning) {
       return;
     }
@@ -165,6 +169,7 @@ class AnalyticsScreenTracker {
     _dwellSession.reset();
     _syntheticScreens.clear();
     _rootNavigator = null;
+    _nestedTopRoute = null;
     _activeRootRoute = null;
     _activeRoute = null;
     _currentScreenName = null;
@@ -176,6 +181,7 @@ class AnalyticsScreenTracker {
     _dwellSession.dispose();
     _syntheticScreens.clear();
     _rootNavigator = null;
+    _nestedTopRoute = null;
     _activeRootRoute = null;
     _activeRoute = null;
     _currentScreenName = null;
@@ -200,6 +206,8 @@ class AnalyticsScreenTracker {
     }
     final bool isRootRoute = navigator == null || identical(navigator, _rootNavigator);
 
+    if (!isRootRoute) _nestedTopRoute = route;
+
     if (identical(_activeRoute, route)) {
       if (isRootRoute) {
         _activeRootRoute = route;
@@ -214,7 +222,8 @@ class AnalyticsScreenTracker {
       _activeRoute = route;
       return;
     }
-    final ({String screenName, String? screenClass})? synthetic = _syntheticScreens[route] ?? tabLanding;
+    final ({String screenName, String? screenClass})? tab = _syntheticScreens[route];
+    final ({String screenName, String? screenClass})? synthetic = tab == null ? tabLanding : _visibleTabScreen(tab);
     final String? rawName = synthetic?.screenName ?? _resolveRouteName(route);
     if (rawName == null) {
       return;
@@ -245,6 +254,20 @@ class AnalyticsScreenTracker {
 
     _notifyScreenChanged(normalizedName);
     unawaited(onScreenView(screenName: normalizedName, screenClass: routeClass));
+  }
+
+  /// The page on top of [tab]'s nested navigator, or [tab] itself on its landing page. The nested stack stays while
+  /// another tab or a root page covers it, and no route callback runs when it shows again.
+  ({String screenName, String? screenClass}) _visibleTabScreen(({String screenName, String? screenClass}) tab) {
+    final Route<dynamic>? nested = _nestedTopRoute;
+    if (nested == null || !nested.isActive || _tabLandingScreens.containsKey(nested.settings.name)) return tab;
+    if (!_tabLandingScreens.values.any((landing) => landing.screenName == tab.screenName)) return tab;
+    final String? name = _resolveRouteName(nested);
+    if (name == null) return tab;
+    return (
+      screenName: _normalizer.normalizeScreenName(name),
+      screenClass: _nonEmptyOrNull(nested.runtimeType.toString()),
+    );
   }
 
   void _startDwellIfForeground() {
