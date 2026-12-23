@@ -79,6 +79,21 @@ WallpaperSearchPage _page(
   List<FeedItemEntity> prismResults = const <FeedItemEntity>[],
 }) => (provider: provider, results: results, prismResults: prismResults, isLocal: false);
 
+/// Moves the app through [states] in order. Flutter refuses a jump such as paused to resumed.
+void _lifecycle(WidgetTester tester, List<AppLifecycleState> states) =>
+    states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
+const List<AppLifecycleState> _toBackground = <AppLifecycleState>[
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+const List<AppLifecycleState> _toForeground = <AppLifecycleState>[
+  AppLifecycleState.hidden,
+  AppLifecycleState.inactive,
+  AppLifecycleState.resumed,
+];
+
 void main() {
   setUpFavouriteCounts();
   late _MockWallpaperSearchService service;
@@ -216,6 +231,27 @@ void main() {
     final List<SearchSessionEndedEvent> ended = analytics.events.whereType<SearchSessionEndedEvent>().toList();
     expect(ended, hasLength(2));
     expect(ended.last.abandonedZeroClick, isFalse);
+  });
+
+  testWidgets('a photo filter change after the app returns still tracks the empty state on screen', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byTooltip(en.searchByPhoto));
+    await settle(tester);
+    _lifecycle(tester, _toBackground);
+    _lifecycle(tester, _toForeground);
+    await settle(tester);
+    when(
+      () => service.searchByPhoto(any(), filters: any(named: 'filters')),
+    ).thenAnswer((_) async => (page: _page(const <FeedItemEntity>[]), query: 'sunset'));
+    await tester.tap(find.byTooltip(en.searchFiltersCount(0)));
+    await settleSheet(tester);
+    await tester.ensureVisible(find.text('Live'));
+    await tester.tap(find.text('Live'));
+    await tester.tap(find.text('Apply'));
+    await settleSheet(tester);
+
+    expect(find.text(en.searchPhotoNoMatches), findsOneWidget);
+    expect(analytics.events.whereType<SearchEmptyShownEvent>().single.fromPhoto, isTrue);
   });
 
   testWidgets('the search bar has a Search by photo button', (tester) async {

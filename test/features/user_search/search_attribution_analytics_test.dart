@@ -32,6 +32,21 @@ class _MockSearchDiscoveryBloc extends MockBloc<SearchDiscoveryEvent, SearchDisc
 
 class _MockSearchUsersUseCase extends Mock implements SearchUsersUseCase {}
 
+/// Moves the app through [states] in order. Flutter refuses a jump such as paused to resumed.
+void _lifecycle(WidgetTester tester, List<AppLifecycleState> states) =>
+    states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
+const List<AppLifecycleState> _toBackground = <AppLifecycleState>[
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+const List<AppLifecycleState> _toForeground = <AppLifecycleState>[
+  AppLifecycleState.hidden,
+  AppLifecycleState.inactive,
+  AppLifecycleState.resumed,
+];
+
 void main() {
   setUpFavouriteCounts();
 
@@ -157,6 +172,39 @@ void main() {
     expect(ended.last.abandonedZeroClick, isFalse);
     expect(analytics.events.whereType<SearchEmptyShownEvent>(), isEmpty, reason: 'the empty state never showed');
   });
+
+  for (final bool returns in <bool>[true, false]) {
+    testWidgets('a search that ends ${returns ? 'after the app returns' : 'in the background'} '
+        '${returns ? 'tracks' : 'does not track'} the empty state', (tester) async {
+      final Completer<WallpaperSearchPage> search = Completer<WallpaperSearchPage>();
+      when(() => service.search(any(), filters: any(named: 'filters'))).thenAnswer((_) => search.future);
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SearchScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text(curatedSearchTags.first));
+      await tester.pump();
+      _lifecycle(tester, _toBackground);
+      if (returns) _lifecycle(tester, _toForeground);
+      search.complete((
+        provider: SearchProviderValue.wallhaven,
+        results: const <FeedItemEntity>[],
+        prismResults: const <FeedItemEntity>[],
+        isLocal: false,
+      ));
+      await tester.pump();
+
+      expect(analytics.events.whereType<SearchEmptyShownEvent>(), hasLength(returns ? 1 : 0));
+    });
+  }
 
   test('UserSearchBloc tracks user_search_results_loaded with searchId for success and empty results', () async {
     final searchUsers = _MockSearchUsersUseCase();
