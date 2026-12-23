@@ -25,14 +25,15 @@ bool? currentFavouritePinState(BuildContext context, String key) {
 bool isFavouritePinned(BuildContext context, String key) =>
     context.read<FavouriteWallsBloc>().state.items.any((FavouriteWallEntity wall) => wall.key == key && wall.pinned);
 
-/// Pins the favourite with [key] to the top of Favourites, or unpins it, and tells the user how it went.
-Future<void> toggleFavouritePin(
+/// Pins the favourite with [key] to the top of Favourites, or unpins it, and tells the user how it went. Returns null
+/// when the user is not signed in or left.
+Future<FavouritePinOutcome?> toggleFavouritePin(
   BuildContext context,
   String key, {
   required bool pin,
   required FavouritePinSurfaceValue surface,
 }) async {
-  if (!await requireSignedInAction(context) || !context.mounted) return;
+  if (!await requireSignedInAction(context) || !context.mounted) return null;
   final AppLocalizations l10n = context.l10n;
   final FavouritePinOutcome outcome = await context.favouriteWallsAdapter(listen: false).setPinned(key, pinned: pin);
   switch (outcome) {
@@ -46,4 +47,5 @@ Future<void> toggleFavouritePin(
     case FavouritePinOutcome.failed:
       toasts.error(l10n.favouritePinFailed);
   }
+  return outcome;
 }

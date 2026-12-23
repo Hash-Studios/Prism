@@ -27,6 +27,9 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
   bool _choosing = false;
   bool _resultTracked = false;
   bool _hadFailure = false;
+
+  /// The router accepted no result yet. A dispose while this is true means the replacement took over.
+  bool _replacing = false;
   String? _error;
 
   @override
@@ -46,9 +49,13 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
         analytics.track(
           DeepLinkInputSubmittedEvent(
             workflow: widget.workflow.name,
-            result: _hadFailure ? EventResultValue.failure : EventResultValue.cancelled,
+            result: _replacing
+                ? EventResultValue.navigated
+                : _hadFailure
+                ? EventResultValue.failure
+                : EventResultValue.cancelled,
             durationMs: _dwell.finish(),
-            cancelled: !_hadFailure,
+            cancelled: !_replacing && !_hadFailure,
           ),
         ),
       );
@@ -63,9 +70,12 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
       _choosing = true;
       _error = null;
     });
-    PageRouteInfo? destination;
     try {
-      destination = await _service.chooseDestination(widget.workflow);
+      final PageRouteInfo? destination = await _service.chooseDestination(widget.workflow);
+      if (!mounted || destination == null) return;
+      _replacing = true;
+      // Completes when the destination closes, so a success reaches dispose first.
+      await context.router.replace<void>(destination);
     } catch (_) {
       _hadFailure = true;
       if (mounted) {
@@ -73,23 +83,9 @@ class _DeepLinkInputPageState extends State<DeepLinkInputPage> {
         setState(() => _error = context.l10n.deepLinkInputGalleryError);
       }
     } finally {
+      _replacing = false;
       if (mounted) setState(() => _choosing = false);
     }
-    if (!mounted || destination == null) return;
-    if (!_resultTracked) {
-      _resultTracked = true;
-      unawaited(
-        analytics.track(
-          DeepLinkInputSubmittedEvent(
-            workflow: widget.workflow.name,
-            result: EventResultValue.navigated,
-            durationMs: _dwell.finish(),
-            cancelled: false,
-          ),
-        ),
-      );
-    }
-    await context.router.replace<void>(destination);
   }
 
   @override

@@ -405,6 +405,23 @@ void main() {
       expect(events[1].online, isTrue);
       expect(events[1].offlineDurationMs, 12000);
     });
+
+    test('a drop reported while the app is inactive starts counting on resume', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(
+        httpClient: MockClient((http.Request _) async => http.Response('', 200)),
+        clock: () => now,
+        observeLifecycle: false,
+      );
+      addTearDown(service.dispose);
+      service.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      service.reportOffline();
+      now = now.add(const Duration(seconds: 40));
+      service.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      now = now.add(const Duration(seconds: 3));
+      await service.checkConnection(force: true);
+      expect(recorder.events.whereType<ConnectivityChangedEvent>().last.offlineDurationMs, 3000);
+    });
   });
 
   group('OnboardingV2Bloc analytics P0-1 / P1-3 / P2-6 / P2-12', () {
@@ -581,6 +598,49 @@ void main() {
       expect(exited.every((OnboardingStepExitedEvent e) => e.action == OnboardingStepActionValue.skip), isTrue);
     });
 
+    test('Skip during a guest Continue save completes onboarding only once', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      final Completer<void> saveGate = Completer<void>();
+      when(() => settingsLocalDataSource.set(any(), any())).thenAnswer((_) => saveGate.future);
+      final OnboardingV2Bloc bloc = buildBloc();
+      addTearDown(bloc.close);
+
+      bloc.add(const OnboardingV2Event.started());
+      await bloc.stream.firstWhere((OnboardingV2State s) => s.loadStatus == LoadStatus.success);
+      bloc.add(const OnboardingV2Event.guestBrowseStarted());
+      await bloc.stream.firstWhere((OnboardingV2State s) => s.step == OnboardingV2Step.interests);
+      for (final String interest in <String>['Nature', 'Space', 'Cars']) {
+        bloc.add(OnboardingV2Event.interestToggled(interest));
+      }
+      final Future<OnboardingV2State> saving = bloc.stream.firstWhere(
+        (OnboardingV2State s) => s.actionStatus == ActionStatus.inProgress,
+      );
+      bloc.add(const OnboardingV2Event.interestsConfirmed());
+      await saving;
+      bloc.add(const OnboardingV2Event.interestsSkipped());
+      await pumpEventQueue();
+      saveGate.complete();
+      await pumpEventQueue();
+
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
+      expect(recorder.events.whereType<OnboardingV2CompletedEvent>(), hasLength(1));
+    });
+
+    test('failures of a step the user left are recorded but not reported as shown', () async {
+      final OnboardingV2Bloc bloc = buildBloc();
+      addTearDown(bloc.close);
+      bloc.add(const OnboardingV2Event.started());
+      await bloc.stream.firstWhere((OnboardingV2State s) => s.step == OnboardingV2Step.interests);
+      bloc.add(const OnboardingV2Event.firstWallpaperActionCompleted(success: false, elapsedMs: 5));
+      bloc.add(const OnboardingV2Event.aiGenerationCompleted(imageUrl: null, thumbnailUrl: null));
+      await pumpEventQueue();
+
+      expect(recorder.events.whereType<OnboardingV2FirstWallpaperActionEvent>(), hasLength(1));
+      expect(recorder.events.whereType<OnboardingErrorShownEvent>(), isEmpty);
+    });
+
     test(
       'late first_wallpaper success after stepping back does not complete first_wallpaper or stop ai_generate',
       () async {
@@ -659,6 +719,33 @@ void main() {
       expect(choices.single.toWireParameters()['choice'], 'get_coins');
       expect(choices.single.sourceTag, 'filter.insufficient');
       expect(choices.single.missing, CoinSpendAction.premiumFilter.cost());
+    });
+
+    test('coin gate events carry the price that the sheet shows', () async {
+      CoinGatePrompt? shownPrompt;
+      await CoinGate(FakeCoinGatePort(balance: 0)).run(
+        CoinGateSpec(
+          action: CoinSpendAction.wallpaperDownload,
+          tags: const CoinGateTags(spend: 's', ad: 'a', insufficient: 'i'),
+          upsellSource: 'upsell',
+          upgradeSource: 'upgrade',
+          precheckBalance: true,
+          isMounted: () => true,
+          perform: () async => true,
+          resolvePrompt: (CoinGatePrompt prompt) => CoinGatePrompt(phase: prompt.phase, cost: 40, balance: 25),
+          choose: (CoinGatePrompt prompt) async {
+            shownPrompt = prompt;
+            return CoinGateChoice.cancel;
+          },
+        ),
+      );
+      await AnalyticsRuntime.instance.flush();
+
+      expect(shownPrompt?.cost, 40);
+      expect(recorder.events.whereType<CoinGateShownEvent>().single.cost, 40);
+      final CoinGateChoiceEvent choice = recorder.events.whereType<CoinGateChoiceEvent>().single;
+      expect(choice.cost, 40);
+      expect(choice.missing, 15);
     });
 
     testWidgets('original_access_prompt Get coins emits unified CoinSpendAction and one get_coins choice', (
@@ -763,6 +850,28 @@ void main() {
       expect(abandoned.durationMs, greaterThanOrEqualTo(0));
     });
 
+    testWidgets('a pick that lands while the app is inactive keeps the next round paused', (tester) async {
+      DateTime now = DateTime.utc(2026, 10, 28);
+      final TasteQuizBloc bloc = TasteQuizBloc(
+        plan: quizPlan(),
+        source: TasteQuizSource.onboarding,
+        tasteSignals: TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore())),
+        feed: quizFeed(),
+        clock: () => now,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      bloc.add(const TasteQuizEvent.picked(round: 0, side: QuizSide.left));
+      await tester.pump();
+      now = now.add(const Duration(seconds: 50));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      now = now.add(const Duration(seconds: 2));
+      bloc.add(const TasteQuizEvent.picked(round: 1, side: QuizSide.left));
+      await tester.pump();
+      await tester.runAsync(bloc.close);
+
+      expect(recorder.events.whereType<TasteQuizRoundPickedEvent>().last.durationMs, 2000);
+    });
+
     test('closing after completing in tuning or finished does not emit a false taste_quiz_abandoned', () async {
       final TasteSignalStore store = TasteSignalStore(SettingsLocalDataSource(InMemoryLocalStore()));
       final TasteQuizBloc bloc = TasteQuizBloc(
@@ -840,7 +949,29 @@ void main() {
       expect(submitted.single.cancelled, isTrue);
     });
 
-    testWidgets('throw from router.replace after pick does not emit a duplicate failure event', (tester) async {
+    testWidgets('an accepted replacement emits one navigated result when the page leaves', (tester) async {
+      picker.choose = () async => XFile('/picked/wallpaper.png');
+      final _DeepLinkInputTestRouter router = _DeepLinkInputTestRouter(DeepLinkInputWorkflow.wallpaperFilter);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+        ),
+      );
+      await settleInputPage(tester);
+      await tester.tap(find.text(AppLocalizationsEn().deepLinkInputChooseImage));
+      await settleInputPage(tester);
+      await AnalyticsRuntime.instance.flush();
+
+      expect(find.text('Destination'), findsOneWidget);
+      final DeepLinkInputSubmittedEvent submitted = recorder.events.whereType<DeepLinkInputSubmittedEvent>().single;
+      expect(submitted.result, EventResultValue.navigated);
+      expect(submitted.cancelled, isFalse);
+    });
+
+    testWidgets('a failed router.replace shows the error and emits one failure result', (tester) async {
       picker.choose = () async => XFile('/picked/wallpaper.png');
       final _DeepLinkInputTestRouter router = _DeepLinkInputTestRouter(
         DeepLinkInputWorkflow.editWall,
@@ -857,24 +988,20 @@ void main() {
       );
       await settleInputPage(tester);
 
-      final List<Object> caughtErrors = <Object>[];
-      await runZonedGuarded<Future<void>>(() async {
-        await tester.tap(find.text(AppLocalizationsEn().deepLinkInputChooseImage));
-        await settleInputPage(tester);
-      }, (Object error, StackTrace _) => caughtErrors.add(error));
+      await tester.tap(find.text(AppLocalizationsEn().deepLinkInputChooseImage));
+      await settleInputPage(tester);
+      expect(find.text(AppLocalizationsEn().deepLinkInputGalleryError), findsOneWidget);
 
       // Dispose the page after the failed replace() call.
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await AnalyticsRuntime.instance.flush();
 
-      expect(caughtErrors, hasLength(1));
-      expect(caughtErrors.single, isA<StateError>());
       final List<DeepLinkInputSubmittedEvent> submitted = recorder.events
           .whereType<DeepLinkInputSubmittedEvent>()
           .toList();
       expect(submitted, hasLength(1));
       expect(submitted.single.workflow, 'editWall');
-      expect(submitted.single.result, EventResultValue.navigated);
+      expect(submitted.single.result, EventResultValue.failure);
       expect(submitted.single.cancelled, isFalse);
     });
   });

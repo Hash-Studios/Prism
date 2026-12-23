@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -11,9 +13,11 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -23,6 +27,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
 import '../../support/in_memory_local_store.dart';
 
@@ -231,6 +236,51 @@ void main() {
     expect(events, isEmpty);
     await tester.pump(const Duration(seconds: 5));
   });
+
+  for (final (FavouritePinOutcome?, QuickActionResultValue) entry in <(FavouritePinOutcome?, QuickActionResultValue)>[
+    (FavouritePinOutcome.done, QuickActionResultValue.done),
+    (FavouritePinOutcome.limit, QuickActionResultValue.failed),
+    (null, QuickActionResultValue.cancelled),
+  ]) {
+    testWidgets('a pin that ends as ${entry.$1?.name ?? 'cancelled'} is reported as ${entry.$2.name}', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<FavouritePinOutcome?> outcome = Completer<FavouritePinOutcome?>();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Center(
+            child: SizedBox(
+              width: 160,
+              height: 240,
+              child: WallpaperQuickActionRegion(
+                item: _item,
+                surface: AnalyticsSurfaceValue.favouriteWallsGrid,
+                readIsPinned: () => false,
+                onTogglePin: () => outcome.future,
+                child: const PrismImageTile(url: ''),
+              ),
+            ),
+          ),
+        ),
+      );
+      final TestGesture gesture = await hold(tester);
+      await gesture.moveTo(tester.getCenter(find.bySemanticsLabel('Pin to top')));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(analytics.events.whereType<QuickActionSelectedEvent>(), isEmpty);
+      outcome.complete(entry.$1);
+      await tester.pump();
+      final QuickActionSelectedEvent event = analytics.events.whereType<QuickActionSelectedEvent>().single;
+      expect(event.result, entry.$2);
+      expect(event.surface, AnalyticsSurfaceValue.favouriteWallsGrid);
+    });
+  }
 
   testWidgets('share release uses the existing clipboard link flow and does not share the original URL', (
     tester,

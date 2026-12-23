@@ -118,6 +118,9 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   DateTime? _lastCheckedAt;
   final DwellTracker _offlineDwell;
   bool _isForeground = true;
+
+  /// Resumed, so the user can use the app. Narrower than [_isForeground], which also counts inactive.
+  bool _isActive = true;
   bool _observingLifecycle = false;
   bool _disposed = false;
 
@@ -195,7 +198,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
       if (!online) {
         if (!_offlineDwell.isActive) {
           _offlineDwell.start();
-          if (!_isForeground) {
+          if (!_isActive) {
             _offlineDwell.pause();
           }
         }
@@ -279,6 +282,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
       final AppLifecycleState? state = binding.lifecycleState;
       if (state != null) {
         _isForeground = _isForegroundState(state);
+        _isActive = state == AppLifecycleState.resumed;
       }
     } catch (_) {
       // WidgetsBinding is not initialized in pure Dart unit tests.
@@ -291,6 +295,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
+    _isActive = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.inactive) {
       _offlineDwell.pause();
       return;

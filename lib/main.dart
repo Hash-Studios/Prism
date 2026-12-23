@@ -677,7 +677,6 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   late final ShortLinkRetryScheduler _shortLinkRetry;
   SessionEndWatcher? _sessionWatcher;
   bool _coinSyncInFlight = false;
-  String? _economyRestoredForUserId;
   static const Duration _coinSyncCooldown = Duration(seconds: 30);
   DateTime? _lastCoinSyncAt;
 
@@ -793,10 +792,14 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       isPremium: session.premium,
       sourceTag: sourceTag,
     );
+    if (!mounted) return;
+    // The account can change during the await. The listener for the new session syncs that account.
+    final SessionEntity current = context.read<SessionBloc>().state.session;
+    if (current.loggedIn != session.loggedIn || current.userId != session.userId) return;
     await _syncAudienceFromAppState(
-      loggedInOverride: session.loggedIn,
-      userIdOverride: session.userId,
-      isPremiumOverride: session.premium,
+      loggedInOverride: current.loggedIn,
+      userIdOverride: current.userId,
+      isPremiumOverride: current.premium,
     );
   }
 
@@ -895,14 +898,15 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     }
 
     // Avoid sending zeroed startup/sign-in placeholders before the current user's economy finishes restoring.
-    final bool economyAvailable = !loggedIn || _economyRestoredForUserId == ownerId;
+    final bool economyAvailable = !loggedIn || CoinsService.instance.economyReadyUserId.value == ownerId;
     final int? streakDays = economyAvailable ? CoinsService.instance.streakNotifier.value.count : null;
     final int? coinBalance = economyAvailable ? CoinsService.instance.balanceNotifier.value : null;
     final String? rankId = economyAvailable ? CoinsService.instance.xpNotifier.value.rank.id : null;
     final bool knownPurchased =
         AnalyticsAudienceSync.instance.hasEverPurchasedFor(ownerId: ownerId) ||
-        (isPremium && app_state.prismUser.subscriptionTier != 'free') ||
-        PurchasesService.instance.activeTrial.value != null;
+        // A trial of the account that just signed out can still be active here, but the new owner is not premium.
+        (isPremium &&
+            (app_state.prismUser.subscriptionTier != 'free' || PurchasesService.instance.activeTrial.value != null));
     final bool? hasEverPurchased = knownPurchased ? true : null;
     final bool? isCreator = AnalyticsAudienceSync.instance.isCreatorFor(ownerId: ownerId) ? true : null;
 
@@ -911,6 +915,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       isPremium: isPremium,
       trialStatus: _resolveTrialStatus(),
       hasEverPurchased: hasEverPurchased,
+      clearHasEverPurchasedWhenUnknown: true,
       firstLaunchAt: firstLaunchAt,
       installSource: installSource,
       daysSinceInstall: daysSinceInstall,
@@ -946,7 +951,11 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
 
   void _onEconomyNotifierChanged() {
     final String currentUid = app_state.prismUser.id.trim();
-    if (!app_state.prismUser.loggedIn || currentUid.isEmpty || _economyRestoredForUserId != currentUid) return;
+    if (!app_state.prismUser.loggedIn ||
+        currentUid.isEmpty ||
+        CoinsService.instance.economyReadyUserId.value != currentUid) {
+      return;
+    }
     unawaited(_syncAudienceFromAppState());
   }
 
@@ -996,8 +1005,6 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       await CoinsService.instance.processPendingReferralIfEligible();
       await getIt<BadgeRepository>().check();
       _lastCoinSyncResume = DateTime.now();
-      _economyRestoredForUserId = userId;
-      unawaited(_syncAudienceFromAppState());
     } catch (error, stackTrace) {
       CoinsService.instance.logCoinError(sourceTag: 'coins.main.$sourceTag', error: error, stackTrace: stackTrace);
     } finally {
@@ -1046,13 +1053,17 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         return platformDeepLink.initial ? DeepLink.defaultPath : DeepLink.none;
       }
     } else {
-      AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.deepLink);
+      AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(platformDeepLink.uri));
     }
     unawaited(_deepLinkDispatcher.openUri(platformDeepLink.uri, source: DeepLinkSourceValue.appLinks));
     return platformDeepLink.initial ? DeepLink.defaultPath : DeepLink.none;
   }
 
   static bool _isShareIn(Uri uri) => SharedInbox.isShareLink(uri);
+
+  /// Android opens a share as a link too, so the link decides, not the platform.
+  static SessionEntrySourceValue _entrySourceOf(Uri uri) =>
+      _isShareIn(uri) ? SessionEntrySourceValue.shareIn : SessionEntrySourceValue.deepLink;
 
   /// Opens the share the iOS Share Extension left in the App Group. The system can drop the URL it hands over while
   /// Prism starts, so Prism also takes the share itself at start, on resume and when a share URL arrives.
@@ -1145,7 +1156,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       },
     );
     _launchLinks.drain((Uri link) {
-      AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.deepLink);
+      AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(link));
       unawaited(_deepLinkDispatcher.openUri(link, source: DeepLinkSourceValue.appLinks));
     });
     _shortLinkRetry = ShortLinkRetryScheduler(
@@ -1169,6 +1180,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().addListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.addListener(_onLowDataModeChanged);
+    CoinsService.instance.economyReadyUserId.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.xpNotifier.addListener(_onEconomyNotifierChanged);
@@ -1179,22 +1191,9 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     unawaited(SharedInbox().sweep().catchError((Object _) => 0));
     unawaited(_openPendingShare());
     unawaited(
-      CoinsService.instance
-          .restoreLocalEconomyForCurrentUser()
-          .then((_) {
-            final String uid = app_state.prismUser.id.trim();
-            if (app_state.prismUser.loggedIn && uid.isNotEmpty) {
-              _economyRestoredForUserId = uid;
-            }
-            unawaited(_syncAudienceFromAppState());
-          })
-          .catchError((Object error, StackTrace stackTrace) {
-            CoinsService.instance.logCoinError(
-              sourceTag: 'coins.main.local_restore',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }),
+      CoinsService.instance.restoreLocalEconomyForCurrentUser().catchError((Object error, StackTrace stackTrace) {
+        CoinsService.instance.logCoinError(sourceTag: 'coins.main.local_restore', error: error, stackTrace: stackTrace);
+      }),
     );
     unawaited(
       _restoreLoginStatus().catchError((Object error, StackTrace stackTrace) {
@@ -1239,9 +1238,12 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     FieldDiagnostics.onLifecycle(state);
-    AnalyticsSessionManager.instance.onLifecycleChanged(state);
+    final bool readsShareInbox = state == AppLifecycleState.resumed && defaultTargetPlatform == TargetPlatform.iOS;
+    AnalyticsSessionManager.instance.onLifecycleChanged(
+      state,
+      resumeIntents: readsShareInbox ? _openPendingShare() : null,
+    );
     if (state == AppLifecycleState.resumed) {
-      unawaited(_openPendingShare());
       unawaited(_syncAudienceFromAppState(includePushPermStatus: true));
       final now = DateTime.now();
       // The app can stay alive across days, so pick up a new Wall of the Day.
@@ -1299,6 +1301,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().removeListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.removeListener(_onLowDataModeChanged);
+    CoinsService.instance.economyReadyUserId.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.xpNotifier.removeListener(_onEconomyNotifierChanged);
@@ -1351,7 +1354,6 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
               previous.session.userId != current.session.userId ||
               previous.session.loggedIn != current.session.loggedIn,
           listener: (context, state) {
-            _economyRestoredForUserId = null;
             final ownerId = state.session.loggedIn && state.session.userId.trim().isNotEmpty
                 ? state.session.userId
                 : 'guest';

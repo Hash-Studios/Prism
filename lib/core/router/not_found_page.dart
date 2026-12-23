@@ -60,6 +60,9 @@ class NotFoundPage extends StatefulWidget {
     _lastIncomingPathAt = (clock ?? DateTime.now)();
   }
 
+  @visibleForTesting
+  static String? get lastIncomingPath => _lastIncomingPath;
+
   static String? _consumeIncomingPath({DateTime Function()? clock}) {
     final String? value = _lastIncomingPath;
     final DateTime? recordedAt = _lastIncomingPathAt;

@@ -85,6 +85,9 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
   OverlayEntry? _entry;
   LocalHistoryEntry? _history;
   WallpaperQuickAction? _hovered;
+
+  /// The callback of the item whose menu opened. The region can move to another item before the menu closes.
+  VoidCallback? _onCancelled;
   _HoldPhase _phase = _HoldPhase.idle;
   bool _reduceMotion = false;
   int? _pointer;
@@ -237,9 +240,9 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     }
     final bool wasCancelled = action == null && (_phase == _HoldPhase.open || _phase == _HoldPhase.entering);
     _phase = _HoldPhase.exiting;
-    if (wasCancelled) {
-      widget.onCancelled?.call();
-    }
+    final VoidCallback? onCancelled = _onCancelled;
+    _onCancelled = null;
+    if (wasCancelled) onCancelled?.call();
     _view = null;
     _viewGeometry = null;
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_routePointer);
@@ -378,6 +381,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     GestureBinding.instance.pointerRouter.addGlobalRoute(_routePointer);
     overlay.insert(_entry!);
     _phase = _reduceMotion ? _HoldPhase.open : _HoldPhase.entering;
+    _onCancelled = widget.onCancelled;
     widget.onOpened?.call(actions.length);
     _syncActiveListeners();
     setState(() {});

@@ -16,7 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// Opens the sheet that sets [item] as the day wall, the night wall, or the light and dark pair of its variants.
-Future<void> showDayNightPickSheet(BuildContext context, {required FeedItemEntity item, VariantGroup? variants}) async {
+/// Returns whether the user picked one.
+Future<bool> showDayNightPickSheet(BuildContext context, {required FeedItemEntity item, VariantGroup? variants}) async {
   final DayNightBloc bloc = context.read<DayNightBloc>();
   final AppLocalizations l10n = context.l10n;
   final DayNightWall wall = DayNightWall.fromFeedItem(item);
@@ -80,6 +81,7 @@ Future<void> showDayNightPickSheet(BuildContext context, {required FeedItemEntit
   if (pickedAction == null) {
     unawaited(analytics.track(DayNightPickSheetOutcomeEvent(itemId: item.id, action: 'dismissed')));
   }
+  return pickedAction != null;
 }
 
 class _DayNightRow extends StatelessWidget {

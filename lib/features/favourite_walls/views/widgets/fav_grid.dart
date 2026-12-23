@@ -520,14 +520,13 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           ? _tileImage(context, walls, index, wall, cs, dark, decodeHeight)
           : WallpaperQuickActionRegion(
               item: wall.toFeedItem(),
+              surface: AnalyticsSurfaceValue.favouriteWallsGrid,
               readIsPinned: () => isFavouritePinned(context, wall.key),
-              onTogglePin: () => unawaited(
-                toggleFavouritePin(
-                  context,
-                  wall.key,
-                  pin: !isFavouritePinned(context, wall.key),
-                  surface: FavouritePinSurfaceValue.library,
-                ),
+              onTogglePin: () => toggleFavouritePin(
+                context,
+                wall.key,
+                pin: !isFavouritePinned(context, wall.key),
+                surface: FavouritePinSurfaceValue.library,
               ),
               child: _tileImage(context, walls, index, wall, cs, dark, decodeHeight),
             ),

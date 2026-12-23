@@ -18,10 +18,16 @@ part 'paged_feed_state.j.dart';
 part 'paged_feed_bloc.j.freezed.dart';
 
 class _VisiblePageLoad {
-  const _VisiblePageLoad({required this.result, required this.page, this.partialPage});
+  const _VisiblePageLoad({required this.result, required this.page, this.partialPage, int? requestedPage})
+    : requestedPage = requestedPage ?? page;
 
   final Result<PersonalizedFeedPage> result;
+
+  /// The last page that loaded, so a retry asks for the one after it.
   final int page;
+
+  /// The last page asked for. After a failure this is the page that failed.
+  final int requestedPage;
   final PersonalizedFeedPage? partialPage;
 }
 
@@ -80,7 +86,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
       final Result<PersonalizedFeedPage> nextResult = await loadPage(page + 1);
       final PersonalizedFeedPage? next = nextResult.data;
       if (next == null) {
-        return _VisiblePageLoad(result: nextResult, page: page, partialPage: merged);
+        return _VisiblePageLoad(result: nextResult, page: page, partialPage: merged, requestedPage: page + 1);
       }
       page += 1;
       merged = PersonalizedFeedPage(
@@ -149,7 +155,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: failure,
           ),
         );
-        _trackLoad(EventResultValue.failure, loadMs, null, page: visiblePage.page);
+        _trackLoad(EventResultValue.failure, loadMs, null, page: visiblePage.requestedPage);
       },
     );
   }
@@ -211,7 +217,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           loadMs,
           null,
           sourceContextOverride: '${sourceContext}_more',
-          page: visiblePage.page,
+          page: visiblePage.requestedPage,
         );
       },
     );

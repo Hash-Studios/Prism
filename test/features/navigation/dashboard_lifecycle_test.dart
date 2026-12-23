@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/core/analytics/analytics_route_observer.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -47,10 +51,56 @@ class _Router extends AppRouter {
             initial: route == HomeTabRoute.name,
             page: PageInfo(
               route,
-              builder: (_) => route == HomeTabRoute.name
-                  ? HomeTabTickerMode(child: Scaffold(body: Text('Page $route')))
-                  : Scaffold(body: Text('Page $route')),
+              builder: (_) => switch (route) {
+                HomeTabRoute.name => HomeTabTickerMode(child: Scaffold(body: Text('Page $route'))),
+                // Search hosts a nested navigator, which pushes its own first route when the tab mounts.
+                SearchTabRoute.name => Navigator(
+                  observers: AnalyticsRuntime.buildNavigatorObservers(),
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'SearchRoute'),
+                    builder: (_) => Scaffold(body: Text('Page $route')),
+                  ),
+                ),
+                _ => Scaffold(body: Text('Page $route')),
+              },
             ),
+          ),
+      ],
+    ),
+  ];
+}
+
+/// The Search tab with its real nested stack, where a deep link can open user search without the landing page.
+class _NestedSearchRouter extends AppRouter {
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[
+    AutoRoute(
+      path: '/',
+      page: PageInfo(DashboardRoute.name, builder: (_) => const DashboardPage()),
+      children: <AutoRoute>[
+        AutoRoute(
+          path: 'home',
+          initial: true,
+          page: PageInfo(HomeTabRoute.name, builder: (_) => const Scaffold(body: Text('Home page'))),
+        ),
+        AutoRoute(
+          path: 'search',
+          page: PageInfo(SearchTabRoute.name, builder: (_) => const AutoRouter()),
+          children: <AutoRoute>[
+            AutoRoute(
+              path: '',
+              page: PageInfo(SearchRoute.name, builder: (_) => const Scaffold(body: Text('Search page'))),
+            ),
+            AutoRoute(
+              path: 'users',
+              page: PageInfo(UserSearchRoute.name, builder: (_) => const Scaffold(body: Text('User search'))),
+            ),
+          ],
+        ),
+        for (final String route in <String>[RewardsTabRoute.name, CollectionTabRoute.name])
+          AutoRoute(
+            path: route,
+            page: PageInfo(route, builder: (_) => Scaffold(body: Text(route))),
           ),
       ],
     ),
@@ -94,7 +144,7 @@ void main() {
       BlocProvider<CategoryFeedBloc>.value(
         value: categories,
         child: MaterialApp.router(
-          routerConfig: router.config(),
+          routerConfig: router.config(navigatorObservers: AnalyticsRuntime.buildNavigatorObservers),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
         ),
@@ -116,6 +166,7 @@ void main() {
     tabs.setActiveIndex(1);
     await tester.pump();
     expect(find.text('Page SearchTabRoute'), findsOneWidget);
+    expect(AnalyticsRouteObserver.activeScreenName, 'dashboard_search');
     void expectPageFullyOpaque(String routeName) {
       final Finder fades = find.ancestor(of: find.text('Page $routeName'), matching: find.byType(FadeTransition));
       for (final Element fade in fades.evaluate()) {
@@ -176,4 +227,73 @@ void main() {
     verifyNever(() => categories.add(const CategoryFeedEvent.started()));
     verifyNever(() => notifications.add(const InAppNotificationsEvent.started()));
   });
+
+  for (final bool searchMounted in <bool>[false, true]) {
+    testWidgets('a user search link keeps its screen name (search tab mounted: $searchMounted)', (tester) async {
+      final notifications = _Notifications();
+      final categories = _Categories();
+      final badges = _Badges();
+      final unseen = ValueNotifier<List<EarnedBadge>>(<EarnedBadge>[]);
+      when(() => notifications.state).thenReturn(InAppNotificationsState.initial());
+      when(() => categories.state).thenReturn(CategoryFeedState.initial());
+      when(() => badges.unseen).thenReturn(unseen);
+      getIt.registerSingleton<InAppNotificationsBloc>(notifications);
+      getIt.registerSingleton<BadgeRepository>(badges);
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      getIt.registerSingleton<OtaUpdateController>(
+        OtaUpdateController(
+          updater: ShorebirdCodePushUpdater(track: () => 'stable'),
+          settings: settings,
+          analytics: FakeAppAnalytics(),
+          release: () => (version: '3.14.0', build: '353'),
+        ),
+      );
+      app_state.prismUser = constants.createGuestPrismUser()
+        ..id = 'test-user'
+        ..loggedIn = true;
+      AnalyticsRouteObserver.sharedTracker.reset();
+      final router = _NestedSearchRouter();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        router.dispose();
+        unseen.dispose();
+        await getIt.reset();
+        app_state.prismUser = constants.createGuestPrismUser();
+      });
+      await tester.pumpWidget(
+        BlocProvider<CategoryFeedBloc>.value(
+          value: categories,
+          child: MaterialApp.router(
+            routerConfig: router.config(navigatorObservers: AnalyticsRuntime.buildNavigatorObservers),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (searchMounted) {
+        final tabs = AutoTabsRouter.of(tester.element(find.text('Home page')));
+        tabs.setActiveIndex(1);
+        await tester.pumpAndSettle();
+        expect(AnalyticsRouteObserver.activeScreenName, 'dashboard_search');
+        tabs.setActiveIndex(0);
+        await tester.pumpAndSettle();
+      }
+
+      unawaited(
+        router.navigate(
+          const DashboardRoute(
+            children: <PageRouteInfo>[
+              SearchTabRoute(children: <PageRouteInfo>[UserSearchRoute()]),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('User search'), findsOneWidget);
+      expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
+    });
+  }
 }

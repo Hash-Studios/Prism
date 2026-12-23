@@ -3991,16 +3991,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             preview: ClipRRect(borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)), child: image),
             readIsPinned: () => _favouritePinState(entity),
             variants: state.variants,
-            onTogglePin: () {
+            surface: AnalyticsSurfaceValue.wallpaperScreen,
+            onTogglePin: () async {
               final bool? pinned = _favouritePinState(entity);
-              if (pinned == null) return;
-              unawaited(
-                toggleFavouritePin(
-                  context,
-                  favouriteKey(entity.source, entity.id),
-                  pin: !pinned,
-                  surface: FavouritePinSurfaceValue.detail,
-                ),
+              if (pinned == null) return null;
+              return toggleFavouritePin(
+                context,
+                favouriteKey(entity.source, entity.id),
+                pin: !pinned,
+                surface: FavouritePinSurfaceValue.detail,
               );
             },
             child: _cardSemantics(

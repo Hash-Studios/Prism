@@ -63,6 +63,11 @@ void main() {
     expect(restarted.value.hiddenTabs, <NavTab>{NavTab.search});
   });
 
+  test('an unreadable saved feed tab counts as none', () async {
+    await SettingsLocalDataSource(store).set('layout.feed_tab', 7);
+    expect(newStore().savedFeedTab, isNull);
+  });
+
   test('signed out update saves on the device and writes nothing to the account', () async {
     final LayoutPrefsStore layout = newStore();
 

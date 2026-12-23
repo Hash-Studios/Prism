@@ -338,11 +338,14 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   int _visibleItemCountForChip(HomeFeedChip chip) => switch (chip) {
     HomeFeedChip.forYou => _memoVisibleItems.length,
-    HomeFeedChip.trending => _trending.state.walls.length,
-    HomeFeedChip.latest => _latest?.state.items.length ?? 0,
-    HomeFeedChip.following => _following?.state.items.length ?? 0,
-    HomeFeedChip.popular => _popular?.state.items.length ?? 0,
+    HomeFeedChip.trending => TrendingChipSliver.visibleWalls(_trending.state, showAi: _showAi).length,
+    HomeFeedChip.latest => _visiblePagedCount(_latest),
+    HomeFeedChip.following => _visiblePagedCount(_following),
+    HomeFeedChip.popular => _visiblePagedCount(_popular),
   };
+
+  int _visiblePagedCount(PagedFeedBloc? bloc) =>
+      bloc == null ? 0 : AiContentFilter.filterFeedItems(bloc.state.items, showAi: _showAi).length;
 
   void _recordFeedItemOpened() {
     _chipTtfoMs ??= _chipDwell.elapsedMs;

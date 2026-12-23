@@ -363,6 +363,13 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(measuredTaps, <(String, bool)>[('wotd', true)]);
+
+        // The scoreboard function rejects these kinds, and a rejected kind blocks the reports queued with it.
+        mapper
+          ..trackPushOpened(<String, dynamic>{'route': 'home'})
+          ..trackPushOpened(<String, dynamic>{'route': 'announcement'});
+        await Future<void>.delayed(Duration.zero);
+        expect(measuredTaps, hasLength(1));
       } finally {
         NotificationRouteMapper.onMeasuredTap = null;
       }

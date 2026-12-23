@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
@@ -671,6 +672,16 @@ void main() {
     );
     expect(results().map((event) => event.result), everyElement(EventResultValue.failure));
     expect(results().map((event) => event.targetType), everyElement(TargetTypeValue.unknown));
+  });
+
+  testWidgets('a failed link replaces the path recorded for an earlier platform link', (tester) async {
+    await mount(tester);
+    NotFoundPage.recordIncomingPath('/downloads');
+    addTearDown(() => NotFoundPage.recordIncomingPath(null));
+    final result = dispatcher.openUri(Uri.parse('prism://nowhere/42'), source: DeepLinkSourceValue.inApp);
+    await tester.pumpAndSettle();
+    expect(await result, DeepLinkDispatchResult.failure);
+    expect(NotFoundPage.lastIncomingPath, '/nowhere');
   });
 
   testWidgets('a malformed push URL still opens its legacy metadata destination', (tester) async {

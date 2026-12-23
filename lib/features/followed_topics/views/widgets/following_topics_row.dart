@@ -56,8 +56,11 @@ class _FollowingRowState extends State<_FollowingRow> with WidgetsBindingObserve
     if (state == AppLifecycleState.resumed) unawaited(_store.refresh());
   }
 
-  void _trackSeenIfNeeded(List<FollowedTopic> topics) {
+  /// Home stays mounted behind other tabs and pages. Reading both values here rebuilds the row when it shows again.
+  void _trackSeenIfNeeded(BuildContext context, List<FollowedTopic> topics) {
     if (_seenTracked || topics.isEmpty) return;
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    if (!visible) return;
     _seenTracked = true;
     final int newDotCount = topics.where(_store.hasNew).length;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -76,7 +79,7 @@ class _FollowingRowState extends State<_FollowingRow> with WidgetsBindingObserve
       builder: (context, _) {
         final List<FollowedTopic> topics = _store.topics;
         if (topics.isEmpty) return const SizedBox.shrink();
-        _trackSeenIfNeeded(topics);
+        _trackSeenIfNeeded(context, topics);
         return _Row(topics: topics, store: _store);
       },
     );

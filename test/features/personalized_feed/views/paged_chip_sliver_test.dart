@@ -1,3 +1,4 @@
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -39,7 +40,13 @@ class _FailingAiSettingStore extends InMemoryLocalStore {
   }
 }
 
-class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {}
+class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {
+  @override
+  AnalyticsSurfaceValue get surface => AnalyticsSurfaceValue.homeLatestGrid;
+
+  @override
+  String get sourceContext => 'home_latest_grid';
+}
 
 FeedItemEntity _aiItem(String id) => FeedItemEntity.prism(
   id: id,
