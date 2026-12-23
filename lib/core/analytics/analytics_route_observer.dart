@@ -54,6 +54,9 @@ class AnalyticsScreenTracker {
 
   NavigatorState? _rootNavigator;
   Route<dynamic>? _nestedTopRoute;
+
+  /// Set while the report of a tab with a nested page waits for the end of the frame.
+  Object? _pendingTabReport;
   Route<dynamic>? _activeRootRoute;
   Route<dynamic>? _activeRoute;
   String? _currentScreenName;
@@ -117,7 +120,37 @@ class AnalyticsScreenTracker {
       return;
     }
 
-    final (screenName: String normalizedName, screenClass: String? normalizedClass) = _visibleTabScreen(tab);
+    _pendingTabReport = null;
+    if (_visibleTabScreen(tab) != tab) {
+      _reportTabAfterFrame(tab, ownerRoute: ownerRoute, exitAction: exitAction);
+      return;
+    }
+    _reportTab(tab, ownerRoute: ownerRoute, exitAction: exitAction);
+  }
+
+  /// Reports what [tab] shows at the end of the frame. A link or a tag search that opens the tab closes its nested page
+  /// in the same frame, so that page is never on screen.
+  void _reportTabAfterFrame(
+    ({String screenName, String? screenClass}) tab, {
+    required Route<dynamic>? ownerRoute,
+    required ScreenExitActionValue exitAction,
+  }) {
+    final Object pending = _pendingTabReport = Object();
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!identical(_pendingTabReport, pending)) return;
+        _pendingTabReport = null;
+        _reportTab(_visibleTabScreen(tab), ownerRoute: ownerRoute, exitAction: exitAction);
+      })
+      ..ensureVisualUpdate();
+  }
+
+  void _reportTab(
+    ({String screenName, String? screenClass}) visible, {
+    required Route<dynamic>? ownerRoute,
+    required ScreenExitActionValue exitAction,
+  }) {
+    final (screenName: String normalizedName, screenClass: String? normalizedClass) = visible;
     if (_currentScreenName == normalizedName && _currentScreenClass == normalizedClass && _dwellSession.isRunning) {
       return;
     }
@@ -170,6 +203,7 @@ class AnalyticsScreenTracker {
     _syntheticScreens.clear();
     _rootNavigator = null;
     _nestedTopRoute = null;
+    _pendingTabReport = null;
     _activeRootRoute = null;
     _activeRoute = null;
     _currentScreenName = null;
@@ -182,6 +216,7 @@ class AnalyticsScreenTracker {
     _syntheticScreens.clear();
     _rootNavigator = null;
     _nestedTopRoute = null;
+    _pendingTabReport = null;
     _activeRootRoute = null;
     _activeRoute = null;
     _currentScreenName = null;
@@ -191,6 +226,7 @@ class AnalyticsScreenTracker {
 
   void _trackRoute(Route<dynamic>? route, {required ScreenExitActionValue exitAction}) {
     if (route == null) {
+      _pendingTabReport = null;
       _emitDwellIfEligible(exitAction: exitAction, nextScreenName: null);
       _activeRootRoute = null;
       _activeRoute = null;
@@ -206,7 +242,10 @@ class AnalyticsScreenTracker {
     }
     final bool isRootRoute = navigator == null || identical(navigator, _rootNavigator);
 
-    if (!isRootRoute) _nestedTopRoute = route;
+    if (!isRootRoute) {
+      _nestedTopRoute = route;
+      if (_pendingTabReport != null) return;
+    }
 
     if (identical(_activeRoute, route)) {
       if (isRootRoute) {
@@ -215,6 +254,7 @@ class AnalyticsScreenTracker {
       return;
     }
 
+    _pendingTabReport = null;
     final ({String screenName, String? screenClass})? tabLanding = isRootRoute
         ? null
         : _tabLandingScreens[route.settings.name];
@@ -223,7 +263,13 @@ class AnalyticsScreenTracker {
       return;
     }
     final ({String screenName, String? screenClass})? tab = _syntheticScreens[route];
-    final ({String screenName, String? screenClass})? synthetic = tab == null ? tabLanding : _visibleTabScreen(tab);
+    if (isRootRoute && tab != null && _visibleTabScreen(tab) != tab) {
+      _activeRootRoute = route;
+      _activeRoute = route;
+      _reportTabAfterFrame(tab, ownerRoute: route, exitAction: exitAction);
+      return;
+    }
+    final ({String screenName, String? screenClass})? synthetic = tab ?? tabLanding;
     final String? rawName = synthetic?.screenName ?? _resolveRouteName(route);
     if (rawName == null) {
       return;

@@ -84,6 +84,8 @@ void main() {
         'apostrophe': "open failed: '/Users/Jane's Mac/wall.jpg'",
         'possessive': "open failed: '/Users/Jane Doe/artists'-work.jpg'",
         'before_extension': "open failed: '/Users/Jane Doe/artists'.jpg'.",
+        'closing_before_hyphen': "open failed: '/Users/Jane Doe/wall.jpg'- denied",
+        'closing_before_word': "open failed: '/Users/Jane Doe/wall.jpg'.Try again",
         'windows': r"open failed: 'C:\Users\Jane Doe\wall.jpg'",
         'route': "open failed: '/users/my profile'",
         'nested': '''{error: "open failed: '/Users/Jane Doe/wall.jpg'"}''',
@@ -96,6 +98,8 @@ void main() {
       expect(params['apostrophe'], "open failed: 'local_file'");
       expect(params['possessive'], "open failed: 'local_file'");
       expect(params['before_extension'], "open failed: 'local_file'.");
+      expect(params['closing_before_hyphen'], "open failed: 'local_file'- denied");
+      expect(params['closing_before_word'], "open failed: 'local_file'.Try again");
       expect(params['windows'], "open failed: 'local_file'");
       expect(params['route'], "open failed: '/users/my profile'");
       expect(params['nested'], '''{error: "open failed: 'local_file'"}''');

@@ -27,6 +27,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -325,8 +326,9 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   Future<void> _saveProfile() async {
     final PrismUsersV2 user = app_state.prismUser;
     final String ownerId = user.id;
-    bool sameAccount() => identical(app_state.prismUser, user) && user.id == ownerId;
-    bool ownsSession() => mounted && sameAccount();
+    // A session refresh can replace the user object of the same account, so compare the id.
+    bool sameAccount() => app_state.prismUser.id == ownerId;
+    bool ownsSession() => mounted && identical(app_state.prismUser, user) && user.id == ownerId;
     final AppLocalizations l10n = context.l10n;
     if (usernameEdit && available != true) {
       toasts.error(l10n.coreChooseUsername);
@@ -453,30 +455,33 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       if (needsUsernameClaim) 'username',
     ]..sort()).join(',');
 
+    // True from the username claim until the write of the other edits. If the panel closes in that time, the other edits
+    // are gone and only the username is saved.
+    bool onlyUsernameSaved = false;
+    void trackUsernameSaved() {
+      if (!onlyUsernameSaved || !sameAccount()) return;
+      unawaited(analytics.track(const ProfileSavedEvent(fieldsChanged: 'username', result: BinaryResultValue.success)));
+    }
+
     setState(() => isLoading = true);
     try {
       final Map<String, dynamic> updates = <String, dynamic>{};
       if (needsUsernameClaim) {
         final String claimed = await UsernameService.instance.claim(usernameController.text);
         if (!sameAccount()) return;
-        user.username = claimed;
+        app_state.prismUser.username = claimed;
         await app_state.persistPrismUser();
         if (!sameAccount()) return;
-        if (!mounted) {
-          // The panel closed, so the other edits are gone. The username is saved.
-          unawaited(
-            analytics.track(const ProfileSavedEvent(fieldsChanged: 'username', result: BinaryResultValue.success)),
-          );
-          return;
-        }
+        onlyUsernameSaved = true;
+        if (!mounted) return trackUsernameSaved();
       }
       if (_pfp != null && pfpEdit) {
         updates['profilePhoto'] = await _uploadImage(_pfp!, minWidth: 400, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) return trackUsernameSaved();
       }
       if (_cover != null && coverEdit) {
         updates['coverPhoto'] = await _uploadImage(_cover!, minWidth: 1080, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) return trackUsernameSaved();
       }
       if (bioEdit) {
         updates['bio'] = bioController.text;
@@ -501,18 +506,32 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         if (updates.containsKey('profilePhoto')) 'photo',
         if (needsUsernameClaim) 'username',
       ]..sort()).join(',');
+      final String photoBefore = user.profilePhoto;
+      final String? coverBefore = user.coverPhoto;
+      final String bioBefore = user.bio;
+      final String nameBefore = user.name;
+      final Map<String, String> linksBefore = Map<String, String>.from(user.links);
       if (updates.isNotEmpty) {
         if (!ownsSession()) return;
+        onlyUsernameSaved = false;
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
         // The panel can close during the write. The save still landed, so keep the account's copy in step.
         if (!sameAccount()) return;
       }
 
-      if (updates['profilePhoto'] != null) user.profilePhoto = updates['profilePhoto'] as String;
-      if (updates['coverPhoto'] != null) user.coverPhoto = updates['coverPhoto'] as String;
-      if (updates['bio'] != null) user.bio = updates['bio'] as String;
-      if (updates['name'] != null) user.name = updates['name'] as String;
-      if (updates['links'] != null) user.links = updates['links'] as Map<String, String>;
+      // A newer save can finish while this one runs. Its values stay.
+      final PrismUsersV2 current = app_state.prismUser;
+      if (updates['profilePhoto'] != null && current.profilePhoto == photoBefore) {
+        current.profilePhoto = updates['profilePhoto'] as String;
+      }
+      if (updates['coverPhoto'] != null && current.coverPhoto == coverBefore) {
+        current.coverPhoto = updates['coverPhoto'] as String;
+      }
+      if (updates['bio'] != null && current.bio == bioBefore) current.bio = updates['bio'] as String;
+      if (updates['name'] != null && current.name == nameBefore) current.name = updates['name'] as String;
+      if (updates['links'] != null && mapEquals(current.links, linksBefore)) {
+        current.links = updates['links'] as Map<String, String>;
+      }
       await app_state.persistPrismUser();
       if (!sameAccount()) return;
 
@@ -525,6 +544,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     } catch (e) {
       logger.d(e.toString());
       if (!sameAccount()) return;
+      if (!mounted && onlyUsernameSaved) return trackUsernameSaved();
       unawaited(
         analytics.track(
           ProfileSavedEvent(
