@@ -13,6 +13,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
@@ -233,6 +234,67 @@ void main() {
     final WallpaperImageLoadResultEvent result = analytics.events.whereType<WallpaperImageLoadResultEvent>().single;
     expect(result.itemId, 'b');
     expect(result.result, BinaryResultValue.success);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a neighbour whose picture paints during a drag reports it once the feed settles on it', (tester) async {
+    final FeedItemEntity a = _wallhaven('a');
+    final FeedItemEntity b = _wallhaven('b');
+    blocWalls.addAll(<FeedItemEntity>[a, b]);
+    await pumpFeed(tester, feed: <FeedItemEntity>[a, b], open: a);
+    Iterable<WallpaperImageLoadResultEvent> resultsOf(String id) =>
+        analytics.events.whereType<WallpaperImageLoadResultEvent>().where((event) => event.itemId == id);
+
+    final TestGesture drag = await tester.startGesture(tester.getCenter(find.byType(WallpaperQuickActionRegion).first));
+    for (int i = 0; i < 5; i++) {
+      await drag.moveBy(const Offset(-100, 0));
+      await tester.pump();
+    }
+    bool neighbourShown() => tester
+        .widgetList<ProgressiveWallpaperImage>(find.byType(ProgressiveWallpaperImage, skipOffstage: false))
+        .where((image) => image.display.id == 'b')
+        .isNotEmpty;
+    expect(neighbourShown(), isTrue);
+    for (int i = 0; i < 30; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(resultsOf('b'), isEmpty);
+
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(resultsOf('b').single.result, BinaryResultValue.success);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a wall opened by id times its picture from the open, not from the first paint', (tester) async {
+    await getIt.unregister<WallpaperDetailBloc>();
+    getIt.registerFactory<WallpaperDetailBloc>(() {
+      final _MockDetailBloc bloc = _MockDetailBloc();
+      whenListen(bloc, const Stream<WallpaperDetailState>.empty(), initialState: const WallpaperDetailLoading());
+      return bloc;
+    });
+    final File file = offlineAssets.createImageSync('downloaded.png');
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (BuildContext context) => WallpaperDetailScreen(
+            wallId: 'a',
+            source: WallpaperSource.wallhaven,
+            localFile: file,
+          ).wrappedRoute(context),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await _pumpUntil(tester, () => analytics.events.whereType<WallpaperImageLoadResultEvent>().isNotEmpty);
+
+    final WallpaperImageLoadResultEvent result = analytics.events.whereType<WallpaperImageLoadResultEvent>().single;
+    expect(result.itemId, 'a');
+    expect(result.durationMs, greaterThanOrEqualTo(100));
     await tester.pumpWidget(const SizedBox());
   });
 

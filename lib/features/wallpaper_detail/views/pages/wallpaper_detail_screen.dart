@@ -1062,6 +1062,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   bool _imageLoadReported = false;
   bool _imageLoadIsRetry = false;
   bool _pendingImageLoadRetry = false;
+
+  /// A result that came while the wall was off screen, as for a feed neighbour during a drag. It is sent when the wall
+  /// comes on screen, because the picture does not report twice.
+  ({BinaryResultValue result, FeedItemEntity? entity})? _offScreenImageResult;
   bool _routeIsCurrent = true;
   bool _loaded = false;
   String? _favouriteLoadRequestedUserId;
@@ -1209,7 +1213,12 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// [entityOverride] is the wall the picture was built for. A colour variant that fades out can still finish loading,
   /// so a result for another wall than the tracked one is dropped.
   void _reportImageLoadResult({required BinaryResultValue result, FeedItemEntity? entityOverride}) {
-    if (_imageLoadReported || !_onScreen) return;
+    if (_imageLoadReported) return;
+    if (!_onScreen) {
+      _imageLoadWatch?.stop();
+      _offScreenImageResult = (result: result, entity: entityOverride);
+      return;
+    }
     final FeedItemEntity? entity = entityOverride ?? _dwellEntity ?? _viewEntity ?? widget.entity;
     // Before the wall loads, a download or history link gives only its id and source.
     final String? id = entity?.id ?? widget.wallId;
@@ -1430,6 +1439,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     if (state is WallpaperDetailLoaded) {
       _viewEntity ??= state.entity;
       if (_onScreen) _observeLoaded(state);
+    }
+    if (_offScreenImageResult case (:final result, :final entity) when _onScreen) {
+      _offScreenImageResult = null;
+      _reportImageLoadResult(result: result, entityOverride: entity);
     }
     if (!_onScreen) {
       _flushDwell();
@@ -1728,6 +1741,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }
 
   Widget _buildLoadingState(WallpaperDetailState state) {
+    if ((widget.wallId, widget.source) case (final String id, final WallpaperSource source)) {
+      _beginImageLoadTracking(id, source);
+    }
     final localFile = widget.localFile;
     final thumbnail = normalizeWallpaperThumbnailUrl(
       (state is WallpaperDetailLoading ? state.thumbnailUrl : widget.thumbnailUrl) ?? widget.entity?.thumbnailUrl ?? '',

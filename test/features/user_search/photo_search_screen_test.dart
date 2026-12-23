@@ -176,6 +176,48 @@ void main() {
     await settle(tester);
   }
 
+  testWidgets('photo results that land after the session ended do not mark the next session', (tester) async {
+    final Completer<PhotoQuery> labels = Completer<PhotoQuery>();
+    when(() => photos.queryFor(any(), signedIn: any(named: 'signedIn'))).thenAnswer((_) => labels.future);
+    when(
+      () => service.search(any(), filters: any(named: 'filters')),
+    ).thenAnswer((_) async => throw StateError('offline'));
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    Future<void> show({required bool active}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TickerMode(enabled: active, child: const SearchScreen()),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await show(active: true);
+    await tester.tap(find.byTooltip(en.searchByPhoto));
+    await settle(tester);
+    await show(active: false);
+    expect(analytics.events.whereType<SearchSessionEndedEvent>(), hasLength(1));
+    labels.complete(_photo());
+    await settle(tester);
+    expect(analytics.events.whereType<SearchResultsLoadedEvent>().single.result, EventResultValue.success);
+
+    await show(active: true);
+    await tester.enterText(find.byType(TextField).first, 'forest');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final List<SearchSessionEndedEvent> ended = analytics.events.whereType<SearchSessionEndedEvent>().toList();
+    expect(ended, hasLength(2));
+    expect(ended.last.abandonedZeroClick, isFalse);
+  });
+
   testWidgets('the search bar has a Search by photo button', (tester) async {
     await pumpScreen(tester);
 
