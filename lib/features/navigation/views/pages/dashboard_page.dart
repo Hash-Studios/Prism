@@ -60,21 +60,19 @@ class _DashboardPageState extends State<DashboardPage> {
     _tabsRouter?.removeListener(_onActiveTabChanged);
     _tabsRouter = router;
     router.addListener(_onActiveTabChanged);
-    final int initialIndex = router.activeIndex;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      _trackActiveTab(initialIndex);
-    });
+    _onActiveTabChanged();
   }
 
+  /// Reports after the frame that mounts a lazy tab, so the first route of its nested navigator cannot replace the
+  /// tab's screen name.
   void _onActiveTabChanged() {
-    final TabsRouter? router = _tabsRouter;
-    if (router == null || !mounted) {
-      return;
-    }
-    _trackActiveTab(router.activeIndex);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final TabsRouter? router = _tabsRouter;
+      if (router == null || !mounted) {
+        return;
+      }
+      _trackActiveTab(router.activeIndex);
+    });
   }
 
   void _trackActiveTab(int activeIndex) {

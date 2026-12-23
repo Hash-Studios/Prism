@@ -302,6 +302,39 @@ void main() {
       expect(lastForB['walls_used_bucket'], '0');
     });
 
+    test('a failed walls-used write does not lose the next increment', () async {
+      final _FailingWriteSettings failing = _FailingWriteSettings();
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(
+        analytics: () => FakeAppAnalytics(),
+        settings: () => failing,
+        ownerIdProvider: () => 'user_1',
+      );
+      const DownloadWallpaperEvent used = DownloadWallpaperEvent(link: 'https://example.com/a.jpg');
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      failing.fails = true;
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      expect(syncer.lifetimeWallsUsed, 3);
+    });
+
+    test('an account with no purchase record clears the previous account value', () async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => settings);
+      await syncer.sync(ownerId: 'a', hasEverPurchased: true, clearHasEverPurchasedWhenUnknown: true);
+      await syncer.sync(ownerId: 'b', clearHasEverPurchasedWhenUnknown: true);
+      await syncer.sync(ownerId: 'a', clearHasEverPurchasedWhenUnknown: true);
+      expect(
+        analytics.userProperties
+            .where((MapEntry<String, String?> entry) => entry.key == 'has_ever_purchased')
+            .map((MapEntry<String, String?> entry) => entry.value),
+        <String?>['1', null, '1'],
+      );
+    });
+
     test('truncates long property values without splitting UTF-16 surrogate pairs', () async {
       final String valueWithEmojiAtBoundary = '${'a' * 35}🔥suffix';
       await syncer.sync(rankId: valueWithEmojiAtBoundary);
@@ -363,6 +396,18 @@ void main() {
       expect(client.onceSuperProperties['install_cohort_week'], '2026-W52');
     });
   });
+}
+
+class _FailingWriteSettings extends SettingsLocalDataSource {
+  _FailingWriteSettings() : super(InMemoryLocalStore());
+
+  bool fails = false;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (fails) throw StateError('write failed');
+    await super.set(key, value);
+  }
 }
 
 class _SpyMixpanelClient implements MixpanelClient {

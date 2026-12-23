@@ -147,6 +147,23 @@ void main() {
     expect(service.inventoryNotifier.value.owned, isEmpty);
   });
 
+  test('the economy is ready only after a bootstrap, not after the local restore', () async {
+    await service.clearForUser(backend.userId);
+    final CoinsTestFirestore firestore = CoinsTestFirestore();
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(firestore);
+
+    await service.restoreLocalEconomyForCurrentUser();
+    expect(service.economyReadyUserId.value, isNull);
+
+    firestore.docs['usersv2/${backend.userId}'] = <String, dynamic>{'coins': 40};
+    await service.bootstrapForCurrentUser();
+    expect(service.economyReadyUserId.value, backend.userId);
+
+    await service.clearForUser(backend.userId);
+    expect(service.economyReadyUserId.value, isNull);
+  });
+
   test('equal revision private read cannot overwrite an acknowledged purchase in flight', () async {
     final Completer<Map<String, dynamic>?> privateResponse = Completer<Map<String, dynamic>?>();
     final CoinsTestFirestore firestore = CoinsTestFirestore()..privateEconomyResponse = privateResponse.future;

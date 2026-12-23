@@ -419,6 +419,10 @@ class CoinsService with WidgetsBindingObserver {
   String _adsRemainingDay = '';
   String _adsRemainingOwner = '';
   final ValueNotifier<int> balanceNotifier = ValueNotifier<int>(app_state.prismUser.coins);
+
+  /// The user whose balance, streak and rank come from the server. Null until a bootstrap reads that user's document,
+  /// so readers can tell real values from startup placeholders.
+  final ValueNotifier<String?> economyReadyUserId = ValueNotifier<String?>(null);
   final ValueNotifier<int> deltaNotifier = ValueNotifier<int>(0);
   final ValueNotifier<StreakStatus> streakNotifier = ValueNotifier<StreakStatus>(StreakStatus.empty);
   final ValueNotifier<CoinEarnFlags> earnFlagsNotifier = ValueNotifier<CoinEarnFlags>(CoinEarnFlags.empty);
@@ -705,6 +709,7 @@ class CoinsService with WidgetsBindingObserver {
       await _persistRootEconomySnapshot(userId, data, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     }
+    economyReadyUserId.value = userId;
     await retryPendingRefunds();
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     if (_rankRewardsNeedSync || !hasAuthoritativePrivateState || hasUnownedEligibleRankRewards()) {
@@ -2498,6 +2503,7 @@ class CoinsService with WidgetsBindingObserver {
   }
 
   void _resetEconomy(String userId, {bool resetXp = true}) {
+    if (_economyUserId != userId) economyReadyUserId.value = null;
     _economyUserId = userId;
     if (resetXp) {
       _rankRewardsNeedSync = false;

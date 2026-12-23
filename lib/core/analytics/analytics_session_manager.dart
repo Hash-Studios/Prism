@@ -26,6 +26,7 @@ class AnalyticsSessionManager {
     this.idleTimeout = defaultIdleTimeout,
     this.entrySourceWindow = defaultEntrySourceWindow,
     this.coldStartEmitTimeout = defaultColdStartEmitTimeout,
+    this.rotatedStartEmitTimeout = defaultRotatedStartEmitTimeout,
   }) : _analytics = analytics ?? (() => AnalyticsRuntime.instance),
        _settings = settings ?? _defaultSettings,
        _currentScreenName = currentScreenName,
@@ -39,6 +40,7 @@ class AnalyticsSessionManager {
   static const Duration defaultIdleTimeout = Duration(minutes: 30);
   static const Duration defaultEntrySourceWindow = Duration(seconds: 5);
   static const Duration defaultColdStartEmitTimeout = Duration(seconds: 6);
+  static const Duration defaultRotatedStartEmitTimeout = Duration(seconds: 2);
   static const int bounceDurationThresholdMs = 10000;
   static const String sessionCountKey = 'analytics.session_count';
   static const String firstLaunchAtKey = 'analytics.first_launch_at';
@@ -73,6 +75,7 @@ class AnalyticsSessionManager {
   final Duration idleTimeout;
   final Duration entrySourceWindow;
   final Duration coldStartEmitTimeout;
+  final Duration rotatedStartEmitTimeout;
   final DwellTracker _dwell;
 
   late String _currentSessionId;
@@ -88,6 +91,8 @@ class AnalyticsSessionManager {
   int _endSequence = 0;
   int _lastEmittedDurationMs = 0;
   Timer? _coldStartTimer;
+  void Function()? _pendingRotatedStart;
+  Timer? _rotatedStartTimer;
 
   SessionEntrySourceValue? _pendingEntrySource;
   DateTime? _pendingEntrySourceAt;
@@ -149,6 +154,7 @@ class AnalyticsSessionManager {
     _attached = false;
     _coldStartTimer?.cancel();
     _coldStartTimer = null;
+    _emitPendingRotatedStart();
     AnalyticsRuntime.trackListeners.remove(onTracked);
     AnalyticsRouteObserver.screenViewListeners.remove(recordScreenView);
   }
@@ -157,7 +163,7 @@ class AnalyticsSessionManager {
   /// resuming from background. Ignored during steady-state foreground use so a push/deep-link tap never leaks into a
   /// later rotated session.
   void setEntrySource(SessionEntrySourceValue source) {
-    final bool canApply = !_coldStartEmitted || _inBackground;
+    final bool canApply = !_coldStartEmitted || _inBackground || _pendingRotatedStart != null;
     if (!canApply) {
       return;
     }
@@ -238,7 +244,10 @@ class AnalyticsSessionManager {
   /// Handles foreground/background transitions, pausing foreground dwell, emitting `app_session_end` once per
   /// backgrounding (with monotonic `end_sequence` and per-segment `segment_duration_ms`), and rotating the session
   /// after [idleTimeout] in background.
-  void onLifecycleChanged(AppLifecycleState state) {
+  ///
+  /// [resumeIntents] completes once the intents that arrived with a resume are read. A rotated `app_session_start`
+  /// waits for it, up to [rotatedStartEmitTimeout], so a late share-in can still stamp `entry_source`.
+  void onLifecycleChanged(AppLifecycleState state, {Future<void>? resumeIntents}) {
     switch (state) {
       case AppLifecycleState.inactive:
         _dwell.pause();
@@ -252,6 +261,7 @@ class AnalyticsSessionManager {
         if (!_coldStartEmitted) {
           emitColdSessionStart();
         }
+        _emitPendingRotatedStart();
         _inBackground = true;
         final DateTime nowUtc = _clock().toUtc();
         _pausedAt = nowUtc;
@@ -304,7 +314,7 @@ class AnalyticsSessionManager {
         final DateTime? pausedAt = _pausedAt;
         _pausedAt = null;
         if (pausedAt != null && nowUtc.difference(pausedAt) >= idleTimeout) {
-          _rotateSession(nowUtc: nowUtc, previousSessionAt: pausedAt);
+          _rotateSession(nowUtc: nowUtc, previousSessionAt: pausedAt, resumeIntents: resumeIntents);
         } else {
           // Discard any short-background entry source so it cannot leak into a later rotation.
           _clearPendingEntrySource();
@@ -349,7 +359,11 @@ class AnalyticsSessionManager {
     }
   }
 
-  void _rotateSession({required DateTime nowUtc, required DateTime previousSessionAt}) {
+  void _rotateSession({
+    required DateTime nowUtc,
+    required DateTime previousSessionAt,
+    required Future<void>? resumeIntents,
+  }) {
     _currentSessionId = _idGenerator();
     _sessionNumber += 1;
     _endSequence = 0;
@@ -372,19 +386,39 @@ class AnalyticsSessionManager {
     }
     _dwell.start();
 
-    final SessionEntrySourceValue resumeEntrySource = _consumePendingEntrySource();
-
-    unawaited(
-      _analytics().track(
-        AppSessionStartEvent(
-          launchType: SessionLaunchTypeValue.resumeRotated,
-          entrySource: resumeEntrySource,
-          sessionNumber: _sessionNumber,
-          daysSinceInstall: daysSinceInstall,
-          daysSinceLastSession: _daysSinceLastSession,
+    void emitStart() {
+      unawaited(
+        _analytics().track(
+          AppSessionStartEvent(
+            launchType: SessionLaunchTypeValue.resumeRotated,
+            entrySource: _consumePendingEntrySource(),
+            sessionNumber: _sessionNumber,
+            daysSinceInstall: daysSinceInstall,
+            daysSinceLastSession: _daysSinceLastSession,
+          ),
         ),
-      ),
-    );
+      );
+    }
+
+    if (resumeIntents == null || _pendingEntrySource != null) {
+      emitStart();
+      return;
+    }
+    _pendingRotatedStart = emitStart;
+    _rotatedStartTimer = Timer(rotatedStartEmitTimeout, _emitPendingRotatedStart);
+    void resolved() {
+      if (identical(_pendingRotatedStart, emitStart)) _emitPendingRotatedStart();
+    }
+
+    unawaited(resumeIntents.then((_) => resolved(), onError: (Object _) => resolved()));
+  }
+
+  void _emitPendingRotatedStart() {
+    _rotatedStartTimer?.cancel();
+    _rotatedStartTimer = null;
+    final void Function()? emit = _pendingRotatedStart;
+    _pendingRotatedStart = null;
+    emit?.call();
   }
 
   void _startDwellIfForeground() {

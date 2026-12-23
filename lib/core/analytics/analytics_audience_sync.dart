@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/app_analytics.dart';
@@ -113,7 +114,8 @@ class AnalyticsAudienceSync {
     if (settings == null) {
       return fallback;
     }
-    return settings.get<int>(_wallsUsedKeyFor(owner), defaultValue: fallback);
+    // A failed write leaves an older count in storage, so the larger of the two is the true lifetime count.
+    return math.max(fallback, settings.get<int>(_wallsUsedKeyFor(owner), defaultValue: fallback));
   }
 
   int get lifetimeWallsUsed => lifetimeWallsUsedFor();
@@ -169,6 +171,7 @@ class AnalyticsAudienceSync {
     bool? isPremium,
     String? trialStatus,
     bool? hasEverPurchased,
+    bool clearHasEverPurchasedWhenUnknown = false,
     DateTime? firstLaunchAt,
     String? installSource,
     int? daysSinceInstall,
@@ -214,6 +217,8 @@ class AnalyticsAudienceSync {
     }
     if (effectiveEverPurchased != null) {
       await _setProperty(analytics, AnalyticsUserProperty.hasEverPurchased, _boolWire(effectiveEverPurchased));
+    } else if (clearHasEverPurchasedWhenUnknown) {
+      await _setProperty(analytics, AnalyticsUserProperty.hasEverPurchased, null);
     }
 
     // Acquisition & Cohort (5)
