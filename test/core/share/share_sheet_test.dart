@@ -895,6 +895,35 @@ void main() {
     );
   });
 
+  for (final bool succeeds in <bool>[true, false]) {
+    testWidgets('closing during a save that ${succeeds ? 'succeeds' : 'fails'} settles the dismissal', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 900);
+      addTearDown(tester.view.reset);
+      _mockChannels(tester);
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      final Completer<void> targetFinished = Completer<void>();
+      final _Fake fake = _Fake(await _writeCards(tester))
+        ..saveResult = OperationResult(success: succeeds)
+        ..pendingTarget = targetFinished.future;
+      await _openSheet(tester, fake.services);
+      await tester.tap(_target(ShareTargetValue.saveImage));
+      await _settle(tester);
+      await _closeSheet(tester);
+      expect(analytics.events.whereType<ShareSheetDismissedEvent>(), isEmpty);
+      targetFinished.complete();
+      await waitForRealIo(
+        tester,
+        () => analytics.events.whereType<InviteShareResultEvent>().isNotEmpty,
+        reason: 'save result tracked',
+      );
+      await _settle(tester);
+      expect(analytics.events.whereType<ShareSheetDismissedEvent>(), hasLength(succeeds ? 0 : 1));
+    });
+  }
+
   testWidgets('a busy save blocks double taps and other targets and retains its original format', (tester) async {
     tester.view
       ..devicePixelRatio = 1

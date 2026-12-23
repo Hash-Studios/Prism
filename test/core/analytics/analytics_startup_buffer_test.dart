@@ -105,6 +105,17 @@ void main() {
     expect(target.userProperties.last.value, 'tier_79');
   });
 
+  test('a full buffer keeps the first value of a once-property', () async {
+    final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
+    for (int i = 0; i < 40; i++) {
+      await buffer.setUserPropertyOnce(name: 'install_cohort_week', value: 'week_$i');
+    }
+    final _RecordingAnalytics target = _RecordingAnalytics();
+    buffer.attach(target);
+    await buffer.flush();
+    expect(target.onceUserProperties.first.value, 'week_0');
+  });
+
   test('expired startup events are dropped and identity survives', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics(maxAge: Duration.zero);
     await buffer.setUserId('first');

@@ -82,6 +82,8 @@ void main() {
         'single': "open failed: '/Users/Jane Doe/wall.jpg', retry",
         'double': 'open failed: "/storage/emulated/0/My Walls/a b.jpg"',
         'apostrophe': "open failed: '/Users/Jane's Mac/wall.jpg'",
+        'possessive': "open failed: '/Users/Jane Doe/artists'-work.jpg'",
+        'before_extension': "open failed: '/Users/Jane Doe/artists'.jpg'.",
         'windows': r"open failed: 'C:\Users\Jane Doe\wall.jpg'",
         'route': "open failed: '/users/my profile'",
         'nested': '''{error: "open failed: '/Users/Jane Doe/wall.jpg'"}''',
@@ -92,6 +94,8 @@ void main() {
       expect(params['single'], "open failed: 'local_file', retry");
       expect(params['double'], 'open failed: "local_file"');
       expect(params['apostrophe'], "open failed: 'local_file'");
+      expect(params['possessive'], "open failed: 'local_file'");
+      expect(params['before_extension'], "open failed: 'local_file'.");
       expect(params['windows'], "open failed: 'local_file'");
       expect(params['route'], "open failed: '/users/my profile'");
       expect(params['nested'], '''{error: "open failed: 'local_file'"}''');
