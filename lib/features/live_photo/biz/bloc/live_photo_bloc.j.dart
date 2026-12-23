@@ -127,13 +127,15 @@ class LivePhotoBloc extends Bloc<LivePhotoEvent, LivePhotoState> {
       emit(state.copyWith(phase: LivePhotoPhase.picking, cancelling: false));
       return;
     }
-    if (state.cancelling || state.isLocked(style) || !(canExport?.call(style) ?? true)) {
+    // Losing access also requests a cancel, so check access first.
+    final bool hasAccess = !state.isLocked(style) && (canExport?.call(style) ?? true);
+    if (state.cancelling || !hasAccess) {
       _clearExportTracking();
       analytics.track(
         LivePhotoExportCancelledEvent(
           style: styleVal,
           elapsedMs: stopwatch.elapsedMilliseconds,
-          stage: state.cancelling ? 'user_cancelled' : 'access_revoked',
+          stage: hasAccess ? 'user_cancelled' : 'access_revoked',
           progressPercent: 0,
         ),
       );
@@ -225,17 +227,19 @@ class LivePhotoBloc extends Bloc<LivePhotoEvent, LivePhotoState> {
     if (state.phase == LivePhotoPhase.exporting) {
       final Stopwatch? stopwatch = _exportStopwatch;
       final LiveWallpaperStyleValue styleVal = _exportingStyle ?? styleValue(state.style);
-      final int elapsedMs = stopwatch?.elapsedMilliseconds ?? 0;
       final int progressPercent = (state.progress * 100).round().clamp(0, 100);
       _clearExportTracking();
-      analytics.track(
-        LivePhotoExportCancelledEvent(
-          style: styleVal,
-          elapsedMs: elapsedMs,
-          stage: 'sheet_closed',
-          progressPercent: progressPercent,
-        ),
-      );
+      // Null after the first close, so a second close reports nothing.
+      if (stopwatch != null) {
+        analytics.track(
+          LivePhotoExportCancelledEvent(
+            style: styleVal,
+            elapsedMs: stopwatch.elapsedMilliseconds,
+            stage: 'sheet_closed',
+            progressPercent: progressPercent,
+          ),
+        );
+      }
       await _repository.cancel();
     } else {
       _clearExportTracking();

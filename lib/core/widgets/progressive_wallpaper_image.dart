@@ -31,6 +31,7 @@ class ProgressiveWallpaperImage extends StatefulWidget {
     this.errorBuilder,
     this.onError,
     this.onPictureSize,
+    this.onThumbnailOnly,
     this.placeholderColor,
   });
 
@@ -50,6 +51,10 @@ class ProgressiveWallpaperImage extends StatefulWidget {
   /// Called after a frame with the pixel size of the full picture when it first paints. Its shape is the wallpaper's.
   /// The thumbnail is never reported: some sources crop it.
   final ValueChanged<Size>? onPictureSize;
+
+  /// Called once when the thumbnail paints and the wall has no full link, as for a withheld original. The thumbnail
+  /// is then all there is to load.
+  final VoidCallback? onThumbnailOnly;
 
   /// The wall's own colour (see `placeholderColorOf`), painted under the pictures so the card is never blank or a
   /// foreign colour before the first frame. It covers anything under this widget, so leave it null where a decoded
@@ -78,6 +83,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   ImageProvider? _lastPaintedProvider;
   bool _failed = false;
   bool _errorReported = false;
+  bool _thumbnailOnlyReported = false;
   int _attempt = 0;
   int _generation = 0;
   int _retries = 0;
@@ -142,6 +148,14 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     if (!_shown || changed) setState(() => _shown = true);
   }
 
+  void _notifyThumbnailOnly() {
+    if (_thumbnailOnlyReported || widget.onThumbnailOnly == null || widget.display.full.isNotEmpty) return;
+    _thumbnailOnlyReported = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onThumbnailOnly?.call();
+    });
+  }
+
   void _notifyError(int generation) {
     if (!mounted || generation != _generation || _errorReported) return;
     _errorReported = true;
@@ -149,6 +163,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   }
 
   void _resolve() {
+    _thumbnailOnlyReported = false;
     final int generation = ++_generation;
     final String full = widget.display.full;
     if (full.isEmpty) {
@@ -278,6 +293,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
 
   Widget _thumbnailFrame(BuildContext context, Widget child, int? frame, bool sync) {
     if (frame == null) return const SizedBox.expand();
+    _notifyThumbnailOnly();
     final Duration fade = context.motion(_thumbnailFade);
     return sync || fade == Duration.zero ? child : _fadeIn(child, fade);
   }

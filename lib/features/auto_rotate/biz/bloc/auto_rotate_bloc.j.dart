@@ -139,6 +139,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     return folderStop != null ? AutomationDisableReasonValue.folderEmpty : AutomationDisableReasonValue.tooFewWalls;
   }
 
+  /// Once a clean status is accepted, the same error is a new occurrence.
+  void _acceptStatus(AutoRotateStatus status) {
+    if (status.lastError?.trim().isEmpty ?? true) _lastReportedWorkerError = null;
+  }
+
   void _reportBackgroundWorkerError(AutoRotateStatus status, AutoRotateSource source) {
     final String? err = status.lastError?.trim();
     if (err == null || err.isEmpty) {
@@ -175,8 +180,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
   /// True when the list for the chosen source could not be loaded. A rotation that already runs keeps its own list.
   bool _remoteUnavailable(AutoRotateConfig config) => _isRemote(config.source) && _remoteFailed;
 
-  bool _isCapped(AutoRotateSource source) =>
-      source == AutoRotateSource.downloads ? _downloadsCapped : _favouritesCapped;
+  bool _isCapped(AutoRotateSource source) => switch (source) {
+    AutoRotateSource.downloads => _downloadsCapped,
+    _ when _isRemote(source) => false,
+    _ => _favouritesCapped,
+  };
 
   void _setFavourites(List<String> urls) {
     final Set<String> seen = <String>{};
@@ -823,6 +831,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     );
     final AutoRotateStatus status = await _status();
     if (status.isRunning) {
+      if (rotated) _acceptStatus(status);
       emit(
         state.copyWith(
           status: AutoRotateStatus(
@@ -918,6 +927,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         await _stopStaleStart();
         return;
       }
+      _acceptStatus(status);
       final bool showTip = userInitiated && !wasRunning && await _repository.consumeBatteryTip();
       if (showTip && !state.showBatteryTip) {
         unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'battery_tip_shown')));
@@ -970,6 +980,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
       stopped = false;
     }
     if (stopped) _appliedUrls = const <String>[];
+    if (stopped && reason != AutomationDisableReasonValue.workerError) _acceptStatus(const AutoRotateStatus());
     final AutoRotateConfig next = state.config.copyWith(enabled: false);
     await _repository.saveConfig(next, ownerId: _userId);
     final AutoRotateStatus latestStatus = await _status();

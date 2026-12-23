@@ -49,7 +49,7 @@ class _WatchCropPageState extends State<WatchCropPage> {
   void dispose() {
     final int durationMs = _dwell.finish();
     _dwell.dispose();
-    final String result = !_confirmed ? 'cancelled' : (_crop == widget.initial ? 'unchanged' : 'adjusted');
+    final String result = !_confirmed ? 'cancelled' : (_crop.hasSameOutput(widget.initial) ? 'unchanged' : 'adjusted');
     unawaited(
       analytics.track(
         WatchCropSessionEvent(

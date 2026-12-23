@@ -1191,32 +1191,40 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
   }
 
-  void _beginImageLoadTracking(FeedItemEntity entity, {bool isRetry = false}) {
+  static String _imageLoadKey(String id, WallpaperSource source) => '${source.name}:$id';
+
+  void _beginImageLoadTracking(String id, WallpaperSource source) {
     if (!_onScreen) return;
-    final String key = '${entity.source.name}:${entity.id}';
-    if (!isRetry && _imageLoadWallKey == key) return;
+    final String key = _imageLoadKey(id, source);
+    if (_imageLoadWallKey == key) return;
     _imageLoadWallKey = key;
     _imageLoadReported = false;
-    final bool retrying = isRetry || _pendingImageLoadRetry;
+    final bool retrying = _pendingImageLoadRetry;
     _imageLoadIsRetry = retrying;
     if (!retrying || _imageLoadWatch == null) {
       _imageLoadWatch = Stopwatch()..start();
     }
   }
 
+  /// [entityOverride] is the wall the picture was built for. A colour variant that fades out can still finish loading,
+  /// so a result for another wall than the tracked one is dropped.
   void _reportImageLoadResult({required BinaryResultValue result, FeedItemEntity? entityOverride}) {
     if (_imageLoadReported || !_onScreen) return;
     final FeedItemEntity? entity = entityOverride ?? _dwellEntity ?? _viewEntity ?? widget.entity;
-    if (entity == null) return;
-    if (_imageLoadWallKey == null) _beginImageLoadTracking(entity);
+    // Before the wall loads, a download or history link gives only its id and source.
+    final String? id = entity?.id ?? widget.wallId;
+    final WallpaperSource? source = entity?.source ?? widget.source;
+    if (id == null || source == null) return;
+    if (_imageLoadWallKey == null) _beginImageLoadTracking(id, source);
+    if (_imageLoadWallKey != _imageLoadKey(id, source)) return;
     _imageLoadReported = true;
     _pendingImageLoadRetry = false;
     _imageLoadWatch?.stop();
     unawaited(
       analytics.track(
         WallpaperImageLoadResultEvent(
-          itemId: entity.id,
-          provider: entity.source.name,
+          itemId: id,
+          provider: source.name,
           result: result,
           durationMs: _imageLoadWatch?.elapsedMilliseconds ?? 0,
           isRetry: _imageLoadIsRetry,
@@ -1428,8 +1436,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       _views.hidden();
     } else if (!_routeIsCurrent) {
       _dwellSession.pause();
-    } else if (_viewEntity != null) {
-      _startDwellFor(_viewEntity!);
+    } else if (state is WallpaperDetailLoaded) {
+      // A colour variant replaces the wall that opened the page.
+      _viewEntity = state.entity;
+      _startDwellFor(state.entity);
       _views.shown();
     }
   }
@@ -2553,9 +2563,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     return w == null || h == null || h == 0 ? null : _validAspect(w / h);
   }
 
-  void _onPictureSize(Size size) {
+  void _onPictureSize(Size size, [FeedItemEntity? entity]) {
     if (!mounted || size.isEmpty) return;
-    _reportImageLoadResult(result: BinaryResultValue.success);
+    _reportImageLoadResult(result: BinaryResultValue.success, entityOverride: entity);
     final double aspect = size.width / size.height;
     final double? known = _pictureAspect;
     if (known != null && (known - aspect).abs() < 0.01) return;
@@ -4083,7 +4093,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// It decodes for the whole screen, so immersive mode shows the same picture with no new decode.
   Widget _buildWallpaperImage(BuildContext context, WallpaperDetailLoaded state, bool paletteLoading) {
     final FeedItemEntity entity = state.entity;
-    if (_onScreen) _beginImageLoadTracking(entity);
+    if (_onScreen) _beginImageLoadTracking(entity.id, entity.source);
     final File? localFile = _localFileFor(state);
     final Widget still = localFile != null
         ? ProgressiveWallpaperImage(
@@ -4092,14 +4102,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
               full: localFile.path,
               pixelSize: wallpaperPixelSize(entity.wallpaperCore),
             ),
-            onPictureSize: _onPictureSize,
+            onPictureSize: (Size size) => _onPictureSize(size, entity),
             onError: () => _reportImageLoadResult(result: BinaryResultValue.failure, entityOverride: entity),
             errorBuilder: (_, _) =>
                 GlintState(kind: GlintStateKind.error, title: context.l10n.wallpaperDownloadedWallpaperUnavailable),
           )
         : ProgressiveWallpaperImage(
             display: WallpaperDisplaySource.of(entity),
-            onPictureSize: _onPictureSize,
+            onThumbnailOnly: () => _reportImageLoadResult(result: BinaryResultValue.success, entityOverride: entity),
+            onPictureSize: (Size size) => _onPictureSize(size, entity),
             onError: () => _reportImageLoadResult(result: BinaryResultValue.failure, entityOverride: entity),
             errorBuilder: (_, _) =>
                 Center(child: Icon(Icons.cancel_rounded, color: _chromeColor(context, paletteLoading, state))),

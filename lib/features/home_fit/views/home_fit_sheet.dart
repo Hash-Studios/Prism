@@ -112,6 +112,9 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
   int? _lastDetectMs;
   int? _lastFixedCells;
 
+  /// The dwell at close. A save can finish after the sheet is gone.
+  int? _closedDwellMs;
+
   @override
   void initState() {
     super.initState();
@@ -194,7 +197,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
           widgetCells: mask.count(HomeCell.widget),
           fixedCells: fixed,
           isUpdate: _saved != null,
-          durationMs: _dwell.elapsedMs,
+          durationMs: _closedDwellMs ?? _dwell.elapsedMs,
         ),
       ),
     );
@@ -226,7 +229,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
 
   @override
   void dispose() {
-    final int durationMs = _dwell.finish();
+    final int durationMs = _closedDwellMs = _dwell.finish();
     _dwell.dispose();
     unawaited(
       analytics.track(

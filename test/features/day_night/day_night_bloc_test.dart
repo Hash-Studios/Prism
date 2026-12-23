@@ -171,6 +171,24 @@ void main() {
     },
   );
 
+  for (final bool changed in <bool>[false, true]) {
+    blocTest<DayNightBloc, DayNightState>(
+      changed ? 'a new schedule is tracked once' : 'confirming the same schedule is not a configuration change',
+      build: () => DayNightBloc(repository),
+      seed: () => DayNightState(pair: _complete(), loaded: true, isPro: true, userId: 'u1'),
+      act: (bloc) {
+        final DayNightTimes times = _complete().times;
+        bloc.add(
+          DayNightEvent.timesChanged(
+            dayStart: changed ? DayTime.hm(5, 17) : times.dayStart,
+            nightStart: times.nightStart,
+          ),
+        );
+      },
+      verify: (_) => expect(analytics.events.whereType<DayNightConfigChangedEvent>(), hasLength(changed ? 1 : 0)),
+    );
+  }
+
   blocTest<DayNightBloc, DayNightState>(
     'a publish failure on wall change while enabled turns it off with the right issue',
     setUp: () {

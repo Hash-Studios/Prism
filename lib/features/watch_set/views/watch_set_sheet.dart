@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
@@ -267,7 +268,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
       ),
     );
     if (kept == null || !mounted || _set?.watch != set.watch) return;
-    _cropAdjusted = kept != smart;
+    _cropAdjusted = !kept.hasSameOutput(smart);
     if (_cropAdjusted) {
       analytics.track(WatchCropAdjustedEvent(watchType: set.watch));
     }
@@ -326,8 +327,11 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
     if (copy == null) return;
     bool ok = false;
     try {
-      await ShareService.shareFile(file: File(copy), text: '', context: context);
-      ok = true;
+      // Ask here: a refused sign-in and a dismissed share sheet give the same share result.
+      if (await requireSignedInAction(context) && mounted) {
+        await ShareService.shareFile(file: File(copy), text: '', context: context);
+        ok = true;
+      }
     } catch (error, stackTrace) {
       logger.w('Could not share the watch image', error: error, stackTrace: stackTrace);
     }

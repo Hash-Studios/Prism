@@ -359,17 +359,22 @@ class _ProPromptState extends State<_ProPrompt> {
       CoinSpendAction.autoRotatePass7d,
       sourceTag: 'auto_rotate.pass',
     );
+    // A purchase can close this prompt before the reply arrives, so record the result first.
+    unawaited(
+      analytics.track(
+        AutoRotatePassActionEvent(
+          action: result.success
+              ? AutoRotatePassActionKindValue.passPurchased
+              : result.insufficientBalance
+              ? AutoRotatePassActionKindValue.passShortfall
+              : AutoRotatePassActionKindValue.passFailed,
+          cost: CoinPolicy.autoRotatePass7d,
+        ),
+      ),
+    );
     if (!mounted) return;
     setState(() => _buying = false);
     if (result.success) {
-      unawaited(
-        analytics.track(
-          AutoRotatePassActionEvent(
-            action: AutoRotatePassActionKindValue.passPurchased,
-            cost: CoinPolicy.autoRotatePass7d,
-          ),
-        ),
-      );
       context.read<AutoRotateBloc>().add(
         AutoRotateEvent.entitlementChanged(
           isPro: true,
@@ -379,24 +384,8 @@ class _ProPromptState extends State<_ProPrompt> {
       );
       toasts.success(context.l10n.wallpaperAutoRotatePassEnabled);
     } else if (result.insufficientBalance) {
-      unawaited(
-        analytics.track(
-          AutoRotatePassActionEvent(
-            action: AutoRotatePassActionKindValue.passShortfall,
-            cost: CoinPolicy.autoRotatePass7d,
-          ),
-        ),
-      );
       showCoinShortfall(context, message: context.l10n.wallpaperInsufficientCoins, source: 'auto_rotate');
     } else {
-      unawaited(
-        analytics.track(
-          AutoRotatePassActionEvent(
-            action: AutoRotatePassActionKindValue.passFailed,
-            cost: CoinPolicy.autoRotatePass7d,
-          ),
-        ),
-      );
       toasts.error(context.l10n.wallpaperAutoRotateUnlockError);
     }
   }

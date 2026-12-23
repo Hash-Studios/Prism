@@ -230,6 +230,7 @@ void main() {
       source.complete(_source);
       await settle();
 
+      expect(analytics.events.whereType<LivePhotoExportCancelledEvent>().single.stage, 'access_revoked');
       expect(repository.exports, isEmpty);
       expect(bloc.state.phase, LivePhotoPhase.picking);
     });
@@ -340,6 +341,7 @@ void main() {
       final LivePhotoBloc bloc = build();
       requestExport(bloc);
       await settle();
+      await bloc.close();
       await bloc.close();
 
       final LivePhotoExportCancelledEvent cancelled = analytics.events

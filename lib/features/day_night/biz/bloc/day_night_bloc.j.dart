@@ -173,15 +173,18 @@ class DayNightBloc extends Bloc<DayNightEvent, DayNightState> {
       emit(state.copyWith(issue: DayNightIssue.timesEqual));
       return;
     }
-    unawaited(
-      analytics.track(
-        DayNightConfigChangedEvent(
-          field: 'schedule',
-          dayStartMinutes: times.dayStart.minutes,
-          nightStartMinutes: times.nightStart.minutes,
+    final DayNightTimes current = state.pair.times;
+    if (times.dayStart.minutes != current.dayStart.minutes || times.nightStart.minutes != current.nightStart.minutes) {
+      unawaited(
+        analytics.track(
+          DayNightConfigChangedEvent(
+            field: 'schedule',
+            dayStartMinutes: times.dayStart.minutes,
+            nightStartMinutes: times.nightStart.minutes,
+          ),
         ),
-      ),
-    );
+      );
+    }
     await _applyChange(state.pair.copyWith(times: times), emit);
   }
 
