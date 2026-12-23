@@ -14,7 +14,7 @@ Both **Firebase Analytics (GA4)** and **Mixpanel** receive the same normalized e
 - Join attempt events to terminal outcome events (or correlation IDs) before computing success rates. Raw result counts include retries.
 - Screen views and dwell come from `lib/core/analytics/analytics_route_observer.dart` and `showPrismSheet(..., routeName: ...)`.
 - Streak milestones are server-owned, not client modulo arithmetic.
-- `debug_panel` is intentionally uninstrumented so developer diagnostics never pollute production cohorts or funnels.
+- The debug panel sends no events of its own. The route observer still records its screen view and dwell. Only admins can open it, so exclude that screen from product cohorts and funnels.
 
 ---
 
@@ -191,7 +191,7 @@ Configure RevenueCat's native server-side integrations so renewals, billing issu
 
 ## 7. Marketing Site Analytics (`web/components/analytics.tsx`)
 
-- **Privacy-first & cookie-free:** Uses Mixpanel's `ip=0` endpoint with `credentials: "omit"` and an ephemeral per-tab `sessionStorage` ID. Respects Do Not Track (`navigator.doNotTrack === "1"`) and Global Privacy Control (`navigator.globalPrivacyControl === true`). Sends zero account IDs, emails, referrers, or arbitrary query strings.
+- **Privacy-first & cookie-free:** Uses Mixpanel's `ip=0` endpoint with `credentials: "omit"` and an ephemeral per-tab `sessionStorage` ID. Respects Do Not Track (`navigator.doNotTrack === "1"`) and Global Privacy Control (`navigator.globalPrivacyControl === true`). The code adds no account IDs, emails, referrers, or arbitrary query strings. Campaign tags are checked only for characters and length, so never put an account ID or other personal identifier in a `utm_*` value.
 - **Build configuration:** Only active when the static export is built with `NEXT_PUBLIC_MIXPANEL_TOKEN`.
 - **Live events tracked** (matching the published website notice in `web/app/privacy/page.tsx`):
   - `web_landing_viewed`: page view carrying allowlisted `path`, `entry_path`, and `utm_*` campaign tags (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`).
