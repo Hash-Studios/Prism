@@ -6,6 +6,8 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/auth_navigation_continuation.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
+import 'package:Prism/core/router/deep_link_parser.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
@@ -335,6 +337,11 @@ class DeepLinkDispatcher {
         if (source == DeepLinkSourceValue.push && action.rawUri.trim().isNotEmpty) {
           final l10n = await loadDeviceAppLocalizations();
           toasts.error(l10n.coreContentNotAvailable);
+        }
+        if (source != DeepLinkSourceValue.push) {
+          // NotFoundPage reports the last recorded path. Record this link, so it cannot report an earlier one.
+          final Uri? failed = Uri.tryParse(action.rawUri);
+          NotFoundPage.recordIncomingPath(failed == null ? null : const DeepLinkParser().transform(failed).path);
         }
         await _navigate(
           source == DeepLinkSourceValue.push ? const NotificationRoute() : const NotFoundRoute(),

@@ -151,6 +151,7 @@ class CoinGateSpec {
     this.retrySpec,
     this.premiumBypass = true,
     this.trackPromptAnalytics = true,
+    this.resolvePrompt,
   });
 
   final CoinSpendAction action;
@@ -225,6 +226,10 @@ class CoinGateSpec {
 
   /// False suppresses `coin_gate_shown` / `coin_gate_choice` when a non-interactive caller runs without a sheet.
   final bool trackPromptAnalytics;
+
+  /// Replaces the list price and local balance with the values the caller's sheet shows, such as a server quote.
+  /// Analytics and [choose] both get the result.
+  final CoinGatePrompt Function(CoinGatePrompt prompt)? resolvePrompt;
 }
 
 /// One place for the premium bypass, spend, low-balance sheet, rewarded ad, credit, retry, refund sequence.
@@ -308,7 +313,8 @@ class CoinGate {
         if (shouldLogInsufficient || (current.phase == CoinGatePhase.nudge && low)) {
           _port.logLowBalanceNudge(sourceTag: promptSourceTag, requiredCoins: cost);
         }
-        final CoinGatePrompt promptWithAdState = await _withAdState(current);
+        final CoinGatePrompt withAdState = await _withAdState(current);
+        final CoinGatePrompt promptWithAdState = spec.resolvePrompt?.call(withAdState) ?? withAdState;
         if (!spec.isMounted()) {
           return CoinGateResult.cancelled;
         }

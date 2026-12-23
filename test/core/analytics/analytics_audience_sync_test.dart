@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_audience_sync.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/app_analytics.dart';
@@ -302,6 +304,58 @@ void main() {
       expect(lastForB['walls_used_bucket'], '0');
     });
 
+    test('a failed walls-used write does not lose the next increment', () async {
+      final _FailingWriteSettings failing = _FailingWriteSettings();
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(
+        analytics: () => FakeAppAnalytics(),
+        settings: () => failing,
+        ownerIdProvider: () => 'user_1',
+      );
+      const DownloadWallpaperEvent used = DownloadWallpaperEvent(link: 'https://example.com/a.jpg');
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      failing.fails = true;
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      syncer.onTracked(used);
+      await pumpEventQueue();
+      expect(syncer.lifetimeWallsUsed, 3);
+    });
+
+    test('an account with no purchase record clears the previous account value', () async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => settings);
+      await syncer.sync(ownerId: 'a', hasEverPurchased: true, clearHasEverPurchasedWhenUnknown: true);
+      await syncer.sync(ownerId: 'b', clearHasEverPurchasedWhenUnknown: true);
+      await syncer.sync(ownerId: 'a', clearHasEverPurchasedWhenUnknown: true);
+      expect(
+        analytics.userProperties
+            .where((MapEntry<String, String?> entry) => entry.key == 'has_ever_purchased')
+            .map((MapEntry<String, String?> entry) => entry.value),
+        <String?>['1', null, '1'],
+      );
+    });
+
+    test('a sync that an account switch overtakes stops writing', () async {
+      final _GatedAnalytics analytics = _GatedAnalytics();
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => settings);
+      final Future<void> first = syncer.sync(
+        ownerId: 'a',
+        trialStatus: 'none',
+        clearHasEverPurchasedWhenUnknown: true,
+        followersCount: 5,
+      );
+      await syncer.sync(ownerId: 'b', hasEverPurchased: true);
+      analytics.gate.complete();
+      await first;
+      expect(
+        analytics.userProperties.map((MapEntry<String, String?> entry) => (entry.key, entry.value)),
+        <(String, String?)>[('trial_status', 'none'), ('has_ever_purchased', '1')],
+      );
+    });
+
     test('truncates long property values without splitting UTF-16 surrogate pairs', () async {
       final String valueWithEmojiAtBoundary = '${'a' * 35}🔥suffix';
       await syncer.sync(rankId: valueWithEmojiAtBoundary);
@@ -363,6 +417,32 @@ void main() {
       expect(client.onceSuperProperties['install_cohort_week'], '2026-W52');
     });
   });
+}
+
+/// Holds the first property write until [gate] opens.
+class _GatedAnalytics extends FakeAppAnalytics {
+  final Completer<void> gate = Completer<void>();
+  bool _held = false;
+
+  @override
+  Future<void> setUserProperty({required String name, String? value}) async {
+    await super.setUserProperty(name: name, value: value);
+    if (_held) return;
+    _held = true;
+    await gate.future;
+  }
+}
+
+class _FailingWriteSettings extends SettingsLocalDataSource {
+  _FailingWriteSettings() : super(InMemoryLocalStore());
+
+  bool fails = false;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (fails) throw StateError('write failed');
+    await super.set(key, value);
+  }
 }
 
 class _SpyMixpanelClient implements MixpanelClient {

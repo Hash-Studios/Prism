@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/account/username_service.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -18,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
+import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/pending_image_picker.dart';
 import '../../../support/profile_user_fixture.dart';
@@ -238,6 +241,49 @@ void main() {
       expect(firestore.writes, isEmpty);
       expect(find.text('Edit profile'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('the save event names a field edited while the claim ran', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops events that earlier tests left in the buffer.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      firestore.onQuery = (_) => const <FakeDocRow>[];
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump();
+      pending.complete(<String, Object?>{'username': 'claimed_name'});
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<ProfileSavedEvent>().single.fieldsChanged, 'bio,username');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that fails after an account switch is not tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'other', username: 'other_name');
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<ProfileSavedEvent>(), isEmpty);
       await tester.pump(const Duration(seconds: 5));
     });
 

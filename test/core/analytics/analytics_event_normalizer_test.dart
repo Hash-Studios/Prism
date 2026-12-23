@@ -77,6 +77,28 @@ void main() {
       expect(params['users_route'], '/users/profile');
     });
 
+    test('redacts quoted local paths that hold spaces up to their closing quote', () {
+      final Map<String, Object> params = normalizer.normalizeParameters(<String, Object?>{
+        'single': "open failed: '/Users/Jane Doe/wall.jpg', retry",
+        'double': 'open failed: "/storage/emulated/0/My Walls/a b.jpg"',
+        'apostrophe': "open failed: '/Users/Jane's Mac/wall.jpg'",
+        'windows': r"open failed: 'C:\Users\Jane Doe\wall.jpg'",
+        'route': "open failed: '/users/my profile'",
+        'nested': '''{error: "open failed: '/Users/Jane Doe/wall.jpg'"}''',
+        'question': "missing '/Users/Jane Doe/wall.jpg'?",
+        'accent': "missing '/Users/L'été Doe/wall.jpg'",
+      });
+
+      expect(params['single'], "open failed: 'local_file', retry");
+      expect(params['double'], 'open failed: "local_file"');
+      expect(params['apostrophe'], "open failed: 'local_file'");
+      expect(params['windows'], "open failed: 'local_file'");
+      expect(params['route'], "open failed: '/users/my profile'");
+      expect(params['nested'], '''{error: "open failed: 'local_file'"}''');
+      expect(params['question'], "missing 'local_file'?");
+      expect(params['accent'], "missing 'local_file'");
+    });
+
     test('caps string and JSON-encoded values to maxStringLength', () {
       final String longText = 'x' * 400;
       final String longUrl = 'https://cdn.example.com/${'a' * 300}?token=secret';
@@ -86,12 +108,14 @@ void main() {
         'long_text': longText,
         'long_url': longUrl,
         'long_list': longList,
+        'blank': ' ' * 400,
       });
 
       expect((params['long_text']! as String).length, AnalyticsEventNormalizer.maxStringLength);
       expect((params['long_url']! as String).length, AnalyticsEventNormalizer.maxStringLength);
       expect(params['long_url']! as String, isNot(contains('token')));
       expect((params['long_list']! as String).length, AnalyticsEventNormalizer.maxStringLength);
+      expect((params['blank']! as String).length, AnalyticsEventNormalizer.maxStringLength);
     });
 
     test('normalizes screen names', () {

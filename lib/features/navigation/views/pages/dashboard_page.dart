@@ -60,15 +60,10 @@ class _DashboardPageState extends State<DashboardPage> {
     _tabsRouter?.removeListener(_onActiveTabChanged);
     _tabsRouter = router;
     router.addListener(_onActiveTabChanged);
-    final int initialIndex = router.activeIndex;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      _trackActiveTab(initialIndex);
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onActiveTabChanged());
   }
 
+  /// Reports at once, so a page that a link opens inside the tab keeps its own screen name.
   void _onActiveTabChanged() {
     final TabsRouter? router = _tabsRouter;
     if (router == null || !mounted) {

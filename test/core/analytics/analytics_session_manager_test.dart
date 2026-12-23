@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_route_observer.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/analytics_session_manager.dart';
@@ -288,5 +290,63 @@ void main() {
     final AppSessionEndEvent end = analytics.events.whereType<AppSessionEndEvent>().single;
     expect(end.durationMs, 12000);
     expect(end.isBounce, isFalse);
+  });
+
+  group('rotated start with resume intents', () {
+    Future<(AnalyticsSessionManager, Completer<void>)> rotate(WidgetTester tester) async {
+      final AnalyticsSessionManager manager = createManager()..startColdSession();
+      manager.onLifecycleChanged(AppLifecycleState.paused);
+      now = now.add(const Duration(minutes: 31));
+      final Completer<void> intents = Completer<void>();
+      manager.onLifecycleChanged(AppLifecycleState.resumed, resumeIntents: intents.future);
+      return (manager, intents);
+    }
+
+    List<SessionEntrySourceValue> rotatedSources() => analytics.events
+        .whereType<AppSessionStartEvent>()
+        .where((AppSessionStartEvent event) => event.launchType == SessionLaunchTypeValue.resumeRotated)
+        .map((AppSessionStartEvent event) => event.entrySource)
+        .toList();
+
+    testWidgets('a share read after resume stamps share_in', (WidgetTester tester) async {
+      final (AnalyticsSessionManager manager, Completer<void> intents) = await rotate(tester);
+      expect(rotatedSources(), isEmpty);
+      manager.setEntrySource(SessionEntrySourceValue.shareIn);
+      intents.complete();
+      await tester.pump();
+      expect(rotatedSources(), <SessionEntrySourceValue>[SessionEntrySourceValue.shareIn]);
+
+      // Steady-state sources stay rejected, and the fallback timer does not emit again.
+      manager.setEntrySource(SessionEntrySourceValue.push);
+      await tester.pump(AnalyticsSessionManager.defaultRotatedStartEmitTimeout);
+      expect(rotatedSources(), hasLength(1));
+    });
+
+    testWidgets('a source left over from the background does not skip the wait for the share', (tester) async {
+      final AnalyticsSessionManager manager = createManager()..startColdSession();
+      manager.onLifecycleChanged(AppLifecycleState.paused);
+      manager.setEntrySource(SessionEntrySourceValue.shareIn);
+      now = now.add(const Duration(minutes: 31));
+      final Completer<void> intents = Completer<void>();
+      manager.onLifecycleChanged(AppLifecycleState.resumed, resumeIntents: intents.future);
+      expect(rotatedSources(), isEmpty);
+      manager.setEntrySource(SessionEntrySourceValue.shareIn);
+      intents.complete();
+      await tester.pump();
+      expect(rotatedSources(), <SessionEntrySourceValue>[SessionEntrySourceValue.shareIn]);
+    });
+
+    testWidgets('stuck intents fall back to launcher after the timeout', (WidgetTester tester) async {
+      await rotate(tester);
+      await tester.pump(AnalyticsSessionManager.defaultRotatedStartEmitTimeout);
+      expect(rotatedSources(), <SessionEntrySourceValue>[SessionEntrySourceValue.launcher]);
+    });
+
+    testWidgets('backgrounding first emits the start before the end', (WidgetTester tester) async {
+      final (AnalyticsSessionManager manager, _) = await rotate(tester);
+      manager.onLifecycleChanged(AppLifecycleState.paused);
+      expect(rotatedSources(), hasLength(1));
+      expect(analytics.events.last, isA<AppSessionEndEvent>());
+    });
   });
 }
