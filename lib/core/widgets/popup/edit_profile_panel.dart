@@ -400,6 +400,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
           unawaited(CoinsService.instance.maybeAwardProfileCompletion());
         } catch (e) {
           logger.d(e.toString());
+          // Another account is active now, so this result is not its event.
+          if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
           unawaited(
             analytics.track(
               ProfileSavedEvent(
@@ -514,6 +516,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       }
     } catch (e) {
       logger.d(e.toString());
+      if (!ownsSession()) return;
       unawaited(
         analytics.track(
           ProfileSavedEvent(

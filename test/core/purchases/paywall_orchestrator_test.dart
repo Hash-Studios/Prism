@@ -1485,6 +1485,7 @@ void main() {
         await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
         await tester.tap(find.text('Start 7-day free trial'));
         await pumpUntil(tester, () => refreshStarted.isCompleted);
+        dwellNow = dwellNow.add(const Duration(seconds: 5));
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         // The lookup outlives the page. Its time does not count as time on the page.
@@ -1492,7 +1493,7 @@ void main() {
         finishRefresh.complete();
         await pumpUntil(tester, () => result != null);
         await AnalyticsRuntime.instance.flush();
-        expect(fakeAnalytics.events.whereType<TrialTimelineActionEvent>().last.durationMs, 0);
+        expect(fakeAnalytics.events.whereType<TrialTimelineActionEvent>().last.durationMs, 5000);
         expect(result, PaywallResultValue.cancelled);
         expect(purchaseAfterCloseCalls, 0);
         expect(find.text('home'), findsOneWidget);
