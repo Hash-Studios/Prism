@@ -272,14 +272,18 @@ export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: Fireb
 export async function verifyStoredUpload(asset: StoredUpload, expectedSize?: number, verifyBytes = false,
   tx?: FirebaseFirestore.Transaction): Promise<void> {
   await verifyStoredUploadRegistry(asset, tx);
+  await verifyStoredUploadObject(asset, expectedSize);
+  if (verifyBytes && hash(await new R2Storage().get("private", asset.object)) !== asset.sha256) {
+    throw new R2IntegrityError("Retained upload content mismatch");
+  }
+}
+/** The R2 half of `verifyStoredUpload`: the stored object still carries the identity of this upload. */
+export async function verifyStoredUploadObject(asset: StoredUpload, expectedSize?: number): Promise<void> {
   const metadata = await new R2Storage().head("private", asset.object);
   if (!metadata || metadata.objectId !== asset.objectId || metadata.sha256 !== asset.sha256 || metadata.uid !== asset.uid ||
     metadata.repo !== asset.repo || metadata.path !== asset.path || metadata.gitSha !== asset.sha ||
     metadata.uploadId !== (asset.uploadId ?? "imported") ||
     expectedSize !== undefined && metadata.size !== expectedSize) throw new R2IntegrityError("Retained upload mismatch");
-  if (verifyBytes && hash(await new R2Storage().get("private", asset.object)) !== asset.sha256) {
-    throw new R2IntegrityError("Retained upload content mismatch");
-  }
 }
 export async function deleteRetainedUpload(input: UploadIdentity & {expected?: StoredUpload;
   authorize?: (tx: FirebaseFirestore.Transaction) => Promise<void>}): Promise<void> {
@@ -603,7 +607,7 @@ async function delivery(wallId: string) {
     wall.data().wallpaper_path !== "" || wall.data().wallpaper_sha !== "" ||
     wall.data().thumb_path !== "" || wall.data().thumb_sha !== "" ||
     wall.data().wallpaper_thumb !== ownedThumbnailUrl(manifest.thumb)) throw new Error("Owned wall unavailable");
-  return {original: manifest.original, thumb: manifest.thumb, originalUrl: manifest.originalUrl,
+  return {wall: wall.data(), original: manifest.original, thumb: manifest.thumb, originalUrl: manifest.originalUrl,
     thumbUrl: manifest.thumbUrl, provenance: manifest.provenance};
 }
 export const getOwnedWallDelivery = delivery;

@@ -13,6 +13,7 @@ import {
   wallpaperPreview,
 } from "../wallpaperPreview";
 import {R2Storage, r2ObjectId} from "../r2Storage";
+import {db} from "../common";
 import {installFakeDb} from "./fakeDb";
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -37,7 +38,7 @@ test("preview does not upscale low resolution sources and rejects non-images", a
   await assert.rejects(renderWallpaperPreview(Buffer.from("not an image")));
 });
 
-async function setup(t: Parameters<typeof installFakeDb>[0]) {
+async function setup(t: Parameters<typeof installFakeDb>[0], observed?: Parameters<typeof installFakeDb>[2]) {
   const env = {...process.env};
   t.after(() => {
     process.env = env;
@@ -61,7 +62,7 @@ async function setup(t: Parameters<typeof installFakeDb>[0]) {
     "ownedAssets/asset": {status: "ready", canonicalPath: "walls/document", incarnation: 1,
       incarnationNanos: 1000000, original, thumb},
     [`r2ObjectRegistry/${original.objectId}`]: {...original, status: "active", uploadId: "imported"},
-  });
+  }, observed);
   const stored = new Map<string, {bytes: Buffer; sha256: string; contentType: string}>();
   let sourceBytes: Buffer = bytes;
   let originalHead = {...original, gitSha: original.sha, uploadId: "imported", size: bytes.length};
@@ -142,17 +143,15 @@ test("a stored preview that does not match its digest is rendered again from the
 });
 
 test("a cached preview is refused when original metadata no longer matches the registered SHA, and corrupt cache-miss bytes fail closed", async (t) => {
-  const {url, stored, original, cacheReads, setOriginalHead, setSourceBytes} = await setup(t);
+  const {url, stored, original, setOriginalHead, setSourceBytes} = await setup(t);
   const cacheObject = previewCacheObject("asset", original.sha256);
   await loadWallpaperPreview("asset", url);
   const cachedBytes = stored.get(cacheObject)?.bytes;
   assert.ok(cachedBytes);
-  const cacheReadsAfterWarmup = cacheReads();
 
   setOriginalHead({sha256: "f".repeat(64)});
   await assert.rejects(loadWallpaperPreview("asset", url), /mismatch/);
   assert.deepEqual(stored.get(cacheObject)?.bytes, cachedBytes);
-  assert.equal(cacheReads(), cacheReadsAfterWarmup, "mismatched original HEAD blocks before reading cached preview");
 
   // On a cache miss (e.g. different format), tampered original bytes are still rejected by SHA-256 verification.
   setOriginalHead({sha256: original.sha256});
@@ -184,22 +183,43 @@ test("a withdrawn wall is refused even when its preview is stored", async (t) =>
   assert.equal(getWithMeta.mock.callCount(), metaReads);
 });
 
-test("registry and original SHA checks run before a cached preview is read", async (t) => {
-  const {store, url, cacheReads, original, setOriginalHead} = await setup(t);
+test("the registry read, the original HEAD, and the stored preview GET overlap", {timeout: 5000}, async (t) => {
+  const {url, head, getWithMeta, stored, original} = await setup(t);
+  const first = await loadWallpaperPreview("asset", url);
+  // Each read waits until all three have started, so reads in sequence never finish.
+  let started = 0;
+  let open: () => void = () => undefined;
+  const allStarted = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const arrive = () => {
+    if (++started === 3) open();
+    return allStarted;
+  };
+  const collection = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => name !== "r2ObjectRegistry" ? collection(name) :
+    {doc: (id: string) => ({get: async () => {
+      await arrive();
+      return collection(name).doc(id).get();
+    }})});
+  head.mock.mockImplementation(async () => {
+    await arrive();
+    return {...original, gitSha: original.sha, uploadId: "imported", size: 1};
+  });
+  getWithMeta.mock.mockImplementation(async (_bucket: string, object: string) => {
+    await arrive();
+    return stored.get(object) ?? null;
+  });
+  assert.deepEqual(await loadWallpaperPreview("asset", url), first);
+  assert.equal(started, 3);
+});
+
+test("a preview reads the wall once, together with its manifest", async (t) => {
+  const observed = {reads: 0, writes: 0, readRounds: 0, outsideReads: 0};
+  const {url} = await setup(t, observed);
   await loadWallpaperPreview("asset", url);
-  const readsAfterWarmup = cacheReads();
-
-  const registryPath = `r2ObjectRegistry/${original.objectId}`;
-  const registry = store.get(registryPath);
-  assert.ok(registry);
-  store.set(registryPath, {...registry, status: "tombstoned"});
-  await assert.rejects(loadWallpaperPreview("asset", url));
-  assert.equal(cacheReads(), readsAfterWarmup);
-
-  store.set(registryPath, registry);
-  setOriginalHead({sha256: "e".repeat(64)});
-  await assert.rejects(loadWallpaperPreview("asset", url));
-  assert.equal(cacheReads(), readsAfterWarmup);
+  assert.equal(observed.outsideReads, 3, "wall, manifest and registry");
+  assert.equal(observed.readRounds, 2);
 });
 
 test("duplicate wall identities are rejected before a cached preview is read", async (t) => {
@@ -464,3 +484,90 @@ test("a priced creator wall is never previewed, even when its original is approv
   await assert.rejects(loadWallpaperPreview("asset", url), {message: "Preview unavailable"});
   assert.equal(get.mock.callCount(), 0);
 });
+
+test("an access refusal over HTTP sends no image and reads nothing from R2, even with a stored preview", async (t) => {
+  const {store, url, original, head, get, getWithMeta} = await setup(t);
+  await loadWallpaperPreview("asset", url);
+  const reads = () => head.mock.callCount() + get.mock.callCount() + getWithMeta.mock.callCount();
+  const before = reads();
+  const wall = store.get("walls/document");
+  assert.ok(wall);
+  for (const patch of [{creatorPrice: 40}, {review: false}, {is_streak_exclusive: true}, {dropReserved: true},
+    {dropWeek: "2026-W52"}, {wallpaper_thumb: "https://images.example.com/previews/changed.img"}]) {
+    store.set("walls/document", {...wall, ...patch});
+    for (const headers of [{}, {"if-none-match": previewEtag(previewCacheObject("asset", original.sha256))}] as
+      Array<Record<string, string>>) {
+      assertRefused(await request(url, headers), JSON.stringify(patch));
+    }
+  }
+  assert.equal(reads(), before);
+});
+
+test("an integrity refusal over HTTP drops a stored preview whose early read already finished", {timeout: 5000}, async (t) => {
+  const {store, url, original, head, getWithMeta, stored} = await setup(t);
+  await loadWallpaperPreview("asset", url);
+  let finished: () => void = () => undefined;
+  let previewRead = new Promise<void>(() => undefined);
+  getWithMeta.mock.mockImplementation(async (_bucket: string, object: string) => {
+    setImmediate(finished);
+    return stored.get(object) ?? null;
+  });
+  const goodHead = {...original, gitSha: original.sha, uploadId: "imported", size: 1};
+  let originalHead: () => typeof goodHead | null = () => goodHead;
+  head.mock.mockImplementation(async () => {
+    await previewRead;
+    return originalHead() as typeof goodHead;
+  });
+  const registryPath = `r2ObjectRegistry/${original.objectId}`;
+  const registry = store.get(registryPath);
+  assert.ok(registry);
+  const collection = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => name !== "r2ObjectRegistry" ? collection(name) :
+    {doc: (id: string) => ({get: async () => {
+      await previewRead;
+      return collection(name).doc(id).get();
+    }})});
+  const attempt = () => {
+    previewRead = new Promise<void>((resolve) => {
+      finished = resolve;
+    });
+    return request(url);
+  };
+  assert.equal((await attempt()).status, 200, "the same setup serves the image when every check passes");
+
+  store.set(registryPath, {...registry, status: "tombstoned"});
+  assertRefused(await attempt(), "tombstoned registry");
+  store.delete(registryPath);
+  assertRefused(await attempt(), "missing registry");
+  store.set(registryPath, registry);
+  for (const [reason, next] of [
+    ["changed original", () => ({...goodHead, sha256: "e".repeat(64)})],
+    ["missing original", () => null],
+    ["R2 HEAD error", () => {
+      throw new Error("R2 HEAD failed (500)");
+    }],
+  ] as Array<[string, typeof originalHead]>) {
+    originalHead = next;
+    assertRefused(await attempt(), reason);
+  }
+});
+
+test("a failed check refuses at once while the stored preview is still being read", {timeout: 5000}, async (t) => {
+  const {url, getWithMeta, setOriginalHead} = await setup(t);
+  await loadWallpaperPreview("asset", url);
+  getWithMeta.mock.mockImplementation(() => new Promise<never>(() => undefined));
+  setOriginalHead({sha256: "e".repeat(64)});
+  assertRefused(await request(url), "pending read");
+});
+
+async function request(thumb: string, headers: Record<string, string> = {}) {
+  const mock = mockHttpResponse();
+  await wallpaperPreview({method: "GET", query: {id: "asset", thumb}, headers} as unknown as
+    Parameters<typeof wallpaperPreview>[0], mock.response as unknown as Parameters<typeof wallpaperPreview>[1]);
+  return mock.result;
+}
+
+function assertRefused(result: Awaited<ReturnType<typeof request>>, reason: string) {
+  assert.deepEqual(result, {status: 404, headers: {"Cache-Control": "no-store"}, contentType: undefined,
+    body: "Preview unavailable"}, reason);
+}
