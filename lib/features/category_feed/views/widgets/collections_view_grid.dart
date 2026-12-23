@@ -50,6 +50,9 @@ class CollectionViewGrid extends StatefulWidget {
 class _CollectionViewGridState extends State<CollectionViewGrid> {
   final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
   final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
+
+  /// The wait before this grid was built belongs to the first load only.
+  late int _requestElapsedMs = widget.requestElapsedMs;
   WallpaperImpressionSession _impressions = WallpaperImpressionSession();
 
   static const int _maxEmptyPages = 5;
@@ -131,7 +134,11 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       if (mounted) toasts.error(context.l10n.wallpaperFeedSaveError);
       return;
     }
-    if (mounted) await _refresh();
+    if (!mounted) return;
+    // The time on the "no walls" view is not load time.
+    _requestElapsedMs = 0;
+    _contentLoadTracker.start();
+    await _refresh();
   }
 
   Future<void> _refresh({bool fromPull = false}) async {
@@ -281,7 +288,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             SurfaceContentLoadedEvent(
               surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
               result: EventResultValue.empty,
-              loadTimeMs: widget.requestElapsedMs + loadTimeMs,
+              loadTimeMs: _requestElapsedMs + loadTimeMs,
               sourceContext: 'home_collections_grid_initial',
               itemCount: 0,
             ),
@@ -303,7 +310,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             SurfaceContentLoadedEvent(
               surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
               result: EventResultValue.success,
-              loadTimeMs: widget.requestElapsedMs + loadTimeMs,
+              loadTimeMs: _requestElapsedMs + loadTimeMs,
               sourceContext: 'home_collections_grid_initial',
               itemCount: itemCount,
             ),

@@ -66,6 +66,12 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   List<FeedItemEntity> _uniqueItems(Iterable<FeedItemEntity> items) =>
       <String, FeedItemEntity>{for (final FeedItemEntity item in items) item.id: item}.values.toList(growable: false);
 
+  /// The distinct walls of [items] that the user can see and that [except] does not already hold.
+  int _visibleCount(List<FeedItemEntity> items, {List<FeedItemEntity> except = const <FeedItemEntity>[]}) {
+    final Set<String> known = except.map((FeedItemEntity item) => item.id).toSet();
+    return items.where((FeedItemEntity item) => !_hides(item) && known.add(item.id)).length;
+  }
+
   /// Hidden AI walls can thin out or empty whole pages. While they leave fewer than [_minVisibleItems] visible walls,
   /// the request fetches the next page too, up to [_maxHiddenPages] pages. A later page that fails keeps what loaded.
   Future<_VisiblePageLoad> _loadVisiblePage(int first, int loadVersion) async {
@@ -124,6 +130,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {
+        final int shown = _visibleCount(page.items);
         emit(
           state.copyWith(
             status: LoadStatus.success,
@@ -135,9 +142,9 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           ),
         );
         _trackLoad(
-          page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+          shown == 0 ? EventResultValue.empty : EventResultValue.success,
           loadMs,
-          page.items.length,
+          shown,
           page: visiblePage.page,
           fromCache: page.fromCache,
           isStale: page.isStale,
@@ -172,6 +179,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {
+        final int shown = _visibleCount(page.items, except: state.items);
         final List<FeedItemEntity> merged = <String, FeedItemEntity>{
           for (final FeedItemEntity item in <FeedItemEntity>[...state.items, ...page.items]) item.id: item,
         }.values.toList(growable: false);
@@ -187,9 +195,9 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           ),
         );
         _trackLoad(
-          page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+          shown == 0 ? EventResultValue.empty : EventResultValue.success,
           loadMs,
-          page.items.length,
+          shown,
           sourceContextOverride: '${sourceContext}_more',
           page: visiblePage.page,
           fromCache: page.fromCache,
