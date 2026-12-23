@@ -1357,10 +1357,11 @@ class FolderRoute extends PageRouteInfo<FolderRouteArgs> {
   FolderRoute({
     Key? key,
     required String folderId,
+    String? source,
     List<PageRouteInfo>? children,
   }) : super(
          FolderRoute.name,
-         args: FolderRouteArgs(key: key, folderId: folderId),
+         args: FolderRouteArgs(key: key, folderId: folderId, source: source),
          rawPathParams: {'folderId': folderId},
          initialChildren: children,
        );
@@ -1375,32 +1376,40 @@ class FolderRoute extends PageRouteInfo<FolderRouteArgs> {
         orElse: () =>
             FolderRouteArgs(folderId: pathParams.getString('folderId')),
       );
-      return FolderScreen(key: args.key, folderId: args.folderId);
+      return FolderScreen(
+        key: args.key,
+        folderId: args.folderId,
+        source: args.source,
+      );
     },
   );
 }
 
 class FolderRouteArgs {
-  const FolderRouteArgs({this.key, required this.folderId});
+  const FolderRouteArgs({this.key, required this.folderId, this.source});
 
   final Key? key;
 
   final String folderId;
 
+  final String? source;
+
   @override
   String toString() {
-    return 'FolderRouteArgs{key: $key, folderId: $folderId}';
+    return 'FolderRouteArgs{key: $key, folderId: $folderId, source: $source}';
   }
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! FolderRouteArgs) return false;
-    return key == other.key && folderId == other.folderId;
+    return key == other.key &&
+        folderId == other.folderId &&
+        source == other.source;
   }
 
   @override
-  int get hashCode => key.hashCode ^ folderId.hashCode;
+  int get hashCode => key.hashCode ^ folderId.hashCode ^ source.hashCode;
 }
 
 /// generated route for

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -15,10 +17,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// All creators in the directory, with category chips and infinite scroll.
 @RoutePage()
-class CreatorsPage extends StatelessWidget {
+class CreatorsPage extends StatefulWidget {
   const CreatorsPage({super.key, this.source = 'home'});
 
   final String source;
+
+  @override
+  State<CreatorsPage> createState() => _CreatorsPageState();
+}
+
+class _CreatorsPageState extends State<CreatorsPage> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(analytics.track(CreatorsDirectoryActionEvent(action: 'page_opened', source: widget.source)));
+  }
 
   @override
   Widget build(BuildContext context) {

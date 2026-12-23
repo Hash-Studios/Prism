@@ -1396,7 +1396,7 @@ void main() {
 
     testWidgets('Clear cache asks first, with the size, and Cancel keeps the cache', (tester) async {
       final cache = getIt<CacheMaintenanceService>();
-      when(cache.clearTransientCache).thenAnswer((_) async {});
+      when(cache.clearTransientCache).thenAnswer((_) async => true);
       await pumpSettings(tester);
 
       await tester.tap(find.text('Clear cache'));
@@ -1409,23 +1409,31 @@ void main() {
       verifyNever(cache.clearTransientCache);
     });
 
-    testWidgets('confirming Clear cache clears it', (tester) async {
-      final cache = getIt<CacheMaintenanceService>();
-      when(cache.clearTransientCache).thenAnswer((_) async {});
-      await pumpSettings(tester);
+    for (final bool cleared in <bool>[true, false]) {
+      testWidgets('confirming Clear cache clears it and tracks ${cleared ? 'success' : 'failure'}', (tester) async {
+        final analytics = FakeAppAnalytics();
+        AnalyticsRuntime.instance = analytics;
+        final cache = getIt<CacheMaintenanceService>();
+        when(cache.clearTransientCache).thenAnswer((_) async => cleared);
+        await pumpSettings(tester);
 
-      await tester.tap(find.text('Clear cache'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(PrismButton, 'Clear cache'));
-      for (var i = 0; i < 3; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+        await tester.tap(find.text('Clear cache'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PrismButton, 'Clear cache'));
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
 
-      verify(cache.clearTransientCache).called(1);
-      expect(messages, <String>['Cache cleared.']);
-      await tester.pump(const Duration(seconds: 1));
-    });
+        verify(cache.clearTransientCache).called(1);
+        expect(messages, <String>['Cache cleared.']);
+        expect(
+          analytics.events.map((e) => e.toWireParameters()).where((p) => p['action'] == 'clear_cache').single['result'],
+          cleared ? 'success' : 'failure',
+        );
+        await tester.pump(const Duration(seconds: 1));
+      });
+    }
 
     testWidgets('Clear all downloads asks first and says it cannot be undone', (tester) async {
       await pumpSettings(tester);

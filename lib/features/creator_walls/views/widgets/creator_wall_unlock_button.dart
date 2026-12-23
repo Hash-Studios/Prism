@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
@@ -30,7 +34,20 @@ class CreatorWallUnlockButton extends StatelessWidget {
       loading: checking,
       haptic: false,
       onPressed: () async {
-        if (!await requireSignedInAction(context) || !context.mounted) return;
+        unawaited(
+          analytics.track(
+            CreatorWallUnlockActionEvent(action: 'button_tapped', wallId: wall.id, price: wall.creatorPrice),
+          ),
+        );
+        if (!await requireSignedInAction(context)) {
+          unawaited(
+            analytics.track(
+              CreatorWallUnlockActionEvent(action: 'guest_blocked', wallId: wall.id, price: wall.creatorPrice),
+            ),
+          );
+          return;
+        }
+        if (!context.mounted) return;
         final String wallDocId = wall.firestoreDocumentId?.trim() ?? '';
         final CreatorWallUnlocks store = unlocks ?? CreatorWallUnlocks.instance;
         if (wallDocId.isNotEmpty) store.invalidate(wallDocId);

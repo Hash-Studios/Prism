@@ -347,7 +347,8 @@ Future<bool> copyWallpaperLink(
 
 /// Shares a link to the profile. [email] is unused: a link never holds an email address. Without a username it
 /// opens the edit panel instead. The counts and up to 4 [gallery] thumbnails go on the link preview card.
-Future<void> createUserDynamicLink(
+/// Returns whether the link was made and handed to the share sheet. False when sign-in or a username is missing first.
+Future<bool> createUserDynamicLink(
   String name,
   String username,
   String email,
@@ -360,16 +361,16 @@ Future<void> createUserDynamicLink(
   required AppLocalizations l10n,
 }) async {
   if (context == null) {
-    if (!app_state.prismUser.loggedIn) return;
+    if (!app_state.prismUser.loggedIn) return false;
   } else if (!await requireSignedInAction(context) || !context.mounted) {
-    return;
+    return false;
   }
   final String userId = app_state.prismUser.id;
   final String userIdentifier = username.trim();
   if (userIdentifier.isEmpty) {
     toasts.info(l10n.coreUsernameRequiredToShareProfile);
     if (context != null && context.mounted) unawaited(context.router.root.push(const EditProfilePanelRoute()));
-    return;
+    return false;
   }
   try {
     final Uri canonical = _canonicalLinkBuilder.user(identifier: userIdentifier);
@@ -391,14 +392,15 @@ Future<void> createUserDynamicLink(
     );
 
     if (!app_state.prismUser.loggedIn || app_state.prismUser.id != userId || (context != null && !context.mounted)) {
-      return;
+      return false;
     }
     await Clipboard.setData(ClipboardData(text: link));
     if (context != null && !context.mounted) {
-      return;
+      return false;
     }
     await ShareService.shareText(text: l10n.coreShareProfileClipboard(link), context: context);
     _trackDynamicLinkCreateResult(shareType: ShareTypeValue.user, result: EventResultValue.success);
+    return true;
   } catch (error, stackTrace) {
     logger.e('Failed to create user dynamic link.', error: error, stackTrace: stackTrace);
     _trackDynamicLinkCreateResult(

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
@@ -379,6 +381,7 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
       try {
         await commit();
         opState.succeeded = true;
+        _trackCommitted(action);
         _confirmedDismissals.add(wall.id);
         if (followsUndo && !isClosed) {
           add(_ReviewBatchActionSucceeded(gen, wall.id));
@@ -396,6 +399,15 @@ class ReviewBatchBloc extends Bloc<ReviewBatchEvent, ReviewBatchState> {
         }
       }
     });
+  }
+
+  void _trackCommitted(ReviewAction action) {
+    final String? name = switch (action) {
+      ReviewAction.approve => 'wall_approved',
+      ReviewAction.reject => 'wall_rejected',
+      _ => null,
+    };
+    if (name != null) unawaited(analytics.track(AdminReviewActionEvent(action: name, mode: 'swipe')));
   }
 
   void _trimUndoStack(List<UndoableAction> stack, Set<UndoableAction> pending, {UndoableAction? retry}) {

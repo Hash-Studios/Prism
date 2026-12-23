@@ -335,6 +335,9 @@ void main() {
       unorderedEquals(<String>['addItem:blue', 'addItem:calm']),
     );
     expect(bloc.state.membership[folderItemKey(wall)], unorderedEquals(<String>['blue', 'calm']));
+    final sheetEvents = analytics.events.where((e) => e.eventName == 'folder_sheet_action').toList();
+    expect(sheetEvents.map((e) => e.toWireParameters()['action']), <String>['opened', 'submitted']);
+    expect(sheetEvents.last.toWireParameters()['duration_ms'], isA<int>());
     expect(outcomes, <bool?>[true]);
   });
 

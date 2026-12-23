@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/utils/theme_utils.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -7,23 +12,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Opens the custom accent picker. Returns the picked colour, or null when dismissed.
-Future<Color?> showCustomAccentSheet(BuildContext context, {required Color initial, required Color surface}) {
+Future<Color?> showCustomAccentSheet(
+  BuildContext context, {
+  required Color initial,
+  required Color surface,
+  String? brightness,
+}) {
   return showPrismSheet<Color>(
     context,
     dismissKeyboardOnDrag: true,
-    builder: (_) => _CustomAccentSheet(initial: initial, surface: surface),
+    routeName: 'custom_accent_sheet',
+    builder: (_) => _CustomAccentSheet(initial: initial, surface: surface, brightness: brightness),
   );
 }
 
 String _hexOf(HSLColor color) => '#${color.toColor().rgbHex.toUpperCase()}';
 
 class _CustomAccentSheet extends StatefulWidget {
-  const _CustomAccentSheet({required this.initial, required this.surface});
+  const _CustomAccentSheet({required this.initial, required this.surface, this.brightness});
 
   final Color initial;
 
   /// The page background the accent must stay readable on.
   final Color surface;
+  final String? brightness;
 
   @override
   State<_CustomAccentSheet> createState() => _CustomAccentSheetState();
@@ -33,9 +45,28 @@ class _CustomAccentSheetState extends State<_CustomAccentSheet> {
   late HSLColor _value = HSLColor.fromColor(widget.initial);
   late final TextEditingController _hex = TextEditingController(text: _hexOf(_value));
   final FocusNode _hexFocus = FocusNode();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _applied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(CustomAccentSheetActionEvent(action: 'opened', brightness: widget.brightness)));
+  }
 
   @override
   void dispose() {
+    if (!_applied) {
+      unawaited(
+        analytics.track(
+          CustomAccentSheetActionEvent(action: 'dismissed', brightness: widget.brightness, durationMs: _dwell.finish()),
+        ),
+      );
+    }
+    _dwell.dispose();
     _hex.dispose();
     _hexFocus.dispose();
     super.dispose();
@@ -78,6 +109,16 @@ class _CustomAccentSheetState extends State<_CustomAccentSheet> {
           onPressed: canApply
               ? () {
                   PrismHaptics.selection();
+                  _applied = true;
+                  unawaited(
+                    analytics.track(
+                      CustomAccentSheetActionEvent(
+                        action: 'applied',
+                        brightness: widget.brightness,
+                        durationMs: _dwell.finish(),
+                      ),
+                    ),
+                  );
                   Navigator.pop(context, color);
                 }
               : null,

@@ -3957,7 +3957,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       contentType: 'wall',
                       targetFirestoreDocId: reportWallDocId,
                       subtitle: entity.id,
-                      onBlockCreator: canBlock ? () => unawaited(blockWallCreator(context, entity)) : null,
+                      onBlockCreator: canBlock
+                          ? () => unawaited(blockWallCreator(context, entity, source: 'wall_report'))
+                          : null,
                     );
                   },
                   icon: Icon(Icons.outlined_flag_rounded, size: 20, color: theme.colorScheme.secondary),
@@ -3967,7 +3969,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                   TextButton.icon(
                     onPressed: () {
                       PrismHaptics.tap();
-                      unawaited(blockWallCreator(context, entity));
+                      unawaited(blockWallCreator(context, entity, source: 'wallpaper_detail'));
                     },
                     icon: Icon(Icons.person_remove_rounded, size: 20, color: theme.colorScheme.secondary),
                     label: Text(

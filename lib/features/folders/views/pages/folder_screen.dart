@@ -8,6 +8,7 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
@@ -63,9 +64,10 @@ enum _FolderMenuAction {
 /// "private or no longer exists" state.
 @RoutePage()
 class FolderScreen extends StatefulWidget {
-  const FolderScreen({super.key, @PathParam('folderId') required this.folderId});
+  const FolderScreen({super.key, @PathParam('folderId') required this.folderId, this.source});
 
   final String folderId;
+  final String? source;
 
   @override
   State<FolderScreen> createState() => _FolderScreenState();
@@ -121,10 +123,9 @@ class _FolderScreenState extends State<FolderScreen> {
       final FolderEntity? folder = bloc.state.folder(folderId);
       if (_tracked || folder == null) return;
       _tracked = true;
-      final bool fromLibrary = context.router.stack.any((route) => route.name == LibraryRoute.name);
-      unawaited(
-        analytics.track(FolderOpenedEvent(source: fromLibrary ? 'library' : 'link', itemCount: folder.itemCount)),
-      );
+      final String source =
+          widget.source ?? (context.router.stack.any((route) => route.name == LibraryRoute.name) ? 'library' : 'link');
+      unawaited(analytics.track(FolderOpenedEvent(source: source, itemCount: folder.itemCount)));
       if (folder.smartRules case final List<SmartRule> rules) {
         unawaited(
           analytics.track(
@@ -141,6 +142,7 @@ class _FolderScreenState extends State<FolderScreen> {
 
   void _openWall(BuildContext grid, List<FavouriteWallEntity> walls, int index) {
     PrismHaptics.tap();
+    unawaited(analytics.track(FolderManagementActionEvent(action: 'wall_opened', folderId: widget.folderId)));
     final FavouriteWallEntity wall = walls[index];
     final List<FavouriteWallEntity> order = walls;
     unawaited(
@@ -184,7 +186,21 @@ class _FolderScreenState extends State<FolderScreen> {
       return;
     }
     final bool ok = await bloc.run((id) => FoldersEvent.itemRemoved(folderId: folderId, wall: wall, operationId: id));
-    ok ? toasts.success(l10n.foldersRemoved) : toasts.error(l10n.foldersUpdateFailed);
+    if (ok) {
+      unawaited(
+        analytics.track(
+          WallRemovedFromFolderEvent(
+            wallId: wall.id,
+            provider: wall.source.legacyProviderString,
+            folderCount: 1,
+            source: 'folder_screen',
+          ),
+        ),
+      );
+      toasts.success(l10n.foldersRemoved);
+    } else {
+      toasts.error(l10n.foldersUpdateFailed);
+    }
   }
 
   Future<void> _setPublic(FolderEntity folder, {required bool isPublic}) async {
@@ -219,7 +235,17 @@ class _FolderScreenState extends State<FolderScreen> {
       return;
     }
     final Object? failure = bloc.state.failure;
-    toasts.error(switch (failure is PublicFolderFailure ? failure.refusal : null) {
+    final PublicFolderRefusal? refusal = failure is PublicFolderFailure ? failure.refusal : null;
+    unawaited(
+      analytics.track(
+        FolderManagementActionEvent(
+          action: 'visibility_failed',
+          folderId: folder.id,
+          reason: refusal?.name ?? 'failed',
+        ),
+      ),
+    );
+    toasts.error(switch (refusal) {
       PublicFolderRefusal.name => l10n.foldersPublicNameRefused,
       PublicFolderRefusal.hidden => l10n.foldersHiddenRefused,
       PublicFolderRefusal.limit => l10n.foldersLimitRefused,
@@ -288,7 +314,11 @@ class _FolderScreenState extends State<FolderScreen> {
         final bool ok = await bloc.run(
           (id) => FoldersEvent.renameRequested(folderId: folder.id, name: name, operationId: id),
         );
-        if (!ok) toasts.error(l10n.foldersUpdateFailed);
+        if (ok) {
+          unawaited(analytics.track(FolderManagementActionEvent(action: 'renamed', folderId: folder.id)));
+        } else {
+          toasts.error(l10n.foldersUpdateFailed);
+        }
       case _FolderMenuAction.delete:
         final bool confirmed = await showPrismConfirm(
           context,
@@ -297,7 +327,11 @@ class _FolderScreenState extends State<FolderScreen> {
           confirmLabel: l10n.foldersDeleteConfirm,
           destructive: true,
         );
-        if (!confirmed || !mounted || app_state.prismUser.id != folder.ownerId || bloc.state.userId != folder.ownerId) {
+        if (!confirmed) {
+          unawaited(analytics.track(FolderManagementActionEvent(action: 'delete_cancelled', folderId: folder.id)));
+          return;
+        }
+        if (!mounted || app_state.prismUser.id != folder.ownerId || bloc.state.userId != folder.ownerId) {
           return;
         }
         final StackRouter router = context.router;
@@ -310,6 +344,7 @@ class _FolderScreenState extends State<FolderScreen> {
           toasts.error(l10n.foldersUpdateFailed);
           return;
         }
+        unawaited(analytics.track(FolderManagementActionEvent(action: 'deleted', folderId: folder.id)));
         toasts.success(l10n.foldersDeleted);
     }
   }
@@ -454,7 +489,7 @@ class _FolderScreenState extends State<FolderScreen> {
       builder: (context, state) {
         // A guest has no folders of their own, so a folder link shows its public projection, if it has one.
         if (!app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty) {
-          return PublicFolderView(folderId: widget.folderId);
+          return PublicFolderView(folderId: widget.folderId, source: widget.source);
         }
         final FolderEntity? folder = state.userId == app_state.prismUser.id && state.userId.isNotEmpty
             ? state.folder(widget.folderId)
@@ -464,7 +499,7 @@ class _FolderScreenState extends State<FolderScreen> {
             app_state.prismUser.id.isNotEmpty &&
             state.userId == app_state.prismUser.id &&
             state.itemsStatus[widget.folderId] == LoadStatus.success) {
-          return PublicFolderView(folderId: widget.folderId);
+          return PublicFolderView(folderId: widget.folderId, source: widget.source);
         }
         final bool android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
         final bool rotating =

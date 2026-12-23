@@ -71,6 +71,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   final Map<String, RejectReasonDraft> _reportRejectionDrafts = {};
   EditorsChoiceCubit? _picks;
 
+  static const List<String> _tabNames = <String>['walls', 'reports', 'desktop', 'notifications'];
+  int _lastTabIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -78,7 +81,18 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     _desktopRepository = widget.desktopRepository ?? getIt<DesktopSubmissionRepository>();
     _detachPendingWallsOverlay = _repository.attachPendingWallsOverlay(_wallQueue.applyToWalls);
     _badgeListenable = Listenable.merge(<Listenable>[_wallQueue, _reportQueue, _hiddenDesktopIds]);
-    _controller = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
+    _controller = TabController(length: 4, vsync: this)
+      ..addListener(() {
+        if (!_controller.indexIsChanging && _controller.index != _lastTabIndex) {
+          _lastTabIndex = _controller.index;
+          unawaited(
+            analytics.track(
+              AdminReviewActionEvent(action: 'tab_switched', mode: 'list', detail: _tabNames[_controller.index]),
+            ),
+          );
+        }
+        setState(() {});
+      });
     _subscribeStreams();
     _desktopQueueCubit = DesktopReviewQueueCubit(
       _desktopRepository,
@@ -380,10 +394,25 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                 _wallQueue.runOptimisticPatch(
                   id: wall.id,
                   patch: <String, Object?>{'dropReserved': !reserved},
-                  commit: () =>
-                      reserved ? _repository.undoReserveWallForDrop(wall) : _repository.reserveWallForDrop(wall),
+                  commit: () async {
+                    if (reserved) {
+                      await _repository.undoReserveWallForDrop(wall);
+                    } else {
+                      await _repository.reserveWallForDrop(wall);
+                    }
+                    unawaited(
+                      analytics.track(
+                        AdminReviewActionEvent(action: reserved ? 'wall_unreserved' : 'wall_reserved', mode: 'list'),
+                      ),
+                    );
+                  },
                   onError: (Object error, StackTrace stackTrace) {
                     logger.e('Admin drop reserve failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+                    unawaited(
+                      analytics.track(
+                        const AdminReviewActionEvent(action: 'action_failed', mode: 'list', detail: 'reserve'),
+                      ),
+                    );
                     toasts.error(l10n.adminReserveUpdateFailed);
                   },
                 ),
@@ -394,6 +423,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
       onApprove: () {
         void onApproveError(Object error, StackTrace stackTrace) {
           logger.e('Admin approval failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+          unawaited(
+            analytics.track(const AdminReviewActionEvent(action: 'action_failed', mode: 'list', detail: 'approve')),
+          );
           toasts.error(l10n.adminApprovalFailed);
         }
 
@@ -403,7 +435,19 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
             _wallQueue.runOptimisticPatch(
               id: wall.id,
               patch: <String, Object?>{'releaseApprovedAt': DateTime.now().toUtc(), 'dropReserved': null},
-              commit: () => _repository.approveWall(wall),
+              commit: () async {
+                // The release time can pass while the card is open, so the reply decides.
+                final bool scheduled = await _repository.approveWall(wall);
+                unawaited(
+                  analytics.track(
+                    AdminReviewActionEvent(
+                      action: 'wall_approved',
+                      mode: 'list',
+                      detail: scheduled ? 'scheduled' : 'live',
+                    ),
+                  ),
+                );
+              },
               onError: onApproveError,
             ),
           );
@@ -414,6 +458,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
               id: wall.id,
               commit: () async {
                 final bool scheduled = await _repository.approveWall(wall);
+                unawaited(
+                  analytics.track(
+                    AdminReviewActionEvent(
+                      action: 'wall_approved',
+                      mode: 'list',
+                      detail: scheduled ? 'scheduled' : 'live',
+                    ),
+                  ),
+                );
                 if (scheduled) {
                   _wallQueue.promoteHiddenToPatch(wall.id, <String, Object?>{
                     'releaseApprovedAt': DateTime.now().toUtc(),
@@ -499,9 +552,19 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
               commit: () async {
                 await _repository.rejectWall(wall, reason: reason);
                 _wallRejectionDrafts.remove(wall.id);
+                unawaited(
+                  analytics.track(
+                    AdminReviewActionEvent(action: 'wall_rejected', mode: 'list', detail: picked?.name ?? 'custom'),
+                  ),
+                );
               },
               onError: (Object error, StackTrace stackTrace) {
                 logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+                unawaited(
+                  analytics.track(
+                    const AdminReviewActionEvent(action: 'action_failed', mode: 'list', detail: 'reject'),
+                  ),
+                );
                 toasts.error(l10n.adminRejectSaveFailed);
               },
             ),

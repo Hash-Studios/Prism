@@ -50,7 +50,7 @@ class _ProfileFoldersRowState extends State<ProfileFoldersRow> {
 
   Future<void> _open(PublicFolderEntity folder) async {
     PrismHaptics.tap();
-    await context.router.push(FolderRoute(folderId: folder.id));
+    await context.router.push(FolderRoute(folderId: folder.id, source: 'profile'));
     if (mounted) {
       setState(() {
         _folders = _load();

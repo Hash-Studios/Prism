@@ -35,7 +35,9 @@ class CacheMaintenanceService {
 
   Future<void> clearRetainedAssets() => (_offlineAssetStore ?? OfflineAssetStore.instance).clearRetained();
 
-  Future<void> clearTransientCache() async {
+  /// Runs every step even when one fails. Returns whether all of them worked.
+  Future<bool> clearTransientCache() async {
+    bool cleared = true;
     final steps = <Future<void> Function()>[
       () => (_imageCache ?? DefaultCacheManager()).emptyCache(),
       () => (_thumbnailCache ?? PrismImageCache.instance).emptyCache(),
@@ -58,6 +60,7 @@ class CacheMaintenanceService {
                 try {
                   await entry.delete(recursive: entry is Directory);
                 } catch (error, stackTrace) {
+                  cleared = false;
                   logger.w('Could not delete editor scratch entry', tag: 'Cache', error: error, stackTrace: stackTrace);
                 }
               }());
@@ -75,9 +78,11 @@ class CacheMaintenanceService {
         try {
           await step();
         } catch (error, stackTrace) {
+          cleared = false;
           logger.w('A cache clear step failed', tag: 'Cache', error: error, stackTrace: stackTrace);
         }
       }),
     );
+    return cleared;
   }
 }

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -48,6 +51,8 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   int _dismissGeneration = 0;
   bool _isAskingRejectReason = false;
   String? _dragWallId;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  int _sessionActions = 0;
 
   _SwipePhase _phase = _SwipePhase.idle;
   // The drag moves the cards through this notifier, so a pan frame does not rebuild the page.
@@ -64,6 +69,9 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     _bloc = GetIt.I<ReviewBatchBloc>();
     _bloc.add(const ReviewBatchLoadRequested());
 
@@ -78,6 +86,17 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
   @override
   void dispose() {
+    unawaited(
+      analytics.track(
+        AdminReviewActionEvent(
+          action: 'swipe_session_ended',
+          mode: 'swipe',
+          count: _sessionActions,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
+    _dwell.dispose();
     _snapBackController.dispose();
     _dismissController.dispose();
     _drag.dispose();
@@ -256,6 +275,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
 
     // Advance the optimistic bloc state immediately while the outgoing card finishes flying off
     // so the next card promotes cleanly without any ghost-card snap-back.
+    _sessionActions++;
     _bloc.add(
       approve
           ? ReviewBatchSwipeApproved(wallId: outgoing.id)
@@ -341,6 +361,11 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
             listener: (context, state) {
               if (state.status == ReviewBatchStatus.error && state.errorMessage != null) {
                 _clearDismissingOverlay();
+                unawaited(
+                  analytics.track(
+                    const AdminReviewActionEvent(action: 'action_failed', mode: 'swipe', detail: 'batch_error'),
+                  ),
+                );
                 toasts.error(context.l10n.adminBatchActionFailed);
               }
             },

@@ -100,7 +100,7 @@ class SearchDiscoveryWidget extends StatelessWidget {
         const CategorySection(),
         if (onColorPressed != null) ColourSection(onPressed: onColorPressed!),
         const CreatorsSection(source: 'search'),
-        const FoldersDiscoverSection(),
+        const FoldersDiscoverSection(source: 'discover'),
         const SizedBox(height: PrismSpace.xl),
         Padding(
           padding: PrismSpace.pageInsets,

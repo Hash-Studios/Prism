@@ -153,17 +153,26 @@ class ContentReportSubmitEvent extends AnalyticsEvent {
 }
 
 class UserBlockActionEvent extends AnalyticsEvent {
-  const UserBlockActionEvent({required this.action, this.result});
+  const UserBlockActionEvent({required this.action, this.result, this.source, this.blockedCount, this.syncStatus});
 
   final String action;
   final String? result;
+  final String? source;
+  final int? blockedCount;
+  final String? syncStatus;
 
   @override
   String get eventName => 'user_block_action';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'action': action, if (result != null) 'result': result!};
+    return <String, Object?>{
+      'action': action,
+      if (result != null) 'result': result!,
+      if (source != null) 'source': source!,
+      if (blockedCount != null) 'blocked_count': blockedCount!,
+      if (syncStatus != null) 'sync_status': syncStatus!,
+    };
   }
 }
 
@@ -362,30 +371,37 @@ class UploadWallpaperEvent extends AnalyticsEvent {
 }
 
 class AccentChangedEvent extends AnalyticsEvent {
-  const AccentChangedEvent({required this.color});
+  const AccentChangedEvent({required this.color, this.brightness, this.isCustom});
 
   final String color;
+  final String? brightness;
+  final bool? isCustom;
 
   @override
   String get eventName => 'accent_changed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'color': color};
+    return <String, Object?>{
+      'color': color,
+      if (brightness != null) 'brightness': brightness!,
+      if (isCustom != null) 'is_custom': isCustom! ? 1 : 0,
+    };
   }
 }
 
 class ThemeChangedEvent extends AnalyticsEvent {
-  const ThemeChangedEvent({required this.themeId});
+  const ThemeChangedEvent({required this.themeId, this.brightness});
 
   final String themeId;
+  final String? brightness;
 
   @override
   String get eventName => 'theme_changed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'theme_id': themeId};
+    return <String, Object?>{'theme_id': themeId, if (brightness != null) 'brightness': brightness!};
   }
 }
 
@@ -1293,17 +1309,24 @@ class ShareReceivedEvent extends AnalyticsEvent {
 }
 
 class ShareActionEvent extends AnalyticsEvent {
-  const ShareActionEvent({required this.action, required this.kind});
+  const ShareActionEvent({required this.action, required this.kind, this.failureReason, this.durationMs});
 
   final ShareActionValue action;
   final SharedItemKindValue kind;
+  final String? failureReason;
+  final int? durationMs;
 
   @override
   String get eventName => 'share_action';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'action': action.wireValue, 'kind': kind.wireValue};
+    return <String, Object?>{
+      'action': action.wireValue,
+      'kind': kind.wireValue,
+      if (failureReason != null) 'failure_reason': failureReason!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }
 
@@ -1968,11 +1991,15 @@ class ProfileCompletenessNudgeViewedEvent extends AnalyticsEvent {
     required this.sourceContext,
     required this.progressPercent,
     required this.missingStepsCount,
+    this.missingSteps,
+    this.surface,
   });
 
   final String sourceContext;
   final int progressPercent;
   final int missingStepsCount;
+  final String? missingSteps;
+  final String? surface;
 
   @override
   String get eventName => 'profile_completeness_nudge_viewed';
@@ -1983,6 +2010,8 @@ class ProfileCompletenessNudgeViewedEvent extends AnalyticsEvent {
       'source_context': sourceContext,
       'progress_percent': progressPercent,
       'missing_steps_count': missingStepsCount,
+      if (missingSteps != null) 'missing_steps': missingSteps!,
+      if (surface != null) 'surface': surface!,
     };
   }
 }
@@ -1992,18 +2021,31 @@ class ProfileCompletenessActionTappedEvent extends AnalyticsEvent {
     required this.sourceContext,
     required this.action,
     required this.progressPercent,
+    this.missingSteps,
+    this.surface,
+    this.durationMs,
   });
 
   final String sourceContext;
   final String action;
   final int progressPercent;
+  final String? missingSteps;
+  final String? surface;
+  final int? durationMs;
 
   @override
   String get eventName => 'profile_completeness_action_tapped';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'source_context': sourceContext, 'action': action, 'progress_percent': progressPercent};
+    return <String, Object?>{
+      'source_context': sourceContext,
+      'action': action,
+      'progress_percent': progressPercent,
+      if (missingSteps != null) 'missing_steps': missingSteps!,
+      if (surface != null) 'surface': surface!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }
 
@@ -3793,16 +3835,17 @@ class UploadStageEvent extends AnalyticsEvent {
 }
 
 class UploadFailedEvent extends AnalyticsEvent {
-  const UploadFailedEvent({required this.reason});
+  const UploadFailedEvent({required this.reason, this.liveErrorCode});
 
   final String reason;
+  final String? liveErrorCode;
 
   @override
   String get eventName => 'upload_failed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'reason': reason};
+    return <String, Object?>{'reason': reason, if (liveErrorCode != null) 'live_error_code': liveErrorCode!};
   }
 }
 
@@ -4486,16 +4529,22 @@ class GalleryOpenedEvent extends AnalyticsEvent {
 }
 
 class LibraryTabViewedEvent extends AnalyticsEvent {
-  const LibraryTabViewedEvent({required this.tab});
+  const LibraryTabViewedEvent({required this.tab, this.previousTab, this.previousDwellMs});
 
   final String tab;
+  final String? previousTab;
+  final int? previousDwellMs;
 
   @override
   String get eventName => 'library_tab_viewed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'tab': tab};
+    return <String, Object?>{
+      'tab': tab,
+      if (previousTab != null) 'previous_tab': previousTab!,
+      if (previousDwellMs != null) 'previous_dwell_ms': previousDwellMs!,
+    };
   }
 }
 
@@ -5189,44 +5238,72 @@ class GiftSentEvent extends AnalyticsEvent {
 }
 
 class TipSheetOpenedEvent extends AnalyticsEvent {
-  const TipSheetOpenedEvent({required this.source});
+  const TipSheetOpenedEvent({required this.source, this.creatorId, this.wallId, this.balance});
 
   final String source;
+  final String? creatorId;
+  final String? wallId;
+  final int? balance;
 
   @override
   String get eventName => 'tip_sheet_opened';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'source': source};
+    return <String, Object?>{
+      'source': source,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (wallId != null) 'wall_id': wallId!,
+      if (balance != null) 'balance': balance!,
+    };
   }
 }
 
 class TipSentEvent extends AnalyticsEvent {
-  const TipSentEvent({required this.amount});
+  const TipSentEvent({required this.amount, this.creatorId, this.wallId, this.source, this.durationMs});
 
   final int amount;
+  final String? creatorId;
+  final String? wallId;
+  final String? source;
+  final int? durationMs;
 
   @override
   String get eventName => 'tip_sent';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'amount': amount};
+    return <String, Object?>{
+      'amount': amount,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (wallId != null) 'wall_id': wallId!,
+      if (source != null) 'source': source!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }
 
 class TipFailedEvent extends AnalyticsEvent {
-  const TipFailedEvent({required this.reason});
+  const TipFailedEvent({required this.reason, this.creatorId, this.wallId, this.source, this.amount});
 
   final String reason;
+  final String? creatorId;
+  final String? wallId;
+  final String? source;
+  final int? amount;
 
   @override
   String get eventName => 'tip_failed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'reason': reason};
+    return <String, Object?>{
+      'reason': reason,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (wallId != null) 'wall_id': wallId!,
+      if (source != null) 'source': source!,
+      if (amount != null) 'amount': amount!,
+    };
   }
 }
 
@@ -5258,31 +5335,56 @@ class CreatorWallPriceSetEvent extends AnalyticsEvent {
 }
 
 class CreatorWallUnlockViewedEvent extends AnalyticsEvent {
-  const CreatorWallUnlockViewedEvent({required this.price});
+  const CreatorWallUnlockViewedEvent({required this.price, this.wallId, this.creatorId, this.balance, this.shortBy});
 
   final int price;
+  final String? wallId;
+  final String? creatorId;
+  final int? balance;
+  final int? shortBy;
 
   @override
   String get eventName => 'creator_wall_unlock_viewed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'price': price};
+    return <String, Object?>{
+      'price': price,
+      if (wallId != null) 'wall_id': wallId!,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (balance != null) 'balance': balance!,
+      if (shortBy != null) 'short_by': shortBy!,
+    };
   }
 }
 
 class CreatorWallUnlockedEvent extends AnalyticsEvent {
-  const CreatorWallUnlockedEvent({required this.price, required this.outcome});
+  const CreatorWallUnlockedEvent({
+    required this.price,
+    required this.outcome,
+    this.wallId,
+    this.creatorId,
+    this.durationMs,
+  });
 
   final int price;
   final String outcome;
+  final String? wallId;
+  final String? creatorId;
+  final int? durationMs;
 
   @override
   String get eventName => 'creator_wall_unlocked';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'price': price, 'outcome': outcome};
+    return <String, Object?>{
+      'price': price,
+      'outcome': outcome,
+      if (wallId != null) 'wall_id': wallId!,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }
 
@@ -5605,18 +5707,29 @@ class DesktopUploadStartedEvent extends AnalyticsEvent {
 }
 
 class DesktopUploadSubmittedEvent extends AnalyticsEvent {
-  const DesktopUploadSubmittedEvent({required this.wallId, required this.aspect, required this.replace});
+  const DesktopUploadSubmittedEvent({
+    required this.wallId,
+    required this.aspect,
+    required this.replace,
+    this.durationMs,
+  });
 
   final String wallId;
   final String aspect;
   final bool replace;
+  final int? durationMs;
 
   @override
   String get eventName => 'desktop_upload_submitted';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'wall_id': wallId, 'aspect': aspect, 'replace': replace ? 1 : 0};
+    return <String, Object?>{
+      'wall_id': wallId,
+      'aspect': aspect,
+      'replace': replace ? 1 : 0,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }
 
@@ -5930,31 +6043,41 @@ class CreatorStatsOpenedEvent extends AnalyticsEvent {
 }
 
 class CreatorStatsMetricSwitchedEvent extends AnalyticsEvent {
-  const CreatorStatsMetricSwitchedEvent({required this.metric});
+  const CreatorStatsMetricSwitchedEvent({required this.metric, this.surface});
 
   final String metric;
+  final String? surface;
 
   @override
   String get eventName => 'creator_stats_metric_switched';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'metric': metric};
+    return <String, Object?>{'metric': metric, if (surface != null) 'surface': surface!};
   }
 }
 
 class CreatorFundViewedEvent extends AnalyticsEvent {
-  const CreatorFundViewedEvent({required this.state, this.reason});
+  const CreatorFundViewedEvent({required this.state, this.reason, this.coins, this.shareBps, this.distinctUsers});
 
   final String state;
   final String? reason;
+  final int? coins;
+  final int? shareBps;
+  final int? distinctUsers;
 
   @override
   String get eventName => 'creator_fund_viewed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'state': state, if (reason != null) 'reason': reason!};
+    return <String, Object?>{
+      'state': state,
+      if (reason != null) 'reason': reason!,
+      if (coins != null) 'coins': coins!,
+      if (shareBps != null) 'share_bps': shareBps!,
+      if (distinctUsers != null) 'distinct_users': distinctUsers!,
+    };
   }
 }
 
@@ -6708,26 +6831,42 @@ class ProBadgeToggledEvent extends AnalyticsEvent {
 }
 
 class CommentsSheetOpenedEvent extends AnalyticsEvent {
-  const CommentsSheetOpenedEvent();
+  const CommentsSheetOpenedEvent({this.wallId, this.commentCount, this.isGuest});
+
+  final String? wallId;
+  final int? commentCount;
+  final bool? isGuest;
 
   @override
   String get eventName => 'comments_sheet_opened';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return const <String, Object?>{};
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      if (commentCount != null) 'comment_count': commentCount!,
+      if (isGuest != null) 'is_guest': isGuest! ? 1 : 0,
+    };
   }
 }
 
 class CommentPostedEvent extends AnalyticsEvent {
-  const CommentPostedEvent();
+  const CommentPostedEvent({this.wallId, this.commentCount, this.role});
+
+  final String? wallId;
+  final int? commentCount;
+  final CommentRoleValue? role;
 
   @override
   String get eventName => 'comment_posted';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return const <String, Object?>{};
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      if (commentCount != null) 'comment_count': commentCount!,
+      if (role != null) 'role': role!.wireValue,
+    };
   }
 }
 
@@ -6746,28 +6885,37 @@ class CommentRefusedEvent extends AnalyticsEvent {
 }
 
 class CommentDeletedEvent extends AnalyticsEvent {
-  const CommentDeletedEvent({required this.role});
+  const CommentDeletedEvent({required this.role, this.wallId});
 
   final CommentRoleValue role;
+  final String? wallId;
 
   @override
   String get eventName => 'comment_deleted';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'role': role.wireValue};
+    return <String, Object?>{'role': role.wireValue, if (wallId != null) 'wall_id': wallId!};
   }
 }
 
 class CommentReportedEvent extends AnalyticsEvent {
-  const CommentReportedEvent();
+  const CommentReportedEvent({this.wallId, this.commentCount, this.role});
+
+  final String? wallId;
+  final int? commentCount;
+  final CommentRoleValue? role;
 
   @override
   String get eventName => 'comment_reported';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return const <String, Object?>{};
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      if (commentCount != null) 'comment_count': commentCount!,
+      if (role != null) 'role': role!.wireValue,
+    };
   }
 }
 
@@ -6956,31 +7104,40 @@ class HintShownEvent extends AnalyticsEvent {
 }
 
 class HintDismissedEvent extends AnalyticsEvent {
-  const HintDismissedEvent({required this.hintId, required this.method});
+  const HintDismissedEvent({required this.hintId, required this.method, this.dwellMs});
 
   final HintId hintId;
   final HintDismissMethod method;
+  final int? dwellMs;
 
   @override
   String get eventName => 'hint_dismissed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'hint_id': hintId.wireValue, 'method': method.wireValue};
+    return <String, Object?>{
+      'hint_id': hintId.wireValue,
+      'method': method.wireValue,
+      if (dwellMs != null) 'dwell_ms': dwellMs!,
+    };
   }
 }
 
 class HintFeatureUsedEvent extends AnalyticsEvent {
-  const HintFeatureUsedEvent({required this.hintId});
+  const HintFeatureUsedEvent({required this.hintId, this.secondsSinceShown});
 
   final HintId hintId;
+  final int? secondsSinceShown;
 
   @override
   String get eventName => 'hint_feature_used';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'hint_id': hintId.wireValue};
+    return <String, Object?>{
+      'hint_id': hintId.wireValue,
+      if (secondsSinceShown != null) 'seconds_since_shown': secondsSinceShown!,
+    };
   }
 }
 
@@ -10789,5 +10946,768 @@ class RemixLoadFailedEvent extends AnalyticsEvent {
   @override
   Map<String, Object?> toWireParameters() {
     return <String, Object?>{'surface': surface, 'original_wall_id': originalWallId};
+  }
+}
+
+class LibraryTabDwellEvent extends AnalyticsEvent {
+  const LibraryTabDwellEvent({required this.tab, required this.durationMs, this.exitReason});
+
+  final String tab;
+  final int durationMs;
+  final String? exitReason;
+
+  @override
+  String get eventName => 'library_tab_dwell';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'tab': tab, 'duration_ms': durationMs, if (exitReason != null) 'exit_reason': exitReason!};
+  }
+}
+
+class ThemeModeChangedEvent extends AnalyticsEvent {
+  const ThemeModeChangedEvent({required this.mode, this.previousMode});
+
+  final String mode;
+  final String? previousMode;
+
+  @override
+  String get eventName => 'theme_mode_changed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'mode': mode, if (previousMode != null) 'previous_mode': previousMode!};
+  }
+}
+
+class CustomAccentSheetActionEvent extends AnalyticsEvent {
+  const CustomAccentSheetActionEvent({required this.action, this.brightness, this.durationMs});
+
+  final String action;
+  final String? brightness;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'custom_accent_sheet_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (brightness != null) 'brightness': brightness!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class ShopThemeLockedTappedEvent extends AnalyticsEvent {
+  const ShopThemeLockedTappedEvent({required this.themeId, required this.shopItemId});
+
+  final String themeId;
+  final String shopItemId;
+
+  @override
+  String get eventName => 'shop_theme_locked_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'theme_id': themeId, 'shop_item_id': shopItemId};
+  }
+}
+
+class WallRemovedFromFolderEvent extends AnalyticsEvent {
+  const WallRemovedFromFolderEvent({
+    required this.wallId,
+    required this.provider,
+    required this.folderCount,
+    required this.source,
+  });
+
+  final String wallId;
+  final String provider;
+  final int folderCount;
+  final String source;
+
+  @override
+  String get eventName => 'wall_removed_from_folder';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'wall_id': wallId, 'provider': provider, 'folder_count': folderCount, 'source': source};
+  }
+}
+
+class FolderSheetActionEvent extends AnalyticsEvent {
+  const FolderSheetActionEvent({required this.action, this.wallId, this.durationMs});
+
+  final String action;
+  final String? wallId;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'folder_sheet_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (wallId != null) 'wall_id': wallId!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class FolderManagementActionEvent extends AnalyticsEvent {
+  const FolderManagementActionEvent({required this.action, required this.folderId, this.reason});
+
+  final String action;
+  final String folderId;
+  final String? reason;
+
+  @override
+  String get eventName => 'folder_management_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'action': action, 'folder_id': folderId, if (reason != null) 'reason': reason!};
+  }
+}
+
+class FolderInviteViewedEvent extends AnalyticsEvent {
+  const FolderInviteViewedEvent({required this.state, this.folderId, this.memberCount});
+
+  final String state;
+  final String? folderId;
+  final int? memberCount;
+
+  @override
+  String get eventName => 'folder_invite_viewed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'state': state,
+      if (folderId != null) 'folder_id': folderId!,
+      if (memberCount != null) 'member_count': memberCount!,
+    };
+  }
+}
+
+class FolderDiscoverActionEvent extends AnalyticsEvent {
+  const FolderDiscoverActionEvent({required this.action, this.tab, this.folderId});
+
+  final String action;
+  final String? tab;
+  final String? folderId;
+
+  @override
+  String get eventName => 'folder_discover_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (tab != null) 'tab': tab!,
+      if (folderId != null) 'folder_id': folderId!,
+    };
+  }
+}
+
+class EditWallActionEvent extends AnalyticsEvent {
+  const EditWallActionEvent({required this.action, this.cropRatio, this.isBatch, this.durationMs});
+
+  final String action;
+  final String? cropRatio;
+  final bool? isBatch;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'edit_wall_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (cropRatio != null) 'crop_ratio': cropRatio!,
+      if (isBatch != null) 'is_batch': isBatch! ? 1 : 0,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class UploadFlowStartedEvent extends AnalyticsEvent {
+  const UploadFlowStartedEvent({
+    required this.entryMode,
+    required this.isLive,
+    required this.isBatch,
+    this.batchSize,
+    this.batchIndex,
+  });
+
+  final String entryMode;
+  final bool isLive;
+  final bool isBatch;
+  final int? batchSize;
+  final int? batchIndex;
+
+  @override
+  String get eventName => 'upload_flow_started';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'entry_mode': entryMode,
+      'is_live': isLive ? 1 : 0,
+      'is_batch': isBatch ? 1 : 0,
+      if (batchSize != null) 'batch_size': batchSize!,
+      if (batchIndex != null) 'batch_index': batchIndex!,
+    };
+  }
+}
+
+class UploadFlowExitedEvent extends AnalyticsEvent {
+  const UploadFlowExitedEvent({required this.outcome, required this.stage, required this.durationMs, this.isBatch});
+
+  final String outcome;
+  final String stage;
+  final int durationMs;
+  final bool? isBatch;
+
+  @override
+  String get eventName => 'upload_flow_exited';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'outcome': outcome,
+      'stage': stage,
+      'duration_ms': durationMs,
+      if (isBatch != null) 'is_batch': isBatch! ? 1 : 0,
+    };
+  }
+}
+
+class UploadBatchCompletedEvent extends AnalyticsEvent {
+  const UploadBatchCompletedEvent({
+    required this.total,
+    required this.submitted,
+    required this.skipped,
+    required this.failed,
+  });
+
+  final int total;
+  final int submitted;
+  final int skipped;
+  final int failed;
+
+  @override
+  String get eventName => 'upload_batch_completed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'total': total, 'submitted': submitted, 'skipped': skipped, 'failed': failed};
+  }
+}
+
+class UploadFlowInteractionEvent extends AnalyticsEvent {
+  const UploadFlowInteractionEvent({required this.action, this.detail, this.durationMs});
+
+  final String action;
+  final String? detail;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'upload_flow_interaction';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (detail != null) 'detail': detail!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class CreatorPricingSelectedEvent extends AnalyticsEvent {
+  const CreatorPricingSelectedEvent({required this.price, this.previousPrice});
+
+  final int price;
+  final int? previousPrice;
+
+  @override
+  String get eventName => 'creator_pricing_selected';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'price': price, if (previousPrice != null) 'previous_price': previousPrice!};
+  }
+}
+
+class ResubmitWallActionEvent extends AnalyticsEvent {
+  const ResubmitWallActionEvent({required this.action, this.imageState, this.wallDocId});
+
+  final String action;
+  final String? imageState;
+  final String? wallDocId;
+
+  @override
+  String get eventName => 'resubmit_wall_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (imageState != null) 'image_state': imageState!,
+      if (wallDocId != null) 'wall_doc_id': wallDocId!,
+    };
+  }
+}
+
+class ReviewScreenActionEvent extends AnalyticsEvent {
+  const ReviewScreenActionEvent({required this.action, this.pendingCount, this.rejectedCount});
+
+  final String action;
+  final int? pendingCount;
+  final int? rejectedCount;
+
+  @override
+  String get eventName => 'review_screen_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (pendingCount != null) 'pending_count': pendingCount!,
+      if (rejectedCount != null) 'rejected_count': rejectedCount!,
+    };
+  }
+}
+
+class DesktopUploadActionEvent extends AnalyticsEvent {
+  const DesktopUploadActionEvent({
+    required this.action,
+    required this.wallId,
+    required this.replace,
+    this.reason,
+    this.durationMs,
+  });
+
+  final String action;
+  final String wallId;
+  final bool replace;
+  final String? reason;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'desktop_upload_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'wall_id': wallId,
+      'replace': replace ? 1 : 0,
+      if (reason != null) 'reason': reason!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class AdminReviewActionEvent extends AnalyticsEvent {
+  const AdminReviewActionEvent({required this.action, this.mode, this.detail, this.count, this.durationMs});
+
+  final String action;
+  final String? mode;
+  final String? detail;
+  final int? count;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'admin_review_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (mode != null) 'mode': mode!,
+      if (detail != null) 'detail': detail!,
+      if (count != null) 'count': count!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class CreatorsDirectoryActionEvent extends AnalyticsEvent {
+  const CreatorsDirectoryActionEvent({required this.action, this.source, this.creatorId, this.value});
+
+  final String action;
+  final String? source;
+  final String? creatorId;
+  final bool? value;
+
+  @override
+  String get eventName => 'creators_directory_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (source != null) 'source': source!,
+      if (creatorId != null) 'creator_id': creatorId!,
+      if (value != null) 'value': value! ? 1 : 0,
+    };
+  }
+}
+
+class CreatorFundActionEvent extends AnalyticsEvent {
+  const CreatorFundActionEvent({required this.action});
+
+  final String action;
+
+  @override
+  String get eventName => 'creator_fund_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'action': action};
+  }
+}
+
+class CreatorStatsActionEvent extends AnalyticsEvent {
+  const CreatorStatsActionEvent({required this.action, this.surface, this.period, this.durationMs});
+
+  final String action;
+  final String? surface;
+  final String? period;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'creator_stats_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (surface != null) 'surface': surface!,
+      if (period != null) 'period': period!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class TipSheetActionEvent extends AnalyticsEvent {
+  const TipSheetActionEvent({
+    required this.action,
+    required this.creatorId,
+    this.wallId,
+    this.amount,
+    this.isShort,
+    this.durationMs,
+  });
+
+  final String action;
+  final String creatorId;
+  final String? wallId;
+  final int? amount;
+  final bool? isShort;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'tip_sheet_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'creator_id': creatorId,
+      if (wallId != null) 'wall_id': wallId!,
+      if (amount != null) 'amount': amount!,
+      if (isShort != null) 'is_short': isShort! ? 1 : 0,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class CreatorWallUnlockActionEvent extends AnalyticsEvent {
+  const CreatorWallUnlockActionEvent({required this.action, this.wallId, this.price, this.isShort, this.durationMs});
+
+  final String action;
+  final String? wallId;
+  final int? price;
+  final bool? isShort;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'creator_wall_unlock_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (wallId != null) 'wall_id': wallId!,
+      if (price != null) 'price': price!,
+      if (isShort != null) 'is_short': isShort! ? 1 : 0,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class ProfileInteractionEvent extends AnalyticsEvent {
+  const ProfileInteractionEvent({
+    required this.action,
+    this.isOwnProfile,
+    this.source,
+    this.detail,
+    this.count,
+    this.durationMs,
+  });
+
+  final String action;
+  final bool? isOwnProfile;
+  final String? source;
+  final String? detail;
+  final int? count;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'profile_interaction';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (isOwnProfile != null) 'is_own_profile': isOwnProfile! ? 1 : 0,
+      if (source != null) 'source': source!,
+      if (detail != null) 'detail': detail!,
+      if (count != null) 'count': count!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class GiftPassActionEvent extends AnalyticsEvent {
+  const GiftPassActionEvent({
+    required this.action,
+    required this.recipientUid,
+    this.outcome,
+    this.isShort,
+    this.durationMs,
+  });
+
+  final String action;
+  final String recipientUid;
+  final String? outcome;
+  final bool? isShort;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'gift_pass_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'recipient_uid': recipientUid,
+      if (outcome != null) 'outcome': outcome!,
+      if (isShort != null) 'is_short': isShort! ? 1 : 0,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class WallRequestsActionEvent extends AnalyticsEvent {
+  const WallRequestsActionEvent({required this.action, this.tab, this.requestId, this.detail, this.durationMs});
+
+  final String action;
+  final String? tab;
+  final String? requestId;
+  final String? detail;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'wall_requests_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (tab != null) 'tab': tab!,
+      if (requestId != null) 'request_id': requestId!,
+      if (detail != null) 'detail': detail!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class FavouritesActionEvent extends AnalyticsEvent {
+  const FavouritesActionEvent({required this.action, this.detail, this.count});
+
+  final String action;
+  final String? detail;
+  final int? count;
+
+  @override
+  String get eventName => 'favourites_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (detail != null) 'detail': detail!,
+      if (count != null) 'count': count!,
+    };
+  }
+}
+
+class SettingsMaintenanceResultEvent extends AnalyticsEvent {
+  const SettingsMaintenanceResultEvent({
+    required this.action,
+    required this.result,
+    this.detail,
+    this.count,
+    this.bytes,
+  });
+
+  final String action;
+  final String result;
+  final String? detail;
+  final int? count;
+  final int? bytes;
+
+  @override
+  String get eventName => 'settings_maintenance_result';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'result': result,
+      if (detail != null) 'detail': detail!,
+      if (count != null) 'count': count!,
+      if (bytes != null) 'bytes': bytes!,
+    };
+  }
+}
+
+class NotificationInboxActionEvent extends AnalyticsEvent {
+  const NotificationInboxActionEvent({required this.action, this.count, this.unreadCount, this.detail, this.value});
+
+  final String action;
+  final int? count;
+  final int? unreadCount;
+  final String? detail;
+  final bool? value;
+
+  @override
+  String get eventName => 'notification_inbox_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (count != null) 'count': count!,
+      if (unreadCount != null) 'unread_count': unreadCount!,
+      if (detail != null) 'detail': detail!,
+      if (value != null) 'value': value! ? 1 : 0,
+    };
+  }
+}
+
+class IosShortcutsActionEvent extends AnalyticsEvent {
+  const IosShortcutsActionEvent({required this.action, this.durationMs});
+
+  final String action;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'ios_shortcuts_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'action': action, if (durationMs != null) 'duration_ms': durationMs!};
+  }
+}
+
+class IosWidgetActionEvent extends AnalyticsEvent {
+  const IosWidgetActionEvent({required this.action, this.surface, this.source, this.durationMs});
+
+  final String action;
+  final String? surface;
+  final String? source;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'ios_widget_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (surface != null) 'surface': surface!,
+      if (source != null) 'source': source!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
+  }
+}
+
+class QuickTileActionEvent extends AnalyticsEvent {
+  const QuickTileActionEvent({required this.action, this.tile, this.category, this.target, this.canAddTile});
+
+  final String action;
+  final String? tile;
+  final String? category;
+  final String? target;
+  final bool? canAddTile;
+
+  @override
+  String get eventName => 'quick_tile_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      if (tile != null) 'tile': tile!,
+      if (category != null) 'category': category!,
+      if (target != null) 'target': target!,
+      if (canAddTile != null) 'can_add_tile': canAddTile! ? 1 : 0,
+    };
+  }
+}
+
+class ProfileCompletenessCompletedEvent extends AnalyticsEvent {
+  const ProfileCompletenessCompletedEvent({required this.sourceContext, required this.progressPercent});
+
+  final String sourceContext;
+  final int progressPercent;
+
+  @override
+  String get eventName => 'profile_completeness_completed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'source_context': sourceContext, 'progress_percent': progressPercent};
+  }
+}
+
+class CommentInteractionEvent extends AnalyticsEvent {
+  const CommentInteractionEvent({required this.action, required this.wallId, this.commentCount, this.durationMs});
+
+  final String action;
+  final String wallId;
+  final int? commentCount;
+  final int? durationMs;
+
+  @override
+  String get eventName => 'comment_interaction';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'wall_id': wallId,
+      if (commentCount != null) 'comment_count': commentCount!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+    };
   }
 }

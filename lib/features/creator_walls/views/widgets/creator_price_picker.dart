@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -16,6 +20,13 @@ class CreatorPricePicker extends StatelessWidget {
 
   /// The prices to offer. Defaults to the server list.
   final List<int>? prices;
+
+  void _pick(ValueChanged<int> change, int nextPrice) {
+    if (nextPrice != value) {
+      unawaited(analytics.track(CreatorPricingSelectedEvent(price: nextPrice, previousPrice: value)));
+    }
+    change(nextPrice);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,12 +52,12 @@ class CreatorPricePicker extends StatelessWidget {
               button: true,
               label: l10n.creatorWallPriceFree,
               excludeSemantics: true,
-              onTap: change == null ? null : () => change(0),
+              onTap: change == null ? null : () => _pick(change, 0),
               child: PrismChip(
                 label: l10n.creatorWallPriceFree,
                 selected: value == 0,
                 // PrismChip plays the selection haptic itself.
-                onTap: change == null ? null : () => change(0),
+                onTap: change == null ? null : () => _pick(change, 0),
               ),
             ),
             for (final int price in options)
@@ -55,12 +66,12 @@ class CreatorPricePicker extends StatelessWidget {
                 button: true,
                 label: l10n.creatorWallPriceOption(price),
                 excludeSemantics: true,
-                onTap: change == null ? null : () => change(price),
+                onTap: change == null ? null : () => _pick(change, price),
                 child: PrismChip(
                   label: '$price',
                   leading: const PrismCoinIcon(size: 16),
                   selected: value == price,
-                  onTap: change == null ? null : () => change(price),
+                  onTap: change == null ? null : () => _pick(change, price),
                 ),
               ),
           ],

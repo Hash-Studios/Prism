@@ -77,6 +77,7 @@ class LayoutSettingsPage extends StatelessWidget {
                   if (on == prefs.followingRow) return;
                   PrismHaptics.selection();
                   layout.update(prefs.copyWith(followingRow: on));
+                  analytics.track(SettingsToggleChangedEvent(setting: SettingValue.followingRow, value: on));
                 },
               ),
             ),

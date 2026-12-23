@@ -70,7 +70,7 @@ class _FoldersGridState extends State<FoldersGrid> {
 
   Future<void> _open(String folderId, {bool refreshFollowed = false}) async {
     PrismHaptics.tap();
-    await context.router.push(FolderRoute(folderId: folderId));
+    await context.router.push(FolderRoute(folderId: folderId, source: 'library'));
     // Only followed public folders can change follow state on the folder page.
     if (refreshFollowed && mounted) await _loadFollowed();
   }

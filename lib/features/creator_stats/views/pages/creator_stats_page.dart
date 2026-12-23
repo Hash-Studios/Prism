@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -44,10 +46,31 @@ class CreatorStatsPage extends StatefulWidget {
 }
 
 class _CreatorStatsPageState extends State<CreatorStatsPage> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     analytics.track(CreatorStatsOpenedEvent(source: widget.source));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A wall page over this one counts its own time.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
+  }
+
+  @override
+  void dispose() {
+    unawaited(
+      analytics.track(CreatorStatsActionEvent(action: 'dwell', surface: 'overview', durationMs: _dwell.finish())),
+    );
+    _dwell.dispose();
+    super.dispose();
   }
 
   @override
@@ -84,6 +107,7 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
   static const int _topWallCount = 5;
   StatsPeriod period = StatsPeriod.thisWeek;
   bool showAllWalls = false;
+  bool _loadFailedTracked = false;
 
   @override
   Widget build(BuildContext context) => PrismPage(
@@ -94,11 +118,19 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
           return Semantics(label: context.l10n.statsLoading, child: PrismSkeleton.cards());
         }
         if (state.failed) {
+          if (!_loadFailedTracked) {
+            _loadFailedTracked = true;
+            unawaited(analytics.track(const CreatorStatsActionEvent(action: 'load_failed', surface: 'overview')));
+          }
           return GlintState(
             kind: GlintStateKind.error,
             title: context.l10n.statsError,
             actionLabel: context.l10n.statsRetry,
-            onAction: () => context.read<CreatorStatsBloc>().add(const CreatorStatsEvent.load()),
+            onAction: () {
+              _loadFailedTracked = false;
+              unawaited(analytics.track(const CreatorStatsActionEvent(action: 'retry_tapped', surface: 'overview')));
+              context.read<CreatorStatsBloc>().add(const CreatorStatsEvent.load());
+            },
           );
         }
         final data = state.data;
@@ -109,7 +141,12 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
             title: context.l10n.statsEmptyTitle,
             body: context.l10n.statsEmptyBody,
             actionLabel: context.l10n.statsUpload,
-            onAction: () => context.router.push(DeepLinkInputRoute(workflow: DeepLinkInputWorkflow.uploadWall)),
+            onAction: () {
+              unawaited(
+                analytics.track(const CreatorStatsActionEvent(action: 'empty_upload_cta', surface: 'overview')),
+              );
+              context.router.push(DeepLinkInputRoute(workflow: DeepLinkInputWorkflow.uploadWall));
+            },
           );
         }
         final ranked = data.ranked(state.metric, period);
@@ -127,10 +164,19 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
                     totals: data.totals,
                     metric: state.metric,
                     period: period,
-                    onPeriod: (value) => setState(() => period = value),
+                    onPeriod: (value) {
+                      if (value != period) {
+                        unawaited(
+                          analytics.track(
+                            CreatorStatsActionEvent(action: 'period_switched', surface: 'overview', period: value.name),
+                          ),
+                        );
+                      }
+                      setState(() => period = value);
+                    },
                     onMetric: (metric) {
                       context.read<CreatorStatsBloc>().add(CreatorStatsEvent.select(metric));
-                      analytics.track(CreatorStatsMetricSwitchedEvent(metric: metric.name));
+                      analytics.track(CreatorStatsMetricSwitchedEvent(metric: metric.name, surface: 'overview'));
                     },
                   ),
                   const SizedBox(height: PrismSpace.xxl),
@@ -172,7 +218,14 @@ class _CreatorStatsViewState extends State<CreatorStatsView> {
                           : context.l10n.statsShowAllWalls(statsNumber(context, ranked.length)),
                       variant: PrismButtonVariant.ghost,
                       size: PrismButtonSize.compact,
-                      onPressed: () => setState(() => showAllWalls = !showAllWalls),
+                      onPressed: () {
+                        unawaited(
+                          analytics.track(
+                            const CreatorStatsActionEvent(action: 'show_all_toggled', surface: 'overview'),
+                          ),
+                        );
+                        setState(() => showAllWalls = !showAllWalls);
+                      },
                     ),
                   ),
                 const SizedBox(height: PrismSpace.xxl),
@@ -690,6 +743,23 @@ class WallStatsPage extends StatefulWidget {
 class _WallStatsPageState extends State<WallStatsPage> {
   late StatsMetric metric = widget.initialMetric;
   late StatsPeriod period = widget.initialPeriod;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
+
+  @override
+  void dispose() {
+    unawaited(analytics.track(CreatorStatsActionEvent(action: 'dwell', surface: 'wall', durationMs: _dwell.finish())));
+    _dwell.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => BlocSelector<SessionBloc, SessionState, String?>(
     selector: (state) => state.session.loggedIn ? state.session.userId : null,
@@ -708,10 +778,19 @@ class _WallStatsPageState extends State<WallStatsPage> {
                   totals: widget.wall.totals,
                   metric: metric,
                   period: period,
-                  onPeriod: (value) => setState(() => period = value),
+                  onPeriod: (value) {
+                    if (value != period) {
+                      unawaited(
+                        analytics.track(
+                          CreatorStatsActionEvent(action: 'period_switched', surface: 'wall', period: value.name),
+                        ),
+                      );
+                    }
+                    setState(() => period = value);
+                  },
                   onMetric: (value) {
                     setState(() => metric = value);
-                    analytics.track(CreatorStatsMetricSwitchedEvent(metric: value.name));
+                    analytics.track(CreatorStatsMetricSwitchedEvent(metric: value.name, surface: 'wall'));
                   },
                 ),
                 const SizedBox(height: PrismSpace.xxl),

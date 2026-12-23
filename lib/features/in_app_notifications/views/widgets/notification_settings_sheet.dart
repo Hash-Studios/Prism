@@ -20,8 +20,12 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Opens the one notification preferences sheet, shared by the inbox and Settings.
-Future<void> showNotificationSettingsSheet(BuildContext context) {
-  return showPrismSheet<void>(context, builder: (_) => const NotificationSettingsSheet());
+Future<void> showNotificationSettingsSheet(BuildContext context, {String source = 'unknown'}) {
+  return showPrismSheet<void>(
+    context,
+    routeName: 'notification_settings_sheet',
+    builder: (_) => NotificationSettingsSheet(source: source),
+  );
 }
 
 /// The operating system notification permission, behind one seam so the sheet can be tested.
@@ -55,9 +59,14 @@ class NotificationPermissionGateway {
 }
 
 class NotificationSettingsSheet extends StatefulWidget {
-  const NotificationSettingsSheet({super.key, this.permissions = const NotificationPermissionGateway()});
+  const NotificationSettingsSheet({
+    super.key,
+    this.permissions = const NotificationPermissionGateway(),
+    this.source = 'unknown',
+  });
 
   final NotificationPermissionGateway permissions;
+  final String source;
 
   @override
   State<NotificationSettingsSheet> createState() => _NotificationSettingsSheetState();
@@ -81,6 +90,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
   final Set<_NotifToggle> _inFlight = <_NotifToggle>{};
 
   bool? _permissionGranted;
+  bool _permissionBannerTracked = false;
 
   bool _readPref(String key) => _settingsLocal.get<bool>(key, defaultValue: true);
 
@@ -97,6 +107,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
       _NotifToggle.recommendations: _recommendations,
       _NotifToggle.streakReminders: _streakReminders,
     };
+    unawaited(analytics.track(NotificationInboxActionEvent(action: 'settings_opened', detail: widget.source)));
     WidgetsBinding.instance.addObserver(this);
     _refreshPermission();
   }
@@ -119,7 +130,12 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     } catch (_) {
       return;
     }
-    if (mounted) setState(() => _permissionGranted = granted);
+    if (!mounted) return;
+    setState(() => _permissionGranted = granted);
+    if (!granted && !_permissionBannerTracked) {
+      _permissionBannerTracked = true;
+      unawaited(analytics.track(const NotificationInboxActionEvent(action: 'permission_banner_shown', value: false)));
+    }
   }
 
   /// Returns whether notifications may be delivered, asking the system once if they are off.
@@ -132,6 +148,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     } catch (_) {
       return true;
     }
+    unawaited(analytics.track(NotificationInboxActionEvent(action: 'permission_result', value: granted)));
     if (mounted) setState(() => _permissionGranted = granted);
     if (!granted) toasts.error(permissionOffMessage);
     return granted;
@@ -222,6 +239,9 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
             _confirmed[_NotifToggle.posts] = false;
           }
         } catch (_) {
+          unawaited(
+            analytics.track(NotificationInboxActionEvent(action: 'toggle_failed', detail: toggle.name, value: target)),
+          );
           if (!_desired.containsKey(toggle)) {
             final bool reverted = _confirmed[toggle] ?? true;
             if (mounted) {
@@ -279,7 +299,10 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
               label: context.l10n.notifOpenSettings,
               size: PrismButtonSize.compact,
               expand: true,
-              onPressed: () => widget.permissions.openSystemSettings(),
+              onPressed: () {
+                unawaited(analytics.track(const NotificationInboxActionEvent(action: 'open_os_settings')));
+                unawaited(widget.permissions.openSystemSettings());
+              },
             ),
           ],
         ),
@@ -444,10 +467,13 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
           ? 'notification.settings.wall_of_the_day.enable'
           : 'notification.settings.wall_of_the_day.disable',
     );
+    // The switch goes back when a step above throws.
+    analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.wotd, value: value));
   }
 
   Future<void> _setDrops(bool value) async {
     await _settingsLocal.set(NotificationPrefKeys.drops, value);
+    analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.drops, value: value));
     if (value) {
       await subscribeToTopicSafely(
         widget.permissions.messaging,

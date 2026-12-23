@@ -49,8 +49,10 @@ class _FakePermissions extends NotificationPermissionGateway {
 
   int settingsOpened = 0;
 
+  Completer<bool>? pendingCheck;
+
   @override
-  Future<bool> isGranted() async => granted;
+  Future<bool> isGranted() async => pendingCheck?.future ?? granted;
 
   @override
   Future<bool> request() async {
@@ -60,6 +62,14 @@ class _FakePermissions extends NotificationPermissionGateway {
 
   @override
   Future<void> openSystemSettings() async => settingsOpened++;
+}
+
+class _FailingTopicStore extends InMemoryLocalStore {
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (key.contains('wotdBucketTopic')) throw StateError('disk full');
+    await super.set(key, value);
+  }
 }
 
 void main() {
@@ -345,6 +355,42 @@ void main() {
     expect(toasts, isNotEmpty);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  testWidgets('a permission check that ends after the sheet closed shows no banner', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final permissions = _FakePermissions(granted: false)..pendingCheck = Completer<bool>();
+    await pumpSheet(tester, permissions);
+    await tester.pumpWidget(const SizedBox.shrink());
+    permissions.pendingCheck!.complete(false);
+    await tester.pump();
+
+    expect(analytics.events.map((e) => e.toWireParameters()['action']), isNot(contains('permission_banner_shown')));
+  });
+
+  for (final bool fails in <bool>[true, false]) {
+    testWidgets('a Wall of the Day change that ${fails ? 'fails' : 'works'} is tracked as that', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      if (fails) {
+        getIt.unregister<SettingsLocalDataSource>();
+        getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(_FailingTopicStore()));
+      }
+      await pumpSheet(tester, _FakePermissions(granted: true));
+      await tester.tap(find.text('Wall of the Day'));
+      await tester.pumpAndSettle();
+
+      expect(
+        analytics.events.where((e) => e.eventName == 'notification_preference_changed'),
+        fails ? isEmpty : hasLength(1),
+      );
+      expect(
+        analytics.events.map((e) => e.toWireParameters()['action']),
+        fails ? contains('toggle_failed') : isNot(contains('toggle_failed')),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 }
 
 class _ControlledLocalStore extends InMemoryLocalStore {

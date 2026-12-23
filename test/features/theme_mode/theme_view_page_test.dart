@@ -1,3 +1,5 @@
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/system_accent_channel.dart';
@@ -17,6 +19,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 
 class _MockThemeBloc extends MockBloc<ThemeEvent, ThemeState> implements ThemeBloc {}
@@ -313,6 +316,36 @@ void main() {
     await tester.pumpAndSettle();
 
     verify(() => themeBloc.add(const ThemeEvent.lightAccentChanged(accentColorValue: 0xFF1976D2))).called(1);
+  });
+
+  testWidgets('a custom accent that comes back after a failed change is still tracked as custom', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops what earlier tests tracked before a recorder was attached.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    await pumpPage(tester, ThemeMode.light);
+    await tester.tap(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Custom color'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '#1976D2');
+    await tester.pump();
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.bySemanticsLabel('Accent colour 2 of 22'));
+    await tester.tap(find.bySemanticsLabel('Accent colour 2 of 22'));
+    await tester.pumpAndSettle();
+    // The swatch did not save, so the bloc shows the custom colour again.
+    when(() => themeBloc.state).thenReturn(
+      ThemeState.initial().copyWith(
+        mode: ThemeMode.light,
+        light: const ThemeSelection(themeId: 'kLRose', accentColorValue: 0xFF1976D2),
+      ),
+    );
+    Navigator.of(tester.element(find.byType(ThemeView))).pop();
+    await tester.pump();
+
+    final AccentChangedEvent event = analytics.events.whereType<AccentChangedEvent>().single;
+    expect(event.isCustom, isTrue);
   });
 
   testWidgets('a custom light accent that is not a swatch marks the custom circle selected', (tester) async {

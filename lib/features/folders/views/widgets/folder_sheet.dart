@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -31,8 +32,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 Future<bool?> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
   PrismHaptics.tap();
   if (app_state.prismUser.id.isEmpty) {
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'guest_prompt', wallId: wall.id)));
     await showPrismSheet<void>(
       context,
+      routeName: 'folder_sign_in_sheet',
       builder: (sheetContext) => PrismSheetBody(
         title: sheetContext.l10n.foldersAddToFolder,
         child: SignInPrompt(feature: sheetContext.l10n.foldersSignInFeature),
@@ -43,6 +46,7 @@ Future<bool?> showFolderSheet(BuildContext context, FavouriteWallEntity wall) as
   Future<bool>? save;
   await showPrismSheet<void>(
     context,
+    routeName: 'folder_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
     builder: (_) => FolderSheet(wall: wall, onSaving: (pending) => save = pending),
@@ -62,6 +66,7 @@ Future<String?> showFolderNameSheet(
 }) {
   return showPrismSheet<String>(
     context,
+    routeName: 'folder_name_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
     builder: (_) => _FolderNameSheet(
@@ -104,12 +109,18 @@ class _FolderSheetState extends State<FolderSheet> {
   /// Folders made in this sheet, newest first. They show above the other folders.
   final List<String> _createdIds = <String>[];
   String? _createError;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _savedOnExit = false;
 
   String get _key => folderItemKey(widget.wall);
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'opened', wallId: widget.wall.id)));
     _name.addListener(_nameChanged);
     unawaited(_load());
   }
@@ -134,6 +145,14 @@ class _FolderSheetState extends State<FolderSheet> {
 
   @override
   void dispose() {
+    if (!_savedOnExit) {
+      unawaited(
+        analytics.track(
+          FolderSheetActionEvent(action: 'dismissed', wallId: widget.wall.id, durationMs: _dwell.finish()),
+        ),
+      );
+    }
+    _dwell.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -228,6 +247,7 @@ class _FolderSheetState extends State<FolderSheet> {
       unawaited(analytics.track(const FolderCreatedEvent(source: 'sheet', withWall: false)));
       return;
     }
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'create_failed', wallId: widget.wall.id)));
     if (!mounted || _closing || !route.isActive) {
       if (_isOwner(bloc)) toasts.error(l10n.foldersCreateFailed);
       return;
@@ -259,12 +279,29 @@ class _FolderSheetState extends State<FolderSheet> {
     final Set<String> initial = state.membership[_key] ?? const <String>{};
     final Set<String> selected = _current(state);
     final int added = selected.difference(initial).length;
-    final bool changed = added > 0 || initial.difference(selected).isNotEmpty;
+    final int removed = initial.difference(selected).length;
+    final bool changed = added > 0 || removed > 0;
     final FavouriteWallsAdapter favourites = context.favouriteWallsAdapter(listen: false);
     final AppLocalizations l10n = context.l10n;
+    if (changed) {
+      _savedOnExit = true;
+      unawaited(
+        analytics.track(
+          FolderSheetActionEvent(action: 'submitted', wallId: widget.wall.id, durationMs: _dwell.finish()),
+        ),
+      );
+    }
     _close();
     if (!changed) return;
-    final Future<bool> save = _save(bloc, favourites, l10n, wall: widget.wall, selected: selected, added: added);
+    final Future<bool> save = _save(
+      bloc,
+      favourites,
+      l10n,
+      wall: widget.wall,
+      selected: selected,
+      added: added,
+      removed: removed,
+    );
     final ValueChanged<Future<bool>>? onSaving = widget.onSaving;
     if (onSaving == null) {
       unawaited(save);
@@ -280,12 +317,14 @@ class _FolderSheetState extends State<FolderSheet> {
     required FavouriteWallEntity wall,
     required Set<String> selected,
     required int added,
+    required int removed,
   }) async {
     // Favourite first, so a saved folder item always has its favourite.
     if (added > 0) {
       final bool favourited = await _favourite(favourites, wall);
       if (!_isOwner(bloc)) return false;
       if (!favourited) {
+        unawaited(analytics.track(FolderSheetActionEvent(action: 'save_failed', wallId: wall.id)));
         toasts.error(l10n.foldersSaveFailed);
         return false;
       }
@@ -295,6 +334,7 @@ class _FolderSheetState extends State<FolderSheet> {
     );
     if (!_isOwner(bloc)) return false;
     if (!ok) {
+      unawaited(analytics.track(FolderSheetActionEvent(action: 'save_failed', wallId: wall.id)));
       toasts.error(l10n.foldersSaveFailed);
       return false;
     }
@@ -308,6 +348,18 @@ class _FolderSheetState extends State<FolderSheet> {
       if (signal != null && getIt.isRegistered<TasteSignalStore>()) {
         unawaited(getIt<TasteSignalStore>().record(signal));
       }
+    }
+    if (removed > 0) {
+      unawaited(
+        analytics.track(
+          WallRemovedFromFolderEvent(
+            wallId: wall.id,
+            provider: wall.source.legacyProviderString,
+            folderCount: removed,
+            source: 'sheet',
+          ),
+        ),
+      );
     }
     toasts.success(added > 0 ? l10n.foldersSavedToCount(added) : l10n.foldersUpdated);
     return true;

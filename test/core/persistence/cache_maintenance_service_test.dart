@@ -255,7 +255,7 @@ void main() {
       });
 
       final scratchFile = await createScratchFile();
-      await service.clearTransientCache();
+      expect(await service.clearTransientCache(), isFalse);
 
       expect(await scratchFile.exists(), isFalse);
       verify(() => imageCache.emptyCache()).called(1);
@@ -263,7 +263,7 @@ void main() {
       verify(() => icons.clear()).called(1);
 
       final retryScratchFile = await createScratchFile();
-      await service.clearTransientCache();
+      expect(await service.clearTransientCache(), isTrue);
       expect(await retryScratchFile.exists(), isFalse);
     });
   }

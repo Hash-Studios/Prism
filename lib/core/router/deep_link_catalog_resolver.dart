@@ -91,7 +91,7 @@ Future<PageRouteInfo?> routeForPageLink(
     DeepLinkPageTarget.favourites => const FavouriteWallpaperRoute(),
     DeepLinkPageTarget.downloads => const DownloadRoute(),
     DeepLinkPageTarget.library => LibraryRoute(initialTab: _libraryTab(query['tab'])),
-    DeepLinkPageTarget.folder => FolderRoute(folderId: path['folderId']!),
+    DeepLinkPageTarget.folder => FolderRoute(folderId: path['folderId']!, source: 'link'),
     DeepLinkPageTarget.folderInvite => FolderInviteRoute(code: path['code']!),
     DeepLinkPageTarget.mood => MoodRoute(moodId: path['moodId']!),
     DeepLinkPageTarget.editorsChoice => EditorsChoiceRoute(),

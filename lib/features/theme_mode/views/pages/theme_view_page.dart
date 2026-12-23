@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -34,11 +36,24 @@ class _ThemeViewState extends State<ThemeView> {
   SystemAccent? _systemAccent;
   bool _matchSystemAccent = false;
   late final Set<String> _legacyThemes = readLegacyThemes(getIt<SettingsLocalDataSource>());
+  int? _initialLightAccent;
+  int? _initialDarkAccent;
+
+  /// The last colour from the custom picker. A failed change can bring it back, so compare it with the shown colour.
+  int? _lightCustomAccent;
+  int? _darkCustomAccent;
 
   @override
   void initState() {
     super.initState();
     _loadSystemAccent();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _initialLightAccent ??= context.prismLightAccentValue(listen: false);
+    _initialDarkAccent ??= context.prismDarkAccentValue(listen: false);
   }
 
   Future<void> _loadSystemAccent() async {
@@ -62,21 +77,52 @@ class _ThemeViewState extends State<ThemeView> {
   }
 
   Future<void> _setMatchSystemAccent(bool enabled) async {
-    setState(() => _matchSystemAccent = enabled);
+    setState(() {
+      _matchSystemAccent = enabled;
+      if (enabled) {
+        _lightCustomAccent = null;
+        _darkCustomAccent = null;
+      }
+    });
     await getIt<SettingsLocalDataSource>().set(SystemAccentChannel.settingsKey, enabled);
+    unawaited(analytics.track(SettingsToggleChangedEvent(setting: SettingValue.matchSystemAccent, value: enabled)));
     if (!mounted) return;
     final SystemAccent? accent = _systemAccent;
     if (enabled && accent != null) _applySystemAccent(accent);
   }
 
   void _pickAccent() {
-    if (_matchSystemAccent) _setMatchSystemAccent(false);
+    if (_matchSystemAccent) unawaited(_setMatchSystemAccent(false));
   }
 
   // Theme and accent taps apply live, so every way out (Back, swipe) keeps them.
   void _trackAccent() {
-    final Color accent = Color(context.prismLightAccentValue(listen: false));
-    analytics.track(AccentChangedEvent(color: accent.rgbHex));
+    final int currentLight = context.prismLightAccentValue(listen: false);
+    if (_initialLightAccent != null && currentLight != _initialLightAccent) {
+      unawaited(
+        analytics.track(
+          AccentChangedEvent(
+            color: Color(currentLight).rgbHex,
+            brightness: 'light',
+            isCustom: currentLight == _lightCustomAccent,
+          ),
+        ),
+      );
+      _initialLightAccent = currentLight;
+    }
+    final int currentDark = context.prismDarkAccentValue(listen: false);
+    if (_initialDarkAccent != null && currentDark != _initialDarkAccent) {
+      unawaited(
+        analytics.track(
+          AccentChangedEvent(
+            color: Color(currentDark).rgbHex,
+            brightness: 'dark',
+            isCustom: currentDark == _darkCustomAccent,
+          ),
+        ),
+      );
+      _initialDarkAccent = currentDark;
+    }
   }
 
   void _selectTheme(PrismThemeOption option, {required bool light}) {
@@ -85,7 +131,7 @@ class _ThemeViewState extends State<ThemeView> {
     } else {
       context.setPrismDarkTheme(option.id);
     }
-    analytics.track(ThemeChangedEvent(themeId: option.id));
+    analytics.track(ThemeChangedEvent(themeId: option.id, brightness: light ? 'light' : 'dark'));
     final SeasonalTheme? season = seasonalThemes
         .where((season) => season.themeId == option.id || season.lightThemeId == option.id)
         .firstOrNull;
@@ -134,7 +180,14 @@ class _ThemeViewState extends State<ThemeView> {
                   ThemeMode.light => Icons.light_mode_rounded,
                   ThemeMode.dark => Icons.dark_mode_rounded,
                 },
-                onChanged: context.setPrismThemeMode,
+                onChanged: (ThemeMode nextMode) {
+                  if (nextMode != themeMode) {
+                    unawaited(
+                      analytics.track(ThemeModeChangedEvent(mode: nextMode.name, previousMode: themeMode.name)),
+                    );
+                  }
+                  context.setPrismThemeMode(nextMode);
+                },
               ),
               if (showLight) ...<Widget>[
                 PrismSectionHeader(title: l10n.wallpaperThemeLightThemes),
@@ -175,9 +228,15 @@ class _ThemeViewState extends State<ThemeView> {
               if (showLightAccent) ...<Widget>[
                 PrismSectionHeader(title: l10n.wallpaperThemeLightAccent),
                 _AccentPicker(
+                  brightness: 'light',
                   selected: lightAccent,
                   surface: context.prismLightTheme().colorScheme.surface,
-                  onSelect: (color) {
+                  onSelect: (color, {required bool isCustom}) {
+                    if (isCustom) {
+                      _lightCustomAccent = color.toARGB32();
+                    } else if (_lightCustomAccent == color.toARGB32()) {
+                      _lightCustomAccent = null;
+                    }
                     _pickAccent();
                     context.setPrismLightAccent(color);
                   },
@@ -186,9 +245,15 @@ class _ThemeViewState extends State<ThemeView> {
               if (showDarkAccent) ...<Widget>[
                 PrismSectionHeader(title: l10n.wallpaperThemeDarkAccent),
                 _AccentPicker(
+                  brightness: 'dark',
                   selected: darkAccent,
                   surface: context.prismDarkTheme().colorScheme.surface,
-                  onSelect: (color) {
+                  onSelect: (color, {required bool isCustom}) {
+                    if (isCustom) {
+                      _darkCustomAccent = color.toARGB32();
+                    } else if (_darkCustomAccent == color.toARGB32()) {
+                      _darkCustomAccent = null;
+                    }
                     _pickAccent();
                     context.setPrismDarkAccent(color);
                   },
@@ -268,6 +333,9 @@ class _ThemeGrid extends StatelessWidget {
                 onTap: () {
                   if (_locked(option, inventory)) {
                     PrismHaptics.tap();
+                    unawaited(
+                      analytics.track(ShopThemeLockedTappedEvent(themeId: option.id, shopItemId: option.shopItemId!)),
+                    );
                     showShopItemSheet(context, shopItem(option.shopItemId!)!);
                   } else {
                     PrismHaptics.selection();
@@ -407,13 +475,19 @@ class _LockedTag extends StatelessWidget {
 
 /// The custom colour well first, then the swatches, as 44-point circles that wrap.
 class _AccentPicker extends StatelessWidget {
-  const _AccentPicker({required this.selected, required this.surface, required this.onSelect});
+  const _AccentPicker({
+    required this.brightness,
+    required this.selected,
+    required this.surface,
+    required this.onSelect,
+  });
 
+  final String brightness;
   final Color selected;
 
   /// The page background the custom accent must stay readable on.
   final Color surface;
-  final ValueChanged<Color> onSelect;
+  final void Function(Color color, {required bool isCustom}) onSelect;
 
   static const double _size = 44;
 
@@ -430,8 +504,13 @@ class _AccentPicker extends StatelessWidget {
 
   Future<void> _pickCustom(BuildContext context) async {
     PrismHaptics.tap();
-    final Color? picked = await showCustomAccentSheet(context, initial: selected, surface: surface);
-    if (picked != null && context.mounted) onSelect(picked);
+    final Color? picked = await showCustomAccentSheet(
+      context,
+      initial: selected,
+      surface: surface,
+      brightness: brightness,
+    );
+    if (picked != null && context.mounted) onSelect(picked, isCustom: true);
   }
 
   @override
@@ -455,7 +534,7 @@ class _AccentPicker extends StatelessWidget {
             fill: prismAccentSwatches[i],
             onTap: () {
               PrismHaptics.selection();
-              onSelect(prismAccentSwatches[i]);
+              onSelect(prismAccentSwatches[i], isCustom: false);
             },
           ),
       ],

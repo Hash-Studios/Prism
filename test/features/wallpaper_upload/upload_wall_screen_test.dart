@@ -634,6 +634,31 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('keeping a draft tracks one exit', (tester) async {
+    final recorder = FakeAppAnalytics();
+    AnalyticsRuntime.instance = recorder;
+    await setViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: UploadWallScreen(
+          image: await makeImage(tester),
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: _RecordingDraftStore(),
+        ),
+      ),
+    );
+    await pumpImagePreparation(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep draft'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    expect(recorder.events.whereType<UploadFlowExitedEvent>().map((e) => e.outcome), <String>['keep_draft']);
+  });
+
   testWidgets('prepares locally, blocks duplicate taps while busy, then opens review status', (tester) async {
     await setViewport(tester);
     final image = await makeImage(tester);
@@ -760,10 +785,15 @@ void main() {
     expect(uploads, hasLength(1));
     expect(uploads.single.assetId, isNotEmpty);
     expect(uploads.single.link, 'https://example.test/wall.png');
+    // Leaving ended the visit. The late result must not end it a second time.
+    final exit = recorder.events.whereType<UploadFlowExitedEvent>().single;
+    expect((exit.outcome, exit.stage), ('left', 'saving'));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('a confirmed submit closes the uploader and opens review status', (tester) async {
+    final recorder = FakeAppAnalytics();
+    AnalyticsRuntime.instance = recorder;
     await setViewport(tester);
     await pumpRoutedUpload(
       tester,
@@ -791,6 +821,7 @@ void main() {
 
     expect(find.text('review-stub'), findsOneWidget);
     expect(find.text('Upload wallpaper'), findsNothing);
+    expect(recorder.events.whereType<UploadFlowExitedEvent>().map((e) => e.outcome), <String>['submitted']);
     expect(tester.takeException(), isNull);
   });
 
@@ -1173,6 +1204,8 @@ void main() {
   });
 
   testWidgets('deletes staged files when the idle screen is removed externally', (tester) async {
+    final recorder = FakeAppAnalytics();
+    AnalyticsRuntime.instance = recorder;
     await setViewport(tester);
     final image = await makeImage(tester);
     final deletedFiles = <String>[];
@@ -1211,6 +1244,8 @@ void main() {
     );
     await tester.pump();
     expect(deletedFiles, ['pixel.png']);
+    final exit = recorder.events.whereType<UploadFlowExitedEvent>().single;
+    expect((exit.outcome, exit.stage), ('left', 'failedUpload'));
     expect(tester.takeException(), isNull);
   });
 

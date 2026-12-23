@@ -30,13 +30,15 @@ import '../../../support/fake_user_block_repository.dart';
 class _FakePublicFolders extends Fake implements PublicFoldersRepository {
   FolderDiscoverLists discover = FolderDiscoverLists.empty;
   Completer<Result<FolderDiscoverLists>>? pendingDiscover;
+  Completer<void>? followGate;
+  Set<String> followedIds = <String>{};
   final List<({String id, bool following})> followCalls = <({String id, bool following})>[];
 
   @override
   Future<Result<FolderDiscoverLists>> fetchDiscover() async => pendingDiscover?.future ?? Result.success(discover);
 
   @override
-  Future<Result<Set<String>>> fetchFollowedIds(String userId) async => Result.success(<String>{});
+  Future<Result<Set<String>>> fetchFollowedIds(String userId) async => Result.success(followedIds);
 
   @override
   Future<void> recordSignal(String folderId, FolderSignal signal) async {}
@@ -44,6 +46,7 @@ class _FakePublicFolders extends Fake implements PublicFoldersRepository {
   @override
   Future<Result<void>> setFollowing(String folderId, {required bool following}) async {
     followCalls.add((id: folderId, following: following));
+    await followGate?.future;
     return Result.success<void>(null);
   }
 }
@@ -205,6 +208,24 @@ void main() {
     expect(find.text('Following'), findsOneWidget);
   });
 
+  testWidgets('a second tap while the follow is saving is not tracked', (tester) async {
+    registerCubit(discover: const FolderDiscoverLists(trending: <DiscoverFolder>[_trendingFolder]));
+    folders.followGate = Completer<void>();
+    await _pumpPage(tester);
+    await tester.tap(find.text('Follow'));
+    // Before the button redraws, then after.
+    await tester.tap(find.text('Follow'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Following'));
+    await tester.pump(const Duration(milliseconds: 100));
+    folders.followGate!.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(folders.followCalls, hasLength(1));
+    expect(analytics.events.map((e) => e.eventName).where((n) => n == 'folder_discover_followed'), hasLength(1));
+    expect(analytics.events.map((e) => e.toWireParameters()['action']), isNot(contains('unfollowed')));
+  });
+
   testWidgets('a guest sees the trending folders', (tester) async {
     registerCubit(discover: const FolderDiscoverLists(trending: <DiscoverFolder>[_trendingFolder]), signedIn: false);
 
@@ -259,6 +280,26 @@ void main() {
     expect(prompts, 1);
     expect(folders.followCalls, <({String id, bool following})>[(id: 'trend-1', following: true)]);
     expect(find.text('Following'), findsOneWidget);
+  });
+
+  testWidgets('a guest who signs in to an account that already follows is not tracked as a new follow', (tester) async {
+    final original = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = original);
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'me'
+        ..loggedIn = true;
+      return true;
+    };
+    registerCubit(discover: const FolderDiscoverLists(trending: <DiscoverFolder>[_trendingFolder]), signedIn: false);
+    folders.followedIds = <String>{'trend-1'};
+    await _pumpPage(tester);
+
+    await tester.tap(find.text('Follow'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(analytics.events.map((e) => e.eventName), isNot(contains('folder_discover_followed')));
   });
 
   testWidgets('the card menu shows Report folder without submitting a report', (tester) async {
