@@ -250,7 +250,12 @@ class _CollectionViewScreenState extends State<CollectionViewScreen> {
             ),
           );
         }
-        return _Settle(child: CollectionViewGrid(onItemOpened: _recordItemOpened));
+        return _Settle(
+          child: CollectionViewGrid(
+            onItemOpened: _recordItemOpened,
+            requestElapsedMs: (_collectionLoadWatch..stop()).elapsedMilliseconds,
+          ),
+        );
       },
     );
   }

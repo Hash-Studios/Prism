@@ -919,6 +919,33 @@ void main() {
     expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
   });
 
+  testWidgets('a menu closed by recycling reports the cancel of the item it opened for', (tester) async {
+    final List<String> cancelled = <String>[];
+    Widget region(String identity) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 160,
+          height: 200,
+          child: WallpaperHoldRegion(
+            identity: identity,
+            favouriteLabel: 'Favourite',
+            shareLabel: 'Share',
+            onAction: (_) {},
+            onCancelled: () => cancelled.add(identity),
+            preview: const ColoredBox(color: Colors.blue),
+            child: const ColoredBox(key: ValueKey('source'), color: Colors.blue),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(region('a'));
+    final TestGesture gesture = await hold(tester);
+    await tester.pumpWidget(region('b'));
+    await gesture.up();
+    await tester.pump();
+    expect(cancelled, <String>['a']);
+  });
+
   testWidgets('semantic long press leaves labelled actions open and semantic activation commits', (tester) async {
     final semantics = tester.ensureSemantics();
     final actions = <WallpaperQuickAction>[];

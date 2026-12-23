@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -179,6 +180,29 @@ void main() {
       expect(store.topics, <FollowedTopic>[FollowedTopic.mood(WallMood.dreamy)]);
       expect(analytics.events.where((event) => event.eventName == 'topic_unfollowed'), hasLength(1));
       semantics.dispose();
+    });
+
+    testWidgets('an unfollow still saving at close is counted in the summary', (tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      app_state.prismUser = profileUser();
+      await seedTopics(<String>['category:Pastel', 'mood:dreamy']);
+      await openSheet(tester);
+      firestore.sessionGate = Completer<void>();
+      final Future<void> refreshing = store.refresh();
+      await tester.pump();
+      tester.semantics.tap(find.semantics.byLabel('Unfollow Pastel'));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(FollowedTopicsSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<FollowedTopicsSheetDwellEvent>(), isEmpty);
+
+      firestore.sessionGate!.complete();
+      await refreshing;
+      await tester.pumpAndSettle();
+      semantics.dispose();
+      expect(analytics.events.whereType<FollowedTopicsSheetDwellEvent>().single.unfollowedCount, 1);
     });
 
     testWidgets('lists each topic with its kind, in follow order', (tester) async {

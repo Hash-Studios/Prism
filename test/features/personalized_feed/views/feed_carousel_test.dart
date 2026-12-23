@@ -627,7 +627,7 @@ void main() {
     );
 
     expect(find.text('Wall of the day'), findsOneWidget);
-    expect(find.byType(WallpaperImpression), findsNothing);
+    expect(shownWallId(tester), 'wotd-1');
     expect(find.text('Boosted'), findsNothing);
 
     await swipeToNextPage(tester);

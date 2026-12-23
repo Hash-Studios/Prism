@@ -68,7 +68,9 @@ class SearchGrid extends StatefulWidget {
   final bool trackInitialResults;
 
   /// Shown under the results, above the bottom bar clearance.
-  final Widget? footer;
+
+  /// Builds the footer for the number of results in the grid, which a refresh can change.
+  final Widget Function(int resultCount)? footer;
 
   /// The results are for a picked photo, so an opened result also sends [PhotoSearchResultOpenedEvent].
   final bool fromPhoto;
@@ -496,10 +498,10 @@ class _SearchGridState extends State<SearchGrid> {
                 }, childCount: results.length + (showFooter ? 1 : 0)),
               ),
             ),
-            if (widget.footer case final Widget footer)
+            if (widget.footer case final Widget Function(int) footer)
               SliverPadding(
                 padding: const EdgeInsets.only(bottom: PrismSpace.bottomBarClearance),
-                sliver: SliverToBoxAdapter(child: footer),
+                sliver: SliverToBoxAdapter(child: footer(_results.length + widget.prismResults.length)),
               ),
           ],
         ),

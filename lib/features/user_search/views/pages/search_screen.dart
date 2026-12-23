@@ -87,6 +87,9 @@ class _SearchScreenState extends State<SearchScreen> {
   int _sessionQueriesCount = 0;
   int _sessionClicksCount = 0;
   bool _sessionResultsShown = false;
+
+  /// Goes up when a session ends, so a result that arrives late cannot mark the next session.
+  int _sessionGeneration = 0;
   bool _wasTabActive = true;
 
   SearchProviderValue get _activeProvider => _filters.prismOnly ? SearchProviderValue.prism : SearchProviderValue.auto;
@@ -114,10 +117,13 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _recordSearchResultClick() {
+    // Results stay on screen after a session ends. A click on them belongs to no session.
+    if (!_searchSessionDwell.tracker.isActive) return;
     _sessionClicksCount++;
   }
 
   void _endSearchSession() {
+    _sessionGeneration++;
     if (_sessionQueriesCount <= 0) {
       _searchSessionDwell.reset();
       _sessionClicksCount = 0;
@@ -141,6 +147,10 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ),
     );
+  }
+
+  void _markResultsShown(int sessionGeneration) {
+    if (sessionGeneration == _sessionGeneration) _sessionResultsShown = true;
   }
 
   void _trackFilterChanged(SearchFilters next, {required String trigger, bool clearedAll = false}) {
@@ -223,6 +233,7 @@ class _SearchScreenState extends State<SearchScreen> {
       for (final PrismWallKind kind in PrismWallKind.values)
         if (_filters.kinds.contains(kind)) kind.wire,
     ];
+    final int sessionGeneration = _sessionGeneration;
     final Future<WallpaperSearchPage> search = getIt<WallpaperSearchService>().search(trimmed, filters: _filters)
       ..ignore();
     setState(() {
@@ -264,7 +275,7 @@ class _SearchScreenState extends State<SearchScreen> {
             return;
           }
           final int count = page.results.length + page.prismResults.length;
-          _sessionResultsShown = true;
+          _markResultsShown(sessionGeneration);
           if (kinds.isNotEmpty) {
             unawaited(analytics.track(SearchKindResultsEvent(kinds: kinds, resultCount: count, searchId: searchId)));
           }
@@ -561,6 +572,7 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() => _photo = photo);
     }
     final SearchFilters filters = _filters;
+    final int sessionGeneration = _sessionGeneration;
     final Stopwatch stopwatch = Stopwatch()..start();
     void trackResults(
       SearchProviderValue provider,
@@ -610,7 +622,7 @@ class _SearchScreenState extends State<SearchScreen> {
       );
       if (!superseded) {
         if (!failed) {
-          _sessionResultsShown = true;
+          _markResultsShown(sessionGeneration);
         }
         if (trackFunnelResults) {
           unawaited(
@@ -679,7 +691,11 @@ class _SearchScreenState extends State<SearchScreen> {
   void _searchByDepth() {
     unawaited(
       analytics.track(
-        const SearchSuggestionTappedEvent(kind: SearchSuggestionKindValue.depth, queryLen: 0, label: 'depth'),
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.depth,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.depth.wireValue,
+        ),
       ),
     );
     searchController.clear();
@@ -690,7 +706,11 @@ class _SearchScreenState extends State<SearchScreen> {
   void _searchBySpatial() {
     unawaited(
       analytics.track(
-        const SearchSuggestionTappedEvent(kind: SearchSuggestionKindValue.spatial, queryLen: 0, label: 'spatial'),
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.spatial,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.spatial.wireValue,
+        ),
       ),
     );
     searchController.clear();
@@ -701,7 +721,11 @@ class _SearchScreenState extends State<SearchScreen> {
   void _searchLiveWalls() {
     unawaited(
       analytics.track(
-        const SearchSuggestionTappedEvent(kind: SearchSuggestionKindValue.live, queryLen: 0, label: 'live'),
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.live,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.live.wireValue,
+        ),
       ),
     );
     searchController.clear();
@@ -1003,11 +1027,8 @@ class _SearchScreenState extends State<SearchScreen> {
           fromPhoto: photo != null,
           onResultClicked: _recordSearchResultClick,
           footer: photo == null && _submittedQuery.isNotEmpty && page.results.length + page.prismResults.length <= 5
-              ? SearchRequestPrompt(
-                  query: _submittedQuery,
-                  searchId: _searchId,
-                  resultCount: page.results.length + page.prismResults.length,
-                )
+              ? (int resultCount) =>
+                    SearchRequestPrompt(query: _submittedQuery, searchId: _searchId, resultCount: resultCount)
               : null,
         );
       },
