@@ -267,6 +267,26 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('a save that fails after an account switch is not tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'other', username: 'other_name');
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<ProfileSavedEvent>(), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('a claim completed after account switch cannot mutate the new session', (tester) async {
       final Completer<Object?> pending = Completer<Object?>();
       claimResponse = (_) => pending.future;

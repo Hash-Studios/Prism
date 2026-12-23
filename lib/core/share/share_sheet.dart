@@ -219,6 +219,9 @@ class _ShareSheetState extends State<ShareSheet> {
   Future<Uri?>? _watchedComputerLink;
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
   bool _openedTracked = false;
+
+  /// The user can change the format before the opening event goes out.
+  late final ShareFormatValue _openedFormat;
   bool _acted = false;
 
   bool get _ownerSessionValid =>
@@ -234,6 +237,7 @@ class _ShareSheetState extends State<ShareSheet> {
   @override
   void initState() {
     super.initState();
+    _openedFormat = _format.analytics;
     _dwell
       ..attach()
       ..start();
@@ -296,7 +300,7 @@ class _ShareSheetState extends State<ShareSheet> {
       analytics.track(
         ShareSheetOpenedEvent(
           sourceContext: widget.sourceContext,
-          format: _format.analytics,
+          format: _openedFormat,
           hasInstagram: _instagram,
           hasComputerLink: (_content.computerLink ?? _resolvedComputerLink) != null,
         ),

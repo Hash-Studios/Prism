@@ -502,8 +502,10 @@ class PaywallOrchestrator {
           ),
         ),
       );
-      // The page is gone now. Work that still runs for it is not time spent on it.
-      final int durationMs = timelineDwell.finish();
+      // The page is gone now. Work that still runs for it is not time spent on it. Late purchase events still read the
+      // stopped value.
+      timelineDwell.setVisible(false);
+      final int durationMs = timelineDwell.elapsedMs;
       if (choice == TrialTimelineChoice.closed || choice == null) {
         final PaywallResultValue finalResult = await purchaseInFlight ?? PaywallResultValue.cancelled;
         final TrialTimelineActionValue action = switch (finalResult) {
