@@ -13,6 +13,9 @@ import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 
+/// Kinds that only analytics knows. The scoreboard function rejects them, and one rejected kind fails its whole batch.
+const Set<PushKindValue> _unscoredPushKinds = <PushKindValue>{PushKindValue.general, PushKindValue.feature};
+
 class NotificationRouteMapper {
   const NotificationRouteMapper();
 
@@ -86,6 +89,7 @@ class NotificationRouteMapper {
     final PushKindValue? kind = pushKindFor(data);
     if (kind == null) return;
     unawaited(analytics.track(PushOpenedEvent(kind: kind)));
+    if (_unscoredPushKinds.contains(kind)) return;
     final Future<void> Function(String kindWire, {bool gallery})? onTap = onMeasuredTap;
     if (onTap != null) unawaited(onTap(kind.wireValue, gallery: data['gallery']?.toString() == '1'));
   }

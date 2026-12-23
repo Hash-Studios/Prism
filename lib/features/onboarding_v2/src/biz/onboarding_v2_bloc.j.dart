@@ -126,6 +126,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   final DwellTracker _stepDwell = DwellTracker();
   OnboardingV2Step? _trackedStep;
   bool _backgroundAbandoned = false;
+  bool _appActive = true;
   bool _completionInFlight = false;
   bool _completionTracked = false;
   bool? _pendingCompletionDidPurchase;
@@ -139,6 +140,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   /// Pauses active per-step dwell and logs a background drop-off when the user backgrounds mid-onboarding.
   void onLifecycleStateChanged(AppLifecycleState lifecycleState) {
+    _appActive = lifecycleState == AppLifecycleState.resumed;
     switch (lifecycleState) {
       case AppLifecycleState.resumed:
         _backgroundAbandoned = false;
@@ -182,6 +184,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     _trackedStep = step;
     _backgroundAbandoned = false;
     _stepDwell.start();
+    if (!_appActive) _stepDwell.pause();
     unawaited(
       analytics.track(
         OnboardingStepViewedEvent(stepId: _stepId(step), stepIndex: step.index, isGuest: isGuest ?? state.isGuest),
@@ -544,6 +547,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   Future<void> _onInterestsSkipped(_InterestsSkipped event, Emitter<OnboardingV2State> emit) async {
     if (state.step != OnboardingV2Step.interests || _completionTracked) return;
     if (state.isGuest) {
+      if (state.actionStatus == ActionStatus.inProgress) return;
       _completionTracked = true;
       _trackStepExited(_stepInterests, stepEnum: OnboardingV2Step.interests, action: OnboardingStepActionValue.skip);
       await _finishGuest(emit);
@@ -730,7 +734,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
           action: OnboardingStepActionValue.complete,
         );
       }
-    } else {
+    } else if (state.step == OnboardingV2Step.firstWallpaper) {
       unawaited(
         analytics.track(
           OnboardingErrorShownEvent(
@@ -956,11 +960,13 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       );
     } else {
-      unawaited(
-        analytics.track(
-          const OnboardingErrorShownEvent(stepId: _stepAiGenerate, errorType: 'ai_generation_failed', isRetry: false),
-        ),
-      );
+      if (state.step == OnboardingV2Step.aiGenerate) {
+        unawaited(
+          analytics.track(
+            const OnboardingErrorShownEvent(stepId: _stepAiGenerate, errorType: 'ai_generation_failed', isRetry: false),
+          ),
+        );
+      }
       emit(state.copyWith(aiData: updatedAiData));
     }
   }

@@ -502,9 +502,10 @@ class PaywallOrchestrator {
           ),
         ),
       );
+      // The page is gone now. Work that still runs for it is not time spent on it.
+      final int durationMs = timelineDwell.finish();
       if (choice == TrialTimelineChoice.closed || choice == null) {
         final PaywallResultValue finalResult = await purchaseInFlight ?? PaywallResultValue.cancelled;
-        final int durationMs = timelineDwell.finish();
         final TrialTimelineActionValue action = switch (finalResult) {
           PaywallResultValue.purchased => TrialTimelineActionValue.continueTrial,
           PaywallResultValue.paymentPending => TrialTimelineActionValue.paymentPending,
@@ -521,7 +522,6 @@ class PaywallOrchestrator {
         );
         return (result: finalResult, offering: refreshedOffering, durationMs: durationMs);
       }
-      final int durationMs = timelineDwell.finish();
       final TrialTimelineActionValue action = switch (choice) {
         TrialTimelineChoice.started => TrialTimelineActionValue.continueTrial,
         TrialTimelineChoice.seeAllPlans => TrialTimelineActionValue.seeAllPlans,

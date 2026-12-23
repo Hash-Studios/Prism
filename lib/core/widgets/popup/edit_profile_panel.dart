@@ -439,7 +439,9 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       return;
     }
 
-    final String fieldsChanged = (<String>[
+    // What this save set out to change. Once [updates] is complete it holds what the save writes instead, because the
+    // fields stay editable while the username claim and the uploads run.
+    String fieldsChanged = (<String>[
       if (bioEdit) 'bio',
       if (_cover != null && coverEdit) 'cover',
       if (linkEdit) 'links',
@@ -481,6 +483,14 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         });
         updates['links'] = links;
       }
+      fieldsChanged = (<String>[
+        if (updates.containsKey('bio')) 'bio',
+        if (updates.containsKey('coverPhoto')) 'cover',
+        if (updates.containsKey('links')) 'links',
+        if (updates.containsKey('name')) 'name',
+        if (updates.containsKey('profilePhoto')) 'photo',
+        if (needsUsernameClaim) 'username',
+      ]..sort()).join(',');
       if (updates.isNotEmpty) {
         if (!ownsSession()) return;
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
