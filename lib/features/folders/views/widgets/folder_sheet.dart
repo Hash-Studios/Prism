@@ -288,7 +288,15 @@ class _FolderSheetState extends State<FolderSheet> {
     }
     _close();
     if (!changed) return;
-    final Future<bool> save = _save(bloc, favourites, l10n, wall: widget.wall, selected: selected, added: added);
+    final Future<bool> save = _save(
+      bloc,
+      favourites,
+      l10n,
+      wall: widget.wall,
+      selected: selected,
+      added: added,
+      removed: removed,
+    );
     final ValueChanged<Future<bool>>? onSaving = widget.onSaving;
     if (onSaving == null) {
       unawaited(save);
@@ -304,6 +312,7 @@ class _FolderSheetState extends State<FolderSheet> {
     required FavouriteWallEntity wall,
     required Set<String> selected,
     required int added,
+    required int removed,
   }) async {
     // Favourite first, so a saved folder item always has its favourite.
     if (added > 0) {
