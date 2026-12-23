@@ -11,6 +11,7 @@ import {activeOwner, atOrAfter, canonicalWall, count, hash, historyRef, incarnat
 
 const MAX_WALLS = 500;
 const CACHE_MS = 5 * 60000;
+const WEEKLY_CONCURRENCY = 10;
 // Daily tracking went live on 2026-11-01. From the next ISO week on, a week with no recorded event is a real 0.
 const TRACKING_FROM = "2026-11-02T00:00:00.000Z";
 type Week = ReturnType<typeof weekWindows>[number] & {metrics: Counts};
@@ -290,17 +291,18 @@ export async function deliverCreatorWeek(uid: string, now: number): Promise<bool
     if (!await activeOwner(tx, uid)) return false;
     const [user, session, walls] = await Promise.all([
       tx.get(db.doc(`usersv2/${uid}`)), tx.get(db.doc(`usersv2/${uid}/private/session`)),
-      tx.get(db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).limit(MAX_WALLS + 1)),
+      tx.get(db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).select().limit(MAX_WALLS + 1)),
     ]);
     if (session.data()?.postAlerts === false || !str(user.data()?.email)) return false;
     if (walls.size > MAX_WALLS) throw capacity();
-    let activity = false;
-    for (const wall of walls.docs) {
-      const data = (await tx.get(historyRef(wall))).data() as History | undefined;
-      if (data?.creatorUid === uid && data.wallPath === wall.ref.path && data.incarnation === incarnation(wall) &&
-        METRICS.some((metric) => count(data.weeks[week]?.[metric]) > 0)) activity = true;
-    }
-    if (!activity) return false;
+    if (walls.empty) return false;
+    const histories = await tx.getAll(...walls.docs.map(historyRef));
+    const active = walls.docs.some((wall, i) => {
+      const data = histories[i].data() as History | undefined;
+      return data?.creatorUid === uid && data.wallPath === wall.ref.path && data.incarnation === incarnation(wall) &&
+        METRICS.some((metric) => count(data.weeks[week]?.[metric]) > 0);
+    });
+    if (!active) return false;
     const copy = notificationCopyPayload({kind: "creatorStatsWeekly", week});
     tx.create(db.collection("notifications").doc(`creator_stats_${hash(`${uid}:${week}`)}`), {
       notification: {title: copy.title, body: copy.body}, message: {kind: copy.message.kind, args: copy.message.args},
@@ -312,28 +314,34 @@ export async function deliverCreatorWeek(uid: string, now: number): Promise<bool
   });
 }
 export async function sendCreatorWeeklyStats(now: number): Promise<void> {
+  const creators = new Set<string>();
   let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
-  let failures = 0;
   for (;;) {
-    let query = db.collection("walls").where("review", "==", true).orderBy(FieldPath.documentId()).limit(100);
+    let query = db.collection("walls").where("review", "==", true).orderBy(FieldPath.documentId()).select("creatorUid").limit(100);
     if (cursor) query = query.startAfter(cursor);
     const page = await query.get();
-    for (const uid of new Set(page.docs.map((wall) => str(wall.data().creatorUid)).filter(Boolean))) {
+    for (const wall of page.docs) creators.add(str(wall.data().creatorUid));
+    if (page.size < 100) break;
+    cursor = page.docs[page.docs.length - 1];
+  }
+  creators.delete("");
+  const uids = [...creators];
+  let failures = 0;
+  for (let i = 0; i < uids.length; i += WEEKLY_CONCURRENCY) {
+    await Promise.all(uids.slice(i, i + WEEKLY_CONCURRENCY).map(async (uid) => {
       try {
         await deliverCreatorWeek(uid, now);
       } catch (err) {
         if (err instanceof HttpsError && err.code === "resource-exhausted") {
           logger.error("Creator stats weekly delivery skipped because capacity was exceeded.", {uid});
-          continue;
+          return;
         }
         failures++;
         logger.error("Creator stats weekly delivery failed.", {uid, err});
       }
-    }
-    if (page.size < 100) break;
-    cursor = page.docs[page.docs.length - 1];
+    }));
   }
-  if (failures) throw new Error(`Creator stats weekly delivery failed for ${failures} visits.`);
+  if (failures) throw new Error(`Creator stats weekly delivery failed for ${failures} creators.`);
 }
 export const creatorStatsWeekly = onSchedule(
   {schedule: "0 9 * * 1", timeZone: "UTC", region: REGION, retryCount: 3, timeoutSeconds: 540, cpu: "gcf_gen1"},

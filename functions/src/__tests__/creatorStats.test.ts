@@ -542,6 +542,48 @@ test("Monday job skips a creator over wall capacity without failing the schedule
   assert.equal(inbox.length, 1);
   assert.equal(inbox[0][1].modifier, "alice@example.com");
 });
+test("Monday job reads each creator once and their histories together", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 250; i++) docs[`walls/w${String(i).padStart(3, "0")}`] = wall({id: `W${i}`});
+  const observed = {reads: 0, writes: 0, readRounds: 0};
+  installFakeDb(t, {"usersv2/alice": {email: "alice@example.com"}, ...docs}, observed);
+  await sendCreatorWeeklyStats(NOW);
+  // One transaction: the marker, two owner docs, the user, the session, 250 walls and 250 histories.
+  assert.equal(observed.reads, 505);
+  // Three pages of walls, then the marker, the owner, the account with its walls, and the histories.
+  assert.equal(observed.readRounds, 7);
+});
+test("Monday job delivers to every other creator when one fails, then reports the failure", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 25; i++) {
+    docs[`usersv2/c${i}`] = {email: `c${i}@example.com`};
+    docs[`walls/w${i}`] = wall({id: `W${i}`, creatorUid: `c${i}`});
+  }
+  const store = installFakeDb(t, docs, undefined, {failCommitAt: 1});
+  for (let i = 0; i < 25; i++) {
+    const snap = await db.doc(`walls/w${i}`).get();
+    await historyRef(snap).set(addHistory(snap, undefined, {views: 1}, NOW - 7 * 86400000, NOW));
+  }
+  const inbox = () => [...store.keys()].filter((p) => p.startsWith("notifications/")).length;
+  await assert.rejects(sendCreatorWeeklyStats(NOW), /failed for 1 creators/);
+  assert.equal(inbox(), 24);
+  await sendCreatorWeeklyStats(NOW);
+  assert.equal(inbox(), 25);
+});
+test("a creator whose walls were withdrawn after the scan is skipped without an empty batch read", async (t) => {
+  installFakeDb(t, seed({"walls/wall": wall({review: false})}));
+  const runTransaction = db.runTransaction.bind(db);
+  t.mock.method(db, "runTransaction", (run: (tx: admin.firestore.Transaction) => Promise<unknown>) => runTransaction((tx) => {
+    const getAll = tx.getAll.bind(tx);
+    // The real client rejects a getAll without documents. The fake accepts it.
+    tx.getAll = ((...refs: admin.firestore.DocumentReference[]) => {
+      assert.ok(refs.length > 0);
+      return getAll(...refs);
+    }) as typeof tx.getAll;
+    return run(tx);
+  }));
+  assert.equal(await deliverCreatorWeek("alice", NOW), false);
+});
 test("Monday inbox skips empty tracked weeks but delivers positive recorded history", async (t) => {
   const store = installFakeDb(t, seed({"walls/bob-wall": wall({id: "BOB", creatorUid: "bob"})}));
   const monday = Date.parse("2026-11-09T09:00:00Z");
