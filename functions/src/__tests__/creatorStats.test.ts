@@ -553,6 +553,25 @@ test("Monday job reads each creator once and their histories together", async (t
   // Three pages of walls, then the marker, the owner, the account with its walls, and the histories.
   assert.equal(observed.readRounds, 7);
 });
+test("Monday job works on ten creators at a time and never more", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 25; i++) docs[`walls/w${i}`] = wall({id: `W${i}`, creatorUid: `c${i}`});
+  installFakeDb(t, docs);
+  let calls = 0;
+  let active = 0;
+  let peak = 0;
+  // The fake runs transactions one at a time, so count the ones the job has open instead.
+  t.mock.method(db, "runTransaction", async () => {
+    calls++;
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+    return false;
+  });
+  await sendCreatorWeeklyStats(NOW);
+  assert.equal(calls, 25);
+  assert.equal(peak, 10);
+});
 test("Monday job delivers to every other creator when one fails, then reports the failure", async (t) => {
   const docs: Record<string, Doc> = {};
   for (let i = 0; i < 25; i++) {
