@@ -325,7 +325,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   Future<void> _saveProfile() async {
     final PrismUsersV2 user = app_state.prismUser;
     final String ownerId = user.id;
-    bool ownsSession() => mounted && identical(app_state.prismUser, user) && user.id == ownerId;
+    bool sameAccount() => identical(app_state.prismUser, user) && user.id == ownerId;
+    bool ownsSession() => mounted && sameAccount();
     final AppLocalizations l10n = context.l10n;
     if (usernameEdit && available != true) {
       toasts.error(l10n.coreChooseUsername);
@@ -496,7 +497,15 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       if (updates.isNotEmpty) {
         if (!ownsSession()) return;
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
-        if (!ownsSession()) return;
+        if (!ownsSession()) {
+          // The panel can close during the write. The save still landed for this account.
+          if (sameAccount()) {
+            unawaited(
+              analytics.track(ProfileSavedEvent(fieldsChanged: fieldsChanged, result: BinaryResultValue.success)),
+            );
+          }
+          return;
+        }
       }
 
       if (!ownsSession()) return;
@@ -516,7 +525,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       }
     } catch (e) {
       logger.d(e.toString());
-      if (!ownsSession()) return;
+      if (!sameAccount()) return;
       unawaited(
         analytics.track(
           ProfileSavedEvent(
