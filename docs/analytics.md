@@ -89,6 +89,7 @@ All dwell durations use active foreground milliseconds (`lib/core/analytics/trac
 | Time from a hint to the first use of its feature (wall clock, not reading time) | `hint_feature_used.seconds_since_shown` | `hint_id` |
 
 - **Mixpanel:** Insights -> Aggregate Property -> Median / Average / Sum of `duration_ms` (divide by `1000` for seconds or `60000` for minutes in a formula).
+- **Live photos:** `live_photo_export_cancelled` with `stage = sheet_closed` means the user left. The photo can still be saved when the close lands during the last step.
 - **Totals:** Some actions report the time so far and the visit goes on: `edit_wall_action` with `action = discard_cancelled`, `upload_flow_interaction` with `action = exit_cancelled`, `gift_pass_action` with `action = buy_coins`, and `creator_wall_unlocked` with `outcome` `insufficient`, `priceChanged` or `exception`. Sum only the actions that end a visit, or the same time counts twice.
 - **GA4:** Register `duration_ms`, `previous_dwell_ms`, and `dwell_ms` as custom metrics (unit: milliseconds) in GA4 Admin -> Custom definitions.
 
