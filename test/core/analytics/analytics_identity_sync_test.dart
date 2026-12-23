@@ -29,7 +29,7 @@ void main() {
       ]);
     });
 
-    test('delegates guest startup identity clearing to providers', () async {
+    test('preserves iOS guest Pro entitlement while clearing user identity', () async {
       final FakeAppAnalytics analytics = FakeAppAnalytics();
       final AnalyticsIdentitySync sync = AnalyticsIdentitySync(analytics: analytics);
 
@@ -38,7 +38,27 @@ void main() {
         userId: 'user_123',
         subscriptionTier: 'pro',
         isPremium: true,
-        sourceTag: 'test_reset',
+        sourceTag: 'test_guest_pro',
+      );
+
+      expect(analytics.userIds, <String?>[null]);
+      expect(analytics.userProperties.map((entry) => '${entry.key}:${entry.value}').toList(), <String>[
+        'subscription_tier:pro',
+        'is_premium:1',
+        'logged_in:0',
+      ]);
+    });
+
+    test('resets free guest state cleanly on explicit sign-out', () async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      final AnalyticsIdentitySync sync = AnalyticsIdentitySync(analytics: analytics);
+
+      await sync.sync(
+        loggedIn: false,
+        userId: '',
+        subscriptionTier: 'free',
+        isPremium: false,
+        sourceTag: 'test_sign_out',
       );
 
       expect(analytics.userIds, <String?>[null]);
@@ -49,7 +69,7 @@ void main() {
       ]);
     });
 
-    test('treats logged-in users without user id as anonymous', () async {
+    test('treats logged-in users without user id as anonymous while preserving entitlement', () async {
       final FakeAppAnalytics analytics = FakeAppAnalytics();
       final AnalyticsIdentitySync sync = AnalyticsIdentitySync(analytics: analytics);
 
@@ -63,10 +83,83 @@ void main() {
 
       expect(analytics.userIds, <String?>[null]);
       expect(analytics.userProperties.map((entry) => '${entry.key}:${entry.value}').toList(), <String>[
-        'subscription_tier:free',
-        'is_premium:0',
+        'subscription_tier:pro',
+        'is_premium:1',
         'logged_in:0',
       ]);
+    });
+
+    test('aborts mid-sync when isCurrent turns false without mutating properties or cached state', () async {
+      final _BlockingIdentityAnalytics analytics = _BlockingIdentityAnalytics();
+      final AnalyticsIdentitySync sync = AnalyticsIdentitySync(analytics: analytics);
+      bool current = true;
+
+      final Future<void> abortedSync = sync.sync(
+        loggedIn: true,
+        userId: 'user_123',
+        subscriptionTier: 'pro',
+        isPremium: true,
+        sourceTag: 'test_abort',
+        isCurrent: () => current,
+      );
+      await analytics.firstUserIdStarted.future;
+      current = false;
+      analytics.releaseFirstUserId.complete();
+      await abortedSync;
+
+      expect(analytics.userIds, <String?>['user_123']);
+      expect(analytics.userProperties, isEmpty);
+
+      // Next sync for the same state is not skipped because the aborted sync did not commit _lastAppliedState.
+      await sync.sync(
+        loggedIn: true,
+        userId: 'user_123',
+        subscriptionTier: 'pro',
+        isPremium: true,
+        sourceTag: 'test_retry',
+      );
+      expect(analytics.userIds, <String?>['user_123', 'user_123']);
+      expect(analytics.userProperties, hasLength(3));
+    });
+
+    test('aborted reset after applied user A invalidates cached state so re-syncing A is not skipped', () async {
+      final _BlockingIdentityAnalytics analytics = _BlockingIdentityAnalytics().._blockFirstUserId = false;
+      final AnalyticsIdentitySync sync = AnalyticsIdentitySync(analytics: analytics);
+
+      await sync.sync(
+        loggedIn: true,
+        userId: 'user_a',
+        subscriptionTier: 'pro',
+        isPremium: true,
+        sourceTag: 'test_apply_a',
+      );
+      expect(analytics.userIds, <String?>['user_a']);
+
+      // Now block on the reset's setUserId(null) and abort mid-flight.
+      analytics._blockFirstUserId = true;
+      bool current = true;
+      final Future<void> abortedReset = sync.sync(
+        loggedIn: false,
+        userId: '',
+        subscriptionTier: 'free',
+        isPremium: false,
+        sourceTag: 'test_abort_reset',
+        isCurrent: () => current,
+      );
+      await analytics.firstUserIdStarted.future;
+      current = false;
+      analytics.releaseFirstUserId.complete();
+      await abortedReset;
+
+      // Re-syncing user A must re-identify instead of treating A as still applied.
+      await sync.sync(
+        loggedIn: true,
+        userId: 'user_a',
+        subscriptionTier: 'pro',
+        isPremium: true,
+        sourceTag: 'test_reapply_a',
+      );
+      expect(analytics.userIds, <String?>['user_a', null, 'user_a']);
     });
 
     test('is idempotent for unchanged identity state', () async {

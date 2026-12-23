@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_profile_sync.dart';
 import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -416,21 +417,16 @@ class GoogleAuth {
     }
     if (!operation.isCurrent) return false;
     try {
-      await analytics.setUserId(null);
+      await AnalyticsIdentitySync().sync(
+        loggedIn: false,
+        userId: '',
+        subscriptionTier: app_state.prismUser.subscriptionTier,
+        isPremium: app_state.prismUser.premium,
+        sourceTag: 'google_auth.sign_out',
+        isCurrent: () => operation.isCurrent,
+      );
     } catch (e, st) {
-      logger.w('Failed to clear analytics user id.', tag: 'GoogleAuth', error: e, stackTrace: st);
-    }
-    if (!operation.isCurrent) return false;
-    try {
-      await analytics.setUserProperty(name: AnalyticsUserProperty.subscriptionTier.wireName, value: 'free');
-    } catch (e, st) {
-      logger.w('Failed to clear analytics subscription tier.', tag: 'GoogleAuth', error: e, stackTrace: st);
-    }
-    if (!operation.isCurrent) return false;
-    try {
-      await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: '0');
-    } catch (e, st) {
-      logger.w('Failed to clear analytics premium state.', tag: 'GoogleAuth', error: e, stackTrace: st);
+      logger.w('Failed to clear analytics identity.', tag: 'GoogleAuth', error: e, stackTrace: st);
     }
     if (!operation.isCurrent) return false;
     logger.d('User Sign Out');

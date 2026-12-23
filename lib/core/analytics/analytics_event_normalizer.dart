@@ -10,7 +10,31 @@ class NormalizedAnalyticsEvent {
 class AnalyticsEventNormalizer {
   const AnalyticsEventNormalizer();
 
+  static const int maxStringLength = 256;
+  static const String _redactedLocalFile = 'local_file';
+
   static final RegExp _validEventNamePattern = RegExp(r'^[a-z][a-z0-9_]*$');
+  static final RegExp _httpUrlPrefixPattern = RegExp('^https?://', caseSensitive: false);
+  static final RegExp _urlQueryOrFragmentPattern = RegExp('[?#]');
+  static final RegExp _localFileSchemePattern = RegExp('^(file|content)://', caseSensitive: false);
+  static final RegExp _windowsPathPattern = RegExp(r'^[A-Za-z]:\\');
+  static final RegExp _embeddedLocalPathPattern = RegExp(
+    r'(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://[^\s,;]+|[A-Za-z]:\\[^\s,;]+|(?:^|[\s(:=\x27"])(?:/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)[^\s,;)\x27"]+)',
+  );
+  // A quoted path can hold spaces, so it ends at its closing quote. A quote inside a file name is an
+  // apostrophe, unless no later quote can close the path.
+  static final RegExp _quotedLocalPathPattern = RegExp(
+    r'''(["'])(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://|[A-Za-z]:\\|/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)(?:[^\n]*?\1(?![\w\u0080-\uFFFF-]|\.\w)|[^\n]*?\1(?![\w\u0080-\uFFFF]))''',
+  );
+  static const List<String> _localPathPrefixes = <String>[
+    '/data/',
+    '/var/',
+    '/private/var/',
+    '/Users/',
+    '/storage/',
+    '/sdcard/',
+    '/tmp/',
+  ];
 
   NormalizedAnalyticsEvent normalizeEvent({required String name, Map<String, Object?>? parameters}) {
     return NormalizedAnalyticsEvent(name: normalizeEventName(name), parameters: normalizeParameters(parameters));
@@ -91,7 +115,7 @@ class AnalyticsEventNormalizer {
 
   Object? _normalizeValue(Object? value) {
     if (value is Iterable || value is Map) {
-      return jsonEncode(_toJsonSafe(value));
+      return _truncate(jsonEncode(_toJsonSafe(value)), maxStringLength);
     }
     return _toJsonSafe(value);
   }
@@ -103,8 +127,11 @@ class AnalyticsEventNormalizer {
     if (value is bool) {
       return value ? 1 : 0;
     }
-    if (value is num || value is String) {
+    if (value is num) {
       return value;
+    }
+    if (value is String) {
+      return _sanitizeString(value);
     }
     if (value is DateTime) {
       return value.toUtc().toIso8601String();
@@ -113,7 +140,7 @@ class AnalyticsEventNormalizer {
       return value.name;
     }
     if (value is Uri) {
-      return value.toString();
+      return _sanitizeString(value.toString());
     }
     if (value is Iterable) {
       return value.map<Object?>((Object? item) => _toJsonSafe(item)).toList(growable: false);
@@ -123,6 +150,76 @@ class AnalyticsEventNormalizer {
         return MapEntry<String, Object?>(key.toString(), _toJsonSafe(nestedValue));
       });
     }
-    return value.toString();
+    return _sanitizeString(value.toString());
   }
+
+  String _sanitizeString(String raw) {
+    final String trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return _truncate(raw, maxStringLength);
+    }
+    if (_isLocalFilePath(trimmed)) {
+      return _redactedLocalFile;
+    }
+    if (_httpUrlPrefixPattern.hasMatch(trimmed)) {
+      return _truncate(_stripUrlQueryAndFragment(trimmed), maxStringLength);
+    }
+    final String unquoted = raw.replaceAllMapped(
+      _quotedLocalPathPattern,
+      (Match m) => '${m.group(1)}$_redactedLocalFile${m.group(1)}',
+    );
+    if (_embeddedLocalPathPattern.hasMatch(unquoted)) {
+      final String redacted = unquoted.replaceAllMapped(_embeddedLocalPathPattern, (Match m) {
+        final String match = m.group(0)!;
+        final String lead = match.isNotEmpty && !match.startsWith('/') && !match.startsWith(RegExp('[A-Za-z]'))
+            ? match[0]
+            : '';
+        return '$lead$_redactedLocalFile';
+      });
+      return _truncate(redacted, maxStringLength);
+    }
+    return _truncate(unquoted, maxStringLength);
+  }
+
+  bool _isLocalFilePath(String value) {
+    if (_localFileSchemePattern.hasMatch(value) || _windowsPathPattern.hasMatch(value)) {
+      return true;
+    }
+    for (final String prefix in _localPathPrefixes) {
+      if (value.startsWith(prefix)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _stripUrlQueryAndFragment(String rawUrl) {
+    final Uri? parsed = Uri.tryParse(rawUrl);
+    if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
+      return Uri(
+        scheme: parsed.scheme,
+        host: parsed.host,
+        port: parsed.hasPort ? parsed.port : null,
+        path: parsed.path,
+      ).toString();
+    }
+    final int cutIndex = rawUrl.indexOf(_urlQueryOrFragmentPattern);
+    if (cutIndex == -1) {
+      return rawUrl;
+    }
+    return rawUrl.substring(0, cutIndex);
+  }
+
+  String _truncate(String value, int maxLength) {
+    if (value.length <= maxLength) {
+      return value;
+    }
+    int end = maxLength;
+    if (end > 0 && _isHighSurrogate(value.codeUnitAt(end - 1))) {
+      end -= 1;
+    }
+    return value.substring(0, end);
+  }
+
+  bool _isHighSurrogate(int codeUnit) => codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
 }

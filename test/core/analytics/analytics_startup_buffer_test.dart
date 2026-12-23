@@ -25,17 +25,22 @@ void main() {
     expect(target.events.map((AnalyticsEvent event) => event.eventName), <String>['terms_accepted']);
   });
 
-  test('replacement restores identity and properties for captured facade', () async {
+  test('replacement restores identity, properties, and once-properties for captured facade', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics();
     buffer.attach(_RecordingAnalytics());
     await buffer.setUserId('first');
     await buffer.setUserProperty(name: 'logged_in', value: '1');
+    await buffer.setUserPropertyOnce(name: 'install_cohort_week', value: '2026-W51');
+    await buffer.setUserPropertyOnce(name: 'install_cohort_week', value: '2026-W52');
     final _RecordingAnalytics replacement = _RecordingAnalytics();
     buffer.attach(replacement);
     await buffer.track(const TermsAcceptedEvent());
     expect(replacement.calls, <String>['identify:first', 'terms_accepted:first']);
     expect(replacement.userProperties, isNotEmpty);
+    expect(replacement.onceUserProperties.single.key, 'install_cohort_week');
+    expect(replacement.onceUserProperties.single.value, '2026-W51');
   });
+
   test('replays early events in identity order and captured references remain usable', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics();
     await buffer.track(const OnboardingStartedEvent());
@@ -57,20 +62,58 @@ void main() {
     ]);
   });
 
-  test('overflow discards old events together and preserves current identity', () async {
+  test('overflow drops oldest expiring events while preserving identity and newest events', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
     await buffer.setUserId('first');
     for (int i = 0; i < 40; i++) {
-      await buffer.track(const OnboardingStartedEvent());
+      await buffer.track(CategoryOpenedEvent(category: 'cat_$i', entry: 'home'));
     }
     final _RecordingAnalytics target = _RecordingAnalytics();
     buffer.attach(target);
     await buffer.flush();
-    expect(target.events.length, lessThan(32));
+    // 1 identity call + 31 newest events = 32 capacity.
+    expect(target.events, hasLength(31));
+    expect((target.events.first as CategoryOpenedEvent).category, 'cat_9');
+    expect((target.events.last as CategoryOpenedEvent).category, 'cat_39');
     expect(
-      target.calls.where((String call) => call.startsWith('onboarding')),
-      everyElement('onboarding_started:first'),
+      target.calls.where((String call) => call.startsWith('category_opened')),
+      everyElement('category_opened:first'),
     );
+  });
+
+  test('a buffer full of property writes keeps session boundaries in order around identity changes', () async {
+    final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
+    await buffer.setUserId('first');
+    await buffer.setUserProperty(name: 'tier', value: 'free');
+    await buffer.track(
+      const AppSessionStartEvent(
+        launchType: SessionLaunchTypeValue.cold,
+        entrySource: SessionEntrySourceValue.launcher,
+        sessionNumber: 1,
+        daysSinceInstall: 0,
+      ),
+    );
+    await buffer.setUserId('second');
+    for (int i = 0; i < 80; i++) {
+      await buffer.setUserProperty(name: 'tier', value: 'tier_$i');
+    }
+    final _RecordingAnalytics target = _RecordingAnalytics();
+    buffer.attach(target);
+    await buffer.flush();
+    expect(target.calls, <String>['identify:first', 'app_session_start:first', 'identify:second']);
+    expect(target.eventTiers, <String?>['free'], reason: 'the start keeps the tier set before it');
+    expect(target.userProperties.last.value, 'tier_79');
+  });
+
+  test('a full buffer keeps the first value of a once-property', () async {
+    final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
+    for (int i = 0; i < 40; i++) {
+      await buffer.setUserPropertyOnce(name: 'install_cohort_week', value: 'week_$i');
+    }
+    final _RecordingAnalytics target = _RecordingAnalytics();
+    buffer.attach(target);
+    await buffer.flush();
+    expect(target.onceUserProperties.first.value, 'week_0');
   });
 
   test('expired startup events are dropped and identity survives', () async {
@@ -120,19 +163,32 @@ void main() {
     expect(target.eventTiers, <String?>['free', 'premium']);
   });
 
-  test('all property writes reach attached provider while replacement retention stays bounded', () async {
+  test('all property writes reach attached provider while replacement retention holds up to 64 properties', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics();
     final _RecordingAnalytics target = _RecordingAnalytics();
     buffer.attach(target);
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 70; i++) {
       await buffer.setUserProperty(name: 'property_$i', value: '$i');
     }
-    expect(target.userProperties, hasLength(20));
+    expect(target.userProperties, hasLength(70));
     final _RecordingAnalytics replacement = _RecordingAnalytics();
     buffer.attach(replacement);
     await buffer.flush();
-    expect(replacement.userProperties, hasLength(16));
-    expect(replacement.userProperties.last.key, 'property_19');
+    expect(replacement.userProperties, hasLength(64));
+    expect(replacement.userProperties.first.key, 'property_6');
+    expect(replacement.userProperties.last.key, 'property_69');
+  });
+
+  test('retains all 25 Firebase user properties without eviction on replacement', () async {
+    final BufferedAppAnalytics buffer = BufferedAppAnalytics();
+    buffer.attach(_RecordingAnalytics());
+    for (int i = 0; i < 25; i++) {
+      await buffer.setUserProperty(name: 'prop_$i', value: 'val_$i');
+    }
+    final _RecordingAnalytics replacement = _RecordingAnalytics();
+    buffer.attach(replacement);
+    await buffer.flush();
+    expect(replacement.userProperties, hasLength(25));
   });
 
   test('signed in account changes reset before identifying and signout resets once', () async {

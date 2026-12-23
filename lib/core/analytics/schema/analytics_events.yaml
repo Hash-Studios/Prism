@@ -665,6 +665,36 @@ enums:
       - cache
       - validation
       - unknown
+  - name: session_launch_type
+    dart_type: SessionLaunchTypeValue
+    values:
+      - cold
+      - warm
+      - resume_rotated
+  - name: session_entry_source
+    dart_type: SessionEntrySourceValue
+    values:
+      - launcher
+      - push
+      - deep_link
+      - widget
+      - share_in
+      - quick_action
+  - name: session_exit_reason
+    dart_type: SessionExitReasonValue
+    values:
+      - background
+      - detached
+      - idle_rotated
+  - name: screen_exit_action
+    dart_type: ScreenExitActionValue
+    values:
+      - push
+      - pop
+      - replace
+      - remove
+      - background
+      - tab_switch
 
 events:
   - id: content_report_submit
@@ -4169,3 +4199,85 @@ events:
       - name: hours_ago
         key: hours_ago
         type: int
+  - id: app_session_start
+    fields:
+      - name: launch_type
+        key: launch_type
+        type: enum
+        enum: SessionLaunchTypeValue
+      - name: entry_source
+        key: entry_source
+        type: enum
+        enum: SessionEntrySourceValue
+      - name: session_number
+        key: session_number
+        type: int
+      - name: days_since_install
+        key: days_since_install
+        type: int
+      - name: days_since_last_session
+        key: days_since_last_session
+        type: int
+        required: false
+  - id: app_session_end
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: segment_duration_ms
+        key: segment_duration_ms
+        type: int
+        required: false
+      - name: end_sequence
+        key: end_sequence
+        type: int
+        required: false
+      - name: screens_viewed
+        key: screens_viewed
+        type: int
+      - name: wallpapers_viewed
+        key: wallpapers_viewed
+        type: int
+      - name: wallpapers_used
+        key: wallpapers_used
+        type: int
+      - name: searches_count
+        key: searches_count
+        type: int
+      - name: ai_generations_count
+        key: ai_generations_count
+        type: int
+      - name: had_error
+        key: had_error
+        type: bool
+      - name: is_bounce
+        key: is_bounce
+        type: bool
+      - name: exit_screen
+        key: exit_screen
+        type: string
+        required: false
+      - name: exit_reason
+        key: exit_reason
+        type: enum
+        enum: SessionExitReasonValue
+  - id: screen_dwell
+    fields:
+      - name: screen_name
+        key: screen_name
+        type: string
+      - name: screen_class
+        key: screen_class
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: exit_action
+        key: exit_action
+        type: enum
+        enum: ScreenExitActionValue
+      - name: next_screen_name
+        key: next_screen_name
+        type: string
+        required: false

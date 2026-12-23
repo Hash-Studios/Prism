@@ -16,11 +16,16 @@ class AnalyticsIdentitySync {
 
   static final AnalyticsIdentitySync _default = AnalyticsIdentitySync._(null);
 
+  /// Optional callback invoked whenever the identified user changes (sign-in, sign-out, or account switch) so
+  /// downstream property sync caches can invalidate and re-send attributes after Mixpanel `reset()`.
+  static void Function()? onIdentityChanged;
+
   static void resetDefault() {
     _default._pending = null;
     _default._generation++;
     _default._lastAppliedState = null;
     _default._lastAppliedTo = null;
+    onIdentityChanged = null;
   }
 
   final AppAnalytics? _fixedAnalytics;
@@ -35,6 +40,7 @@ class AnalyticsIdentitySync {
     required String subscriptionTier,
     required bool isPremium,
     required String sourceTag,
+    bool Function()? isCurrent,
   }) {
     final _AnalyticsIdentityState state = _AnalyticsIdentityState.fromRaw(
       loggedIn: loggedIn,
@@ -44,13 +50,28 @@ class AnalyticsIdentitySync {
     );
 
     final int generation = _generation;
-    Future<void> apply() => generation == _generation ? _apply(state, sourceTag, generation) : Future<void>.value();
+    Future<void> apply() =>
+        generation == _generation ? _apply(state, sourceTag, generation, isCurrent) : Future<void>.value();
     final Future<void> operation = _pending?.then((_) => apply()) ?? Future<void>.sync(apply);
-    _pending = operation.catchError((Object _) {});
+    late final Future<void> settled;
+    settled = operation.catchError((Object _) {}).whenComplete(() {
+      if (identical(_pending, settled)) {
+        _pending = null;
+      }
+    });
+    _pending = settled;
     return operation;
   }
 
-  Future<void> _apply(_AnalyticsIdentityState state, String sourceTag, int generation) async {
+  Future<void> _apply(
+    _AnalyticsIdentityState state,
+    String sourceTag,
+    int generation,
+    bool Function()? isCurrent,
+  ) async {
+    bool aborted() => generation != _generation || (isCurrent != null && !isCurrent());
+    if (aborted()) return;
+
     final AppAnalytics analytics = _fixedAnalytics ?? AnalyticsRuntime.instance;
 
     if (_lastAppliedState == state && identical(_lastAppliedTo, analytics)) {
@@ -63,12 +84,31 @@ class AnalyticsIdentitySync {
       return;
     }
 
+    final _AnalyticsIdentityState? previousState = _lastAppliedState;
+    final bool identityChanged =
+        previousState != null &&
+        (previousState.isIdentified != state.isIdentified || previousState.userId != state.userId);
+    // Invalidate before the first write so an aborted sync can never leave stale cached state behind.
+    _lastAppliedState = null;
+    _lastAppliedTo = null;
+
     if (!state.isIdentified) {
       await analytics.setUserId(null);
-      await analytics.setUserProperty(name: AnalyticsUserProperty.subscriptionTier.wireName, value: 'free');
-      await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: '0');
+      // Mixpanel may have called reset() even if previousState was null or this sync later aborts.
+      onIdentityChanged?.call();
+      if (aborted()) return;
+      await analytics.setUserProperty(
+        name: AnalyticsUserProperty.subscriptionTier.wireName,
+        value: state.subscriptionTier,
+      );
+      if (aborted()) return;
+      await analytics.setUserProperty(
+        name: AnalyticsUserProperty.isPremium.wireName,
+        value: state.isPremium ? '1' : '0',
+      );
+      if (aborted()) return;
       await analytics.setUserProperty(name: AnalyticsUserProperty.loggedIn.wireName, value: '0');
-      if (generation != _generation) return;
+      if (aborted()) return;
       _lastAppliedState = state;
       _lastAppliedTo = analytics;
       _logIdentitySync(
@@ -80,17 +120,25 @@ class AnalyticsIdentitySync {
       return;
     }
 
-    if ((_lastAppliedState?.isIdentified ?? false) && _lastAppliedState!.userId != state.userId) {
+    if ((previousState?.isIdentified ?? false) && previousState!.userId != state.userId) {
       await analytics.setUserId(null);
+      onIdentityChanged?.call();
+      if (aborted()) return;
     }
     await analytics.setUserId(state.userId);
+    if (identityChanged || previousState == null) {
+      onIdentityChanged?.call();
+    }
+    if (aborted()) return;
     await analytics.setUserProperty(
       name: AnalyticsUserProperty.subscriptionTier.wireName,
       value: state.subscriptionTier,
     );
+    if (aborted()) return;
     await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: state.isPremium ? '1' : '0');
+    if (aborted()) return;
     await analytics.setUserProperty(name: AnalyticsUserProperty.loggedIn.wireName, value: '1');
-    if (generation != _generation) return;
+    if (aborted()) return;
     _lastAppliedState = state;
     _lastAppliedTo = analytics;
     _logIdentitySync(
@@ -150,7 +198,12 @@ class _AnalyticsIdentityState {
     final bool shouldIdentify = loggedIn && normalizedUserId.isNotEmpty;
 
     if (!shouldIdentify) {
-      return const _AnalyticsIdentityState(isIdentified: false, userId: '', subscriptionTier: 'free', isPremium: false);
+      return _AnalyticsIdentityState(
+        isIdentified: false,
+        userId: '',
+        subscriptionTier: normalizedTier,
+        isPremium: isPremium,
+      );
     }
 
     return _AnalyticsIdentityState(

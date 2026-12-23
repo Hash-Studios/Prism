@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/account/username_service.dart';
-import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -217,11 +216,14 @@ Future<void> completeSignIn({
     logger.w('Guest interests did not sync.', tag: 'Auth', error: error, stackTrace: stackTrace);
   }
   operation.requireCurrent();
-  await analytics.setUserId(user.uid);
-  operation.requireCurrent();
-  await analytics.setUserProperty(name: AnalyticsUserProperty.subscriptionTier.wireName, value: owner.subscriptionTier);
-  operation.requireCurrent();
-  await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: owner.premium ? '1' : '0');
+  await AnalyticsIdentitySync().sync(
+    loggedIn: true,
+    userId: user.uid,
+    subscriptionTier: owner.subscriptionTier,
+    isPremium: owner.premium,
+    sourceTag: '$sourceTagPrefix.post_sign_in',
+    isCurrent: () => operation.isCurrent,
+  );
   operation.requireCurrent();
   final FirebaseMessaging resolvedMessaging = messaging ?? FirebaseMessaging.instance;
   // Sign-in does not wait for FCM. Without Google Play services, topic calls only end at their timeout.
