@@ -3536,8 +3536,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       url: source,
                       wallpaperId: entity.id,
                       wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
-                      prepareSource: prepareSource ?? localSource,
-                      prepareAuthorized: prepareAuthorized,
+                      // The editor can save its source as it is, so it gets the lossless copy.
+                      prepareSource: variant?.prepare ?? localSource,
+                      prepareAuthorized: variant?.prepareAuthorized,
                       onEditTapped: () => _didEdit = true,
                     ),
                   ),

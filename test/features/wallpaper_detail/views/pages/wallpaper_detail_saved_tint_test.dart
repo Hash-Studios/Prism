@@ -41,6 +41,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/coins_test_backend.dart';
 import '../../../../support/fake_app_analytics.dart';
+import '../../../../support/fake_jpeg_compressor.dart';
 import '../../../../support/favourite_test_scope.dart';
 import '../../../../support/in_memory_local_store.dart';
 import '../../../../support/offline_asset_fixture.dart';
@@ -410,6 +411,35 @@ void main() {
       expect(find.bySemanticsLabel('Save. Costs ${CoinPolicy.wallpaperDownload} coins'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
+
+  testWidgets('a colour is a JPEG to set, and a PNG to edit or save', (tester) async {
+    FakeJpegCompressor.install();
+    final File file = downloadedFile('full.jpg');
+    await pumpReopened(
+      tester,
+      file,
+      state: WallpaperDetailLoaded(
+        recommendations: const RecommendationState.exhausted(),
+        entity: _wallpaper(),
+        paletteLoading: false,
+        colors: const <Color>[Color(0xFF00FF00)],
+        accent: const Color(0xFF00FF00),
+        colorChanged: true,
+      ),
+    );
+    final SetWallpaperButton set = tester.widget(find.byType(SetWallpaperButton));
+    final EditButton edit = tester.widget(find.byType(EditButton));
+    final DownloadButton save = tester.widget(find.byType(DownloadButton));
+
+    await tester.runAsync(() async {
+      expect(await set.prepareAuthorized!(file.path), endsWith('.jpg'));
+      expect(await set.prepareSource!(), endsWith('.jpg'));
+      expect(await save.variant!.prepareAuthorized!(file.path), endsWith('.png'));
+      expect(await edit.prepareAuthorized!(file.path), endsWith('.png'), reason: 'an unchanged edit saves this file');
+      expect(await edit.prepareSource!(), endsWith('.png'));
+    });
+    await tester.pump(const Duration(seconds: 1));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('an untinted file reopened from Downloads', () {
     testWidgets('the original remote acquisition remains Saved when reopened as a local path', (tester) async {
