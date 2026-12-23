@@ -2693,6 +2693,12 @@ void main() {
       onSaved: ({required bool desktopSaved, required Map<String, String> files}) => savedDesktop.add(desktopSaved),
     );
 
+    // The app deletes the watch image with real file IO, which a fixed number of pumps can miss on a busy machine.
+    Future<void> settleCleanup(WidgetTester tester) async {
+      await waitForRealIo(tester, () => !File(watchFile).existsSync(), reason: 'set cleanup');
+      await settle(tester);
+    }
+
     List<String> savedNames() => enqueued.map((Object? r) => (r! as DownloadRequest).filenameWithoutExtension).toList();
 
     testWidgets('a set checks the total again before granting either file', (tester) async {
@@ -2736,6 +2742,7 @@ void main() {
       expect(busy, <bool>[true]);
       preparedFiles.complete(<String, String>{'watch-apple_46': watchFile});
       await settle(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset', 'sunset_watch-apple_46']);
       expect(busy, <bool>[true, false]);
@@ -2827,6 +2834,7 @@ void main() {
       await tapSave(tester);
       await tester.tap(find.text('Download').last);
       await settle(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset']);
       expect(savedDesktop, isEmpty);
@@ -2853,6 +2861,7 @@ void main() {
         );
         await pump(tester, set: watchSet());
         await tapSave(tester);
+        await settleCleanup(tester);
 
         expect(savedNames(), <String>['sunset']);
         expect(savedDesktop, isEmpty);
@@ -2877,6 +2886,7 @@ void main() {
       expect(find.text('Download · 40'), findsOneWidget);
       await tester.tap(find.text('Download').last);
       await settle(tester);
+      await settleCleanup(tester);
 
       final Iterable<Map<String, dynamic>> quotes = backend.originalCalls.where((call) => call['mode'] == 'quote');
       final Iterable<Map<String, dynamic>> grants = backend.originalCalls.where((call) => call['mode'] != 'quote');
@@ -2920,6 +2930,7 @@ void main() {
       await pump(tester, set: watchSet());
       expect(find.bySemanticsLabel('Save. Costs ${CoinPolicy.wallpaperDownload} coins'), findsOneWidget);
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(spendCalls, hasLength(1));
       expect(spendCalls.single['action'], CoinSpendAction.wallpaperDownload.name);
@@ -2932,10 +2943,12 @@ void main() {
     testWidgets('saving the same set twice prepares fresh files and settles each tap', (tester) async {
       await pump(tester, set: watchSet());
       await tapSave(tester);
+      await settleCleanup(tester);
       expect(File(watchFile).existsSync(), isFalse);
 
       File(watchFile).writeAsBytesSync(File(tinted).readAsBytesSync());
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(spendCalls, hasLength(2));
       expect(prepared, hasLength(2));
@@ -3030,6 +3043,7 @@ void main() {
         ),
       );
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset', 'sunset_watch-apple_46']);
       expect(spendCalls, hasLength(1));
