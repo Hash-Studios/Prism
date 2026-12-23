@@ -400,11 +400,7 @@ class _FolderSheetState extends State<FolderSheet> {
         ),
         Padding(
           padding: PrismBottomSheet.actionsPadding,
-          child: PrismButton(
-            label: l10n.coreDone,
-            expand: true,
-            onPressed: _ready(state) ? _done : null,
-          ),
+          child: PrismButton(label: l10n.coreDone, expand: true, onPressed: _ready(state) ? _done : null),
         ),
       ],
     );
