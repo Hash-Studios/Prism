@@ -455,6 +455,14 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       if (needsUsernameClaim) 'username',
     ]..sort()).join(',');
 
+    // True from the username claim until the write of the other edits. If the panel closes in that time, the other edits
+    // are gone and only the username is saved.
+    bool onlyUsernameSaved = false;
+    void trackUsernameSaved() {
+      if (!onlyUsernameSaved || !sameAccount()) return;
+      unawaited(analytics.track(const ProfileSavedEvent(fieldsChanged: 'username', result: BinaryResultValue.success)));
+    }
+
     setState(() => isLoading = true);
     try {
       final Map<String, dynamic> updates = <String, dynamic>{};
@@ -464,21 +472,16 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         app_state.prismUser.username = claimed;
         await app_state.persistPrismUser();
         if (!sameAccount()) return;
-        if (!mounted) {
-          // The panel closed, so the other edits are gone. The username is saved.
-          unawaited(
-            analytics.track(const ProfileSavedEvent(fieldsChanged: 'username', result: BinaryResultValue.success)),
-          );
-          return;
-        }
+        onlyUsernameSaved = true;
+        if (!mounted) return trackUsernameSaved();
       }
       if (_pfp != null && pfpEdit) {
         updates['profilePhoto'] = await _uploadImage(_pfp!, minWidth: 400, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) return trackUsernameSaved();
       }
       if (_cover != null && coverEdit) {
         updates['coverPhoto'] = await _uploadImage(_cover!, minWidth: 1080, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) return trackUsernameSaved();
       }
       if (bioEdit) {
         updates['bio'] = bioController.text;
@@ -510,6 +513,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       final Map<String, String> linksBefore = Map<String, String>.from(user.links);
       if (updates.isNotEmpty) {
         if (!ownsSession()) return;
+        onlyUsernameSaved = false;
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
         // The panel can close during the write. The save still landed, so keep the account's copy in step.
         if (!sameAccount()) return;
@@ -540,6 +544,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     } catch (e) {
       logger.d(e.toString());
       if (!sameAccount()) return;
+      if (!mounted && onlyUsernameSaved) return trackUsernameSaved();
       unawaited(
         analytics.track(
           ProfileSavedEvent(

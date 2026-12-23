@@ -17,9 +17,11 @@ import 'package:Prism/features/session/domain/repositories/session_repository.da
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
+import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/pending_image_picker.dart';
@@ -340,6 +342,91 @@ void main() {
       expect(app_state.prismUser.username, 'claimed_name');
       await tester.pump(const Duration(seconds: 5));
     });
+
+    testWidgets('a save that lands late keeps a newer edit from a reopened panel', (tester) async {
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'First bio');
+      await tester.enterText(find.widgetWithText(TextField, 'Me Myself'), 'First Name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Newer bio');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      expect(held.writes.map((write) => write.data?['bio']), <String>['First bio', 'Newer bio']);
+      expect(app_state.prismUser.bio, 'Newer bio');
+      expect(app_state.prismUser.name, 'First Name');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    for (final String stage in <String>['compression', 'upload']) {
+      testWidgets('closing during the photo $stage still tracks the claimed username', (tester) async {
+        final FakeAppAnalytics analytics = FakeAppAnalytics();
+        AnalyticsRuntime.reset();
+        AnalyticsRuntime.instance = analytics;
+        addTearDown(AnalyticsRuntime.reset);
+        final PrismUsersV2 user = app_state.prismUser;
+        final CoinsTestBackend backend = CoinsTestBackend();
+        await backend.install();
+        app_state.prismUser = user;
+        final Completer<void> gate = Completer<void>();
+        final List<String> started = <String>[];
+        backend.onCall = (name, _) async {
+          started.add(name);
+          await gate.future;
+          return <String, dynamic>{
+            'content': <String, dynamic>{'path': 'p', 'sha': 's', 'download_url': 'https://example.test/p.webp'},
+          };
+        };
+        final FlutterImageCompressPlatform previousCompress = FlutterImageCompressPlatform.instance;
+        FlutterImageCompressPlatform.instance = _HeldCompress(() async {
+          started.add('compress');
+          if (stage == 'compression') await gate.future;
+        });
+        addTearDown(() => FlutterImageCompressPlatform.instance = previousCompress);
+        final ImagePickerPlatform previousPicker = ImagePickerPlatform.instance;
+        final PendingImagePicker picker = PendingImagePicker();
+        ImagePickerPlatform.instance = picker;
+        addTearDown(() => ImagePickerPlatform.instance = previousPicker);
+
+        await pumpPanel(tester);
+        await tester.tap(find.byKey(EditProfileHeader.changeCoverKey));
+        await tester.pump();
+        picker.finish(<String>['assets/images/prism.png']);
+        await tester.pump();
+        await tester.enterText(usernameField(), 'claimed_name');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        await tester.tap(find.text('Save'));
+        await tester.pump();
+        await tester.pump();
+        expect(started, <String>['compress', if (stage == 'upload') 'githubPutFile']);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(app_state.prismUser.username, 'claimed_name');
+        final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+        expect(event.result, BinaryResultValue.success);
+        expect(event.fieldsChanged, 'username');
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testWidgets('a slow save keeps a newer bio, also after a session refresh', (tester) async {
       final FakeAppAnalytics analytics = FakeAppAnalytics();
@@ -986,9 +1073,32 @@ class _HeldUpdateFirestore extends FakeFirestoreClient {
 
   @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
-    started.complete();
+    if (!started.isCompleted) started.complete();
     await gate.future;
     await super.updateDoc(collection, id, data, sourceTag: sourceTag);
+  }
+}
+
+class _HeldCompress extends Fake implements FlutterImageCompressPlatform {
+  _HeldCompress(this.onCompress);
+
+  final Future<void> Function() onCompress;
+
+  @override
+  Future<Uint8List?> compressWithFile(
+    String path, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int inSampleSize = 1,
+    int quality = 95,
+    int rotate = 0,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+    int numberOfRetries = 5,
+  }) async {
+    await onCompress();
+    return Uint8List.fromList(<int>[0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
   }
 }
 
