@@ -104,6 +104,10 @@ class _NestedSearchRouter extends AppRouter {
           ),
       ],
     ),
+    AutoRoute(
+      path: '/cover',
+      page: PageInfo(WotdArchiveRoute.name, builder: (_) => const Scaffold(body: Text('Cover page'))),
+    ),
   ];
 }
 
@@ -319,6 +323,35 @@ void main() {
       tabs.setActiveIndex(1);
       await tester.pumpAndSettle();
       expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
+
+      // A tag search closes the page in the same frame that shows the tab, so the page is not a screen view.
+      final List<String> views = <String>[];
+      AnalyticsRouteObserver.screenViewListeners.add(views.add);
+      addTearDown(() => AnalyticsRouteObserver.screenViewListeners.remove(views.add));
+      for (final bool covered in <bool>[false, true]) {
+        unawaited(
+          router.navigate(
+            const DashboardRoute(
+              children: <PageRouteInfo>[
+                SearchTabRoute(children: <PageRouteInfo>[UserSearchRoute()]),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
+        if (covered) {
+          unawaited(router.push(const WotdArchiveRoute()));
+        } else {
+          tabs.setActiveIndex(0);
+        }
+        await tester.pumpAndSettle();
+        views.clear();
+        unawaited(router.navigate(const DashboardRoute(children: <PageRouteInfo>[SearchTabRoute()])));
+        await tester.pumpAndSettle();
+        expect(find.text('Search page'), findsOneWidget);
+        expect(views, <String>['dashboard_search'], reason: 'covered: $covered');
+      }
     });
   }
 }
