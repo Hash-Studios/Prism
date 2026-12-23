@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -345,6 +346,22 @@ void main() {
       await tester.pump();
       expect(find.text('2 selected'), findsOneWidget);
       expect(find.byType(SetWallpaperButton), findsNothing);
+    });
+
+    testWidgets('opening a file from outside the catalogue never sends its name', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(ValueKey<String>(a.path)));
+      await tester.pump();
+      // This harness has no router to open the page with. The event goes out before that.
+      tester.takeException();
+      final SurfaceActionTappedEvent event = analytics.events.whereType<SurfaceActionTappedEvent>().singleWhere(
+        (SurfaceActionTappedEvent event) => event.action == AnalyticsActionValue.openDownloadedWallpaperTapped,
+      );
+      expect(event.itemId, 'local_file');
+      expect(event.toWireParameters().values.join(' '), isNot(contains('a.png')));
     });
 
     testWidgets('selecting one download and tapping Set opens the Set screen', (tester) async {
