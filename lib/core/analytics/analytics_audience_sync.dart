@@ -95,15 +95,15 @@ class AnalyticsAudienceSync {
   final Map<String, String?> _lastSent = <String, String?>{};
   final Map<String, String> _onceSent = <String, String>{};
   final Map<String, int> _inMemoryWallsUsedByOwner = <String, int>{};
+
+  /// Storage keys of the owner flags that are known to be true.
+  final Set<String> _knownFlags = <String>{};
   AppAnalytics? _lastAnalytics;
   String _activeOwner = 'guest';
   bool _attached = false;
 
   /// The last known device push permission. Most syncs do not read it, but an identity change must send it again.
   String? _pushPermStatus;
-
-  /// Goes up on every identity change. A sync that started for an earlier identity stops writing.
-  int _identityGeneration = 0;
 
   String get _currentOwner => _normalizeOwner(_ownerIdProvider?.call() ?? _activeOwner);
 
@@ -128,12 +128,23 @@ class AnalyticsAudienceSync {
 
   bool hasEverPurchasedFor({String? ownerId}) {
     final String owner = _normalizeOwner(ownerId ?? _currentOwner);
-    return _settings()?.get<bool>(_hasEverPurchasedKeyFor(owner), defaultValue: false) ?? false;
+    return _readFlag(_hasEverPurchasedKeyFor(owner));
   }
 
   bool isCreatorFor({String? ownerId}) {
     final String owner = _normalizeOwner(ownerId ?? _currentOwner);
-    return _settings()?.get<bool>(_isCreatorKeyFor(owner), defaultValue: false) ?? false;
+    return _readFlag(_isCreatorKeyFor(owner));
+  }
+
+  bool _readFlag(String key) =>
+      _knownFlags.contains(key) || (_settings()?.get<bool>(key, defaultValue: false) ?? false);
+
+  /// Keeps an owner's flag for this run even when the write fails. The next sync tries the write again.
+  void _rememberFlag(String key) {
+    _knownFlags.add(key);
+    final SettingsLocalDataSource? settings = _settings();
+    if (settings == null || settings.get<bool>(key, defaultValue: false)) return;
+    unawaited(settings.set(key, true).catchError((Object _) {}));
   }
 
   /// Attaches a track listener to update account-scoped lifetime `walls_used`, `has_ever_purchased`, and `is_creator`
@@ -157,7 +168,6 @@ class AnalyticsAudienceSync {
   /// Clears deduplication caches so the next [sync] re-sends every property (required after Mixpanel `reset()` on
   /// sign-out or account switch).
   void invalidate() {
-    _identityGeneration++;
     _lastSent.clear();
     _onceSent.clear();
   }
@@ -169,6 +179,7 @@ class AnalyticsAudienceSync {
     _activeOwner = 'guest';
     _pushPermStatus = null;
     _inMemoryWallsUsedByOwner.clear();
+    _knownFlags.clear();
   }
 
   /// Syncs supplied audience properties (all 22 non-identity properties; `logged_in`, `is_premium`, and
@@ -210,74 +221,71 @@ class AnalyticsAudienceSync {
     _pushPermStatus = pushPermStatus ?? _pushPermStatus;
 
     if (ownerId != null) {
-      final String next = _normalizeOwner(ownerId);
-      if (next != _activeOwner) _identityGeneration++;
-      _activeOwner = next;
+      _activeOwner = _normalizeOwner(ownerId);
     }
     final String owner = _currentOwner;
-    final int generation = _identityGeneration;
-    Future<void> set(AnalyticsUserProperty property, String? value) async {
-      if (generation == _identityGeneration) await _setProperty(analytics, property, value);
-    }
+    // Queue every write before the first await. Overlapping syncs and identity changes then keep their call order.
+    final List<Future<void>> writes = <Future<void>>[];
+    void set(AnalyticsUserProperty property, String? value) => writes.add(_setProperty(analytics, property, value));
 
     // Billing & Trial (2 owned here; logged_in / is_premium / subscription_tier are owned by AnalyticsIdentitySync)
     if (trialStatus != null) {
-      await set(AnalyticsUserProperty.trialStatus, trialStatus);
+      set(AnalyticsUserProperty.trialStatus, trialStatus);
     }
 
-    final bool persistedEverPurchased = hasEverPurchasedFor(ownerId: owner);
-    final bool? effectiveEverPurchased = (hasEverPurchased == true || persistedEverPurchased) ? true : hasEverPurchased;
-    if (effectiveEverPurchased == true && !persistedEverPurchased && settings != null) {
-      unawaited(settings.set(_hasEverPurchasedKeyFor(owner), true).catchError((Object _) {}));
-    }
+    final bool knownEverPurchased = hasEverPurchasedFor(ownerId: owner);
+    final bool? effectiveEverPurchased = (hasEverPurchased == true || knownEverPurchased) ? true : hasEverPurchased;
+    if (effectiveEverPurchased == true) _rememberFlag(_hasEverPurchasedKeyFor(owner));
     if (effectiveEverPurchased != null) {
-      await set(AnalyticsUserProperty.hasEverPurchased, _boolWire(effectiveEverPurchased));
+      set(AnalyticsUserProperty.hasEverPurchased, _boolWire(effectiveEverPurchased));
     } else if (clearHasEverPurchasedWhenUnknown) {
-      await set(AnalyticsUserProperty.hasEverPurchased, null);
+      set(AnalyticsUserProperty.hasEverPurchased, null);
     }
 
     // Acquisition & Cohort (5)
     final String? cohortCandidate = firstLaunchAt == null ? null : isoWeekCohort(firstLaunchAt);
-    await _setPropertyOnce(
-      analytics: analytics,
-      settings: settings,
-      property: AnalyticsUserProperty.installCohortWeek,
-      storageKey: installCohortWeekKey,
-      candidateValue: cohortCandidate,
+    writes.add(
+      _setPropertyOnce(
+        analytics: analytics,
+        settings: settings,
+        property: AnalyticsUserProperty.installCohortWeek,
+        storageKey: installCohortWeekKey,
+        candidateValue: cohortCandidate,
+      ),
     );
-    await _setPropertyOnce(
-      analytics: analytics,
-      settings: settings,
-      property: AnalyticsUserProperty.installSource,
-      storageKey: installSourceKey,
-      candidateValue: installSource,
+    writes.add(
+      _setPropertyOnce(
+        analytics: analytics,
+        settings: settings,
+        property: AnalyticsUserProperty.installSource,
+        storageKey: installSourceKey,
+        candidateValue: installSource,
+      ),
     );
     if (daysSinceInstall != null) {
-      await set(AnalyticsUserProperty.daysSinceInstallBucket, daysSinceInstallBucket(daysSinceInstall));
+      set(AnalyticsUserProperty.daysSinceInstallBucket, daysSinceInstallBucket(daysSinceInstall));
     }
     if (authProvider != null) {
-      await set(AnalyticsUserProperty.authProvider, authProvider);
+      set(AnalyticsUserProperty.authProvider, authProvider);
     }
     if (appLocale != null) {
-      await set(AnalyticsUserProperty.appLocale, appLocale);
+      set(AnalyticsUserProperty.appLocale, appLocale);
     }
 
     // Creator & Social (3)
-    final bool persistedCreator = isCreatorFor(ownerId: owner);
-    final bool? effectiveCreator = (isCreator == true || persistedCreator) ? true : isCreator;
-    if (effectiveCreator == true && !persistedCreator && settings != null) {
-      unawaited(settings.set(_isCreatorKeyFor(owner), true).catchError((Object _) {}));
-    }
+    final bool knownCreator = isCreatorFor(ownerId: owner);
+    final bool? effectiveCreator = (isCreator == true || knownCreator) ? true : isCreator;
+    if (effectiveCreator == true) _rememberFlag(_isCreatorKeyFor(owner));
     if (effectiveCreator != null) {
-      await set(AnalyticsUserProperty.isCreator, _boolWire(effectiveCreator));
+      set(AnalyticsUserProperty.isCreator, _boolWire(effectiveCreator));
     } else if (clearIsCreatorWhenUnknown) {
-      await set(AnalyticsUserProperty.isCreator, null);
+      set(AnalyticsUserProperty.isCreator, null);
     }
     if (followingCount != null) {
-      await set(AnalyticsUserProperty.followingBucket, followingBucket(followingCount));
+      set(AnalyticsUserProperty.followingBucket, followingBucket(followingCount));
     }
     if (followersCount != null) {
-      await set(AnalyticsUserProperty.followersBucket, followersBucket(followersCount));
+      set(AnalyticsUserProperty.followersBucket, followersBucket(followersCount));
     }
 
     // Engagement & Churn (6)
@@ -297,46 +305,46 @@ class AnalyticsAudienceSync {
               )
             : null);
     if (resolvedSegment != null) {
-      await set(AnalyticsUserProperty.userSegment, resolvedSegment);
+      set(AnalyticsUserProperty.userSegment, resolvedSegment);
     }
     if (sessionCount != null) {
-      await set(AnalyticsUserProperty.sessionCountBucket, sessionCountBucket(sessionCount));
+      set(AnalyticsUserProperty.sessionCountBucket, sessionCountBucket(sessionCount));
     }
     if (streakDays != null) {
-      await set(AnalyticsUserProperty.streakBucket, streakBucket(streakDays));
+      set(AnalyticsUserProperty.streakBucket, streakBucket(streakDays));
     }
     if (rankId != null) {
-      await set(AnalyticsUserProperty.rankId, rankId);
+      set(AnalyticsUserProperty.rankId, rankId);
     }
     if (coinBalance != null) {
-      await set(AnalyticsUserProperty.coinBalanceBucket, coinBalanceBucket(coinBalance));
+      set(AnalyticsUserProperty.coinBalanceBucket, coinBalanceBucket(coinBalance));
     }
     if (effectiveWallsUsed != null) {
-      await set(AnalyticsUserProperty.wallsUsedBucket, wallsUsedBucket(effectiveWallsUsed));
+      set(AnalyticsUserProperty.wallsUsedBucket, wallsUsedBucket(effectiveWallsUsed));
     }
 
     // Personalization & UX (5)
     if (syncTopInterest || topInterest != null) {
-      await set(AnalyticsUserProperty.topInterest, normalizeInterest(topInterest));
+      set(AnalyticsUserProperty.topInterest, normalizeInterest(topInterest));
     }
     if (themeMode != null) {
-      await set(AnalyticsUserProperty.themeMode, themeMode);
+      set(AnalyticsUserProperty.themeMode, themeMode);
     }
     if (gridDensity != null) {
-      await set(AnalyticsUserProperty.gridDensity, gridDensity);
+      set(AnalyticsUserProperty.gridDensity, gridDensity);
     }
     if (lowDataMode != null) {
-      await set(AnalyticsUserProperty.lowDataMode, _boolWire(lowDataMode));
+      set(AnalyticsUserProperty.lowDataMode, _boolWire(lowDataMode));
     }
     if (_pushPermStatus != null) {
-      // Belongs to the device, not the account, so a sync that an identity change overtakes still sends it.
-      await _setProperty(analytics, AnalyticsUserProperty.pushPermStatus, _pushPermStatus);
+      set(AnalyticsUserProperty.pushPermStatus, _pushPermStatus);
     }
 
     // Retention Adoption (1)
     if (autoRotateEnabled != null) {
-      await set(AnalyticsUserProperty.autoRotateEnabled, _boolWire(autoRotateEnabled));
+      set(AnalyticsUserProperty.autoRotateEnabled, _boolWire(autoRotateEnabled));
     }
+    await Future.wait<void>(writes);
   }
 
   @visibleForTesting
@@ -359,15 +367,11 @@ class AnalyticsAudienceSync {
         unawaited(_setProperty(analytics, AnalyticsUserProperty.wallsUsedBucket, wallsUsedBucket(nextCount)));
       case PurchaseVerifiedEvent(restored: false):
       case SubscriptionConversionEvent():
-        if (settings != null) {
-          unawaited(settings.set(_hasEverPurchasedKeyFor(owner), true).catchError((Object _) {}));
-        }
+        _rememberFlag(_hasEverPurchasedKeyFor(owner));
         unawaited(_setProperty(analytics, AnalyticsUserProperty.hasEverPurchased, '1'));
       case UploadWallpaperEvent():
       case WallResubmittedEvent():
-        if (settings != null) {
-          unawaited(settings.set(_isCreatorKeyFor(owner), true).catchError((Object _) {}));
-        }
+        _rememberFlag(_isCreatorKeyFor(owner));
         unawaited(_setProperty(analytics, AnalyticsUserProperty.isCreator, '1'));
       default:
         break;
