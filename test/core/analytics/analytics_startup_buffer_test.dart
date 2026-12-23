@@ -84,6 +84,7 @@ void main() {
   test('a buffer full of property writes keeps session boundaries in order around identity changes', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
     await buffer.setUserId('first');
+    await buffer.setUserProperty(name: 'tier', value: 'free');
     await buffer.track(
       const AppSessionStartEvent(
         launchType: SessionLaunchTypeValue.cold,
@@ -100,6 +101,7 @@ void main() {
     buffer.attach(target);
     await buffer.flush();
     expect(target.calls, <String>['identify:first', 'app_session_start:first', 'identify:second']);
+    expect(target.eventTiers, <String?>['free'], reason: 'the start keeps the tier set before it');
     expect(target.userProperties.last.value, 'tier_79');
   });
 

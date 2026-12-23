@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/analytics_route_observer.dart';
@@ -87,7 +88,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     unawaited(_enqueue(apply).catchError((Object _) {}));
   }
 
-  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true, bool isProperty = false}) {
+  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true, String? propertyKey}) {
     if (_disposed) return Future<void>.value();
     final AppAnalytics? target = _target;
     if (target == null) {
@@ -98,11 +99,12 @@ class BufferedAppAnalytics implements AppAnalytics {
         } else {
           _compactStateCalls();
           if (_calls.length >= capacity) {
-            _calls.removeAt(0);
+            final int oldestProperty = _calls.indexWhere((_BufferedCall call) => call.propertyKey != null);
+            _calls.removeAt(math.max(0, oldestProperty));
           }
         }
       }
-      _calls.add(_BufferedCall(apply, expires: expires, isProperty: isProperty));
+      _calls.add(_BufferedCall(apply, expires: expires, propertyKey: propertyKey));
       return Future<void>.value();
     }
     Future<void> dispatch() => _disposed ? Future<void>.value() : apply(target);
@@ -117,28 +119,23 @@ class BufferedAppAnalytics implements AppAnalytics {
     return settled;
   }
 
-  /// Replaces the queued property writes with one write per property. Identity changes and session boundaries keep
-  /// their order.
+  /// Keeps the last write of each property between two other calls, so an identity change or a session boundary still
+  /// replays with the properties that were set before it.
   void _compactStateCalls() {
-    _calls.removeWhere((_BufferedCall call) => call.isProperty);
-    for (final MapEntry<String, String?> entry in _properties.entries) {
-      _calls.add(
-        _BufferedCall(
-          (AppAnalytics analytics) => analytics.setUserProperty(name: entry.key, value: entry.value),
-          expires: false,
-          isProperty: true,
-        ),
-      );
+    final Set<String> seen = <String>{};
+    final List<_BufferedCall> kept = <_BufferedCall>[];
+    for (final _BufferedCall call in _calls.reversed) {
+      final String? key = call.propertyKey;
+      if (key == null) {
+        seen.clear();
+      } else if (!seen.add(key)) {
+        continue;
+      }
+      kept.add(call);
     }
-    for (final MapEntry<String, String?> entry in _onceProperties.entries) {
-      _calls.add(
-        _BufferedCall(
-          (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: entry.key, value: entry.value),
-          expires: false,
-          isProperty: true,
-        ),
-      );
-    }
+    _calls
+      ..clear()
+      ..addAll(kept.reversed);
   }
 
   void dispose() {
@@ -196,7 +193,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     return _enqueue(
       (AppAnalytics analytics) => analytics.setUserProperty(name: name, value: value),
       expires: false,
-      isProperty: true,
+      propertyKey: name,
     );
   }
 
@@ -211,7 +208,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     return _enqueue(
       (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: name, value: value),
       expires: false,
-      isProperty: true,
+      propertyKey: 'once:$name',
     );
   }
 
@@ -241,12 +238,14 @@ class BufferedAppAnalytics implements AppAnalytics {
 }
 
 class _BufferedCall {
-  _BufferedCall(this.apply, {this.expires = true, this.isProperty = false}) : createdAt = DateTime.now();
+  _BufferedCall(this.apply, {this.expires = true, this.propertyKey}) : createdAt = DateTime.now();
 
   final Future<void> Function(AppAnalytics) apply;
   final DateTime createdAt;
   final bool expires;
-  final bool isProperty;
+
+  /// Set for a property write. A later write with the same key replaces it.
+  final String? propertyKey;
 }
 
 class _SessionTaggedAnalyticsEvent extends AnalyticsEvent {
