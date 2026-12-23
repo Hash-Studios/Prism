@@ -155,6 +155,7 @@ void main() {
     final List<SearchSessionEndedEvent> ended = analytics.events.whereType<SearchSessionEndedEvent>().toList();
     expect(ended, hasLength(2));
     expect(ended.last.abandonedZeroClick, isFalse);
+    expect(analytics.events.whereType<SearchEmptyShownEvent>(), isEmpty, reason: 'the empty state never showed');
   });
 
   test('UserSearchBloc tracks user_search_results_loaded with searchId for success and empty results', () async {

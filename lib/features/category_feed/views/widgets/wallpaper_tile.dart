@@ -174,7 +174,12 @@ class WallpaperTile extends StatelessWidget {
                   index: index,
                   requestId: session.requestId,
                   provider: item.source.name,
-                  isBoosted: isBoosted,
+                  // A boost can end while the tile stays on screen.
+                  isBoosted: switch (item) {
+                    PrismFeedItem(:final wallpaper) when isBoosted == true =>
+                      wallpaper.isBoostedAt(DateTime.now()) ? true : null,
+                    _ => isBoosted,
+                  },
                 ),
               ),
             );
