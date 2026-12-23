@@ -81,6 +81,28 @@ void main() {
     );
   });
 
+  test('a buffer full of property writes keeps session boundaries in order around identity changes', () async {
+    final BufferedAppAnalytics buffer = BufferedAppAnalytics(capacity: 32);
+    await buffer.setUserId('first');
+    await buffer.track(
+      const AppSessionStartEvent(
+        launchType: SessionLaunchTypeValue.cold,
+        entrySource: SessionEntrySourceValue.launcher,
+        sessionNumber: 1,
+        daysSinceInstall: 0,
+      ),
+    );
+    await buffer.setUserId('second');
+    for (int i = 0; i < 80; i++) {
+      await buffer.setUserProperty(name: 'tier', value: 'tier_$i');
+    }
+    final _RecordingAnalytics target = _RecordingAnalytics();
+    buffer.attach(target);
+    await buffer.flush();
+    expect(target.calls, <String>['identify:first', 'app_session_start:first', 'identify:second']);
+    expect(target.userProperties.last.value, 'tier_79');
+  });
+
   test('expired startup events are dropped and identity survives', () async {
     final BufferedAppAnalytics buffer = BufferedAppAnalytics(maxAge: Duration.zero);
     await buffer.setUserId('first');

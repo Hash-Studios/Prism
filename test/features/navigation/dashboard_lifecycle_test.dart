@@ -1,3 +1,5 @@
+import 'package:Prism/core/analytics/analytics_route_observer.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -47,9 +49,18 @@ class _Router extends AppRouter {
             initial: route == HomeTabRoute.name,
             page: PageInfo(
               route,
-              builder: (_) => route == HomeTabRoute.name
-                  ? HomeTabTickerMode(child: Scaffold(body: Text('Page $route')))
-                  : Scaffold(body: Text('Page $route')),
+              builder: (_) => switch (route) {
+                HomeTabRoute.name => HomeTabTickerMode(child: Scaffold(body: Text('Page $route'))),
+                // Search hosts a nested navigator, which pushes its own first route when the tab mounts.
+                SearchTabRoute.name => Navigator(
+                  observers: AnalyticsRuntime.buildNavigatorObservers(),
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'SearchRoute'),
+                    builder: (_) => Scaffold(body: Text('Page $route')),
+                  ),
+                ),
+                _ => Scaffold(body: Text('Page $route')),
+              },
             ),
           ),
       ],
@@ -94,7 +105,7 @@ void main() {
       BlocProvider<CategoryFeedBloc>.value(
         value: categories,
         child: MaterialApp.router(
-          routerConfig: router.config(),
+          routerConfig: router.config(navigatorObservers: AnalyticsRuntime.buildNavigatorObservers),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
         ),
@@ -116,6 +127,7 @@ void main() {
     tabs.setActiveIndex(1);
     await tester.pump();
     expect(find.text('Page SearchTabRoute'), findsOneWidget);
+    expect(AnalyticsRouteObserver.activeScreenName, 'dashboard_search');
     void expectPageFullyOpaque(String routeName) {
       final Finder fades = find.ancestor(of: find.text('Page $routeName'), matching: find.byType(FadeTransition));
       for (final Element fade in fades.evaluate()) {

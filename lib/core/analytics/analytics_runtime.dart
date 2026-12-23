@@ -87,7 +87,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     unawaited(_enqueue(apply).catchError((Object _) {}));
   }
 
-  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true}) {
+  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true, bool isProperty = false}) {
     if (_disposed) return Future<void>.value();
     final AppAnalytics? target = _target;
     if (target == null) {
@@ -102,7 +102,7 @@ class BufferedAppAnalytics implements AppAnalytics {
           }
         }
       }
-      _calls.add(_BufferedCall(apply, expires: expires));
+      _calls.add(_BufferedCall(apply, expires: expires, isProperty: isProperty));
       return Future<void>.value();
     }
     Future<void> dispatch() => _disposed ? Future<void>.value() : apply(target);
@@ -117,17 +117,16 @@ class BufferedAppAnalytics implements AppAnalytics {
     return settled;
   }
 
+  /// Replaces the queued property writes with one write per property. Identity changes and session boundaries keep
+  /// their order.
   void _compactStateCalls() {
-    _calls.clear();
-    final String? userId = _userId;
-    if (_hasIdentity) {
-      _calls.add(_BufferedCall((AppAnalytics analytics) => analytics.setUserId(userId), expires: false));
-    }
+    _calls.removeWhere((_BufferedCall call) => call.isProperty);
     for (final MapEntry<String, String?> entry in _properties.entries) {
       _calls.add(
         _BufferedCall(
           (AppAnalytics analytics) => analytics.setUserProperty(name: entry.key, value: entry.value),
           expires: false,
+          isProperty: true,
         ),
       );
     }
@@ -136,6 +135,7 @@ class BufferedAppAnalytics implements AppAnalytics {
         _BufferedCall(
           (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: entry.key, value: entry.value),
           expires: false,
+          isProperty: true,
         ),
       );
     }
@@ -193,7 +193,11 @@ class BufferedAppAnalytics implements AppAnalytics {
       _properties.remove(_properties.keys.first);
     }
     _properties[name] = value;
-    return _enqueue((AppAnalytics analytics) => analytics.setUserProperty(name: name, value: value), expires: false);
+    return _enqueue(
+      (AppAnalytics analytics) => analytics.setUserProperty(name: name, value: value),
+      expires: false,
+      isProperty: true,
+    );
   }
 
   @override
@@ -207,6 +211,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     return _enqueue(
       (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: name, value: value),
       expires: false,
+      isProperty: true,
     );
   }
 
@@ -236,11 +241,12 @@ class BufferedAppAnalytics implements AppAnalytics {
 }
 
 class _BufferedCall {
-  _BufferedCall(this.apply, {this.expires = true}) : createdAt = DateTime.now();
+  _BufferedCall(this.apply, {this.expires = true, this.isProperty = false}) : createdAt = DateTime.now();
 
   final Future<void> Function(AppAnalytics) apply;
   final DateTime createdAt;
   final bool expires;
+  final bool isProperty;
 }
 
 class _SessionTaggedAnalyticsEvent extends AnalyticsEvent {
