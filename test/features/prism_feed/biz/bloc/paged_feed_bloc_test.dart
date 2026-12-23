@@ -422,12 +422,16 @@ void main() {
         failedPages: <int>{2},
       );
       addTearDown(bloc.close);
+      final FakeAppAnalytics recorder = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = recorder;
 
       bloc.add(const PagedFeedEvent.started());
       for (int i = 0; i < 4; i++) {
         await _settle();
       }
 
+      expect(recorder.events.whereType<SurfaceContentLoadedEvent>().single.page, 2, reason: 'the page that failed');
       expect(bloc.requested, <int>[1, 2]);
       expect(bloc.state.page, 1);
       expect(bloc.state.items.map((item) => item.id), <String>['human-1', 'ai-1']);

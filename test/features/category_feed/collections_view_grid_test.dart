@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -821,8 +822,17 @@ void main() {
 
     await getCollectionWithName('space').catchError((Object _) {});
     anyCollectionWalls = <Map<String, dynamic>>[
-      <String, dynamic>{'id': 'old-wall', 'wallpaper_thumb': '', 'wallpaper_url': ''},
+      <String, dynamic>{
+        'id': 'old-wall',
+        'wallpaper_thumb': 'https://example.com/thumb.jpg',
+        'wallpaper_url': 'https://example.com/full.jpg',
+      },
     ];
+    tester.element(find.byType(CollectionViewGrid)).markNeedsBuild();
+    await tester.pump();
+    Object? session() => tester.widget<WallpaperImpression>(find.byType(WallpaperImpression).first).session;
+    final Object? sessionBefore = session();
+    expect(sessionBefore, isNotNull);
     final Offset dragStart = tester.getTopLeft(find.byType(GridView)) + const Offset(30, 10);
     await tester.dragFrom(dragStart, const Offset(0, 400));
     await tester.pump();
@@ -834,6 +844,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(GridView), findsOneWidget, reason: 'a failed refresh keeps the walls on screen');
+    expect(session(), same(sessionBefore), reason: 'kept walls must not count as seen again');
     expect(anyCollectionWalls.map((wall) => wall['id']), <String>['old-wall']);
   });
 }

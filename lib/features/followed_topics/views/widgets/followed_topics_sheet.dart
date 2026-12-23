@@ -73,6 +73,7 @@ class _FollowedTopicsSheetState extends State<FollowedTopicsSheet> {
   final FollowedTopicsStore _store = getIt<FollowedTopicsStore>();
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
   int _unfollowedCount = 0;
+  final Set<Future<void>> _pendingUnfollows = <Future<void>>{};
 
   @override
   void initState() {
@@ -85,18 +86,36 @@ class _FollowedTopicsSheetState extends State<FollowedTopicsSheet> {
   void dispose() {
     final int durationMs = _dwell.finish();
     _dwell.dispose();
-    if (durationMs > 0 || _unfollowedCount > 0) {
-      unawaited(
-        analytics.track(
-          FollowedTopicsSheetDwellEvent(
-            durationMs: durationMs,
-            topicCount: _store.topics.length,
-            unfollowedCount: _unfollowedCount,
-          ),
-        ),
-      );
+    if (_pendingUnfollows.isEmpty) {
+      _trackSummary(durationMs);
+    } else {
+      unawaited(Future.wait<void>(_pendingUnfollows).then((_) => _trackSummary(durationMs)));
     }
     super.dispose();
+  }
+
+  void _trackSummary(int durationMs) {
+    if (durationMs <= 0 && _unfollowedCount == 0) return;
+    unawaited(
+      analytics.track(
+        FollowedTopicsSheetDwellEvent(
+          durationMs: durationMs,
+          topicCount: _store.topics.length,
+          unfollowedCount: _unfollowedCount,
+        ),
+      ),
+    );
+  }
+
+  /// The row leaves the list before the account saves the change, and the sheet can close in between.
+  void _onUnfollowStarted(Future<bool> pending) {
+    late final Future<void> settled;
+    settled = pending
+        .then<void>((bool saved) {
+          if (saved) _unfollowedCount++;
+        }, onError: (Object _) {})
+        .whenComplete(() => _pendingUnfollows.remove(settled));
+    _pendingUnfollows.add(settled);
   }
 
   @override
@@ -128,7 +147,7 @@ class _FollowedTopicsSheetState extends State<FollowedTopicsSheet> {
                         topic: topics[index],
                         index: index,
                         store: _store,
-                        onUnfollowed: () => _unfollowedCount++,
+                        onUnfollowStarted: _onUnfollowStarted,
                       ),
                   ],
                 ),
@@ -144,13 +163,13 @@ class _TopicRow extends StatefulWidget {
     required this.topic,
     required this.index,
     required this.store,
-    required this.onUnfollowed,
+    required this.onUnfollowStarted,
   });
 
   final FollowedTopic topic;
   final int index;
   final FollowedTopicsStore store;
-  final VoidCallback onUnfollowed;
+  final ValueChanged<Future<bool>> onUnfollowStarted;
 
   @override
   State<_TopicRow> createState() => _TopicRowState();
@@ -165,6 +184,7 @@ class _TopicRowState extends State<_TopicRow> {
     final FollowedTopic topic = widget.topic;
     // Trigger the optimistic removal synchronously; only disable the row if a refresh is still holding the queue.
     final Future<bool> pending = widget.store.unfollow(topic);
+    widget.onUnfollowStarted(pending);
     if (widget.store.isFollowed(topic)) {
       setState(() => _unfollowQueued = true);
     } else {
@@ -172,7 +192,6 @@ class _TopicRowState extends State<_TopicRow> {
     }
     try {
       if (await pending) {
-        widget.onUnfollowed();
         unawaited(
           analytics.track(
             TopicUnfollowedEvent(

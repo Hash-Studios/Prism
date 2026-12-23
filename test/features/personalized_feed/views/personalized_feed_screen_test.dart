@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show SocketException;
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
@@ -125,7 +126,13 @@ class _MockWotdBloc extends MockBloc<WotdEvent, WotdState> implements WotdBloc {
 
 class _MockFavouriteBloc extends MockBloc<FavouriteWallsEvent, FavouriteWallsState> implements FavouriteWallsBloc {}
 
-class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {}
+class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {
+  @override
+  AnalyticsSurfaceValue get surface => AnalyticsSurfaceValue.homeLatestGrid;
+
+  @override
+  String get sourceContext => 'home_latest_grid';
+}
 
 class _MockNotificationsBloc extends MockBloc<InAppNotificationsEvent, InAppNotificationsState>
     implements InAppNotificationsBloc {}
@@ -1651,10 +1658,7 @@ void main() {
       await pumpScreen(tester, disableAnimations: true, wotdEntity: wotd);
 
       expect(find.text('Wall of the day'), findsOneWidget);
-      expect(
-        find.descendant(of: find.byType(CarouselSlider), matching: find.byType(WallpaperImpression)),
-        findsNothing,
-      );
+      expect(shownWallId(tester), 'wotd-1');
       expect(find.text('Boosted'), findsNothing);
 
       await nextPage(tester);

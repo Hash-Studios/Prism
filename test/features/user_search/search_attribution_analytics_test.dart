@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -106,6 +108,53 @@ void main() {
     expect(sessionEnded.queriesCount, 1);
     expect(sessionEnded.clicksCount, 0);
     expect(sessionEnded.abandonedZeroClick, isTrue);
+  });
+
+  testWidgets('a result that lands after the session ended does not mark the next session', (tester) async {
+    final Completer<WallpaperSearchPage> first = Completer<WallpaperSearchPage>();
+    final Completer<WallpaperSearchPage> second = Completer<WallpaperSearchPage>();
+    int calls = 0;
+    when(
+      () => service.search(any(), filters: any(named: 'filters')),
+    ).thenAnswer((_) => calls++ == 0 ? first.future : second.future);
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    Widget screen({required bool active}) => MaterialApp(
+      builder: favouriteTestBuilder,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: TickerMode(enabled: active, child: const SearchScreen()),
+    );
+    Future<void> submit(String query) async {
+      await tester.enterText(find.byType(TextField).first, query);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(screen(active: true));
+    await tester.pump();
+    await submit('ocean');
+    await tester.pumpWidget(screen(active: false));
+    await tester.pump();
+    first.complete((
+      provider: SearchProviderValue.wallhaven,
+      results: const <FeedItemEntity>[],
+      prismResults: const <FeedItemEntity>[],
+      isLocal: false,
+    ));
+    await tester.pump();
+    await tester.pumpWidget(screen(active: true));
+    await tester.pump();
+    await submit('forest');
+    second.completeError(StateError('offline'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final List<SearchSessionEndedEvent> ended = analytics.events.whereType<SearchSessionEndedEvent>().toList();
+    expect(ended, hasLength(2));
+    expect(ended.last.abandonedZeroClick, isFalse);
   });
 
   test('UserSearchBloc tracks user_search_results_loaded with searchId for success and empty results', () async {

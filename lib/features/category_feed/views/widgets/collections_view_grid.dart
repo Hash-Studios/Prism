@@ -35,7 +35,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 class CollectionViewGrid extends StatefulWidget {
-  const CollectionViewGrid({super.key, this.onItemOpened});
+  const CollectionViewGrid({super.key, this.onItemOpened, this.requestElapsedMs = 0});
+
+  /// How long the screen waited for the collection before it built this grid.
+  final int requestElapsedMs;
 
   /// Called when any wallpaper tile in the collection is tapped to open detail.
   final VoidCallback? onItemOpened;
@@ -144,8 +147,10 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       );
     }
     try {
+      final List<Map<String, dynamic>> before = anyCollectionWalls;
       await refreshCollectionWithName();
-      if (mounted) {
+      // A failed refresh keeps the same list, so its walls are not a new result set.
+      if (mounted && !identical(before, anyCollectionWalls)) {
         setState(() {
           _impressions = WallpaperImpressionSession();
         });
@@ -276,7 +281,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             SurfaceContentLoadedEvent(
               surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
               result: EventResultValue.empty,
-              loadTimeMs: loadTimeMs,
+              loadTimeMs: widget.requestElapsedMs + loadTimeMs,
               sourceContext: 'home_collections_grid_initial',
               itemCount: 0,
             ),
@@ -298,7 +303,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             SurfaceContentLoadedEvent(
               surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
               result: EventResultValue.success,
-              loadTimeMs: loadTimeMs,
+              loadTimeMs: widget.requestElapsedMs + loadTimeMs,
               sourceContext: 'home_collections_grid_initial',
               itemCount: itemCount,
             ),
