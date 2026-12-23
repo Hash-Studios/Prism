@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
-import 'package:Prism/core/analytics/events/analytics_event.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
@@ -526,7 +526,10 @@ void main() {
       await service.spinWheel(maxCost: 10);
       expect(service.spinWheelNotifier.value, before);
       expect(service.balanceNotifier.value, 100);
-      expect(analytics.events, isEmpty);
+      final List<CoinOperationFailedEvent> failures = analytics.events.whereType<CoinOperationFailedEvent>().toList();
+      expect(failures, hasLength(1));
+      expect(failures.single.errorCode, 'deadline_exceeded');
+      expect(analytics.events.where((AnalyticsEvent e) => e is! CoinOperationFailedEvent), isEmpty);
     });
   });
 

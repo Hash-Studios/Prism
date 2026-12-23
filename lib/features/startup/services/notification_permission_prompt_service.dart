@@ -47,10 +47,15 @@ class NotificationPermissionPromptService {
   static Future<T?> requestAfterSoftPrompt<T>(
     BuildContext context, {
     required Future<T> Function() requestPermission,
+    VoidCallback? onDismissed,
   }) async {
     if (!StartupModalSlot.tryClaim()) return null;
     final bool turnOn = await instance.askFirst(context);
-    return turnOn ? requestPermission() : null;
+    if (!turnOn) {
+      onDismissed?.call();
+      return null;
+    }
+    return requestPermission();
   }
 
   Future<void> maybePromptAfterValueAction(BuildContext context, {required String sourceTag}) async {
@@ -73,7 +78,11 @@ class NotificationPermissionPromptService {
       unawaited(
         _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.already_granted').then(
           (bool subscribedToWotd) => analytics.track(
-            TomorrowHookPermissionResultEvent(result: EventResultValue.success, subscribedToWotd: subscribedToWotd),
+            TomorrowHookPermissionResultEvent(
+              result: EventResultValue.success,
+              subscribedToWotd: subscribedToWotd,
+              sourceTag: sourceTag,
+            ),
           ),
         ),
       );
@@ -84,10 +93,11 @@ class NotificationPermissionPromptService {
     if (!canAsk(current.authorizationStatus, defaultTargetPlatform)) {
       await _settings.set(_promptedPrefKey, true);
       await analytics.track(
-        const TomorrowHookPermissionResultEvent(
+        TomorrowHookPermissionResultEvent(
           result: EventResultValue.failure,
           reason: AnalyticsReasonValue.userCancelled,
           subscribedToWotd: false,
+          sourceTag: sourceTag,
         ),
       );
       unawaited(NotificationSignals.instance.onPermission(false));
@@ -98,11 +108,23 @@ class NotificationPermissionPromptService {
     if (!await AdConsent.instance.requestTracking() || !context.mounted) {
       return;
     }
+    bool softPromptDismissed = false;
     final NotificationSettings? requested = await requestAfterSoftPrompt(
       context,
       requestPermission: messaging.requestPermission,
+      onDismissed: () => softPromptDismissed = true,
     );
     if (requested == null) {
+      if (softPromptDismissed) {
+        await analytics.track(
+          TomorrowHookPermissionResultEvent(
+            result: EventResultValue.cancelled,
+            reason: AnalyticsReasonValue.userCancelled,
+            subscribedToWotd: false,
+            sourceTag: sourceTag,
+          ),
+        );
+      }
       return;
     }
     await _settings.set(_promptedPrefKey, true);
@@ -113,7 +135,11 @@ class NotificationPermissionPromptService {
       unawaited(
         _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.value_action_prompt').then(
           (bool subscribedToWotd) => analytics.track(
-            TomorrowHookPermissionResultEvent(result: EventResultValue.success, subscribedToWotd: subscribedToWotd),
+            TomorrowHookPermissionResultEvent(
+              result: EventResultValue.success,
+              subscribedToWotd: subscribedToWotd,
+              sourceTag: sourceTag,
+            ),
           ),
         ),
       );
@@ -123,6 +149,7 @@ class NotificationPermissionPromptService {
           result: EventResultValue.failure,
           reason: _reasonFromAuthorizationStatus(status),
           subscribedToWotd: false,
+          sourceTag: sourceTag,
         ),
       );
     }
@@ -134,6 +161,7 @@ class NotificationPermissionPromptService {
   Future<bool> askFirst(BuildContext context) async {
     final bool? turnOn = await showPrismSheet<bool>(
       context,
+      routeName: 'notification_permission_sheet',
       useRootNavigator: true,
       builder: (sheetContext) => PrismSheetBody(
         mood: GlintMood.surprised,

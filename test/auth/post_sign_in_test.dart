@@ -4,6 +4,7 @@ import 'package:Prism/auth/google_auth.dart';
 import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/core/account/username_service.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -670,7 +671,7 @@ void main() {
     expect(user.photoURL, 'old');
     expect(firebase.calls, isEmpty);
     expect(firebase.currentUser?.uid, 'other');
-    expect(analytics.events, isEmpty);
+    expect(analytics.events.where((event) => event is! UsernameClaimResultEvent), isEmpty);
   });
 
   test('a new Google attempt invalidates an old write even before the new credential is accepted', () async {

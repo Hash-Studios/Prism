@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/network/prism_http_client.dart';
@@ -121,8 +124,14 @@ class RemoteChangelogLoader {
 void showChangelog(BuildContext context, [VoidCallback? func]) {
   final AppLocalizations l10n = context.l10n;
   StartupModalSlot.markPromptShown();
+  final LifecycleDwellSession dwell = LifecycleDwellSession()
+    ..attach()
+    ..start();
+  bool fullLinkTapped = false;
+  BinaryResultValue? loadResult;
   showPrismSheet<void>(
     context,
+    routeName: 'changelog_sheet',
     useRootNavigator: true,
     builder: (sheetContext) => PrismSheetBody(
       title: l10n.corePopupWhatsNew,
@@ -132,12 +141,22 @@ void showChangelog(BuildContext context, [VoidCallback? func]) {
           label: l10n.coreSeeFullChangelog,
           variant: PrismButtonVariant.ghost,
           expand: true,
-          onPressed: () => openPrismLink(sheetContext, 'https://bit.ly/prismchanges'),
+          onPressed: () {
+            fullLinkTapped = true;
+            openPrismLink(sheetContext, 'https://bit.ly/prismchanges');
+          },
         ),
       ],
-      child: const _ChangelogList(),
+      child: _ChangelogList(onLoadResult: (BinaryResultValue result) => loadResult = result),
     ),
-  ).whenComplete(() => func?.call());
+  ).whenComplete(() {
+    final int durationMs = dwell.finish();
+    dwell.dispose();
+    unawaited(
+      analytics.track(ChangelogOpenedEvent(result: loadResult, fullLinkTapped: fullLinkTapped, durationMs: durationMs)),
+    );
+    func?.call();
+  });
 }
 
 _ChangeType _inferChangeType(String text) {
@@ -202,7 +221,9 @@ List<_ChangelogVersion> _parseChangelogMarkdown(String markdown) {
 }
 
 class _ChangelogList extends StatefulWidget {
-  const _ChangelogList();
+  const _ChangelogList({this.onLoadResult});
+
+  final ValueChanged<BinaryResultValue>? onLoadResult;
 
   @override
   State<_ChangelogList> createState() => _ChangelogListState();
@@ -237,12 +258,15 @@ class _ChangelogListState extends State<_ChangelogList> {
     try {
       final String? markdown = await _loader.load(forceRefresh: forceRefresh);
       if (markdown == null) {
+        if (_items.isEmpty) widget.onLoadResult?.call(BinaryResultValue.failure);
         return;
       }
       final List<_ChangelogVersion> parsed = _parseChangelogMarkdown(markdown);
       if (parsed.isEmpty || !mounted) {
+        if (_items.isEmpty) widget.onLoadResult?.call(BinaryResultValue.failure);
         return;
       }
+      widget.onLoadResult?.call(BinaryResultValue.success);
       setState(() {
         _items = parsed;
       });

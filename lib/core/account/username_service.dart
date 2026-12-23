@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 
@@ -13,13 +18,27 @@ class UsernameService {
   final Future<Object?> Function(Map<String, Object?> data) _request;
 
   Future<String> claim(String username, {bool initial = false}) async {
-    final Object? response = await _request(<String, Object?>{'username': username, if (initial) 'initial': true});
-    if (response is! Map) throw StateError('Invalid username response.');
-    final Object? claimed = response['username'];
-    if (claimed is! String || !RegExp(r'^\w{3,30}$').hasMatch(claimed)) {
-      throw StateError('Invalid canonical username.');
+    try {
+      final Object? response = await _request(<String, Object?>{'username': username, if (initial) 'initial': true});
+      if (response is! Map) throw StateError('Invalid username response.');
+      final Object? claimed = response['username'];
+      if (claimed is! String || !RegExp(r'^\w{3,30}$').hasMatch(claimed)) {
+        throw StateError('Invalid canonical username.');
+      }
+      unawaited(analytics.track(UsernameClaimResultEvent(result: BinaryResultValue.success, initial: initial)));
+      return claimed;
+    } catch (error) {
+      unawaited(
+        analytics.track(
+          UsernameClaimResultEvent(
+            result: BinaryResultValue.failure,
+            initial: initial,
+            errorCode: analyticsErrorCode(error),
+          ),
+        ),
+      );
+      rethrow;
     }
-    return claimed;
   }
 
   /// A hint for editing only. The callable rechecks ownership atomically at save time.

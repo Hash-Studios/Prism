@@ -132,7 +132,10 @@ class OtaUpdateController {
       final CodePushStatus status = await _runUpdaterCall(_updater.checkForUpdate(), checkTimeout);
       if (status != CodePushStatus.outdated) return;
       _track(OtaUpdateAvailableEvent(patchNumber: current));
-      if (_isLowDataMode()) return;
+      if (_isLowDataMode()) {
+        _track(OtaDownloadSkippedEvent(reason: OtaSkipReasonValue.lowDataMode, patchNumber: current));
+        return;
+      }
       downloading = true;
       await _runUpdaterCall(_updater.downloadUpdate(), downloadTimeout);
       downloading = false;

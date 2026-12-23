@@ -83,6 +83,7 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
     PrismHaptics.selection();
     final NavTab? picked = await showPrismSheet<NavTab>(
       context,
+      routeName: 'nav_more_sheet',
       detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
       builder: (sheetContext) => PrismSheetBody(
         title: sheetContext.l10n.navMore,

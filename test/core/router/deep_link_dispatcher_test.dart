@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
@@ -673,6 +674,16 @@ void main() {
     expect(results().map((event) => event.targetType), everyElement(TargetTypeValue.unknown));
   });
 
+  testWidgets('a failed link replaces the path recorded for an earlier platform link', (tester) async {
+    await mount(tester);
+    NotFoundPage.recordIncomingPath('/downloads');
+    addTearDown(() => NotFoundPage.recordIncomingPath(null));
+    final result = dispatcher.openUri(Uri.parse('prism://nowhere/42'), source: DeepLinkSourceValue.inApp);
+    await tester.pumpAndSettle();
+    expect(await result, DeepLinkDispatchResult.failure);
+    expect(NotFoundPage.lastIncomingPath, '/nowhere');
+  });
+
   testWidgets('a malformed push URL still opens its legacy metadata destination', (tester) async {
     await mount(tester);
     final result = dispatcher.openPush(<String, dynamic>{'url': 'https://prismwalls.com/user/%FF', 'route': 'rewards'});
@@ -733,6 +744,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(await first, DeepLinkDispatchResult.deferred);
     expect(results(), isEmpty);
+    expect(events.whereType<DeepLinkDeferredEvent>(), hasLength(1));
+    expect(events.whereType<DeepLinkDeferredEvent>().single.source, DeepLinkSourceValue.push);
     final second = dispatcher.openAction(retry!.$1, source: retry!.$2, isRetry: true);
     await tester.pumpAndSettle();
     expect(await second, DeepLinkDispatchResult.navigated);
@@ -740,6 +753,7 @@ void main() {
     expect(events.whereType<DeepLinkResolvedEvent>(), hasLength(2));
     expect(results(), hasLength(1));
     expect(results().single.source, DeepLinkSourceValue.push);
+    expect(results().single.isRetry, isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 

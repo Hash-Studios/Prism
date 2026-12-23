@@ -44,6 +44,7 @@ class _Fake {
   Future<void>? pendingTarget;
   final List<bool> filesAvailableAtCompletion = <bool>[];
   bool instagram = false;
+  Future<bool>? pendingInstagram;
   bool instagramResult = true;
   final List<String> instagramPaths = <String>[];
   final List<File> saved = <File>[];
@@ -64,7 +65,7 @@ class _Fake {
       if (failingFormats.contains(format)) return Future<File>.error(StateError('render failed'));
       return Future<File>.value(cards[format]!);
     },
-    instagramAvailable: () async => instagram,
+    instagramAvailable: () async => pendingInstagram ?? instagram,
     shareToInstagram: (String path) async {
       instagramPaths.add(path);
       if (pendingTarget != null) {
@@ -871,6 +872,58 @@ void main() {
     expect(fake.renders, <ShareCardFormat>[ShareCardFormat.story]);
   });
 
+  testWidgets('closing during the Instagram check still records the opening before the dismissal', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(400, 900);
+    addTearDown(tester.view.reset);
+    _mockChannels(tester);
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final Completer<bool> check = Completer<bool>();
+    final _Fake fake = _Fake(await _writeCards(tester))..pendingInstagram = check.future;
+    await _openSheet(tester, fake.services);
+    await _closeSheet(tester);
+    check.complete(true);
+    await _settle(tester);
+
+    expect(
+      analytics.events
+          .where((event) => event is ShareSheetOpenedEvent || event is ShareSheetDismissedEvent)
+          .map((event) => event.eventName),
+      <String>['share_sheet_opened', 'share_sheet_dismissed'],
+    );
+  });
+
+  for (final bool succeeds in <bool>[true, false]) {
+    testWidgets('closing during a save that ${succeeds ? 'succeeds' : 'fails'} settles the dismissal', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 900);
+      addTearDown(tester.view.reset);
+      _mockChannels(tester);
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      final Completer<void> targetFinished = Completer<void>();
+      final _Fake fake = _Fake(await _writeCards(tester))
+        ..saveResult = OperationResult(success: succeeds)
+        ..pendingTarget = targetFinished.future;
+      await _openSheet(tester, fake.services);
+      await tester.tap(_target(ShareTargetValue.saveImage));
+      await _settle(tester);
+      await _closeSheet(tester);
+      expect(analytics.events.whereType<ShareSheetDismissedEvent>(), isEmpty);
+      targetFinished.complete();
+      await waitForRealIo(
+        tester,
+        () => analytics.events.whereType<InviteShareResultEvent>().isNotEmpty,
+        reason: 'save result tracked',
+      );
+      await _settle(tester);
+      expect(analytics.events.whereType<ShareSheetDismissedEvent>(), hasLength(succeeds ? 0 : 1));
+    });
+  }
+
   testWidgets('a busy save blocks double taps and other targets and retains its original format', (tester) async {
     tester.view
       ..devicePixelRatio = 1
@@ -893,7 +946,11 @@ void main() {
     await tester.drag(_pages(), const Offset(-300, 0));
     await _settle(tester);
     targetFinished.complete();
-    await waitForRealIo(tester, () => analytics.events.isNotEmpty, reason: 'save result tracked');
+    await waitForRealIo(
+      tester,
+      () => analytics.events.whereType<InviteShareResultEvent>().isNotEmpty,
+      reason: 'save result tracked',
+    );
     await _settle(tester);
 
     expect(fake.saved, hasLength(1));

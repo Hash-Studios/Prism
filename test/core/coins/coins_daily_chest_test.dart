@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
-import 'package:Prism/core/analytics/events/analytics_event.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
@@ -596,13 +596,16 @@ void main() {
       expect(backend.timeoutsMs['openDailyChest'], 20000);
     });
 
-    test('a failed call moves no coins and logs nothing', () async {
+    test('a failed call moves no coins and logs only the operation failure', () async {
       backend.onCall = (_, _) async => throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'slow');
       final DailyChestResult result = await service.openDailyChest(maxCost: 8);
       expect((result as ChestFailed).reason, 'deadline-exceeded');
       expect(service.balanceNotifier.value, 100);
       expect(service.questsNotifier.value, isNull);
-      expect(analytics.events, isEmpty);
+      final List<CoinOperationFailedEvent> failures = analytics.events.whereType<CoinOperationFailedEvent>().toList();
+      expect(failures, hasLength(1));
+      expect(failures.single.errorCode, 'deadline_exceeded');
+      expect(analytics.events.where((AnalyticsEvent e) => e is! CoinOperationFailedEvent), isEmpty);
     });
 
     test('an error the server meant is a failure and clears the request id too', () async {

@@ -108,6 +108,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     unawaited(
       showPrismSheet<void>(
         context,
+        routeName: 'live_upload_checking_sheet',
         detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
         barrierDismissible: false,
         swipeDismissible: false,
@@ -148,6 +149,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     final AppLocalizations l10n = context.l10n;
     final bool? pickAnother = await showPrismSheet<bool>(
       context,
+      routeName: 'live_upload_refusal_sheet',
       detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
       builder: (sheetContext) => PrismSheetBody(
         title: l10n.uploadKindLive,
@@ -172,7 +174,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
 
   Future<void> _onWallpaperTap(WallKind kind) async {
     if (_picking) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    if (!await requireSignedInAction(context, triggerSource: 'upload_panel') || !mounted) return;
     analytics.track(
       const UploadActionSelectedEvent(
         action: AnalyticsActionValue.uploadWallpaperSelected,

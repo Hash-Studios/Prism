@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -82,6 +85,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
        _offlinePollInterval = offlinePollInterval,
        _probeTimeout = probeTimeout,
        _clock = clock ?? DateTime.now,
+       _offlineDwell = DwellTracker(clock: clock),
        _observeLifecycle = observeLifecycle,
        _statusChanges = statusChanges {
     _controller = StreamController<bool>.broadcast(onListen: _onListenerAdded, onCancel: _onListenersCancelled);
@@ -112,7 +116,11 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   bool? _lastOnline;
   bool? _lastEmittedOnline;
   DateTime? _lastCheckedAt;
+  final DwellTracker _offlineDwell;
   bool _isForeground = true;
+
+  /// Resumed, so the user can use the app. Narrower than [_isForeground], which also counts inactive.
+  bool _isActive = true;
   bool _observingLifecycle = false;
   bool _disposed = false;
 
@@ -177,9 +185,36 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
 
   void _emitIfChanged(bool online) {
     if (_lastEmittedOnline == online) return;
+    final bool? previous = _lastEmittedOnline;
     _lastEmittedOnline = online;
+    _trackConnectivityChange(online: online, previous: previous);
     if (_controller.hasListener && !_controller.isClosed) {
       _controller.add(online);
+    }
+  }
+
+  void _trackConnectivityChange({required bool online, required bool? previous}) {
+    try {
+      if (!online) {
+        if (!_offlineDwell.isActive) {
+          _offlineDwell.start();
+          if (!_isActive) {
+            _offlineDwell.pause();
+          }
+        }
+        unawaited(analytics.track(const ConnectivityChangedEvent(online: false)).catchError((Object _) {}));
+        return;
+      }
+      if (previous == false) {
+        final int? offlineDurationMs = _offlineDwell.isActive ? _offlineDwell.finish() : null;
+        unawaited(
+          analytics
+              .track(ConnectivityChangedEvent(online: true, offlineDurationMs: offlineDurationMs))
+              .catchError((Object _) {}),
+        );
+      }
+    } catch (_) {
+      // Telemetry failures must never disrupt connectivity updates.
     }
   }
 
@@ -247,6 +282,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
       final AppLifecycleState? state = binding.lifecycleState;
       if (state != null) {
         _isForeground = _isForegroundState(state);
+        _isActive = state == AppLifecycleState.resumed;
       }
     } catch (_) {
       // WidgetsBinding is not initialized in pure Dart unit tests.
@@ -259,14 +295,21 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
+    _isActive = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.inactive) {
+      _offlineDwell.pause();
+      return;
+    }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached || state == AppLifecycleState.hidden) {
       _isForeground = false;
+      _offlineDwell.pause();
       _cancelOfflinePolling();
       _syncStatusSubscription();
       return;
     }
     if (state == AppLifecycleState.resumed) {
       _isForeground = true;
+      _offlineDwell.resume();
       _syncStatusSubscription();
       if (_lastOnline == false) {
         unawaited(checkConnection(force: true));

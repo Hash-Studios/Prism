@@ -543,7 +543,9 @@ enum PushKindValue {
   campaign,
   rejection,
   winBack,
-  drop;
+  drop,
+  general,
+  feature;
 
   String get wireValue => _snakeCase(name);
 }
@@ -719,6 +721,92 @@ enum ScreenExitActionValue {
   remove,
   background,
   tabSwitch;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AccountDeleteFailReasonValue {
+  wrongAccount,
+  requiresRecentLogin,
+  error;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SignInPromptResultValue {
+  signedIn,
+  dismissed,
+  cancelled,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionEndedActionValue {
+  reSignIn,
+  continueGuest,
+  dismissed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TrialTimelineActionValue {
+  continueTrial,
+  seeAllPlans,
+  closed,
+  purchaseCancelled,
+  paymentPending,
+  error;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum ManageSubscriptionResultValue {
+  opened,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum CoinGateChoiceValue {
+  spend,
+  watchAd,
+  upgrade,
+  getCoins,
+  dismissed,
+  cancel,
+  proceed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum StoreUpdatePromptActionValue {
+  update,
+  dismissed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum OtaSkipReasonValue {
+  lowDataMode;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum OnboardingStepActionValue {
+  next,
+  skip,
+  back,
+  complete;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum RemoteConfigStatusValue {
+  fresh,
+  fetched,
+  timeout,
+  fetchFailed;
 
   String get wireValue => _snakeCase(name);
 }

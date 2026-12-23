@@ -26,7 +26,11 @@ class _OldVersionState extends State<OldVersion> {
     super.initState();
     unawaited(
       _apkOffered.then((bool offered) {
-        if (offered && mounted) {
+        if (!mounted) return;
+        unawaited(
+          analytics.track(OldVersionViewedEvent(currentVersion: app_state.currentAppVersion, apkOffered: offered)),
+        );
+        if (offered) {
           unawaited(analytics.track(const ApkLinkShownEvent(source: ApkLinkSourceValue.oldVersion)));
         }
       }),
@@ -87,6 +91,9 @@ class _OldVersionState extends State<OldVersion> {
                     label: context.l10n.wallpaperUpdatePrism,
                     expand: true,
                     onPressed: () {
+                      unawaited(
+                        analytics.track(OldVersionUpdateTappedEvent(currentVersion: app_state.currentAppVersion)),
+                      );
                       openPrismLink(context, storeUrl);
                     },
                   );

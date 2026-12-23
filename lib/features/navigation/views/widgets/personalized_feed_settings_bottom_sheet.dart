@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -50,6 +51,7 @@ Future<void> openPersonalizedFeedSettingsBottomSheet(BuildContext context) async
 
   await showPrismSheet<void>(
     context,
+    routeName: 'tune_feed_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.large],
     builder: (sheetContext) => PersonalizedFeedSettingsSheet(
       catalog: catalog,
@@ -122,16 +124,30 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
   late Set<String> _selectedInterests;
   late FeedMix _feedMix;
   late bool _hideAi;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   bool _saving = false;
   bool _loadingQuiz = false;
+
+  /// The dwell at close. A save can finish after the sheet is gone.
+  int? _closedDwellMs;
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     _selectedInterests = {...widget.initialInterests};
     _feedMix = widget.initialFeedMix;
     _hideAi = widget.initialHideAi;
     _learned = _readLearned();
+  }
+
+  @override
+  void dispose() {
+    _closedDwellMs = _dwell.elapsedMs;
+    _dwell.dispose();
+    super.dispose();
   }
 
   TasteProfile _readLearned() => TasteProfile.build(
@@ -198,8 +214,24 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
   Future<void> _save() async {
     if (!_canSave) return;
     setState(() => _saving = true);
+    // The controls stay on while the save runs, so report what this save sent.
+    final List<String> interests = _selectedInterests.toList(growable: false);
+    final FeedMix feedMix = _feedMix;
+    final bool hideAi = _hideAi;
+    void trackResult(BinaryResultValue result) => unawaited(
+      analytics.track(
+        TuneFeedSavedEvent(
+          interestsCount: interests.length,
+          feedMix: feedMix.name,
+          hideAi: hideAi,
+          result: result,
+          durationMs: _closedDwellMs ?? _dwell.elapsedMs,
+        ),
+      ),
+    );
     try {
-      final bool saved = await widget.onSave(_selectedInterests.toList(growable: false), _feedMix, _hideAi);
+      final bool saved = await widget.onSave(interests, feedMix, hideAi);
+      trackResult(saved ? BinaryResultValue.success : BinaryResultValue.failure);
       if (saved) {
         personalizedFeedSettingsRevision.value += 1;
         if (!mounted) return;
@@ -208,6 +240,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
       }
       if (!mounted) return;
     } catch (_) {
+      trackResult(BinaryResultValue.failure);
       if (!mounted) return;
     }
     setState(() => _saving = false);
