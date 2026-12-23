@@ -190,6 +190,9 @@ void main() {
     await settle(tester);
 
     expect(analytics.events.map((AnalyticsEvent e) => e.eventName), contains('tip_failed'));
+    // The refusal closed the sheet, so the user did not dismiss it.
+    expect(find.byType(TipSheet), findsNothing);
+    expect(analytics.events.map((e) => e.toWireParameters()['action']), isNot(contains('dismissed')));
     // A limit refusal is a calm info toast, not an error: only the button tap.
     expect(haptics, <String>['tap']);
   });

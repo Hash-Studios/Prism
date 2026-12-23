@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -14,6 +15,7 @@ import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsExce
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 import 'fake_review_callables.dart';
 
@@ -1894,6 +1896,45 @@ void main() {
     const b = ReviewBatchState(errorMessage: 'two');
     expect(a, isNot(b));
   });
+
+  for (final bool fails in <bool>[true, false]) {
+    test('a swipe approval that ${fails ? 'fails is not tracked' : 'commits is tracked once'}', () async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests tracked before a recorder was attached.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<void> gate = Completer<void>();
+      final controlled = _ControlledUpdateClient(
+        docs: client.docs,
+        beforeWrite: (_, _, _) async {
+          await gate.future;
+          if (fails) throw StateError('permission-denied');
+        },
+      )..onQuery = client.onQuery;
+      final reviewing = ReviewBatchBloc(
+        ReviewBatchRepository.withCaller(controlled, (_, _) async => {}),
+        AdminModerationRepository.withCaller(controlled, FakeReviewCallables(controlled.docs).call),
+      );
+      addTearDown(reviewing.close);
+      reviewing.add(const ReviewBatchLoadRequested());
+      await reviewing.stream.firstWhere((s) => s.status == ReviewBatchStatus.loaded);
+      reviewing.add(const ReviewBatchSwipeApproved());
+      await pumpEventQueue();
+      expect(analytics.events, isEmpty);
+      gate.complete();
+      await settle(reviewing);
+
+      expect(
+        analytics.events.map((e) => e.toWireParameters()),
+        fails
+            ? isEmpty
+            : <Map<String, Object?>>[
+                <String, Object?>{'action': 'wall_approved', 'mode': 'swipe'},
+              ],
+      );
+    });
+  }
 }
 
 class _AsyncCountClient extends _BatchFirestoreClient {

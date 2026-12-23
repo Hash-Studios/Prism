@@ -62,6 +62,13 @@ void main() {
     expect(toastMessages, <String>['Home screen setups are no longer available.']);
   });
 
+  test('a folder link opens the folder with the link source', () async {
+    final PageRouteInfo? route = await const DeepLinkNavigation().routeForUri(
+      Uri.parse('https://prismwalls.com/folder/AbC123_x-9'),
+    );
+    expect((route! as FolderRoute).args!.source, 'link');
+  });
+
   group('shared Place final wall', () {
     PlaceCanvas canvas({PlaceStatus status = PlaceStatus.frozen, String wallUrl = 'https://img.test/w.png'}) =>
         PlaceCanvas(

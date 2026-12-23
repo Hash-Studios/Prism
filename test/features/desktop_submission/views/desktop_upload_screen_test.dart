@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/desktop_submission/data/desktop_submission_repository.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_submit_failure.dart';
@@ -8,6 +9,8 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/fake_app_analytics.dart';
 
 class _FakeRepo implements DesktopSubmissionRepository {
   final List<Uint8List> submitted = <Uint8List>[];
@@ -35,6 +38,7 @@ void main() {
     Uint8List? bytes,
     bool replace = false,
     double textScale = 1,
+    Future<Uint8List?> Function()? pickImage,
   }) async {
     Widget screen = DesktopUploadScreen(
       wallDocId: 'wall_1',
@@ -43,7 +47,7 @@ void main() {
       wallTitle: 'Harbour',
       replace: replace,
       repository: repo,
-      pickImage: () async => measured == null ? null : bytes ?? _bytes,
+      pickImage: pickImage ?? () async => measured == null ? null : bytes ?? _bytes,
       measure: (_) async => measured,
     );
     if (textScale != 1) {
@@ -186,4 +190,29 @@ void main() {
     expect(find.text('Phone'), findsOneWidget);
     expect(find.text('Desktop'), findsOneWidget);
   });
+
+  for (final bool fails in <bool>[true, false]) {
+    testWidgets('a picker that ${fails ? 'fails' : 'is cancelled'} is tracked as that', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests tracked before a recorder was attached.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+      await pumpScreen(
+        tester,
+        repo: _FakeRepo(),
+        pickImage: () async => fails ? throw PlatformException(code: 'photo_access_denied') : null,
+      );
+      await pick(tester);
+
+      expect(
+        analytics.events.map((e) => e.toWireParameters()['action']).where((a) => '$a'.startsWith('pick_')),
+        <String>[if (fails) 'pick_failed' else 'pick_cancelled'],
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
 }

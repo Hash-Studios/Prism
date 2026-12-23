@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -23,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 import 'fake_desktop_submissions.dart';
 
@@ -865,6 +867,34 @@ void main() {
     expect(toastMessages, contains('Approval failed. Check your connection, then try again.'));
     await tester.pump(const Duration(seconds: 2));
   });
+
+  for (final bool scheduled in <bool>[true, false]) {
+    testWidgets('approving a timed wall tracks ${scheduled ? 'scheduled' : 'live'} from the reply', (tester) async {
+      mockToasts(tester);
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests tracked before a recorder was attached.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository()
+        ..wallsList = <FirestoreDocument>[
+          FirestoreDocument('sched-1', <String, dynamic>{
+            'review': false,
+            'releaseAt': DateTime.now().toUtc().add(const Duration(days: 2)),
+          }),
+        ]
+        ..approveReturnsScheduled = scheduled;
+      await pumpReviewScreen(tester, repository);
+      await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+      await tester.pumpAndSettle();
+
+      expect(
+        analytics.events.map((e) => e.toWireParameters()).where((p) => p['action'] == 'wall_approved').single['detail'],
+        scheduled ? 'scheduled' : 'live',
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
 
   testWidgets('Approve and pick hides immediately and keeps wall hidden if pick is not eligible', (
     WidgetTester tester,

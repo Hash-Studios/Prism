@@ -18,7 +18,7 @@ import '../../support/fake_app_analytics.dart';
 
 final AppLocalizationsEn _l10n = AppLocalizationsEn();
 
-Future<void> createUserDynamicLink(
+Future<bool> createUserDynamicLink(
   String name,
   String username,
   String email,
@@ -102,9 +102,11 @@ void main() {
   }
 
   test('a profile link uses the username and never the email', () async {
+    bool? shared;
     final bodies = await capture(
-      () => createUserDynamicLink('Ana', 'ana_w', 'ana@example.com', 'Bio', 'https://img/p.png'),
+      () async => shared = await createUserDynamicLink('Ana', 'ana_w', 'ana@example.com', 'Bio', 'https://img/p.png'),
     );
+    expect(shared, isTrue);
 
     final request = bodies.single;
     expect(request['canonical_url'], 'https://prismwalls.com/user/ana_w');
@@ -143,8 +145,12 @@ void main() {
   });
 
   test('without a username no link is made and the user is told to set one', () async {
-    final bodies = await capture(() => createUserDynamicLink('Ana', '  ', 'ana@example.com', '', ''));
+    bool? shared;
+    final bodies = await capture(
+      () async => shared = await createUserDynamicLink('Ana', '  ', 'ana@example.com', '', ''),
+    );
 
+    expect(shared, isFalse);
     expect(bodies, isEmpty);
     expect(toastMessages, <String>['Set a username to share your profile']);
     expect(shareCalls, isEmpty);

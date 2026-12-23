@@ -5,7 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/features/hints/data/feature_hints.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
@@ -20,6 +20,7 @@ List<Map<String, Object?>> paramsOf(FakeAppAnalytics analytics, String name) => 
 void main() {
   late Map<String, Object?> store;
   late DateTime clockNow;
+  late int clockReads;
   late int session;
   late String uid;
   late Map<String, String> remote;
@@ -40,7 +41,10 @@ void main() {
         store[key] = value;
       }
     },
-    clock: () => clockNow,
+    clock: () {
+      clockReads++;
+      return clockNow;
+    },
     session: () => session,
     userId: () => uid,
     remoteConfig: (String key) => remote[key] ?? '',
@@ -52,6 +56,7 @@ void main() {
     StartupModalSlot.reset();
     store = <String, Object?>{};
     clockNow = DateTime(2026, 11, 9, 12);
+    clockReads = 0;
     session = 3;
     uid = 'user';
     remote = <String, String>{};
@@ -390,5 +395,30 @@ void main() {
 
   test('every HintId has a kHints row', () {
     expect(kHints.keys.toSet(), HintId.values.toSet());
+  });
+
+  testWidgets('hint dwell leaves out the time in the background', (tester) async {
+    expect(hints.view(HintId.variantDots), isTrue);
+    clockNow = clockNow.add(const Duration(seconds: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    clockNow = clockNow.add(const Duration(minutes: 5));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    clockNow = clockNow.add(const Duration(seconds: 1));
+    hints.dismiss(HintId.variantDots, HintDismissMethod.gotIt);
+    await tester.pump();
+
+    expect(paramsOf(analytics, 'hint_dismissed').single['dwell_ms'], 3000);
+  });
+
+  testWidgets('disposing with a hint on screen stops its lifecycle observer', (tester) async {
+    final FeatureHints leaving = makeHints();
+    expect(leaving.view(HintId.variantDots), isTrue);
+    leaving.dispose();
+    final int reads = clockReads;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    expect(clockReads, reads);
   });
 }
