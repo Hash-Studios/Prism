@@ -10,6 +10,12 @@ import '../../support/fake_jpeg_compressor.dart';
 
 const MethodChannel _pathChannel = MethodChannel('plugins.flutter.io/path_provider');
 
+class _FullDiskFile extends Fake implements File {
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
+      throw const FileSystemException('No space left on device');
+}
+
 /// 7 x 5 pixels: orange, with a blue top left corner and a half transparent red bottom right corner.
 Future<ui.Image> _image() async {
   final ui.PictureRecorder recorder = ui.PictureRecorder();
@@ -101,6 +107,55 @@ void main() {
       });
     });
   }
+
+  testWidgets('a full disk still gives a JPEG, made from a PNG in memory', (tester) async {
+    await tester.runAsync(() async {
+      final ui.Image image = await _image();
+      addTearDown(image.dispose);
+
+      final Uint8List jpeg = await IOOverrides.runZoned(
+        () => encodeJpeg(image, quality: 92),
+        createFile: (path) => _FullDiskFile(),
+      );
+
+      expect(jpeg, FakeJpegCompressor.jpeg);
+      expect(compressor.calls, isEmpty);
+      final call = compressor.listCalls.single;
+      expect((call.minWidth, call.minHeight, call.quality), (7, 5, 92));
+      expect((await _decode(call.image)).pixel(3, 2), <int>[200, 100, 50, 255]);
+      expect(temp.listSync(), isEmpty, reason: 'the folder of the bitmap is deleted');
+    });
+  });
+
+  testWidgets('a bitmap that is already gone does not fail the encode', (tester) async {
+    await tester.runAsync(() async {
+      final ui.Image image = await _image();
+      addTearDown(image.dispose);
+      compressor.result = () {
+        File(compressor.calls.last.path).parent.deleteSync(recursive: true);
+        return FakeJpegCompressor.jpeg;
+      };
+
+      expect(await encodeJpeg(image), FakeJpegCompressor.jpeg);
+      expect(compressor.listCalls, isEmpty);
+    });
+  });
+
+  testWidgets('the first encode deletes the bitmap of an app run that ended during an encode', (tester) async {
+    await tester.runAsync(() async {
+      final ui.Image image = await _image();
+      addTearDown(image.dispose);
+      final Directory leftover = Directory('${temp.path}/prism_encode_old')..createSync();
+      File('${leftover.path}/image.bmp').writeAsBytesSync(<int>[1, 2, 3]);
+      final Directory other = Directory('${temp.path}/prism_edit')..createSync();
+
+      final List<Uint8List> jpegs = await Future.wait(<Future<Uint8List>>[encodeJpeg(image), encodeJpeg(image)]);
+
+      expect(jpegs, <Uint8List>[FakeJpegCompressor.jpeg, FakeJpegCompressor.jpeg]);
+      expect(compressor.calls, hasLength(2), reason: 'the cleanup does not touch a running encode');
+      expect(temp.listSync().map((entry) => entry.path), <String>[other.path]);
+    });
+  });
 
   testWidgets('only a lossless wallpaper skips the JPEG encoder', (tester) async {
     await tester.runAsync(() async {

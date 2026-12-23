@@ -22,6 +22,9 @@ class FakeJpegCompressor extends Fake implements FlutterImageCompressPlatform {
   final List<({String path, Uint8List bitmap, int minWidth, int minHeight, int quality})> calls = [];
   Uint8List? Function() result = () => jpeg;
 
+  /// The images it was given in memory.
+  final List<({Uint8List image, int minWidth, int minHeight, int quality})> listCalls = [];
+
   @override
   Future<Uint8List?> compressWithFile(
     String path, {
@@ -46,5 +49,23 @@ class FakeJpegCompressor extends Fake implements FlutterImageCompressPlatform {
       quality: quality,
     ));
     return result();
+  }
+
+  @override
+  Future<Uint8List> compressWithList(
+    Uint8List image, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int quality = 95,
+    int rotate = 0,
+    int inSampleSize = 1,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+  }) async {
+    expect(format, CompressFormat.jpeg);
+    expect(keepExif, isFalse);
+    listCalls.add((image: image, minWidth: minWidth, minHeight: minHeight, quality: quality));
+    return jpeg;
   }
 }
