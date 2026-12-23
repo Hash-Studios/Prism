@@ -34,6 +34,12 @@ class AnalyticsScreenTracker {
 
   static const int defaultMinDwellMs = 100;
 
+  /// First pages of nested tab navigators. Each one is its tab, so it takes the screen that the dashboard reports.
+  static const Map<String, ({String screenName, String? screenClass})> _tabLandingScreens =
+      <String, ({String screenName, String? screenClass})>{
+        'SearchRoute': (screenName: 'dashboard_search', screenClass: 'DashboardPage'),
+      };
+
   final AnalyticsScreenViewCallback onScreenView;
   final Future<void> Function(ScreenDwellEvent event)? _onScreenDwell;
   final void Function(String screenName)? _onActiveScreenChanged;
@@ -201,7 +207,14 @@ class AnalyticsScreenTracker {
       return;
     }
 
-    final ({String screenName, String? screenClass})? synthetic = _syntheticScreens[route];
+    final ({String screenName, String? screenClass})? tabLanding = isRootRoute
+        ? null
+        : _tabLandingScreens[route.settings.name];
+    if (tabLanding != null && tabLanding.screenName == _currentScreenName) {
+      _activeRoute = route;
+      return;
+    }
+    final ({String screenName, String? screenClass})? synthetic = _syntheticScreens[route] ?? tabLanding;
     final String? rawName = synthetic?.screenName ?? _resolveRouteName(route);
     if (rawName == null) {
       return;

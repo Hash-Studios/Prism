@@ -84,6 +84,9 @@ void main() {
         'apostrophe': "open failed: '/Users/Jane's Mac/wall.jpg'",
         'windows': r"open failed: 'C:\Users\Jane Doe\wall.jpg'",
         'route': "open failed: '/users/my profile'",
+        'nested': '''{error: "open failed: '/Users/Jane Doe/wall.jpg'"}''',
+        'question': "missing '/Users/Jane Doe/wall.jpg'?",
+        'accent': "missing '/Users/L'été Doe/wall.jpg'",
       });
 
       expect(params['single'], "open failed: 'local_file', retry");
@@ -91,6 +94,9 @@ void main() {
       expect(params['apostrophe'], "open failed: 'local_file'");
       expect(params['windows'], "open failed: 'local_file'");
       expect(params['route'], "open failed: '/users/my profile'");
+      expect(params['nested'], '''{error: "open failed: 'local_file'"}''');
+      expect(params['question'], "missing 'local_file'?");
+      expect(params['accent'], "missing 'local_file'");
     });
 
     test('caps string and JSON-encoded values to maxStringLength', () {
