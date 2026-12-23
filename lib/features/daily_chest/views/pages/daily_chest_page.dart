@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
@@ -91,6 +94,8 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
 
   late ChestPhase _phase;
   ChestWon? _won;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _viewTracked = false;
 
   bool _cardUp = false;
 
@@ -114,13 +119,31 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
     _questsSource.addListener(_onQuestsChanged);
     _balanceSource.addListener(_onBalanceChanged);
     _phase = _idlePhase();
+    _dwell
+      ..attach()
+      ..start();
+    _trackViewedIfReady();
     _clockTimer = Timer.periodic(const Duration(minutes: 1), (Timer _) => _onClock());
     if (_status == null) unawaited(_refresh());
+  }
+
+  void _trackViewedIfReady() {
+    if (_viewTracked) return;
+    final DailyChestStatus? status = _status;
+    if (status == null) return;
+    _viewTracked = true;
+    unawaited(
+      analytics.track(
+        DailyChestViewedEvent(free: status.free, cost: status.nextCost, opened: status.opened, balance: _balance),
+      ),
+    );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The odds and get-coins sheets do not count as time on this page.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
     // The box stops ticking once reduced motion turns on, so an open span that already started never ends.
     if (_phase == ChestPhase.opening && context.reduceMotion) {
       _onBurst();
@@ -130,6 +153,17 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(
+      analytics.track(
+        DailyChestSessionEndEvent(
+          durationMs: durationMs,
+          opened: _won != null,
+          wonPrize: _won?.win.itemId ?? _won?.tier.name,
+        ),
+      ),
+    );
     _questsSource.removeListener(_onQuestsChanged);
     _balanceSource.removeListener(_onBalanceChanged);
     _deltaTimer?.cancel();
@@ -172,6 +206,7 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
       _readQuests();
       if (_phase == ChestPhase.ready || _phase == ChestPhase.spent) _phase = _idlePhase();
     });
+    _trackViewedIfReady();
   }
 
   void _onBalanceChanged() {
@@ -196,13 +231,26 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
         return;
       case ChestAction.getCoins:
         PrismHaptics.tap();
-        unawaited(_getCoins(status!));
+        unawaited(
+          analytics.track(
+            DailyChestActionEvent(
+              action: 'get_coins',
+              free: false,
+              cost: status!.price,
+              reason: 'insufficient_balance',
+            ),
+          ),
+        );
+        unawaited(_getCoins(status));
         return;
       case ChestAction.open:
         break;
     }
     PrismHaptics.tap();
     final int cost = status!.nextCost;
+    final bool free = status.free;
+    final Stopwatch openTimer = Stopwatch()..start();
+    unawaited(analytics.track(DailyChestActionEvent(action: 'open_attempt', free: free, cost: cost)));
     final int before = _balance;
     _deltaTimer?.cancel();
     setState(() {
@@ -212,17 +260,21 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
       _balance = before - cost;
       _delta = -cost;
     });
-    final Future<DailyChestResult> reply = _send(cost);
+    int? replyLatencyMs;
+    final Future<DailyChestResult> reply = _send(cost).whenComplete(() {
+      replyLatencyMs ??= openTimer.elapsedMilliseconds;
+    });
     await Future.wait<void>(<Future<void>>[reply, Future<void>.delayed(context.motion(_chargeHold))]);
     final DailyChestResult result = await reply;
+    final int latencyMs = replyLatencyMs ?? openTimer.elapsedMilliseconds;
     if (!mounted) return;
     switch (result) {
       case final ChestWon won:
         _onWon(won);
       case final ChestRefused refused:
-        _onRefused(refused);
+        _onRefused(refused, durationMs: latencyMs);
       case ChestFailed():
-        _onFailed();
+        _onFailed(durationMs: latencyMs);
     }
   }
 
@@ -272,7 +324,17 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
     });
   }
 
-  void _onRefused(ChestRefused refused) {
+  void _onRefused(ChestRefused refused, {int? durationMs}) {
+    unawaited(
+      analytics.track(
+        DailyChestActionEvent(
+          action: 'refused',
+          reason: refused.refusal.name,
+          cost: refused.price,
+          durationMs: durationMs,
+        ),
+      ),
+    );
     setState(() {
       _readQuests();
       _balance = _balanceSource.value;
@@ -284,7 +346,8 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
     if (refused.refusal == ChestRefusal.priceChanged) toasts.info(context.l10n.economyChestPriceChanged);
   }
 
-  void _onFailed() {
+  void _onFailed({int? durationMs}) {
+    unawaited(analytics.track(DailyChestActionEvent(action: 'failed', reason: 'error', durationMs: durationMs)));
     setState(() {
       _readQuests();
       _phase = _idlePhase();
@@ -306,6 +369,7 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
 
   /// Closes the page first, so the Shop opens on the screen the chest came from.
   Future<void> _openShop() async {
+    unawaited(analytics.track(const DailyChestActionEvent(action: 'see_in_shop')));
     final VoidCallback openShop = widget.onOpenShop ?? _shopRoute(context.router.root);
     await Navigator.of(context).maybePop();
     openShop();
@@ -482,7 +546,10 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
       child: idle
           ? OddsPill(
               key: const ValueKey<String>('odds'),
-              onTap: () => unawaited(showChestOdds(context, CoinPolicy.dailyChest)),
+              onTap: () {
+                unawaited(analytics.track(const DailyChestActionEvent(action: 'odds_opened')));
+                unawaited(showChestOdds(context, CoinPolicy.dailyChest));
+              },
             )
           : const SizedBox(key: ValueKey<String>('no_odds'), height: _ChestLayout.oddsHeight),
     );

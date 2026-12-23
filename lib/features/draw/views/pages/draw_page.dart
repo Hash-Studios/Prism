@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
@@ -55,7 +57,10 @@ class DrawPage extends StatelessWidget implements AutoRouteWrapper {
                     title: context.l10n.economyDrawLoadFailed,
                     body: context.l10n.errorNetwork,
                     actionLabel: context.l10n.actionRetry,
-                    onAction: () => context.read<DrawBloc>().add(const DrawEvent.refreshed()),
+                    onAction: () {
+                      unawaited(analytics.track(const DrawActionEvent(action: 'retry')));
+                      context.read<DrawBloc>().add(const DrawEvent.refreshed());
+                    },
                     onRefresh: () => _refresh(context),
                   );
                 }
@@ -93,7 +98,12 @@ class DrawPage extends StatelessWidget implements AutoRouteWrapper {
       case DrawTicketOutcome.proNotEligible:
         toasts.error(l10n.economyDrawProNotEligible);
       case DrawTicketOutcome.insufficient:
-        showCoinShortfall(context, message: l10n.economyDrawNotEnoughCoins, source: 'draw');
+        showCoinShortfall(
+          context,
+          message: l10n.economyDrawNotEnoughCoins,
+          source: 'draw',
+          cost: CoinPolicy.drawTicket,
+        );
       case DrawTicketOutcome.failed:
         toasts.error(l10n.economyDrawPurchaseFailed);
     }
@@ -197,6 +207,7 @@ class _DrawBody extends StatelessWidget {
               title: context.l10n.economyDrawOfficialRules,
               onTap: () {
                 PrismHaptics.tap();
+                unawaited(analytics.track(DrawActionEvent(action: 'rules_opened', weekKey: draw.weekKey)));
                 unawaited(openPrismLink(context, drawRulesUrl));
               },
             ),

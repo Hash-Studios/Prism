@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/coins/coin_pill.dart';
@@ -31,8 +35,21 @@ class ShopPage extends StatelessWidget {
   }
 }
 
-class _ShopView extends StatelessWidget {
+class _ShopView extends StatefulWidget {
   const _ShopView();
+
+  @override
+  State<_ShopView> createState() => _ShopViewState();
+}
+
+class _ShopViewState extends State<_ShopView> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(ShopActionEvent(action: 'page_viewed', balance: CoinsService.instance.balanceNotifier.value)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +75,10 @@ class _ShopView extends StatelessWidget {
                     values: ShopItemKind.values,
                     selected: state.kind,
                     labelOf: (ShopItemKind kind) => _kindLabel(kind, context.l10n),
-                    onChanged: (ShopItemKind kind) => context.read<ShopBloc>().add(ShopEvent.kindChanged(kind)),
+                    onChanged: (ShopItemKind kind) {
+                      unawaited(analytics.track(ShopActionEvent(action: 'tab_switched', itemKind: kind.name)));
+                      context.read<ShopBloc>().add(ShopEvent.kindChanged(kind));
+                    },
                   ),
                 ),
               ),

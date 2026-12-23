@@ -200,6 +200,7 @@ class RankInfoChip extends StatelessWidget {
 Future<void> showXpExplanation(BuildContext context, {RankProgress? progress, VoidCallback? onOpenShop}) =>
     showPrismSheet<void>(
       context,
+      routeName: 'xp_explanation_sheet',
       builder: (context) => XpExplanationSheet(progress: progress, onOpenShop: onOpenShop),
     );
 

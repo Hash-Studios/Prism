@@ -104,14 +104,33 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
   }
 
   Future<void> _upload(WeeklyChallenge challenge, int myEntryCount) async {
-    if (_picking || !_signedIn()) return;
+    if (_picking) return;
+    unawaited(analytics.track(ChallengeActionEvent(action: 'enter_upload', challengeId: challenge.id)));
+    if (!_signedIn()) {
+      unawaited(
+        analytics.track(ChallengeActionEvent(action: 'entry_blocked', challengeId: challenge.id, detail: 'signed_out')),
+      );
+      return;
+    }
     final int remainingEntries = (_maxChallengeEntries - myEntryCount).clamp(0, _maxChallengeEntries);
-    if (remainingEntries == 0) return;
+    if (remainingEntries == 0) {
+      unawaited(
+        analytics.track(
+          ChallengeActionEvent(action: 'entry_blocked', challengeId: challenge.id, detail: 'entry_limit'),
+        ),
+      );
+      return;
+    }
     final int limit = uploadPickLimit(
       isPremium: app_state.prismUser.premium,
       remainingFree: UploadQuota.remainingFreeUploadsThisWeek(),
     ).clamp(0, remainingEntries);
     if (limit < 1) {
+      unawaited(
+        analytics.track(
+          ChallengeActionEvent(action: 'entry_blocked', challengeId: challenge.id, detail: 'upload_quota'),
+        ),
+      );
       toasts.error(context.l10n.wallpaperUploadFreeQuotaMessage(UploadQuota.freeUploadsPerWeek));
       return;
     }
@@ -137,9 +156,14 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
     }
   }
 
-  Future<void> _open(List<ChallengeEntry> entries, int index) async {
+  Future<void> _open(String challengeId, List<ChallengeEntry> entries, int index) async {
     final wall = entries[index].wall;
     if (wall == null) return;
+    unawaited(
+      analytics.track(
+        ChallengeActionEvent(action: 'entry_tapped', challengeId: challengeId, detail: entries[index].id),
+      ),
+    );
     await context.router.push(
       WallpaperDetailRoute(
         entity: FeedItemEntity.prism(id: wall.id, wallpaper: wall),
@@ -268,7 +292,23 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                             onPressed: detail.myEntryCount >= _maxChallengeEntries
                                 ? null
                                 : () async {
-                                    if (!_signedIn()) return;
+                                    unawaited(
+                                      analytics.track(
+                                        ChallengeActionEvent(action: 'enter_ai', challengeId: challenge.id),
+                                      ),
+                                    );
+                                    if (!_signedIn()) {
+                                      unawaited(
+                                        analytics.track(
+                                          ChallengeActionEvent(
+                                            action: 'entry_blocked',
+                                            challengeId: challenge.id,
+                                            detail: 'signed_out',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
                                     await context.router.push(AiTabRoute(challengeSeed: challenge.seed));
                                     if (mounted) unawaited(_cubit.load(widget.challengeId));
                                   },
@@ -292,7 +332,18 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                       values: const [ChallengeSort.top, ChallengeSort.newest],
                       selected: state.sort,
                       labelOf: (sort) => sort == ChallengeSort.top ? l10n.challengeTop : l10n.challengeNew,
-                      onChanged: (sort) => _cubit.load(widget.challengeId, sort: sort),
+                      onChanged: (sort) {
+                        unawaited(
+                          analytics.track(
+                            ChallengeActionEvent(
+                              action: 'sort_changed',
+                              challengeId: widget.challengeId,
+                              detail: sort.name,
+                            ),
+                          ),
+                        );
+                        _cubit.load(widget.challengeId, sort: sort);
+                      },
                     ),
                     const SizedBox(height: PrismSpace.md),
                   ],
@@ -315,7 +366,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                           key: ValueKey(last.id),
                           challenge: last,
                           load: () => _cubit.topEntries(last.id),
-                          onOpen: _open,
+                          onOpen: (entries, index) => _open(last.id, entries, index),
                         ),
                       SizedBox(
                         height: 240,
@@ -342,7 +393,12 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                                       ? l10n.challengeWaiting
                                       : l10n.challengeClosed
                                 : l10n.challengeWinner(past.winner!.creatorName),
-                            onTap: () => context.router.push(WeeklyChallengeRoute(challengeId: past.id)),
+                            onTap: () {
+                              unawaited(
+                                analytics.track(ChallengeActionEvent(action: 'past_tapped', challengeId: past.id)),
+                              );
+                              context.router.push(WeeklyChallengeRoute(challengeId: past.id));
+                            },
                           ),
                       ],
                     ),
@@ -389,7 +445,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             InkWell(
               onTap: () {
                 PrismHaptics.tap();
-                unawaited(_open(entries, index));
+                unawaited(_open(widget.challengeId, entries, index));
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
@@ -407,7 +463,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             ),
           PrismRow(
             padding: const EdgeInsets.symmetric(vertical: PrismSpace.xs),
-            onTap: () => _open(entries, index),
+            onTap: () => _open(widget.challengeId, entries, index),
             title: entry.title.isEmpty ? entry.creatorName : entry.title,
             subtitle: entry.creatorName,
           ),

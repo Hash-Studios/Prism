@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -53,6 +55,12 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
   Future<void> _onPurchase(_PurchaseRequested event, Emitter<ShopState> emit) async {
     final ShopItem? item = shopItem(event.itemId);
     if (item == null || state.loadingItemId != null) return;
+    final Stopwatch timer = Stopwatch()..start();
+    unawaited(
+      analytics.track(
+        ShopActionEvent(action: 'purchase_attempt', itemId: item.id, itemKind: item.kind.name, balance: state.balance),
+      ),
+    );
     emit(state.copyWith(loadingItemId: item.id));
     ShopPurchaseResult result;
     try {
@@ -61,7 +69,28 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
       result = const ShopPurchaseResult(ShopPurchaseOutcome.failed);
     }
     if (result.outcome == ShopPurchaseOutcome.purchased && item.rankReward == null) {
-      analytics.track(ShopItemPurchasedEvent(itemId: item.id, price: shopPriceFor(item)));
+      analytics.track(
+        ShopItemPurchasedEvent(
+          itemId: item.id,
+          price: shopPriceFor(item),
+          itemKind: item.kind.name,
+          isFoundersSale: item.founders,
+          isPremium: state.premium,
+          durationMs: timer.elapsedMilliseconds,
+        ),
+      );
+    } else if (result.outcome != ShopPurchaseOutcome.purchased) {
+      unawaited(
+        analytics.track(
+          ShopActionEvent(
+            action: 'purchase_refused',
+            itemId: item.id,
+            itemKind: item.kind.name,
+            reason: result.outcome.name,
+            balance: state.balance,
+          ),
+        ),
+      );
     }
     emit(_snapshot().copyWith(loadingItemId: null, notice: _purchaseNotice(item, result.outcome)));
   }
@@ -98,7 +127,24 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
       done = false;
     }
     if (done) {
-      analytics.track(CosmeticEquippedEvent(slot: slot.name, itemId: event.equip ? item.id : null));
+      analytics.track(
+        CosmeticEquippedEvent(
+          slot: slot.name,
+          itemId: event.equip ? item.id : null,
+          action: event.equip ? 'equip' : 'unequip',
+        ),
+      );
+    } else {
+      unawaited(
+        analytics.track(
+          ShopActionEvent(
+            action: 'equip_failed',
+            itemId: item.id,
+            itemKind: item.kind.name,
+            reason: event.equip ? 'equip' : 'unequip',
+          ),
+        ),
+      );
     }
     emit(
       _snapshot().copyWith(

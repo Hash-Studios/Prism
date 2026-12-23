@@ -21,7 +21,14 @@ class RemixActionButton extends StatelessWidget {
       isLoading: false,
       onTap: () {
         PrismHaptics.tap();
-        analytics.track(RemixTappedEvent(sourceWallType: seed.sourceType));
+        analytics.track(
+          RemixTappedEvent(
+            sourceWallType: seed.sourceType,
+            originalWallId: seed.wallDocId,
+            style: seed.style?.apiValue,
+            model: seed.model,
+          ),
+        );
         context.router.root.push(AiTabRoute(remixSeed: seed));
       },
       child: const Icon(Icons.auto_awesome_rounded),

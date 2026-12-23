@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/daily_flow/data/coins_daily_moment_repository.dart';
@@ -98,7 +100,10 @@ class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with Widget
                 PrismButton(
                   label: context.l10n.dailyMomentResume,
                   maxLines: null,
-                  onPressed: () => unawaited(showDailyMoment(context)),
+                  onPressed: () {
+                    unawaited(analytics.track(const DailyMomentActionEvent(action: 'today_card_resume')));
+                    unawaited(showDailyMoment(context));
+                  },
                 ),
               ],
             ],

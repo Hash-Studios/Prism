@@ -2569,7 +2569,7 @@ class CoinsService with WidgetsBindingObserver {
       status: fromCache ? CreatorProgressStatus.cached : CreatorProgressStatus.loaded,
     );
     _spinDay = SpinDay.fromMap(data['spinWheel']);
-    questsNotifier.value = QuestState.fromMap(data['quests']);
+    _setQuests(QuestState.fromMap(data['quests']));
     final Object? rawOwned = toJsonMap(data['inventory'])['owned'];
     final Set<String> owned = rawOwned is List
         ? rawOwned.whereType<String>().toSet()
@@ -2778,8 +2778,10 @@ class CoinsService with WidgetsBindingObserver {
     final QuestItem? bonus = quests?.bonus;
     if (quests == null || bonus == null || bonus.event != event || bonus.claimed) return;
     if (quests.dayKey != economyDayKey(DateTime.now())) return;
-    questsNotifier.value = quests.withBonus(
-      QuestItem(id: bonus.id, event: bonus.event, target: bonus.target, progress: bonus.target, claimed: true),
+    _setQuests(
+      quests.withBonus(
+        QuestItem(id: bonus.id, event: bonus.event, target: bonus.target, progress: bonus.target, claimed: true),
+      ),
     );
   }
 
@@ -2936,18 +2938,90 @@ class CoinsService with WidgetsBindingObserver {
     return reply;
   }
 
+  void _setQuests(QuestState? next) {
+    final QuestState? prev = questsNotifier.value;
+    questsNotifier.value = next;
+    _trackQuestProgressDiff(prev, next);
+  }
+
+  void _trackQuestProgressDiff(QuestState? prev, QuestState? next) {
+    if (prev == null || next == null) return;
+    if (prev.dayKey == next.dayKey) {
+      final Map<String, QuestItem> prevDaily = <String, QuestItem>{for (final QuestItem q in prev.items) q.id: q};
+      for (final QuestItem q in next.items) {
+        final QuestItem? before = prevDaily[q.id];
+        if (before != null && q.progress > before.progress) {
+          unawaited(
+            analytics.track(
+              QuestProgressedEvent(
+                questId: q.id,
+                event: q.event.wireValue,
+                scope: 'daily',
+                progress: q.progress,
+                target: q.target,
+              ),
+            ),
+          );
+        }
+      }
+      final QuestItem? prevBonus = prev.bonus;
+      final QuestItem? nextBonus = next.bonus;
+      if (prevBonus != null &&
+          nextBonus != null &&
+          prevBonus.id == nextBonus.id &&
+          nextBonus.progress > prevBonus.progress) {
+        unawaited(
+          analytics.track(
+            QuestProgressedEvent(
+              questId: nextBonus.id,
+              event: nextBonus.event.wireValue,
+              scope: 'bonus',
+              progress: nextBonus.progress,
+              target: nextBonus.target,
+            ),
+          ),
+        );
+      }
+    }
+    final bool sameWeek = prev.weekKey.isEmpty || next.weekKey.isEmpty || prev.weekKey == next.weekKey;
+    final QuestItem? prevWeekly = prev.weekly;
+    final QuestItem? nextWeekly = next.weekly;
+    if (sameWeek &&
+        prevWeekly != null &&
+        nextWeekly != null &&
+        prevWeekly.id == nextWeekly.id &&
+        nextWeekly.progress > prevWeekly.progress) {
+      unawaited(
+        analytics.track(
+          QuestProgressedEvent(
+            questId: nextWeekly.id,
+            event: nextWeekly.event.wireValue,
+            scope: 'weekly',
+            progress: nextWeekly.progress,
+            target: nextWeekly.target,
+          ),
+        ),
+      );
+    }
+  }
+
   void _applyQuestReply(Map<String, dynamic> data) {
     final int? rev = parseInt(data['rev']);
     if (rev != null && rev < _economyRev) return;
     if (rev != null) _economyRev = rev;
-    if (data.containsKey('quests')) questsNotifier.value = QuestState.fromMap(data['quests']);
+    if (data.containsKey('quests')) _setQuests(QuestState.fromMap(data['quests']));
   }
+
+  /// Syncs quests with the server and returns whether the server reply succeeded. Never throws.
+  Future<bool> refreshQuests() async => (await _progressQuest(null)).ok;
 
   /// Reports a quest [event] (null syncs only) and refreshes [questsNotifier]. Paid items land in
   /// [questAwardsNotifier]. Never throws. Only [QuestEvent.clientReported] events are sent; the server counts the rest.
-  Future<QuestState?> progressQuest(QuestEvent? event) async {
-    if (!_canMutateCoins()) return null;
-    if (event != null && !event.clientReported) return questsNotifier.value;
+  Future<QuestState?> progressQuest(QuestEvent? event) async => (await _progressQuest(event)).quests;
+
+  Future<({QuestState? quests, bool ok})> _progressQuest(QuestEvent? event) async {
+    if (!_canMutateCoins()) return (quests: null, ok: false);
+    if (event != null && !event.clientReported) return (quests: questsNotifier.value, ok: true);
     final String userId = app_state.prismUser.id;
     final int generation = _economySessionGeneration;
     _ensureEconomyUser(userId);
@@ -2958,8 +3032,8 @@ class CoinsService with WidgetsBindingObserver {
       sourceTag: 'coins.quests.progress',
       timeout: const Duration(seconds: 10),
     );
-    if (!_isCurrentOwner(userId, generation)) return null;
-    if (reply == null || reply.errorCode != null) return questsNotifier.value;
+    if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
+    if (reply == null || reply.errorCode != null) return (quests: questsNotifier.value, ok: false);
     bool stale = reply.stale || _staleEconomyReply(reply.data);
     if (!stale && event != null && reply.success) {
       final String? dayKey = toJsonMap(reply.data['quests'])['dayKey'] as String?;
@@ -2970,13 +3044,13 @@ class CoinsService with WidgetsBindingObserver {
           logCoinError(sourceTag: 'coins.quests.mark', error: error, stackTrace: stackTrace);
         }
       }
-      if (!_isCurrentOwner(userId, generation)) return null;
+      if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
     }
     if (!stale && reply.success && reply.data.containsKey('quests')) _economyMutationGeneration++;
     if (!stale) _applyQuestReply(reply.data);
     if (!stale && reply.data.containsKey('quests')) {
       await _persistEconomy(userId, <String, dynamic>{'rev': _economyRev, 'quests': reply.data['quests']});
-      if (!_isCurrentOwner(userId, generation)) return null;
+      if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
       stale = _staleEconomyReply(reply.data);
     }
     final Object? rawAwards = reply.data['awarded'];
@@ -2997,7 +3071,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       if (stale) unawaited(reconcileRankRewards());
     }
-    return questsNotifier.value;
+    return (quests: questsNotifier.value, ok: reply.success);
   }
 
   /// Fire-and-forget quest report for UI code. A no-op for guests and for events the server counts itself.
@@ -3576,6 +3650,7 @@ class CoinsService with WidgetsBindingObserver {
         closesAt: closesAt,
         weekKey: weekKey,
         reason: reason,
+        cost: reply.changed ? -reply.delta : null,
       );
     }
     return DrawTicketResult(

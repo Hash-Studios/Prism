@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -92,7 +94,10 @@ class _PlaceDropsSectionState extends State<PlaceDropsSection> {
             child: PressScale(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => context.router.push(PlaceRoute(source: 'drops')),
+                onTap: () {
+                  unawaited(analytics.track(PlaceActionEvent(action: 'drops_card_tapped', weekKey: canvas.weekKey)));
+                  context.router.push(PlaceRoute(source: 'drops'));
+                },
                 child: ExcludeSemantics(
                   child: SizedBox(
                     width: _tileWidth,

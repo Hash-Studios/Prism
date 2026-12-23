@@ -12,6 +12,7 @@ Future<void> showChestOdds(BuildContext context, List<WheelSegment> slots) {
   final List<ChestOddsGroup> groups = chestOddsByTier(slots);
   return showPrismSheet<void>(
     context,
+    routeName: 'chest_odds_sheet',
     builder: (BuildContext sheetContext) => PrismSheetBody(
       title: context.l10n.economyOddsTitle,
       message: context.l10n.economyEveryChestPays,

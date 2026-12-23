@@ -112,10 +112,10 @@ void main() {
     expect(result.data?.loadingAd, false);
     expect(result.data?.adLoaded, false);
     expect(nativeMethods, isEmpty);
-    expect(analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'consent',
-    });
+    expect(
+      analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'consent')),
+    );
   });
 
   testWidgets('rewarded request waits for tracking before initializing or loading', (tester) async {
@@ -178,10 +178,10 @@ void main() {
     expect(result.isFailure, true);
     expect(result.failure, isA<ValidationFailure>());
     expect(result.failure?.message, 'Rewarded ad is not loaded');
-    expect(analytics.events.whereType<AdShowResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'not_loaded',
-    });
+    expect(
+      analytics.events.whereType<AdShowResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'not_loaded')),
+    );
   });
 
   testWidgets('concurrent preloads share the final loaded result', (tester) async {
@@ -522,10 +522,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(result?.failure, isA<NetworkFailure>());
     expect(result?.failure?.message, 'Timed out while loading rewarded ad');
-    expect(analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'timeout',
-    });
+    expect(
+      analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'timeout')),
+    );
     consent(false);
     final retry = await repository.createRewardedAd();
     expect(retry.data?.loadingAd, false);

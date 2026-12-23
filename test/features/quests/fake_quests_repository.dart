@@ -14,6 +14,7 @@ class FakeQuestsRepository implements QuestsRepository {
   final ValueNotifier<List<QuestAward>> awards = ValueNotifier<List<QuestAward>>(const <QuestAward>[]);
   int refreshes = 0;
   int consumed = 0;
+  bool refreshOk = true;
 
   @override
   Stream<QuestState?> watchQuests() => _watch(quests);
@@ -22,7 +23,10 @@ class FakeQuestsRepository implements QuestsRepository {
   Stream<List<QuestAward>> watchAwards() => _watch(awards);
 
   @override
-  Future<void> refresh() async => refreshes++;
+  Future<bool> refresh() async {
+    refreshes++;
+    return refreshOk;
+  }
 
   @override
   void consumeAwards() {

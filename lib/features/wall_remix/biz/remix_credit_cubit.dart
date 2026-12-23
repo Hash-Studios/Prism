@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -53,6 +57,7 @@ class RemixCreditCubit extends Cubit<RemixCreditState> {
     } catch (error, stackTrace) {
       if (isClosed || loadVersion != _loadVersion) return;
       logger.w('[RemixCreditCubit] load failed for $remixOfDocId', error: error, stackTrace: stackTrace);
+      unawaited(analytics.track(RemixLoadFailedEvent(surface: 'credit', originalWallId: remixOfDocId)));
       emit(const RemixCreditHidden());
     }
   }

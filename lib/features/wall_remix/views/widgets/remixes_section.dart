@@ -63,9 +63,17 @@ class _RemixesSectionState extends State<RemixesSection> {
     super.dispose();
   }
 
+  String get _originalWallId {
+    final String docId = widget.original.firestoreDocumentId?.trim() ?? '';
+    return docId.isNotEmpty ? docId : widget.original.id;
+  }
+
   void _open(BuildContext context, List<PrismWallpaper> visible, int index) {
     final PrismWallpaper wall = visible[index];
     PrismHaptics.tap();
+    unawaited(
+      analytics.track(RemixTileTappedEvent(originalWallId: _originalWallId, remixWallId: wall.id, position: index)),
+    );
     unawaited(
       context.router.push(
         WallpaperDetailRoute(
@@ -92,9 +100,11 @@ class _RemixesSectionState extends State<RemixesSection> {
     return BlocConsumer<RemixesCubit, RemixesState>(
       bloc: _cubit,
       listener: (context, state) {
-        if (state case RemixesLoaded(:final remixes) when !_tracked) {
+        if (state case RemixesLoaded(:final remixes, :final total) when !_tracked) {
           _tracked = true;
-          analytics.track(RemixesGridOpenedEvent(count: remixes.length));
+          analytics.track(
+            RemixesGridOpenedEvent(count: remixes.length, originalWallId: _originalWallId, totalCount: total),
+          );
         }
       },
       builder: (context, state) {

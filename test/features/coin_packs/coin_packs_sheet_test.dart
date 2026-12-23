@@ -155,6 +155,18 @@ void main() {
     expect(analytics.events.whereType<CoinPackViewedEvent>(), hasLength(1));
   });
 
+  testWidgets('a granted purchase records the coins the server gave', (WidgetTester tester) async {
+    final _FakeGateway gateway = _FakeGateway();
+    await _pumpSheet(tester, gateway);
+
+    await _tapPack(tester, 'prism_coins_300');
+    gateway.finish(const CoinPackGranted(coins: 400, balance: 500));
+    await tester.pump();
+    await tester.pump();
+
+    expect(analytics.events.whereType<CoinPackPurchasedEvent>().single.coins, 400);
+  });
+
   testWidgets('cancelled purchase returns to the list with no error', (WidgetTester tester) async {
     final _FakeGateway gateway = _FakeGateway();
     await _pumpSheet(tester, gateway);

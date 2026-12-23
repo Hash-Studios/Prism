@@ -13,6 +13,7 @@ Future<AiStylePreset?> showAiStyleSheet(BuildContext context, {required AiStyleP
   final AppLocalizations l10n = AppLocalizations.of(context);
   return showPrismSheet<AiStylePreset>(
     context,
+    routeName: 'ai_style_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.large],
     builder: (BuildContext sheetContext) => PrismSheetBody(
       title: l10n.economyAiStyleSheetTitle,

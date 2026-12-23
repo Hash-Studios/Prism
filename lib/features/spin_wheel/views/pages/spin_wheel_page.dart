@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
@@ -95,6 +98,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
   _Stage _stage = _Stage.idle;
   SpinWon? _won;
   int? _winner;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  int _spinsCount = 0;
 
   /// The server said the balance is short, whatever the page shows, until the balance changes.
   bool _shortOverride = false;
@@ -114,6 +119,18 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     _balanceSource = widget.balance ?? CoinsService.instance.balanceNotifier;
     _status = _statusSource.value;
     _balance = _balanceSource.value;
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(
+      analytics.track(
+        SpinWheelViewedEvent(
+          freeAvailable: _status.freeSpinAvailable,
+          spinsLeft: _status.paidSpinsLeft + (_status.freeSpinAvailable ? 1 : 0),
+          balance: _balance,
+        ),
+      ),
+    );
     _statusSource.addListener(_onStatusChanged);
     _balanceSource.addListener(_onBalanceChanged);
     _machine = WheelMachineController(
@@ -128,6 +145,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // A sheet or the paywall over the wheel does not count as time on this page.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
     final bool reduce = context.reduceMotion;
     _machine.setReduceMotion(reduce: reduce);
     if (reduce) {
@@ -139,6 +158,9 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(analytics.track(SpinWheelSessionEndEvent(durationMs: durationMs, spinsCount: _spinsCount)));
     _statusSource.removeListener(_onStatusChanged);
     _balanceSource.removeListener(_onBalanceChanged);
     _deltaTimer?.cancel();
@@ -175,13 +197,26 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
         return;
       case SpinAction.getCoins:
         PrismHaptics.tap();
+        unawaited(
+          analytics.track(
+            SpinWheelActionEvent(action: 'get_coins', free: false, cost: _status.price, reason: 'insufficient_balance'),
+          ),
+        );
         unawaited(_getCoins());
         return;
       case SpinAction.spin:
         break;
     }
     PrismHaptics.tap();
+    final bool isSpinAgain = _stage == _Stage.landed;
+    final bool isFree = _status.freeSpinAvailable;
     final int cost = _status.nextCost;
+    final Stopwatch spinTimer = Stopwatch()..start();
+    unawaited(
+      analytics.track(
+        SpinWheelActionEvent(action: isSpinAgain ? 'spin_again' : 'spin_attempt', free: isFree, cost: cost),
+      ),
+    );
     final int before = _balance;
     _deltaTimer?.cancel();
     _dim.value = 0;
@@ -198,15 +233,17 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     } on Object {
       result = const SpinFailed('error');
     }
+    final int latencyMs = spinTimer.elapsedMilliseconds;
     if (!mounted) return;
     switch (result) {
       case final SpinWon won:
+        _spinsCount++;
         _onWon(won);
       case final SpinRefused refused:
-        _afterStop = () => _onRefused(refused);
+        _afterStop = () => _onRefused(refused, durationMs: latencyMs);
         _machine.stop();
       case SpinFailed():
-        _afterStop = () => _onFailed(before);
+        _afterStop = () => _onFailed(before, durationMs: latencyMs);
         _machine.stop();
     }
   }
@@ -261,7 +298,10 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     after?.call();
   }
 
-  void _onRefused(SpinRefused result) {
+  void _onRefused(SpinRefused result, {int? durationMs}) {
+    unawaited(
+      analytics.track(SpinWheelActionEvent(action: 'refused', reason: result.refusal.name, durationMs: durationMs)),
+    );
     setState(() {
       _stage = _Stage.idle;
       _status = result.status;
@@ -274,7 +314,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
     }
   }
 
-  void _onFailed(int before) {
+  void _onFailed(int before, {int? durationMs}) {
+    unawaited(analytics.track(SpinWheelActionEvent(action: 'failed', reason: 'error', durationMs: durationMs)));
     setState(() {
       _stage = _Stage.idle;
       _balance = before;
@@ -292,6 +333,7 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
   );
 
   void _openPaywall() {
+    unawaited(analytics.track(const SpinWheelActionEvent(action: 'pro_upsell')));
     unawaited(
       PaywallOrchestrator.instance.presentOrRequireSignIn(
         context,
@@ -438,7 +480,12 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
             ),
           ),
           const SizedBox(height: PrismSpace.sm),
-          OddsPill(onTap: () => unawaited(showWheelOdds(context, _segments))),
+          OddsPill(
+            onTap: () {
+              unawaited(analytics.track(const SpinWheelActionEvent(action: 'odds_opened')));
+              unawaited(showWheelOdds(context, _segments));
+            },
+          ),
           const SizedBox(height: PrismSpace.xxs),
           Text(spinsLeftCaption(context.l10n, _status), style: PrismTextStyles.caption(context)),
           if (!pro) ...<Widget>[

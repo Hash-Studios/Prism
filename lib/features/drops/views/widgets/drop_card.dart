@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -23,9 +25,10 @@ class DropCard extends StatefulWidget {
 }
 
 class _DropCardState extends State<DropCard> {
-  // DropCard never displays the vault; skip loading up to 52 past drop documents.
+  // DropCard never displays the vault and must not inflate DropViewedEvent on RewardsPage.
   late final DropsBloc _bloc = getIt<DropsBloc>()
     ..disableVault()
+    ..disableViewTracking()
     ..add(const DropsEvent.started());
 
   @override
@@ -46,8 +49,15 @@ class _DropCardState extends State<DropCard> {
   }
 }
 
-class DropCardView extends StatelessWidget {
+class DropCardView extends StatefulWidget {
   const DropCardView({super.key});
+
+  @override
+  State<DropCardView> createState() => _DropCardViewState();
+}
+
+class _DropCardViewState extends State<DropCardView> {
+  String? _viewedWeek;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +65,10 @@ class DropCardView extends StatelessWidget {
       builder: (context, state) {
         final DropEntity? drop = state.drop;
         if (drop == null || !state.isLive) return const SizedBox.shrink();
+        if (_viewedWeek != drop.weekKey) {
+          _viewedWeek = drop.weekKey;
+          unawaited(analytics.track(DropActionEvent(action: 'card_viewed', weekKey: drop.weekKey)));
+        }
         final AppLocalizations l10n = context.l10n;
         return Padding(
           padding: const EdgeInsets.only(bottom: PrismSpace.sm),
@@ -67,6 +81,7 @@ class DropCardView extends StatelessWidget {
             ),
             onTap: () {
               PrismHaptics.tap();
+              unawaited(analytics.track(DropActionEvent(action: 'card_tapped', weekKey: drop.weekKey)));
               unawaited(context.router.push(const DropsRoute()));
             },
             child: Row(

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -24,7 +28,9 @@ class DropsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<DropsBloc>(
-      create: (_) => getIt<DropsBloc>()..add(const DropsEvent.started()),
+      create: (_) => getIt<DropsBloc>()
+        ..setSurface('drops_page')
+        ..add(const DropsEvent.started()),
       child: const _DropsView(),
     );
   }
@@ -62,7 +68,10 @@ class _DropsView extends StatelessWidget {
                 title: context.l10n.economyDropLoadFailed,
                 body: context.l10n.errorNetwork,
                 actionLabel: context.l10n.actionRetry,
-                onAction: () => context.read<DropsBloc>().add(const DropsEvent.refreshed()),
+                onAction: () {
+                  unawaited(analytics.track(const DropActionEvent(action: 'retry')));
+                  context.read<DropsBloc>().add(const DropsEvent.refreshed());
+                },
               );
             }
             return _DropsBody(state: state);

@@ -111,9 +111,11 @@ class _CollectionsGridState extends State<CollectionsGrid> {
     bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
-      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.wallpaperPremiumCollection,
       cost: CoinPolicy.premiumPreview24h,
+      action: CoinSpendAction.premiumPreview24h,
+      sourceTag: 'coins.preview.low_balance_nudge.collections_grid',
+      onGetCoins: () => tappedGetCoins = true,
       message: (missing) => missing > 0
           ? context.l10n.wallpaperPreviewUnlockCostMissing(CoinPolicy.premiumPreview24h, missing)
           : context.l10n.wallpaperPreviewUnlockCost(CoinPolicy.premiumPreview24h),

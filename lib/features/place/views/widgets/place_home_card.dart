@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
@@ -31,6 +34,7 @@ class PlaceHomeCard extends StatelessWidget {
         subtitle: context.l10n.placeHomeSubtitle,
         onTap: () {
           PrismHaptics.tap();
+          unawaited(analytics.track(PlaceActionEvent(action: 'home_card_tapped', weekKey: canvas.weekKey)));
           context.router.push(PlaceRoute(source: 'home'));
         },
       ),

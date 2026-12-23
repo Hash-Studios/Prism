@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_transaction_entry.dart';
 import 'package:Prism/core/coins/coin_transaction_label.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -101,6 +105,7 @@ class _RewardsActivitySectionState extends State<RewardsActivitySection> {
   }
 
   void _openHistory() {
+    unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'activity', cta: 'coin_history')));
     final VoidCallback? override = widget.onSeeAll;
     if (override != null) {
       override();

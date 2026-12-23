@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
@@ -70,35 +74,63 @@ CoinPackOutcomeValue _outcomeOf(CoinPackPurchaseResult result) => switch (result
 class _CoinPacksSheetState extends State<CoinPacksSheet> {
   _Phase _phase = const _Loading();
   bool _viewTracked = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     _load();
   }
 
+  @override
+  void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    if (_phase is! _Granted && _phase is! _Pending) {
+      unawaited(
+        analytics.track(CoinPacksActionEvent(action: 'dismissed', source: widget.source, durationMs: durationMs)),
+      );
+    }
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final Stopwatch timer = Stopwatch()..start();
     try {
       final List<CoinPack> packs = await widget.gateway.loadPacks();
       if (!mounted) return;
-      _trackViewed(packs.length);
+      _trackViewed(packs.length, loadFailed: false, loadDurationMs: timer.elapsedMilliseconds);
       setState(() => _phase = _Ready(packs));
     } catch (_) {
       if (!mounted) return;
-      _trackViewed(0);
+      _trackViewed(0, loadFailed: true, loadDurationMs: timer.elapsedMilliseconds);
       setState(() => _phase = const _LoadFailed());
     }
   }
 
-  void _retry() {
+  void _retry({bool fromOfferChanged = false}) {
+    if (!fromOfferChanged) {
+      unawaited(analytics.track(CoinPacksActionEvent(action: 'retry', source: widget.source)));
+    }
     setState(() => _phase = const _Loading());
     _load();
   }
 
-  void _trackViewed(int packCount) {
+  void _trackViewed(int packCount, {required bool loadFailed, required int loadDurationMs}) {
     if (_viewTracked) return;
     _viewTracked = true;
-    analytics.track(CoinPackViewedEvent(source: widget.source, packCount: packCount));
+    analytics.track(
+      CoinPackViewedEvent(
+        source: widget.source,
+        packCount: packCount,
+        loadFailed: loadFailed,
+        loadDurationMs: loadDurationMs,
+        balance: CoinsService.instance.balanceNotifier.value,
+      ),
+    );
   }
 
   Future<void> _buy(CoinPack pack) async {
@@ -108,7 +140,16 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
     setState(() => _phase = _Purchasing(packs, pack.productId));
     final String source = widget.source;
     final String owner = app_state.prismUser.id;
-    analytics.track(CoinPackPurchaseStartedEvent(pack: pack.productId, source: source));
+    final Stopwatch buyTimer = Stopwatch()..start();
+    analytics.track(
+      CoinPackPurchaseStartedEvent(
+        pack: pack.productId,
+        source: source,
+        coins: pack.coins,
+        bonusPercent: pack.bonusPercent,
+        price: pack.priceString,
+      ),
+    );
     final CoinPackPurchaseResult result = await widget.gateway.buy(
       pack,
       onVerifying: () {
@@ -119,11 +160,25 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
       },
     );
     if (app_state.prismUser.id == owner) {
-      analytics.track(CoinPackPurchasedEvent(pack: pack.productId, outcome: _outcomeOf(result), source: source));
+      final String? failureReason = switch (result) {
+        final CoinPackFailed failed => failed.reason,
+        _ => null,
+      };
+      analytics.track(
+        CoinPackPurchasedEvent(
+          pack: pack.productId,
+          outcome: _outcomeOf(result),
+          source: source,
+          failureReason: failureReason,
+          durationMs: buyTimer.elapsedMilliseconds,
+          coins: result is CoinPackGranted ? result.coins : pack.coins,
+        ),
+      );
     }
     if (!mounted) return;
     if (result case CoinPackFailed(reason: 'offer_changed')) {
-      _retry();
+      unawaited(analytics.track(CoinPacksActionEvent(action: 'offer_changed', source: source)));
+      _retry(fromOfferChanged: true);
       return;
     }
     setState(() {
@@ -178,6 +233,7 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
             expand: true,
             variant: PrismButtonVariant.ghost,
             onPressed: () {
+              unawaited(analytics.track(CoinPacksActionEvent(action: 'earn_in_rewards', source: widget.source)));
               final StackRouter router = context.router;
               Navigator.of(context).pop();
               router.pushPath('/rewards');

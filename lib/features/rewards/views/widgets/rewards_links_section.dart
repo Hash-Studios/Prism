@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -25,6 +29,7 @@ class RewardsLinksSection extends StatelessWidget {
               subtitle: context.l10n.economyWeeklyXpFriendsEveryone,
               onTap: () {
                 PrismHaptics.tap();
+                unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'links', cta: 'leaderboard')));
                 context.router.root.push(const LeaderboardRoute());
               },
             ),
@@ -35,6 +40,7 @@ class RewardsLinksSection extends StatelessWidget {
                 subtitle: context.l10n.economyDrawTicketCost(CoinPolicy.drawTicket),
                 onTap: () {
                   PrismHaptics.tap();
+                  unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'links', cta: 'draw')));
                   context.router.root.push(const DrawRoute());
                 },
               ),

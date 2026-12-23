@@ -13,7 +13,11 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 
 Future<void> showStreakDetails(BuildContext context, {VoidCallback? onEarnCoins}) async {
-  final bool? earnCoins = await showPrismSheet<bool>(context, builder: (_) => const StreakDetails());
+  final bool? earnCoins = await showPrismSheet<bool>(
+    context,
+    routeName: 'streak_details_sheet',
+    builder: (_) => const StreakDetails(),
+  );
   if (earnCoins == true) onEarnCoins?.call();
 }
 
@@ -47,7 +51,20 @@ class _StreakDetailsState extends State<StreakDetails> {
         _offer = offer;
         _loadFailed = false;
       });
-      if (offer != null) unawaited(analytics.track(StreakRescueOfferedEvent(streakCount: offer.count)));
+      if (offer != null) {
+        final int balance = CoinsService.instance.balanceNotifier.value;
+        unawaited(
+          analytics.track(
+            StreakRescueOfferedEvent(
+              streakCount: offer.count,
+              surface: 'streak_details',
+              cost: kStreakRescueCost,
+              balance: balance,
+              canAfford: balance >= kStreakRescueCost,
+            ),
+          ),
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
     }
@@ -56,6 +73,15 @@ class _StreakDetailsState extends State<StreakDetails> {
   Future<void> _restore() async {
     if (_busy) return;
     if (CoinsService.instance.balanceNotifier.value < kStreakRescueCost) {
+      unawaited(
+        analytics.track(
+          StreakRescueUsedEvent(
+            result: 'insufficientBalance',
+            reason: 'client_short_balance',
+            streakCount: _offer?.count,
+          ),
+        ),
+      );
       if (CoinPacksFlag.available) {
         showCoinPacksSheet(context, source: 'streak_rescue');
         return;

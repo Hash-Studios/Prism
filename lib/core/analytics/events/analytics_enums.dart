@@ -920,6 +920,35 @@ enum WatchSetStepValue {
   String get wireValue => _snakeCase(name);
 }
 
+enum PremiumCtaValue {
+  upgrade,
+  restore,
+  terms,
+  privacy,
+  manage,
+  startTrial,
+  seeAllPlans,
+  close;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum GetCoinsChoiceValue {
+  watchAd,
+  buyCoins,
+  dismiss;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum RedownloadChoiceValue {
+  open,
+  again,
+  dismiss;
+
+  String get wireValue => _snakeCase(name);
+}
+
 String _snakeCase(String name) => name.replaceAllMapped(RegExp('[A-Z]'), (Match m) => '_${m[0]!.toLowerCase()}');
 
 PaywallResultValue paywallResultValueFromSdkName(String rawResult) {

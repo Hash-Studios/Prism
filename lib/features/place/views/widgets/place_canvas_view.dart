@@ -20,6 +20,7 @@ class PlaceCanvasView extends StatefulWidget {
     this.selectingArea = false,
     this.area,
     this.onArea,
+    this.onInteraction,
   });
 
   /// Palette index per pixel, y * 90 + x.
@@ -32,6 +33,7 @@ class PlaceCanvasView extends StatefulWidget {
   final bool selectingArea;
   final PlaceArea? area;
   final ValueChanged<PlaceArea>? onArea;
+  final VoidCallback? onInteraction;
 
   @override
   State<PlaceCanvasView> createState() => _PlaceCanvasViewState();
@@ -40,6 +42,7 @@ class PlaceCanvasView extends StatefulWidget {
 class _PlaceCanvasViewState extends State<PlaceCanvasView> {
   ui.Image? _image;
   final TransformationController _zoom = TransformationController();
+  double _scaleBeforeInteraction = 1;
   int _generation = 0;
   ({int x, int y})? _dragStart;
 
@@ -139,6 +142,13 @@ class _PlaceCanvasViewState extends State<PlaceCanvasView> {
               panEnabled: !widget.selectingArea,
               scaleEnabled: !widget.selectingArea,
               boundaryMargin: EdgeInsets.all(cell * 8),
+              onInteractionStart: (_) => _scaleBeforeInteraction = _zoom.value.getMaxScaleOnAxis(),
+              onInteractionEnd: (_) {
+                final double after = _zoom.value.getMaxScaleOnAxis();
+                if ((after - _scaleBeforeInteraction).abs() > 0.01) {
+                  widget.onInteraction?.call();
+                }
+              },
               child: SizedBox.fromSize(size: size, child: canvas),
             ),
           ),

@@ -484,9 +484,11 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
-      onGetCoins: () => tappedGetCoins = true,
       title: context.l10n.wallpaperFilterNeedCoins,
       cost: CoinPolicy.premiumFilter,
+      action: CoinSpendAction.premiumFilter,
+      sourceTag: 'coins.filter.insufficient_balance_nudge',
+      onGetCoins: () => tappedGetCoins = true,
       message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
       options: [
         CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),

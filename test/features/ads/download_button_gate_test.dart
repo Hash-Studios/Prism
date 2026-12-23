@@ -1080,6 +1080,43 @@ void main() {
       expect(request.link, retained.path);
     });
 
+    testWidgets('restoring a local original from the Saved sheet is recorded as free', (tester) async {
+      signInAgain();
+      // An earlier row for the same file name would make the saved file ambiguous.
+      await getIt<SettingsLocalDataSource>().delete('downloaded_walls_v1');
+      final OfflineAssetStore assets = (await tester.runAsync(
+        () async => OfflineAssetStore(directory: Directory('${tempDir.path}/offline')),
+      ))!;
+      OfflineAssetStore.testOverride = assets;
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      final File cached = await fixtureImage(tester, 'cached-restore.png');
+      await tester.runAsync(() => assets.retain(_link, file: cached));
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        await index.clearOwner(app_state.prismUser.id);
+        await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(
+        link: _link,
+        id: 'wall-1',
+        source: WallpaperSource.wallhaven,
+        ownerId: app_state.prismUser.id,
+      );
+      downloadsOnDisk = <String>[(File('${tempDir.path}/sunset.jpg')..writeAsStringSync('x')).path];
+      CoinsService.instance.isLinkDownloaded = (link) => link == _link;
+
+      await pump(tester);
+      await tapSave(tester);
+      await pumpUntil(tester, () => find.text('Save local copy').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Save local copy'));
+      await settle(tester);
+
+      expect(fakeAnalytics.events.whereType<RedownloadSheetChoiceEvent>().single.isFree, isTrue);
+      expect(spendCalls, isEmpty);
+    });
+
     testWidgets('a same-basename URL is charged despite another URL acquired by this owner', (tester) async {
       signInAgain();
       const String otherUrl = 'https://other.example/walls/sunset.jpg';

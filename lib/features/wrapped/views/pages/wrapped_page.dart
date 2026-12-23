@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -81,7 +82,7 @@ class _PrismWrappedPageState extends State<PrismWrappedPage> {
   void _leave() {
     if (!mounted || _notEligibleHandled) return;
     _notEligibleHandled = true;
-    analytics.track(WrappedNotEligibleEvent(source: widget.source));
+    analytics.track(WrappedNotEligibleEvent(source: widget.source, isGuest: _uid.isEmpty));
     toasts.info(context.l10n.wrappedNotEligible);
     unawaited(Navigator.of(context).maybePop());
   }
@@ -94,8 +95,15 @@ class _PrismWrappedPageState extends State<PrismWrappedPage> {
         backgroundColor: WrappedCardStyle.backdrop,
         body: BlocConsumer<WrappedBloc, WrappedState>(
           bloc: _bloc,
-          listenWhen: (_, state) => state is WrappedNotEligible && state.uid == _uid,
-          listener: (_, _) => _leave(),
+          listenWhen: (_, state) =>
+              (state is WrappedNotEligible && state.uid == _uid) || (state is WrappedFailed && state.uid == _uid),
+          listener: (_, state) {
+            if (state is WrappedFailed) {
+              unawaited(analytics.track(const WrappedActionEvent(action: 'load_failed')));
+              return;
+            }
+            _leave();
+          },
           builder: (context, state) => _activeUid != _uid
               ? const SizedBox.shrink()
               : state is WrappedNotEligible && state.uid == _uid
@@ -108,7 +116,10 @@ class _PrismWrappedPageState extends State<PrismWrappedPage> {
                     ownerChanges: _bloc.userChanges,
                   ),
                   WrappedFailed(:final uid) when uid == _uid => _Failed(
-                    onRetry: () => _bloc.add(WrappedEvent.load(_uid)),
+                    onRetry: () {
+                      unawaited(analytics.track(const WrappedActionEvent(action: 'retry')));
+                      _bloc.add(WrappedEvent.load(_uid));
+                    },
                   ),
                   _ => Center(
                     child: Theme(
@@ -201,11 +212,16 @@ class WrappedStory extends StatefulWidget {
 class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMixin {
   late final AnimationController _progress = AnimationController(vsync: this, duration: wrappedCardDuration)
     ..addStatusListener((status) {
-      if (status == AnimationStatus.completed) _go(_index + 1);
+      if (status == AnimationStatus.completed) _go(_index + 1, method: 'auto');
     });
   late final AnimationController _drag = AnimationController(vsync: this, upperBound: double.infinity);
+  final LifecycleDwellSession _sessionDwell = LifecycleDwellSession();
+  final LifecycleDwellSession _slideDwell = LifecycleDwellSession();
   final Set<String> _seen = <String>{};
   int _index = 0;
+  int? _activeSlideIndex;
+  String? _activeSlideId;
+  int _sharesCount = 0;
   bool _held = false;
   bool _paused = false;
   bool _still = false;
@@ -220,42 +236,97 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    analytics.track(WrappedOpenedEvent(source: widget.source));
+    _sessionDwell
+      ..attach()
+      ..start();
+    _slideDwell.attach();
+    analytics.track(WrappedOpenedEvent(source: widget.source, year: widget.year.year, cardCount: _cards.length));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The share sheet does not count as time on the story.
+    final bool visible = ModalRoute.isCurrentOf(context) ?? true;
+    _sessionDwell.setVisible(visible);
+    _slideDwell.setVisible(visible);
     final bool still = MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context);
     final bool first = _seen.isEmpty;
     if (still != _still || first) {
       _still = still;
-      _enter(_index);
+      _enter(_index, method: first ? 'initial' : 'still_update');
     }
   }
 
   @override
   void dispose() {
+    final int totalDurationMs = _sessionDwell.finish();
+    _flushSlideDwell(_finished ? 'completed' : 'abandoned');
+    _sessionDwell.dispose();
+    _slideDwell.dispose();
+    if (!_finished) {
+      unawaited(
+        analytics.track(
+          WrappedActionEvent(action: 'abandoned', slideIndex: _index, slideId: _card.id, durationMs: totalDurationMs),
+        ),
+      );
+    }
     _progress.dispose();
     _drag.dispose();
     super.dispose();
   }
 
-  void _go(int index) {
+  void _flushSlideDwell(String advanceMethod) {
+    final int? slideIndex = _activeSlideIndex;
+    final String? slideId = _activeSlideId;
+    if (slideIndex == null || slideId == null) return;
+    final int durationMs = _slideDwell.finish();
+    _activeSlideIndex = null;
+    _activeSlideId = null;
+    unawaited(
+      analytics.track(
+        WrappedSlideDwellEvent(
+          slideIndex: slideIndex,
+          slideId: slideId,
+          durationMs: durationMs,
+          advanceMethod: advanceMethod,
+        ),
+      ),
+    );
+  }
+
+  void _go(int index, {required String method}) {
     if (index < 0 || index >= _cards.length || index == _index) {
-      if (index < 0) _enter(0);
+      if (index < 0) _enter(0, method: method);
       return;
     }
     setState(() => _index = index);
-    _enter(index);
+    _enter(index, method: method);
   }
 
-  void _enter(int index) {
+  void _enter(int index, {required String method}) {
     final WrappedCard card = _cards[index];
-    if (_seen.add(card.id)) analytics.track(WrappedCardViewedEvent(cardId: card.id));
+    if (_activeSlideIndex != index) {
+      _flushSlideDwell(method);
+      _activeSlideIndex = index;
+      _activeSlideId = card.id;
+      _slideDwell.start();
+    }
+    if (_seen.add(card.id)) {
+      analytics.track(
+        WrappedCardViewedEvent(cardId: card.id, slideIndex: index, cardCount: _cards.length, advanceMethod: method),
+      );
+    }
     if (card.kind == WrappedCardKind.summary && !_finished) {
       _finished = true;
-      analytics.track(const WrappedFinishedEvent());
+      analytics.track(
+        WrappedFinishedEvent(
+          source: widget.source,
+          durationMs: _sessionDwell.elapsedMs,
+          cardsViewed: _seen.length,
+          sharesCount: _sharesCount,
+        ),
+      );
     }
     if (!LowDataMode.enabled.value && index + 1 < _cards.length) {
       for (final String url in wrappedCardImages(_cards[index + 1])) {
@@ -282,6 +353,7 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
 
   void _togglePause() {
     PrismHaptics.selection();
+    unawaited(analytics.track(WrappedActionEvent(action: 'pause_toggled', slideIndex: _index, slideId: _card.id)));
     setState(() => _paused = !_paused);
     _syncProgress();
   }
@@ -296,9 +368,10 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
 
   /// A deliberate step by the user. The timer's own advance calls [_go] without a haptic.
   void _step(int index) {
-    if (index < 0 || index >= _cards.length || index == _index) return _go(index);
+    final String method = index < _index ? 'tap_prev' : 'tap_next';
+    if (index < 0 || index >= _cards.length || index == _index) return _go(index, method: method);
     PrismHaptics.selection();
-    _go(index);
+    _go(index, method: method);
   }
 
   void _tap(TapUpDetails details, double width) {
@@ -324,6 +397,8 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
 
   Future<void> _share(WrappedCopy copy) async {
     if (_sharing) return;
+    _sharesCount++;
+    unawaited(analytics.track(WrappedActionEvent(action: 'share_tapped', slideIndex: _index, slideId: _card.id)));
     _sharing = true;
     _hold(true);
     try {
