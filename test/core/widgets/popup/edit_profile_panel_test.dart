@@ -336,6 +336,8 @@ void main() {
       final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
       expect(event.result, BinaryResultValue.success);
       expect(event.fieldsChanged, 'bio,username');
+      expect(app_state.prismUser.bio, 'New bio');
+      expect(app_state.prismUser.username, 'claimed_name');
       await tester.pump(const Duration(seconds: 5));
     });
 
