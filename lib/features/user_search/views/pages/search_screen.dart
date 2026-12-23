@@ -149,13 +149,17 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  /// Whether the results of a search from [sessionGeneration] are on screen. A photo search can start its results after
-  /// the session that picked the photo ended.
-  bool _showsResultsOf(int sessionGeneration) =>
-      sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive;
+  /// Whether the user can see this screen now. Results stay on screen after a session ends, so this does not ask for one.
+  bool get _isOnScreen =>
+      _wasTabActive &&
+      switch (WidgetsBinding.instance.lifecycleState) {
+        null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => false,
+      };
 
   void _markResultsShown(int sessionGeneration) {
-    if (_showsResultsOf(sessionGeneration)) _sessionResultsShown = true;
+    // A photo search can start its results after the session that picked the photo ended.
+    if (sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive) _sessionResultsShown = true;
   }
 
   void _trackFilterChanged(SearchFilters next, {required String trigger, bool clearedAll = false}) {
@@ -299,7 +303,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
           );
-          if (count == 0 && _showsResultsOf(sessionGeneration)) {
+          if (count == 0 && _isOnScreen) {
             unawaited(
               analytics.track(
                 SearchEmptyShownEvent(
@@ -642,7 +646,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           );
         }
-        if (!failed && count == 0 && _showsResultsOf(sessionGeneration)) {
+        if (!failed && count == 0 && _isOnScreen) {
           unawaited(
             analytics.track(
               SearchEmptyShownEvent(
