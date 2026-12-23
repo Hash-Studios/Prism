@@ -22,9 +22,9 @@ class AnalyticsEventNormalizer {
     r'(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://[^\s,;]+|[A-Za-z]:\\[^\s,;]+|(?:^|[\s(:=\x27"])(?:/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)[^\s,;)\x27"]+)',
   );
   // A quoted path can hold spaces, so it ends at its closing quote. A quote inside a file name is an
-  // apostrophe.
+  // apostrophe, unless no later quote can close the path.
   static final RegExp _quotedLocalPathPattern = RegExp(
-    r'''(["'])(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://|[A-Za-z]:\\|/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)[^\n]*?\1(?![\w\u0080-\uFFFF-]|\.\w)''',
+    r'''(["'])(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://|[A-Za-z]:\\|/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)(?:[^\n]*?\1(?![\w\u0080-\uFFFF-]|\.\w)|[^\n]*?\1(?![\w\u0080-\uFFFF]))''',
   );
   static const List<String> _localPathPrefixes = <String>[
     '/data/',
