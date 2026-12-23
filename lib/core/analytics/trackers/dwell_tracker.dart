@@ -91,8 +91,14 @@ class LifecycleDwellSession with WidgetsBindingObserver {
   final void Function(AppLifecycleState state)? _onLifecycle;
 
   bool _attached = false;
+  bool _visible = true;
+  bool _resumed = true;
 
   bool get isAttached => _attached;
+
+  bool get isVisible => _visible;
+
+  bool get isResumed => _resumed;
 
   bool get isRunning => tracker.isRunning;
 
@@ -103,6 +109,8 @@ class LifecycleDwellSession with WidgetsBindingObserver {
       return;
     }
     try {
+      final AppLifecycleState? current = WidgetsBinding.instance.lifecycleState;
+      _resumed = current == null || current == AppLifecycleState.resumed;
       WidgetsBinding.instance.addObserver(this);
       _attached = true;
     } catch (_) {
@@ -120,11 +128,33 @@ class LifecycleDwellSession with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void start() => tracker.start();
+  void start() {
+    tracker.start();
+    if (!_visible || !_resumed) {
+      tracker.pause();
+    }
+  }
+
+  void setVisible(bool visible) {
+    if (_visible == visible) {
+      return;
+    }
+    _visible = visible;
+    if (!visible) {
+      tracker.pause();
+    } else if (_resumed) {
+      tracker.resume();
+    }
+  }
 
   void pause() => tracker.pause();
 
-  void resume() => tracker.resume();
+  void resume() {
+    if (!_visible || !_resumed) {
+      return;
+    }
+    tracker.resume();
+  }
 
   void reset() => tracker.reset();
 
@@ -132,9 +162,16 @@ class LifecycleDwellSession with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _resumed = state == AppLifecycleState.resumed;
     final void Function(AppLifecycleState state)? callback = _onLifecycle;
     if (callback != null) {
       callback(state);
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      if (_visible) {
+        tracker.resume();
+      }
       return;
     }
     tracker.onLifecycleChanged(state);

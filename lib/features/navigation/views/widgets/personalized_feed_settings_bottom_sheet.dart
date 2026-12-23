@@ -128,6 +128,9 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
   bool _saving = false;
   bool _loadingQuiz = false;
 
+  /// The dwell at close. A save can finish after the sheet is gone.
+  int? _closedDwellMs;
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +145,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
 
   @override
   void dispose() {
+    _closedDwellMs = _dwell.elapsedMs;
     _dwell.dispose();
     super.dispose();
   }
@@ -210,19 +214,24 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
   Future<void> _save() async {
     if (!_canSave) return;
     setState(() => _saving = true);
-    try {
-      final bool saved = await widget.onSave(_selectedInterests.toList(growable: false), _feedMix, _hideAi);
-      unawaited(
-        analytics.track(
-          TuneFeedSavedEvent(
-            interestsCount: _selectedInterests.length,
-            feedMix: _feedMix.name,
-            hideAi: _hideAi,
-            result: saved ? BinaryResultValue.success : BinaryResultValue.failure,
-            durationMs: saved ? _dwell.finish() : _dwell.elapsedMs,
-          ),
+    // The controls stay on while the save runs, so report what this save sent.
+    final List<String> interests = _selectedInterests.toList(growable: false);
+    final FeedMix feedMix = _feedMix;
+    final bool hideAi = _hideAi;
+    void trackResult(BinaryResultValue result) => unawaited(
+      analytics.track(
+        TuneFeedSavedEvent(
+          interestsCount: interests.length,
+          feedMix: feedMix.name,
+          hideAi: hideAi,
+          result: result,
+          durationMs: _closedDwellMs ?? _dwell.elapsedMs,
         ),
-      );
+      ),
+    );
+    try {
+      final bool saved = await widget.onSave(interests, feedMix, hideAi);
+      trackResult(saved ? BinaryResultValue.success : BinaryResultValue.failure);
       if (saved) {
         personalizedFeedSettingsRevision.value += 1;
         if (!mounted) return;
@@ -231,17 +240,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
       }
       if (!mounted) return;
     } catch (_) {
-      unawaited(
-        analytics.track(
-          TuneFeedSavedEvent(
-            interestsCount: _selectedInterests.length,
-            feedMix: _feedMix.name,
-            hideAi: _hideAi,
-            result: BinaryResultValue.failure,
-            durationMs: _dwell.elapsedMs,
-          ),
-        ),
-      );
+      trackResult(BinaryResultValue.failure);
       if (!mounted) return;
     }
     setState(() => _saving = false);

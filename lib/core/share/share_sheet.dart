@@ -306,6 +306,8 @@ class _ShareSheetState extends State<ShareSheet> {
 
   @override
   void dispose() {
+    // The Instagram check can still be pending. A dismissal always follows an opening.
+    _trackSheetOpened();
     if (!_acted) {
       unawaited(
         analytics.track(

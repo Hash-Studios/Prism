@@ -987,14 +987,14 @@ class _DownloadButtonState extends State<DownloadButton> {
                 }
                 return _performDownload();
               },
-        choose: (prompt) async {
-          final actualPrompt = CoinGatePrompt(
-            phase: prompt.phase,
-            cost: serverRequiredCoins ?? prompt.cost,
-            balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
-            adsAllowed: prompt.adsAllowed,
-            adsRemaining: prompt.adsRemaining,
-          );
+        resolvePrompt: (prompt) => CoinGatePrompt(
+          phase: prompt.phase,
+          cost: serverRequiredCoins ?? prompt.cost,
+          balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
+          adsAllowed: prompt.adsAllowed,
+          adsRemaining: prompt.adsRemaining,
+        ),
+        choose: (actualPrompt) async {
           if (!mounted) return CoinGateChoice.cancel;
           if (originalAccess && actualPrompt.canSpend) {
             bool tappedGetCoins = false;

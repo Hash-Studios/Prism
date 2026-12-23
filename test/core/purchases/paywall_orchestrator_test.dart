@@ -1462,6 +1462,9 @@ void main() {
         await AnalyticsRuntime.instance.flush();
         expect(fakeAnalytics.events.whereType<PaywallResultEvent>().last.entitlementSynced, 1);
 
+        DateTime dwellNow = DateTime.utc(2026);
+        orchestrator.dwellClock = () => dwellNow;
+        addTearDown(() => orchestrator.dwellClock = null);
         final Completer<void> refreshStarted = Completer<void>();
         final Completer<void> finishRefresh = Completer<void>();
         var offeringFetches = 0;
@@ -1484,8 +1487,12 @@ void main() {
         await pumpUntil(tester, () => refreshStarted.isCompleted);
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
+        // The lookup outlives the page. Its time does not count as time on the page.
+        dwellNow = dwellNow.add(const Duration(minutes: 1));
         finishRefresh.complete();
         await pumpUntil(tester, () => result != null);
+        await AnalyticsRuntime.instance.flush();
+        expect(fakeAnalytics.events.whereType<TrialTimelineActionEvent>().last.durationMs, 0);
         expect(result, PaywallResultValue.cancelled);
         expect(purchaseAfterCloseCalls, 0);
         expect(find.text('home'), findsOneWidget);
