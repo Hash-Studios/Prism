@@ -167,6 +167,8 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
                 showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
               ),
               hasMore: providerPage.hasMore,
+              fromCache: providerPage.fromCache,
+              isStale: providerPage.isStale,
             );
       if (page == null) {
         final failure = fetched.failure ?? const UnknownFailure('Failed to fetch feed');
@@ -177,7 +179,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
       }
       if (!isCurrent()) return Result.error(const UnknownFailure('Category request was invalidated'));
 
-      if (_canWriteCache(blockRepository, blocksAtStart)) {
+      if (!page.isStale && _canWriteCache(blockRepository, blocksAtStart)) {
         try {
           await _writeCache(category, page, append: !refresh, isCurrent: isCurrent);
         } catch (error) {
@@ -207,7 +209,9 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           stackTrace: stackTrace,
           fields: <String, Object?>{'category': category.name, 'provider': category.source.legacyProviderString},
         );
-        return Result.success(cached);
+        return Result.success(
+          CategoryFeedPage(items: cached.items, hasMore: cached.hasMore, fromCache: true, isStale: true),
+        );
       }
 
       logger.e(
@@ -394,7 +398,14 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     if (walls == null) {
       return Result.error(result.failure ?? UnknownFailure('Failed to fetch $label feed'));
     }
-    return Result.success(CategoryFeedPage(items: walls.map(toItem).toList(growable: false), hasMore: hasMore));
+    return Result.success(
+      CategoryFeedPage(
+        items: walls.map(toItem).toList(growable: false),
+        hasMore: hasMore,
+        fromCache: result.fromCache,
+        isStale: result.isStale,
+      ),
+    );
   }
 
   Future<void> _writeCache(
@@ -493,7 +504,9 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           'mode': mode,
         },
       );
-      return Result.success(cached);
+      return Result.success(
+        CategoryFeedPage(items: cached.items, hasMore: cached.hasMore, fromCache: true, isStale: true),
+      );
     }
     return Result.error(failure);
   }
@@ -522,11 +535,23 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     }
 
     if (!getIt.isRegistered<UserBlockRepository>()) {
-      return CategoryFeedPage(items: items, hasMore: payload['hasMore'] == true);
+      return CategoryFeedPage(
+        items: items,
+        hasMore: payload['hasMore'] == true,
+        fromCache: true,
+        isStale: snapshot.isStale,
+      );
     }
     final blocked = await getIt<UserBlockRepository>().loadBlockedCreators();
     final visibleItems = items.where((item) => !BlockedCreatorsFilter.hidesFeedItem(item, blocked)).toList();
-    return visibleItems.isEmpty ? null : CategoryFeedPage(items: visibleItems, hasMore: payload['hasMore'] == true);
+    return visibleItems.isEmpty
+        ? null
+        : CategoryFeedPage(
+            items: visibleItems,
+            hasMore: payload['hasMore'] == true,
+            fromCache: true,
+            isStale: snapshot.isStale,
+          );
   }
 
   String _scopeFor(CategoryEntity category) {

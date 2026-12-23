@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -52,13 +54,38 @@ class GalleryWallsCubit extends Cubit<GalleryWallsState> {
     _wallIds = request;
     final int loadVersion = ++_loadVersion;
     emit(const GalleryWallsLoading());
+    final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final List<PrismWallpaper> walls = await _repository.fetchMoodWalls(request, keepOrder: true);
-      if (!isClosed && loadVersion == _loadVersion) emit(GalleryWallsLoaded(walls));
+      if (!isClosed && loadVersion == _loadVersion) {
+        emit(GalleryWallsLoaded(walls));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.galleryScreen,
+              result: walls.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+              sourceContext: 'gallery_walls_load',
+              itemCount: walls.length,
+            ),
+          ),
+        );
+      }
     } catch (error, stackTrace) {
       if (loadVersion != _loadVersion) return;
       logger.w('[GalleryWallsCubit] load failed', error: error, stackTrace: stackTrace);
       if (!isClosed) emit(const GalleryWallsFailed());
+      unawaited(
+        analytics.track(
+          SurfaceContentLoadedEvent(
+            surface: AnalyticsSurfaceValue.galleryScreen,
+            result: EventResultValue.failure,
+            loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+            sourceContext: 'gallery_walls_load',
+            reason: AnalyticsReasonValue.error,
+          ),
+        ),
+      );
     }
   }
 }

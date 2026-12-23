@@ -26,7 +26,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// Opens the folder picker for [wall]. Guests see the sign-in prompt instead.
-Future<void> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
+///
+/// Completes when the save ends: true when it worked, false when it failed, null when the user changed nothing.
+Future<bool?> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
   PrismHaptics.tap();
   if (app_state.prismUser.id.isEmpty) {
     await showPrismSheet<void>(
@@ -36,14 +38,16 @@ Future<void> showFolderSheet(BuildContext context, FavouriteWallEntity wall) asy
         child: SignInPrompt(feature: sheetContext.l10n.foldersSignInFeature),
       ),
     );
-    return;
+    return null;
   }
+  Future<bool>? save;
   await showPrismSheet<void>(
     context,
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
-    builder: (_) => FolderSheet(wall: wall),
+    builder: (_) => FolderSheet(wall: wall, onSaving: (pending) => save = pending),
   );
+  return save;
 }
 
 /// Asks for a folder name. Returns the trimmed name, or null when the user closes the sheet.
@@ -76,9 +80,12 @@ enum _FolderSheetPage { folders, create }
 /// The Add to folder sheet. Page one ticks folders and commits them on Done in one save. Page two names a new folder
 /// and creates it at once, then goes back to page one with that folder first and ticked.
 class FolderSheet extends StatefulWidget {
-  const FolderSheet({super.key, required this.wall});
+  const FolderSheet({super.key, required this.wall, this.onSaving});
 
   final FavouriteWallEntity wall;
+
+  /// Gets the save that Done started. The sheet closes before the save ends.
+  final ValueChanged<Future<bool>>? onSaving;
 
   @override
   State<FolderSheet> createState() => _FolderSheetState();
@@ -240,7 +247,7 @@ class _FolderSheetState extends State<FolderSheet> {
     });
   }
 
-  Future<void> _done() async {
+  void _done() {
     if (_closing || _page != _FolderSheetPage.folders || ModalRoute.of(context)?.isCurrent != true) return;
     final FoldersBloc bloc = context.read<FoldersBloc>();
     final FoldersState state = bloc.state;
@@ -257,23 +264,39 @@ class _FolderSheetState extends State<FolderSheet> {
     final AppLocalizations l10n = context.l10n;
     _close();
     if (!changed) return;
-    final FavouriteWallEntity wall = widget.wall;
+    final Future<bool> save = _save(bloc, favourites, l10n, wall: widget.wall, selected: selected, added: added);
+    final ValueChanged<Future<bool>>? onSaving = widget.onSaving;
+    if (onSaving == null) {
+      unawaited(save);
+    } else {
+      onSaving(save);
+    }
+  }
+
+  Future<bool> _save(
+    FoldersBloc bloc,
+    FavouriteWallsAdapter favourites,
+    AppLocalizations l10n, {
+    required FavouriteWallEntity wall,
+    required Set<String> selected,
+    required int added,
+  }) async {
     // Favourite first, so a saved folder item always has its favourite.
     if (added > 0) {
       final bool favourited = await _favourite(favourites, wall);
-      if (!_isOwner(bloc)) return;
+      if (!_isOwner(bloc)) return false;
       if (!favourited) {
         toasts.error(l10n.foldersSaveFailed);
-        return;
+        return false;
       }
     }
     final bool ok = await bloc.run(
       (id) => FoldersEvent.saveRequested(wall: wall, folderIds: selected, operationId: id),
     );
-    if (!_isOwner(bloc)) return;
+    if (!_isOwner(bloc)) return false;
     if (!ok) {
       toasts.error(l10n.foldersSaveFailed);
-      return;
+      return false;
     }
     if (added > 0) {
       unawaited(
@@ -287,6 +310,7 @@ class _FolderSheetState extends State<FolderSheet> {
       }
     }
     toasts.success(added > 0 ? l10n.foldersSavedToCount(added) : l10n.foldersUpdated);
+    return true;
   }
 
   /// Saving to a folder also favourites the wall. Removing it from a folder leaves the favourite alone.
@@ -376,11 +400,7 @@ class _FolderSheetState extends State<FolderSheet> {
         ),
         Padding(
           padding: PrismBottomSheet.actionsPadding,
-          child: PrismButton(
-            label: l10n.coreDone,
-            expand: true,
-            onPressed: _ready(state) ? () => unawaited(_done()) : null,
-          ),
+          child: PrismButton(label: l10n.coreDone, expand: true, onPressed: _ready(state) ? _done : null),
         ),
       ],
     );

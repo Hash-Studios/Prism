@@ -74,6 +74,20 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
     });
   }
 
+  /// The Home feed tab persisted on this device, or null on a fresh install before the user picks one.
+  /// An unreadable value counts as none.
+  HomeFeedChip? get savedFeedTab {
+    try {
+      return HomeFeedChip.values.asNameMap()[_settings.get<String?>(_feedTabKey)];
+    } catch (error, stackTrace) {
+      logger.w('The saved feed tab did not load.', tag: 'Layout', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  /// True once a Home feed tab has actually been persisted on this device.
+  bool get hasSavedFeedTab => savedFeedTab != null;
+
   /// Remembers the Home feed tab on this device. A push or link calls it too, so it wins over the remembered tab.
   Future<void> setFeedTab(HomeFeedChip chip) {
     if (chip == value.feedTab) return Future<void>.value();

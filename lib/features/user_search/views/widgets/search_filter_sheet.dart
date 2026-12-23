@@ -88,6 +88,7 @@ Future<SearchFilters?> showSearchFilterSheet(BuildContext context, SearchFilters
     context,
     // The Search tab has its own navigator under the floating nav bar; the root one puts the sheet above it.
     useRootNavigator: true,
+    routeName: 'search_filter_sheet',
     builder: (BuildContext sheetContext) => ValueListenableBuilder<int>(
       valueListenable: personalizedFeedSettingsRevision,
       builder: (_, _, _) => _SearchFilterSheet(initial: current),

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/utils/string_extensions.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -33,20 +36,118 @@ class CollectionViewScreen extends StatefulWidget {
 
 class _CollectionViewScreenState extends State<CollectionViewScreen> {
   late Future<void> _collectionFuture = c_data.getCollectionWithName(widget.collectionName);
+  late final LifecycleDwellSession _dwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  final Stopwatch _collectionLoadWatch = Stopwatch();
+  bool _collectionLoadTracked = false;
+  int _itemsOpened = 0;
+  int? _ttfoMs;
+  bool _isVisible = false;
 
   bool get _isCategoryView => widget.collectionName.startsWith('category:');
 
-  String get _decodedCategoryName {
-    final encoded = widget.collectionName.substring('category:'.length);
+  String get _decodedCategoryName => _decodedCategoryNameFor(widget.collectionName);
+
+  String _decodedCategoryNameFor(String name) {
+    final encoded = name.substring('category:'.length);
     return Uri.decodeComponent(encoded).trim();
+  }
+
+  String _entityIdFor(String name) => name.startsWith('category:') ? _decodedCategoryNameFor(name) : name;
+
+  void _onDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (!_isVisible) return;
+        if (_dwell.tracker.isActive) {
+          _dwell.resume();
+        } else {
+          _itemsOpened = 0;
+          _ttfoMs = null;
+          _dwell.start();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _flushDwell(_entityIdFor(widget.collectionName));
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        _dwell.pause();
+    }
+  }
+
+  void _recordItemOpened() {
+    _ttfoMs ??= _dwell.elapsedMs;
+    _itemsOpened++;
+  }
+
+  void _flushDwell(String entityId) {
+    if (!_dwell.tracker.isActive) return;
+    final int durationMs = _dwell.finish();
+    final int itemsOpened = _itemsOpened;
+    final int? ttfoMs = _ttfoMs;
+    _itemsOpened = 0;
+    _ttfoMs = null;
+    if (durationMs <= 0 && itemsOpened == 0) return;
+    unawaited(
+      analytics.track(
+        DiscoveryDwellEvent(
+          surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+          durationMs: durationMs,
+          itemsOpened: itemsOpened,
+          timeToFirstOpenMs: ttfoMs,
+          entityId: entityId,
+        ),
+      ),
+    );
   }
 
   @override
   void initState() {
     super.initState();
+    _dwell.attach();
     if (_isCategoryView) {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_selectCategory()));
+    } else {
+      _collectionLoadWatch.start();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _isVisible = visible;
+    _dwell.setVisible(visible);
+    if (visible && _dwell.isResumed && !_dwell.tracker.isActive) {
+      _itemsOpened = 0;
+      _ttfoMs = null;
+      _dwell.start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(CollectionViewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.collectionName == widget.collectionName) return;
+    _flushDwell(_entityIdFor(oldWidget.collectionName));
+    if (_isVisible && _dwell.isResumed) {
+      _dwell.start();
+    }
+    if (_isCategoryView) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_selectCategory()));
+    } else {
+      _collectionLoadTracked = false;
+      _collectionLoadWatch
+        ..reset()
+        ..start();
+      _collectionFuture = c_data.getCollectionWithName(widget.collectionName);
+    }
+  }
+
+  @override
+  void dispose() {
+    _flushDwell(_entityIdFor(widget.collectionName));
+    _dwell.dispose();
+    super.dispose();
   }
 
   /// Selects this screen's category. When the category list is not loaded yet it is requested first.
@@ -76,6 +177,10 @@ class _CollectionViewScreenState extends State<CollectionViewScreen> {
   }
 
   Future<void> _retryCollection() {
+    _collectionLoadTracked = false;
+    _collectionLoadWatch
+      ..reset()
+      ..start();
     setState(() {
       _collectionFuture = c_data.getCollectionWithName(widget.collectionName);
     });
@@ -93,7 +198,11 @@ class _CollectionViewScreenState extends State<CollectionViewScreen> {
       title: title,
       actions: <Widget>[if (topic != null) TopicFollowButton(topic: topic)],
       body: _isCategoryView
-          ? _CategoryFeedContent(categoryName: _decodedCategoryName, onRetry: _selectCategory)
+          ? _CategoryFeedContent(
+              categoryName: _decodedCategoryName,
+              onRetry: _selectCategory,
+              onItemOpened: _recordItemOpened,
+            )
           : _buildCollectionContent(),
     );
   }
@@ -108,28 +217,56 @@ class _CollectionViewScreenState extends State<CollectionViewScreen> {
           );
         }
         if (snapshot.hasError) {
+          if (!_collectionLoadTracked) {
+            _collectionLoadTracked = true;
+            final int loadMs = (_collectionLoadWatch..stop()).elapsedMilliseconds;
+            unawaited(
+              analytics.track(
+                SurfaceContentLoadedEvent(
+                  surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+                  result: EventResultValue.failure,
+                  loadTimeMs: loadMs,
+                  sourceContext: 'collection_view_load',
+                  reason: AnalyticsReasonValue.error,
+                ),
+              ),
+            );
+          }
           return _Settle(
             child: RefreshableGlintState(
               kind: GlintStateKind.error,
               title: context.l10n.wallpaperCollectionLoadError,
               body: context.l10n.wallpaperCheckConnection,
               actionLabel: context.l10n.wallpaperTryAgain,
-              onAction: () => unawaited(_retryCollection()),
+              onAction: () {
+                unawaited(
+                  analytics.track(
+                    const FeedEmptyCtaTappedEvent(surface: AnalyticsSurfaceValue.homeCollectionsViewGrid, cta: 'retry'),
+                  ),
+                );
+                unawaited(_retryCollection());
+              },
               onRefresh: _retryCollection,
             ),
           );
         }
-        return const _Settle(child: CollectionViewGrid());
+        return _Settle(
+          child: CollectionViewGrid(
+            onItemOpened: _recordItemOpened,
+            requestElapsedMs: (_collectionLoadWatch..stop()).elapsedMilliseconds,
+          ),
+        );
       },
     );
   }
 }
 
 class _CategoryFeedContent extends StatelessWidget {
-  const _CategoryFeedContent({required this.categoryName, required this.onRetry});
+  const _CategoryFeedContent({required this.categoryName, required this.onRetry, required this.onItemOpened});
 
   final String categoryName;
   final Future<void> Function() onRetry;
+  final VoidCallback onItemOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -157,21 +294,31 @@ class _CategoryFeedContent extends StatelessWidget {
         title: context.l10n.wallpaperFeedWallsLoadError,
         body: context.l10n.wallpaperCheckConnection,
         actionLabel: context.l10n.wallpaperTryAgain,
-        onAction: () => unawaited(onRetry()),
+        onAction: () {
+          unawaited(
+            analytics.track(
+              const FeedEmptyCtaTappedEvent(surface: AnalyticsSurfaceValue.homeCollectionsViewGrid, cta: 'retry'),
+            ),
+          );
+          unawaited(onRetry());
+        },
         onRefresh: onRetry,
       );
     }
     final source = state.selectedCategory?.source ?? WallpaperSource.prism;
     switch (source) {
       case WallpaperSource.wallhaven:
-        return const WallHavenGrid();
+        return WallHavenGrid(onItemOpened: onItemOpened);
       case WallpaperSource.pexels:
-        return const PexelsGrid();
+        return PexelsGrid(onItemOpened: onItemOpened);
       case WallpaperSource.prism:
-        return WallpaperGrid(desktopDownload: state.selectedCategory?.searchType == CategorySearchType.desktop);
+        return WallpaperGrid(
+          desktopDownload: state.selectedCategory?.searchType == CategorySearchType.desktop,
+          onItemOpened: onItemOpened,
+        );
       case WallpaperSource.downloaded:
       case WallpaperSource.unknown:
-        return const WallpaperGrid();
+        return WallpaperGrid(onItemOpened: onItemOpened);
     }
   }
 }

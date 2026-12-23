@@ -1,15 +1,18 @@
 import 'package:Prism/core/error/failure.dart';
 
 class Result<T> {
-  const Result._({this.data, this.failure});
+  const Result._({this.data, this.failure, this.fromCache = false, this.isStale = false});
 
   final T? data;
   final Failure? failure;
+  final bool fromCache;
+  final bool isStale;
 
   bool get isSuccess => failure == null;
   bool get isFailure => failure != null;
 
-  static Result<T> success<T>(T data) => Result<T>._(data: data);
+  static Result<T> success<T>(T data, {bool fromCache = false, bool isStale = false}) =>
+      Result<T>._(data: data, fromCache: fromCache, isStale: isStale);
 
   static Result<T> error<T>(Failure failure) => Result<T>._(failure: failure);
 

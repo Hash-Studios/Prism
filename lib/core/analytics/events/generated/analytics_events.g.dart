@@ -117,6 +117,10 @@ Map<String, List<String>> analyticsEnumWireValues() => <String, List<String>>{
   'ota_skip_reason': OtaSkipReasonValue.values.map((value) => value.wireValue).toList(),
   'onboarding_step_action': OnboardingStepActionValue.values.map((value) => value.wireValue).toList(),
   'remote_config_status': RemoteConfigStatusValue.values.map((value) => value.wireValue).toList(),
+  'quick_action_result': QuickActionResultValue.values.map((value) => value.wireValue).toList(),
+  'topic_follow_source': TopicFollowSourceValue.values.map((value) => value.wireValue).toList(),
+  'topic_follow_outcome': TopicFollowOutcomeValue.values.map((value) => value.wireValue).toList(),
+  'search_suggestion_kind': SearchSuggestionKindValue.values.map((value) => value.wireValue).toList(),
 };
 
 class ContentReportSubmitEvent extends AnalyticsEvent {
@@ -1388,6 +1392,7 @@ class SearchSubmittedEvent extends AnalyticsEvent {
     required this.sourceContext,
     required this.fromSuggestion,
     this.searchId,
+    this.hasFilters,
   });
 
   final SearchProviderValue provider;
@@ -1396,6 +1401,7 @@ class SearchSubmittedEvent extends AnalyticsEvent {
   final String sourceContext;
   final bool fromSuggestion;
   final String? searchId;
+  final bool? hasFilters;
 
   @override
   String get eventName => 'search_submitted';
@@ -1409,22 +1415,24 @@ class SearchSubmittedEvent extends AnalyticsEvent {
       'source_context': sourceContext,
       'from_suggestion': fromSuggestion ? 1 : 0,
       if (searchId != null) 'search_id': searchId!,
+      if (hasFilters != null) 'has_filters': hasFilters! ? 1 : 0,
     };
   }
 }
 
 class SearchTagSelectedEvent extends AnalyticsEvent {
-  const SearchTagSelectedEvent({required this.provider, required this.tag});
+  const SearchTagSelectedEvent({required this.provider, required this.tag, this.index});
 
   final SearchProviderValue provider;
   final String tag;
+  final int? index;
 
   @override
   String get eventName => 'search_tag_selected';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'provider': provider.wireValue, 'tag': tag};
+    return <String, Object?>{'provider': provider.wireValue, 'tag': tag, if (index != null) 'index': index!};
   }
 }
 
@@ -1437,6 +1445,9 @@ class SearchResultsLoadedEvent extends AnalyticsEvent {
     required this.page,
     required this.result,
     this.searchId,
+    this.durationMs,
+    this.isLocal,
+    this.fromPhoto,
   });
 
   final String? reason;
@@ -1446,6 +1457,9 @@ class SearchResultsLoadedEvent extends AnalyticsEvent {
   final int page;
   final EventResultValue result;
   final String? searchId;
+  final int? durationMs;
+  final bool? isLocal;
+  final bool? fromPhoto;
 
   @override
   String get eventName => 'search_results_loaded';
@@ -1460,6 +1474,9 @@ class SearchResultsLoadedEvent extends AnalyticsEvent {
       'page': page,
       'result': result.wireValue,
       if (searchId != null) 'search_id': searchId!,
+      if (durationMs != null) 'duration_ms': durationMs!,
+      if (isLocal != null) 'is_local': isLocal! ? 1 : 0,
+      if (fromPhoto != null) 'from_photo': fromPhoto! ? 1 : 0,
     };
   }
 }
@@ -1502,6 +1519,9 @@ class SearchResultOpenedEvent extends AnalyticsEvent {
     required this.index,
     required this.queryLength,
     this.searchId,
+    this.timeToClickMs,
+    this.section,
+    this.fromPhoto,
   });
 
   final SearchProviderValue provider;
@@ -1510,6 +1530,9 @@ class SearchResultOpenedEvent extends AnalyticsEvent {
   final int index;
   final int queryLength;
   final String? searchId;
+  final int? timeToClickMs;
+  final String? section;
+  final bool? fromPhoto;
 
   @override
   String get eventName => 'search_result_opened';
@@ -1523,6 +1546,9 @@ class SearchResultOpenedEvent extends AnalyticsEvent {
       'index': index,
       'query_length': queryLength,
       if (searchId != null) 'search_id': searchId!,
+      if (timeToClickMs != null) 'time_to_click_ms': timeToClickMs!,
+      if (section != null) 'section': section!,
+      if (fromPhoto != null) 'from_photo': fromPhoto! ? 1 : 0,
     };
   }
 }
@@ -1543,17 +1569,29 @@ class PhotoSearchStartedEvent extends AnalyticsEvent {
 }
 
 class PhotoSearchLabelsReturnedEvent extends AnalyticsEvent {
-  const PhotoSearchLabelsReturnedEvent({required this.labelCount, required this.searchId});
+  const PhotoSearchLabelsReturnedEvent({
+    required this.labelCount,
+    required this.searchId,
+    this.latencyMs,
+    this.hasCategory,
+  });
 
   final int labelCount;
   final String searchId;
+  final int? latencyMs;
+  final bool? hasCategory;
 
   @override
   String get eventName => 'photo_search_labels_returned';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'label_count': labelCount, 'search_id': searchId};
+    return <String, Object?>{
+      'label_count': labelCount,
+      'search_id': searchId,
+      if (latencyMs != null) 'latency_ms': latencyMs!,
+      if (hasCategory != null) 'has_category': hasCategory! ? 1 : 0,
+    };
   }
 }
 
@@ -1651,12 +1689,14 @@ class UserSearchResultOpenedEvent extends AnalyticsEvent {
     required this.index,
     required this.queryLength,
     this.searchId,
+    this.timeToClickMs,
   });
 
   final String resultUserId;
   final int index;
   final int queryLength;
   final String? searchId;
+  final int? timeToClickMs;
 
   @override
   String get eventName => 'user_search_result_opened';
@@ -1668,6 +1708,7 @@ class UserSearchResultOpenedEvent extends AnalyticsEvent {
       'index': index,
       'query_length': queryLength,
       if (searchId != null) 'search_id': searchId!,
+      if (timeToClickMs != null) 'time_to_click_ms': timeToClickMs!,
     };
   }
 }
@@ -1823,31 +1864,46 @@ class TomorrowHookPermissionResultEvent extends AnalyticsEvent {
 }
 
 class WotdViewedEvent extends AnalyticsEvent {
-  const WotdViewedEvent({required this.wallId});
+  const WotdViewedEvent({required this.wallId, this.featuredDate, this.requestId});
 
   final String wallId;
+  final String? featuredDate;
+  final String? requestId;
 
   @override
   String get eventName => 'wotd_viewed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'wall_id': wallId};
+    return <String, Object?>{
+      'wall_id': wallId,
+      if (featuredDate != null) 'featured_date': featuredDate!,
+      if (requestId != null) 'request_id': requestId!,
+    };
   }
 }
 
 class WotdOpenedEvent extends AnalyticsEvent {
-  const WotdOpenedEvent({required this.wallId, required this.source});
+  const WotdOpenedEvent({required this.wallId, required this.source, this.featuredDate, this.index, this.requestId});
 
   final String wallId;
   final String source;
+  final String? featuredDate;
+  final int? index;
+  final String? requestId;
 
   @override
   String get eventName => 'wotd_opened';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'wall_id': wallId, 'source': source};
+    return <String, Object?>{
+      'wall_id': wallId,
+      'source': source,
+      if (featuredDate != null) 'featured_date': featuredDate!,
+      if (index != null) 'index': index!,
+      if (requestId != null) 'request_id': requestId!,
+    };
   }
 }
 
@@ -2390,6 +2446,8 @@ class SurfaceActionTappedEvent extends AnalyticsEvent {
     this.index,
     this.requestId,
     this.provider,
+    this.timeToFirstOpenMs,
+    this.isBoosted,
   });
 
   final AnalyticsSurfaceValue surface;
@@ -2400,6 +2458,8 @@ class SurfaceActionTappedEvent extends AnalyticsEvent {
   final int? index;
   final String? requestId;
   final String? provider;
+  final int? timeToFirstOpenMs;
+  final bool? isBoosted;
 
   @override
   String get eventName => 'surface_action_tapped';
@@ -2415,6 +2475,8 @@ class SurfaceActionTappedEvent extends AnalyticsEvent {
       if (index != null) 'index': index!,
       if (requestId != null) 'request_id': requestId!,
       if (provider != null) 'provider': provider!,
+      if (timeToFirstOpenMs != null) 'time_to_first_open_ms': timeToFirstOpenMs!,
+      if (isBoosted != null) 'is_boosted': isBoosted! ? 1 : 0,
     };
   }
 }
@@ -2427,6 +2489,11 @@ class SurfaceContentLoadedEvent extends AnalyticsEvent {
     required this.sourceContext,
     this.itemCount,
     this.reason,
+    this.fromCache,
+    this.isStale,
+    this.page,
+    this.errorCode,
+    this.provider,
   });
 
   final AnalyticsSurfaceValue surface;
@@ -2435,6 +2502,11 @@ class SurfaceContentLoadedEvent extends AnalyticsEvent {
   final String sourceContext;
   final int? itemCount;
   final AnalyticsReasonValue? reason;
+  final bool? fromCache;
+  final bool? isStale;
+  final int? page;
+  final String? errorCode;
+  final String? provider;
 
   @override
   String get eventName => 'surface_content_loaded';
@@ -2448,6 +2520,11 @@ class SurfaceContentLoadedEvent extends AnalyticsEvent {
       'source_context': sourceContext,
       if (itemCount != null) 'item_count': itemCount!,
       if (reason != null) 'reason': reason!.wireValue,
+      if (fromCache != null) 'from_cache': fromCache! ? 1 : 0,
+      if (isStale != null) 'is_stale': isStale! ? 1 : 0,
+      if (page != null) 'page': page!,
+      if (errorCode != null) 'error_code': errorCode!,
+      if (provider != null) 'provider': provider!,
     };
   }
 }
@@ -3855,32 +3932,46 @@ class FolderPushOpenedEvent extends AnalyticsEvent {
 }
 
 class TopicFollowedEvent extends AnalyticsEvent {
-  const TopicFollowedEvent({required this.kind, required this.topicId});
+  const TopicFollowedEvent({required this.kind, required this.topicId, this.source, this.followedCount});
 
   final String kind;
   final String topicId;
+  final TopicFollowSourceValue? source;
+  final int? followedCount;
 
   @override
   String get eventName => 'topic_followed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'kind': kind, 'topic_id': topicId};
+    return <String, Object?>{
+      'kind': kind,
+      'topic_id': topicId,
+      if (source != null) 'source': source!.wireValue,
+      if (followedCount != null) 'followed_count': followedCount!,
+    };
   }
 }
 
 class TopicUnfollowedEvent extends AnalyticsEvent {
-  const TopicUnfollowedEvent({required this.kind, required this.topicId});
+  const TopicUnfollowedEvent({required this.kind, required this.topicId, this.source, this.followedCount});
 
   final String kind;
   final String topicId;
+  final TopicFollowSourceValue? source;
+  final int? followedCount;
 
   @override
   String get eventName => 'topic_unfollowed';
 
   @override
   Map<String, Object?> toWireParameters() {
-    return <String, Object?>{'kind': kind, 'topic_id': topicId};
+    return <String, Object?>{
+      'kind': kind,
+      'topic_id': topicId,
+      if (source != null) 'source': source!.wireValue,
+      if (followedCount != null) 'followed_count': followedCount!,
+    };
   }
 }
 
@@ -7485,6 +7576,626 @@ class TuneFeedSavedEvent extends AnalyticsEvent {
       'hide_ai': hideAi ? 1 : 0,
       'result': result.wireValue,
       'duration_ms': durationMs,
+    };
+  }
+}
+
+class FeedChipExposedEvent extends AnalyticsEvent {
+  const FeedChipExposedEvent({required this.chip, required this.isRestored, required this.isGuest});
+
+  final HomeFeedChip chip;
+  final bool isRestored;
+  final bool isGuest;
+
+  @override
+  String get eventName => 'feed_chip_exposed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'chip': chip.wireValue, 'is_restored': isRestored ? 1 : 0, 'is_guest': isGuest ? 1 : 0};
+  }
+}
+
+class FeedChipDwellEvent extends AnalyticsEvent {
+  const FeedChipDwellEvent({
+    required this.chip,
+    required this.durationMs,
+    required this.itemsOpened,
+    this.timeToFirstOpenMs,
+  });
+
+  final HomeFeedChip chip;
+  final int durationMs;
+  final int itemsOpened;
+  final int? timeToFirstOpenMs;
+
+  @override
+  String get eventName => 'feed_chip_dwell';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'chip': chip.wireValue,
+      'duration_ms': durationMs,
+      'items_opened': itemsOpened,
+      if (timeToFirstOpenMs != null) 'time_to_first_open_ms': timeToFirstOpenMs!,
+    };
+  }
+}
+
+class FeedPullRefreshEvent extends AnalyticsEvent {
+  const FeedPullRefreshEvent({required this.surface, this.chip, this.sourceContext});
+
+  final AnalyticsSurfaceValue surface;
+  final HomeFeedChip? chip;
+  final String? sourceContext;
+
+  @override
+  String get eventName => 'feed_pull_refresh';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'surface': surface.wireValue,
+      if (chip != null) 'chip': chip!.wireValue,
+      if (sourceContext != null) 'source_context': sourceContext!,
+    };
+  }
+}
+
+class FeedTuneTappedEvent extends AnalyticsEvent {
+  const FeedTuneTappedEvent({required this.chip});
+
+  final HomeFeedChip chip;
+
+  @override
+  String get eventName => 'feed_tune_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'chip': chip.wireValue};
+  }
+}
+
+class FeedCarouselSwipedEvent extends AnalyticsEvent {
+  const FeedCarouselSwipedEvent({required this.fromIndex, required this.toIndex, this.fromCard, this.toCard});
+
+  final int fromIndex;
+  final int toIndex;
+  final String? fromCard;
+  final String? toCard;
+
+  @override
+  String get eventName => 'feed_carousel_swiped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'from_index': fromIndex,
+      'to_index': toIndex,
+      if (fromCard != null) 'from_card': fromCard!,
+      if (toCard != null) 'to_card': toCard!,
+    };
+  }
+}
+
+class FeedDropSlideTappedEvent extends AnalyticsEvent {
+  const FeedDropSlideTappedEvent({required this.dropId, this.index});
+
+  final String dropId;
+  final int? index;
+
+  @override
+  String get eventName => 'feed_drop_slide_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'drop_id': dropId, if (index != null) 'index': index!};
+  }
+}
+
+class FeedLessLikeThisEvent extends AnalyticsEvent {
+  const FeedLessLikeThisEvent({required this.itemId, required this.provider, required this.undone, this.index});
+
+  final String itemId;
+  final String provider;
+  final bool undone;
+  final int? index;
+
+  @override
+  String get eventName => 'feed_less_like_this';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'item_id': itemId,
+      'provider': provider,
+      'undone': undone ? 1 : 0,
+      if (index != null) 'index': index!,
+    };
+  }
+}
+
+class FeedEmptyCtaTappedEvent extends AnalyticsEvent {
+  const FeedEmptyCtaTappedEvent({required this.surface, required this.cta, this.chip});
+
+  final AnalyticsSurfaceValue surface;
+  final String cta;
+  final HomeFeedChip? chip;
+
+  @override
+  String get eventName => 'feed_empty_cta_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'surface': surface.wireValue, 'cta': cta, if (chip != null) 'chip': chip!.wireValue};
+  }
+}
+
+class QuickActionMenuOpenedEvent extends AnalyticsEvent {
+  const QuickActionMenuOpenedEvent({
+    required this.itemId,
+    required this.provider,
+    required this.surface,
+    required this.actionCount,
+  });
+
+  final String itemId;
+  final String provider;
+  final AnalyticsSurfaceValue surface;
+  final int actionCount;
+
+  @override
+  String get eventName => 'quick_action_menu_opened';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'item_id': itemId,
+      'provider': provider,
+      'surface': surface.wireValue,
+      'action_count': actionCount,
+    };
+  }
+}
+
+class QuickActionSelectedEvent extends AnalyticsEvent {
+  const QuickActionSelectedEvent({
+    required this.action,
+    required this.itemId,
+    this.provider,
+    required this.surface,
+    required this.result,
+  });
+
+  final String action;
+  final String itemId;
+  final String? provider;
+  final AnalyticsSurfaceValue surface;
+  final QuickActionResultValue result;
+
+  @override
+  String get eventName => 'quick_action_selected';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'action': action,
+      'item_id': itemId,
+      if (provider != null) 'provider': provider!,
+      'surface': surface.wireValue,
+      'result': result.wireValue,
+    };
+  }
+}
+
+class ProviderFeedFetchedEvent extends AnalyticsEvent {
+  const ProviderFeedFetchedEvent({
+    required this.provider,
+    required this.endpoint,
+    required this.result,
+    required this.durationMs,
+    this.itemCount,
+    this.page,
+    this.fromCache,
+    this.isStale,
+    this.httpStatus,
+    this.errorCode,
+    this.rateLimitedEmpty,
+  });
+
+  final String provider;
+  final String endpoint;
+  final EventResultValue result;
+  final int durationMs;
+  final int? itemCount;
+  final int? page;
+  final bool? fromCache;
+  final bool? isStale;
+  final int? httpStatus;
+  final String? errorCode;
+  final bool? rateLimitedEmpty;
+
+  @override
+  String get eventName => 'provider_feed_fetched';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'provider': provider,
+      'endpoint': endpoint,
+      'result': result.wireValue,
+      'duration_ms': durationMs,
+      if (itemCount != null) 'item_count': itemCount!,
+      if (page != null) 'page': page!,
+      if (fromCache != null) 'from_cache': fromCache! ? 1 : 0,
+      if (isStale != null) 'is_stale': isStale! ? 1 : 0,
+      if (httpStatus != null) 'http_status': httpStatus!,
+      if (errorCode != null) 'error_code': errorCode!,
+      if (rateLimitedEmpty != null) 'rate_limited_empty': rateLimitedEmpty! ? 1 : 0,
+    };
+  }
+}
+
+class DiscoveryDwellEvent extends AnalyticsEvent {
+  const DiscoveryDwellEvent({
+    required this.surface,
+    required this.durationMs,
+    required this.itemsOpened,
+    this.timeToFirstOpenMs,
+    this.entityId,
+  });
+
+  final AnalyticsSurfaceValue surface;
+  final int durationMs;
+  final int itemsOpened;
+  final int? timeToFirstOpenMs;
+  final String? entityId;
+
+  @override
+  String get eventName => 'discovery_dwell';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'surface': surface.wireValue,
+      'duration_ms': durationMs,
+      'items_opened': itemsOpened,
+      if (timeToFirstOpenMs != null) 'time_to_first_open_ms': timeToFirstOpenMs!,
+      if (entityId != null) 'entity_id': entityId!,
+    };
+  }
+}
+
+class WotdArchiveOpenedEvent extends AnalyticsEvent {
+  const WotdArchiveOpenedEvent({required this.source, this.wallId});
+
+  final String source;
+  final String? wallId;
+
+  @override
+  String get eventName => 'wotd_archive_opened';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'source': source, if (wallId != null) 'wall_id': wallId!};
+  }
+}
+
+class WotdImageFailedEvent extends AnalyticsEvent {
+  const WotdImageFailedEvent({required this.wallId, required this.retried});
+
+  final String wallId;
+  final bool retried;
+
+  @override
+  String get eventName => 'wotd_image_failed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'wall_id': wallId, 'retried': retried ? 1 : 0};
+  }
+}
+
+class FollowingTopicsRowSeenEvent extends AnalyticsEvent {
+  const FollowingTopicsRowSeenEvent({required this.topicCount, required this.newDotCount});
+
+  final int topicCount;
+  final int newDotCount;
+
+  @override
+  String get eventName => 'following_topics_row_seen';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'topic_count': topicCount, 'new_dot_count': newDotCount};
+  }
+}
+
+class TopicChipTappedEvent extends AnalyticsEvent {
+  const TopicChipTappedEvent({
+    required this.kind,
+    required this.topicId,
+    required this.hasNewDot,
+    required this.position,
+    required this.source,
+  });
+
+  final String kind;
+  final String topicId;
+  final bool hasNewDot;
+  final int position;
+  final TopicFollowSourceValue source;
+
+  @override
+  String get eventName => 'topic_chip_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'kind': kind,
+      'topic_id': topicId,
+      'has_new_dot': hasNewDot ? 1 : 0,
+      'position': position,
+      'source': source.wireValue,
+    };
+  }
+}
+
+class TopicFollowFailedEvent extends AnalyticsEvent {
+  const TopicFollowFailedEvent({
+    required this.kind,
+    required this.topicId,
+    required this.action,
+    required this.outcome,
+    required this.source,
+    this.followedCount,
+  });
+
+  final String kind;
+  final String topicId;
+  final String action;
+  final TopicFollowOutcomeValue outcome;
+  final TopicFollowSourceValue source;
+  final int? followedCount;
+
+  @override
+  String get eventName => 'topic_follow_failed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'kind': kind,
+      'topic_id': topicId,
+      'action': action,
+      'outcome': outcome.wireValue,
+      'source': source.wireValue,
+      if (followedCount != null) 'followed_count': followedCount!,
+    };
+  }
+}
+
+class FollowedTopicsSheetDwellEvent extends AnalyticsEvent {
+  const FollowedTopicsSheetDwellEvent({
+    required this.durationMs,
+    required this.topicCount,
+    required this.unfollowedCount,
+  });
+
+  final int durationMs;
+  final int topicCount;
+  final int unfollowedCount;
+
+  @override
+  String get eventName => 'followed_topics_sheet_dwell';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'duration_ms': durationMs, 'topic_count': topicCount, 'unfollowed_count': unfollowedCount};
+  }
+}
+
+class SearchSessionEndedEvent extends AnalyticsEvent {
+  const SearchSessionEndedEvent({
+    required this.durationMs,
+    required this.queriesCount,
+    required this.clicksCount,
+    required this.abandonedZeroClick,
+  });
+
+  final int durationMs;
+  final int queriesCount;
+  final int clicksCount;
+  final bool abandonedZeroClick;
+
+  @override
+  String get eventName => 'search_session_ended';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'duration_ms': durationMs,
+      'queries_count': queriesCount,
+      'clicks_count': clicksCount,
+      'abandoned_zero_click': abandonedZeroClick ? 1 : 0,
+    };
+  }
+}
+
+class SearchEmptyShownEvent extends AnalyticsEvent {
+  const SearchEmptyShownEvent({
+    required this.provider,
+    required this.queryLen,
+    required this.hasFilters,
+    this.fromPhoto,
+    this.searchId,
+  });
+
+  final SearchProviderValue provider;
+  final int queryLen;
+  final bool hasFilters;
+  final bool? fromPhoto;
+  final String? searchId;
+
+  @override
+  String get eventName => 'search_empty_shown';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'provider': provider.wireValue,
+      'query_len': queryLen,
+      'has_filters': hasFilters ? 1 : 0,
+      if (fromPhoto != null) 'from_photo': fromPhoto! ? 1 : 0,
+      if (searchId != null) 'search_id': searchId!,
+    };
+  }
+}
+
+class SearchFilterChangedEvent extends AnalyticsEvent {
+  const SearchFilterChangedEvent({
+    required this.trigger,
+    required this.filters,
+    this.colorId,
+    this.sort,
+    required this.prismOnly,
+    this.clearedAll,
+    this.searchId,
+  });
+
+  final String trigger;
+  final List<String> filters;
+  final String? colorId;
+  final String? sort;
+  final bool prismOnly;
+  final bool? clearedAll;
+  final String? searchId;
+
+  @override
+  String get eventName => 'search_filter_changed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'trigger': trigger,
+      'filters': filters,
+      if (colorId != null) 'color_id': colorId!,
+      if (sort != null) 'sort': sort!,
+      'prism_only': prismOnly ? 1 : 0,
+      if (clearedAll != null) 'cleared_all': clearedAll! ? 1 : 0,
+      if (searchId != null) 'search_id': searchId!,
+    };
+  }
+}
+
+class SearchSuggestionTappedEvent extends AnalyticsEvent {
+  const SearchSuggestionTappedEvent({required this.kind, required this.queryLen, this.position, this.label});
+
+  final SearchSuggestionKindValue kind;
+  final int queryLen;
+  final int? position;
+  final String? label;
+
+  @override
+  String get eventName => 'search_suggestion_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'kind': kind.wireValue,
+      'query_len': queryLen,
+      if (position != null) 'position': position!,
+      if (label != null) 'label': label!,
+    };
+  }
+}
+
+class PhotoSearchFunnelEvent extends AnalyticsEvent {
+  const PhotoSearchFunnelEvent({
+    required this.step,
+    required this.result,
+    required this.signedIn,
+    this.latencyMs,
+    this.errorCode,
+    this.searchId,
+  });
+
+  final String step;
+  final EventResultValue result;
+  final bool signedIn;
+  final int? latencyMs;
+  final String? errorCode;
+  final String? searchId;
+
+  @override
+  String get eventName => 'photo_search_funnel';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'step': step,
+      'result': result.wireValue,
+      'signed_in': signedIn ? 1 : 0,
+      if (latencyMs != null) 'latency_ms': latencyMs!,
+      if (errorCode != null) 'error_code': errorCode!,
+      if (searchId != null) 'search_id': searchId!,
+    };
+  }
+}
+
+class SearchWallRequestTappedEvent extends AnalyticsEvent {
+  const SearchWallRequestTappedEvent({
+    required this.context,
+    required this.queryLen,
+    required this.resultCount,
+    this.searchId,
+  });
+
+  final String context;
+  final int queryLen;
+  final int resultCount;
+  final String? searchId;
+
+  @override
+  String get eventName => 'search_wall_request_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'context': context,
+      'query_len': queryLen,
+      'result_count': resultCount,
+      if (searchId != null) 'search_id': searchId!,
+    };
+  }
+}
+
+class UserSearchResultsLoadedEvent extends AnalyticsEvent {
+  const UserSearchResultsLoadedEvent({
+    required this.queryLen,
+    required this.resultCount,
+    required this.result,
+    required this.durationMs,
+    this.searchId,
+  });
+
+  final int queryLen;
+  final int resultCount;
+  final EventResultValue result;
+  final int durationMs;
+  final String? searchId;
+
+  @override
+  String get eventName => 'user_search_results_loaded';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'query_len': queryLen,
+      'result_count': resultCount,
+      'result': result.wireValue,
+      'duration_ms': durationMs,
+      if (searchId != null) 'search_id': searchId!,
     };
   }
 }

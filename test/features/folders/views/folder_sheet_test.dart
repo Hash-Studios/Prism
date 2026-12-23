@@ -267,6 +267,9 @@ void main() {
     }
   }
 
+  final List<bool?> outcomes = <bool?>[];
+  setUp(outcomes.clear);
+
   /// Pumps a button that opens the folder sheet for [wall], then taps it.
   Future<void> openSheet(
     WidgetTester tester,
@@ -298,7 +301,10 @@ void main() {
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
-              child: TextButton(onPressed: () => unawaited(showFolderSheet(context, wall)), child: const Text('open')),
+              child: TextButton(
+                onPressed: () => unawaited(showFolderSheet(context, wall).then(outcomes.add)),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
@@ -329,6 +335,21 @@ void main() {
       unorderedEquals(<String>['addItem:blue', 'addItem:calm']),
     );
     expect(bloc.state.membership[folderItemKey(wall)], unorderedEquals(<String>['blue', 'calm']));
+    expect(outcomes, <bool?>[true]);
+  });
+
+  testWidgets('closing the sheet without Done reports no outcome', (tester) async {
+    final FoldersBloc bloc = FoldersBloc(
+      _FakeFoldersRepository(folders: <FolderEntity>[_folder('blue', 'Blue')]),
+      _NoPublicFolders(),
+    );
+    addTearDown(bloc.close);
+    await openSheet(tester, bloc, _wall());
+    await tester.tap(find.text('Blue'));
+    await settle(tester);
+    Navigator.of(tester.element(find.text('Blue'))).pop();
+    await settle(tester);
+    expect(outcomes, <bool?>[null]);
   });
 
   testWidgets('saving a Prism wall to a folder records a folderAdd taste signal', (tester) async {

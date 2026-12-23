@@ -227,7 +227,14 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
         ],
       );
     }
-    if (folder.sections.isEmpty) return WallIdsGrid(walls: state.walls, top: header);
+    if (folder.sections.isEmpty) {
+      return WallIdsGrid(
+        walls: state.walls,
+        top: header,
+        surface: AnalyticsSurfaceValue.publicFolder,
+        sourceContext: 'public_folder_view',
+      );
+    }
     return _SectionedWalls(folder: folder, state: state, header: header);
   }
 }
@@ -441,6 +448,8 @@ class _SectionedWalls extends StatelessWidget {
             crossAxisCount: columns,
             memCacheHeight: decodeHeight,
             feed: feed,
+            surface: AnalyticsSurfaceValue.publicFolder,
+            sourceContext: 'public_folder_view',
           ),
         );
       },

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -75,6 +79,7 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
     final VoidCallback? tune = widget.onTuneTap;
     if (chip == HomeFeedChip.forYou && tune != null) {
       PrismHaptics.tap();
+      unawaited(analytics.track(FeedTuneTappedEvent(chip: chip)));
       tune();
     }
   }

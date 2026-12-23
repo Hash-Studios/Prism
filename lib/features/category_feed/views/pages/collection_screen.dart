@@ -72,7 +72,17 @@ class _CollectionScreenState extends State<CollectionScreen> with AutomaticKeepA
                         title: context.l10n.wallpaperServerUnavailable,
                         body: context.l10n.wallpaperCheckConnection,
                         actionLabel: context.l10n.wallpaperTryAgain,
-                        onAction: () => unawaited(retry()),
+                        onAction: () {
+                          unawaited(
+                            analytics.track(
+                              const FeedEmptyCtaTappedEvent(
+                                surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+                                cta: 'retry',
+                              ),
+                            ),
+                          );
+                          unawaited(retry());
+                        },
                       ),
                     ),
                   ],

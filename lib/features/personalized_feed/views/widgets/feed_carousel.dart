@@ -97,6 +97,7 @@ class FeedCarousel extends StatefulWidget {
     this.boostedWalls = const <PrismWallpaper>[],
     this.liveDrop,
     this.onWallShown,
+    this.onItemOpened,
   });
 
   final List<PrismFeedItem> previewWalls;
@@ -109,6 +110,9 @@ class FeedCarousel extends StatefulWidget {
 
   /// Called after a preview wallpaper meets the visibility and dwell threshold.
   final ValueChanged<PrismFeedItem>? onWallShown;
+
+  /// Called when a user opens an item from the carousel (used to track time-to-first-open).
+  final VoidCallback? onItemOpened;
 
   @override
   State<FeedCarousel> createState() => _FeedCarouselState();
@@ -317,6 +321,13 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
 
   void _openDrop() {
     PrismHaptics.tap();
+    widget.onItemOpened?.call();
+    final int dropIdx = _pageIds.indexOf('drop');
+    unawaited(
+      analytics.track(
+        FeedDropSlideTappedEvent(dropId: widget.liveDrop?.weekKey ?? '', index: dropIdx >= 0 ? dropIdx : null),
+      ),
+    );
     unawaited(context.router.push(const DropsRoute()));
   }
 
@@ -365,6 +376,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
 
   void _openWall(PrismFeedItem wall, int feedIndex, String sourceContext, String heroTag) {
     PrismHaptics.tap();
+    widget.onItemOpened?.call();
     unawaited(
       analytics.track(
         SurfaceActionTappedEvent(
@@ -376,6 +388,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
           index: feedIndex,
           requestId: WallpaperImpressionScope.maybeOf(context)?.requestId,
           provider: wall.source.name,
+          isBoosted: sourceContext == 'personalized_feed_carousel_boosted' ? true : null,
         ),
       ),
     );
@@ -451,7 +464,7 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
     }
     _pageIds = pageIds;
     final List<Widget Function(int realIndex)> pages = <Widget Function(int)>[
-      if (hasWotd) (_) => const WallOfTheDayCard(),
+      if (hasWotd) (_) => WallOfTheDayCard(onItemOpened: widget.onItemOpened),
       if (wrapped != null) (_) => WrappedHomeCard(year: wrapped, memCacheHeight: memCacheHeight),
       if (place != null) (_) => PlaceHomeCard(canvas: place, memCacheHeight: memCacheHeight),
       if (showsDrop)
@@ -499,7 +512,21 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
             autoPlayAnimationDuration: PrismDurations.base,
             enableInfiniteScroll: moving,
             onPageChanged: (int index, CarouselPageChangedReason reason) {
-              if (mounted) _currentPage.value = index;
+              if (!mounted) return;
+              final int previous = _currentPage.value;
+              _currentPage.value = index;
+              if (reason == CarouselPageChangedReason.manual && previous != index) {
+                unawaited(
+                  analytics.track(
+                    FeedCarouselSwipedEvent(
+                      fromIndex: previous,
+                      toIndex: index,
+                      fromCard: _carouselCardKind(previous),
+                      toCard: _carouselCardKind(index),
+                    ),
+                  ),
+                );
+              }
             },
           ),
           itemBuilder: (BuildContext context, int i, int realIndex) =>
@@ -517,6 +544,13 @@ class _FeedCarouselState extends State<FeedCarousel> with WidgetsBindingObserver
           ),
       ],
     );
+  }
+
+  String? _carouselCardKind(int index) {
+    if (index < 0 || index >= _pageIds.length) return null;
+    final String raw = _pageIds[index];
+    final int colon = raw.indexOf(':');
+    return colon > 0 ? raw.substring(0, colon) : raw;
   }
 
   Widget _seasonCard(SeasonalTheme season) => FeedHeroCard(

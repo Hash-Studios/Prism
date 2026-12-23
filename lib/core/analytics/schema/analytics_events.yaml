@@ -492,6 +492,12 @@ enums:
       - home_following_grid
       - home_popular_grid
       - favourite_walls_grid
+      - home_trending_grid
+      - mood_screen
+      - gallery_screen
+      - editors_choice_screen
+      - wotd_archive_page
+      - public_folder
   - name: scroll_list_name
     dart_type: ScrollListNameValue
     values:
@@ -500,6 +506,13 @@ enums:
       - pexels_grid
       - collections_view_grid
       - favourite_walls_grid
+      - home_feed_grid
+      - trending_grid
+      - mood_grid
+      - gallery_grid
+      - editors_choice_grid
+      - wotd_archive_grid
+      - search_results_grid
   - name: scroll_depth_percent
     dart_type: ScrollDepthPercentValue
     values:
@@ -577,7 +590,6 @@ enums:
     values:
       - studio
       - user
-
   - name: redeem_sheet_source
     dart_type: RedeemSheetSource
     import: package:Prism/features/promo_codes/domain/entities/promo_code.dart
@@ -625,7 +637,6 @@ enums:
       - download_failed
       - install_failed
       - unknown
-
   - name: home_feed_chip
     dart_type: HomeFeedChip
     import: package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart
@@ -763,6 +774,34 @@ enums:
       - fetched
       - timeout
       - fetch_failed
+  - name: quick_action_result
+    dart_type: QuickActionResultValue
+    values:
+      - done
+      - cancelled
+      - auth_required
+      - failed
+  - name: topic_follow_source
+    dart_type: TopicFollowSourceValue
+    values:
+      - topic_page
+      - settings_sheet
+      - following_row
+  - name: topic_follow_outcome
+    dart_type: TopicFollowOutcomeValue
+    values:
+      - limit
+      - failed
+      - sign_in_cancelled
+  - name: search_suggestion_kind
+    dart_type: SearchSuggestionKindValue
+    values:
+      - recent
+      - tag
+      - color
+      - depth
+      - spatial
+      - live
 
 events:
   - id: content_report_submit
@@ -1654,6 +1693,10 @@ events:
         key: search_id
         type: string
         required: false
+      - name: has_filters
+        key: has_filters
+        type: bool
+        required: false
   - id: search_tag_selected
     fields:
       - name: provider
@@ -1663,6 +1706,10 @@ events:
       - name: tag
         key: tag
         type: string
+      - name: index
+        key: index
+        type: int
+        required: false
   - id: search_results_loaded
     fields:
       - name: reason
@@ -1689,6 +1736,18 @@ events:
       - name: search_id
         key: search_id
         type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
+        required: false
+      - name: is_local
+        key: is_local
+        type: bool
+        required: false
+      - name: from_photo
+        key: from_photo
+        type: bool
         required: false
   - id: search_filter_applied
     fields:
@@ -1730,6 +1789,18 @@ events:
         key: search_id
         type: string
         required: false
+      - name: time_to_click_ms
+        key: time_to_click_ms
+        type: int
+        required: false
+      - name: section
+        key: section
+        type: string
+        required: false
+      - name: from_photo
+        key: from_photo
+        type: bool
+        required: false
   - id: photo_search_started
     fields:
       - name: signed_in
@@ -1746,6 +1817,14 @@ events:
       - name: search_id
         key: search_id
         type: string
+      - name: latency_ms
+        key: latency_ms
+        type: int
+        required: false
+      - name: has_category
+        key: has_category
+        type: bool
+        required: false
   - id: photo_search_labels_capped
     fields:
       - name: search_id
@@ -1809,6 +1888,10 @@ events:
       - name: search_id
         key: search_id
         type: string
+        required: false
+      - name: time_to_click_ms
+        key: time_to_click_ms
+        type: int
         required: false
   - id: notification_item_opened
     fields:
@@ -1901,6 +1984,14 @@ events:
       - name: wall_id
         key: wall_id
         type: string
+      - name: featured_date
+        key: featured_date
+        type: string
+        required: false
+      - name: request_id
+        key: request_id
+        type: string
+        required: false
   - id: wotd_opened
     fields:
       - name: wall_id
@@ -1909,6 +2000,18 @@ events:
       - name: source
         key: source
         type: string
+      - name: featured_date
+        key: featured_date
+        type: string
+        required: false
+      - name: index
+        key: index
+        type: int
+        required: false
+      - name: request_id
+        key: request_id
+        type: string
+        required: false
   - id: wotd_opened_from_push
     fields:
       - name: wall_id
@@ -2242,6 +2345,14 @@ events:
         key: provider
         type: string
         required: false
+      - name: time_to_first_open_ms
+        key: time_to_first_open_ms
+        type: int
+        required: false
+      - name: is_boosted
+        key: is_boosted
+        type: bool
+        required: false
   - id: surface_content_loaded
     fields:
       - name: surface
@@ -2266,6 +2377,26 @@ events:
         key: reason
         type: enum
         enum: AnalyticsReasonValue
+        required: false
+      - name: from_cache
+        key: from_cache
+        type: bool
+        required: false
+      - name: is_stale
+        key: is_stale
+        type: bool
+        required: false
+      - name: page
+        key: page
+        type: int
+        required: false
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+      - name: provider
+        key: provider
+        type: string
         required: false
   - id: scroll_milestone_reached
     fields:
@@ -3017,6 +3148,15 @@ events:
       - name: topic_id
         key: topic_id
         type: string
+      - name: source
+        key: source
+        type: enum
+        enum: TopicFollowSourceValue
+        required: false
+      - name: followed_count
+        key: followed_count
+        type: int
+        required: false
   - id: topic_unfollowed
     fields:
       - name: kind
@@ -3025,6 +3165,15 @@ events:
       - name: topic_id
         key: topic_id
         type: string
+      - name: source
+        key: source
+        type: enum
+        enum: TopicFollowSourceValue
+        required: false
+      - name: followed_count
+        key: followed_count
+        type: int
+        required: false
   - id: topic_push_opened
     fields:
       - name: topic_count
@@ -3785,7 +3934,6 @@ events:
       - name: asset_id
         key: asset_id
         type: string
-
   - id: creator_stats_opened
     fields:
       - name: source
@@ -4903,3 +5051,417 @@ events:
       - name: duration_ms
         key: duration_ms
         type: int
+  - id: feed_chip_exposed
+    fields:
+      - name: chip
+        key: chip
+        type: enum
+        enum: HomeFeedChip
+      - name: is_restored
+        key: is_restored
+        type: bool
+      - name: is_guest
+        key: is_guest
+        type: bool
+  - id: feed_chip_dwell
+    fields:
+      - name: chip
+        key: chip
+        type: enum
+        enum: HomeFeedChip
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: items_opened
+        key: items_opened
+        type: int
+      - name: time_to_first_open_ms
+        key: time_to_first_open_ms
+        type: int
+        required: false
+  - id: feed_pull_refresh
+    fields:
+      - name: surface
+        key: surface
+        type: enum
+        enum: AnalyticsSurfaceValue
+      - name: chip
+        key: chip
+        type: enum
+        enum: HomeFeedChip
+        required: false
+      - name: source_context
+        key: source_context
+        type: string
+        required: false
+  - id: feed_tune_tapped
+    fields:
+      - name: chip
+        key: chip
+        type: enum
+        enum: HomeFeedChip
+  - id: feed_carousel_swiped
+    fields:
+      - name: from_index
+        key: from_index
+        type: int
+      - name: to_index
+        key: to_index
+        type: int
+      - name: from_card
+        key: from_card
+        type: string
+        required: false
+      - name: to_card
+        key: to_card
+        type: string
+        required: false
+  - id: feed_drop_slide_tapped
+    fields:
+      - name: drop_id
+        key: drop_id
+        type: string
+      - name: index
+        key: index
+        type: int
+        required: false
+  - id: feed_less_like_this
+    fields:
+      - name: item_id
+        key: item_id
+        type: string
+      - name: provider
+        key: provider
+        type: string
+      - name: undone
+        key: undone
+        type: bool
+      - name: index
+        key: index
+        type: int
+        required: false
+  - id: feed_empty_cta_tapped
+    fields:
+      - name: surface
+        key: surface
+        type: enum
+        enum: AnalyticsSurfaceValue
+      - name: cta
+        key: cta
+        type: string
+      - name: chip
+        key: chip
+        type: enum
+        enum: HomeFeedChip
+        required: false
+  - id: quick_action_menu_opened
+    fields:
+      - name: item_id
+        key: item_id
+        type: string
+      - name: provider
+        key: provider
+        type: string
+      - name: surface
+        key: surface
+        type: enum
+        enum: AnalyticsSurfaceValue
+      - name: action_count
+        key: action_count
+        type: int
+  - id: quick_action_selected
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: item_id
+        key: item_id
+        type: string
+      - name: provider
+        key: provider
+        type: string
+        required: false
+      - name: surface
+        key: surface
+        type: enum
+        enum: AnalyticsSurfaceValue
+      - name: result
+        key: result
+        type: enum
+        enum: QuickActionResultValue
+  - id: provider_feed_fetched
+    fields:
+      - name: provider
+        key: provider
+        type: string
+      - name: endpoint
+        key: endpoint
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: EventResultValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: item_count
+        key: item_count
+        type: int
+        required: false
+      - name: page
+        key: page
+        type: int
+        required: false
+      - name: from_cache
+        key: from_cache
+        type: bool
+        required: false
+      - name: is_stale
+        key: is_stale
+        type: bool
+        required: false
+      - name: http_status
+        key: http_status
+        type: int
+        required: false
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+      - name: rate_limited_empty
+        key: rate_limited_empty
+        type: bool
+        required: false
+  - id: discovery_dwell
+    fields:
+      - name: surface
+        key: surface
+        type: enum
+        enum: AnalyticsSurfaceValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: items_opened
+        key: items_opened
+        type: int
+      - name: time_to_first_open_ms
+        key: time_to_first_open_ms
+        type: int
+        required: false
+      - name: entity_id
+        key: entity_id
+        type: string
+        required: false
+  - id: wotd_archive_opened
+    fields:
+      - name: source
+        key: source
+        type: string
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+  - id: wotd_image_failed
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+      - name: retried
+        key: retried
+        type: bool
+  - id: following_topics_row_seen
+    fields:
+      - name: topic_count
+        key: topic_count
+        type: int
+      - name: new_dot_count
+        key: new_dot_count
+        type: int
+  - id: topic_chip_tapped
+    fields:
+      - name: kind
+        key: kind
+        type: string
+      - name: topic_id
+        key: topic_id
+        type: string
+      - name: has_new_dot
+        key: has_new_dot
+        type: bool
+      - name: position
+        key: position
+        type: int
+      - name: source
+        key: source
+        type: enum
+        enum: TopicFollowSourceValue
+  - id: topic_follow_failed
+    fields:
+      - name: kind
+        key: kind
+        type: string
+      - name: topic_id
+        key: topic_id
+        type: string
+      - name: action
+        key: action
+        type: string
+      - name: outcome
+        key: outcome
+        type: enum
+        enum: TopicFollowOutcomeValue
+      - name: source
+        key: source
+        type: enum
+        enum: TopicFollowSourceValue
+      - name: followed_count
+        key: followed_count
+        type: int
+        required: false
+  - id: followed_topics_sheet_dwell
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: topic_count
+        key: topic_count
+        type: int
+      - name: unfollowed_count
+        key: unfollowed_count
+        type: int
+  - id: search_session_ended
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: queries_count
+        key: queries_count
+        type: int
+      - name: clicks_count
+        key: clicks_count
+        type: int
+      - name: abandoned_zero_click
+        key: abandoned_zero_click
+        type: bool
+  - id: search_empty_shown
+    fields:
+      - name: provider
+        key: provider
+        type: enum
+        enum: SearchProviderValue
+      - name: query_len
+        key: query_len
+        type: int
+      - name: has_filters
+        key: has_filters
+        type: bool
+      - name: from_photo
+        key: from_photo
+        type: bool
+        required: false
+      - name: search_id
+        key: search_id
+        type: string
+        required: false
+  - id: search_filter_changed
+    fields:
+      - name: trigger
+        key: trigger
+        type: string
+      - name: filters
+        key: filters
+        type: string_list
+      - name: color_id
+        key: color_id
+        type: string
+        required: false
+      - name: sort
+        key: sort
+        type: string
+        required: false
+      - name: prism_only
+        key: prism_only
+        type: bool
+      - name: cleared_all
+        key: cleared_all
+        type: bool
+        required: false
+      - name: search_id
+        key: search_id
+        type: string
+        required: false
+  - id: search_suggestion_tapped
+    fields:
+      - name: kind
+        key: kind
+        type: enum
+        enum: SearchSuggestionKindValue
+      - name: query_len
+        key: query_len
+        type: int
+      - name: position
+        key: position
+        type: int
+        required: false
+      - name: label
+        key: label
+        type: string
+        required: false
+  - id: photo_search_funnel
+    fields:
+      - name: step
+        key: step
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: EventResultValue
+      - name: signed_in
+        key: signed_in
+        type: bool
+      - name: latency_ms
+        key: latency_ms
+        type: int
+        required: false
+      - name: error_code
+        key: error_code
+        type: string
+        required: false
+      - name: search_id
+        key: search_id
+        type: string
+        required: false
+  - id: search_wall_request_tapped
+    fields:
+      - name: context
+        key: context
+        type: string
+      - name: query_len
+        key: query_len
+        type: int
+      - name: result_count
+        key: result_count
+        type: int
+      - name: search_id
+        key: search_id
+        type: string
+        required: false
+  - id: user_search_results_loaded
+    fields:
+      - name: query_len
+        key: query_len
+        type: int
+      - name: result_count
+        key: result_count
+        type: int
+      - name: result
+        key: result
+        type: enum
+        enum: EventResultValue
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: search_id
+        key: search_id
+        type: string
+        required: false

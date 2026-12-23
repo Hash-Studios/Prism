@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/user_search/domain/entities/user_search_user.dart';
@@ -81,8 +83,12 @@ class UserSearchBloc extends Bloc<UserSearchEvent, UserSearchState> {
   /// Each request takes the next number. Only the newest request may write its answer.
   int _latestRequest = 0;
 
+  /// Correlation ID for the active search query, set by the host page before dispatching [UserSearchEvent.searchRequested].
+  String? activeSearchId;
+
   Future<void> _onSearchRequested(_SearchRequested event, Emitter<UserSearchState> emit) async {
     final int request = ++_latestRequest;
+    final String? searchId = activeSearchId;
     emit(
       state.copyWith(
         status: LoadStatus.loading,
@@ -92,20 +98,49 @@ class UserSearchBloc extends Bloc<UserSearchEvent, UserSearchState> {
       ),
     );
 
+    final Stopwatch stopwatch = Stopwatch()..start();
     final result = await _searchUsersUseCase(SearchUsersParams(query: event.query));
+    final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
     if (request != _latestRequest || emit.isDone) return;
 
+    final int queryLen = event.query.trim().length;
     result.fold(
-      onSuccess: (users) => emit(
-        state.copyWith(status: LoadStatus.success, actionStatus: ActionStatus.success, users: users, failure: null),
-      ),
-      onFailure: (failure) =>
-          emit(state.copyWith(status: LoadStatus.failure, actionStatus: ActionStatus.failure, failure: failure)),
+      onSuccess: (users) {
+        emit(
+          state.copyWith(status: LoadStatus.success, actionStatus: ActionStatus.success, users: users, failure: null),
+        );
+        unawaited(
+          analytics.track(
+            UserSearchResultsLoadedEvent(
+              queryLen: queryLen,
+              resultCount: users.length,
+              result: users.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              durationMs: durationMs,
+              searchId: searchId,
+            ),
+          ),
+        );
+      },
+      onFailure: (failure) {
+        emit(state.copyWith(status: LoadStatus.failure, actionStatus: ActionStatus.failure, failure: failure));
+        unawaited(
+          analytics.track(
+            UserSearchResultsLoadedEvent(
+              queryLen: queryLen,
+              resultCount: 0,
+              result: EventResultValue.failure,
+              durationMs: durationMs,
+              searchId: searchId,
+            ),
+          ),
+        );
+      },
     );
   }
 
   void _onCleared(_Cleared event, Emitter<UserSearchState> emit) {
     _latestRequest++;
+    activeSearchId = null;
     emit(UserSearchState.initial());
   }
 }

@@ -65,7 +65,23 @@ class _FollowButtonState extends State<_FollowButton> {
     if (!app_state.prismUser.loggedIn) {
       setState(() => _signingIn = true);
       try {
-        if (!await requireSignedInAction(context) || !mounted) return;
+        if (!await requireSignedInAction(context)) {
+          if (!app_state.prismUser.loggedIn) {
+            unawaited(
+              analytics.track(
+                TopicFollowFailedEvent(
+                  kind: topic.kind.name,
+                  topicId: topic.id,
+                  action: wantFollow ? 'follow' : 'unfollow',
+                  outcome: TopicFollowOutcomeValue.signInCancelled,
+                  source: TopicFollowSourceValue.topicPage,
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        if (!mounted) return;
         await _store.ensureLoaded();
       } finally {
         if (mounted) setState(() => _signingIn = false);
@@ -75,8 +91,29 @@ class _FollowButtonState extends State<_FollowButton> {
     if (!wantFollow) {
       if (!_store.isFollowed(topic)) return;
       if (await _store.unfollow(topic)) {
-        unawaited(analytics.track(TopicUnfollowedEvent(kind: topic.kind.name, topicId: topic.id)));
+        unawaited(
+          analytics.track(
+            TopicUnfollowedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              source: TopicFollowSourceValue.topicPage,
+              followedCount: _store.topics.length,
+            ),
+          ),
+        );
       } else {
+        unawaited(
+          analytics.track(
+            TopicFollowFailedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              action: 'unfollow',
+              outcome: TopicFollowOutcomeValue.failed,
+              source: TopicFollowSourceValue.topicPage,
+              followedCount: _store.topics.length,
+            ),
+          ),
+        );
         toasts.error(l10n.topicFollowFailed);
       }
       return;
@@ -84,11 +121,44 @@ class _FollowButtonState extends State<_FollowButton> {
     if (_store.isFollowed(topic)) return;
     switch (await _store.follow(topic)) {
       case TopicFollowResult.done:
-        unawaited(analytics.track(TopicFollowedEvent(kind: topic.kind.name, topicId: topic.id)));
+        unawaited(
+          analytics.track(
+            TopicFollowedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              source: TopicFollowSourceValue.topicPage,
+              followedCount: _store.topics.length,
+            ),
+          ),
+        );
         toasts.success(l10n.topicFollowedToast(name));
       case TopicFollowResult.limit:
+        unawaited(
+          analytics.track(
+            TopicFollowFailedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              action: 'follow',
+              outcome: TopicFollowOutcomeValue.limit,
+              source: TopicFollowSourceValue.topicPage,
+              followedCount: _store.topics.length,
+            ),
+          ),
+        );
         toasts.error(l10n.topicFollowLimit(FollowedTopic.maxFollowed));
       case TopicFollowResult.failed:
+        unawaited(
+          analytics.track(
+            TopicFollowFailedEvent(
+              kind: topic.kind.name,
+              topicId: topic.id,
+              action: 'follow',
+              outcome: TopicFollowOutcomeValue.failed,
+              source: TopicFollowSourceValue.topicPage,
+              followedCount: _store.topics.length,
+            ),
+          ),
+        );
         toasts.error(l10n.topicFollowFailed);
     }
   }

@@ -217,6 +217,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         items: starters.take(_cachedPageSize).toList(growable: false),
         hasMore: false,
         usedKeys: starters.map((item) => item.canonicalKey).toList(growable: false),
+        fromCache: true,
       );
     }
     final List<FeedItemEntity> items = _dedupeVariants(cached.items).take(_cachedPageSize).toList(growable: false);
@@ -225,7 +226,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       items: items,
       hasMore: true,
       usedKeys: items.map((item) => item.canonicalKey).toList(growable: false),
-      isStale: DateTime.now().toUtc().difference(cached.cachedAt) > const Duration(hours: _cacheTtlHours),
+      isStale: _isStale(cached.cachedAt),
+      fromCache: true,
     );
   }
 
@@ -655,7 +657,11 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
       }
-      final List<FeedItemEntity> cachedItems = await _readCachedItems(scope: cacheScope);
+      final _CachedFeed? cached = await _readCached(
+        scope: cacheScope,
+        blocked: () => _userBlockRepository.loadBlockedCreators(),
+      );
+      final List<FeedItemEntity> cachedItems = cached?.items ?? const <FeedItemEntity>[];
       final List<FeedItemEntity> fallbackItems = cachedItems.isEmpty ? await BundledWallpapers.load() : cachedItems;
       if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
@@ -677,6 +683,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
               items: unseenCachedItems,
               hasMore: !fallbackItems.every(BundledWallpapers.isStarter),
               usedKeys: unseenCachedItems.map((item) => item.canonicalKey).toList(growable: false),
+              // Bundled starters have no age.
+              isStale: cachedItems.isNotEmpty && _isStale(cached!.cachedAt),
+              fromCache: true,
             ),
           );
         }
@@ -728,6 +737,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       hasMore: page.hasMore,
       usedKeys: items.map((item) => item.canonicalKey).toList(growable: false),
       isStale: page.isStale,
+      fromCache: page.fromCache,
     );
   }
 
@@ -1276,9 +1286,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     return merged.values.toList(growable: false);
   }
 
-  Future<List<FeedItemEntity>> _readCachedItems({required String scope}) async =>
-      (await _readCached(scope: scope, blocked: () => _userBlockRepository.loadBlockedCreators()))?.items ??
-      const <FeedItemEntity>[];
+  static bool _isStale(DateTime cachedAt) =>
+      DateTime.now().toUtc().difference(cachedAt) > const Duration(hours: _cacheTtlHours);
 
   Future<_CachedFeed?> _readCached({
     required String scope,

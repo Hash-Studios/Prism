@@ -136,7 +136,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
           error: error,
           stackTrace: stackTrace,
         );
-        return Result.success(cached);
+        return Result.success(cached, fromCache: true, isStale: true);
       }
       logger.e('[PrismWallpaperRepository] fetchFeed failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch Prism feed: $error'));

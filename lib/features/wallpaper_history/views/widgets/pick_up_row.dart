@@ -118,9 +118,12 @@ List<HistoryWall> pickUpWallsForSession({DateTime? now}) {
 
 /// "Pick up where you left off" on Home: walls the user opened before and did not keep. Nothing when [walls] is empty.
 class PickUpRow extends StatefulWidget {
-  const PickUpRow({super.key, required this.walls});
+  const PickUpRow({super.key, required this.walls, this.onItemOpened});
 
   final List<HistoryWall> walls;
+
+  /// Called when a pick-up tile is tapped to open detail.
+  final VoidCallback? onItemOpened;
 
   @override
   State<PickUpRow> createState() => _PickUpRowState();
@@ -138,6 +141,7 @@ class _PickUpRowState extends State<PickUpRow> {
   void _open(int index) {
     final HistoryWall wall = widget.walls[index];
     PrismHaptics.tap();
+    widget.onItemOpened?.call();
     unawaited(analytics.track(PickUpTileOpenedEvent(provider: wall.source.wireValue, position: index)));
     unawaited(
       context.router.push(WallpaperDetailRoute(wallId: wall.id, source: wall.source, thumbnailUrl: wall.thumbnailUrl)),
