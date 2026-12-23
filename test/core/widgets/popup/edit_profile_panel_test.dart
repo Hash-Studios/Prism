@@ -341,6 +341,38 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('a slow save keeps a newer bio, also after a session refresh', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      // A session refresh replaces the user object, and a newer save changes the bio.
+      app_state.prismUser = profileUser(id: 'me', username: 'claimed_name', bio: 'Newer bio')..name = 'Me Myself';
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.success);
+      expect(event.fieldsChanged, 'bio,username');
+      expect(app_state.prismUser.bio, 'Newer bio');
+      expect(app_state.prismUser.username, 'claimed_name');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('a claim completed after account switch cannot mutate the new session', (tester) async {
       final Completer<Object?> pending = Completer<Object?>();
       claimResponse = (_) => pending.future;
