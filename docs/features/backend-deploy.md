@@ -7,7 +7,7 @@ Do not deploy from this page without the human owner's yes at each step. The `pr
 - Never use `--force` on `firebase deploy`. It can delete a live index or a function that `firestore.indexes.json` or `index.ts` does not list.
 - `firestore.indexes.json` must list every live index. Compare the live list first (`gcloud firestore indexes composite list --project=prism-wallpapers`). A `live only` index must be added to the file before an index deploy.
 - Wait until a new index shows `READY` before the step that needs it.
-- A `live only` function stops a non-interactive functions deploy. Delete it by hand, or deploy with `--only functions:<name>`.
+- A `live only` function stops a non-interactive functions deploy. Delete it by hand, or deploy with `--only functions:<name>`. If the code only moved it to another region, do not delete it first. See "Move a function to another region".
 - Check that `firebase projects:list` shows `prism-wallpapers`. If not, `firebase login:use <email>` or add `--account <email>` to each command.
 - `make functions-deploy` writes `functions/.env` from Doppler `prd`, builds, then runs `firebase deploy --only functions,firestore:indexes`. Afterwards run `git checkout -- functions/lib`.
 - Whether `firebase deploy --only firestore:indexes` creates a TTL policy depends on the CLI version. Check it in the console (Firestore, TTL) after the deploy. Fallback: `gcloud firestore fields ttls update expireAt --collection-group=<group> --enable-ttl --project=prism-wallpapers`.
@@ -128,6 +128,55 @@ A indexes  ->  wait READY  ->  B rules  ->  C functions  ->  D worker (flag per 
   1. Search the deploy log for each failed function.
   2. Check CPU use in that region: metric `serviceruntime.googleapis.com/quota/rate/net_usage` with `quota_metric="run.googleapis.com/cpu_allocation"`, aligned with a 60-second `ALIGN_SUM` (not a rate). Wait until it is well below the quota (200,000 mCPU unless raised). Samples can be 240 seconds late, so use only a sample after the failed deploy ended. Do not use a fixed wait.
   3. With the owner's yes, deploy only the failed functions: `firebase deploy --only functions:<name1>,functions:<name2> --project prism-wallpapers --account <email> --non-interactive`.
+
+## Move a function to another region
+
+Firestore is in the US (`nam5`), so a background function in `us-central1` pays much less per read or write. Firebase treats a region change as a new function plus a delete of the old one. Both copies run until the old one is deleted, so move only a function that is safe to run twice at the same time.
+
+Why the normal deploy does not work (firebase-tools 15.15.0):
+
+- `--non-interactive` stops at the delete. It also stops at a new function with `retry: true`.
+- `--force` passes both, but deletes the old copy in the same run. A new Eventarc trigger can take up to 2 minutes to work, so events in that gap are lost.
+- `--only functions:<name>` selects the old copy too, so it does not avoid the delete question.
+- `make functions-deploy` in a terminal does not stop, it asks. **Yes** to the deletion question has the same gap as `--force`.
+
+Steps, in a real terminal. The owner says yes before steps 2 and 5. `buildWebCatalog` must never run in both regions at once: before step 2, pause its old job (command in step 5) and check that no run is active (it starts at 20 past each even UTC hour and takes about 25 seconds). The web lists get older until step 3.
+
+1. `make deploy-drift`. Then `make functions-env COIN_PACKS_ALLOW_SANDBOX=false` and `cd functions && npm ci && npm run build && cd ..`.
+2. `firebase deploy --only functions:<name1>,functions:<name2> --project prism-wallpapers --account <email>`. No `--force`, no `--non-interactive`. Answer **Yes** to the retry question (asked only for a function with `retry: true`) and **No** to the deletion question. If it does not ask about deletion, stop.
+3. Check that each new copy is `ACTIVE` in the new region (`gcloud functions list --v2 --regions=us-central1 --project=prism-wallpapers`, because `firebase functions:list` shows no state) and that each scheduled one has a job there (`gcloud scheduler jobs list --location us-central1 --project prism-wallpapers`). For `buildWebCatalog`, run the new job once now: `gcloud scheduler jobs run firebase-schedule-buildWebCatalog-us-central1 --location us-central1 --project prism-wallpapers`.
+4. Wait at least 15 minutes. Each new copy must have a run with a 2xx status. The old copies must have no failed run in the last 15 minutes: an event that the old copy still retries is lost when its trigger is deleted.
+5. Pause the old jobs so that no run is cut off: `gcloud scheduler jobs pause firebase-schedule-<name>-asia-south1 --location asia-south1 --project prism-wallpapers`. Wait until their last runs end. Then `firebase functions:delete <name1> <name2> --region asia-south1 --project prism-wallpapers --account <email>`. Always pass `--region`: without it the command deletes both copies.
+6. `make deploy-drift` shows no `live only` copy.
+
+Do not leave the move between steps 2 and 5 for long: the old copies stop every full non-interactive functions deploy.
+
+Rollback:
+
+- Before the delete in step 5: resume each old job that you paused (`gcloud scheduler jobs resume`, same arguments as `pause`) and check that it is `ENABLED`. For `buildWebCatalog`, pause the new job before you resume the old one. Then delete the new copies with `--region us-central1` and revert the region commit, else the next full deploy makes them again.
+- After step 5: revert the region commit and do the same steps with the regions swapped.
+
+### Background functions in `us-central1`
+
+Safe to run twice, with the reason. The exception is `buildWebCatalog`:
+
+| Function | Why two copies are safe |
+|---|---|
+| `processCreatorStatsDailyQueueScheduled` | One lease, `creatorStatsProcessorState/daily`. The second copy stops. |
+| `onCreatorStatsDailyWritten` | A transaction stores the highest counters, so a repeat changes nothing. |
+| `scheduleWeeklyChallenges` | Each step is a transaction on the current state. The winner push has a 5 minute lease and a `sent` marker. Do not overlap at Monday 00:00 UTC, when a week closes. |
+| `buildWebCatalog` | Not safe at the same time. If two builds race, an old page can stay under a new hash in `webCatalogState/pages`. Later builds then skip that page until its content changes. The steps above pause the old job first. |
+| `projectUserProfile` | Reads the current profile again in the transaction. |
+| `onUserCreated` | The name reservation returns the name the user already holds. |
+| `onFavouriteWritten` | The ledger entry, the count and the quest coins are transactions with fixed ids. |
+| `sweepStalePhotoJobs` | The refund needs `state == "running"` and has a fixed transaction id. |
+
+Left in `asia-south1` on purpose:
+
+- `onUidFollowCreated`: it has no sent marker. Two copies send the same follow push twice. Add a marker first.
+- `sendWallOfTheDayBuckets`: its bucket claim is safe, but it makes about 12 round trips in a 12 second run. The rest is Remote Config, R2 and FCM. It pushes to every user.
+- `releaseScheduledWalls`: 2 round trips per idle run, and it publishes walls and sends pushes.
+- `socialPublish`, `socialPrepare`: they post in public and call X, Telegram and R2.
 
 ## Open rollout constraints (2026-10-21 audit, not verified as run)
 

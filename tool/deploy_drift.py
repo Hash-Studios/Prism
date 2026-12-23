@@ -69,7 +69,9 @@ STEPS = (
          'firebase deploy --only firestore:indexes --project {project} --non-interactive'),
     Step('Cloud Functions', (FUNCTION, FUNCTION_OPTIONS),
          'Deploy before any client build that calls a new or changed callable. Never --force. A live-only '
-         'function stops a non-interactive deploy: delete it by hand or deploy with --only functions:<name>.',
+         'function stops a non-interactive deploy: delete it by hand or deploy with --only functions:<name>. If master '
+         'only moved it to another region, do not delete it first: follow backend-deploy.md "Move a function to '
+         'another region".',
          'make functions-deploy FIREBASE_ACCOUNT=<email>'),
     Step('Data migrations', (MIGRATION,),
          'Scripts need the deployed functions and indexes. Dry run first, then --apply only after the owner '
@@ -256,8 +258,11 @@ def compare_functions(endpoints, live_fns, code_times, prs_since):
             if diff:
                 items.append(DriftItem(FUNCTION_OPTIONS, key, fmt_options(want), fmt_options(have), DIFFERENT,
                                        '; '.join(diff)))
-    items += [DriftItem(FUNCTION, key, '', f'deployed {_iso(parse_time(fn["updateTime"]))}', LIVE_ONLY,
-                        'not exported on master') for key, fn in sorted(live.items())]
+    for key, fn in sorted(live.items()):
+        regions = endpoints.get(key.split('/')[1], {}).get('region')
+        reason = (f'master runs it in {", ".join(regions)}. Delete this copy only after the new one works '
+                  '(backend-deploy.md "Move a function to another region")') if regions else 'not exported on master'
+        items.append(DriftItem(FUNCTION, key, '', f'deployed {_iso(parse_time(fn["updateTime"]))}', LIVE_ONLY, reason))
     return items
 
 

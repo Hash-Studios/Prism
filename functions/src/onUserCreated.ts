@@ -1,5 +1,5 @@
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
-import {REGION} from "./common";
+import {US_REGION} from "./common";
 import {reserveInitialUsername} from "./claimUsername";
 import {usernameLowerOf} from "./usernameLower";
 
@@ -10,7 +10,7 @@ import {usernameLowerOf} from "./usernameLower";
 export const onUserCreated = onDocumentCreated(
   {
     document: "usersv2/{uid}",
-    region: REGION,
+    region: US_REGION,
   },
   async (event) => {
     const data = event.data?.data();

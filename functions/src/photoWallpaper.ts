@@ -5,7 +5,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import type {OutputInfo} from "sharp";
 import {isValidRequestId} from "./coinsCallables";
-import {CALLABLE_REGIONS, coinTransactionDoc, db, readDailyCount, REGION, utcDateString} from "./common";
+import {CALLABLE_REGIONS, coinTransactionDoc, db, readDailyCount, US_REGION, utcDateString} from "./common";
 import {EconomyConfig, loadEconomy, proPrice} from "./economy";
 import {R2Storage, r2Env, r2Secrets} from "./r2Storage";
 import {likelihoodRank} from "./studio/gates";
@@ -733,7 +733,7 @@ export async function sweepStalePhotoJobsOnce(nowMs = Date.now()): Promise<numbe
 }
 
 export const sweepStalePhotoJobs = onSchedule({
-  schedule: "every 15 minutes", region: REGION, timeoutSeconds: 180, retryCount: 1, secrets: [falKey, ...r2Secrets],
+  schedule: "every 15 minutes", region: US_REGION, timeoutSeconds: 180, retryCount: 1, secrets: [falKey, ...r2Secrets],
   cpu: "gcf_gen1",
 }, async () => {
   const refunded = await sweepStalePhotoJobsOnce();
