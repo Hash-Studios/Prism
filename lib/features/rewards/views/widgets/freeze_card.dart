@@ -99,10 +99,12 @@ Future<void> buyStreakFreezeFlow(
         ),
       );
       onEarnCoins();
+    case _FreezeSheetResult.failed:
+      break;
   }
 }
 
-enum _FreezeSheetResult { bought, buy, earn }
+enum _FreezeSheetResult { bought, buy, earn, failed }
 
 /// How many streak freezes you hold, and the way to buy one.
 class FreezeCard extends StatelessWidget {
@@ -282,7 +284,7 @@ class _FreezeSheetState extends State<_FreezeSheet> {
       case StreakFreezeOutcome.failed:
         toasts.error(AppLocalizations.of(context).economyFreezeBuyFailed);
     }
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(_FreezeSheetResult.failed);
   }
 
   @override

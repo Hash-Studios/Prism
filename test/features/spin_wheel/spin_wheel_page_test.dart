@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -14,6 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../qa_render/qa_harness.dart' show loadFonts;
+import '../../support/covered_dwell.dart';
+import '../../support/fake_app_analytics.dart';
 
 const SpinWheelStatus _free = SpinWheelStatus(freeSpinAvailable: true, paidSpinsLeft: 5, price: 10);
 const SpinWheelStatus _paid = SpinWheelStatus(freeSpinAvailable: false, paidSpinsLeft: 4, price: 10);
@@ -717,4 +721,20 @@ void main() {
       expect(find.text('500'), findsOneWidget);
     });
   });
+
+  for (final bool reduceMotion in <bool>[false, true]) {
+    testWidgets('time under a sheet is not wheel dwell (reduced motion $reduceMotion)', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests buffered, or it would replay into this recorder.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Stopwatch total = Stopwatch()..start();
+      await pumpPage(tester, reduceMotion: reduceMotion);
+      final int covered = await coverWithSheet(tester, find.byType(SpinWheelPage));
+      await tester.pumpWidget(const SizedBox.shrink());
+      final int dwell = analytics.events.whereType<SpinWheelSessionEndEvent>().single.durationMs;
+      expectDwellExcludes(dwell, coveredMs: covered, total: total);
+    });
+  }
 }

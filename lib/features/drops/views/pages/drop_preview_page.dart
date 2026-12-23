@@ -155,6 +155,13 @@ class _DropPreviewPageState extends State<DropPreviewPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A wall page over this one counts its own time.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
+  }
+
+  @override
   void dispose() {
     final int durationMs = _dwell.finish();
     _dwell.dispose();

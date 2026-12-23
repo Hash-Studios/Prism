@@ -175,6 +175,9 @@ class _ExperimentalInterstitialReturnState extends State<ExperimentalInterstitia
 
   Future<void> _showAfterReturn() async {
     if (_ad == null && !_preloadInFlight) {
+      if (_lastLoadNoFill) {
+        unawaited(analytics.track(const AdInterstitialOutcomeEvent(outcome: 'no_fill', placement: 'return_to_browse')));
+      }
       _detachListeners();
       return;
     }

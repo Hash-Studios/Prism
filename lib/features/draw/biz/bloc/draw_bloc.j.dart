@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -66,7 +65,7 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
           DrawTicketBoughtEvent(
             weekKey: result.weekKey,
             tickets: result.tickets,
-            cost: CoinPolicy.drawTicket,
+            cost: result.cost,
             durationMs: timer.elapsedMilliseconds,
           ),
         ),

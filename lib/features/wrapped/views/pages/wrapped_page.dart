@@ -246,6 +246,10 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The share sheet does not count as time on the story.
+    final bool visible = ModalRoute.isCurrentOf(context) ?? true;
+    _sessionDwell.setVisible(visible);
+    _slideDwell.setVisible(visible);
     final bool still = MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context);
     final bool first = _seen.isEmpty;
     if (still != _still || first) {

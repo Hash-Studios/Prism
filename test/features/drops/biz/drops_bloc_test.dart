@@ -265,6 +265,18 @@ void main() {
       expect(analytics.events.where((e) => e.eventName == 'drop_unlocked'), isEmpty);
     });
 
+    test('a refused pack has no price, because only the server knows how many walls it priced', () async {
+      stubLoad(live: dropEntity());
+      await loaded();
+      reply((_, _) => _reply(success: false, reason: 'dropPack_insufficient_balance', insufficient: true));
+
+      bloc.add(const DropsEvent.unlockRequested());
+      final state = await bloc.stream.firstWhere((s) => s.lastResult != null);
+
+      expect(state.lastResult!.outcome, DropUnlockOutcome.insufficient);
+      expect(state.lastResult!.price, isNull);
+    });
+
     test('a second unlock event while the first callable is pending is ignored', () async {
       stubLoad(live: dropEntity());
       await loaded();

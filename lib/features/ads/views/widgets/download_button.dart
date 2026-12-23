@@ -746,7 +746,7 @@ class _DownloadButtonState extends State<DownloadButton> {
           null => RedownloadChoiceValue.dismiss,
         },
         source: _sourceLabel,
-        isFree: free,
+        isFree: free || localOriginal != null,
       ),
     );
     if (choice == _SavedChoice.open && mounted) {

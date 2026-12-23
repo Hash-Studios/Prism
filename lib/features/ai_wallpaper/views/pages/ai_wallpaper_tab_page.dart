@@ -696,7 +696,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       onSuccess: (_) {
         if (fromSheet) _variationController.clear();
       },
-      variation: true,
+      variationOf: latest,
     );
   }
 
@@ -767,7 +767,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     request,
     required AnalyticsEvent Function(AiGenerationRecord generated, AiChargeMode mode, int coinsSpent) successEvent,
     required void Function(AiGenerationRecord generated) onSuccess,
-    bool variation = false,
+    AiGenerationRecord? variationOf,
     bool isDuo = false,
     String? targetSize,
   }) async {
@@ -776,7 +776,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       return;
     }
     if (!_canStartGeneration()) return;
+    final bool variation = variationOf != null;
     final AiRemixSeed? remixLink = _remixLink;
+    // A variation keeps its parent's style and remix link, whatever the form shows.
+    final String reportedStyle = (variationOf?.stylePreset ?? style).apiValue;
+    final bool isRemix = remixLink != null && (variationOf == null || variationOf.remixOf == remixLink.wallDocId);
     final ChallengeSeed? challengeLink = variation && _hero?.challengeId != _challengeLink?.id ? null : _challengeLink;
     final String ownerId = app_state.prismUser.id;
     final int ownerSession = CoinsService.instance.economySession;
@@ -788,22 +792,25 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     _scrollToTop();
     final bool online = await _isOnlineForGeneration(ownsSession: ownsSession);
     if (!online || !mounted || !ownsSession()) {
-      analytics.track(
-        AiGenerateFailedEvent(
-          error: online ? 'cancelled' : 'offline',
-          errorCategory: online ? 'cancelled' : 'offline',
-          refundResult: 'not_required',
-          mode: AiChargeMode.insufficient,
-          operationId: operationId,
-          durationMs: elapsed.elapsedMilliseconds,
-          style: style.apiValue,
-          quality: qualityTier.apiValue,
-          isDuo: isDuo,
-          isVariation: variation,
-          isRemix: remixLink != null,
-          stage: 'connectivity',
-        ),
-      );
+      // An aborted attempt is not reported under the account that replaced its owner.
+      if (ownsSession()) {
+        analytics.track(
+          AiGenerateFailedEvent(
+            error: online ? 'cancelled' : 'offline',
+            errorCategory: online ? 'cancelled' : 'offline',
+            refundResult: 'not_required',
+            mode: AiChargeMode.insufficient,
+            operationId: operationId,
+            durationMs: elapsed.elapsedMilliseconds,
+            style: reportedStyle,
+            quality: qualityTier.apiValue,
+            isDuo: isDuo,
+            isVariation: variation,
+            isRemix: isRemix,
+            stage: 'connectivity',
+          ),
+        );
+      }
       if (mounted) setState(() => _loadingGeneration = false);
       return;
     }
@@ -825,26 +832,26 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           operationId: operationId,
         );
         refundOutcome = CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0);
-      } else if (reservation.success && reservation.coinsSpent > 0) {
-        refundOutcome = 'not_attempted';
       }
-      analytics.track(
-        AiGenerateFailedEvent(
-          error: 'aborted',
-          errorCategory: 'aborted',
-          mode: reservation.mode,
-          operationId: operationId,
-          durationMs: elapsed.elapsedMilliseconds,
-          chargeTransactionId: reservation.transactionId,
-          refundResult: refundOutcome,
-          style: style.apiValue,
-          quality: qualityTier.apiValue,
-          isDuo: isDuo,
-          isVariation: variation,
-          isRemix: remixLink != null,
-          stage: 'reserve',
-        ),
-      );
+      if (ownsSession()) {
+        analytics.track(
+          AiGenerateFailedEvent(
+            error: 'aborted',
+            errorCategory: 'aborted',
+            mode: reservation.mode,
+            operationId: operationId,
+            durationMs: elapsed.elapsedMilliseconds,
+            chargeTransactionId: reservation.transactionId,
+            refundResult: refundOutcome,
+            style: reportedStyle,
+            quality: qualityTier.apiValue,
+            isDuo: isDuo,
+            isVariation: variation,
+            isRemix: isRemix,
+            stage: 'reserve',
+          ),
+        );
+      }
       if (mounted) setState(() => _loadingGeneration = false);
       return;
     }
@@ -858,11 +865,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           durationMs: elapsed.elapsedMilliseconds,
           chargeTransactionId: reservation.transactionId,
           refundResult: 'pending',
-          style: style.apiValue,
+          style: reportedStyle,
           quality: qualityTier.apiValue,
           isDuo: isDuo,
           isVariation: variation,
-          isRemix: remixLink != null,
+          isRemix: isRemix,
           stage: 'reserve',
         ),
       );
@@ -881,11 +888,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           refundResult: 'not_required',
           operationId: operationId,
           durationMs: elapsed.elapsedMilliseconds,
-          style: style.apiValue,
+          style: reportedStyle,
           quality: qualityTier.apiValue,
           isDuo: isDuo,
           isVariation: variation,
-          isRemix: remixLink != null,
+          isRemix: isRemix,
           stage: 'reserve',
         ),
       );
@@ -924,7 +931,6 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       );
       if (!mounted || !ownsSession()) {
         await liveActivity?.cancel();
-        String refundOutcome = 'not_required';
         if (ownsSession()) {
           final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
             reservation.mode,
@@ -932,41 +938,39 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             reservationTransactionId: reservation.transactionId,
             operationId: operationId,
           );
-          refundOutcome = CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0);
-        } else if (reservation.coinsSpent > 0) {
-          refundOutcome = 'not_attempted';
+          if (!ownsSession()) return;
+          analytics.track(
+            AiGenerateFailedEvent(
+              error: 'aborted',
+              errorCategory: 'aborted',
+              mode: reservation.mode,
+              operationId: operationId,
+              durationMs: elapsed.elapsedMilliseconds,
+              chargeTransactionId: reservation.transactionId,
+              refundResult: CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0),
+              style: reportedStyle,
+              quality: qualityTier.apiValue,
+              isDuo: isDuo,
+              isVariation: variation,
+              isRemix: isRemix,
+              stage: 'pre_generate',
+            ),
+          );
         }
-        analytics.track(
-          AiGenerateFailedEvent(
-            error: 'aborted',
-            errorCategory: 'aborted',
-            mode: reservation.mode,
-            operationId: operationId,
-            durationMs: elapsed.elapsedMilliseconds,
-            chargeTransactionId: reservation.transactionId,
-            refundResult: refundOutcome,
-            style: style.apiValue,
-            quality: qualityTier.apiValue,
-            isDuo: isDuo,
-            isVariation: variation,
-            isRemix: remixLink != null,
-            stage: 'pre_generate',
-          ),
-        );
         return;
       }
 
       _generationsStarted++;
       analytics.track(
         AiGenerateStartedEvent(
-          style: style.apiValue,
+          style: reportedStyle,
           quality: qualityTier.apiValue,
           mode: reservation.mode,
           operationId: operationId,
           chargeTransactionId: reservation.transactionId,
           isDuo: isDuo,
           isVariation: variation,
-          isRemix: remixLink != null,
+          isRemix: isRemix,
           promptLength: prompt.length,
           hasChallenge: challengeLink != null,
         ),
@@ -1102,11 +1106,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           durationMs: elapsed.elapsedMilliseconds,
           chargeTransactionId: reservation.transactionId,
           refundResult: refundOutcome,
-          style: style.apiValue,
+          style: reportedStyle,
           quality: qualityTier.apiValue,
           isDuo: isDuo,
           isVariation: variation,
-          isRemix: remixLink != null,
+          isRemix: isRemix,
           stage: 'generate',
         ),
       );

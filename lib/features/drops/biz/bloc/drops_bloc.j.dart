@@ -201,7 +201,8 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
           result.outcome,
           unlocked: result.unlocked,
           reason: result.reason,
-          price: result.price ?? price,
+          // The server prices a pack by the walls still locked, which another device may have changed.
+          price: result.price ?? (pack ? null : price),
         ),
       ),
     );

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -16,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/a11y_guidelines.dart';
+import '../../support/fake_app_analytics.dart';
 import '../../support/profile_user_fixture.dart';
 
 class _NoFirestore extends Fake implements FirestoreClient {}
@@ -49,6 +52,11 @@ class _PagePlaceRepo extends PlaceRepository {
     watchCalls++;
     return chunks.stream;
   }
+
+  Completer<List<int>>? mine;
+
+  @override
+  Future<List<int>> findMyPixels(String weekKey) => mine!.future;
 
   @override
   Future<DateTime?> nextAt(String weekKey, String uid) async => null;
@@ -165,6 +173,41 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  for (final int taps in <int>[1, 2]) {
+    testWidgets('a failed Find mine is a find_mine refusal after $taps tap(s)', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests buffered, or it would replay into this recorder.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      PlaceConfig.override = true;
+      repo.mine = Completer<List<int>>();
+      repo.frozen = PlaceCanvas(
+        weekKey: '2026-W53',
+        status: PlaceStatus.frozen,
+        startsAt: DateTime(2026, 12, 28),
+        endsAt: DateTime(2027, 1, 4),
+        finalPixels: 'i' * placePixelCount,
+        contributors: 9,
+        placements: 21,
+      );
+      await tester.pumpWidget(a11yApp(const PlacePage(source: 'push')));
+      await tester.pump();
+      final Finder findMine = find.text(tester.element(find.byType(PlacePage)).l10n.placeFindMine);
+      for (int i = 0; i < taps; i++) {
+        await tester.tap(findMine);
+        await tester.pump();
+      }
+      repo.mine!.completeError(StateError('offline'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(analytics.events.whereType<PlacePixelRefusedEvent>().single.action, 'find_mine');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
 
   testWidgets('PlaceCanvasView handles zero-size constraints without throwing', (tester) async {
     await tester.pumpWidget(

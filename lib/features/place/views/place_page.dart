@@ -382,12 +382,14 @@ class _PlaceViewState extends State<_PlaceView> {
                   variant: PrismButtonVariant.tonal,
                   expand: true,
                   onPressed: () async {
+                    if (_findMinePending) return;
                     final bool first = state.mine == null;
                     _findMinePending = true;
                     try {
                       await cubit.toggleMine();
                     } finally {
-                      _findMinePending = false;
+                      // The cubit's refusal reaches the listener one microtask after toggleMine ends.
+                      scheduleMicrotask(() => _findMinePending = false);
                     }
                     final List<int>? found = cubit.state.mine;
                     if (mounted && first && found != null) placeTrackFindMine(found.length);

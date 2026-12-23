@@ -3650,6 +3650,7 @@ class CoinsService with WidgetsBindingObserver {
         closesAt: closesAt,
         weekKey: weekKey,
         reason: reason,
+        cost: reply.changed ? -reply.delta : null,
       );
     }
     return DrawTicketResult(

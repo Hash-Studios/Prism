@@ -196,6 +196,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
     }
     final challengeVersion = _challengeVersion;
     final bool vote = !current.voted;
+    final String sortMode = state.sort.name;
     _replace(current.id, vote, current.voteCount + (vote ? 1 : -1));
     try {
       final result = await _repository.setVote(detail.challenge.id, current.id, vote: vote);
@@ -204,8 +205,8 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
       }
       analytics.track(
         result.voted
-            ? ChallengeVotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: state.sort.name)
-            : ChallengeUnvotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: state.sort.name),
+            ? ChallengeVotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: sortMode)
+            : ChallengeUnvotedEvent(challengeId: detail.challenge.id, entryId: current.id, sortMode: sortMode),
       );
     } catch (e) {
       if (isClosed || challengeVersion != _challengeVersion) return;

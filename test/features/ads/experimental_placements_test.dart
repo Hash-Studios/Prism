@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
@@ -8,6 +10,8 @@ import 'package:Prism/features/ads/views/widgets/experimental_interstitial_retur
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+import '../../support/fake_app_analytics.dart';
 
 class _EligibleService extends AdExperimentService {
   Future<void> readiness = Future<void>.value();
@@ -189,6 +193,50 @@ void main() {
     expect(service.permitsCalls, 0);
     expect(service.initializeCalls, 0);
     expect(requests, 0);
+  });
+
+  testWidgets('a load that found no ad before Back still reports no_fill', (tester) async {
+    final analytics = FakeAppAnalytics();
+    // Drops what earlier tests buffered, or it would replay into this recorder.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    final service = _EligibleService();
+    InterstitialAdLoadCallback? callback;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (grid) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(grid).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (detailContext) => ExperimentalInterstitialReturn(
+                    grid: grid,
+                    service: service,
+                    android: true,
+                    loadAd: (_, loadCallback) async => callback = loadCallback,
+                    child: Scaffold(
+                      body: TextButton(onPressed: () => Navigator.of(detailContext).pop(), child: const Text('Back')),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Browse'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Browse'));
+    await tester.pumpAndSettle();
+    service.recordSuccessfulWallpaperAction();
+    await tester.pump();
+    callback!.onAdFailedToLoad(LoadAdError(3, 'test', 'no fill', null));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(analytics.events.whereType<AdInterstitialOutcomeEvent>().map((e) => e.outcome), ['no_fill']);
   });
 
   for (final allowed in [true, false]) {

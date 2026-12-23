@@ -145,6 +145,8 @@ class _SpinWheelPageState extends State<SpinWheelPage> with TickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // A sheet or the paywall over the wheel does not count as time on this page.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
     final bool reduce = context.reduceMotion;
     _machine.setReduceMotion(reduce: reduce);
     if (reduce) {

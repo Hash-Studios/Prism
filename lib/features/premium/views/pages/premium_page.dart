@@ -96,34 +96,34 @@ class _PremiumPageState extends State<PremiumPage> {
     final AppLocalizations l10n = context.l10n;
     try {
       final PurchaseEntitlementStatus status = await PurchasesService.instance.restore();
-      if (!mounted || !isCurrentAccount()) return;
+      if (!isCurrentAccount()) return;
       if (status == PurchaseEntitlementStatus.serverConfirmed) {
         unawaited(
           analytics.track(PremiumRestoreResultEvent(result: 'confirmed', durationMs: stopwatch.elapsedMilliseconds)),
         );
-        toasts.success(l10n.accountPurchasesRestored);
+        if (mounted) toasts.success(l10n.accountPurchasesRestored);
       } else if (status == PurchaseEntitlementStatus.guestSignInRequired) {
         unawaited(
           analytics.track(PremiumRestoreResultEvent(result: 'guest', durationMs: stopwatch.elapsedMilliseconds)),
         );
-        toasts.success(l10n.premiumGuestStorePurchaseActive);
+        if (mounted) toasts.success(l10n.premiumGuestStorePurchaseActive);
       } else if (app_state.prismUser.premium) {
         unawaited(
           analytics.track(PremiumRestoreResultEvent(result: 'pending', durationMs: stopwatch.elapsedMilliseconds)),
         );
-        toasts.success(l10n.accountPurchasesRestoredPending);
+        if (mounted) toasts.success(l10n.accountPurchasesRestoredPending);
       } else {
         unawaited(
           analytics.track(PremiumRestoreResultEvent(result: 'none', durationMs: stopwatch.elapsedMilliseconds)),
         );
-        toasts.error(l10n.accountNoPurchasesToRestore);
+        if (mounted) toasts.error(l10n.accountNoPurchasesToRestore);
       }
     } catch (_) {
-      if (mounted && isCurrentAccount()) {
+      if (isCurrentAccount()) {
         unawaited(
           analytics.track(PremiumRestoreResultEvent(result: 'error', durationMs: stopwatch.elapsedMilliseconds)),
         );
-        toasts.error(l10n.accountCouldNotRestorePurchases);
+        if (mounted) toasts.error(l10n.accountCouldNotRestorePurchases);
       }
     }
   }

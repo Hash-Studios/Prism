@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/wallpaper_core.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
@@ -24,6 +28,8 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import 'weekly_challenges_cubit_test.dart' show Repository, challenge, entry;
+
+class MockStackRouter extends Mock implements StackRouter {}
 
 class MockChallengeCubit extends MockCubit<WeeklyChallengesState> implements WeeklyChallengesCubit {}
 
@@ -290,6 +296,70 @@ void main() {
     expect(find.text('Morning light'), findsWidgets);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.text('Approved entries will appear here.', skipOffstage: false), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a tapped last-week entry is counted for its own challenge', (tester) async {
+    final analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    registerFallbackValue(WallpaperDetailRoute());
+    final router = MockStackRouter();
+    when(() => router.push(any())).thenAnswer((_) async => null);
+    final cubit = MockChallengeCubit();
+    final past = WeeklyChallenge(
+      id: '2026-10-19',
+      theme: 'Morning light',
+      state: ChallengeState.archived,
+      opensAt: DateTime.utc(2026, 10, 19),
+      closesAt: DateTime.utc(2026, 10, 26),
+    );
+    final old = ChallengeEntry(
+      id: 'old-entry',
+      wallId: 'wall',
+      wallLogicalId: 'logical',
+      creatorUid: 'creator',
+      creatorName: 'Maya',
+      thumbUrl: '',
+      title: 'Ocean',
+      voteCount: 4,
+      approvedAt: DateTime.utc(2026),
+      voted: false,
+      mine: false,
+      wall: const PrismWallpaper(
+        core: WallpaperCore(
+          id: 'wall',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://full.test/wall.jpg',
+          thumbnailUrl: 'https://thumb.test/wall.jpg',
+        ),
+      ),
+    );
+    when(() => cubit.state).thenReturn(
+      WeeklyChallengesState(
+        loading: false,
+        detail: ChallengeDetail(challenge: challenge(), entries: [], myEntryCount: 0),
+        past: [past],
+      ),
+    );
+    when(() => cubit.load(any(), sort: any(named: 'sort'))).thenAnswer((_) async {});
+    when(() => cubit.topEntries('2026-10-19')).thenAnswer((_) async => [old]);
+    await tester.pumpWidget(
+      app(
+        StackRouterScope(
+          controller: router,
+          stateHash: 0,
+          child: WeeklyChallengePage(challengeId: '2026-10-26', cubit: cubit),
+        ),
+      ),
+    );
+    await tester.pump();
+    final tile = find.descendant(of: find.byType(GridView), matching: find.byType(InkWell));
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pump();
+    final tapped = analytics.events.whereType<ChallengeActionEvent>().singleWhere((e) => e.action == 'entry_tapped');
+    expect((tapped.challengeId, tapped.detail), ('2026-10-19', 'old-entry'));
     await tester.pumpWidget(const SizedBox());
   });
 

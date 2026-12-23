@@ -129,7 +129,7 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
                   _awardsDayKey = null;
                   return const SizedBox.shrink();
                 }
-                if (_viewedBoardDayKey != quests.dayKey) {
+                if (_visible && _viewedBoardDayKey != quests.dayKey) {
                   _viewedBoardDayKey = quests.dayKey;
                   unawaited(
                     analytics.track(

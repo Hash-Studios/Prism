@@ -206,6 +206,15 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The odds sheet does not count as time on the daily moment.
+    final bool visible = ModalRoute.isCurrentOf(context) ?? true;
+    _sessionDwell.setVisible(visible);
+    _stepDwell.setVisible(visible);
+  }
+
+  @override
   void dispose() {
     if (!_ownsPresentation) {
       super.dispose();

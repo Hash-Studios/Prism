@@ -322,7 +322,14 @@ class CreatorWallUnlockResult {
 enum DrawTicketOutcome { bought, limit, disabled, closed, proNotEligible, insufficient, failed }
 
 class DrawTicketResult {
-  const DrawTicketResult(this.outcome, {this.tickets = 0, this.closesAt, this.weekKey = '', this.reason = ''});
+  const DrawTicketResult(
+    this.outcome, {
+    this.tickets = 0,
+    this.closesAt,
+    this.weekKey = '',
+    this.reason = '',
+    this.cost,
+  });
 
   final DrawTicketOutcome outcome;
 
@@ -331,4 +338,7 @@ class DrawTicketResult {
   final DateTime? closesAt;
   final String weekKey;
   final String reason;
+
+  /// The coins the server charged, when it charged.
+  final int? cost;
 }

@@ -142,6 +142,8 @@ class _DailyChestPageState extends State<DailyChestPage> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The odds and get-coins sheets do not count as time on this page.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
     // The box stops ticking once reduced motion turns on, so an open span that already started never ends.
     if (_phase == ChestPhase.opening && context.reduceMotion) {
       _onBurst();

@@ -156,12 +156,12 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
     }
   }
 
-  Future<void> _open(List<ChallengeEntry> entries, int index) async {
+  Future<void> _open(String challengeId, List<ChallengeEntry> entries, int index) async {
     final wall = entries[index].wall;
     if (wall == null) return;
     unawaited(
       analytics.track(
-        ChallengeActionEvent(action: 'entry_tapped', challengeId: widget.challengeId, detail: entries[index].id),
+        ChallengeActionEvent(action: 'entry_tapped', challengeId: challengeId, detail: entries[index].id),
       ),
     );
     await context.router.push(
@@ -366,7 +366,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                           key: ValueKey(last.id),
                           challenge: last,
                           load: () => _cubit.topEntries(last.id),
-                          onOpen: _open,
+                          onOpen: (entries, index) => _open(last.id, entries, index),
                         ),
                       SizedBox(
                         height: 240,
@@ -445,7 +445,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             InkWell(
               onTap: () {
                 PrismHaptics.tap();
-                unawaited(_open(entries, index));
+                unawaited(_open(widget.challengeId, entries, index));
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(PrismRadius.sm),
@@ -463,7 +463,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             ),
           PrismRow(
             padding: const EdgeInsets.symmetric(vertical: PrismSpace.xs),
-            onTap: () => _open(entries, index),
+            onTap: () => _open(widget.challengeId, entries, index),
             title: entry.title.isEmpty ? entry.creatorName : entry.title,
             subtitle: entry.creatorName,
           ),

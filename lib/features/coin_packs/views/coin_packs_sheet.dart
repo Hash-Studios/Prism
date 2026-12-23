@@ -171,7 +171,7 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
           source: source,
           failureReason: failureReason,
           durationMs: buyTimer.elapsedMilliseconds,
-          coins: pack.coins,
+          coins: result is CoinPackGranted ? result.coins : pack.coins,
         ),
       );
     }
