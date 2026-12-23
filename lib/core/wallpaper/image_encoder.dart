@@ -6,8 +6,8 @@ import 'package:Prism/logger/logger.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// JPEG quality of a rendered wallpaper that the phone sets.
-const int wallpaperJpegQuality = 95;
+/// JPEG quality of a rendered wallpaper that the phone sets. At 95 a smooth dark gradient gets purple and teal bands.
+const int wallpaperJpegQuality = 100;
 
 const int _bitmapHeaderSize = 66;
 
