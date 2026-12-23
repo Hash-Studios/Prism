@@ -467,7 +467,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
           ? 'notification.settings.wall_of_the_day.enable'
           : 'notification.settings.wall_of_the_day.disable',
     );
-    // The switch goes back when the topic change fails.
+    // The switch goes back when a step above throws.
     analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.wotd, value: value));
   }
 

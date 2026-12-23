@@ -918,16 +918,19 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       );
     }
     _trackStage('submitted');
-    unawaited(
-      analytics.track(
-        UploadFlowExitedEvent(
-          outcome: 'submitted',
-          stage: 'submitted',
-          durationMs: _dwell.finish(),
-          isBatch: widget.batch != null,
+    // A screen that closed while saving already reported its exit.
+    if (_dwell.tracker.isActive) {
+      unawaited(
+        analytics.track(
+          UploadFlowExitedEvent(
+            outcome: 'submitted',
+            stage: 'submitted',
+            durationMs: _dwell.finish(),
+            isBatch: widget.batch != null,
+          ),
         ),
-      ),
-    );
+      );
+    }
     if (!mounted || _leaving || _activeDraftOwner != _draftOwner) return;
     widget.batch?.releaseAt = _metadata.releaseAt;
     widget.batch?.finishCurrent(UploadItemOutcome.submitted);

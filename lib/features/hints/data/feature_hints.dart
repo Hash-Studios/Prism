@@ -280,6 +280,7 @@ class FeatureHints extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _activeDwell?.dispose();
     AnalyticsRuntime.trackListeners.remove(_onTracked);
     StartupModalSlot.lastPromptAt.removeListener(_onPrompt);
     _paywallPresenting.removeListener(_onPaywallChanged);

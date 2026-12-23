@@ -160,6 +160,9 @@ class _FollowButton extends StatelessWidget {
           analytics.track(FolderDiscoverActionEvent(action: 'follow_failed', tab: tab.wire, folderId: folder.id)),
         );
         toasts.error(l10n.foldersFollowFailed);
+      } else if (cubit.state.followed.contains(folder.id) == following) {
+        // Nothing new: the account that just signed in already followed it, or changed while the follows loaded.
+        return;
       } else if (!following) {
         analytics.track(FolderDiscoverFollowedEvent(tab: tab.wire));
       } else {

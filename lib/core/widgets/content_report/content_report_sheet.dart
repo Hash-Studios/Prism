@@ -228,26 +228,26 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
     }
 
     // The user can close the sheet while the report is on its way.
-    if (!result.isFailure) {
-      analytics.track(
-        ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
-      );
-      onSubmitted?.call();
-    }
+    result.fold(
+      onFailure: (f) => analytics.track(
+        ContentReportSubmitEvent(
+          contentType: contentType,
+          result: BinaryResultValue.failure,
+          reason: analyticsErrorCode(f),
+        ),
+      ),
+      onSuccess: (_) {
+        analytics.track(
+          ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
+        );
+        onSubmitted?.call();
+      },
+    );
     if (!mounted) return;
     setState(() => _submitting = false);
 
     result.fold(
-      onFailure: (f) {
-        analytics.track(
-          ContentReportSubmitEvent(
-            contentType: contentType,
-            result: BinaryResultValue.failure,
-            reason: analyticsErrorCode(f),
-          ),
-        );
-        toasts.error(l10n.coreReportCouldNotSubmit);
-      },
+      onFailure: (_) => toasts.error(l10n.coreReportCouldNotSubmit),
       onSuccess: (_) {
         final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
         final VoidCallback? blockCreator = widget.onBlockCreator;
