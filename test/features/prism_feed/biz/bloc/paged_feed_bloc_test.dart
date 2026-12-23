@@ -525,6 +525,25 @@ void main() {
       expect(bloc.state.actionStatus, ActionStatus.success);
     });
 
+    test('a load event counts only new walls that the user can see', () async {
+      final bloc = _ScriptedFeedBloc(<int, PersonalizedFeedPage>{
+        1: _mixedPage(<String>[for (int i = 0; i < 12; i++) 'human-$i', 'ai-1']),
+        2: _mixedPage(<String>['human-0', 'ai-2'], hasMore: false),
+      });
+      addTearDown(bloc.close);
+      final FakeAppAnalytics recorder = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = recorder;
+      bloc.add(const PagedFeedEvent.started());
+      await _settle();
+      bloc.add(const PagedFeedEvent.fetchMoreRequested());
+      await _settle();
+      await _settle();
+      final List<SurfaceContentLoadedEvent> loads = recorder.events.whereType<SurfaceContentLoadedEvent>().toList();
+      expect(loads.map((event) => event.itemCount), <int>[12, 0]);
+      expect(loads.last.result, EventResultValue.empty);
+    });
+
     test('an empty page with AI shown still requests exactly one page', () async {
       await AiContentFilter.setShowsAi(getIt<SettingsLocalDataSource>(), true);
       final bloc = _ScriptedFeedBloc(<int, PersonalizedFeedPage>{
