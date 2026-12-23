@@ -150,8 +150,12 @@ class _PendingPositionRepository implements WallpaperPositionRepository {
   Future<PlacementSource> load(String url) => loadCompleter.future;
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize) =>
-      throw UnimplementedError();
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  }) => throw UnimplementedError();
 }
 
 class _MockCacheMaintenance extends Mock implements CacheMaintenanceService {}

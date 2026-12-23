@@ -11,12 +11,12 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/photo_job.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -374,15 +374,7 @@ class PhotoWallpaperRepository {
   static Future<Uint8List> _uploadJpegOf(Uint8List bytes, int longSide) async {
     final ui.Image image = await decodePhotoAtMost(bytes, longSide);
     try {
-      final ByteData? png = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (png == null) throw const FormatException('The photo could not be decoded.');
-      return await FlutterImageCompress.compressWithList(
-        png.buffer.asUint8List(),
-        minWidth: image.width,
-        minHeight: image.height,
-        quality: 92,
-        autoCorrectionAngle: false,
-      );
+      return await encodeJpeg(image, quality: 92);
     } finally {
       image.dispose();
     }

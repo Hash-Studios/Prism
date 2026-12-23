@@ -33,7 +33,12 @@ class _FakeRepository implements WallpaperPositionRepository {
   }
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize) async {
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  }) async {
     renders.add((placement, outputSize));
     await renderGate?.future;
     final Object? error = renderError;

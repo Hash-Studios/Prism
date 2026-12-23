@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_position/data/placement_renderer.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
@@ -23,7 +24,12 @@ class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
   }
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize) async {
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  }) async {
     final ({int width, int height}) size = exportSize(
       outputSize.width.round(),
       outputSize.height.round(),
@@ -32,19 +38,20 @@ class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
     final ui.Color fillColor = placement.fit == PlacementFit.fitColor
         ? await source.resolveDominantColor()
         : source.dominantColor;
-    final Uint8List png = await renderPlacementPng(
+    final EncodedImage encoded = await renderPlacement(
       source.image,
       placement,
       width: size.width,
       height: size.height,
       fillColor: fillColor,
+      lossless: lossless,
     );
     final Directory base = Directory('${(await getTemporaryDirectory()).path}/prism_edit');
     await base.create(recursive: true);
     final Directory directory = await base.createTemp('position_');
-    final File file = File('${directory.path}/placement.png');
+    final File file = File('${directory.path}/placement.${encoded.extension}');
     try {
-      await file.writeAsBytes(png);
+      await file.writeAsBytes(encoded.bytes);
     } catch (_) {
       await directory.delete(recursive: true);
       rethrow;

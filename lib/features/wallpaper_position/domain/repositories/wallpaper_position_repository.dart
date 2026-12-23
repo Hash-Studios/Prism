@@ -36,6 +36,11 @@ abstract class WallpaperPositionRepository {
   /// Loads and decodes the wall at [url], a web address or a local file path. The decode is capped in size.
   Future<PlacementSource> load(String url);
 
-  /// Renders [placement] at [outputSize] and writes a PNG for the plugin to set.
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize);
+  /// Renders [placement] at [outputSize] and writes it for the plugin to set. A file the user keeps is [lossless].
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  });
 }

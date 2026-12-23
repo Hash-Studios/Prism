@@ -173,11 +173,13 @@ void main() {
     expect(picture.disposed, isTrue);
   });
 
-  testWidgets('renderEditedPng inverts red to cyan', (tester) async {
+  testWidgets('renderEdited inverts red to cyan', (tester) async {
     await tester.runAsync(() async {
       final ui.Image image = await solidImage(4, 4, const Color(0xFFFF0000));
       try {
-        final List<int> px = await centrePixel(await renderEditedPng(image, [invert], WallpaperAdjustments.none));
+        final List<int> px = await centrePixel(
+          (await renderEdited(image, [invert], WallpaperAdjustments.none, lossless: true)).bytes,
+        );
         expect(px[0], inInclusiveRange(0, 2));
         expect(px[1], inInclusiveRange(253, 255));
         expect(px[2], inInclusiveRange(253, 255));
@@ -187,16 +189,16 @@ void main() {
     });
   });
 
-  testWidgets('renderEditedPng applies HSL lightness through the production pipeline', (tester) async {
+  testWidgets('renderEdited applies HSL lightness through the production pipeline', (tester) async {
     await tester.runAsync(() async {
       expect(await loadKernelEffects(), isTrue);
       final ui.Image image = await solidImage(5, 5, const Color(0xFFFF0000));
       try {
         final List<int> lighter = await centrePixel(
-          await renderEditedPng(image, const [], const WallpaperAdjustments(lightness: 0.25)),
+          (await renderEdited(image, const [], const WallpaperAdjustments(lightness: 0.25), lossless: true)).bytes,
         );
         final List<int> darker = await centrePixel(
-          await renderEditedPng(image, const [], const WallpaperAdjustments(lightness: -0.25)),
+          (await renderEdited(image, const [], const WallpaperAdjustments(lightness: -0.25), lossless: true)).bytes,
         );
         for (int channel = 0; channel < 3; channel++) {
           expect(lighter[channel], closeTo([255, 128, 128][channel], 1));
@@ -208,11 +210,13 @@ void main() {
     });
   }, skip: !ui.ImageFilter.isShaderFilterSupported);
 
-  testWidgets('renderEditedPng with no edit keeps red', (tester) async {
+  testWidgets('renderEdited with no edit keeps red', (tester) async {
     await tester.runAsync(() async {
       final ui.Image image = await solidImage(4, 4, const Color(0xFFFF0000));
       try {
-        final List<int> px = await centrePixel(await renderEditedPng(image, const [], WallpaperAdjustments.none));
+        final List<int> px = await centrePixel(
+          (await renderEdited(image, const [], WallpaperAdjustments.none, lossless: true)).bytes,
+        );
         expect(px[0], inInclusiveRange(253, 255));
         expect(px[1], inInclusiveRange(0, 2));
         expect(px[2], inInclusiveRange(0, 2));
@@ -242,13 +246,14 @@ void main() {
             crop = crop.rotated();
           }
           final size = turns.isOdd ? (width: 78, height: 150) : (width: 150, height: 78);
-          final Uint8List png = await renderEditedPng(
+          final Uint8List png = (await renderEdited(
             source,
             const [],
             WallpaperAdjustments.none,
             crop: crop,
             outputSize: size,
-          );
+            lossless: true,
+          )).bytes;
           final ui.Codec codec = await ui.instantiateImageCodec(png);
           final ui.Image output = (await codec.getNextFrame()).image;
           try {
@@ -316,11 +321,11 @@ void main() {
     });
   });
 
-  testWidgets('renderEditedPng scales an oversize image down to the cap', (tester) async {
+  testWidgets('renderEdited scales an oversize image down to the cap', (tester) async {
     await tester.runAsync(() async {
       final ui.Image image = await solidImage(4200, 4, const Color(0xFFFF0000));
       try {
-        final Uint8List png = await renderEditedPng(image, const [], WallpaperAdjustments.none);
+        final Uint8List png = (await renderEdited(image, const [], WallpaperAdjustments.none, lossless: true)).bytes;
         final ui.Codec codec = await ui.instantiateImageCodec(png);
         final ui.Image out = (await codec.getNextFrame()).image;
         expect((out.width, out.height), (4096, 4));

@@ -49,13 +49,14 @@ Future<Uint8List> _render(String path, CropSpec crop, WatchFormat format) async 
   try {
     final ui.Image image = (await codec.getNextFrame()).image;
     try {
-      return await renderEditedPng(
+      return (await renderEdited(
         image,
         const <WallpaperFilter>[],
         WallpaperAdjustments.none,
         crop: crop.scaledTo(sourceWidth: image.width, sourceHeight: image.height),
         outputSize: (width: format.width, height: format.height),
-      );
+        lossless: true,
+      )).bytes;
     } finally {
       image.dispose();
     }

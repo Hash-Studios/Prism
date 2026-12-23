@@ -189,17 +189,18 @@ void main() {
     });
   });
 
-  testWidgets('renderPlacementPng applies a clock dim: top is darker than bottom', (tester) async {
+  testWidgets('renderPlacement applies a clock dim: top is darker than bottom', (tester) async {
     await tester.runAsync(() async {
       final ui.Image source = await _solid(40, 80, _white);
-      final Uint8List png = await renderPlacementPng(
+      final Uint8List png = (await renderPlacement(
         source,
         const WallpaperPlacement(fixes: <ReadabilityFix>[_clockDim]),
         width: 40,
         height: 80,
         fillColor: _green,
         platform: TargetPlatform.android,
-      );
+        lossless: true,
+      )).bytes;
       final _Decoded out = await _decode(png);
       expect(out.image.width, 40);
       expect(out.image.height, 80);
@@ -208,17 +209,18 @@ void main() {
     });
   });
 
-  testWidgets('renderPlacementPng with no fixes keeps the top and bottom equal', (tester) async {
+  testWidgets('renderPlacement with no fixes keeps the top and bottom equal', (tester) async {
     await tester.runAsync(() async {
       final ui.Image source = await _solid(40, 80, _white);
-      final Uint8List png = await renderPlacementPng(
+      final Uint8List png = (await renderPlacement(
         source,
         const WallpaperPlacement(),
         width: 40,
         height: 80,
         fillColor: _green,
         platform: TargetPlatform.android,
-      );
+        lossless: true,
+      )).bytes;
       final _Decoded out = await _decode(png);
       expect(out.pixel(20, 2), out.pixel(20, 78));
     });

@@ -324,7 +324,7 @@ class DayNightRepositoryImpl implements DayNightRepository {
       final Directory folder = await _fixedFolder();
       await folder.create(recursive: true);
       final Directory destination = await Directory(folder.path).createTemp('${slot.name}-');
-      return await File(placed.path).copy(path.join(destination.path, 'wall.png'));
+      return await File(placed.path).copy(path.join(destination.path, 'wall${path.extension(placed.path)}'));
     } finally {
       await placed.discard();
     }

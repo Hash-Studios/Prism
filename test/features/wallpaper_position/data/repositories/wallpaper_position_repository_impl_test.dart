@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../../support/fake_jpeg_compressor.dart';
 import '../../../../support/offline_asset_fixture.dart';
 
 void main() {
@@ -84,19 +85,30 @@ void main() {
     });
   });
 
-  testWidgets('render writes a PNG of the output size under prism_edit', (tester) async {
-    await tester.runAsync(() async {
-      final File file = await writePng(60, 120, const Color(0xFFFF0000));
-      final PlacementSource source = await repository.load(file.path);
+  for (final (bool lossless, String name) in <(bool, String)>[(false, 'placement.jpg'), (true, 'placement.png')]) {
+    testWidgets('render writes $name of the output size under prism_edit', (tester) async {
+      await tester.runAsync(() async {
+        final FakeJpegCompressor compressor = FakeJpegCompressor.install();
+        final File file = await writePng(60, 120, const Color(0xFFFF0000));
+        final PlacementSource source = await repository.load(file.path);
+        addTearDown(source.image.dispose);
 
-      final File out = await repository.render(source, const WallpaperPlacement(dim: 0.3), const ui.Size(45, 90));
+        final File out = await repository.render(
+          source,
+          const WallpaperPlacement(dim: 0.3),
+          const ui.Size(45, 90),
+          lossless: lossless,
+        );
 
-      expect(out.path, contains('${Platform.pathSeparator}prism_edit${Platform.pathSeparator}'));
-      expect(out.path, endsWith('placement.png'));
-      final ui.Codec codec = await ui.instantiateImageCodec(out.readAsBytesSync());
-      final ui.Image rendered = (await codec.getNextFrame()).image;
-      expect((rendered.width, rendered.height), (45, 90));
-      source.image.dispose();
+        expect(out.path, contains('${Platform.pathSeparator}prism_edit${Platform.pathSeparator}'));
+        expect(out.path, endsWith(name));
+        final ui.Codec codec = await ui.instantiateImageCodec(
+          lossless ? out.readAsBytesSync() : compressor.calls.single.bitmap,
+        );
+        final ui.Image rendered = (await codec.getNextFrame()).image;
+        expect((rendered.width, rendered.height), (45, 90));
+        if (!lossless) expect(out.readAsBytesSync(), FakeJpegCompressor.jpeg);
+      });
     });
-  });
+  }
 }
