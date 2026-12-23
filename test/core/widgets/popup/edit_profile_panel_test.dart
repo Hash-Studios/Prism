@@ -287,6 +287,58 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('a save that fails after the panel closed is still tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.failure);
+      expect(event.fieldsChanged, 'username');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that lands after the panel closed is still tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.success);
+      expect(event.fieldsChanged, 'bio,username');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('a claim completed after account switch cannot mutate the new session', (tester) async {
       final Completer<Object?> pending = Completer<Object?>();
       claimResponse = (_) => pending.future;
@@ -891,6 +943,19 @@ class _FailingWriteFirestore extends FakeFirestoreClient {
   @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) =>
       Future<void>.error(StateError('offline'));
+}
+
+/// Holds the profile write until [gate] opens.
+class _HeldUpdateFirestore extends FakeFirestoreClient {
+  final Completer<void> started = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
+    started.complete();
+    await gate.future;
+    await super.updateDoc(collection, id, data, sourceTag: sourceTag);
+  }
 }
 
 class _DelayedSession extends Fake implements SessionRepository {

@@ -311,7 +311,10 @@ class CoinGate {
         final bool shouldLogInsufficient =
             current.phase == CoinGatePhase.insufficient && (!spec.logInsufficientOnlyWhenLow || _port.balance < cost);
         if (shouldLogInsufficient || (current.phase == CoinGatePhase.nudge && low)) {
-          _port.logLowBalanceNudge(sourceTag: promptSourceTag, requiredCoins: cost);
+          _port.logLowBalanceNudge(
+            sourceTag: promptSourceTag,
+            requiredCoins: spec.resolvePrompt?.call(current).cost ?? cost,
+          );
         }
         final CoinGatePrompt withAdState = await _withAdState(current);
         final CoinGatePrompt promptWithAdState = spec.resolvePrompt?.call(withAdState) ?? withAdState;
