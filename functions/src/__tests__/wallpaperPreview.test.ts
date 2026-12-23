@@ -14,6 +14,8 @@ import {
 } from "../wallpaperPreview";
 import {R2Storage, r2ObjectId} from "../r2Storage";
 import {db} from "../common";
+import {verifyStoredUpload} from "../ownedAssetDelivery";
+import {webCatalogDeps} from "../webCatalog";
 import {installFakeDb} from "./fakeDb";
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -166,6 +168,16 @@ test("a failed store still returns the rendered preview", async (t) => {
   });
   const preview = await loadWallpaperPreview("asset", url);
   assert.equal((await sharp(preview).metadata()).format, "jpeg");
+});
+
+test("a failed stored preview read renders again from the verified original", async (t) => {
+  const {url, getWithMeta, originalReads} = await setup(t);
+  const first = await loadWallpaperPreview("asset", url);
+  getWithMeta.mock.mockImplementation(async () => {
+    throw new Error("R2 GET failed (500)");
+  });
+  assert.deepEqual(await loadWallpaperPreview("asset", url), first);
+  assert.equal(originalReads(), 2);
 });
 
 test("a withdrawn wall is refused even when its preview is stored", async (t) => {
@@ -500,6 +512,8 @@ test("an access refusal over HTTP sends no image and reads nothing from R2, even
       assertRefused(await request(url, headers), JSON.stringify(patch));
     }
   }
+  store.set("walls/document", wall);
+  assertRefused(await request(`${url}?old`), "a thumbnail that is not the wall's current one");
   assert.equal(reads(), before);
 });
 
@@ -533,12 +547,18 @@ test("an integrity refusal over HTTP drops a stored preview whose early read alr
     });
     return request(url);
   };
+  const etag = previewEtag(previewCacheObject("asset", original.sha256));
+  const refusedBothWays = async (reason: string) => {
+    assertRefused(await attempt(), reason);
+    previewRead = Promise.resolve();
+    assertRefused(await request(url, {"if-none-match": etag}), `${reason}, matching If-None-Match`);
+  };
   assert.equal((await attempt()).status, 200, "the same setup serves the image when every check passes");
 
   store.set(registryPath, {...registry, status: "tombstoned"});
-  assertRefused(await attempt(), "tombstoned registry");
+  await refusedBothWays("tombstoned registry");
   store.delete(registryPath);
-  assertRefused(await attempt(), "missing registry");
+  await refusedBothWays("missing registry");
   store.set(registryPath, registry);
   for (const [reason, next] of [
     ["changed original", () => ({...goodHead, sha256: "e".repeat(64)})],
@@ -548,7 +568,7 @@ test("an integrity refusal over HTTP drops a stored preview whose early read alr
     }],
   ] as Array<[string, typeof originalHead]>) {
     originalHead = next;
-    assertRefused(await attempt(), reason);
+    await refusedBothWays(reason);
   }
 });
 
@@ -558,6 +578,35 @@ test("a failed check refuses at once while the stored preview is still being rea
   getWithMeta.mock.mockImplementation(() => new Promise<never>(() => undefined));
   setOriginalHead({sha256: "e".repeat(64)});
   assertRefused(await request(url), "pending read");
+});
+
+test("a duplicate wall id or an old thumbnail is refused for a desktop variant before any other read", async (t) => {
+  const {store, url, head} = await setup(t);
+  const premium = t.mock.method(webCatalogDeps, "premium", async () => []);
+  const version = "a".repeat(16);
+  await assert.rejects(loadWallpaperPreview("asset", `${url}?old`, "desktop", version), {message: "Preview unavailable"});
+  store.set("walls/duplicate", store.get("walls/document") ?? {});
+  await assert.rejects(loadWallpaperPreview("asset", url, "desktop", version), {message: "Preview unavailable"});
+  assert.equal(premium.mock.callCount(), 0);
+  assert.equal(head.mock.callCount(), 0);
+});
+
+test("verifyStoredUpload checks the registry, then the stored object and its size, then the bytes", async (t) => {
+  const {store, original, head, get, setOriginalHead, setSourceBytes} = await setup(t);
+  const size = 4096;
+  setOriginalHead({size});
+  await verifyStoredUpload(original, size, true);
+  setSourceBytes(Buffer.from("tampered"));
+  await assert.rejects(verifyStoredUpload(original, size, true), {message: "Retained upload content mismatch"});
+  get.mock.resetCalls();
+  await assert.rejects(verifyStoredUpload(original, size + 1, true), {message: "Retained upload mismatch"});
+  setOriginalHead({sha256: "e".repeat(64)});
+  await assert.rejects(verifyStoredUpload(original, undefined, true), {message: "Retained upload mismatch"});
+  assert.equal(get.mock.callCount(), 0);
+  head.mock.resetCalls();
+  store.delete(`r2ObjectRegistry/${original.objectId}`);
+  await assert.rejects(verifyStoredUpload(original), {message: "Retained upload registry mismatch"});
+  assert.equal(head.mock.callCount(), 0);
 });
 
 async function request(thumb: string, headers: Record<string, string> = {}) {
