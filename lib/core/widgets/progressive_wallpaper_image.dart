@@ -29,7 +29,9 @@ class ProgressiveWallpaperImage extends StatefulWidget {
     required this.display,
     this.decodeBox,
     this.errorBuilder,
+    this.onError,
     this.onPictureSize,
+    this.onThumbnailOnly,
     this.placeholderColor,
   });
 
@@ -42,9 +44,17 @@ class ProgressiveWallpaperImage extends StatefulWidget {
   /// Shown when no picture can load. `retry` loads both pictures again.
   final Widget Function(BuildContext context, VoidCallback retry)? errorBuilder;
 
+  /// Called at most once per image attempt when loading the full picture fails (or the thumbnail fails when no full
+  /// link is available).
+  final VoidCallback? onError;
+
   /// Called after a frame with the pixel size of the full picture when it first paints. Its shape is the wallpaper's.
   /// The thumbnail is never reported: some sources crop it.
   final ValueChanged<Size>? onPictureSize;
+
+  /// Called once when the thumbnail paints and the wall has no full link, as for a withheld original. The thumbnail
+  /// is then all there is to load.
+  final VoidCallback? onThumbnailOnly;
 
   /// The wall's own colour (see `placeholderColorOf`), painted under the pictures so the card is never blank or a
   /// foreign colour before the first frame. It covers anything under this widget, so leave it null where a decoded
@@ -72,6 +82,8 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   ui.Image? _lastPaintedImage;
   ImageProvider? _lastPaintedProvider;
   bool _failed = false;
+  bool _errorReported = false;
+  bool _thumbnailOnlyReported = false;
   int _attempt = 0;
   int _generation = 0;
   int _retries = 0;
@@ -96,6 +108,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
       _reportedSize = null;
     }
     _failed = false;
+    _errorReported = false;
     _attempt = 0;
     _resolve();
   }
@@ -135,7 +148,22 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     if (!_shown || changed) setState(() => _shown = true);
   }
 
+  void _notifyThumbnailOnly() {
+    if (_thumbnailOnlyReported || widget.onThumbnailOnly == null || widget.display.full.isNotEmpty) return;
+    _thumbnailOnlyReported = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onThumbnailOnly?.call();
+    });
+  }
+
+  void _notifyError(int generation) {
+    if (!mounted || generation != _generation || _errorReported) return;
+    _errorReported = true;
+    widget.onError?.call();
+  }
+
   void _resolve() {
+    _thumbnailOnlyReported = false;
     final int generation = ++_generation;
     final String full = widget.display.full;
     if (full.isEmpty) {
@@ -145,10 +173,16 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
       if (widget.display.source == WallpaperSource.prism && !widget.display.withheld) {
         unawaited(
           _onDevice(full).then((File? file) {
-            if (!mounted || generation != _generation || file == null) return;
-            setState(() => _fullFile = file);
+            if (!mounted || generation != _generation) return;
+            if (file != null) {
+              setState(() => _fullFile = file);
+            } else if (_thumbnail.isEmpty) {
+              _notifyError(generation);
+            }
           }),
         );
+      } else if (_thumbnail.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _notifyError(generation));
       }
       return;
     }
@@ -201,6 +235,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     setState(() {
       _failed = true;
     });
+    _notifyError(generation);
     unawaited(
       MonitoringRuntime.reporter.addBreadcrumb(
         message: 'Full wallpaper image failed, kept the thumbnail',
@@ -229,6 +264,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     _clearPaintedImages();
     setState(() {
       _failed = false;
+      _errorReported = false;
       _shown = false;
       _attempt = 0;
       _retries++;
@@ -257,6 +293,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
 
   Widget _thumbnailFrame(BuildContext context, Widget child, int? frame, bool sync) {
     if (frame == null) return const SizedBox.expand();
+    _notifyThumbnailOnly();
     final Duration fade = context.motion(_thumbnailFade);
     return sync || fade == Duration.zero ? child : _fadeIn(child, fade);
   }
@@ -300,7 +337,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     final ui.Image? fullFallback = _shown ? _lastPaintedImage : null;
     final ImageProvider? thumbnail = _shown ? null : sized(_provider(_thumbnail, () => PrismImageCache.instance, null));
     final bool fullMissing = _failed || widget.display.full.isEmpty;
-    final Widget error = widget.errorBuilder?.call(context, _retry) ?? const SizedBox.expand();
+    Widget buildError() => widget.errorBuilder?.call(context, _retry) ?? const SizedBox.expand();
 
     return Stack(
       fit: StackFit.expand,
@@ -315,10 +352,16 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
             fit: BoxFit.cover,
             gaplessPlayback: true,
             frameBuilder: _thumbnailFrame,
-            errorBuilder: (_, _, _) => fullMissing ? error : const SizedBox.expand(),
+            errorBuilder: (_, _, _) {
+              if (fullMissing) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => _notifyError(generation));
+                return buildError();
+              }
+              return const SizedBox.expand();
+            },
           )
         else if (fullImage == null && fullFallback == null && fullMissing)
-          error,
+          buildError(),
         if (fullImage != null)
           Image(
             key: ValueKey<(String, int, int, int)>(('full', _retries, _attempt, _generation)),

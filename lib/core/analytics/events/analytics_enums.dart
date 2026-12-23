@@ -860,6 +860,66 @@ enum SearchSuggestionKindValue {
   String get wireValue => _snakeCase(name);
 }
 
+enum SwipeDirectionValue {
+  next,
+  prev;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum WallpaperPositionResultValue {
+  applied,
+  cancelled,
+  reset,
+  failed,
+  systemEditor;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AutomationDisableReasonValue {
+  userToggled,
+  proLapsed,
+  publishFailed,
+  accountChanged,
+  folderDeleted,
+  folderEmpty,
+  startFailed,
+  tooFewWalls,
+  unsafeSource,
+  workerError,
+  modeConflict;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AutomationEntitlementValue {
+  pro,
+  coinPass7d;
+
+  String get wireValue => this == coinPass7d ? 'coin_pass_7d' : _snakeCase(name);
+}
+
+enum AutoRotatePassActionKindValue {
+  gateShown,
+  passTapped,
+  proTapped,
+  passPurchased,
+  passShortfall,
+  passFailed,
+  signInPrompted;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum WatchSetStepValue {
+  pick,
+  set,
+  guide;
+
+  String get wireValue => _snakeCase(name);
+}
+
 String _snakeCase(String name) => name.replaceAllMapped(RegExp('[A-Z]'), (Match m) => '_${m[0]!.toLowerCase()}');
 
 PaywallResultValue paywallResultValueFromSdkName(String rawResult) {

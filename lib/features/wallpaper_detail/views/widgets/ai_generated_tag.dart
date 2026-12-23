@@ -46,6 +46,7 @@ class AiGeneratedTag extends StatelessWidget {
     unawaited(
       showPrismSheet<void>(
         context,
+        routeName: 'ai_generated_info_sheet',
         builder: (BuildContext sheetContext) {
           return PrismSheetBody(
             title: sheetContext.l10n.wallpaperAiGenerated,

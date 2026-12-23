@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
-import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
@@ -778,6 +778,92 @@ void main() {
       expect(bloc.state.isPro, isFalse);
       expect(repo.config.passUntil, isNull);
       expect(repo.stops, 1);
+      await bloc.close();
+    });
+  });
+
+  group('disable reason and worker error analytics', () {
+    test('worker failure while enabled emits worker_error disable reason and safe friction code', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'java.io.IOException: failed to read /data/user/0/secret/path';
+      final AutoRotateBloc bloc = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final AutoRotateDisabledEvent disabled = recordingAnalytics.events.whereType<AutoRotateDisabledEvent>().single;
+      expect(disabled.reason, AutomationDisableReasonValue.workerError);
+      final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
+      expect(friction.kind, 'worker_error');
+      expect(friction.errorCode, 'worker_error');
+      await bloc.close();
+    });
+
+    test('the same worker error is reported again after a clean manual run', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls
+        ..statusLastError = 'boom';
+      final AutoRotateBloc bloc = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      Iterable<AutoRotateFrictionEvent> errors() => recordingAnalytics.events
+          .whereType<AutoRotateFrictionEvent>()
+          .where((AutoRotateFrictionEvent event) => event.kind == 'worker_error');
+      expect(errors(), hasLength(1));
+
+      repo.statusLastError = null;
+      bloc.add(const AutoRotateEvent.rotateNowPressed());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      repo.statusLastError = 'boom';
+      bloc.add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(errors(), hasLength(2));
+      await bloc.close();
+    });
+
+    test('more than 100 favourites do not cap a category source', () async {
+      final List<String> many = <String>[for (int i = 0; i < 101; i++) 'https://example.com/$i.jpg'];
+      repo.config = const AutoRotateConfig(source: AutoRotateSource.category, categoryName: 'Nature');
+      final AutoRotateBloc bloc = build()..add(AutoRotateEvent.started(favouriteUrls: many, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.sourcesCapped, isFalse);
+      await bloc.close();
+
+      repo.config = const AutoRotateConfig();
+      final AutoRotateBloc favourites = build()..add(AutoRotateEvent.started(favouriteUrls: many, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(favourites.state.sourcesCapped, isTrue);
+      await favourites.close();
+    });
+
+    test('unsafe_source worker error maps to unsafeSource disable reason', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'unsafe_source: redirected to local file';
+      final AutoRotateBloc bloc = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final AutoRotateDisabledEvent disabled = recordingAnalytics.events.whereType<AutoRotateDisabledEvent>().single;
+      expect(disabled.reason, AutomationDisableReasonValue.unsafeSource);
+      final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
+      expect(friction.errorCode, 'unsafe_source');
+      await bloc.close();
+    });
+
+    test('toggled(false, disableReason: modeConflict) records mode_conflict directly on the event', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+        ..add(const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final AutoRotateDisabledEvent disabled = recordingAnalytics.events.whereType<AutoRotateDisabledEvent>().single;
+      expect(disabled.reason, AutomationDisableReasonValue.modeConflict);
       await bloc.close();
     });
   });

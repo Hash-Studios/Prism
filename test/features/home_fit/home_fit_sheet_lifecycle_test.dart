@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
@@ -131,6 +132,7 @@ void main() {
     final Uint8List shot = (await tester.runAsync(() => _png(homeFixtures().first.frame)))!;
     await _openAndPick(tester, shot, settings);
 
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     store.gate = Completer<void>();
     await tester.tap(find.text('Save'));
     await tester.pump();
@@ -148,6 +150,7 @@ void main() {
     final ui.Image? session = HomeFit.sessionShot;
     expect(session, isNotNull, reason: 'the saved screenshot is kept for the preview');
     expect(session!.debugDisposed, isFalse, reason: 'the sheet must not dispose what the session now owns');
+    expect(events.events.whereType<HomeFitMaskSavedEvent>().single.durationMs, greaterThanOrEqualTo(20));
     debugDefaultTargetPlatformOverride = null;
     await tester.pump(const Duration(seconds: 5));
   });
@@ -174,7 +177,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(HomeFit.sessionShot, isNull);
     expect(previous.debugDisposed, isTrue);
-    expect(events.events, isEmpty);
+    expect(events.events.whereType<HomeFitMaskSavedEvent>(), isEmpty);
+    expect(events.events.whereType<HomeFitSessionEvent>().single.result, 'feature_disabled');
   });
 
   testWidgets('Forget my Home Screen disposes a screenshot that was picked but not saved', (tester) async {

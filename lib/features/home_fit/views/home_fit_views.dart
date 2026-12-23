@@ -91,16 +91,19 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
 /// [HomeFitBadge] for the Home Screen saved in the app-wide settings. It stays listening while the flag is off, so a
 /// late Remote Config fetch that turns the flag on or off shows or hides the badge.
 class HomeFitSavedBadge extends StatelessWidget {
-  const HomeFitSavedBadge({super.key, required this.thumbnailUrl});
+  const HomeFitSavedBadge({super.key, required this.thumbnailUrl, this.itemId});
 
   final String thumbnailUrl;
+  final String? itemId;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
     valueListenable: personalizedFeedSettingsRevision,
     builder: (context, _, _) {
       final HomeScreenMask? mask = HomeFit.current;
-      return mask == null ? const SizedBox.shrink() : HomeFitBadge(thumbnailUrl: thumbnailUrl, mask: mask);
+      return mask == null
+          ? const SizedBox.shrink()
+          : HomeFitBadge(thumbnailUrl: thumbnailUrl, mask: mask, itemId: itemId);
     },
   );
 }
@@ -108,7 +111,7 @@ class HomeFitSavedBadge extends StatelessWidget {
 /// "82% fit" on the detail page, for the saved Home Screen. Nothing while it loads, when the flag is off, or when the
 /// user has not saved a Home Screen.
 class HomeFitBadge extends StatefulWidget {
-  const HomeFitBadge({super.key, required this.thumbnailUrl, this.mask, this.scorer});
+  const HomeFitBadge({super.key, required this.thumbnailUrl, this.mask, this.scorer, this.itemId});
 
   final String thumbnailUrl;
 
@@ -117,6 +120,7 @@ class HomeFitBadge extends StatefulWidget {
 
   /// Defaults to [WallFitScorer.instance].
   final WallFitScorer? scorer;
+  final String? itemId;
 
   @override
   State<HomeFitBadge> createState() => _HomeFitBadgeState();
@@ -152,7 +156,7 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
     // Only the score still on screen counts as shown: a wall or mask swapped mid-load, or a closed page, reports nothing.
     score?.then((value) {
       if (value != null && identical(_score, score) && HomeFit.enabled) {
-        unawaited(analytics.track(HomeFitBadgeShownEvent(scoreBucket: value ~/ 20 * 20)));
+        unawaited(analytics.track(HomeFitBadgeShownEvent(scoreBucket: value ~/ 20 * 20, itemId: widget.itemId)));
       }
     });
   }

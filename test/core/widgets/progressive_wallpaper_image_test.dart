@@ -612,6 +612,7 @@ void main() {
 
   testWidgets('releases its held frame when retry starts', (tester) async {
     VoidCallback? retry;
+    wallCache.failing.addAll(<String>[_thumb, _full]);
     await tester.pumpWidget(
       _app(
         ProgressiveWallpaperImage(
@@ -623,6 +624,9 @@ void main() {
         ),
       ),
     );
+    await _pumpUntil(tester, () => retry != null);
+    wallCache.failing.clear();
+    retry!();
     await _pumpUntil(tester, () => _painted(tester).contains(_full));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
@@ -639,6 +643,7 @@ void main() {
   testWidgets('reports the size again when retry loads the full picture', (tester) async {
     final List<Size> sizes = <Size>[];
     VoidCallback? retry;
+    wallCache.failing.addAll(<String>[_thumb, _full]);
     await tester.pumpWidget(
       _app(
         ProgressiveWallpaperImage(
@@ -651,6 +656,9 @@ void main() {
         ),
       ),
     );
+    await _pumpUntil(tester, () => retry != null);
+    wallCache.failing.clear();
+    retry!();
     await _pumpUntil(tester, () => sizes.isNotEmpty);
     retry!();
     await tester.pump();
@@ -665,6 +673,7 @@ void main() {
     final _RetainedImageTracker tracker = _RetainedImageTracker();
     addTearDown(tracker.restore);
     VoidCallback? retry;
+    wallCache.failing.addAll(<String>[_thumb, _full]);
 
     await tester.pumpWidget(
       _app(
@@ -677,6 +686,9 @@ void main() {
         ),
       ),
     );
+    await _pumpUntil(tester, () => retry != null);
+    wallCache.failing.clear();
+    retry!();
     await _pumpUntil(tester, () => _painted(tester).contains(_full));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
@@ -711,6 +723,7 @@ void main() {
 
   testWidgets('ignores a retry callback invoked after dispose', (tester) async {
     VoidCallback? retry;
+    wallCache.failing.addAll(<String>[_thumb, _full]);
     await tester.pumpWidget(
       _app(
         ProgressiveWallpaperImage(
@@ -722,6 +735,7 @@ void main() {
         ),
       ),
     );
+    await _pumpUntil(tester, () => retry != null);
     await tester.pumpWidget(_app(const SizedBox.shrink()));
 
     retry!();
@@ -781,5 +795,81 @@ void main() {
     await tester.pump();
     expect(_painted(tester), <String>[_full]);
     expect(_imageFrom(_thumb), findsNothing);
+  });
+
+  testWidgets('does not invoke errorBuilder or onError when the full picture loads', (tester) async {
+    int sizeReports = 0;
+    int errorCallbacks = 0;
+    int errorBuilderCalls = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(),
+          onPictureSize: (_) => sizeReports++,
+          onError: () => errorCallbacks++,
+          errorBuilder: (_, _) {
+            errorBuilderCalls++;
+            return const Text('error');
+          },
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => sizeReports == 1);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(sizeReports, 1);
+    expect(errorCallbacks, 0);
+    expect(errorBuilderCalls, 0);
+  });
+
+  testWidgets('invokes onError exactly once when the full picture fails even if the thumbnail is kept', (tester) async {
+    int sizeReports = 0;
+    int errorCallbacks = 0;
+    wallCache.failing.add(_full);
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(),
+          onPictureSize: (_) => sizeReports++,
+          onError: () => errorCallbacks++,
+          errorBuilder: (_, _) => const Text('error'),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => errorCallbacks == 1 && _painted(tester).contains(_thumb));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(sizeReports, 0);
+    expect(errorCallbacks, 1);
+  });
+
+  testWidgets('invokes onError once when full is empty and thumbnail fails, and resets on retry', (tester) async {
+    int errorCallbacks = 0;
+    VoidCallback? retry;
+    wallCache.failing.add(_thumb);
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(full: ''),
+          onError: () => errorCallbacks++,
+          errorBuilder: (_, VoidCallback callback) {
+            retry = callback;
+            return const Text('error');
+          },
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => errorCallbacks == 1 && retry != null);
+    await tester.pump();
+    expect(errorCallbacks, 1);
+
+    retry!();
+    await _pumpUntil(tester, () => errorCallbacks == 2);
+    expect(errorCallbacks, 2);
   });
 }

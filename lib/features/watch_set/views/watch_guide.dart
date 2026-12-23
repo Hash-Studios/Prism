@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/watch_set/domain/entities/watch_format.dart';
@@ -42,11 +46,13 @@ class WatchGuide extends StatelessWidget {
   ];
 
   Future<void> _openPhotos() async {
+    bool opened = false;
     try {
-      await launchUrl(Uri.parse('photos-redirect://'), mode: LaunchMode.externalApplication);
+      opened = await launchUrl(Uri.parse('photos-redirect://'), mode: LaunchMode.externalApplication);
     } catch (error, stackTrace) {
       logger.w('Could not open Photos', error: error, stackTrace: stackTrace);
     }
+    unawaited(analytics.track(WatchGuideCtaTappedEvent(watchType: format, action: 'open_photos', opened: opened)));
   }
 
   @override

@@ -127,6 +127,7 @@ Future<void> showDesktopVersionSheet(BuildContext context, PrismWallpaper wall, 
   analytics.track(DesktopSheetOpenedEvent(contentId: wall.id));
   return showPrismSheet<void>(
     context,
+    routeName: 'desktop_version_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     builder: (sheetContext) => DesktopVersionSheet(wall: wall, canSendToComputer: canSendToComputer),
   );

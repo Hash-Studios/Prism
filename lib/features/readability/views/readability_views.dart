@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
@@ -108,18 +111,24 @@ class ReadabilityPreviewSource {
 }
 
 /// Shows the wall before and after [fix]. Returns true for Apply, false for Keep as is, null when dismissed.
-Future<bool?> showReadabilityFixSheet(BuildContext context, ReadabilityPreviewSource source, ReadabilityFix fix) =>
-    showPrismSheet<bool>(
-      context,
-      useRootNavigator: true,
-      builder: (_) => ReadabilityFixSheet(source: source, fix: fix),
-    );
+Future<bool?> showReadabilityFixSheet(
+  BuildContext context,
+  ReadabilityPreviewSource source,
+  ReadabilityFix fix, {
+  String? surface,
+}) => showPrismSheet<bool>(
+  context,
+  useRootNavigator: true,
+  routeName: 'readability_fix_sheet',
+  builder: (_) => ReadabilityFixSheet(source: source, fix: fix, surface: surface),
+);
 
 class ReadabilityFixSheet extends StatefulWidget {
-  const ReadabilityFixSheet({super.key, required this.source, required this.fix});
+  const ReadabilityFixSheet({super.key, required this.source, required this.fix, this.surface});
 
   final ReadabilityPreviewSource source;
   final ReadabilityFix fix;
+  final String? surface;
 
   @override
   State<ReadabilityFixSheet> createState() => _ReadabilityFixSheetState();
@@ -128,10 +137,19 @@ class ReadabilityFixSheet extends StatefulWidget {
 class _ReadabilityFixSheetState extends State<ReadabilityFixSheet> {
   static const double _thumbWidth = 132;
 
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   ui.Image? _before;
   ui.Image? _after;
   bool _failed = false;
   bool _started = false;
+  bool _acted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
 
   @override
   void didChangeDependencies() {
@@ -190,6 +208,21 @@ class _ReadabilityFixSheetState extends State<ReadabilityFixSheet> {
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    if (!_acted) {
+      unawaited(
+        analytics.track(
+          ReadabilityFixDismissedEvent(
+            zone: widget.fix.zone,
+            fixKind: widget.fix.kind,
+            surface: widget.surface,
+            durationMs: durationMs,
+            previewFailed: _failed,
+          ),
+        ),
+      );
+    }
     _before?.dispose();
     _after?.dispose();
     super.dispose();
@@ -213,13 +246,21 @@ class _ReadabilityFixSheetState extends State<ReadabilityFixSheet> {
           key: const ValueKey<String>('readability-apply'),
           label: l10n.readabilityApply,
           // Apply waits for the preview, so the user sees the change before they take it.
-          onPressed: _after == null ? null : () => Navigator.of(context).pop(true),
+          onPressed: _after == null
+              ? null
+              : () {
+                  _acted = true;
+                  Navigator.of(context).pop(true);
+                },
         ),
         PrismButton(
           key: const ValueKey<String>('readability-keep'),
           label: l10n.readabilityKeep,
           variant: PrismButtonVariant.ghost,
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () {
+            _acted = true;
+            Navigator.of(context).pop(false);
+          },
         ),
       ],
       child: _failed
@@ -334,6 +375,7 @@ class _ReadabilityTipsRowState extends State<ReadabilityTipsRow> {
 
   void _set(bool value) {
     setState(() => _on = value);
+    unawaited(analytics.track(ReadabilitySettingToggledEvent(enabled: value)));
     unawaited(ReadabilityTips.instance.setEnabled(value));
   }
 

@@ -112,7 +112,9 @@ void main() {
     expect(analytics.events.whereType<WallpaperPositionOpenedEvent>().single.source, 'wallpaper_detail');
   });
 
-  testWidgets('a wall that cannot load fails, and starting again recovers', (tester) async {
+  testWidgets('a wall that cannot load fails, and starting again recovers without double-counting opened', (
+    tester,
+  ) async {
     repository.loadError = StateError('offline');
     await start(tester);
     expect(bloc.state.status, WallpaperPositionStatus.failed);
@@ -120,6 +122,7 @@ void main() {
     repository.loadError = null;
     await start(tester);
     expect(bloc.state.status, WallpaperPositionStatus.ready);
+    expect(analytics.events.whereType<WallpaperPositionOpenedEvent>(), hasLength(1));
   });
 
   testWidgets('fit, move, dim and preview mode change the placement', (tester) async {

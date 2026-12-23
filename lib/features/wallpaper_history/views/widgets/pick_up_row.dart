@@ -142,7 +142,16 @@ class _PickUpRowState extends State<PickUpRow> {
     final HistoryWall wall = widget.walls[index];
     PrismHaptics.tap();
     widget.onItemOpened?.call();
-    unawaited(analytics.track(PickUpTileOpenedEvent(provider: wall.source.wireValue, position: index)));
+    unawaited(
+      analytics.track(
+        PickUpTileOpenedEvent(
+          provider: wall.source.wireValue,
+          position: index,
+          itemId: wall.id,
+          rowCount: widget.walls.length,
+        ),
+      ),
+    );
     unawaited(
       context.router.push(WallpaperDetailRoute(wallId: wall.id, source: wall.source, thumbnailUrl: wall.thumbnailUrl)),
     );

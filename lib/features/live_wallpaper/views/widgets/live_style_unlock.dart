@@ -37,6 +37,7 @@ Future<void> offerLiveStyleUnlock(
   final String owner = app_state.prismUser.id;
   final _UnlockChoice? choice = await showPrismSheet<_UnlockChoice>(
     context,
+    routeName: 'live_style_unlock_sheet',
     builder: (sheetContext) => PrismSheetBody(
       title: context.l10n.wallpaperLiveUnlockStyleTitle(label),
       message: context.l10n.wallpaperLiveUnlockStyleBody,

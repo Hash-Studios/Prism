@@ -324,6 +324,11 @@ void main() {
 
     expect(find.byType(AppliedWallpaperTile), findsOneWidget);
     expect(find.text('Removed from history'), findsOneWidget);
+    expect(
+      analytics.events.whereType<WallpaperHistoryItemDeletedEvent>().single.itemId,
+      'local',
+      reason: 'the device key of a local wall holds the time it was set',
+    );
     // One impact for the long press, and no success haptic from the toast.
     expect(haptics, <Object?>['impact']);
 
@@ -664,5 +669,26 @@ void main() {
       expect(bloc!.state.items, isEmpty);
       expect(find.text('No wallpapers yet'), findsOneWidget);
     });
+  });
+
+  testWidgets('wallpaper_history_opened waits for the first loaded state and reports actual item count', (
+    tester,
+  ) async {
+    await recordAll(<AppliedWallpaper>[item('a', DateTime(2026, 10, 28, 14)), item('b', DateTime(2026, 10, 28, 9))]);
+    bloc = WallpaperHistoryBloc(store, synced, viewed);
+    await tester.pumpWidget(app());
+    await tester.pump();
+
+    expect(analytics.events.whereType<WallpaperHistoryOpenedEvent>(), isEmpty);
+
+    bloc!.add(const WallpaperHistoryEvent.started());
+    await tester.pump();
+    await tester.pump();
+
+    final List<WallpaperHistoryOpenedEvent> opened = analytics.events.whereType<WallpaperHistoryOpenedEvent>().toList();
+    expect(opened, hasLength(1));
+    expect(opened.single.itemCount, 2);
+    expect(opened.single.isEmpty, isFalse);
+    expect(opened.single.segment, HistorySegment.setAndDownloaded.name);
   });
 }

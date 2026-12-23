@@ -228,17 +228,19 @@ class _DownloadsBodyState extends State<DownloadsBody> {
 
   void _openFile(File file, String heroTag) {
     PrismHaptics.tap();
+    final DownloadedWallRef? wall = getIt<DownloadedWallIndex>().resolve(file.path);
+    final String safeItemId = wall?.id ?? 'local_file';
     unawaited(
       analytics.track(
         SurfaceActionTappedEvent(
           surface: AnalyticsSurfaceValue.downloadScreen,
           action: AnalyticsActionValue.openDownloadedWallpaperTapped,
           sourceContext: 'download_screen_open_item',
-          itemId: file.path,
+          itemId: safeItemId,
+          provider: wall?.source.name ?? WallpaperSource.downloaded.name,
         ),
       ),
     );
-    final DownloadedWallRef? wall = getIt<DownloadedWallIndex>().resolve(file.path);
     context.router.push(
       wall == null
           ? DownloadWallpaperRoute(source: WallpaperSource.downloaded, file: file)

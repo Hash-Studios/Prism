@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -21,14 +23,18 @@ Future<bool> showDayNightPickSheet(BuildContext context, {required FeedItemEntit
   final DayNightWall wall = DayNightWall.fromFeedItem(item);
   final ({DayNightWall day, DayNightWall night})? pair = variants == null ? null : dayNightFromVariants(variants);
   final DayNightPair current = bloc.state.pair;
+  String? pickedAction;
 
-  final bool? picked = await showPrismSheet<bool>(
+  await showPrismSheet<void>(
     context,
+    routeName: 'day_night_pick_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     builder: (sheetContext) {
-      void choose(DayNightEvent event, String message) {
+      void choose(DayNightEvent event, String action, String message) {
+        pickedAction = action;
+        unawaited(analytics.track(DayNightPickSheetOutcomeEvent(itemId: item.id, action: action)));
         bloc.add(event);
-        Navigator.of(sheetContext).pop(true);
+        Navigator.of(sheetContext).pop();
         toasts.success(
           message,
           action: (
@@ -48,27 +54,34 @@ Future<bool> showDayNightPickSheet(BuildContext context, {required FeedItemEntit
               icon: Icons.light_mode_rounded,
               title: l10n.dayNightUseAsDay,
               current: current.day,
-              onTap: () => choose(DayNightEvent.wallPicked(DayNightSlot.day, wall), l10n.dayNightDaySetToast),
+              onTap: () => choose(DayNightEvent.wallPicked(DayNightSlot.day, wall), 'day', l10n.dayNightDaySetToast),
             ),
             _DayNightRow(
               icon: Icons.dark_mode_rounded,
               title: l10n.dayNightUseAsNight,
               current: current.night,
-              onTap: () => choose(DayNightEvent.wallPicked(DayNightSlot.night, wall), l10n.dayNightNightSetToast),
+              onTap: () =>
+                  choose(DayNightEvent.wallPicked(DayNightSlot.night, wall), 'night', l10n.dayNightNightSetToast),
             ),
             if (pair != null)
               _DayNightRow(
                 icon: Icons.contrast_rounded,
                 title: l10n.dayNightUseVariants,
-                onTap: () =>
-                    choose(DayNightEvent.variantsPicked(day: pair.day, night: pair.night), l10n.dayNightPairSetToast),
+                onTap: () => choose(
+                  DayNightEvent.variantsPicked(day: pair.day, night: pair.night),
+                  'variants',
+                  l10n.dayNightPairSetToast,
+                ),
               ),
           ],
         ),
       );
     },
   );
-  return picked ?? false;
+  if (pickedAction == null) {
+    unawaited(analytics.track(DayNightPickSheetOutcomeEvent(itemId: item.id, action: 'dismissed')));
+  }
+  return pickedAction != null;
 }
 
 class _DayNightRow extends StatelessWidget {

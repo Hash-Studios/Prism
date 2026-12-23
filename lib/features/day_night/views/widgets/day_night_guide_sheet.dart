@@ -21,6 +21,7 @@ Future<void> showDayNightGuideSheet(BuildContext context, {required DayNightPair
   if (!context.mounted) return;
   await showPrismSheet<void>(
     context,
+    routeName: 'day_night_guide_sheet',
     builder: (_) => _DayNightGuideSheet(pair: pair, legacyAutomation: iosVersion == null || iosVersion < 17),
   );
 }
@@ -39,6 +40,7 @@ class _DayNightGuideSheet extends StatelessWidget {
     } catch (error, stackTrace) {
       logger.w('Could not open Shortcuts', error: error, stackTrace: stackTrace);
     }
+    unawaited(analytics.track(DayNightShortcutsLaunchEvent(opened: opened, legacyIos: legacyAutomation)));
     if (!opened) toasts.error(message);
   }
 

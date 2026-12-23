@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -51,6 +52,7 @@ Future<void> showLivePhotoSheet(
       );
   final bool? saved = await showPrismSheet<bool>(
     context,
+    routeName: 'live_photo_sheet',
     builder: (_) => BlocProvider<LivePhotoBloc>(
       create: (_) => LivePhotoBloc(
         repository ?? getIt<LivePhotoRepository>(),
@@ -130,7 +132,7 @@ class _LivePhotoAccessWatchState extends State<_LivePhotoAccessWatch> with Widge
 
 Future<void> showLivePhotoGuide(BuildContext context) async {
   unawaited(analytics.track(const LivePhotoGuideOpenedEvent()));
-  await showPrismSheet<void>(context, builder: (_) => const LivePhotoGuideSheet());
+  await showPrismSheet<void>(context, routeName: 'live_photo_guide_sheet', builder: (_) => const LivePhotoGuideSheet());
 }
 
 Future<void> _launch(String url) async {
@@ -141,12 +143,55 @@ Future<void> _launch(String url) async {
   }
 }
 
-class LivePhotoSheet extends StatelessWidget {
+class LivePhotoSheet extends StatefulWidget {
   const LivePhotoSheet({super.key, this.preview, this.tint, this.ratePrompt});
 
   final ImageProvider? preview;
   final Color? tint;
   final RatePromptService? ratePrompt;
+
+  @override
+  State<LivePhotoSheet> createState() => _LivePhotoSheetState();
+}
+
+class _LivePhotoSheetState extends State<LivePhotoSheet> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  LivePhotoBloc? _bloc;
+  bool _exported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bloc = context.read<LivePhotoBloc>();
+  }
+
+  @override
+  void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    final LivePhotoBloc? bloc = _bloc;
+    if (bloc != null) {
+      unawaited(
+        analytics.track(
+          LivePhotoSheetSessionEvent(
+            wallId: bloc.wallId,
+            durationMs: durationMs,
+            exported: _exported,
+            style: LivePhotoBloc.styleValue(bloc.state.style),
+            abandoned: !_exported,
+          ),
+        ),
+      );
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,20 +200,21 @@ class LivePhotoSheet extends StatelessWidget {
       listener: (context, state) {
         switch (state.phase) {
           case LivePhotoPhase.saved:
+            _exported = true;
             PrismHaptics.success();
             Navigator.of(context).pop(true);
           case LivePhotoPhase.refused:
             PrismHaptics.error();
           case LivePhotoPhase.failed:
             PrismHaptics.error();
-            unawaited((ratePrompt ?? RatePromptService.instance).recordFailure());
+            unawaited((widget.ratePrompt ?? RatePromptService.instance).recordFailure());
           case LivePhotoPhase.picking || LivePhotoPhase.exporting:
             break;
         }
       },
       builder: (context, state) {
         final AppLocalizations l10n = context.l10n;
-        final Color glow = tint ?? Theme.of(context).colorScheme.primary;
+        final Color glow = widget.tint ?? Theme.of(context).colorScheme.primary;
         return switch (state.phase) {
           LivePhotoPhase.refused => _RefusedBody(
             restricted: (state.outcome as LiveExportRefused?)?.restricted ?? false,
@@ -206,7 +252,7 @@ class LivePhotoSheet extends StatelessWidget {
                   child: Semantics(
                     image: true,
                     label: l10n.livePhotoPreview(liveMotionStyleLabel(l10n, state.style)),
-                    child: LivePhotoPreview(image: preview, style: state.style, tint: glow),
+                    child: LivePhotoPreview(image: widget.preview, style: state.style, tint: glow),
                   ),
                 ),
                 const SizedBox(height: PrismSpace.md),

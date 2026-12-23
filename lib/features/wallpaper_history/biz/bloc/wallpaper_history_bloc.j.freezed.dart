@@ -464,7 +464,7 @@ as AppliedWallpaper,
 /// @nodoc
 mixin _$WallpaperHistoryState {
 
- List<AppliedWallpaper> get items; List<HistoryWall> get viewed; bool get viewingHistoryOn;
+ List<AppliedWallpaper> get items; List<HistoryWall> get viewed; bool get viewingHistoryOn; bool get loaded;
 /// Create a copy of WallpaperHistoryState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -475,16 +475,16 @@ $WallpaperHistoryStateCopyWith<WallpaperHistoryState> get copyWith => _$Wallpape
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WallpaperHistoryState&&const DeepCollectionEquality().equals(other.items, items)&&const DeepCollectionEquality().equals(other.viewed, viewed)&&(identical(other.viewingHistoryOn, viewingHistoryOn) || other.viewingHistoryOn == viewingHistoryOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is WallpaperHistoryState&&const DeepCollectionEquality().equals(other.items, items)&&const DeepCollectionEquality().equals(other.viewed, viewed)&&(identical(other.viewingHistoryOn, viewingHistoryOn) || other.viewingHistoryOn == viewingHistoryOn)&&(identical(other.loaded, loaded) || other.loaded == loaded));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(items),const DeepCollectionEquality().hash(viewed),viewingHistoryOn);
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(items),const DeepCollectionEquality().hash(viewed),viewingHistoryOn,loaded);
 
 @override
 String toString() {
-  return 'WallpaperHistoryState(items: $items, viewed: $viewed, viewingHistoryOn: $viewingHistoryOn)';
+  return 'WallpaperHistoryState(items: $items, viewed: $viewed, viewingHistoryOn: $viewingHistoryOn, loaded: $loaded)';
 }
 
 
@@ -495,7 +495,7 @@ abstract mixin class $WallpaperHistoryStateCopyWith<$Res>  {
   factory $WallpaperHistoryStateCopyWith(WallpaperHistoryState value, $Res Function(WallpaperHistoryState) _then) = _$WallpaperHistoryStateCopyWithImpl;
 @useResult
 $Res call({
- List<AppliedWallpaper> items, List<HistoryWall> viewed, bool viewingHistoryOn
+ List<AppliedWallpaper> items, List<HistoryWall> viewed, bool viewingHistoryOn, bool loaded
 });
 
 
@@ -512,11 +512,12 @@ class _$WallpaperHistoryStateCopyWithImpl<$Res>
 
 /// Create a copy of WallpaperHistoryState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? items = null,Object? viewed = null,Object? viewingHistoryOn = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? items = null,Object? viewed = null,Object? viewingHistoryOn = null,Object? loaded = null,}) {
   return _then(_self.copyWith(
 items: null == items ? _self.items : items // ignore: cast_nullable_to_non_nullable
 as List<AppliedWallpaper>,viewed: null == viewed ? _self.viewed : viewed // ignore: cast_nullable_to_non_nullable
 as List<HistoryWall>,viewingHistoryOn: null == viewingHistoryOn ? _self.viewingHistoryOn : viewingHistoryOn // ignore: cast_nullable_to_non_nullable
+as bool,loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -602,10 +603,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn,  bool loaded)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _WallpaperHistoryState() when $default != null:
-return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
+return $default(_that.items,_that.viewed,_that.viewingHistoryOn,_that.loaded);case _:
   return orElse();
 
 }
@@ -623,10 +624,10 @@ return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn,  bool loaded)  $default,) {final _that = this;
 switch (_that) {
 case _WallpaperHistoryState():
-return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
+return $default(_that.items,_that.viewed,_that.viewingHistoryOn,_that.loaded);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -643,10 +644,10 @@ return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<AppliedWallpaper> items,  List<HistoryWall> viewed,  bool viewingHistoryOn,  bool loaded)?  $default,) {final _that = this;
 switch (_that) {
 case _WallpaperHistoryState() when $default != null:
-return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
+return $default(_that.items,_that.viewed,_that.viewingHistoryOn,_that.loaded);case _:
   return null;
 
 }
@@ -658,7 +659,7 @@ return $default(_that.items,_that.viewed,_that.viewingHistoryOn);case _:
 
 
 class _WallpaperHistoryState implements WallpaperHistoryState {
-  const _WallpaperHistoryState({required final  List<AppliedWallpaper> items, final  List<HistoryWall> viewed = const <HistoryWall>[], this.viewingHistoryOn = true}): _items = items,_viewed = viewed;
+  const _WallpaperHistoryState({required final  List<AppliedWallpaper> items, final  List<HistoryWall> viewed = const <HistoryWall>[], this.viewingHistoryOn = true, this.loaded = false}): _items = items,_viewed = viewed;
   
 
  final  List<AppliedWallpaper> _items;
@@ -676,6 +677,7 @@ class _WallpaperHistoryState implements WallpaperHistoryState {
 }
 
 @override@JsonKey() final  bool viewingHistoryOn;
+@override@JsonKey() final  bool loaded;
 
 /// Create a copy of WallpaperHistoryState
 /// with the given fields replaced by the non-null parameter values.
@@ -687,16 +689,16 @@ _$WallpaperHistoryStateCopyWith<_WallpaperHistoryState> get copyWith => __$Wallp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _WallpaperHistoryState&&const DeepCollectionEquality().equals(other._items, _items)&&const DeepCollectionEquality().equals(other._viewed, _viewed)&&(identical(other.viewingHistoryOn, viewingHistoryOn) || other.viewingHistoryOn == viewingHistoryOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _WallpaperHistoryState&&const DeepCollectionEquality().equals(other._items, _items)&&const DeepCollectionEquality().equals(other._viewed, _viewed)&&(identical(other.viewingHistoryOn, viewingHistoryOn) || other.viewingHistoryOn == viewingHistoryOn)&&(identical(other.loaded, loaded) || other.loaded == loaded));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_items),const DeepCollectionEquality().hash(_viewed),viewingHistoryOn);
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_items),const DeepCollectionEquality().hash(_viewed),viewingHistoryOn,loaded);
 
 @override
 String toString() {
-  return 'WallpaperHistoryState(items: $items, viewed: $viewed, viewingHistoryOn: $viewingHistoryOn)';
+  return 'WallpaperHistoryState(items: $items, viewed: $viewed, viewingHistoryOn: $viewingHistoryOn, loaded: $loaded)';
 }
 
 
@@ -707,7 +709,7 @@ abstract mixin class _$WallpaperHistoryStateCopyWith<$Res> implements $Wallpaper
   factory _$WallpaperHistoryStateCopyWith(_WallpaperHistoryState value, $Res Function(_WallpaperHistoryState) _then) = __$WallpaperHistoryStateCopyWithImpl;
 @override @useResult
 $Res call({
- List<AppliedWallpaper> items, List<HistoryWall> viewed, bool viewingHistoryOn
+ List<AppliedWallpaper> items, List<HistoryWall> viewed, bool viewingHistoryOn, bool loaded
 });
 
 
@@ -724,11 +726,12 @@ class __$WallpaperHistoryStateCopyWithImpl<$Res>
 
 /// Create a copy of WallpaperHistoryState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? items = null,Object? viewed = null,Object? viewingHistoryOn = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? items = null,Object? viewed = null,Object? viewingHistoryOn = null,Object? loaded = null,}) {
   return _then(_WallpaperHistoryState(
 items: null == items ? _self._items : items // ignore: cast_nullable_to_non_nullable
 as List<AppliedWallpaper>,viewed: null == viewed ? _self._viewed : viewed // ignore: cast_nullable_to_non_nullable
 as List<HistoryWall>,viewingHistoryOn: null == viewingHistoryOn ? _self.viewingHistoryOn : viewingHistoryOn // ignore: cast_nullable_to_non_nullable
+as bool,loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
