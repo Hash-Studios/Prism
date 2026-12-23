@@ -224,6 +224,9 @@ class _ShareSheetState extends State<ShareSheet> {
   late final ShareFormatValue _openedFormat;
   bool _acted = false;
 
+  /// Held when the sheet closes during an action, and sent only if that action fails.
+  ShareSheetDismissedEvent? _pendingDismissal;
+
   bool get _ownerSessionValid =>
       !_ownerInvalidated &&
       (widget.ownerUserId == null || (app_state.prismUser.loggedIn && app_state.prismUser.id == widget.ownerUserId));
@@ -313,15 +316,17 @@ class _ShareSheetState extends State<ShareSheet> {
     // The Instagram check can still be pending. A dismissal always follows an opening.
     _trackSheetOpened();
     if (!_acted) {
-      unawaited(
-        analytics.track(
-          ShareSheetDismissedEvent(
-            sourceContext: widget.sourceContext,
-            format: _format.analytics,
-            durationMs: _dwell.finish(),
-          ),
-        ),
+      final ShareSheetDismissedEvent dismissed = ShareSheetDismissedEvent(
+        sourceContext: widget.sourceContext,
+        format: _format.analytics,
+        durationMs: _dwell.finish(),
       );
+      // An action that still runs can succeed, and then the visit was not a dismissal.
+      if (_busy == null) {
+        unawaited(analytics.track(dismissed));
+      } else {
+        _pendingDismissal = dismissed;
+      }
     }
     _dwell.dispose();
     unawaited(_ownerSessionSubscription?.cancel());
@@ -413,6 +418,8 @@ class _ShareSheetState extends State<ShareSheet> {
     try {
       done = await _whenReady && mounted && await action();
     } finally {
+      final ShareSheetDismissedEvent? dismissed = _pendingDismissal;
+      if (dismissed != null && !done) unawaited(analytics.track(dismissed));
       _actionUserId = null;
       if (mounted) {
         setState(() => _busy = null);
