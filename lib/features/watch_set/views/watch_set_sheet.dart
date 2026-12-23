@@ -91,6 +91,9 @@ class WatchSetSheet extends StatefulWidget {
 
 class _WatchSetSheetState extends State<WatchSetSheet> {
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  /// The dwell at close. A save can finish after the sheet is gone.
+  int? _closedDwellMs;
   late _Step _step;
   WatchFormat? _format;
   ui.Image? _image;
@@ -135,7 +138,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
 
   @override
   void dispose() {
-    final int durationMs = _dwell.finish();
+    final int durationMs = _closedDwellMs = _dwell.finish();
     _dwell.dispose();
     if (!_saved) {
       unawaited(
@@ -299,7 +302,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
         desktopFailed: set.withDesktop && !desktopSaved,
         usedSmartDepthCrop: _subject != null,
         cropAdjusted: _cropAdjusted,
-        durationMs: _dwell.elapsedMs,
+        durationMs: _closedDwellMs ?? _dwell.elapsedMs,
         itemId: widget.wall.id,
       ),
     );

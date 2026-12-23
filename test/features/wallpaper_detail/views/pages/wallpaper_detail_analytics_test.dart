@@ -265,6 +265,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(resultsOf('b').single.result, BinaryResultValue.success);
+    expect(resultsOf('b').single.durationMs, greaterThan(0));
     await tester.pumpWidget(const SizedBox());
   });
 

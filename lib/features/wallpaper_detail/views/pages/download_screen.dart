@@ -229,7 +229,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
   void _openFile(File file, String heroTag) {
     PrismHaptics.tap();
     final DownloadedWallRef? wall = getIt<DownloadedWallIndex>().resolve(file.path);
-    final String safeItemId = wall?.id ?? 'local:${p.basename(file.path)}';
+    final String safeItemId = wall?.id ?? 'local_file';
     unawaited(
       analytics.track(
         SurfaceActionTappedEvent(

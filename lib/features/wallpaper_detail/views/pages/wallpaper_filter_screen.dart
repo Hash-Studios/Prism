@@ -33,7 +33,6 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -528,9 +527,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           final DownloadedWallRef? resolvedWall = getIt.isRegistered<DownloadedWallIndex>()
               ? getIt<DownloadedWallIndex>().resolve(sourcePath)
               : null;
-          final String safeLink = resolvedWall != null
-              ? 'edited:${resolvedWall.id}'
-              : 'local:${p.basename(sourcePath)}';
+          final String safeLink = resolvedWall != null ? 'edited:${resolvedWall.id}' : 'local_file';
           analytics.track(
             DownloadWallpaperEvent(
               link: safeLink,

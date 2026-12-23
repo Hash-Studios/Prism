@@ -792,7 +792,10 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         ),
       );
     }
-    if (state.isPro && nextState.sourceCount < minWallpapers && _lastReportedTooFewSource != next.source) {
+    if (state.isPro &&
+        nextState.sourceCount < minWallpapers &&
+        !nextState.sourceLoadFailed &&
+        _lastReportedTooFewSource != next.source) {
       _lastReportedTooFewSource = next.source;
       unawaited(
         analytics.track(

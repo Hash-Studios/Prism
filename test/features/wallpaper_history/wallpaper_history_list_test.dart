@@ -324,6 +324,11 @@ void main() {
 
     expect(find.byType(AppliedWallpaperTile), findsOneWidget);
     expect(find.text('Removed from history'), findsOneWidget);
+    expect(
+      analytics.events.whereType<WallpaperHistoryItemDeletedEvent>().single.itemId,
+      'local',
+      reason: 'the device key of a local wall holds the time it was set',
+    );
     // One impact for the long press, and no success haptic from the toast.
     expect(haptics, <Object?>['impact']);
 

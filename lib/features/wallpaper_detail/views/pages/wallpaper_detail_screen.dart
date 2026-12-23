@@ -1197,8 +1197,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   static String _imageLoadKey(String id, WallpaperSource source) => '${source.name}:$id';
 
+  /// A feed neighbour loads its picture before it comes on screen, so its time starts here too.
   void _beginImageLoadTracking(String id, WallpaperSource source) {
-    if (!_onScreen) return;
     final String key = _imageLoadKey(id, source);
     if (_imageLoadWallKey == key) return;
     _imageLoadWallKey = key;
@@ -4108,7 +4108,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// It decodes for the whole screen, so immersive mode shows the same picture with no new decode.
   Widget _buildWallpaperImage(BuildContext context, WallpaperDetailLoaded state, bool paletteLoading) {
     final FeedItemEntity entity = state.entity;
-    if (_onScreen) _beginImageLoadTracking(entity.id, entity.source);
+    _beginImageLoadTracking(entity.id, entity.source);
     final File? localFile = _localFileFor(state);
     final Widget still = localFile != null
         ? ProgressiveWallpaperImage(

@@ -416,7 +416,11 @@ void main() {
 
     expect(first.existsSync(), isTrue);
     expect(second.existsSync(), isTrue);
-    expect(analytics.events.whereType<DownloadWallpaperEvent>().single.link, 'local:first.png');
+    expect(
+      analytics.events.whereType<DownloadWallpaperEvent>().single.link,
+      'local_file',
+      reason: 'a file name can be private',
+    );
   });
 
   testWidgets('removes the edited export after a pending wallpaper preview', (tester) async {

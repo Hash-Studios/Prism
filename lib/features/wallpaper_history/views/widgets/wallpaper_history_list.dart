@@ -200,9 +200,11 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
     return await file.exists() ? file : null;
   }
 
+  /// The analytics id. A row with no catalogue id has only a device key, which holds the time the wall was set, so it
+  /// is not sent.
   static String _itemIdOf(AppliedWallpaper item) {
     final String wallId = (item.wallpaperId ?? '').trim();
-    return wallId.isNotEmpty ? wallId : item.id;
+    return wallId.isNotEmpty ? wallId : 'local';
   }
 
   Future<void> _setAgain(
