@@ -420,7 +420,7 @@ class CoinsService with WidgetsBindingObserver {
   final ValueNotifier<int> balanceNotifier = ValueNotifier<int>(app_state.prismUser.coins);
 
   /// The user whose balance, streak and rank come from the server. Null until a bootstrap or a balance refresh reads
-  /// that user's document, so readers can tell real values from startup placeholders.
+  /// that user's document and takes all three from it, so readers can tell real values from startup placeholders.
   final ValueNotifier<String?> economyReadyUserId = ValueNotifier<String?>(null);
   final ValueNotifier<int> deltaNotifier = ValueNotifier<int>(0);
   final ValueNotifier<StreakStatus> streakNotifier = ValueNotifier<StreakStatus>(StreakStatus.empty);
@@ -707,8 +707,8 @@ class CoinsService with WidgetsBindingObserver {
       _syncStreakFromUserData(data, syncXp: syncXp);
       await _persistRootEconomySnapshot(userId, data, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
+      economyReadyUserId.value = userId;
     }
-    economyReadyUserId.value = userId;
     await retryPendingRefunds();
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     if (_rankRewardsNeedSync || !hasAuthoritativePrivateState || hasUnownedEligibleRankRewards()) {
@@ -880,8 +880,8 @@ class CoinsService with WidgetsBindingObserver {
       _syncStreakFromUserData(userData, syncXp: syncXp);
       await _persistRootEconomySnapshot(userId, userData, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
+      economyReadyUserId.value = userId;
     }
-    economyReadyUserId.value = userId;
     if (_rankRewardsNeedSync) await reconcileRankRewards();
     return app_state.prismUser.coins;
   }
