@@ -67,9 +67,8 @@ class SearchGrid extends StatefulWidget {
   final String? searchId;
   final bool trackInitialResults;
 
-  /// Shown under the results, above the bottom bar clearance.
-
-  /// Builds the footer for the number of results in the grid, which a refresh can change.
+  /// Shown under the results, above the bottom bar clearance. Gets the number of results in the grid, which a refresh
+  /// can change.
   final Widget Function(int resultCount)? footer;
 
   /// The results are for a picked photo, so an opened result also sends [PhotoSearchResultOpenedEvent].

@@ -150,7 +150,8 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _markResultsShown(int sessionGeneration) {
-    if (sessionGeneration == _sessionGeneration) _sessionResultsShown = true;
+    // A photo search can start its results after the session that picked the photo ended.
+    if (sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive) _sessionResultsShown = true;
   }
 
   void _trackFilterChanged(SearchFilters next, {required String trigger, bool clearedAll = false}) {
