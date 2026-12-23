@@ -904,8 +904,9 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     final String? rankId = economyAvailable ? CoinsService.instance.xpNotifier.value.rank.id : null;
     final bool knownPurchased =
         AnalyticsAudienceSync.instance.hasEverPurchasedFor(ownerId: ownerId) ||
-        (isPremium && app_state.prismUser.subscriptionTier != 'free') ||
-        PurchasesService.instance.activeTrial.value != null;
+        // A trial of the account that just signed out can still be active here, but the new owner is not premium.
+        (isPremium &&
+            (app_state.prismUser.subscriptionTier != 'free' || PurchasesService.instance.activeTrial.value != null));
     final bool? hasEverPurchased = knownPurchased ? true : null;
     final bool? isCreator = AnalyticsAudienceSync.instance.isCreatorFor(ownerId: ownerId) ? true : null;
 
@@ -1052,13 +1053,17 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         return platformDeepLink.initial ? DeepLink.defaultPath : DeepLink.none;
       }
     } else {
-      AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.deepLink);
+      AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(platformDeepLink.uri));
     }
     unawaited(_deepLinkDispatcher.openUri(platformDeepLink.uri, source: DeepLinkSourceValue.appLinks));
     return platformDeepLink.initial ? DeepLink.defaultPath : DeepLink.none;
   }
 
   static bool _isShareIn(Uri uri) => SharedInbox.isShareLink(uri);
+
+  /// Android opens a share as a link too, so the link decides, not the platform.
+  static SessionEntrySourceValue _entrySourceOf(Uri uri) =>
+      _isShareIn(uri) ? SessionEntrySourceValue.shareIn : SessionEntrySourceValue.deepLink;
 
   /// Opens the share the iOS Share Extension left in the App Group. The system can drop the URL it hands over while
   /// Prism starts, so Prism also takes the share itself at start, on resume and when a share URL arrives.
@@ -1151,7 +1156,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       },
     );
     _launchLinks.drain((Uri link) {
-      AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.deepLink);
+      AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(link));
       unawaited(_deepLinkDispatcher.openUri(link, source: DeepLinkSourceValue.appLinks));
     });
     _shortLinkRetry = ShortLinkRetryScheduler(

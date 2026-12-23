@@ -400,6 +400,10 @@ class AnalyticsSessionManager {
       );
     }
 
+    final DateTime? sourceAt = _pendingEntrySourceAt;
+    if (sourceAt != null && nowUtc.difference(sourceAt) > entrySourceWindow) {
+      _clearPendingEntrySource();
+    }
     if (resumeIntents == null || _pendingEntrySource != null) {
       emitStart();
       return;

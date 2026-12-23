@@ -322,6 +322,20 @@ void main() {
       expect(rotatedSources(), hasLength(1));
     });
 
+    testWidgets('a source left over from the background does not skip the wait for the share', (tester) async {
+      final AnalyticsSessionManager manager = createManager()..startColdSession();
+      manager.onLifecycleChanged(AppLifecycleState.paused);
+      manager.setEntrySource(SessionEntrySourceValue.shareIn);
+      now = now.add(const Duration(minutes: 31));
+      final Completer<void> intents = Completer<void>();
+      manager.onLifecycleChanged(AppLifecycleState.resumed, resumeIntents: intents.future);
+      expect(rotatedSources(), isEmpty);
+      manager.setEntrySource(SessionEntrySourceValue.shareIn);
+      intents.complete();
+      await tester.pump();
+      expect(rotatedSources(), <SessionEntrySourceValue>[SessionEntrySourceValue.shareIn]);
+    });
+
     testWidgets('stuck intents fall back to launcher after the timeout', (WidgetTester tester) async {
       await rotate(tester);
       await tester.pump(AnalyticsSessionManager.defaultRotatedStartEmitTimeout);

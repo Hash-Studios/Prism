@@ -164,6 +164,21 @@ void main() {
     expect(service.economyReadyUserId.value, isNull);
   });
 
+  test('a balance refresh makes the economy ready after a bootstrap that could not read the user document', () async {
+    await service.clearForUser(backend.userId);
+    final CoinsTestFirestore firestore = CoinsTestFirestore();
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(firestore);
+    firestore.userResponse = Future<Map<String, dynamic>>.error(StateError('offline'))..ignore();
+    await expectLater(service.bootstrapForCurrentUser(), throwsStateError);
+    expect(service.economyReadyUserId.value, isNull);
+
+    firestore.docs['usersv2/${backend.userId}'] = <String, dynamic>{'coins': 40};
+    await service.refreshBalance();
+    expect(service.balanceNotifier.value, 40);
+    expect(service.economyReadyUserId.value, backend.userId);
+  });
+
   test('equal revision private read cannot overwrite an acknowledged purchase in flight', () async {
     final Completer<Map<String, dynamic>?> privateResponse = Completer<Map<String, dynamic>?>();
     final CoinsTestFirestore firestore = CoinsTestFirestore()..privateEconomyResponse = privateResponse.future;

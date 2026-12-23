@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_audience_sync.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/app_analytics.dart';
@@ -335,6 +337,25 @@ void main() {
       );
     });
 
+    test('a sync that an account switch overtakes stops writing', () async {
+      final _GatedAnalytics analytics = _GatedAnalytics();
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => settings);
+      final Future<void> first = syncer.sync(
+        ownerId: 'a',
+        trialStatus: 'none',
+        clearHasEverPurchasedWhenUnknown: true,
+        followersCount: 5,
+      );
+      await syncer.sync(ownerId: 'b', hasEverPurchased: true);
+      analytics.gate.complete();
+      await first;
+      expect(
+        analytics.userProperties.map((MapEntry<String, String?> entry) => (entry.key, entry.value)),
+        <(String, String?)>[('trial_status', 'none'), ('has_ever_purchased', '1')],
+      );
+    });
+
     test('truncates long property values without splitting UTF-16 surrogate pairs', () async {
       final String valueWithEmojiAtBoundary = '${'a' * 35}🔥suffix';
       await syncer.sync(rankId: valueWithEmojiAtBoundary);
@@ -396,6 +417,20 @@ void main() {
       expect(client.onceSuperProperties['install_cohort_week'], '2026-W52');
     });
   });
+}
+
+/// Holds the first property write until [gate] opens.
+class _GatedAnalytics extends FakeAppAnalytics {
+  final Completer<void> gate = Completer<void>();
+  bool _held = false;
+
+  @override
+  Future<void> setUserProperty({required String name, String? value}) async {
+    await super.setUserProperty(name: name, value: value);
+    if (_held) return;
+    _held = true;
+    await gate.future;
+  }
 }
 
 class _FailingWriteSettings extends SettingsLocalDataSource {
