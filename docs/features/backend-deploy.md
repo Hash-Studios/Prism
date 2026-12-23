@@ -145,7 +145,7 @@ Steps, in a real terminal. The owner says yes before steps 2 and 5. `buildWebCat
 1. `make deploy-drift`. Then `make functions-env COIN_PACKS_ALLOW_SANDBOX=false` and `cd functions && npm ci && npm run build && cd ..`.
 2. `firebase deploy --only functions:<name1>,functions:<name2> --project prism-wallpapers --account <email>`. No `--force`, no `--non-interactive`. Answer **Yes** to the retry question (asked only for a function with `retry: true`) and **No** to the deletion question. If it does not ask about deletion, stop.
 3. Check that each new copy is `ACTIVE` in the new region (`gcloud functions list --v2 --regions=us-central1 --project=prism-wallpapers`, because `firebase functions:list` shows no state) and that each scheduled one has a job there (`gcloud scheduler jobs list --location us-central1 --project prism-wallpapers`). For `buildWebCatalog`, run the new job once: `gcloud scheduler jobs run firebase-schedule-buildWebCatalog-us-central1 --location us-central1 --project prism-wallpapers`. Its schedule is already on, so first check that no run is active and that the next one (20 past each even UTC hour) is more than 5 minutes away. Skip this if a scheduled run already gave a 2xx status.
-4. Wait at least 15 minutes. Each new copy must have a run with a 2xx status. The old copies must have no failed run in the last 15 minutes: an event that the old copy still retries is lost when its trigger is deleted.
+4. Wait at least 15 minutes. Each new copy must have a run with a 2xx status. The old copies must have no failed run (429 counts as failed) in the last 15 minutes: an event that the old copy still retries is lost when its trigger is deleted. For each Firestore trigger, also check the queue of the old copy: find its subscription with `gcloud eventarc triggers list --location=nam5 --project=prism-wallpapers --format=yaml` (`transport.pubsub.subscription`), then check that the metric `pubsub.googleapis.com/subscription/oldest_unacked_message_age` is below the time since the new copy's first 2xx run. If it is older, or you cannot read it, do not delete. An event can wait up to 24 hours, so wait 24 hours after that first 2xx run instead.
 5. Pause the old jobs so that no run is cut off: `gcloud scheduler jobs pause firebase-schedule-<name>-asia-south1 --location asia-south1 --project prism-wallpapers`. Wait until their last runs end. Then `firebase functions:delete <name1> <name2> --region asia-south1 --project prism-wallpapers --account <email>`. Always pass `--region`: without it the command deletes both copies.
 6. `make deploy-drift` shows no `live only` copy.
 
@@ -153,7 +153,7 @@ Do not leave the move between steps 2 and 5 for long: the old copies stop every 
 
 Rollback:
 
-- Before the delete in step 5: resume each old job that you paused (`gcloud scheduler jobs resume`, same arguments as `pause`) and check that it is `ENABLED`. For `buildWebCatalog`, first pause the new job and wait until its active run ends (a pause does not stop it), then resume the old one. Then delete the new copies with `--region us-central1` and revert the region commit, else the next full deploy makes them again.
+- Before the delete in step 5: resume each old job that you paused (`gcloud scheduler jobs resume`, same arguments as `pause`) and check that it is `ENABLED`. For `buildWebCatalog`, first pause the new job and wait until its active run ends (a pause does not stop it), then resume the old one. Then delete the new copies with `--region us-central1` (no event is lost: the old triggers got every event too) and revert the region commit, else the next full deploy makes them again.
 - After step 5: revert the region commit and do the same steps with the regions swapped.
 
 ### Background functions in `us-central1`
@@ -193,7 +193,7 @@ Each step needs the owner's yes at that step.
 |---|---|---|
 | Indexes | Do not roll back. Additive and cheap. | To remove one, delete it in the console. |
 | TTL | `gcloud firestore fields ttls update expireAt --collection-group=viewRate --disable-ttl --project=prism-wallpapers` | Deleted docs do not come back. |
-| Functions | Check out the previous commit for `functions/` and run `make functions-deploy`. | Remove a job: `firebase functions:delete sendWallOfTheDayBuckets --region asia-south1 --project prism-wallpapers`. |
+| Functions | Check out the previous commit for `functions/` and run `make functions-deploy`. If a region move is in progress or in that commit range, use the rollback in "Move a function to another region" instead. | Remove a job: `firebase functions:delete sendWallOfTheDayBuckets --region asia-south1 --project prism-wallpapers`. |
 | Worker | `cd infra/cloudflare/worker && wrangler rollback`, then purge the three association URLs. | |
 | Web | `cd web && wrangler rollback` | `_redirects` goes with the old build. |
 | Client | Halt the staged rollout in Play Console. | iOS has no rollback. Ship a fixed build. |
