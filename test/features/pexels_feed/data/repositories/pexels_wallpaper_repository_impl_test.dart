@@ -113,7 +113,7 @@ void main() {
       (const HandshakeException('tls'), 'tls_error'),
       (TimeoutException('slow'), 'timeout'),
       (http.ClientException('closed'), 'http_client_error'),
-      (const FormatException('bad payload'), 'FormatException'),
+      (const FormatException('bad payload'), 'format_error'),
     ]) {
       final result = await http.runWithClient(
         () => repository.fetchById('7'),

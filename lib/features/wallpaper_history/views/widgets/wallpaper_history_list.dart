@@ -84,32 +84,23 @@ Future<void> confirmClearHistory(BuildContext context, HistorySegment segment) a
     );
     return;
   }
-  if (viewed) {
-    bloc.add(const WallpaperHistoryEvent.viewedCleared());
-    unawaited(analytics.track(RecentlyViewedClearedEvent(count: count)));
+  final String failed = l10n.historyClearFailed;
+  final bool cleared = viewed ? await bloc.clearViewed() : await bloc.clearSetAndDownloaded();
+  if (cleared) {
     unawaited(
-      analytics.track(
-        WallpaperHistoryClearedEvent(segment: segment.name, count: count, result: EventResultValue.success),
-      ),
-    );
-  } else {
-    final String failed = l10n.historyClearFailed;
-    if (!await bloc.clearSetAndDownloaded()) {
-      unawaited(
-        analytics.track(
-          WallpaperHistoryClearedEvent(segment: segment.name, count: count, result: EventResultValue.failure),
-        ),
-      );
-      toasts.error(failed);
-      return;
-    }
-    unawaited(analytics.track(LibraryHistoryClearedEvent(count: count)));
-    unawaited(
-      analytics.track(
-        WallpaperHistoryClearedEvent(segment: segment.name, count: count, result: EventResultValue.success),
-      ),
+      analytics.track(viewed ? RecentlyViewedClearedEvent(count: count) : LibraryHistoryClearedEvent(count: count)),
     );
   }
+  unawaited(
+    analytics.track(
+      WallpaperHistoryClearedEvent(
+        segment: segment.name,
+        count: count,
+        result: cleared ? EventResultValue.success : EventResultValue.failure,
+      ),
+    ),
+  );
+  if (!cleared) toasts.error(failed);
 }
 
 /// A recently viewed wall as a tile row. It opens the detail screen.

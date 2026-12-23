@@ -374,6 +374,10 @@ void main() {
   });
 
   testWidgets('source replacement during native save never deletes the old source', (tester) async {
+    AnalyticsRuntime.reset();
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
     final Directory directory = Directory.systemTemp.createTempSync('wallpaper_filter_source_replace_');
     addTearDown(() => directory.deleteSync(recursive: true));
     final List<int> png = (await tester.runAsync(_smallPng))!;
@@ -412,6 +416,7 @@ void main() {
 
     expect(first.existsSync(), isTrue);
     expect(second.existsSync(), isTrue);
+    expect(analytics.events.whereType<DownloadWallpaperEvent>().single.link, 'local:first.png');
   });
 
   testWidgets('removes the edited export after a pending wallpaper preview', (tester) async {

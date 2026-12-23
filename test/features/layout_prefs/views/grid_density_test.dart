@@ -1,3 +1,4 @@
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -22,7 +23,13 @@ import 'package:mocktail/mocktail.dart';
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/favourite_test_scope.dart';
 
-class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {}
+class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {
+  @override
+  AnalyticsSurfaceValue get surface => AnalyticsSurfaceValue.homeLatestGrid;
+
+  @override
+  String get sourceContext => 'home_latest_grid';
+}
 
 class _MockStackRouter extends Mock implements StackRouter {}
 

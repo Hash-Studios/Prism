@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
@@ -197,6 +198,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
           ...state.items,
           ...BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
         ]);
+        final int added = math.max(0, uniqueById.length - state.items.length);
 
         emit(
           state.copyWith(
@@ -212,10 +214,10 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
           analytics.track(
             SurfaceContentLoadedEvent(
               surface: _surfaceForSource(selected.source),
-              result: page.items.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              result: added == 0 ? EventResultValue.empty : EventResultValue.success,
               loadTimeMs: loadMs,
               sourceContext: 'category_feed_more',
-              itemCount: page.items.length,
+              itemCount: added,
               fromCache: page.fromCache,
               isStale: page.isStale,
               provider: selected.source.name,

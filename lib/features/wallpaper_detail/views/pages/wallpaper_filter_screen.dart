@@ -362,7 +362,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       useSystemCropper: placed == null && choice.useSystemCropper,
       recordHistory: false,
     );
-    if (!result.isFailure) {
+    // A cancelled set changed nothing.
+    if (!result.isFailure && !result.isSilent) {
       _applied = true;
       _completedAction = 'set';
       _trackCropApplied();
@@ -371,7 +372,11 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       analytics.track(
         WallpaperFilterActionOutcomeEvent(
           action: 'set',
-          result: result.isFailure ? EventResultValue.failure : EventResultValue.success,
+          result: result.isSilent
+              ? EventResultValue.cancelled
+              : result.isFailure
+              ? EventResultValue.failure
+              : EventResultValue.success,
           reason: result.isFailure ? 'set_failed' : null,
         ),
       ),
@@ -502,6 +507,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     if (!mounted || !app_state.prismUser.loggedIn) return false;
     final String owner = app_state.prismUser.id;
     final int sourceGeneration = _sourceLoadGeneration;
+    // The source can change while the save runs.
+    final String sourcePath = widget.filePath;
     final AppLocalizations l10n = context.l10n;
     File? imageFile;
     try {
@@ -521,11 +528,11 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         try {
           _trackCropApplied();
           final DownloadedWallRef? resolvedWall = getIt.isRegistered<DownloadedWallIndex>()
-              ? getIt<DownloadedWallIndex>().resolve(widget.filePath)
+              ? getIt<DownloadedWallIndex>().resolve(sourcePath)
               : null;
           final String safeLink = resolvedWall != null
               ? 'edited:${resolvedWall.id}'
-              : 'local:${p.basename(widget.filePath)}';
+              : 'local:${p.basename(sourcePath)}';
           analytics.track(
             DownloadWallpaperEvent(
               link: safeLink,

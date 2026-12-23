@@ -229,9 +229,12 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
+    registerFallbackValue(const AutoRotateEvent.toggled(false));
     verifyNever(
       () => autoRotateBloc.add(
-        const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict),
+        any(
+          that: predicate((AutoRotateEvent event) => event.maybeMap(toggled: (_) => true, orElse: () => false)),
+        ),
       ),
     );
     verifyNever(() => bloc.add(const DayNightEvent.toggled(true)));

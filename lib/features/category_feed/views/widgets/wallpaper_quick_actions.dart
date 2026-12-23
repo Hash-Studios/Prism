@@ -48,7 +48,9 @@ class WallpaperQuickActionRegion extends StatelessWidget {
 
   /// Read when the menu opens: whether the wall is pinned, or null to hide Pin.
   final bool? Function()? readIsPinned;
-  final VoidCallback? onTogglePin;
+
+  /// Pins or unpins the wall. Completes with null when the user did not go through with it.
+  final Future<FavouritePinOutcome?> Function()? onTogglePin;
 
   /// The colour variants of this wall, for the one-tap light and dark pair.
   final VariantGroup? variants;
@@ -138,7 +140,7 @@ Future<void> _dispatch(
   required AnalyticsSurfaceValue surface,
   VoidCallback? onShowLessLikeThis,
   VoidCallback? onResetOriginal,
-  VoidCallback? onTogglePin,
+  Future<FavouritePinOutcome?> Function()? onTogglePin,
   VariantGroup? variants,
 }) async {
   if (!await requireSignedInAction(context)) {
@@ -158,7 +160,9 @@ Future<void> _dispatch(
     return;
   }
   if (!context.mounted) return;
-  bool succeeded = true;
+  QuickActionResultValue result = QuickActionResultValue.done;
+  QuickActionResultValue resultOf(bool succeeded) =>
+      succeeded ? QuickActionResultValue.done : QuickActionResultValue.failed;
   try {
     switch (action) {
       case WallpaperQuickAction.favourite:
@@ -166,31 +170,42 @@ Future<void> _dispatch(
           app_state.prismUser.id,
           favouriteKey(item.source, item.id),
         );
-        succeeded = await _toggleFavourite(context, item, favourite: !saved);
+        result = resultOf(await _toggleFavourite(context, item, favourite: !saved));
       case WallpaperQuickAction.share:
-        succeeded = await copyWallpaperLink(
-          item.id,
-          item.source,
-          item.fullUrl,
-          item.thumbnailUrl,
-          title: wallpaperPreviewTitle(context.l10n, item),
-          core: item.wallpaperCore,
-          context: context,
-          l10n: context.l10n,
+        result = resultOf(
+          await copyWallpaperLink(
+            item.id,
+            item.source,
+            item.fullUrl,
+            item.thumbnailUrl,
+            title: wallpaperPreviewTitle(context.l10n, item),
+            core: item.wallpaperCore,
+            context: context,
+            l10n: context.l10n,
+          ),
         );
       case WallpaperQuickAction.showLess:
         onShowLessLikeThis?.call();
       case WallpaperQuickAction.resetOriginal:
         onResetOriginal?.call();
       case WallpaperQuickAction.saveToFolder:
-        await showFolderSheet(context, FavouriteWallEntity.fromFeedItem(item));
+        result = switch (await showFolderSheet(context, FavouriteWallEntity.fromFeedItem(item))) {
+          true => QuickActionResultValue.done,
+          false => QuickActionResultValue.failed,
+          null => QuickActionResultValue.cancelled,
+        };
       case WallpaperQuickAction.pin:
-        onTogglePin?.call();
+        result = switch (await onTogglePin?.call()) {
+          FavouritePinOutcome.done => QuickActionResultValue.done,
+          FavouritePinOutcome.limit || FavouritePinOutcome.failed => QuickActionResultValue.failed,
+          null => QuickActionResultValue.cancelled,
+        };
       case WallpaperQuickAction.dayNight:
-        await showDayNightPickSheet(context, item: item, variants: variants);
+        final bool picked = await showDayNightPickSheet(context, item: item, variants: variants);
+        if (!picked) result = QuickActionResultValue.cancelled;
     }
   } catch (error, stackTrace) {
-    succeeded = false;
+    result = QuickActionResultValue.failed;
     logger.w('Quick action ${action.name} failed', error: error, stackTrace: stackTrace);
   }
   unawaited(
@@ -200,7 +215,7 @@ Future<void> _dispatch(
         itemId: item.id,
         provider: item.source.name,
         surface: surface,
-        result: succeeded ? QuickActionResultValue.done : QuickActionResultValue.failed,
+        result: result,
       ),
     ),
   );

@@ -435,8 +435,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Nested SearchRoute pushed on startup inside DashboardRoute.
-    expect(shared.currentScreenName, 'search_route');
+    // Nested SearchRoute pushed on startup inside DashboardRoute is the Search tab itself.
+    expect(shared.currentScreenName, 'dashboard_search');
 
     // Push UserSearchRoute inside nested Search navigator.
     now = now.add(const Duration(seconds: 2));
@@ -481,7 +481,7 @@ void main() {
     expect(
       views,
       containsAllInOrder(<String>[
-        'search_route',
+        'dashboard_search',
         'user_search_route',
         'dashboard_home',
         'wallpaper_detail_route',

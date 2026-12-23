@@ -799,6 +799,44 @@ void main() {
       await bloc.close();
     });
 
+    test('the same worker error is reported again after a clean manual run', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls
+        ..statusLastError = 'boom';
+      final AutoRotateBloc bloc = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      Iterable<AutoRotateFrictionEvent> errors() => recordingAnalytics.events
+          .whereType<AutoRotateFrictionEvent>()
+          .where((AutoRotateFrictionEvent event) => event.kind == 'worker_error');
+      expect(errors(), hasLength(1));
+
+      repo.statusLastError = null;
+      bloc.add(const AutoRotateEvent.rotateNowPressed());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      repo.statusLastError = 'boom';
+      bloc.add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(errors(), hasLength(2));
+      await bloc.close();
+    });
+
+    test('more than 100 favourites do not cap a category source', () async {
+      final List<String> many = <String>[for (int i = 0; i < 101; i++) 'https://example.com/$i.jpg'];
+      repo.config = const AutoRotateConfig(source: AutoRotateSource.category, categoryName: 'Nature');
+      final AutoRotateBloc bloc = build()..add(AutoRotateEvent.started(favouriteUrls: many, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.sourcesCapped, isFalse);
+      await bloc.close();
+
+      repo.config = const AutoRotateConfig();
+      final AutoRotateBloc favourites = build()..add(AutoRotateEvent.started(favouriteUrls: many, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(favourites.state.sourcesCapped, isTrue);
+      await favourites.close();
+    });
+
     test('unsafe_source worker error maps to unsafeSource disable reason', () async {
       repo
         ..config = const AutoRotateConfig(enabled: true)

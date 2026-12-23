@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/analytics_route_observer.dart';
@@ -87,7 +88,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     unawaited(_enqueue(apply).catchError((Object _) {}));
   }
 
-  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true}) {
+  Future<void> _enqueue(Future<void> Function(AppAnalytics) apply, {bool expires = true, String? propertyKey}) {
     if (_disposed) return Future<void>.value();
     final AppAnalytics? target = _target;
     if (target == null) {
@@ -98,11 +99,12 @@ class BufferedAppAnalytics implements AppAnalytics {
         } else {
           _compactStateCalls();
           if (_calls.length >= capacity) {
-            _calls.removeAt(0);
+            final int oldestProperty = _calls.indexWhere((_BufferedCall call) => call.propertyKey != null);
+            _calls.removeAt(math.max(0, oldestProperty));
           }
         }
       }
-      _calls.add(_BufferedCall(apply, expires: expires));
+      _calls.add(_BufferedCall(apply, expires: expires, propertyKey: propertyKey));
       return Future<void>.value();
     }
     Future<void> dispatch() => _disposed ? Future<void>.value() : apply(target);
@@ -117,28 +119,23 @@ class BufferedAppAnalytics implements AppAnalytics {
     return settled;
   }
 
+  /// Keeps the last write of each property between two other calls, so an identity change or a session boundary still
+  /// replays with the properties that were set before it.
   void _compactStateCalls() {
-    _calls.clear();
-    final String? userId = _userId;
-    if (_hasIdentity) {
-      _calls.add(_BufferedCall((AppAnalytics analytics) => analytics.setUserId(userId), expires: false));
+    final Set<String> seen = <String>{};
+    final List<_BufferedCall> kept = <_BufferedCall>[];
+    for (final _BufferedCall call in _calls.reversed) {
+      final String? key = call.propertyKey;
+      if (key == null) {
+        seen.clear();
+      } else if (!seen.add(key)) {
+        continue;
+      }
+      kept.add(call);
     }
-    for (final MapEntry<String, String?> entry in _properties.entries) {
-      _calls.add(
-        _BufferedCall(
-          (AppAnalytics analytics) => analytics.setUserProperty(name: entry.key, value: entry.value),
-          expires: false,
-        ),
-      );
-    }
-    for (final MapEntry<String, String?> entry in _onceProperties.entries) {
-      _calls.add(
-        _BufferedCall(
-          (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: entry.key, value: entry.value),
-          expires: false,
-        ),
-      );
-    }
+    _calls
+      ..clear()
+      ..addAll(kept.reversed);
   }
 
   void dispose() {
@@ -193,7 +190,11 @@ class BufferedAppAnalytics implements AppAnalytics {
       _properties.remove(_properties.keys.first);
     }
     _properties[name] = value;
-    return _enqueue((AppAnalytics analytics) => analytics.setUserProperty(name: name, value: value), expires: false);
+    return _enqueue(
+      (AppAnalytics analytics) => analytics.setUserProperty(name: name, value: value),
+      expires: false,
+      propertyKey: name,
+    );
   }
 
   @override
@@ -207,6 +208,7 @@ class BufferedAppAnalytics implements AppAnalytics {
     return _enqueue(
       (AppAnalytics analytics) => analytics.setUserPropertyOnce(name: name, value: value),
       expires: false,
+      propertyKey: 'once:$name',
     );
   }
 
@@ -236,11 +238,14 @@ class BufferedAppAnalytics implements AppAnalytics {
 }
 
 class _BufferedCall {
-  _BufferedCall(this.apply, {this.expires = true}) : createdAt = DateTime.now();
+  _BufferedCall(this.apply, {this.expires = true, this.propertyKey}) : createdAt = DateTime.now();
 
   final Future<void> Function(AppAnalytics) apply;
   final DateTime createdAt;
   final bool expires;
+
+  /// Set for a property write. A later write with the same key replaces it.
+  final String? propertyKey;
 }
 
 class _SessionTaggedAnalyticsEvent extends AnalyticsEvent {

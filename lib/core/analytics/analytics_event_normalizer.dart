@@ -21,6 +21,10 @@ class AnalyticsEventNormalizer {
   static final RegExp _embeddedLocalPathPattern = RegExp(
     r'(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://[^\s,;]+|[A-Za-z]:\\[^\s,;]+|(?:^|[\s(:=\x27"])(?:/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)[^\s,;)\x27"]+)',
   );
+  // A quoted path can hold spaces, so it ends at its closing quote. A quote before a letter is an apostrophe.
+  static final RegExp _quotedLocalPathPattern = RegExp(
+    r'''(["'])(?:(?:[Ff][Ii][Ll][Ee]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt])://|[A-Za-z]:\\|/data/|/var/|/private/var/|/Users/|/storage/|/sdcard/|/tmp/)[^\n]*?\1(?![\w\u0080-\uFFFF])''',
+  );
   static const List<String> _localPathPrefixes = <String>[
     '/data/',
     '/var/',
@@ -151,7 +155,7 @@ class AnalyticsEventNormalizer {
   String _sanitizeString(String raw) {
     final String trimmed = raw.trim();
     if (trimmed.isEmpty) {
-      return raw;
+      return _truncate(raw, maxStringLength);
     }
     if (_isLocalFilePath(trimmed)) {
       return _redactedLocalFile;
@@ -159,8 +163,12 @@ class AnalyticsEventNormalizer {
     if (_httpUrlPrefixPattern.hasMatch(trimmed)) {
       return _truncate(_stripUrlQueryAndFragment(trimmed), maxStringLength);
     }
-    if (_embeddedLocalPathPattern.hasMatch(raw)) {
-      final String redacted = raw.replaceAllMapped(_embeddedLocalPathPattern, (Match m) {
+    final String unquoted = raw.replaceAllMapped(
+      _quotedLocalPathPattern,
+      (Match m) => '${m.group(1)}$_redactedLocalFile${m.group(1)}',
+    );
+    if (_embeddedLocalPathPattern.hasMatch(unquoted)) {
+      final String redacted = unquoted.replaceAllMapped(_embeddedLocalPathPattern, (Match m) {
         final String match = m.group(0)!;
         final String lead = match.isNotEmpty && !match.startsWith('/') && !match.startsWith(RegExp('[A-Za-z]'))
             ? match[0]
@@ -169,7 +177,7 @@ class AnalyticsEventNormalizer {
       });
       return _truncate(redacted, maxStringLength);
     }
-    return _truncate(raw, maxStringLength);
+    return _truncate(unquoted, maxStringLength);
   }
 
   bool _isLocalFilePath(String value) {

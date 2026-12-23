@@ -186,6 +186,56 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a wall with no full link succeeds when its thumbnail paints', (tester) async {
+    const FeedItemEntity exclusive = FeedItemEntity.prism(
+      id: 'exclusive',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'exclusive',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/exclusive-thumb.jpg',
+        ),
+      ),
+    );
+    blocWalls.add(exclusive);
+    await pumpFeed(tester, feed: <FeedItemEntity>[exclusive], open: exclusive);
+    await _pumpUntil(tester, () => analytics.events.whereType<WallpaperImageLoadResultEvent>().isNotEmpty);
+    final WallpaperImageLoadResultEvent result = analytics.events.whereType<WallpaperImageLoadResultEvent>().single;
+    expect(result.itemId, 'exclusive');
+    expect(result.result, BinaryResultValue.success);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a late failure of the variant that faded out does not end the new variant attempt', (tester) async {
+    final FeedItemEntity a = _wallhaven('a');
+    final FeedItemEntity b = _wallhaven('b');
+    failingUrls.add(a.fullUrl);
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>.broadcast();
+    addTearDown(states.close);
+    WallpaperDetailLoaded loaded(FeedItemEntity entity) => WallpaperDetailLoaded(
+      entity: entity,
+      paletteLoading: false,
+      recommendations: const RecommendationState.exhausted(),
+    );
+    await getIt.unregister<WallpaperDetailBloc>();
+    getIt.registerFactory<WallpaperDetailBloc>(() {
+      final _MockDetailBloc bloc = _MockDetailBloc();
+      whenListen(bloc, states.stream, initialState: loaded(a));
+      return bloc;
+    });
+    await pumpFeed(tester, feed: <FeedItemEntity>[a], open: a);
+    states.add(loaded(b));
+    await tester.pump();
+    await tester.pump();
+    await _pumpUntil(tester, () => analytics.events.whereType<WallpaperImageLoadResultEvent>().isNotEmpty);
+    await tester.pump(const Duration(milliseconds: 300));
+    final WallpaperImageLoadResultEvent result = analytics.events.whereType<WallpaperImageLoadResultEvent>().single;
+    expect(result.itemId, 'b');
+    expect(result.result, BinaryResultValue.success);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('detail dwell flushes per wall across feed swipes with accurate swipeIndex', (tester) async {
     final FeedItemEntity a = _wallhaven('a');
     final FeedItemEntity b = _wallhaven('b');

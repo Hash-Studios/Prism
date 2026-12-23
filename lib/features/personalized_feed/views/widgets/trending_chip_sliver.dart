@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/ai_content_filter.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
@@ -38,8 +39,12 @@ class TrendingChipSliver extends StatelessWidget {
     return BlocBuilder<TrendingBloc, TrendingState>(bloc: bloc, builder: _walls);
   }
 
+  /// The walls the grid shows. AI walls stay in the state while they are hidden.
+  static List<PrismWallpaper> visibleWalls(TrendingState state, {required bool showAi}) =>
+      state.walls.where((wall) => showAi || !AiContentFilter.isAi(wall)).toList(growable: false);
+
   Widget _walls(BuildContext context, TrendingState state) {
-    final walls = state.walls.where((wall) => showAi || !AiContentFilter.isAi(wall)).toList(growable: false);
+    final walls = visibleWalls(state, showAi: showAi);
     if (walls.isEmpty) {
       if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
         return const SliverToBoxAdapter(child: LoadingCards(useFeedLayout: true));
@@ -73,7 +78,6 @@ class TrendingChipSliver extends StatelessWidget {
         ),
       );
     }
-    final DateTime now = DateTime.now();
     return SliverPadding(
       padding: PrismFeedLayout.gridPadding,
       sliver: SliverGrid(
@@ -85,7 +89,7 @@ class TrendingChipSliver extends StatelessWidget {
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
           final wall = walls[index];
-          final bool isBoosted = wall.boostedUntil != null && wall.boostedUntil!.isAfter(now);
+          final bool isBoosted = wall.boostedUntil != null && wall.boostedUntil!.isAfter(DateTime.now());
           return KeyedSubtree(
             key: ValueKey<String>(wall.id),
             child: WallpaperTile(
