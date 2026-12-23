@@ -149,9 +149,13 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  /// Whether the results of a search from [sessionGeneration] are on screen. A photo search can start its results after
+  /// the session that picked the photo ended.
+  bool _showsResultsOf(int sessionGeneration) =>
+      sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive;
+
   void _markResultsShown(int sessionGeneration) {
-    // A photo search can start its results after the session that picked the photo ended.
-    if (sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive) _sessionResultsShown = true;
+    if (_showsResultsOf(sessionGeneration)) _sessionResultsShown = true;
   }
 
   void _trackFilterChanged(SearchFilters next, {required String trigger, bool clearedAll = false}) {
@@ -295,7 +299,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
           );
-          if (count == 0) {
+          if (count == 0 && _showsResultsOf(sessionGeneration)) {
             unawaited(
               analytics.track(
                 SearchEmptyShownEvent(
@@ -638,7 +642,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           );
         }
-        if (!failed && count == 0) {
+        if (!failed && count == 0 && _showsResultsOf(sessionGeneration)) {
           unawaited(
             analytics.track(
               SearchEmptyShownEvent(
