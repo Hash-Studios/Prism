@@ -78,6 +78,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
   List<InAppNotificationEntity>? _memoizedItems;
   List<InAppNotificationTitleGroup> _memoizedGroups = const <InAppNotificationTitleGroup>[];
   bool _trackedInboxLoad = false;
+  bool _trackedLoadFailure = false;
 
   List<InAppNotificationTitleGroup> _groupsFor(List<InAppNotificationEntity> items) {
     if (identical(_memoizedItems, items)) return _memoizedGroups;
@@ -217,8 +218,8 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
     final notifications = state.items;
     if (initialLoading) return PrismSkeleton.rows();
     if (state.status == LoadStatus.failure && notifications.isEmpty) {
-      if (!_trackedInboxLoad) {
-        _trackedInboxLoad = true;
+      if (!_trackedLoadFailure) {
+        _trackedLoadFailure = true;
         unawaited(analytics.track(const NotificationInboxActionEvent(action: 'load_failed')));
       }
       return GlintState(
@@ -227,7 +228,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
         body: context.l10n.errorNetwork,
         actionLabel: context.l10n.actionRetry,
         onAction: () {
-          _trackedInboxLoad = false;
+          _trackedLoadFailure = false;
           _refresh();
         },
       );

@@ -53,7 +53,7 @@ class ProfileDrawer extends StatelessWidget {
     final PublicProfileState profile = context.read<PublicProfileBloc>().state;
     final bool ownWalls = profile.status == LoadStatus.success && profile.profileId == app_state.prismUser.id;
     try {
-      await createUserDynamicLink(
+      final bool shared = await createUserDynamicLink(
         app_state.prismUser.name,
         app_state.prismUser.username,
         app_state.prismUser.email,
@@ -68,7 +68,11 @@ class ProfileDrawer extends StatelessWidget {
       );
       unawaited(
         analytics.track(
-          const SettingsMaintenanceResultEvent(action: 'share_profile', result: 'success', detail: 'drawer'),
+          SettingsMaintenanceResultEvent(
+            action: 'share_profile',
+            result: shared ? 'success' : 'blocked',
+            detail: 'drawer',
+          ),
         ),
       );
     } catch (_) {

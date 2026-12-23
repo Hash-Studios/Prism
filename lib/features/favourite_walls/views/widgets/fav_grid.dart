@@ -365,7 +365,8 @@ class _FavouriteGridState extends State<FavouriteGrid> {
               .where((url) => url.isNotEmpty)
               .join('\n');
       if (text.isEmpty) return;
-      await ShareService.shareText(text: text, context: context);
+      final ShareResult result = await ShareService.shareText(text: text, context: context);
+      if (result.status == ShareResultStatus.dismissed) return;
       unawaited(analytics.track(FavouritesActionEvent(action: 'bulk_shared', count: walls.length)));
     } catch (error, stackTrace) {
       logger.e('Could not share favourites', error: error, stackTrace: stackTrace);

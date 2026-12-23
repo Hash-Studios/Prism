@@ -339,7 +339,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _shareProfile() async {
     final AppLocalizations l10n = context.l10n;
     try {
-      await createUserDynamicLink(
+      final bool shared = await createUserDynamicLink(
         app_state.prismUser.name,
         app_state.prismUser.username,
         app_state.prismUser.email,
@@ -350,7 +350,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       unawaited(
         analytics.track(
-          const SettingsMaintenanceResultEvent(action: 'share_profile', result: 'success', detail: 'settings'),
+          SettingsMaintenanceResultEvent(
+            action: 'share_profile',
+            result: shared ? 'success' : 'blocked',
+            detail: 'settings',
+          ),
         ),
       );
     } catch (error, stackTrace) {
@@ -700,12 +704,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final int? before = await _imageCacheBytes();
-    await _cacheMaintenance.clearTransientCache();
+    final bool cleared = await _cacheMaintenance.clearTransientCache();
     final int? after = await _imageCacheBytes();
     final int freed = (before ?? 0) - (after ?? 0);
     unawaited(
       analytics.track(
-        SettingsMaintenanceResultEvent(action: 'clear_cache', result: 'success', bytes: freed > 0 ? freed : 0),
+        SettingsMaintenanceResultEvent(
+          action: 'clear_cache',
+          result: cleared ? 'success' : 'failure',
+          bytes: freed > 0 ? freed : 0,
+        ),
       ),
     );
     toasts.success(

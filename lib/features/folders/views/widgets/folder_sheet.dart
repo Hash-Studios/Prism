@@ -285,6 +285,11 @@ class _FolderSheetState extends State<FolderSheet> {
     final AppLocalizations l10n = context.l10n;
     if (changed) {
       _savedOnExit = true;
+      unawaited(
+        analytics.track(
+          FolderSheetActionEvent(action: 'submitted', wallId: widget.wall.id, durationMs: _dwell.finish()),
+        ),
+      );
     }
     _close();
     if (!changed) return;

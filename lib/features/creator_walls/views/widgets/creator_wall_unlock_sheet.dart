@@ -184,6 +184,7 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
           return;
         }
         toasts.info(l10n.creatorWallUnlockFailed);
+        _exitedViaAction = true;
         Navigator.of(context).pop(false);
         return;
       case CreatorWallUnlockOutcome.dailyLimit:
@@ -203,6 +204,8 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
           CreatorWallUnlockOutcome.failed:
         toasts.error(l10n.creatorWallUnlockFailed);
     }
+    // The refusal closes the sheet, not the user.
+    _exitedViaAction = true;
     Navigator.of(context).pop(false);
   }
 

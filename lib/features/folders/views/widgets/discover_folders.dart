@@ -152,6 +152,8 @@ class _FollowButton extends StatelessWidget {
     Future<void> onTap() async {
       final FolderDiscoverCubit cubit = context.read<FolderDiscoverCubit>();
       if (!await requireSignedInAction(context)) return;
+      // The cubit ignores a tap while the last one is still saving.
+      if (cubit.state.busy.contains(folder.id)) return;
       final PublicFolderFailure? failure = await cubit.toggleFollow(folder);
       if (failure != null) {
         unawaited(

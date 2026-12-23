@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -90,7 +91,7 @@ class FeatureHints extends ChangeNotifier {
 
   HintId? _active;
   String? _activeUserId;
-  DateTime? _activeShownAt;
+  LifecycleDwellSession? _activeDwell;
   final Map<String, Map<HintId, HintRecord>> _recordCache = <String, Map<HintId, HintRecord>>{};
   final Map<String, List<DateTime>> _historyCache = <String, List<DateTime>>{};
   bool _disposed = false;
@@ -166,7 +167,9 @@ class FeatureHints extends ChangeNotifier {
       );
       _active = id;
       _activeUserId = _userId();
-      _activeShownAt = shownAt;
+      _activeDwell = LifecycleDwellSession(clock: _clock)
+        ..attach()
+        ..start();
       unawaited(analytics.track(HintShownEvent(hintId: id)));
     }
     unawaited(_save(records));
@@ -176,11 +179,12 @@ class FeatureHints extends ChangeNotifier {
 
   void dismiss(HintId id, HintDismissMethod method, {String? userId}) {
     if (_disposed || _active != id || (userId != null && userId != _activeUserId)) return;
-    final DateTime? shownAt = _activeShownAt;
-    final int? dwellMs = shownAt == null ? null : _clock().difference(shownAt).inMilliseconds.clamp(0, 86400000);
+    final LifecycleDwellSession? dwell = _activeDwell;
+    final int? dwellMs = dwell?.finish();
+    dwell?.dispose();
     _active = null;
     _activeUserId = null;
-    _activeShownAt = null;
+    _activeDwell = null;
     unawaited(analytics.track(HintDismissedEvent(hintId: id, method: method, dwellMs: dwellMs)));
     notifyListeners();
   }

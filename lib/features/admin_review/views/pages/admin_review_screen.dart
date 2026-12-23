@@ -436,10 +436,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
               id: wall.id,
               patch: <String, Object?>{'releaseApprovedAt': DateTime.now().toUtc(), 'dropReserved': null},
               commit: () async {
-                await _repository.approveWall(wall);
+                // The release time can pass while the card is open, so the reply decides.
+                final bool scheduled = await _repository.approveWall(wall);
                 unawaited(
                   analytics.track(
-                    const AdminReviewActionEvent(action: 'wall_approved', mode: 'list', detail: 'scheduled'),
+                    AdminReviewActionEvent(
+                      action: 'wall_approved',
+                      mode: 'list',
+                      detail: scheduled ? 'scheduled' : 'live',
+                    ),
                   ),
                 );
               },

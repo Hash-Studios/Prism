@@ -134,10 +134,12 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
     final l10n = context.l10n;
     Uint8List? bytes;
     Size? size;
+    bool failed = false;
     try {
       bytes = await (widget.pickImage ?? _pickFromGallery)();
       if (bytes != null) size = await (widget.measure ?? _measureImage)(bytes);
     } catch (error, stackTrace) {
+      failed = true;
       logger.w('Desktop image could not be picked', error: error, stackTrace: stackTrace);
       if (mounted) toasts.error(l10n.coreSomethingWentWrong);
     }
@@ -145,7 +147,11 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
     if (bytes == null) {
       unawaited(
         analytics.track(
-          DesktopUploadActionEvent(action: 'pick_cancelled', wallId: widget.wallId, replace: widget.replace),
+          DesktopUploadActionEvent(
+            action: failed ? 'pick_failed' : 'pick_cancelled',
+            wallId: widget.wallId,
+            replace: widget.replace,
+          ),
         ),
       );
       setState(() => _choosing = false);

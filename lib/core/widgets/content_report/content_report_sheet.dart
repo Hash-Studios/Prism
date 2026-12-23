@@ -198,6 +198,7 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
     final String contentType = widget.contentType;
     final String targetFirestoreDocId = widget.targetFirestoreDocId;
     final String details = _details.text;
+    final VoidCallback? onSubmitted = widget.onSubmitted;
     final ContentReportRepository repo = getIt<ContentReportRepository>();
 
     final String appVersion = await _resolveContentReportAppVersion();
@@ -226,6 +227,13 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       return;
     }
 
+    // The user can close the sheet while the report is on its way.
+    if (!result.isFailure) {
+      analytics.track(
+        ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
+      );
+      onSubmitted?.call();
+    }
     if (!mounted) return;
     setState(() => _submitting = false);
 
@@ -241,12 +249,8 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
         toasts.error(l10n.coreReportCouldNotSubmit);
       },
       onSuccess: (_) {
-        analytics.track(
-          ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
-        );
         final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
         final VoidCallback? blockCreator = widget.onBlockCreator;
-        widget.onSubmitted?.call();
         Navigator.of(context).pop();
         if (messenger == null || blockCreator == null) {
           toasts.success(l10n.coreReportSent);

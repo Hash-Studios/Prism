@@ -116,7 +116,11 @@ class _WallReviewState extends State<_WallReview> {
         builder: (context, rejected) {
           if (!_resolved(pending) && !_resolved(rejected)) return PrismSkeleton.cards(height: 152);
           if (pending.hasError && rejected.hasError) {
-            if (!_trackedLoad) {
+            // After Retry both snapshots show the old error until the new streams answer.
+            final bool fresh =
+                pending.connectionState != ConnectionState.waiting &&
+                rejected.connectionState != ConnectionState.waiting;
+            if (!_trackedLoad && fresh) {
               _trackedLoad = true;
               unawaited(analytics.track(const ReviewScreenActionEvent(action: 'load_failed')));
             }

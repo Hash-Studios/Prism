@@ -276,9 +276,6 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
     // Advance the optimistic bloc state immediately while the outgoing card finishes flying off
     // so the next card promotes cleanly without any ghost-card snap-back.
     _sessionActions++;
-    unawaited(
-      analytics.track(AdminReviewActionEvent(action: approve ? 'wall_approved' : 'wall_rejected', mode: 'swipe')),
-    );
     _bloc.add(
       approve
           ? ReviewBatchSwipeApproved(wallId: outgoing.id)

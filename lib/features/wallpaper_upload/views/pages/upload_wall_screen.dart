@@ -211,6 +211,19 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   @override
   void dispose() {
+    // Submit, skip, keep and discard end the session themselves.
+    if (_dwell.tracker.isActive) {
+      unawaited(
+        analytics.track(
+          UploadFlowExitedEvent(
+            outcome: 'left',
+            stage: _stage.name,
+            durationMs: _dwell.finish(),
+            isBatch: widget.batch != null,
+          ),
+        ),
+      );
+    }
     _dwell.dispose();
     if (!_leaving && !_submitted && !_submissionAttempted && !_isBusy && _hasStagedFiles) {
       unawaited(_deleteFile());

@@ -65,18 +65,17 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
     final GiftResult result = await CoinsService.instance.giftPremiumPass(widget.recipientUid);
     if (result.outcome == GiftOutcome.sent) {
       unawaited(analytics.track(GiftSentEvent(recipientUid: widget.recipientUid)));
-    } else {
-      unawaited(
-        analytics.track(
-          GiftPassActionEvent(
-            action: 'outcome',
-            recipientUid: widget.recipientUid,
-            outcome: result.outcome.name,
-            durationMs: _dwell.finish(),
-          ),
-        ),
-      );
     }
+    unawaited(
+      analytics.track(
+        GiftPassActionEvent(
+          action: 'outcome',
+          recipientUid: widget.recipientUid,
+          outcome: result.outcome.name,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
     if (!mounted) return;
     final AppLocalizations l10n = context.l10n;
     Navigator.of(context).pop();

@@ -58,6 +58,13 @@ class _CreatorStatsPageState extends State<CreatorStatsPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A wall page over this one counts its own time.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
+  }
+
+  @override
   void dispose() {
     unawaited(
       analytics.track(CreatorStatsActionEvent(action: 'dwell', surface: 'overview', durationMs: _dwell.finish())),

@@ -130,7 +130,8 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     } catch (_) {
       return;
     }
-    if (mounted) setState(() => _permissionGranted = granted);
+    if (!mounted) return;
+    setState(() => _permissionGranted = granted);
     if (!granted && !_permissionBannerTracked) {
       _permissionBannerTracked = true;
       unawaited(analytics.track(const NotificationInboxActionEvent(action: 'permission_banner_shown', value: false)));
@@ -458,7 +459,6 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
 
   Future<void> _setWotd(bool value) async {
     await _settingsLocal.set(PersistenceKeys.notifWotd, value);
-    analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.wotd, value: value));
     await setWotdTopics(
       widget.permissions.messaging,
       _settingsLocal,
@@ -467,6 +467,8 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
           ? 'notification.settings.wall_of_the_day.enable'
           : 'notification.settings.wall_of_the_day.disable',
     );
+    // The switch goes back when the topic change fails.
+    analytics.track(NotificationPreferenceChangedEvent(preference: NotificationPreferenceValue.wotd, value: value));
   }
 
   Future<void> _setDrops(bool value) async {

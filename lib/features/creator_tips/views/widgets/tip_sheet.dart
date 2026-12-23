@@ -169,6 +169,8 @@ class _TipSheetState extends State<TipSheet> {
       case TipOutcome.sent || TipOutcome.failed:
         toasts.error(l10n.tipFailed);
     }
+    // The refusal closes the sheet, not the user.
+    _exitedViaAction = true;
     Navigator.of(context).pop();
   }
 

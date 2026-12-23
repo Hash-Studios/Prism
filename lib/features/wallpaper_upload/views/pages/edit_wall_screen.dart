@@ -72,6 +72,14 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
   @override
   void dispose() {
+    // Save and discard end the session themselves.
+    if (_dwell.tracker.isActive) {
+      unawaited(
+        analytics.track(
+          EditWallActionEvent(action: 'exited', isBatch: widget.batch != null, durationMs: _dwell.finish()),
+        ),
+      );
+    }
     _dwell.dispose();
     super.dispose();
   }
@@ -109,7 +117,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
         EditWallActionEvent(
           action: discard ? 'discard_confirmed' : 'discard_cancelled',
           isBatch: widget.batch != null,
-          durationMs: _dwell.elapsedMs,
+          durationMs: discard ? _dwell.finish() : _dwell.elapsedMs,
         ),
       ),
     );

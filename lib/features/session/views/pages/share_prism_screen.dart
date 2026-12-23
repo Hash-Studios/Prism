@@ -113,7 +113,7 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
         const InviteShareResultEvent(
           channel: ShareChannelValue.copyLink,
           result: EventResultValue.success,
-          sourceContext: 'share_prism_screen',
+          sourceContext: 'share_prism_copy',
         ),
       ),
     );

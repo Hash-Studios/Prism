@@ -38,8 +38,10 @@ class _ThemeViewState extends State<ThemeView> {
   late final Set<String> _legacyThemes = readLegacyThemes(getIt<SettingsLocalDataSource>());
   int? _initialLightAccent;
   int? _initialDarkAccent;
-  bool _lightAccentCustom = false;
-  bool _darkAccentCustom = false;
+
+  /// The last colour from the custom picker. A failed change can bring it back, so compare it with the shown colour.
+  int? _lightCustomAccent;
+  int? _darkCustomAccent;
 
   @override
   void initState() {
@@ -78,8 +80,8 @@ class _ThemeViewState extends State<ThemeView> {
     setState(() {
       _matchSystemAccent = enabled;
       if (enabled) {
-        _lightAccentCustom = false;
-        _darkAccentCustom = false;
+        _lightCustomAccent = null;
+        _darkCustomAccent = null;
       }
     });
     await getIt<SettingsLocalDataSource>().set(SystemAccentChannel.settingsKey, enabled);
@@ -99,7 +101,11 @@ class _ThemeViewState extends State<ThemeView> {
     if (_initialLightAccent != null && currentLight != _initialLightAccent) {
       unawaited(
         analytics.track(
-          AccentChangedEvent(color: Color(currentLight).rgbHex, brightness: 'light', isCustom: _lightAccentCustom),
+          AccentChangedEvent(
+            color: Color(currentLight).rgbHex,
+            brightness: 'light',
+            isCustom: currentLight == _lightCustomAccent,
+          ),
         ),
       );
       _initialLightAccent = currentLight;
@@ -108,7 +114,11 @@ class _ThemeViewState extends State<ThemeView> {
     if (_initialDarkAccent != null && currentDark != _initialDarkAccent) {
       unawaited(
         analytics.track(
-          AccentChangedEvent(color: Color(currentDark).rgbHex, brightness: 'dark', isCustom: _darkAccentCustom),
+          AccentChangedEvent(
+            color: Color(currentDark).rgbHex,
+            brightness: 'dark',
+            isCustom: currentDark == _darkCustomAccent,
+          ),
         ),
       );
       _initialDarkAccent = currentDark;
@@ -222,7 +232,11 @@ class _ThemeViewState extends State<ThemeView> {
                   selected: lightAccent,
                   surface: context.prismLightTheme().colorScheme.surface,
                   onSelect: (color, {required bool isCustom}) {
-                    _lightAccentCustom = isCustom;
+                    if (isCustom) {
+                      _lightCustomAccent = color.toARGB32();
+                    } else if (_lightCustomAccent == color.toARGB32()) {
+                      _lightCustomAccent = null;
+                    }
                     _pickAccent();
                     context.setPrismLightAccent(color);
                   },
@@ -235,7 +249,11 @@ class _ThemeViewState extends State<ThemeView> {
                   selected: darkAccent,
                   surface: context.prismDarkTheme().colorScheme.surface,
                   onSelect: (color, {required bool isCustom}) {
-                    _darkAccentCustom = isCustom;
+                    if (isCustom) {
+                      _darkCustomAccent = color.toARGB32();
+                    } else if (_darkCustomAccent == color.toARGB32()) {
+                      _darkCustomAccent = null;
+                    }
                     _pickAccent();
                     context.setPrismDarkAccent(color);
                   },
