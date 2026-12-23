@@ -325,7 +325,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   Future<void> _saveProfile() async {
     final PrismUsersV2 user = app_state.prismUser;
     final String ownerId = user.id;
-    bool ownsSession() => mounted && identical(app_state.prismUser, user) && user.id == ownerId;
+    bool sameAccount() => identical(app_state.prismUser, user) && user.id == ownerId;
+    bool ownsSession() => mounted && sameAccount();
     final AppLocalizations l10n = context.l10n;
     if (usernameEdit && available != true) {
       toasts.error(l10n.coreChooseUsername);
@@ -457,10 +458,17 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       final Map<String, dynamic> updates = <String, dynamic>{};
       if (needsUsernameClaim) {
         final String claimed = await UsernameService.instance.claim(usernameController.text);
-        if (!ownsSession()) return;
+        if (!sameAccount()) return;
         user.username = claimed;
         await app_state.persistPrismUser();
-        if (!ownsSession()) return;
+        if (!sameAccount()) return;
+        if (!mounted) {
+          // The panel closed, so the other edits are gone. The username is saved.
+          unawaited(
+            analytics.track(const ProfileSavedEvent(fieldsChanged: 'username', result: BinaryResultValue.success)),
+          );
+          return;
+        }
       }
       if (_pfp != null && pfpEdit) {
         updates['profilePhoto'] = await _uploadImage(_pfp!, minWidth: 400, ownerId: ownerId, ownsSession: ownsSession);
@@ -496,17 +504,17 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       if (updates.isNotEmpty) {
         if (!ownsSession()) return;
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
-        if (!ownsSession()) return;
+        // The panel can close during the write. The save still landed, so keep the account's copy in step.
+        if (!sameAccount()) return;
       }
 
-      if (!ownsSession()) return;
       if (updates['profilePhoto'] != null) user.profilePhoto = updates['profilePhoto'] as String;
       if (updates['coverPhoto'] != null) user.coverPhoto = updates['coverPhoto'] as String;
       if (updates['bio'] != null) user.bio = updates['bio'] as String;
       if (updates['name'] != null) user.name = updates['name'] as String;
       if (updates['links'] != null) user.links = updates['links'] as Map<String, String>;
       await app_state.persistPrismUser();
-      if (!ownsSession()) return;
+      if (!sameAccount()) return;
 
       unawaited(analytics.track(ProfileSavedEvent(fieldsChanged: fieldsChanged, result: BinaryResultValue.success)));
       unawaited(CoinsService.instance.maybeAwardProfileCompletion());
@@ -516,7 +524,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       }
     } catch (e) {
       logger.d(e.toString());
-      if (!ownsSession()) return;
+      if (!sameAccount()) return;
       unawaited(
         analytics.track(
           ProfileSavedEvent(

@@ -723,7 +723,8 @@ void main() {
 
     test('coin gate events carry the price that the sheet shows', () async {
       CoinGatePrompt? shownPrompt;
-      await CoinGate(FakeCoinGatePort(balance: 0)).run(
+      final FakeCoinGatePort port = FakeCoinGatePort(balance: 0);
+      await CoinGate(port).run(
         CoinGateSpec(
           action: CoinSpendAction.wallpaperDownload,
           tags: const CoinGateTags(spend: 's', ad: 'a', insufficient: 'i'),
@@ -742,6 +743,7 @@ void main() {
       await AnalyticsRuntime.instance.flush();
 
       expect(shownPrompt?.cost, 40);
+      expect(port.log, contains('nudge:i:40'));
       expect(recorder.events.whereType<CoinGateShownEvent>().single.cost, 40);
       final CoinGateChoiceEvent choice = recorder.events.whereType<CoinGateChoiceEvent>().single;
       expect(choice.cost, 40);

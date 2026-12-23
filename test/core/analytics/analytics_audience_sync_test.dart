@@ -337,22 +337,51 @@ void main() {
       );
     });
 
-    test('a sync that an account switch overtakes stops writing', () async {
+    test('overlapping syncs write in call order, across accounts and within one', () async {
       final _GatedAnalytics analytics = _GatedAnalytics();
       final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
       final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => settings);
-      final Future<void> first = syncer.sync(
-        ownerId: 'a',
-        trialStatus: 'none',
-        clearHasEverPurchasedWhenUnknown: true,
-        followersCount: 5,
-      );
-      await syncer.sync(ownerId: 'b', hasEverPurchased: true);
+      final List<Future<void>> syncs = <Future<void>>[
+        syncer.sync(ownerId: 'a', trialStatus: 'none', coinBalance: 10, clearHasEverPurchasedWhenUnknown: true),
+        syncer.sync(ownerId: 'b', trialStatus: 'none', coinBalance: 40, hasEverPurchased: true),
+        syncer.sync(ownerId: 'b', trialStatus: 'none', coinBalance: 100),
+      ];
       analytics.gate.complete();
-      await first;
+      await Future.wait(syncs);
+      String? last(String name) =>
+          analytics.userProperties.lastWhere((MapEntry<String, String?> entry) => entry.key == name).value;
+      expect(last('has_ever_purchased'), '1');
+      expect(last('coin_balance_bucket'), '50_199');
+    });
+
+    test('a purchase and an upload survive a failed settings write', () async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      final _FailingWriteSettings failing = _FailingWriteSettings()..fails = true;
+      final AnalyticsAudienceSync syncer = AnalyticsAudienceSync(analytics: () => analytics, settings: () => failing);
+      await syncer.sync(ownerId: 'a', hasEverPurchased: true, isCreator: true);
+      await syncer.sync(ownerId: 'a', clearHasEverPurchasedWhenUnknown: true, clearIsCreatorWhenUnknown: true);
+      expect(analytics.userProperties.map((MapEntry<String, String?> entry) => entry.value), isNot(contains(null)));
+
+      failing.fails = false;
+      await syncer.sync(ownerId: 'a');
+      await pumpEventQueue();
+      final AnalyticsAudienceSync restarted = AnalyticsAudienceSync(
+        analytics: () => analytics,
+        settings: () => failing,
+      );
+      expect(restarted.hasEverPurchasedFor(ownerId: 'a'), isTrue);
+      expect(restarted.isCreatorFor(ownerId: 'a'), isTrue);
+    });
+
+    test('an identity change re-sends the push permission, which most syncs do not read', () async {
+      await syncer.sync(ownerId: 'a', pushPermStatus: 'granted');
+      syncer.invalidate();
+      await syncer.sync(ownerId: 'b', themeMode: 'dark');
       expect(
-        analytics.userProperties.map((MapEntry<String, String?> entry) => (entry.key, entry.value)),
-        <(String, String?)>[('trial_status', 'none'), ('has_ever_purchased', '1')],
+        analytics.userProperties
+            .where((MapEntry<String, String?> entry) => entry.key == 'push_perm_status')
+            .map((MapEntry<String, String?> entry) => entry.value),
+        <String?>['granted', 'granted'],
       );
     });
 
