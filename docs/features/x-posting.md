@@ -11,7 +11,9 @@ Backend only. Scheduled functions post wallpapers to the @PrismWallpapers accoun
 - The preview arrives about an hour before the post, with a **Skip** button. With `requireApproval` it arrives when the post is prepared, because the owner needs the time.
 - No image is flagged, because X hides a flagged post ("Content warning: Nudity") and its reach drops to almost zero. Vision still rejects the walls closest to nudity.
 - With no review, `sketchyPerPost` walls reach the account unless the owner presses Skip. Tags and Vision cannot prove what is in a picture. Set it to `0` for SFW grids only.
-- The bot sends a Telegram message when X refuses a post, when a post expires, and once after the 10:00 run for slots that could not be built.
+- The bot sends a Telegram message when X refuses a post, when a post expires, and after the 10:00 run for slots that could not be built. A failed message about a post is sent again by the next publish run.
+- A post built after its slot time (the 10:00 run can still build the 09:30 slot) goes out at once, with no preview.
+- A Wallhaven wall with no tags is never used, because the tag checks prove nothing about it.
 - Wallhaven captions name the theme without claiming the image is available in Prism.
 - Hashtag test, from 2026-12: one of the day's two stills carries `#wallpaper`, and the slot alternates daily (`hashtagLine` in `content.ts`). The Sunday Wall of the Day post is not part of it. Compare `metrics.post` of stills with and without `#`.
 - Theme list: minimalism, city, night (mixed styles) and cars (neon cities, not cars) were dropped after a look at their top walls.

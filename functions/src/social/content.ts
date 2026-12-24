@@ -440,6 +440,8 @@ async function pickWallhaven(candidates: (deadline: number) => Promise<Wallhaven
     const wall = await deps.details(candidate.id, deadline);
     if (Date.now() >= deadline) return null;
     if (wall.purity !== candidate.purity || !(opts.strict ? ["sfw"] : ["sfw", "sketchy"]).includes(wall.purity)) return null;
+    // No human reviews a post, and the tag checks prove nothing about a wall with no tags.
+    if (wall.tags.length === 0) return null;
     if (wall.tags.some((tag) => YOUTH_TAG.test(tag) || blocked.includes(tag.toLowerCase()))) return null;
     if (opts.strict && wall.tags.some((tag) => PORTRAIT_TAGS.has(tag.toLowerCase()))) return null;
     // A wall tagged with dozens of franchises is a collage poster, not one subject.
@@ -557,8 +559,8 @@ export const SET_DEADLINE_MS = 200_000;
  * and nature themes have the most walls.
  */
 export function setThemes(day: string): Theme[] {
-  const themes = [rotate(THEMES, day), rotate(THEMES, day, 8), rotate(THEMES.filter((theme) => theme.untagged), day)];
-  return [...new Set(themes)];
+  const themes = [rotate(THEMES, day), rotate(THEMES, day, 8)];
+  return [...themes, rotate(THEMES.filter((theme) => theme.untagged && !themes.includes(theme)), day)];
 }
 
 /**

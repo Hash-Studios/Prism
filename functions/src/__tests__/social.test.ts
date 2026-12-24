@@ -110,6 +110,13 @@ test("gridContent picks three, limits sketchy, drops youth tags and excluded ids
   assert.equal(await gridContent("2026-11-12", new Set(), {sketchyPerPost: 1, blockedTags: []}, few), null);
 });
 
+test("a wall with no tags never passes, because the youth filter cannot check it", async () => {
+  const d = await gridDeps([{id: "bare", purity: "sfw"}, {id: "w1", purity: "sfw"}, {id: "w2", purity: "sfw"}, {id: "w3", purity: "sfw"}],
+    {bare: []});
+  const content = await gridContent("2026-11-12", new Set(), {sketchyPerPost: 2, blockedTags: []}, d);
+  assert.deepEqual(content?.source.ids, ["w1", "w2", "w3"]);
+});
+
 // ---------- telegram.ts ----------
 
 test("parsePress accepts only the owner's press with well-formed data", () => {
@@ -1880,7 +1887,7 @@ test("a set tries the day's theme, one far from it, then a nature theme with ple
     assert.equal(themes[0], rotate(THEMES, day));
     assert.equal(themes[1], rotate(THEMES, day, 8));
     assert.ok(themes.some((theme) => theme.untagged), day);
-    assert.equal(new Set(themes).size, themes.length, "no theme is searched twice");
+    assert.equal(new Set(themes).size, 3, `${day}: three different themes, so there are always two fallbacks`);
     for (const offset of [3, 5]) assert.ok(!themes.slice(0, 2).includes(rotate(THEMES, day, offset)));
   }
 });
@@ -2147,6 +2154,85 @@ test("a post that will not go out tells the owner once, with the reason", async 
     assert.equal(store.get(PATH)?.error, "expired");
     assert.deepEqual(log, []);
   });
+});
+
+test("a failure alert that Telegram did not take is sent again, once", async (t) => {
+  const store = installSocialDb(t, {[PATH]: postDoc({scheduledAt: ts(NOW.getTime() - 3 * 60 * MIN)})});
+  const {telegram, log} = recorder();
+  const offline = {...telegram, sendText: async () => {
+    throw new Error("offline");
+  }};
+  await publishDue({...deps(fakeX().x, NOW), telegram: offline});
+  assert.equal(store.get(PATH)?.error, "expired");
+  for (const min of [5, 10]) await publishDue({...deps(fakeX().x, later(min)), telegram});
+  assert.equal(log.length, 1);
+  assert.match(log[0], /was not posted/);
+});
+
+test("a due post goes out before any alert is sent, so a slow Telegram cannot delay it", async (t) => {
+  installSocialDb(t, {"socialPosts/old": postDoc({scheduledAt: ts(NOW.getTime() - 3 * 60 * MIN)}),
+    [PATH]: postDoc({replyText: ""})});
+  const {x, calls} = fakeX();
+  await publishDue({...deps(x, NOW), telegram: {...recorder().telegram, sendText: async () => void calls.push("alert")}});
+  assert.deepEqual(calls, ["upload", "meta", "create", "alert"]);
+});
+
+test("a failed button message is retried without sending the album again", async (t) => {
+  const store = installSocialDb(t, {[PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 30 * MIN)})});
+  const {telegram, log, buttons} = recorder();
+  await publishDue({...deps(fakeX().x, NOW), telegram: {...telegram, sendButtons: async () => {
+    throw new Error("offline");
+  }}});
+  assert.equal(store.get(PATH)?.previewSentAt, undefined);
+  for (const min of [5, 10]) await publishDue({...deps(fakeX().x, later(min)), telegram});
+  assert.equal(log.filter((line) => line.startsWith("photos")).length, 1);
+  assert.deepEqual(buttons, [["skip"]]);
+  assert.ok(store.get(PATH)?.previewSentAt);
+});
+
+test("a post previewed in a dry run gets its Skip preview again when it goes live", async (t) => {
+  installSocialDb(t, {[PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 30 * MIN)})});
+  const {telegram, log, buttons} = recorder();
+  const run = (min: number, dryRun: boolean) => publishDue({...deps(fakeX().x, later(min), config({dryRun})), telegram});
+  await run(0, true);
+  await run(5, true);
+  assert.equal(log.length, 1, "one dry-run preview");
+  assert.deepEqual(buttons, []);
+  await run(10, false);
+  await run(15, false);
+  assert.equal(log.filter((line) => line.startsWith("photos")).length, 2);
+  assert.deepEqual(buttons, [["skip"]]);
+});
+
+test("a prepare run that dies on storage still reports the empty slots, and a lost report fails the run", async (t) => {
+  const {calls} = webhookSetup(t, {"socialConfig/current": {...config({slots: {am: false, noon: false, set: false, eve: true, night: false}})}});
+  const env = {...process.env};
+  t.after(() => {
+    process.env = env;
+  });
+  Object.assign(process.env, {GCLOUD_PROJECT: "test-project",
+    R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access", R2_SECRET_ACCESS_KEY: "secret",
+    R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview", R2_PREVIEW_BASE_URL: "https://images.example.com"});
+  t.mock.method(logger, "info", () => undefined);
+  let telegramUp = true;
+  t.mock.method(globalThis, "fetch", async (url: unknown, options?: RequestInit) => {
+    calls.push({method: String(url).split("/").pop() ?? "", body: JSON.parse(String(options?.body))});
+    return new Response(JSON.stringify({ok: telegramUp}), {status: telegramUp ? 200 : 500});
+  });
+  t.mock.method(defaultBuilders, "still", async () => ({pipeline: "still", source: {kind: "prism", ids: ["W"]},
+    media: [{jpeg: BYTES, alt: "alt", sensitive: false}], text: "wall", replyText: ""}));
+  const put = t.mock.method(R2Storage.prototype, "put", async () => {
+    throw new Error("R2 down");
+  });
+  t.mock.timers.enable({apis: ["Date"], now: NOW.getTime()});
+  const run = () => socialPrepare.run({scheduleTime: NOW.toISOString()});
+  await assert.rejects(async () => run(), /R2 down/);
+  assert.match(JSON.stringify(calls.filter((call) => call.method === "sendMessage")), /eve: not built in time/);
+
+  put.mock.mockImplementation((async () => true) as never);
+  t.mock.method(defaultBuilders, "still", async () => null);
+  telegramUp = false;
+  await assert.rejects(async () => run(), /Telegram sendMessage failed/, "the scheduler retries the run");
 });
 
 test("missing posts are reported once a day, after the last run that could build them", async (t) => {
