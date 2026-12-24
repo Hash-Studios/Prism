@@ -636,4 +636,21 @@ void main() {
       expect(held, asks);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
+
+  testWidgets('opening onboarding again cancels a waiting first-Home notification hold', (tester) async {
+    final service = NotificationPermissionPromptService.instance;
+    service.homeHeldOn.value = DateTime.now();
+    addTearDown(service.cancelFirstHomePrompt);
+    whenListen(bloc, states.stream, initialState: OnboardingV2State.initial());
+    await tester.pumpWidget(
+      MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: _ShellRouter().config(),
+      ),
+    );
+    await tester.pump();
+
+    expect(service.holdsHome(DateTime.now()), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

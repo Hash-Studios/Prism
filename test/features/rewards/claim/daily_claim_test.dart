@@ -6,6 +6,7 @@ import 'package:Prism/features/ads/views/widgets/coin_gate_sheet.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_sheet.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:flutter/material.dart';
@@ -407,6 +408,39 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text(AppLocalizationsEn().economyNice), findsNothing);
     app_state.prismUser = app_constants.createGuestPrismUser();
+  });
+
+  testWidgets('host waits for the first-Home notification hold and opens once it releases', (tester) async {
+    _tall(tester);
+    DailyMomentConfig.enabledOverride = false;
+    final hold = NotificationPermissionPromptService.instance.homeHeldOn..value = DateTime.now();
+    addTearDown(() {
+      DailyMomentConfig.enabledOverride = null;
+      hold.value = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    await backend.install();
+    backend.onCall = (_, _) async => <String, Object>{
+      ...CoinsTestBackend.claimPayload,
+      'todayLocalKey': DateTime.now().toUtc().toIso8601String().substring(0, 10),
+      'timezoneOffsetMinutes': 0,
+    };
+    addTearDown(getIt.reset);
+    await CoinsService.instance.claimDailyLoginAndStreakIfEligible();
+    await tester.pumpWidget(
+      _app(ThemeData.dark(), DailyClaimSheetHost(onSeeRewards: () {}, child: const Text('home'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text(AppLocalizationsEn().economyNice), findsNothing);
+    expect(CoinsService.instance.lastClaimNotifier.value, isNotNull);
+
+    hold.value = null;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text(AppLocalizationsEn().economyNice), findsOneWidget);
+    expect(CoinsService.instance.lastClaimNotifier.value, isNull);
   });
 
   testWidgets('coin gate shows Earn coins when short', (tester) async {

@@ -26,6 +26,9 @@ class DeepLinkStartupGate {
   /// Completes once the splash and onboarding are gone, or at once when no app router runs.
   static Future<bool> whenStartupEnds() => _current?.whenReady() ?? Future<bool>.value(true);
 
+  /// True once the splash and onboarding are gone, or when no app router runs.
+  static bool get isStartupOver => _current?.isReady ?? true;
+
   final StackRouter _router;
   final List<Completer<bool>> _waiters = <Completer<bool>>[];
   final List<Completer<bool>> _bootstrapWaiters = <Completer<bool>>[];
