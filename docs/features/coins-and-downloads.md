@@ -3,7 +3,7 @@
 ## Rules
 
 - The app never charges for a save that does not finish. It refunds the coins.
-- After a watched ad, the paid action goes on by itself, also when the server confirms the ad late. The same tap waits about 2 minutes after the ad closes, or a little longer when the server does not answer, so the action runs once and is charged once. It stops when the user leaves the page, opens another page over it or the account changes. The coins still arrive.
+- After a watched ad, the paid action goes on by itself, also when the server confirms the ad late. The same tap waits about 2 minutes after the ad closes, or a little longer when the server does not answer, so the action runs once and is charged once. It stops when the user leaves the page, opens another page, sheet or tab over it, or the account changes. A sheet that Prism opens by itself, such as a new badge, does not stop it. The coins still arrive.
 - After an ad request finds no ad, the coin sheets hide the ad option for 2 minutes (`CoinGate.noFillCooldown`).
 - One save opens at most one sheet. The iOS guide goes first. The notification ask and the rate card wait for a later save.
 - The app never loses a reward for an ad the user watched. It adds the coins later.

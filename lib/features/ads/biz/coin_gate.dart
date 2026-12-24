@@ -240,12 +240,31 @@ class CoinGateSpec {
   final bool trackPromptAnalytics;
 }
 
-/// True when no other page, sheet or tab covers the page of [context], in its navigator and in the outer ones.
+/// Sheets the home tabs open with no tap, often when the app resumes after an ad. The user did not leave the page.
+const Set<String> _selfOpenedSheets = <String>{
+  'badge_celebrate_sheet',
+  'daily_claim_sheet',
+  'daily_moment_sheet',
+  'store_update_sheet',
+};
+
+bool _isUnderSelfOpenedSheet(Route<Object?> route) {
+  String? top;
+  // Reads the top route. It pops nothing, because the first answer is true.
+  route.navigator?.popUntil((Route<dynamic> candidate) {
+    top = candidate.settings.name;
+    return true;
+  });
+  return _selfOpenedSheets.contains(top);
+}
+
+/// True when the user has no other page, sheet or tab over the page of [context], in its navigator and in the outer
+/// ones. The tab stack hides a tab without pausing its tickers, so [Visibility] is checked too.
 bool _isPageOnTop(BuildContext context) {
-  if (!context.mounted || !TickerMode.getValuesNotifier(context).value.enabled) return false;
+  if (!context.mounted || !TickerMode.getValuesNotifier(context).value.enabled || !Visibility.of(context)) return false;
   ModalRoute<Object?>? route = ModalRoute.of(context);
   while (route != null) {
-    if (!route.isCurrent) return false;
+    if (!route.isCurrent && !_isUnderSelfOpenedSheet(route)) return false;
     final BuildContext? navigator = route.navigator?.context;
     route = navigator == null ? null : ModalRoute.of(navigator);
   }

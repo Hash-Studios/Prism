@@ -23,7 +23,7 @@ abstract interface class CoinGatePort {
   /// wait ends first or [isActive] turns false.
   Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive});
 
-  /// False while another page, sheet or tab covers the page of the action, which can stay mounted below it.
+  /// False while a page, sheet or tab the user opened covers the page of the action, which can stay mounted below it.
   bool get isPageOnTop;
   bool get isPremium;
   int get balance;
