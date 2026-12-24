@@ -188,17 +188,31 @@ class AppCoinGatePort implements CoinGatePort {
       }
       if (watched != null && (watched.changed || watched.unknownOutcomeTransactionId.isEmpty)) return watched;
     }
-    for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
-      // A slow check must not stretch the round. It goes on in the background and the next round joins it.
-      final Future<void> round = Future<void>.delayed(_pendingRewardPoll);
-      bool checked = false;
-      final Future<void> check = CoinsService.instance.reconcileRewardedSession().then((_) => checked = true);
-      await Future.any(<Future<void>>[check, round]);
-      if (!stillWaiting()) return pending;
-      // The check stores the settled session before it adds the coins, so only a finished check counts.
-      if (checked && CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
-      await round;
-      if (!stillWaiting()) return pending;
+    // The check stores the settled session before it adds the coins, so the stored session alone does not count. A
+    // balance change after it does, even while the same check still waits for another session.
+    bool landed = false;
+    void onBalance() => landed = landed || CoinsService.instance.rewardSessionSettled(sessionId);
+    CoinsService.instance.balanceNotifier.addListener(onBalance);
+    try {
+      for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
+        // A slow check must not stretch the round. It goes on in the background and the next round joins it.
+        final Future<void> round = Future<void>.delayed(_pendingRewardPoll);
+        bool checked = false;
+        // A failed check does not end the wait. The next round asks again.
+        final Future<void> check = CoinsService.instance.reconcileRewardedSession().then<void>(
+          (_) => checked = true,
+          onError: (Object _) {},
+        );
+        await Future.any(<Future<void>>[check, round]);
+        if (!stillWaiting()) return pending;
+        if ((checked || landed) && CoinsService.instance.rewardSessionSettled(sessionId)) {
+          return _confirmedReward(sessionId);
+        }
+        await round;
+        if (!stillWaiting()) return pending;
+      }
+    } finally {
+      CoinsService.instance.balanceNotifier.removeListener(onBalance);
     }
     return pending;
   }

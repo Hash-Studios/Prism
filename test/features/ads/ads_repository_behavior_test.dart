@@ -899,4 +899,101 @@ void main() {
     expect(result?.currentBalance, 120);
     await tester.pump(const Duration(seconds: 3));
   });
+
+  testWidgets('awaitPendingReward notices landed coins while the check of another session hangs', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    final settings = getIt<SettingsLocalDataSource>();
+    final String user = app_state.prismUser.id;
+    final String key = 'verifiedRewardSession_v1.$user';
+    await settings.set(
+      key,
+      '[{"userId":"$user","requestId":"req-1","sessionId":"session-late","placement":"download"},'
+      '{"userId":"$user","requestId":"req-2","sessionId":"session-stuck","placement":"download"}]',
+    );
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (_, parameters) => parameters['sessionId'] == 'session-stuck'
+        ? Completer<Map<String, dynamic>>().future
+        : Future<Map<String, dynamic>>.value(<String, dynamic>{
+            'version': 1,
+            'sessionId': 'session-late',
+            'status': 'settled',
+            'rewardCoins': 20,
+            'currentBalance': 120,
+            'adsRemaining': 3,
+          });
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final pending = CoinMutationResult.noChange(
+      balance: 100,
+      success: false,
+      reason: 'reward_pending',
+      unknownOutcomeTransactionId: 'session-late',
+    );
+    CoinMutationResult? result;
+    port.awaitPendingReward(pending, isActive: () => true).then((value) => result = value);
+    await tester.pump(const Duration(seconds: 1));
+    expect(CoinsService.instance.balanceNotifier.value, 120);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(result?.changed, isTrue);
+    expect(result?.currentBalance, 120);
+    // The stuck session keeps the retry timer alive until it is gone.
+    await tester.runAsync(() async {
+      await settings.delete(key);
+      CoinsService.instance.startPendingRetryWatch();
+    });
+    await tester.pump(const Duration(seconds: 25));
+  });
+
+  testWidgets('awaitPendingReward asks again after a check that fails', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    final settings = getIt<SettingsLocalDataSource>();
+    final String user = app_state.prismUser.id;
+    final String key = 'verifiedRewardSession_v1.$user';
+    await settings.set(key, 'not json');
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (_, _) async => <String, dynamic>{
+      'version': 1,
+      'sessionId': 'session-late',
+      'status': 'settled',
+      'rewardCoins': 20,
+      'currentBalance': 120,
+      'adsRemaining': 3,
+    };
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final pending = CoinMutationResult.noChange(
+      balance: 100,
+      success: false,
+      reason: 'reward_pending',
+      unknownOutcomeTransactionId: 'session-late',
+    );
+    CoinMutationResult? result;
+    Object? failure;
+    port
+        .awaitPendingReward(pending, isActive: () => true)
+        .then<void>((value) => result = value, onError: (Object error) => failure = error);
+    await tester.pump(const Duration(seconds: 1));
+    expect(failure, isNull);
+    expect(result, isNull);
+    await settings.set(
+      key,
+      '[{"userId":"$user","requestId":"req-1","sessionId":"session-late","placement":"download"}]',
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(result?.changed, isTrue);
+    expect(result?.currentBalance, 120);
+    await tester.pump(const Duration(seconds: 3));
+  });
 }
