@@ -33,6 +33,27 @@ class _ThrowingConsent extends AdConsent {
   Future<bool> ensure() async => throw StateError('consent unavailable');
 }
 
+/// Holds each delete until [release] completes, like a slow disk.
+class _SlowDeleteSettings implements SettingsLocalDataSource {
+  _SlowDeleteSettings(this._inner);
+
+  final SettingsLocalDataSource _inner;
+  final Completer<void> release = Completer<void>();
+
+  @override
+  bool get isOpen => _inner.isOpen;
+  @override
+  T get<T>(String key, {T? defaultValue, bool hasDefault = false}) =>
+      _inner.get<T>(key, defaultValue: defaultValue, hasDefault: hasDefault);
+  @override
+  Future<void> set(String key, Object? value) => _inner.set(key, value);
+  @override
+  Future<void> delete(String key) async {
+    await release.future;
+    await _inner.delete(key);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -822,5 +843,52 @@ void main() {
       CoinsService.instance.startPendingRetryWatch();
     });
     await tester.pump(const Duration(seconds: 25));
+  });
+
+  testWidgets('awaitPendingReward does not report a settled reward before its coins are in the balance', (
+    tester,
+  ) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    final settings = _SlowDeleteSettings(getIt<SettingsLocalDataSource>());
+    getIt.unregister<SettingsLocalDataSource>();
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    await settings.set(
+      'verifiedRewardSession_v1.${app_state.prismUser.id}',
+      '[{"userId":"${app_state.prismUser.id}","requestId":"req-1","sessionId":"session-late","placement":"download"}]',
+    );
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (_, _) async => <String, dynamic>{
+      'version': 1,
+      'sessionId': 'session-late',
+      'status': 'settled',
+      'rewardCoins': 20,
+      'currentBalance': 120,
+      'adsRemaining': 3,
+    };
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final pending = CoinMutationResult.noChange(
+      balance: 100,
+      success: false,
+      reason: 'reward_pending',
+      unknownOutcomeTransactionId: 'session-late',
+    );
+    CoinMutationResult? result;
+    port.awaitPendingReward(pending, isActive: () => true).then((value) => result = value);
+    await tester.pump(const Duration(seconds: 1));
+    expect(CoinsService.instance.rewardSessionSettled('session-late'), isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    expect(result, isNull, reason: 'the coins are not in the balance yet');
+    settings.release.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(result?.changed, isTrue);
+    expect(result?.currentBalance, 120);
+    await tester.pump(const Duration(seconds: 3));
   });
 }
