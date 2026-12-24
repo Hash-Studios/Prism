@@ -3206,6 +3206,21 @@
   "coreSignInPromptAction": "Sign in",
   "coreSignInToReportContent": "Sign in to report content",
   "coreSignInToSyncFavourites": "Sign in to keep your favourites on every device",
+  "coreSignInToSaveWallpaper": "Sign in to save this wallpaper",
+  "coreSignInToSetWallpaper": "Sign in to set this wallpaper",
+  "coreSignInToFavouriteWallpaper": "Sign in to add this wallpaper to favourites",
+  "coreSignInToShareWallpaper": "Sign in to share this wallpaper",
+  "coreSignInToEditWallpaper": "Sign in to edit this wallpaper",
+  "coreAppleSignInNetworkError": "Apple sign-in failed. Check your connection and try again.",
+  "coreNoGoogleAccountOnPhone": "Add a Google account to this phone first, then try again.",
+  "coreAppleAccountOnAndroid": "Joined with Apple? That account opens only on iPhone and iPad. For help, write to {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Signing in",
   "coreSomethingWentWrong": "Something went wrong. Try again.",
   "coreStreakNext": "Next +{coins}",

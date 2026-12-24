@@ -782,7 +782,7 @@ class _ProfileChildState extends State<_ProfileChild> {
     final double collapsedAvatarX =
         screen.width / 2 + (Directionality.of(context) == TextDirection.rtl ? slotOffset : -slotOffset);
     final double expandedAvatarY = coverHeight - 56 + _headerAvatarSize / 2;
-    final String handle = '@${_profile.username}';
+    final String handle = _profile.username.isEmpty ? '' : '@${_profile.username}';
     // The header name's scaler. The app bar clamps its title's scaling, so the bar context would fade too early.
     final TextScaler headerTextScaler = MediaQuery.textScalerOf(context);
     final TextStyle handleStyle = PrismTextStyles.caption(
@@ -792,6 +792,7 @@ class _ProfileChildState extends State<_ProfileChild> {
     final Widget bioText = ProfileBioText(bio: _profile.bio, style: bioStyle, onOpenLink: _openBioLink);
     // A short bio shares the handle line, so the gallery starts higher.
     final bool bioOnHandleLine =
+        handle.isNotEmpty &&
         _profile.bio.isNotEmpty &&
         !_profile.bio.contains('\n') &&
         _fitsOneLine(

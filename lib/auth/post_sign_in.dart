@@ -19,8 +19,10 @@ import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
 import 'package:Prism/notifications/topic_subscription.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 enum SignInOutcome { signedIn, cancelled }
 
@@ -75,11 +77,6 @@ class SignInSession {
     _ownerLoggedIn = profile.loggedIn;
   }
 
-  void _markFailed() {
-    requireCurrent();
-    app_state.prismUser.loggedIn = _ownerLoggedIn = false;
-  }
-
   /// Only our own Firebase sign-out may rebind ownership to a guest session.
   bool finishSignOut({required bool firebaseSucceeded, required PrismUsersV2 guest}) {
     if (!_ownsLocalSession) return false;
@@ -90,6 +87,43 @@ class SignInSession {
     CoinsService.instance.resetSession();
     _economySession = CoinsService.instance.economySession;
     return true;
+  }
+}
+
+/// How long sign-in waits for the username. A slower claim still lands when it completes.
+@visibleForTesting
+Duration initialUsernameWait = const Duration(seconds: 8);
+
+/// Asks the server for the account's first username. The server returns the name the account already has, so calling
+/// this again is safe. It throws only when the server refuses the account itself, not when the name fails.
+Future<void> _claimInitialUsername(String displayName, {required bool Function() isCurrent}) async {
+  final String claimed;
+  try {
+    claimed = await UsernameService.instance.claim(sanitizeUsername(displayName), initial: true);
+  } on FirebaseFunctionsException catch (error, stackTrace) {
+    if (error.code == 'failed-precondition' || error.code == 'unauthenticated') rethrow;
+    logger.w('Initial username was not claimed.', tag: 'Auth', error: error, stackTrace: stackTrace);
+    return;
+  } catch (error, stackTrace) {
+    logger.w('Initial username was not claimed.', tag: 'Auth', error: error, stackTrace: stackTrace);
+    return;
+  }
+  if (!isCurrent() || app_state.prismUser.username.isNotEmpty) return;
+  app_state.prismUser.username = claimed;
+  await app_state.persistPrismUser();
+}
+
+/// Names a signed-in account whose first claim failed or never answered.
+Future<void> retryInitialUsername() async {
+  final PrismUsersV2 user = app_state.prismUser;
+  if (!user.loggedIn || user.id.isEmpty || user.username.isNotEmpty) return;
+  try {
+    await _claimInitialUsername(
+      user.name,
+      isCurrent: () => app_state.prismUser.loggedIn && app_state.prismUser.id == user.id,
+    );
+  } catch (error, stackTrace) {
+    logger.w('Initial username retry failed.', tag: 'Auth', error: error, stackTrace: stackTrace);
   }
 }
 
@@ -195,17 +229,12 @@ Future<void> completeSignIn({
 
   // Retry unfinished initial naming on the next sign-in too. A creation trigger may already have won.
   if (owner.username.isEmpty) {
-    try {
-      final String claimed = await UsernameService.instance.claim(sanitizeUsername(displayName), initial: true);
-      operation.requireCurrent();
-      owner = app_state.prismUser;
-      owner.username = claimed;
-    } catch (_) {
-      if (operation.isCurrent) {
-        operation._markFailed();
-      }
-      rethrow;
-    }
+    await _claimInitialUsername(
+      displayName,
+      isCurrent: () => operation.isCurrent,
+    ).timeout(initialUsernameWait, onTimeout: () {});
+    operation.requireCurrent();
+    owner = app_state.prismUser;
   }
 
   await app_state.persistPrismUser();

@@ -236,7 +236,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       _runSignIn(globalGoogleAuth.signInWithGoogle, (Object error) => googleSignInErrorMessage(error, context.l10n));
 
   Future<void> _handleAppleSignIn() =>
-      _runSignIn(globalAppleAuth.signInWithApple, (_) => genericSignInErrorMessage(context.l10n));
+      _runSignIn(globalAppleAuth.signInWithApple, (Object error) => appleSignInErrorMessage(error, context.l10n));
 
   Future<void> _runSignIn(Future<SignInOutcome> Function() signIn, String Function(Object error) errorMessage) async {
     _bloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: true));

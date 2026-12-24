@@ -3220,6 +3220,21 @@
   "coreSignInPromptAction": "साइन इन करें",
   "coreSignInToReportContent": "कंटेंट की रिपोर्ट करने के लिए साइन इन करें",
   "coreSignInToSyncFavourites": "हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें",
+  "coreSignInToSaveWallpaper": "यह वॉलपेपर सेव करने के लिए साइन इन करें",
+  "coreSignInToSetWallpaper": "यह वॉलपेपर लगाने के लिए साइन इन करें",
+  "coreSignInToFavouriteWallpaper": "यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें",
+  "coreSignInToShareWallpaper": "यह वॉलपेपर शेयर करने के लिए साइन इन करें",
+  "coreSignInToEditWallpaper": "यह वॉलपेपर एडिट करने के लिए साइन इन करें",
+  "coreAppleSignInNetworkError": "Apple से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
+  "coreNoGoogleAccountOnPhone": "पहले इस फ़ोन में Google खाता जोड़ें, फिर कोशिश करें।",
+  "coreAppleAccountOnAndroid": "Apple से जुड़े थे? वह खाता सिर्फ़ iPhone और iPad पर खुलता है। मदद के लिए {email} पर लिखें।",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "साइन इन हो रहा है",
   "coreSomethingWentWrong": "कुछ गड़बड़ हुई। फिर कोशिश करें।",
   "coreStreakNext": "अगला इनाम +{coins}",

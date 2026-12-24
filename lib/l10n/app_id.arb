@@ -3315,6 +3315,21 @@
   "coreSignInPromptAction": "Masuk",
   "coreSignInToReportContent": "Masuk untuk melaporkan konten",
   "coreSignInToSyncFavourites": "Masuk agar favorit Anda tersedia di setiap perangkat",
+  "coreSignInToSaveWallpaper": "Masuk untuk menyimpan wallpaper ini",
+  "coreSignInToSetWallpaper": "Masuk untuk memasang wallpaper ini",
+  "coreSignInToFavouriteWallpaper": "Masuk untuk menambahkan wallpaper ini ke favorit",
+  "coreSignInToShareWallpaper": "Masuk untuk membagikan wallpaper ini",
+  "coreSignInToEditWallpaper": "Masuk untuk mengedit wallpaper ini",
+  "coreAppleSignInNetworkError": "Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.",
+  "coreNoGoogleAccountOnPhone": "Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.",
+  "coreAppleAccountOnAndroid": "Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Sedang masuk",
   "coreSomethingWentWrong": "Terjadi kesalahan. Coba lagi.",
   "coreStreakNext": "Berikutnya +{coins}",

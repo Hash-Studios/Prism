@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/monitoring/sentry_config.dart';
 import 'package:Prism/main.dart';
 import 'package:flutter/material.dart';
@@ -117,6 +119,29 @@ void main() {
     );
     expect(consentCalls, 2);
     expect(initCalls, 1);
+  });
+
+  test('the ad consent form waits for onboarding on a first run only', () async {
+    final Completer<bool> onboarding = Completer<bool>();
+    int starts = 0;
+    Future<void> run({required bool onboarded, required Future<bool> finished}) => startAdsAfterOnboarding(
+      onboarded: onboarded,
+      onboardingFinished: () => finished,
+      startAds: () async => starts++,
+    );
+
+    final Future<void> firstRun = run(onboarded: false, finished: onboarding.future);
+    await pumpEventQueue();
+    expect(starts, 0);
+    onboarding.complete(true);
+    await firstRun;
+    expect(starts, 1);
+
+    await run(onboarded: true, finished: Completer<bool>().future);
+    expect(starts, 2);
+
+    await run(onboarded: false, finished: Future<bool>.value(false));
+    expect(starts, 2);
   });
 
   test('shouldTriggerResumeThrottledTask blocks early resumes after boot and allows after throttle window', () {

@@ -10,12 +10,14 @@ import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -535,7 +537,7 @@ void main() {
     expect(app_state.prismUser.username, 'User_u1');
   });
 
-  test('failed initial claim remains unnamed and the next sign-in can retry', () async {
+  test('a failed initial claim keeps the sign-in, and a retry names the account', () async {
     firestore.docs.clear();
     firestore.writeGate.complete();
     UsernameService.instance = UsernameService(request: (_) async => throw StateError('offline'));
@@ -547,12 +549,84 @@ void main() {
       sourceTagPrefix: 'test',
       messaging: _Messaging(),
     );
-    await expectLater(signIn(), throwsStateError);
-    expect(app_state.prismUser.username, isEmpty);
-    expect(app_state.prismUser.loggedIn, isFalse);
-    UsernameService.instance = UsernameService(request: (_) async => <String, Object?>{'username': 'User_u1'});
     await signIn();
+    expect(app_state.prismUser.username, isEmpty);
+    expect(app_state.prismUser.loggedIn, isTrue);
+    await retryInitialUsername();
+    expect(app_state.prismUser.loggedIn, isTrue);
+    UsernameService.instance = UsernameService(
+      request: (data) async {
+        expect(data, <String, Object?>{'username': 'User', 'initial': true});
+        return <String, Object?>{'username': 'User_u1'};
+      },
+    );
+    await retryInitialUsername();
     expect(app_state.prismUser.username, 'User_u1');
+    UsernameService.instance = UsernameService(request: (_) async => throw StateError('A named account asks again.'));
+    await retryInitialUsername();
+    expect(app_state.prismUser.username, 'User_u1');
+  });
+
+  test('Google sign-in does not wait for a slow username, and the late name still lands', () async {
+    final Duration wait = initialUsernameWait;
+    initialUsernameWait = const Duration(milliseconds: 10);
+    addTearDown(() => initialUsernameWait = wait);
+    firestore.docs.clear();
+    firestore.writeGate.complete();
+    final Completer<Object?> claim = Completer<Object?>();
+    UsernameService.instance = UsernameService(request: (_) => claim.future);
+    final _Auth firebase = _Auth();
+
+    final SignInOutcome outcome = await GoogleAuth(
+      auth: firebase,
+      googleSignIn: _GoogleSignIn(),
+      messaging: _Messaging(),
+    ).signInWithGoogle();
+
+    expect(outcome, SignInOutcome.signedIn);
+    expect(firebase.calls, isNot(contains('auth.signOut')));
+    expect(app_state.prismUser.username, isEmpty);
+    claim.complete(<String, Object?>{'username': 'User_u1'});
+    await pumpEventQueue();
+    expect(app_state.prismUser.username, 'User_u1');
+  });
+
+  test('a late first username does not replace one the user chose', () async {
+    app_state.prismUser = profileUser(username: '');
+    final Completer<Object?> claim = Completer<Object?>();
+    UsernameService.instance = UsernameService(request: (_) => claim.future);
+    final Future<void> retry = retryInitialUsername();
+    app_state.prismUser.username = 'Chosen';
+    claim.complete(<String, Object?>{'username': 'Server'});
+    await retry;
+    expect(app_state.prismUser.username, 'Chosen');
+  });
+
+  test('an account the server refuses to name does not stay signed in', () async {
+    firestore.docs.clear();
+    firestore.writeGate.complete();
+    UsernameService.instance = UsernameService(
+      request: (_) async => throw FirebaseFunctionsException(code: 'failed-precondition', message: 'closed'),
+    );
+    final _Auth firebase = _Auth();
+
+    await expectLater(
+      GoogleAuth(auth: firebase, googleSignIn: _GoogleSignIn(), messaging: _Messaging()).signInWithGoogle(),
+      throwsA(isA<FirebaseFunctionsException>()),
+    );
+    expect(firebase.calls, contains('auth.signOut'));
+    expect(app_state.prismUser.loggedIn, isFalse);
+  });
+
+  test('a server call that ends as cancelled is a failure, not a quiet cancel', () async {
+    firestore.docs.clear();
+    firestore.readGate = Completer<void>()..complete();
+    firestore.writeGate.completeError(FirestoreError(code: 'cancelled', message: 'The operation was cancelled.'));
+
+    await expectLater(
+      GoogleAuth(auth: _Auth(), googleSignIn: _GoogleSignIn(), messaging: _Messaging()).signInWithGoogle(),
+      throwsA(isA<FirestoreError>()),
+    );
   });
 
   test('an initial claim completed after account switch cannot mutate or persist the new session', () async {

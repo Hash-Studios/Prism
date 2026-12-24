@@ -3286,6 +3286,34 @@ class AppLocalizationsDe extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Melde dich an, damit deine Favoriten auf allen Geräten verfügbar sind';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Melde dich an, um dieses Hintergrundbild zu speichern';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Melde dich an, um dieses Hintergrundbild festzulegen';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Melde dich an, um dieses Hintergrundbild zu teilen';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Melde dich an, um dieses Hintergrundbild zu bearbeiten';
+
+  @override
+  String get coreAppleSignInNetworkError =>
+      'Die Apple-Anmeldung ist fehlgeschlagen. Prüfe deine Verbindung und versuch es erneut.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone =>
+      'Füge diesem Smartphone zuerst ein Google-Konto hinzu und versuch es dann erneut.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Mit Apple registriert? Dieses Konto lässt sich nur auf iPhone und iPad öffnen. Hilfe bekommst du unter $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Anmeldung läuft';
 
   @override

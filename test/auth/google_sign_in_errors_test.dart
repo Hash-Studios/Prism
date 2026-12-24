@@ -5,12 +5,14 @@ import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/core/account/reauth_cancelled.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/logger/app_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../support/fake_app_analytics.dart';
 
@@ -200,10 +202,24 @@ void main() {
 
       await expectLater(
         auth.signInWithGoogle(),
-        throwsA(isA<FirebaseAuthException>().having((e) => e.code, 'code', 'internal-error')),
+        throwsA(isA<NoGoogleAccountException>().having((e) => e.cause.code, 'cause', 'internal-error')),
       );
       expect(_errorLogs().single.message, 'signInWithGoogle failed');
     });
+
+    for (final String code in <String>['network-request-failed', 'user-disabled']) {
+      test('web sign-in that fails with $code does not blame a missing account', () async {
+        final GoogleAuth auth = GoogleAuth(
+          auth: _Auth(webError: FirebaseAuthException(code: code)),
+          googleSignIn: _noCredential(),
+        );
+
+        await expectLater(
+          auth.signInWithGoogle(),
+          throwsA(isA<FirebaseAuthException>().having((e) => e.code, 'code', code)),
+        );
+      });
+    }
 
     test('other Google errors do not open web sign-in', () async {
       final _Auth firebase = _Auth();
@@ -308,8 +324,31 @@ void main() {
       );
     });
 
+    test('a phone with no Google account says to add one', () {
+      expect(
+        googleSignInErrorMessage(NoGoogleAccountException(FirebaseAuthException(code: 'internal-error')), l10n),
+        'Add a Google account to this phone first, then try again.',
+      );
+    });
+
     test('anything else gets the generic message', () {
       expect(googleSignInErrorMessage(StateError('x'), l10n), genericSignInErrorMessage(l10n));
+    });
+  });
+
+  group('appleSignInErrorMessage', () {
+    for (final Object error in <Object>[
+      FirebaseAuthException(code: 'network-request-failed'),
+      FirestoreError(code: 'unavailable', message: 'offline'),
+      const SignInWithAppleAuthorizationException(code: AuthorizationErrorCode.unknown, message: ''),
+    ]) {
+      test('$error asks the user to check the connection', () {
+        expect(appleSignInErrorMessage(error, l10n), 'Apple sign-in failed. Check your connection and try again.');
+      });
+    }
+
+    test('anything else gets the generic message', () {
+      expect(appleSignInErrorMessage(StateError('x'), l10n), genericSignInErrorMessage(l10n));
     });
   });
 }

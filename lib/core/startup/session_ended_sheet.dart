@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/auth/guest_browsing_policy.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -15,7 +16,7 @@ Future<void> showSessionEndedSheet(BuildContext context, {required VoidCallback 
   final LifecycleDwellSession dwell = LifecycleDwellSession()
     ..attach()
     ..start();
-  unawaited(analytics.track(const SessionEndedShownEvent(guestAllowed: true)));
+  unawaited(analytics.track(SessionEndedShownEvent(guestAllowed: guestBrowsingAllowed)));
   bool? rawChoice;
   final bool signIn;
   final int durationMs;
@@ -34,8 +35,8 @@ Future<void> showSessionEndedSheet(BuildContext context, {required VoidCallback 
   }
   final SessionEndedActionValue action = switch (rawChoice) {
     true => SessionEndedActionValue.reSignIn,
-    false => SessionEndedActionValue.continueGuest,
-    null => SessionEndedActionValue.dismissed,
+    false when guestBrowsingAllowed => SessionEndedActionValue.continueGuest,
+    _ => SessionEndedActionValue.dismissed,
   };
   unawaited(analytics.track(SessionEndedActionEvent(action: action, durationMs: durationMs)));
   if (signIn && context.mounted) googleSignInPopUp(context, onSignedIn, triggerSource: 'session_ended');

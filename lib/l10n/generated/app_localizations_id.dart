@@ -3259,6 +3259,32 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Masuk agar favorit Anda tersedia di setiap perangkat';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Masuk untuk menyimpan wallpaper ini';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Masuk untuk memasang wallpaper ini';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Masuk untuk menambahkan wallpaper ini ke favorit';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Masuk untuk membagikan wallpaper ini';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Masuk untuk mengedit wallpaper ini';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Sedang masuk';
 
   @override
