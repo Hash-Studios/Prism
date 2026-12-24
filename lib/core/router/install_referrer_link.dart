@@ -42,11 +42,11 @@ Future<void> openInstallReferrerLink({
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   if (settings.get<bool>(_handledKey, defaultValue: false)) return;
-  if (hasLaunchLink()) {
-    await settings.set(_handledKey, true);
-    return;
-  }
   try {
+    if (hasLaunchLink()) {
+      await settings.set(_handledKey, true);
+      return;
+    }
     final String? referrer = await _channel.invokeMethod<String>('read');
     final Uri? link = referrer == null || hasLaunchLink() ? null : linkFromInstallReferrer(referrer);
     if (link != null) {
@@ -68,5 +68,9 @@ Future<void> recordInstallReferrerRetry({
 }) async {
   if (source != DeepLinkSourceValue.installReferrer) return;
   if (result != DeepLinkDispatchResult.navigated && result != DeepLinkDispatchResult.blocked) return;
-  await settings.set(_handledKey, true);
+  try {
+    await settings.set(_handledKey, true);
+  } catch (error) {
+    logger.w('Install referrer not recorded (${error.runtimeType}).');
+  }
 }

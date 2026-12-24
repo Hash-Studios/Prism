@@ -19,6 +19,11 @@ class _FakeDispatcher extends Fake implements DeepLinkDispatcher {
   }
 }
 
+class _FullDiskStore extends InMemoryLocalStore {
+  @override
+  Future<void> set(String key, Object? value) async => throw StateError('The device did not save the local data.');
+}
+
 String _referrer(String path) => 'prism_path=${Uri.encodeComponent(path)}';
 
 void main() {
@@ -135,6 +140,23 @@ void main() {
         expect(dispatcher.opened, hasLength(opens));
       });
     }
+
+    test('a retry that the device cannot save does not throw', () async {
+      await expectLater(
+        recordInstallReferrerRetry(
+          settings: SettingsLocalDataSource(_FullDiskStore()),
+          source: DeepLinkSourceValue.installReferrer,
+          result: DeepLinkDispatchResult.navigated,
+        ),
+        completes,
+      );
+    });
+
+    test('a tapped link that the device cannot save does not throw', () async {
+      settings = SettingsLocalDataSource(_FullDiskStore());
+      await expectLater(start(hasLaunchLink: true), completes);
+      expect(dispatcher.opened, isEmpty);
+    });
 
     test('Play that does not answer is asked again next time', () async {
       answer = () async => throw PlatformException(code: 'REFERRER_UNAVAILABLE');
