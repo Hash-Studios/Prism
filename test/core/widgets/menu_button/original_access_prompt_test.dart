@@ -145,7 +145,12 @@ void main() {
       CoinsService.instance.startPendingRetryWatch();
     });
 
-    Future<List<OriginalAccessQuote?>> start(WidgetTester tester, {int priceAfterAd = 10}) async {
+    Future<List<OriginalAccessQuote?>> start(
+      WidgetTester tester, {
+      int priceAfterAd = 10,
+      bool Function()? isActive,
+      Future<void> Function()? beforeQuote,
+    }) async {
       final List<OriginalAccessQuote?> results = <OriginalAccessQuote?>[];
       await mount(
         tester,
@@ -158,7 +163,11 @@ void main() {
               wallpaperSource: WallpaperSource.prism,
               action: OriginalAccessAction.set,
               label: 'Set as wallpaper',
-              quoteProvider: () async => OriginalAccessQuote(adSettled ? priceAfterAd : 10, balance),
+              isActive: isActive,
+              quoteProvider: () async {
+                await beforeQuote?.call();
+                return OriginalAccessQuote(adSettled ? priceAfterAd : 10, balance);
+              },
             ),
           );
         },
@@ -237,6 +246,46 @@ void main() {
       await steps(tester, 6);
       expect(find.byType(BadgeCelebrateSheet), findsOneWidget);
       expect(results.single?.requiredCoins, 10);
+      await steps(tester, 3);
+    });
+
+    testWidgets('a caller that cancels while the ad is confirmed stops the paid action', (tester) async {
+      bool active = true;
+      final List<OriginalAccessQuote?> results = await start(tester, isActive: () => active);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      active = false;
+      adSettled = true;
+      await steps(tester, 6);
+      expect(results, <OriginalAccessQuote?>[null]);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+
+    testWidgets('opening another page during the price check after the ad stops the paid action', (tester) async {
+      final Completer<void> priceCheck = Completer<void>();
+      int quotes = 0;
+      final List<OriginalAccessQuote?> results = await start(
+        tester,
+        beforeQuote: () async {
+          if (++quotes == 2) await priceCheck.future;
+        },
+      );
+      await tester.tap(find.textContaining('Watch a video'));
+      adSettled = true;
+      await steps(tester, 6);
+      expect(quotes, 2);
+      expect(results, isEmpty);
+
+      unawaited(
+        Navigator.of(
+          tester.element(find.text('open')),
+        ).push<void>(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const Text('next page'))),
+      );
+      await tester.pump();
+      priceCheck.complete();
+      await steps(tester, 1);
+      expect(results, <OriginalAccessQuote?>[null]);
       await steps(tester, 3);
     });
 

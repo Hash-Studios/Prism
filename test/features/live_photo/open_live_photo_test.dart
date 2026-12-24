@@ -29,6 +29,7 @@ void main() {
   late List<_Resolve> resolves;
   late int paywalls;
   BuildContext? resolveContext;
+  bool Function()? resolveActive;
   late String? grant;
   Completer<String?>? pendingGrant;
 
@@ -50,7 +51,9 @@ void main() {
           required wallpaperSource,
           required action,
           required label,
+          isActive,
         }) async {
+          resolveActive = isActive;
           resolveContext = context;
           resolves.add((url: url, wallpaperId: wallpaperId, source: wallpaperSource, action: action));
           return pendingGrant == null ? grant : await pendingGrant!.future;
@@ -139,6 +142,23 @@ void main() {
     pendingGrant!.complete(null);
     await tester.pump();
     expect(repository.exports, isEmpty);
+  });
+
+  testWidgets('Cancel during the consent flow stops it before a charge', (tester) async {
+    pendingGrant = Completer<String?>();
+    await open(tester, premiumWall: false, premiumUser: false);
+    await save(tester);
+    expect(resolveActive!(), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey<String>('live-photo-cancel')));
+    await tester.pump();
+    expect(resolveActive!(), isFalse);
+
+    pendingGrant!.complete(null);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(repository.exports, isEmpty);
+    expect(find.text('Save Live Photo'), findsOneWidget);
   });
 
   testWidgets('a Pro wall opens the paywall for a user without Pro and shows no sheet', (tester) async {

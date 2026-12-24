@@ -79,6 +79,7 @@ Future<bool> signInForOriginal(
   return requireSignedInAction(context);
 }
 
+/// [isActive] stops the flow before it charges, for a caller with its own Cancel button.
 Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   BuildContext context, {
   required String url,
@@ -91,6 +92,7 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   VoidCallback? onGetCoins,
   bool desktop = false,
   String? desktopVersion,
+  bool Function()? isActive,
 }) async {
   if (!await requireSignedInAction(context, triggerSource: 'original_access.${action.name}')) return null;
   final service = OriginalAccessService.instance;
@@ -98,20 +100,24 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
     return const OriginalAccessQuote(0, 0);
   }
   final owner = app_state.prismUser.id;
+  bool active() => _isSignedInOwner(owner) && (isActive?.call() ?? true);
   // The price the user watched an ad for. The action goes on at that price or less, with no second question.
   int agreedCoins = 0;
-  while (context.mounted && _isSignedInOwner(owner)) {
+  // True when the page was on top as the ad started. A page opened over it later stops the action.
+  bool adStartedOnTop = false;
+  while (context.mounted && active()) {
     final quote =
         await (quoteProvider?.call() ??
             service.quote(wallpaperId: wallpaperId!, action: action, desktop: desktop, desktopVersion: desktopVersion));
-    if (!context.mounted || !_isSignedInOwner(owner)) return null;
+    if (!context.mounted || !active()) return null;
     CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: owner);
+    if (adStartedOnTop && !isPageOnTop(context)) return null;
     final enough = quote.currentBalance >= quote.requiredCoins;
     if (quote.requiredCoins > 0 && !(enough && quote.requiredCoins <= agreedCoins)) {
       final l10n = context.l10n;
       final bool noFill = !enough && CoinGate.noFillRecently;
       final bool consentAllowed = !enough && await AdConsent.instance.ensure();
-      if (!context.mounted || !_isSignedInOwner(owner)) return null;
+      if (!context.mounted || !active()) return null;
       final int missing = enough ? 0 : quote.requiredCoins - quote.currentBalance;
       final int? adsRemaining = CoinsService.instance.adsRemainingToday;
       final bool adsAllowed = !enough && consentAllowed && !noFill && (adsRemaining ?? 1) > 0;
@@ -193,7 +199,7 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
           ),
         ),
       );
-      if (!context.mounted || !_isSignedInOwner(owner)) return null;
+      if (!context.mounted || !active()) return null;
       if (tappedGetCoins) {
         if (onGetCoins != null) {
           onGetCoins();
@@ -211,10 +217,11 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
         return null;
       }
       if (choice == CoinGateChoice.watchAd) {
+        adStartedOnTop = isPageOnTop(context);
         final credited = await CoinGate.forContext(context).watchAdForCoins(
           sourceTag: 'original_access.rewarded_ad',
           upsellSource: 'original_access',
-          isMounted: () => context.mounted && _isSignedInOwner(owner),
+          isMounted: () => context.mounted && active(),
           finishesAction: true,
         );
         if (!credited) return null;
@@ -228,6 +235,7 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   return null;
 }
 
+/// [isActive] stops the flow before it charges, for a caller with its own Cancel button.
 Future<String?> resolveOriginalWithConsent(
   BuildContext context, {
   required String url,
@@ -238,13 +246,15 @@ Future<String?> resolveOriginalWithConsent(
   String? requestId,
   bool desktop = false,
   String? desktopVersion,
+  bool Function()? isActive,
 }) async {
   if (!await signInForOriginal(context, url: url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource) ||
       !context.mounted) {
     return null;
   }
   final owner = app_state.prismUser.id;
-  while (context.mounted && _isSignedInOwner(owner)) {
+  bool active() => _isSignedInOwner(owner) && (isActive?.call() ?? true);
+  while (context.mounted && active()) {
     final quote = await quoteOriginalWithConsent(
       context,
       url: url,
@@ -255,8 +265,9 @@ Future<String?> resolveOriginalWithConsent(
       requestId: requestId,
       desktop: desktop,
       desktopVersion: desktopVersion,
+      isActive: isActive,
     );
-    if (quote == null || !context.mounted || !_isSignedInOwner(owner)) return null;
+    if (quote == null || !context.mounted || !active()) return null;
     try {
       final resolved = await OriginalAccessService.instance.resolve(
         url: url,
@@ -268,7 +279,7 @@ Future<String?> resolveOriginalWithConsent(
         desktop: desktop,
         desktopVersion: desktopVersion,
       );
-      return context.mounted && _isSignedInOwner(owner) ? resolved : null;
+      return context.mounted && active() ? resolved : null;
     } on OriginalAccessInsufficientBalance {
       continue;
     }
