@@ -20326,7 +20326,7 @@ abstract class AppLocalizations {
   /// Shown when the day's rewards are done. Wallpapers added since the user last left Prism.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, one{1 new wall since your last visit} other{{count} new walls since your last visit}}'**
+  /// **'{count, plural, =0{{count} new walls since your last visit} one{1 new wall since your last visit} other{{count} new walls since your last visit}}'**
   String dailyMomentNewWalls(int count);
 
   /// Button under the new walls count. Opens the Latest tab on Home.
