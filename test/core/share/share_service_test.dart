@@ -32,11 +32,11 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
   });
 
-  testWidgets('guest without a context cannot invoke platform sharing', (tester) async {
+  testWidgets('a guest can share a link', (tester) async {
     app_state.prismUser = app_constants.createGuestPrismUser();
     final result = await ShareService.shareText(text: 'link');
-    expect(result.status, ShareResultStatus.dismissed);
-    expect(calls, isEmpty);
+    expect(result.status, ShareResultStatus.success);
+    expect(calls, hasLength(1));
   });
 
   testWidgets('shares file and text from the exact caller bounds for iPad popover anchoring', (tester) async {

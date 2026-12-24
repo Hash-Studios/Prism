@@ -17,6 +17,7 @@ import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_en
 import 'package:Prism/features/favourite_walls/domain/usecases/favourite_walls_usecases.dart';
 import 'package:Prism/features/library/views/pages/library_screen.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
+import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
@@ -153,10 +154,12 @@ void main() {
     await settle(tester);
   }
 
+  void signIn() => app_state.prismUser = app_constants.createGuestPrismUser()
+    ..id = 'test-user'
+    ..loggedIn = true;
+
   Future<({_LibraryRouter router, DeepLinkDispatcher dispatcher})> pumpDeepLinkHost(WidgetTester tester) async {
-    app_state.prismUser = app_constants.createGuestPrismUser()
-      ..id = 'test-user'
-      ..loggedIn = true;
+    signIn();
     final router = _LibraryRouter();
     final dispatcher = DeepLinkDispatcher(router: router, whenReady: () async => true);
     addTearDown(dispatcher.dispose);
@@ -253,7 +256,14 @@ void main() {
     });
   }
 
+  testWidgets('a guest sees a sign-in prompt, not the downloads of the last account', (tester) async {
+    await pumpLibrary(tester, initialTab: LibraryTab.downloads);
+    expect(find.text('Sign in to use Downloads'), findsOneWidget);
+    expect(find.byType(DownloadsBody), findsNothing);
+  });
+
   testWidgets('opening tracks the initial tab once, and each later tab change is tracked', (tester) async {
+    signIn();
     await pumpLibrary(tester);
     expect(tabNames(), <String>['favourites']);
 
@@ -307,6 +317,7 @@ void main() {
   });
 
   testWidgets('initialTab opens that tab and tracks it as the viewed tab', (tester) async {
+    signIn();
     await pumpLibrary(tester, initialTab: LibraryTab.downloads);
 
     expect(find.text('No downloads yet'), findsOneWidget);
@@ -482,6 +493,7 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('unchanged route arguments preserve a user tab on widget updates', (tester) async {
+    signIn();
     final rebuild = ValueNotifier<int>(0);
     addTearDown(rebuild.dispose);
     await pumpLibrary(

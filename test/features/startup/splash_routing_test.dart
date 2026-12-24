@@ -24,14 +24,14 @@ void main() {
     );
   });
 
-  test('an onboarded iOS guest (never signed in) goes straight to the dashboard', () {
+  test('an onboarded guest (never signed in) goes straight to the dashboard', () {
     expect(
       shouldShowOnboarding(isLoggedIn: false, isOnboarded: true, v2Enabled: true, guestBrowsingAllowed: true),
       isFalse,
     );
   });
 
-  test('an onboarded guest must sign in on Android but can return to the dashboard on iOS', () {
+  test('an onboarded guest must sign in only while guest browsing is off', () {
     expect(
       shouldShowOnboarding(isLoggedIn: false, isOnboarded: true, v2Enabled: true, guestBrowsingAllowed: false),
       isTrue,

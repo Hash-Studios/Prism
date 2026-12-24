@@ -2472,7 +2472,7 @@ $OnboardingWallpaperVmCopyWith<$Res>? get wallpaper {
 /// @nodoc
 mixin _$OnboardingV2State {
 
- OnboardingV2Step get step; LoadStatus get loadStatus; ActionStatus get actionStatus; bool get isAuthLoading; OnboardingInterestsData get interestsData; OnboardingStarterPackData get starterPackData; OnboardingWallpaperData get wallpaperData; OnboardingAiData get aiData; bool get skipInterests; bool get skipStarterPack;/// iOS guest path: the user browses without an account and only picks interests.
+ OnboardingV2Step get step; LoadStatus get loadStatus; ActionStatus get actionStatus; bool get isAuthLoading; OnboardingInterestsData get interestsData; OnboardingStarterPackData get starterPackData; OnboardingWallpaperData get wallpaperData; OnboardingAiData get aiData; bool get skipInterests; bool get skipStarterPack;/// Guest path: the user browses without an account and only picks interests.
  bool get isGuest; OnboardingV2NavRequest? get navRequest;/// The "This or that" rounds, ready before the step shows. Null skips the step.
  TasteQuizPlan? get tasteQuizPlan;/// The last save failed because the session no longer works (account deleted or access denied).
  bool get sessionInvalid; bool get completionFailed;
@@ -2730,7 +2730,7 @@ class _OnboardingV2State implements OnboardingV2State {
 @override final  OnboardingAiData aiData;
 @override final  bool skipInterests;
 @override final  bool skipStarterPack;
-/// iOS guest path: the user browses without an account and only picks interests.
+/// Guest path: the user browses without an account and only picks interests.
 @override final  bool isGuest;
 @override final  OnboardingV2NavRequest? navRequest;
 /// The "This or that" rounds, ready before the step shows. Null skips the step.

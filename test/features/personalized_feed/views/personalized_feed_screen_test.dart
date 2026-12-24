@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -1358,6 +1359,41 @@ void main() {
 
     expect(find.text('Sign in to use Following'), findsOneWidget);
     verifyNever(() => feedRepository.fetchFollowing(page: any(named: 'page')));
+  });
+
+  testWidgets('signing in as another account from the Following SignInPrompt replaces the previous account feed', (
+    tester,
+  ) async {
+    final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = previousSignIn);
+    when(() => feedRepository.fetchFollowing(page: 1)).thenAnswer((_) async {
+      final String id = app_state.prismUser.id;
+      return Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[_item('wall_$id')], hasMore: false));
+    });
+    app_state.prismUser = _user(loggedIn: true)..id = 'user_a';
+    await pumpScreen(tester);
+
+    await tapTab(tester, 'Following');
+    await _settle(tester);
+    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
+
+    // Session ends without restarting, then another user signs in in-place from the Following prompt.
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tapTab(tester, 'For you');
+    await _settle(tester);
+    await tapTab(tester, 'Following');
+    await _settle(tester);
+    expect(find.text('Sign in to use Following'), findsOneWidget);
+
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = _user(loggedIn: true)..id = 'user_b';
+      return true;
+    };
+    await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+    await _settle(tester);
+
+    expect(find.text('Sign in to use Following'), findsNothing);
+    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
   });
 
   testWidgets('a failed Latest load offers Try again', (tester) async {

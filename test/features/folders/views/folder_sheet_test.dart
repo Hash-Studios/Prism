@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
@@ -1084,5 +1085,40 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Done'), findsOneWidget);
     expect(tester.getRect(find.text('Done')).bottom, lessThanOrEqualTo(667));
+  });
+
+  testWidgets('a guest who signs in from the folder sheet transitions in place to their folders and can save', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = previousSignIn);
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'u1'
+        ..loggedIn = true;
+      return true;
+    };
+
+    final _FakeFoldersRepository repo = _FakeFoldersRepository(folders: <FolderEntity>[_folder('blue', 'Blue')]);
+    final FoldersBloc bloc = FoldersBloc(repo, _NoPublicFolders());
+    addTearDown(bloc.close);
+
+    await openSheet(tester, bloc, _wall());
+    expect(find.text('Sign in to use folders'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+    await settle(tester);
+
+    expect(find.byType(FolderSheet), findsOneWidget);
+    expect(find.text('Blue'), findsOneWidget);
+
+    await tester.tap(find.text('Blue'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(PrismButton, 'Done'));
+    await settle(tester);
+
+    expect(outcomes, <bool?>[true]);
+    expect(repo.calls, contains('addItem:blue'));
   });
 }

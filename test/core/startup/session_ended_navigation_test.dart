@@ -28,7 +28,7 @@ void main() {
   tearDown(() => app_state.prismUser = createGuestPrismUser());
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('session loss on $platform applies the guest policy to the mounted stack', (tester) async {
+    testWidgets('session loss on $platform keeps the page and offers sign-in', (tester) async {
       app_state.prismUser = createGuestPrismUser()..loggedIn = true;
       final router = _SessionRouter();
       final continuation = AuthNavigationContinuation.of(router);
@@ -55,21 +55,11 @@ void main() {
       await tester.pumpAndSettle();
       await handled;
 
-      if (platform == TargetPlatform.android) {
-        expect(router.stackData.map((route) => route.name), [OnboardingV2ShellRoute.name]);
-        expect(prompts, 0);
-        expect(await router.maybePop(), isFalse);
-        await tester.pumpAndSettle();
-        expect(find.text(DashboardRoute.name), findsNothing);
-        expect(find.text(WallpaperDetailRoute.name), findsNothing);
-        expect(router.current.name, OnboardingV2ShellRoute.name);
-      } else {
-        expect(prompts, 1);
-        expect(router.current.name, WallpaperDetailRoute.name);
-        expect(await router.maybePop(), isTrue);
-        await tester.pumpAndSettle();
-        expect(router.current.name, DashboardRoute.name);
-      }
+      expect(prompts, 1);
+      expect(router.current.name, WallpaperDetailRoute.name);
+      expect(await router.maybePop(), isTrue);
+      await tester.pumpAndSettle();
+      expect(router.current.name, DashboardRoute.name);
     }, variant: TargetPlatformVariant.only(platform));
   }
 
@@ -98,9 +88,8 @@ void main() {
       await tester.pumpAndSettle();
       await handled;
 
-      final expectedRoute = signedInAfterCleanup ? DashboardRoute.name : OnboardingV2ShellRoute.name;
-      expect(router.stackData.map((route) => route.name), [expectedRoute]);
-      expect(prompts, 0);
+      expect(router.stackData.map((route) => route.name), [DashboardRoute.name]);
+      expect(prompts, signedInAfterCleanup ? 0 : 1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
@@ -126,6 +115,6 @@ void main() {
 
     expect(await pending, isFalse);
     expect(continuation.pendingNavigation, isNull);
-    expect(router.stackData.map((route) => route.name), [OnboardingV2ShellRoute.name]);
+    expect(router.stackData.map((route) => route.name), isNot(contains(CoinHistoryRoute.name)));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

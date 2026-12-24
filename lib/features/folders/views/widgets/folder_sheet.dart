@@ -31,25 +31,25 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// Completes when the save ends: true when it worked, false when it failed, null when the user changed nothing.
 Future<bool?> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
   PrismHaptics.tap();
-  if (app_state.prismUser.id.isEmpty) {
+  final bool startedAsGuest = app_state.prismUser.id.isEmpty;
+  if (startedAsGuest) {
     unawaited(analytics.track(FolderSheetActionEvent(action: 'guest_prompt', wallId: wall.id)));
-    await showPrismSheet<void>(
-      context,
-      routeName: 'folder_sign_in_sheet',
-      builder: (sheetContext) => PrismSheetBody(
-        title: sheetContext.l10n.foldersAddToFolder,
-        child: SignInPrompt(feature: sheetContext.l10n.foldersSignInFeature),
-      ),
-    );
-    return null;
   }
   Future<bool>? save;
   await showPrismSheet<void>(
     context,
-    routeName: 'folder_sheet',
+    routeName: startedAsGuest ? 'folder_sign_in_sheet' : 'folder_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
-    builder: (_) => FolderSheet(wall: wall, onSaving: (pending) => save = pending),
+    builder: (sheetContext) {
+      if (app_state.prismUser.id.isEmpty) {
+        return PrismSheetBody(
+          title: sheetContext.l10n.foldersAddToFolder,
+          child: SignInPrompt(feature: sheetContext.l10n.foldersSignInFeature),
+        );
+      }
+      return FolderSheet(wall: wall, onSaving: (pending) => save = pending);
+    },
   );
   return save;
 }

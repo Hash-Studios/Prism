@@ -413,6 +413,25 @@ void main() {
       expect(tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)).isLoading, isFalse);
       expect(favorites.isWallFavourite('', 'wall_1'), isFalse);
     });
+
+    testWidgets('removing a favourite kept on this device needs no account', (tester) async {
+      var prompts = 0;
+      final original = signedInActionSignIn;
+      signedInActionSignIn = (_) async {
+        prompts++;
+        return false;
+      };
+      addTearDown(() => signedInActionSignIn = original);
+      await favorites.setWallFavourite('', 'wall_1', true);
+      when(() => toggleUseCase(any())).thenAnswer((_) async => Result.success(false));
+      final bloc = FavouriteWallsBloc(fetchUseCase, toggleUseCase, clearUseCase, _MockSetFavouritePinUseCase());
+      addTearDown(bloc.close);
+
+      await tapFavourite(tester, bloc);
+
+      expect(prompts, 0);
+      verify(() => toggleUseCase(any())).called(1);
+    });
   });
 
   testWidgets('the heart fills when the wall is favourited from somewhere else, such as the folder sheet', (

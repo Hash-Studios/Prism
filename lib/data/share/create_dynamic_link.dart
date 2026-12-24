@@ -320,14 +320,9 @@ Future<bool> copyWallpaperLink(
   BuildContext? context,
   required AppLocalizations l10n,
 }) async {
-  if (context == null) {
-    if (!app_state.prismUser.loggedIn) return false;
-  } else if (!await requireSignedInAction(context) || !context.mounted) {
-    return false;
-  }
   final String userId = app_state.prismUser.id;
   final String? link = await createDynamicLink(id, source, url, thumbUrl, title: title, core: core, l10n: l10n);
-  if (!app_state.prismUser.loggedIn || app_state.prismUser.id != userId || (context != null && !context.mounted)) {
+  if (app_state.prismUser.id != userId || (context != null && !context.mounted)) {
     return false;
   }
   if (link == null) {

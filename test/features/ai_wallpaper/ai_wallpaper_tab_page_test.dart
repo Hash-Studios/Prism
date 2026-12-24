@@ -13,6 +13,7 @@ import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/share/share_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
@@ -809,6 +810,44 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(analytics.events.whereType<InviteShareResultEvent>(), isEmpty);
     expect(analytics.events.whereType<InviteShareTappedEvent>(), hasLength(1));
+  });
+
+  testWidgets('AI share sheet binds to the signed-in owner so sign-out blocks sharing', (tester) async {
+    final analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    tester.view.physicalSize = const Size(1000, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    getIt.registerSingleton<ConnectivityService>(_FakeConnectivityService());
+    addTearDown(getIt.reset);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'user-1'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AiWallpaperTabPage(repository: _FakeAiGenerationRepository(_record(), Completer<AiSubmissionMetadata>())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openRecent(tester);
+    final Finder shareButton = find.byTooltip('Share');
+    await tester.ensureVisible(shareButton);
+    await tester.tap(shareButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ShareSheet sheet = tester.widget<ShareSheet>(find.byType(ShareSheet));
+    expect(sheet.ownerUserId, 'user-1');
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tester.tap(find.byKey(const ValueKey<ShareTargetValue>(ShareTargetValue.copyLink)));
+    await tester.pump();
+    expect(analytics.events.whereType<InviteShareResultEvent>(), isEmpty);
   });
 
   test('confirmed submission remains confirmed when a refresh returns stale history', () {

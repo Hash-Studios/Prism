@@ -1286,21 +1286,30 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     _trackShareEvent(const InviteShareTappedEvent(sourceContext: 'ai_wallpaper'));
     try {
       final AppLocalizations l10n = context.l10n;
-      await (widget.shareSheet ?? showShareSheet)(
-        context,
-        ShareCardContent(
-          imageUrl: record.displayUrl(isPremium: app_state.prismUser.premium),
-          link: 'https://prismwalls.com',
-          brandName: l10n.appTitle,
-          contextLine: l10n.economyAiMadeWithPrism,
-          duoReveal: record.isDuoReveal,
-          contentId: record.id,
-          foldedLabel: l10n.duoFolded,
-          unfoldedLabel: l10n.duoUnfolded,
-          cta: l10n.duoGetOnPrism,
-        ),
-        'ai_wallpaper',
+      final ShareCardContent content = ShareCardContent(
+        imageUrl: record.displayUrl(isPremium: app_state.prismUser.premium),
+        link: 'https://prismwalls.com',
+        brandName: l10n.appTitle,
+        contextLine: l10n.economyAiMadeWithPrism,
+        duoReveal: record.isDuoReveal,
+        contentId: record.id,
+        foldedLabel: l10n.duoFolded,
+        unfoldedLabel: l10n.duoUnfolded,
+        cta: l10n.duoGetOnPrism,
       );
+      if (widget.shareSheet case final ShareSheetOpen custom) {
+        await custom(context, content, 'ai_wallpaper');
+      } else {
+        await showShareSheet(
+          context,
+          content,
+          'ai_wallpaper',
+          ownerUserId: app_state.prismUser.id,
+          ownerChanges: getIt.isRegistered<SessionRepository>()
+              ? getIt<SessionRepository>().watchCurrentUser().map((user) => user.loggedIn ? user.id : '')
+              : null,
+        );
+      }
     } catch (error, stackTrace) {
       logger.w('AI share failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       _trackShareEvent(

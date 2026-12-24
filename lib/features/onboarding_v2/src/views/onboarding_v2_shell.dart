@@ -176,7 +176,13 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         context.router.replaceAll([const DashboardRoute()]);
 
       case OnboardingV2NavRequest.exitApp:
-        SystemNavigator.pop();
+        // A guest who opened an account page gets this page on top of the one they came from.
+        final StackRouter? router = StackRouterScope.of(context)?.controller;
+        if (router != null && router.canPop()) {
+          router.pop();
+        } else {
+          SystemNavigator.pop();
+        }
     }
   }
 
@@ -459,7 +465,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
               child: PopScope(
                 canPop: false,
                 onPopInvokedWithResult: (didPop, result) {
-                  if (_signingOut) return;
+                  if (didPop || _signingOut) return;
                   _bloc.add(const OnboardingV2Event.stepBack());
                 },
                 child: MediaQuery.withClampedTextScaling(

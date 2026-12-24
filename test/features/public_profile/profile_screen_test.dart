@@ -308,6 +308,31 @@ void main() {
     expect(find.text('@signed_in'), findsNothing);
   });
 
+  testWidgets(
+    'in-place sign-in from the own-profile SignInPrompt rebinds the profile stream even without a session stream',
+    (tester) async {
+      await getIt.unregister<SessionRepository>();
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+      addTearDown(() => signedInActionSignIn = previousSignIn);
+      signedInActionSignIn = (_) async {
+        app_state.prismUser = profileUser(id: 'signed-in', username: 'signed_in');
+        return true;
+      };
+
+      await pumpScreen(tester);
+      expect(find.text('Sign in to use your profile'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Sign in to use your profile'), findsNothing);
+      expect(find.text('@signed_in'), findsOneWidget);
+      expect(repository.watchedIdentifiers, contains('signed-in'));
+    },
+  );
+
   testWidgets("a guest sees another user's profile, not the sign-in prompt", (tester) async {
     app_state.prismUser = profileUser(loggedIn: false);
 
