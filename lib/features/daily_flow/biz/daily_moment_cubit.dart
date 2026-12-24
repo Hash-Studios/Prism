@@ -93,13 +93,16 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
         }
         return;
       }
-      final String today = _utcDay;
       // Reuse the refresh already fetched on this UTC day when advancing/skipping from chest -> spin so we never
       // fire a duplicate sequential progressQuest(null) Cloud Function call.
-      if (forceRefresh || _loadedUtcDay != today) {
+      // A refresh that crosses the reset loads again, because its reply can still hold the old day.
+      bool refresh = forceRefresh || dayChanged;
+      while (refresh) {
+        final String today = _utcDay;
         await repository.refresh();
         if (!_active) return;
         _loadedUtcDay = today;
+        refresh = dayChanged;
       }
       final DailyChestStatus? chest = repository.chest;
       final bool unavailable = switch (step) {

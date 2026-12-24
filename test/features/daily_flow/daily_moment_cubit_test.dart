@@ -153,6 +153,20 @@ void main() {
     expect(cubit.state.questsLeft, 3);
   });
 
+  test('a refresh that crosses the UTC reset loads the new chest before showing it', () async {
+    final repository = FakeDailyMomentRepository()
+      ..clock = DateTime.utc(2026, 10, 29, 23, 59)
+      ..pendingRefresh = Completer<void>();
+    final cubit = DailyMomentCubit(repository, requestedStep: DailyMomentStep.chest);
+    addTearDown(cubit.close);
+    final Future<void> start = cubit.start();
+    repository.clock = DateTime.utc(2026, 10, 30);
+    repository.pendingRefresh!.complete();
+    await start;
+    expect(repository.calls, <String>['refresh', 'refresh']);
+    expect(cubit.dayChanged, isFalse);
+  });
+
   test('a chest refused for too few coins offers coins, not an error, and opens once they arrive', () async {
     final repository = FakeDailyMomentRepository()
       ..serverBalance = 4

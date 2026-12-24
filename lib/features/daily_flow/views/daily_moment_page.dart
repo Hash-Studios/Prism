@@ -165,14 +165,15 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
   }
 
   Future<void> _getCoins() async {
+    if (!_cubit.state.needsCoins) return;
+    unawaited(
+      analytics.track(const DailyMomentActionEvent(action: 'get_coins_tapped', step: DailyMomentStepValue.chest)),
+    );
     if (_cubit.dayChanged) {
       await _cubit.primary();
       if (!mounted || !_cubit.state.needsCoins) return;
     }
     final DailyMomentState state = _cubit.state;
-    unawaited(
-      analytics.track(const DailyMomentActionEvent(action: 'get_coins_tapped', step: DailyMomentStepValue.chest)),
-    );
     unawaited(
       showGetCoinsSheet(
         context,

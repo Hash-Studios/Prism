@@ -302,6 +302,31 @@ void main() {
   });
 
   testWidgets('Get coins after a UTC rollover loads the new chest first', (tester) async {
+    final analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final repository = FakeDailyMomentRepository()
+      ..clock = DateTime.utc(2026, 12, 24, 23, 59)
+      ..balance = 4;
+    await pumpMoment(tester, DailyMomentContent(repository: repository, requestedStep: DailyMomentStep.chest));
+    repository
+      ..clock = DateTime.utc(2026, 12, 25)
+      ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 20)
+      ..pendingRefresh = Completer<void>();
+    await tester.tap(find.text('Get coins'));
+    await tester.tap(find.text('Get coins'));
+    repository.pendingRefresh!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(repository.calls, <String>['refresh', 'refresh']);
+    expect(analytics.events.whereType<DailyMomentActionEvent>().map((event) => event.action), <String>[
+      'get_coins_tapped',
+    ]);
+    expect(find.text('Open free chest'), findsOneWidget);
+    expect(find.text('Get coins'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a second Get coins tap never offers coins for a chest that just became free', (tester) async {
     final repository = FakeDailyMomentRepository()
       ..clock = DateTime.utc(2026, 12, 24, 23, 59)
       ..balance = 4;
@@ -309,12 +334,13 @@ void main() {
     repository
       ..clock = DateTime.utc(2026, 12, 25)
       ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 20);
+    // The refresh lands between the taps, before the button rebuilds.
+    await tester.tap(find.text('Get coins'));
     await tester.tap(find.text('Get coins'));
     await tester.pump();
     await tester.pump();
-    expect(repository.calls, <String>['refresh', 'refresh']);
     expect(find.text('Open free chest'), findsOneWidget);
-    expect(find.text('Get coins'), findsNothing);
+    expect(ModalRoute.of(tester.element(find.byType(DailyMomentContent)))!.isCurrent, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -343,10 +369,32 @@ void main() {
     }
     await tester.pump();
     expect(find.text('Next daily chest in 3h 0m'), findsOneWidget);
-    repository.clock = DateTime.utc(2026, 12, 25, 0, 1);
+    repository
+      ..clock = DateTime.utc(2026, 12, 25, 0, 1)
+      ..chest = null;
     await tester.pump(const Duration(minutes: 1));
     expect(find.textContaining('Next daily chest in'), findsNothing);
     expect(find.text('Next Wall of the Day in 3h 29m'), findsOneWidget);
+    repository.clock = DateTime.utc(2026, 12, 25, 3, 31);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('Next Wall of the Day in 23h 59m'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a last page reached after the reset does not count down past the chest that is ready', (tester) async {
+    final repository = FakeDailyMomentRepository()
+      ..clock = DateTime.utc(2026, 12, 24, 23, 59)
+      ..freeSpinAvailable = false;
+    await pumpMoment(tester, DailyMomentContent(repository: repository, requestedStep: DailyMomentStep.chest));
+    await tester.tap(find.text('Open for 20 coins'));
+    await tester.pump();
+    await tester.pump();
+    repository.clock = DateTime.utc(2026, 12, 25);
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Next Wall of the Day in'), findsOneWidget);
+    expect(find.textContaining('Next daily chest in'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -527,6 +575,7 @@ void main() {
 
     final offlineRepo = FakeDailyMomentRepository()
       ..clock = DateTime.utc(2026, 12, 24, 20)
+      ..chest = const DailyChestStatus(opened: true, questsLeft: 0, price: 20)
       ..failNewWalls = true;
     await tester.pumpWidget(
       MaterialApp(

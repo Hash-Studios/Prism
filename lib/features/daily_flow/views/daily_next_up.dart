@@ -34,12 +34,10 @@ class _DailyNextUpState extends State<DailyNextUp> {
   int _newWalls = 0;
   Timer? _ticker;
   late final AppLifecycleListener _lifecycle;
-  late final DateTime _nextChest;
 
   @override
   void initState() {
     super.initState();
-    _nextChest = nextDailyReset(widget.repository.now());
     _lifecycle = AppLifecycleListener(onResume: _tick);
     unawaited(_loadNewWalls());
   }
@@ -84,8 +82,8 @@ class _DailyNextUpState extends State<DailyNextUp> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         for (final String line in <String>[
-          // After the reset a chest is ready, so a countdown to the one after it would mislead.
-          if (widget.showChest && nextDailyReset(now) == _nextChest) nextChestLine(l10n, now),
+          // While today's chest is still closed, a countdown to the one after it would mislead.
+          if (widget.showChest && (widget.repository.chest?.opened ?? false)) nextChestLine(l10n, now),
           l10n.dailyMomentNextWotd(formatCountdown(l10n, nextWallOfTheDay(now).difference(now))),
           if (_newWalls > 0) l10n.dailyMomentNewWalls(_newWalls),
         ])
