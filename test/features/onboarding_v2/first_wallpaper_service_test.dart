@@ -109,7 +109,12 @@ void main() {
       image: '',
       image2: '',
     );
-    FeedItemEntity wall(String id, {int price = 0, List<String> collections = const <String>[]}) => PrismFeedItem(
+    FeedItemEntity wall(
+      String id, {
+      int price = 0,
+      bool streakExclusive = false,
+      List<String> collections = const <String>[],
+    }) => PrismFeedItem(
       id: id,
       wallpaper: PrismWallpaper(
         core: WallpaperCore(
@@ -120,10 +125,11 @@ void main() {
         ),
         collections: collections,
         creatorPrice: price,
+        isStreakExclusive: streakExclusive,
       ),
     );
 
-    test('a priced creator wall and a premium collection wall are never suggested', () async {
+    test('a priced creator wall, streak-exclusive wall and premium collection wall are never suggested', () async {
       final feed = _MockCategoryFeedRepository();
       when(feed.getCategories).thenAnswer((_) async => Result.success(<CategoryEntity>[category]));
       when(() => feed.fetchCategoryFeed(category: category, refresh: false)).thenAnswer(
@@ -131,6 +137,7 @@ void main() {
           CategoryFeedPage(
             items: <FeedItemEntity>[
               wall('priced', price: 50),
+              wall('streak', streakExclusive: true),
               wall('premium', collections: <String>[app_state.premiumCollections.first]),
               wall('free'),
             ],
@@ -145,6 +152,22 @@ void main() {
       };
 
       expect(picks, <String>{'free'});
+    });
+
+    test('a streak-exclusive Wall of the Day is not suggested', () async {
+      stubWotd(
+        Result.success(
+          WallOfTheDayEntity(
+            wallId: 'streak',
+            url: '',
+            thumbnailUrl: 'https://example.com/thumb.jpg',
+            photographer: 'Ana',
+            wallpaper: (wall('streak', streakExclusive: true) as PrismFeedItem).wallpaper,
+          ),
+        ),
+      );
+
+      expect(await service.recommendForOnboarding(const <String>[]), isNull);
     });
 
     test('a paid Wall of the Day is not suggested', () async {
@@ -245,6 +268,33 @@ void main() {
         expect(appliedTargets, isEmpty);
         expect(savedRequests, isEmpty);
       }
+    });
+
+    test('account change during original access reports account_changed instead of original_unavailable', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      var currentOwner = 'user-1';
+      app_state.prismUser = profileUser(id: currentOwner);
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => currentOwner,
+          call: (_) async {
+            currentOwner = 'user-2';
+            app_state.prismUser = profileUser(id: currentOwner);
+            return {
+              'status': 'granted',
+              'currentBalance': 100,
+              'url': 'https://signed.example/original.jpg',
+              'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+            };
+          },
+        ),
+      ).performAction('', wallpaperId: 'protected', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.success, isFalse);
+      expect(result.errorCode, 'account_changed');
+      expect(appliedTargets, isEmpty);
+      expect(savedRequests, isEmpty);
     });
 
     test('granted canonical original, not the public URL, reaches the native operation', () async {

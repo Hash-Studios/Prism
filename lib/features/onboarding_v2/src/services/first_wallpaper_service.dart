@@ -101,7 +101,9 @@ class FirstWallpaperService {
   }
 
   static bool _isFree(PrismWallpaper wall) =>
-      wall.creatorPrice <= 0 && !isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]);
+      wall.creatorPrice <= 0 &&
+      !wall.isStreakExclusive &&
+      !isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]);
 
   OnboardingWallpaperVm? _pickRandomValidItem(List<FeedItemEntity> items, {required String sourceCategory}) {
     final valid = <OnboardingWallpaperVm>[];
@@ -174,6 +176,11 @@ class FirstWallpaperService {
           maxCoins: 0,
         );
       } catch (error, stackTrace) {
+        if (!app_state.prismUser.loggedIn ||
+            sessionOwner != app_state.prismUser.id ||
+            _originalAccess.ownerId != owner) {
+          return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
+        }
         logger.w('First wallpaper access refused.', tag: 'Onboarding', error: error, stackTrace: stackTrace);
         return const FirstWallpaperResult(success: false, errorCode: originalUnavailable);
       }
