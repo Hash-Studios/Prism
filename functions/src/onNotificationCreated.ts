@@ -1,3 +1,4 @@
+import type {DocumentData} from "firebase-admin/firestore";
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {db, REGION, str} from "./common";
 import type {RenderedNotificationCopy} from "./notificationCatalog";
@@ -10,6 +11,16 @@ export function topicForModifier(modifier: string): string | undefined {
   if (modifier.includes("@")) return emailToTopic(modifier) || undefined;
   // ponytail: app-version audiences have no topic. Add v_<version> topics if campaigns start using them.
   return undefined;
+}
+
+/**
+ * True when an admin app older than 3.18.0 rejected the wall of this entry. Such an app archives the wall itself, with
+ * no operation id, so its entry is the only news the creator gets.
+ */
+async function rejectedWithoutServer(entry: DocumentData): Promise<boolean> {
+  const archived = await db.collection("rejectedWalls").where("email", "==", str(entry.modifier))
+    .where("wallpaper_thumb", "==", str(entry.data?.imageUrl)).get();
+  return archived.docs.some((wall) => !wall.data().rejectionOperationId);
 }
 
 /**
@@ -26,8 +37,8 @@ export const onNotificationCreated = onDocumentCreated(
     const snapshot = event.data;
     const doc = snapshot?.data();
     if (!snapshot || !doc || doc.pushHandled === true) return;
-    // Admin apps up to 3.41.0 write their own rejection entry after rejectWallForReview, which now writes a better one.
-    if (doc.data?.push_kind === "rejection" && !doc.message) {
+    // Admin apps from 3.18.0 to 3.41.0 add their own entry after rejectWallForReview, which now writes a better one.
+    if (doc.data?.push_kind === "rejection" && !doc.message && !(await rejectedWithoutServer(doc))) {
       await snapshot.ref.delete();
       return;
     }

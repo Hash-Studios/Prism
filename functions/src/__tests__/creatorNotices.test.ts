@@ -84,10 +84,24 @@ test("the entry an older admin app adds after a rejection is removed and not pus
   await reject();
   store.set("notifications/legacy", {modifier: "maker@example.com",
     notification: {title: "Wallpaper Rejected", body: "Low resolution"},
-    data: {route: "announcement", push_kind: "rejection", imageUrl: "", url: "", pageName: "", arguments: []}});
+    data: {route: "announcement", push_kind: "rejection", imageUrl: "https://example.com/t.jpg", url: "", pageName: "",
+      arguments: []}});
   await deliver();
   assert.deepEqual(inbox().map((doc) => doc.message?.kind), ["wallRejected"]);
   assert.equal(pushes.length, 1);
+});
+
+test("a rejection by an admin app that archives the wall itself still reaches the creator", async (t) => {
+  const {pushes, inbox, deliver} = setup(t, {
+    "rejectedWalls/w0": {email: "maker@example.com", wallpaper_thumb: "https://example.com/old.jpg",
+      rejectionReason: "Low resolution"},
+    "notifications/legacy": {modifier: "maker@example.com",
+      notification: {title: "Wallpaper Rejected", body: "Low resolution"},
+      data: {route: "announcement", push_kind: "rejection", imageUrl: "https://example.com/old.jpg"}},
+  });
+  await deliver();
+  assert.equal(inbox().length, 1);
+  assert.deepEqual(pushes.map((push) => push.notification), [{title: "Wallpaper Rejected", body: "Low resolution"}]);
 });
 
 test("an undo before the push goes out leaves no message at all", async (t) => {
@@ -211,6 +225,13 @@ test("each admin gets one summary a day that counts only creator walls that wait
   assert.deepEqual(pushes[0].notification, {title: "2 walls are waiting for review", body: "The oldest has waited 3 days."});
   assert.equal(pushes[0].data?.route, "/admin-review");
   assert.deepEqual(inbox().map((doc) => doc.modifier).sort(), ["admin@example.com", "maker@example.com"]);
+});
+
+test("a wall held after reports waits since the hold, not since its upload", async (t) => {
+  const {pushes} = setup(t, {...admins, "walls/w1": {email: "maker@example.com", review: false, createdAt: daysAgo(200),
+    heldForReview: true, heldAt: daysAgo(2)}});
+  await summary();
+  assert.deepEqual(pushes[0].notification, {title: "1 wall is waiting for review", body: "The oldest has waited 2 days."});
 });
 
 test("an empty review queue sends no summary", async (t) => {

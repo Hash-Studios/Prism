@@ -35,9 +35,9 @@
 
 - `rejectWallForReview`, `undoWallRejection` and `setCommentState` write the inbox entry in their own transaction (`queuedNotificationDocument`). `onNotificationCreated` claims it and pushes once. If an undo deletes the entry before the claim, no push goes out. If the push has gone out, the undo writes a `wallRestored` entry with the same collapse key, which replaces the banner.
 - A phone that already synced the rejection keeps that row in its local inbox until a full refresh. The `wallRestored` row above it explains the change.
-- Admin apps up to 3.41.0 also write their own "Wallpaper Rejected" entry. `onNotificationCreated` deletes an entry with `push_kind: rejection` and no `message`. Remove that rule when no admin uses such a build.
+- Admin apps from 3.18.0 to 3.41.0 also write their own "Wallpaper Rejected" entry. `onNotificationCreated` deletes an entry with `push_kind: rejection` and no `message`. It keeps and pushes the entry when the archived wall has no `rejectionOperationId`: an app older than 3.18.0 rejected it without the callable, so no other notice exists. Remove these rules when no admin uses such builds.
 - The hidden comment notice names no reporter and leaves out the comment text.
-- `sendReviewQueueSummary` (04:30 UTC) sends each admin one count of the creator walls that wait. Prism Studio walls, Drop walls and approved scheduled walls do not count. Pro walls still get their own ping on upload.
+- `sendReviewQueueSummary` (04:30 UTC) sends each admin one count of the creator walls that wait. Prism Studio walls, Drop walls and approved scheduled walls do not count. Pro walls still get their own ping on upload. A wall held after reports counts its wait from the hold.
 - Deploy `rejectWallForReview`, `undoWallRejection`, `onNotificationCreated`, `setCommentHidden`, `onContentReportCreated` and `sendReviewQueueSummary` in one command, before the app release. The new admin app writes no rejection entry of its own.
 
 ## iOS Notification Service Extension

@@ -193,13 +193,15 @@ export const sendReviewQueueSummary = onSchedule(
   {schedule: "30 4 * * *", timeZone: "UTC", region: REGION, retryCount: 1, cpu: "gcf_gen1"},
   async () => {
     const walls = await db.collection("walls").where("review", "==", false)
-      .select("review", "email", "createdAt", "dropWeek", "releaseAt", "releaseApprovedAt", "publishedAt").get();
+      .select("review", "email", "createdAt", "dropWeek", "releaseAt", "releaseApprovedAt", "publishedAt", "heldAt").get();
     const waiting = walls.docs.map((doc) => doc.data())
       .filter((wall) => isPendingWall(wall) && str(wall.email) !== STUDIO_ACCOUNT.email);
     if (waiting.length === 0) return;
     const nowMs = Date.now();
-    const oldestMs = Math.min(...waiting.map((wall) =>
-      wall.createdAt instanceof admin.firestore.Timestamp ? wall.createdAt.toMillis() : nowMs));
+    // A wall that reports took back to review waits since that hold, not since its upload.
+    const since = (wall: admin.firestore.DocumentData) => Math.max(...[wall.createdAt, wall.heldAt].map((at) =>
+      at instanceof admin.firestore.Timestamp ? at.toMillis() : 0)) || nowMs;
+    const oldestMs = Math.min(...waiting.map(since));
     const copy = notificationCopyPayload({kind: "reviewQueueWaiting", wallCount: waiting.length,
       oldestDays: Math.floor((nowMs - oldestMs) / DAY_MS)});
     for (const adminEmail of await getAdminEmails()) {

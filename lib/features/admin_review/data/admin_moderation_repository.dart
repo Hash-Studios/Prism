@@ -300,7 +300,7 @@ class AdminModerationRepository {
         throw StateError('wall-review-conflict');
       }
       try {
-        // Read the recipient after obtaining the revision, then let the callable validate that revision.
+        // Read the review state after obtaining the revision, then let the callable validate that revision.
         await _rejectWall(wall, reason: reason, boundRevision: revision);
         return true;
       } on cf.FirebaseFunctionsException catch (error) {
