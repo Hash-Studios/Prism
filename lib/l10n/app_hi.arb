@@ -3433,6 +3433,8 @@
   "coreWallpaperPreviewDescription": "Prism का यह शानदार वॉलपेपर देखें।",
   "coreWallpaperPreviewTitle": "Prism पर वॉलपेपर",
   "coreWallpaperSaveFailed": "वॉलपेपर सेट नहीं हो सका। फिर कोशिश करें।",
+  "coreIosWallpaperNextStep": "इसे सेट करने के लिए Photos में खोलें, शेयर करें पर और फिर वॉलपेपर के रूप में इस्तेमाल करें पर टैप करें।",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Photos में सेव किया गया।",
   "coreWallpaperSavedToast": "आपका विज्ञापन इनाम जोड़ दिया गया।",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -9190,6 +9192,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "सिर्फ़ स्ट्रीक के लिए। आप इसे सेव या सेट नहीं कर सकते।",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "फ़ोटो में सेव करें",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11466,6 +11470,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "ऑटो-रोटेशन बंद है: {source} में 2 से कम वॉलपेपर हैं।",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "ऑटो-रोटेशन बंद है क्योंकि यह आपका वॉलपेपर नहीं बदल सका। फिर कोशिश करने के लिए इसे चालू करें।",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "ऑटो-रोटेशन बंद है क्योंकि फ़ोल्डर {folder} में 2 से कम वॉलपेपर हैं।",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -16192,6 +16200,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "वीडियो सेव नहीं हो सका। सेटिंग्स में Photos की अनुमति दें, फिर दोबारा कोशिश करें।",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "स्थिर इमेज सेट करें",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "पोस्टर को वॉलपेपर बनाएँ",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "वीडियो जाँचा जा रहा है",

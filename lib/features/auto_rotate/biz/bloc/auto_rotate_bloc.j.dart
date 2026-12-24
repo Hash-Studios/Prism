@@ -39,6 +39,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         folderChanged: (event) => _onFolderChanged(event, emit),
         folderSettled: (event) => _onFolderSettled(emit),
         folderStopAcknowledged: (event) async => emit(state.copyWith(folderStop: null)),
+        sourceStopAcknowledged: (event) async => emit(state.copyWith(sourceStop: null)),
         chargingOnlyChanged: (event) => _onConfigChanged(
           state.config.copyWith(chargingOnly: event.chargingOnly),
           emit,
@@ -554,7 +555,8 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     }
     if (sessionGeneration != _sessionGeneration) return;
     _reportBackgroundWorkerError(status, config.source);
-    emit(_snapshot(config, status: status, isPro: isPro, loaded: true));
+    final AutoRotateState nextState = _snapshot(config, status: status, isPro: isPro, loaded: true);
+    emit(accountChanged ? nextState.copyWith(sourceStop: null) : nextState);
     final bool somethingToStop = config.enabled || status.isRunning || status.lastError != null;
     if (!isPro || accountChanged) {
       if (somethingToStop) {
@@ -590,6 +592,9 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     }
   }
 
+  /// Favourites never change a running rotation of another source. One that is not running still gets its restart.
+  bool get _favouritesIrrelevant => state.config.source != AutoRotateSource.favourites && state.status.isRunning;
+
   Future<void> _onFavouritesChanged(_FavouritesChanged event, Emitter<AutoRotateState> emit) async {
     if (_userId != _requestedUserId) return;
     final List<String> previousUrls = _favouriteUrls;
@@ -597,7 +602,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     _setFavourites(event.favouriteUrls);
     _favouritesKnown = true;
     emit(_snapshot(state.config));
-    if (!state.loaded) return;
+    if (!state.loaded || _favouritesIrrelevant) return;
     if (!wasKnown) {
       await _onFavouritesSettled(emit);
       return;
@@ -611,7 +616,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
 
   Future<void> _onFavouritesSettled(Emitter<AutoRotateState> emit) async {
     if (_userId != _requestedUserId) return;
-    if (!state.loaded) return;
+    if (!state.loaded || _favouritesIrrelevant) return;
     final int sessionGeneration = _sessionGeneration;
     if (_remoteUnavailable(state.config) && state.status.isRunning && state.status.lastError == null) return;
     if (state.status.isRunning && _canRotate && await _urlsMatchApplied(state.config)) return;
@@ -805,7 +810,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     }
     if (!next.enabled) return;
     if (!_canRotate) {
-      await _disable(emit, reason: _cannotRotateReason(_folderTooFew));
+      await _disable(emit, reason: _cannotRotateReason(_folderTooFew), announce: false);
     } else if (!state.status.isRunning || _rotationChanged(previous, next)) {
       await _start(next, emit);
     }
@@ -941,6 +946,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
           status: status,
           startFailed: false,
           starting: false,
+          sourceStop: null,
           showBatteryTip: state.showBatteryTip || showTip,
         ),
       );
@@ -973,6 +979,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     required AutomationDisableReasonValue reason,
     bool startFailed = false,
     AutoRotateStopReason? folderStop,
+    bool announce = true,
   }) async {
     final bool wasEnabled = state.config.enabled;
     final bool wasRunning = state.status.isRunning;
@@ -994,6 +1001,22 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
             nextRunEpochMs: latestStatus.isRunning ? latestStatus.nextRunEpochMs : state.status.nextRunEpochMs,
             lastError: latestStatus.lastError ?? 'Failed to stop wallpaper rotation.',
           );
+    final AutoRotateSourceStop? nextSourceStop =
+        announce &&
+            wasEnabled &&
+            stopped &&
+            folderStop == null &&
+            !startFailed &&
+            (reason == AutomationDisableReasonValue.tooFewWalls ||
+                reason == AutomationDisableReasonValue.workerError ||
+                reason == AutomationDisableReasonValue.unsafeSource)
+        ? (
+            // A list that could not load also counts as empty here, but the source is not short.
+            tooFew: reason == AutomationDisableReasonValue.tooFewWalls && !(_isRemote(next.source) && _remoteFailed),
+            source: next.source,
+            categoryName: next.categoryName,
+          )
+        : state.sourceStop;
     emit(
       state.copyWith(
         config: next,
@@ -1001,6 +1024,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         startFailed: startFailed,
         starting: false,
         folderStop: folderStop == null ? state.folderStop : (reason: folderStop, folderName: next.folderName),
+        sourceStop: nextSourceStop,
       ),
     );
     if (startFailed) {

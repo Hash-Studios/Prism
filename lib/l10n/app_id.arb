@@ -3528,6 +3528,8 @@
   "coreWallpaperPreviewDescription": "Lihat wallpaper menarik ini dari Prism.",
   "coreWallpaperPreviewTitle": "Wallpaper di Prism",
   "coreWallpaperSaveFailed": "Wallpaper tidak dapat dipasang. Coba lagi.",
+  "coreIosWallpaperNextStep": "Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Disimpan ke Foto.",
   "coreWallpaperSavedToast": "Hadiah iklan Anda telah ditambahkan.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -9296,6 +9298,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Simpan ke Foto",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11288,6 +11292,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "Putar otomatis nonaktif: kurang dari 2 wallpaper di {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Putar otomatis nonaktif karena folder {folder} memiliki kurang dari 2 wallpaper.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -15547,6 +15555,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "Pasang gambar diam",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Atur poster sebagai wallpaper",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Memeriksa video",

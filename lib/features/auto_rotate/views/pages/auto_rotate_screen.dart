@@ -53,7 +53,7 @@ String _targetLabel(AppLocalizations l10n, WallpaperTarget target) => switch (ta
   WallpaperTarget.both => l10n.wallpaperAutoRotateBothScreens,
 };
 
-String _sourceLabel(AppLocalizations l10n, AutoRotateSource source) => switch (source) {
+String autoRotateSourceLabel(AppLocalizations l10n, AutoRotateSource source) => switch (source) {
   AutoRotateSource.favourites => l10n.wallpaperAutoRotateSourceFavourites,
   AutoRotateSource.downloads => l10n.wallpaperAutoRotateSourceDownloads,
   AutoRotateSource.category => l10n.wallpaperAutoRotateSourceCategory,
@@ -650,7 +650,8 @@ class _Controls extends StatelessWidget {
           context.l10n.wallpaperAutoRotateSourceLabel,
           chips(
             <AutoRotateSource, String>{
-              for (final AutoRotateSource source in AutoRotateSource.values) source: _sourceLabel(context.l10n, source),
+              for (final AutoRotateSource source in AutoRotateSource.values)
+                source: autoRotateSourceLabel(context.l10n, source),
               AutoRotateSource.category: config.source == AutoRotateSource.category
                   ? '${context.l10n.wallpaperAutoRotateSourceCategory}: ${categoryDisplayName(config.categoryName, context.l10n)}'
                   : context.l10n.wallpaperAutoRotateSourceCategory,

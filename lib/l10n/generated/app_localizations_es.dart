@@ -3618,6 +3618,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'No se pudo configurar el fondo de pantalla. Inténtalo de nuevo.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para aplicarlo, ábrelo en Fotos, toca Compartir y luego Usar como fondo de pantalla.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Guardado en Fotos.';
 
   @override
@@ -9832,6 +9836,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperSave => 'Guardar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de rachas. No puedes guardarlo ni aplicarlo.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Guardar en Fotos';
 
   @override
@@ -11992,6 +11999,15 @@ class AppLocalizationsEs extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'La rotación automática está desactivada porque se eliminó la carpeta $folder.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'La rotación automática está desactivada: hay menos de 2 fondos de pantalla en $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'La rotación automática está desactivada porque no pudo cambiar tu fondo de pantalla. Actívala para intentarlo de nuevo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16153,6 +16169,9 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get liveWallSaveVideoFailed =>
       'No se pudo guardar el video. Permite el acceso a Fotos en Ajustes y vuelve a intentarlo.';
+
+  @override
+  String get liveWallSetStill => 'Aplicar imagen fija';
 
   @override
   String get liveWallSetPoster => 'Establecer el póster como fondo de pantalla';

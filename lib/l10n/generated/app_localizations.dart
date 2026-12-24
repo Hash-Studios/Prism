@@ -6183,6 +6183,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t set the wallpaper. Try again.'**
   String get coreWallpaperSaveFailed;
 
+  /// iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'To set it, open it in Photos, tap Share, then Use as Wallpaper.'**
+  String get coreIosWallpaperNextStep;
+
   /// No description provided for @coreWallpaperSavedPhotos.
   ///
   /// In en, this message translates to:
@@ -15313,6 +15319,12 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get wallpaperSave;
 
+  /// Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out.
+  ///
+  /// In en, this message translates to:
+  /// **'Streak exclusive. You can\'t save or set this one.'**
+  String get wallpaperStreakExclusive;
+
   /// Wallpaper interface text: wallpaperSaveToPhotos.
   ///
   /// In en, this message translates to:
@@ -18864,6 +18876,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Auto-rotate is off because the folder {folder} was deleted.'**
   String wallpaperAutoRotateStoppedFolderDeleted(String folder);
+
+  /// Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-rotate is off: fewer than 2 wallpapers in {source}.'**
+  String wallpaperAutoRotateStoppedTooFew(String source);
+
+  /// Toast when auto-rotate stopped because changing the wallpaper failed in the background.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-rotate is off because it could not change your wallpaper. Turn it on to try again.'**
+  String get wallpaperAutoRotateStoppedError;
 
   /// Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.
   ///
@@ -25374,6 +25398,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t save the video. Allow Photos access in Settings, then try again.'**
   String get liveWallSaveVideoFailed;
+
+  /// Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Set still image'**
+  String get liveWallSetStill;
 
   /// Button: set the still poster frame as the wallpaper.
   ///

@@ -3588,6 +3588,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Wallpaper tidak dapat dipasang. Coba lagi.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Disimpan ke Foto.';
 
   @override
@@ -9738,6 +9742,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperSave => 'Simpan';
 
   @override
+  String get wallpaperStreakExclusive => 'Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Simpan ke Foto';
 
   @override
@@ -11895,6 +11902,15 @@ class AppLocalizationsId extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'Putar otomatis nonaktif karena folder $folder telah dihapus.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'Putar otomatis nonaktif: kurang dari 2 wallpaper di $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16003,6 +16019,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get liveWallSaveVideoFailed => 'Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.';
+
+  @override
+  String get liveWallSetStill => 'Pasang gambar diam';
 
   @override
   String get liveWallSetPoster => 'Atur poster sebagai wallpaper';

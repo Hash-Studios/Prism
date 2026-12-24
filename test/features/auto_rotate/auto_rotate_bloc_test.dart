@@ -796,6 +796,10 @@ void main() {
       final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
       expect(friction.kind, 'worker_error');
       expect(friction.errorCode, 'worker_error');
+      expect(bloc.state.sourceStop, (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'));
+      bloc.add(const AutoRotateEvent.sourceStopAcknowledged());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(bloc.state.sourceStop, isNull);
       await bloc.close();
     });
 
@@ -849,6 +853,60 @@ void main() {
       expect(disabled.reason, AutomationDisableReasonValue.unsafeSource);
       final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
       expect(friction.errorCode, 'unsafe_source');
+      expect(bloc.state.sourceStop, (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'));
+      await bloc.close();
+    });
+
+    test('does not set sourceStop for user toggle, Pro lapse, or when already off', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc toggled = build()
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+        ..add(const AutoRotateEvent.toggled(false));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(toggled.state.sourceStop, isNull);
+      await toggled.close();
+
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc lapsed = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: false));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(lapsed.state.sourceStop, isNull);
+      await lapsed.close();
+
+      repo
+        ..config = const AutoRotateConfig(enabled: false)
+        ..running = false
+        ..statusLastError = 'boom';
+      final AutoRotateBloc alreadyOff = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(alreadyOff.state.sourceStop, isNull);
+      await alreadyOff.close();
+    });
+
+    test('account change clears a pending sourceStop and never sets one', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'boom';
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.sourceStop, isNotNull);
+
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'boom';
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(bloc.state.sourceStop, isNull);
       await bloc.close();
     });
 
