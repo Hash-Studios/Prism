@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_auth.dart';
@@ -15,14 +14,15 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/core/utils/ai_target_size.dart';
 import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
@@ -78,10 +78,13 @@ String _saveErrorToast(OnboardingV2State state, AppLocalizations l10n) {
 
 @RoutePage(name: 'OnboardingV2ShellRoute')
 class OnboardingV2Shell extends StatefulWidget {
-  const OnboardingV2Shell({super.key, @visibleForTesting this.signOutForRecovery});
+  const OnboardingV2Shell({super.key, @visibleForTesting this.signOutForRecovery, @visibleForTesting this.resolveLink});
 
   @visibleForTesting
   final Future<bool> Function()? signOutForRecovery;
+
+  @visibleForTesting
+  final Future<WaitingLink?> Function(DeepLinkActionEntity? action)? resolveLink;
 
   @override
   State<OnboardingV2Shell> createState() => _OnboardingV2ShellState();
@@ -96,6 +99,9 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   bool _termsAccepted = false;
   bool _signingOut = false;
   WaitingLink? _waitingLink;
+  int _waitingLinkToken = 0;
+  bool _reportedLinkWaiting = false;
+  Timer? _aiHoldTimer;
 
   /// How long a finished AI wallpaper stays on screen before the next step.
   static const Duration _aiResultHold = Duration(milliseconds: 1200);
@@ -159,6 +165,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
 
   @override
   void dispose() {
+    _aiHoldTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     DeepLinkStartupGate.waitingLink.removeListener(_onWaitingLinkChanged);
     _legalTap.dispose();
@@ -245,14 +252,27 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       !(data.status == FirstWallpaperStatus.failure && isPhotosPermissionDenied(data.errorCode));
 
   Future<void> _onWaitingLinkChanged() async {
+    final int token = ++_waitingLinkToken;
     final action = DeepLinkStartupGate.waitingLink.value;
-    final WaitingLink? link = await resolveWaitingLink(action);
-    if (!mounted || !identical(action, DeepLinkStartupGate.waitingLink.value)) return;
+    final WaitingLink? link = await (widget.resolveLink ?? resolveWaitingLink)(action);
+    if (!mounted || token != _waitingLinkToken) return;
     if (link?.kind != _waitingLink?.kind || link?.imageUrl != _waitingLink?.imageUrl) {
       setState(() => _waitingLink = link);
     }
     final bool waiting = link?.endsOnboarding ?? false;
-    if (waiting != _bloc.state.linkWaiting) _bloc.add(OnboardingV2Event.linkWaitingChanged(waiting: waiting));
+    if (waiting != _reportedLinkWaiting) {
+      _reportedLinkWaiting = waiting;
+      _bloc.add(OnboardingV2Event.linkWaitingChanged(waiting: waiting));
+    }
+  }
+
+  void _scheduleAiAdvance() {
+    _aiHoldTimer?.cancel();
+    _aiHoldTimer = Timer(_aiResultHold, () {
+      // Skip or Back can leave the step during the hold.
+      if (!mounted || _bloc.state.step != OnboardingV2Step.aiGenerate) return;
+      _bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+    });
   }
 
   Future<void> _handleGoogleSignIn() =>
@@ -338,7 +358,8 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       _bloc.add(const OnboardingV2Event.completionRetried());
       return;
     }
-    if ((step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.loading) ||
+    if ((step == OnboardingV2Step.aiGenerate &&
+            (state.aiData.status == AiGenerateStatus.loading || state.aiData.status == AiGenerateStatus.success)) ||
         (step == OnboardingV2Step.firstWallpaper && state.wallpaperData.status == FirstWallpaperStatus.loading)) {
       return;
     }
@@ -435,33 +456,29 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
                 curr.wallpaperData.status == FirstWallpaperStatus.failure,
             listener: (context, state) => _onFirstWallpaperFailed(context, state.wallpaperData),
           ),
-        ],
-        child: BlocConsumer<OnboardingV2Bloc, OnboardingV2State>(
-          listenWhen: (prev, curr) {
-            final navChanged = curr.navRequest != null && prev.navRequest != curr.navRequest;
-            final wallpaperSucceeded =
+          BlocListener<OnboardingV2Bloc, OnboardingV2State>(
+            listenWhen: (prev, curr) =>
                 curr.step == OnboardingV2Step.firstWallpaper &&
-                prev.wallpaperData.status != curr.wallpaperData.status &&
-                curr.wallpaperData.status == FirstWallpaperStatus.success;
-            final aiGenerationSucceeded =
+                prev.wallpaperData.status != FirstWallpaperStatus.success &&
+                curr.wallpaperData.status == FirstWallpaperStatus.success,
+            listener: (context, state) => _onFirstWallpaperSaved(context, state.wallpaperData),
+          ),
+          BlocListener<OnboardingV2Bloc, OnboardingV2State>(
+            listenWhen: (prev, curr) =>
                 curr.step == OnboardingV2Step.aiGenerate &&
                 prev.aiData.status != AiGenerateStatus.success &&
-                curr.aiData.status == AiGenerateStatus.success;
-            return navChanged || wallpaperSucceeded || aiGenerationSucceeded;
-          },
-          listener: (context, state) {
-            if (state.navRequest != null) _handleNavRequest(context, state.navRequest!);
-            if (state.navRequest == null && state.wallpaperData.status == FirstWallpaperStatus.success) {
-              _onFirstWallpaperSaved(context, state.wallpaperData);
-            }
-            if (state.step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.success) {
-              Future<void>.delayed(_aiResultHold, () {
-                // Skip or Back can leave the step during the hold.
-                if (!mounted || _bloc.state.step != OnboardingV2Step.aiGenerate) return;
-                _bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
-              });
-            }
-          },
+                curr.aiData.status == AiGenerateStatus.success,
+            listener: (context, state) => _scheduleAiAdvance(),
+          ),
+          BlocListener<OnboardingV2Bloc, OnboardingV2State>(
+            listenWhen: (prev, curr) =>
+                prev.step == OnboardingV2Step.aiGenerate && curr.step != OnboardingV2Step.aiGenerate,
+            listener: (context, state) => _aiHoldTimer?.cancel(),
+          ),
+        ],
+        child: BlocConsumer<OnboardingV2Bloc, OnboardingV2State>(
+          listenWhen: (prev, curr) => curr.navRequest != null && prev.navRequest != curr.navRequest,
+          listener: (context, state) => _handleNavRequest(context, state.navRequest!),
           buildWhen: (prev, curr) =>
               prev.step != curr.step ||
               prev.isAuthLoading != curr.isAuthLoading ||
@@ -473,8 +490,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
               prev.interestsData.selected.length != curr.interestsData.selected.length ||
               prev.starterPackData.creators.length != curr.starterPackData.creators.length ||
               prev.starterPackData.selectedEmails.length != curr.starterPackData.selectedEmails.length ||
-              prev.wallpaperData.status != curr.wallpaperData.status ||
-              prev.wallpaperData.wallpaper?.thumbnailUrl != curr.wallpaperData.wallpaper?.thumbnailUrl ||
+              prev.wallpaperData != curr.wallpaperData ||
               prev.aiData != curr.aiData,
           builder: (context, state) {
             final bool welcome = state.step == OnboardingV2Step.auth;
@@ -675,7 +691,7 @@ class _SharedOverlayState extends State<_SharedOverlay> {
 
   Future<void> _computeWallpaperHeadlineColor(String thumbnailUrl) async {
     final brightness = await wallpaperBrightness(thumbnailUrl);
-    if (brightness == null || !mounted) return;
+    if (brightness == null || !mounted || widget.state.wallpaperData.wallpaper?.thumbnailUrl != thumbnailUrl) return;
     setState(() {
       _wallpaperHeadlineColor = brightness == Brightness.light
           ? OnboardingColors.textPrimary

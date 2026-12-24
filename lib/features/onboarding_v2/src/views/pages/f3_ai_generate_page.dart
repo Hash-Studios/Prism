@@ -119,7 +119,11 @@ class _PromptChip extends StatelessWidget {
               prompt,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 13, color: OnboardingColors.textOnDark),
+              style: const TextStyle(
+                fontFamily: OnboardingTypography.sans,
+                fontSize: 13,
+                color: OnboardingColors.textOnDark,
+              ),
             ),
           ),
         ],
@@ -162,12 +166,16 @@ class _IdlePlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.auto_awesome_rounded, color: OnboardingColors.textOnDark, size: 40),
+            const Icon(Icons.auto_awesome_rounded, color: OnboardingColors.textOnDark, size: 40),
             const SizedBox(height: 12),
             Text(
               context.l10n.onboardingAiGeneratePrompt,
               textAlign: TextAlign.center,
-              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
+              style: const TextStyle(
+                fontFamily: OnboardingTypography.sans,
+                fontSize: 14,
+                color: OnboardingColors.textOnDark,
+              ),
             ),
           ],
         ),
@@ -190,7 +198,11 @@ class _LoadingView extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               context.l10n.onboardingAiGenerating,
-              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
+              style: const TextStyle(
+                fontFamily: OnboardingTypography.sans,
+                fontSize: 14,
+                color: OnboardingColors.textOnDark,
+              ),
             ),
           ],
         ),
@@ -236,7 +248,11 @@ class _FailureView extends StatelessWidget {
             Text(
               context.l10n.onboardingAiGenerateError,
               textAlign: TextAlign.center,
-              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
+              style: const TextStyle(
+                fontFamily: OnboardingTypography.sans,
+                fontSize: 14,
+                color: OnboardingColors.textOnDark,
+              ),
             ),
           ],
         ),

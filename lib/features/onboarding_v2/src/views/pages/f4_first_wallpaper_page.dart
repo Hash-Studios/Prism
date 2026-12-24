@@ -28,7 +28,11 @@ class _F4FirstWallpaperPageState extends State<F4FirstWallpaperPage> {
 
   Future<void> _computeSkipColor(String thumbnailUrl) async {
     final brightness = await wallpaperBrightness(thumbnailUrl);
-    if (brightness == null || !mounted) return;
+    if (brightness == null ||
+        !mounted ||
+        context.read<OnboardingV2Bloc>().state.wallpaperData.wallpaper?.thumbnailUrl != thumbnailUrl) {
+      return;
+    }
     setState(() {
       _skipColor = brightness == Brightness.light ? OnboardingColors.textPrimary : OnboardingColors.textOnDark;
     });

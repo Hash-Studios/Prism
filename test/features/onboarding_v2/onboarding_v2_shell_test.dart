@@ -15,6 +15,7 @@ import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/onboarding_v2/src/utils/waiting_link.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
@@ -102,7 +103,12 @@ void main() {
     await getIt.reset();
   });
 
-  Future<void> pumpShell(WidgetTester tester, OnboardingV2State initial, {Locale locale = const Locale('en')}) async {
+  Future<void> pumpShell(
+    WidgetTester tester,
+    OnboardingV2State initial, {
+    Locale locale = const Locale('en'),
+    Future<WaitingLink?> Function(DeepLinkActionEntity? action)? resolveLink,
+  }) async {
     tester.view.physicalSize = const Size(393, 852);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -112,7 +118,7 @@ void main() {
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const OnboardingV2Shell(),
+        home: OnboardingV2Shell(resolveLink: resolveLink),
       ),
     );
     await tester.pump(const Duration(seconds: 1));
@@ -251,9 +257,9 @@ void main() {
 
     testWidgets('localizes the generated style on F4', (tester) async {
       final state = wallpaperStep().copyWith(
-        wallpaperData: OnboardingWallpaperData(
+        wallpaperData: const OnboardingWallpaperData(
           status: FirstWallpaperStatus.idle,
-          wallpaper: const OnboardingWallpaperVm(
+          wallpaper: OnboardingWallpaperVm(
             fullUrl: 'generated-image',
             thumbnailUrl: '',
             sourceCategory: 'Abstract',
@@ -452,6 +458,50 @@ void main() {
     verify(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued())).called(1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('disposing the shell during the AI hold cancels the timer cleanly', (tester) async {
+    final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
+    await pumpShell(tester, aiStep);
+    await emit(tester, aiStep.copyWith(aiData: aiStep.aiData.copyWith(status: AiGenerateStatus.success)));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    verifyNever(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued()));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('tapping the CTA during the AI hold does not start a second generation', (tester) async {
+    final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
+    final succeeded = aiStep.copyWith(aiData: aiStep.aiData.copyWith(status: AiGenerateStatus.success));
+    await pumpShell(tester, aiStep);
+    when(() => bloc.state).thenReturn(succeeded);
+    await emit(tester, succeeded);
+
+    await tester.tap(find.text('Generate my wallpaper'));
+    await tester.pump();
+    verifyNever(
+      () => bloc.add(
+        any(that: isA<OnboardingV2Event>().having((e) => e.toString(), 'event', contains('aiGenerationRequested'))),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('leaving and re-entering AI step cancels the previous hold timer', (tester) async {
+    final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
+    final succeeded = aiStep.copyWith(aiData: aiStep.aiData.copyWith(status: AiGenerateStatus.success));
+    await pumpShell(tester, aiStep);
+    when(() => bloc.state).thenReturn(succeeded);
+    await emit(tester, succeeded);
+
+    final interests = succeeded.copyWith(step: OnboardingV2Step.interests);
+    when(() => bloc.state).thenReturn(interests);
+    await emit(tester, interests);
+    when(() => bloc.state).thenReturn(succeeded);
+    await emit(tester, succeeded);
+
+    await tester.pump(const Duration(seconds: 2));
+    verifyNever(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued()));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   group('a link that waits', () {
     const wall = ShareLinkIntent(
       wallId: 'wall1',
@@ -492,10 +542,49 @@ void main() {
       DeepLinkStartupGate.waitingLink.value = wall;
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.wallpaper_rounded), findsOneWidget);
+      verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true))).called(1);
 
+      // Even if the bloc has not yet reflected linkWaiting == true in state, clearing still dispatches waiting: false.
       DeepLinkStartupGate.waitingLink.value = null;
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+      verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: false))).called(1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a short link that resolves late shows the banner, and a stale resolution after clear is ignored', (
+      tester,
+    ) async {
+      const shortLink = ShortCodeIntent(code: 'abc123', rawUri: 'https://prismwalls.com/l/abc123');
+      final firstResolve = Completer<WaitingLink?>();
+      final secondResolve = Completer<WaitingLink?>();
+      var calls = 0;
+      await pumpShell(
+        tester,
+        OnboardingV2State.initial(),
+        resolveLink: (action) {
+          if (action == null) return Future<WaitingLink?>.value();
+          calls++;
+          return calls == 1 ? firstResolve.future : secondResolve.future;
+        },
+      );
+
+      // First short link is cleared before its HTTP call completes.
+      DeepLinkStartupGate.waitingLink.value = shortLink;
+      await tester.pump();
+      DeepLinkStartupGate.waitingLink.value = null;
+      await tester.pump();
+      firstResolve.complete(const WaitingLink(WaitingLinkKind.wallpaper));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+      verifyNever(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true)));
+
+      // Second short link resolves while still active.
+      DeepLinkStartupGate.waitingLink.value = shortLink;
+      await tester.pump();
+      secondResolve.complete(const WaitingLink(WaitingLinkKind.profile));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true))).called(1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 }
