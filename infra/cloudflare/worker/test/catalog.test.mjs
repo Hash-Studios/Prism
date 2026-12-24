@@ -1603,12 +1603,16 @@ test('catalog cached HTML, sitemaps, previews and OG cards emit weak ETags and a
     assert.equal(Number(first.headers.get('content-length')), body.byteLength, path);
 
     const readsBefore = h.state.reads.length;
+    const imagesBefore = h.state.previewCalls.length;
     const revalidated = await h.get(path, DESKTOP_UA, { 'if-none-match': etag });
     assert.equal(revalidated.status, 304, path);
     assert.equal((await revalidated.arrayBuffer()).byteLength, 0, path);
     assert.equal(revalidated.headers.get('etag'), etag, path);
     assert.match(revalidated.headers.get('cache-control') ?? '', /^public, max-age=/, path);
-    assert.equal(h.state.reads.length, readsBefore, `${path} 304 should come from edge cache`);
+    // A preview reads the wall once, so a wall that got a price stops serving. The image still comes from the cache.
+    const gateReads = path.startsWith('/api/catalog/preview/') ? 1 : 0;
+    assert.equal(h.state.reads.length, readsBefore + gateReads, `${path} 304 should come from edge cache`);
+    assert.equal(h.state.previewCalls.length, imagesBefore, `${path} 304 should not fetch the image`);
 
     // Strong-quoted match per RFC 9110 weak comparison and multi-tag list.
     const strongTag = etag.slice(2);
