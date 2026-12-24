@@ -40,7 +40,7 @@ WaitingLink? _named(DeepLinkActionEntity? action) => switch (action) {
   ),
   UserLinkIntent() => const WaitingLink(WaitingLinkKind.profile),
   ReferLinkIntent() => const WaitingLink(WaitingLinkKind.invite),
-  PageLinkIntent(:final path) => switch (DeepLinkRouteCatalog.match(Uri.parse(path))?.target) {
+  PageLinkIntent(:final path) => switch (_pageTarget(path)) {
     DeepLinkPageTarget.wallpaperDetail => const WaitingLink(WaitingLinkKind.wallpaper),
     DeepLinkPageTarget.profile => const WaitingLink(WaitingLinkKind.profile),
     DeepLinkPageTarget.folder || DeepLinkPageTarget.folderInvite => const WaitingLink(WaitingLinkKind.folder),
@@ -49,13 +49,27 @@ WaitingLink? _named(DeepLinkActionEntity? action) => switch (action) {
   _ => null,
 };
 
+DeepLinkPageTarget? _pageTarget(String path) {
+  final Uri? uri = Uri.tryParse(path);
+  return uri == null ? null : DeepLinkRouteCatalog.match(uri)?.target;
+}
+
 /// Anyone can write a link, and this image fills the sign-in page. Only the hosts that serve Prism's walls may.
 bool _isTrustedPreview(WallpaperSource source, String url) {
+  if (url.isEmpty || url != url.trim()) return false;
   final Uri? uri = Uri.tryParse(url);
-  if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) return false;
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      (uri.hasPort && uri.port != 443) ||
+      uri.hasFragment ||
+      !uri.pathSegments.any((segment) => segment.isNotEmpty)) {
+    return false;
+  }
   return switch (source) {
     WallpaperSource.prism => isSafePrismThumbnailUrl(url),
-    WallpaperSource.wallhaven => uri.host == 'wallhaven.cc' || uri.host.endsWith('.wallhaven.cc'),
+    WallpaperSource.wallhaven => const <String>{'th.wallhaven.cc', 'w.wallhaven.cc'}.contains(uri.host),
     WallpaperSource.pexels => uri.host == 'images.pexels.com',
     _ => false,
   };
