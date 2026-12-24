@@ -999,6 +999,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'Podrás enviar regalos cuando tu cuenta tenga 7 días.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Podrás enviar regalos cuando tu cuenta tenga 7 días. En tu caso: $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Respuesta háptica';
 
   @override
@@ -4516,6 +4521,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'No se permite esa descripción.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'No se permite esa descripción. Cámbiala y vuelve a intentarlo. No se usaron monedas.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13376,6 +13385,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get tipSenderTooNew => 'Puedes enviar propinas 7 días después de unirte a Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Puedes enviar propinas 7 días después de unirte a Prism. En tu caso: $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Inicia sesión con una cuenta verificada para enviar propinas.';
 
   @override
@@ -13601,7 +13615,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'Ya tienes Pro, así que este código no es necesario.';
 
   @override
-  String get promoErrorRateLimited => 'Demasiados intentos. Espera una hora y vuelve a intentarlo.';
+  String get promoErrorRateLimited =>
+      'Demasiados intentos desde esta cuenta o red. Puede que tu código aún sirva. Espera una hora y vuelve a intentarlo.';
 
   @override
   String get promoErrorBusy => 'Muchas personas están canjeando códigos ahora mismo. Inténtalo de nuevo en un momento.';
@@ -15777,6 +15792,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Guardado en tu dispositivo';
+
+  @override
+  String get photoWallWatermarked =>
+      'Este fondo tiene una marca de agua de Prism. Los fondos con fotos que crees con Pro no la tienen.';
 
   @override
   String get photoWallStartOver => 'Usar otra foto';

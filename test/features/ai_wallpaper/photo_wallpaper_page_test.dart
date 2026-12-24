@@ -55,6 +55,9 @@ const Map<String, Object?> _successMap = <String, Object?>{
   'watermarked': true,
 };
 
+const String _watermarkNote = 'Free images carry a Prism watermark. Pro removes it.';
+const String _watermarkedResult = 'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.';
+
 const ValueKey<String> _runKey = ValueKey<String>('photo-run');
 const ValueKey<String> _placementKey = ValueKey<String>('photo-placement');
 const ValueKey<String> _compareKey = ValueKey<String>('photo-compare');
@@ -310,6 +313,33 @@ void main() {
     expect(find.text('Upscale · 10 coins'), findsOneWidget);
   });
 
+  testWidgets('a free user reads about the watermark on the first screen of the plan, before paying', (tester) async {
+    await _pumpPage(tester, _Harness());
+    expect(find.text(_watermarkNote), findsNothing);
+    await _pickPhoto(tester);
+
+    expect(tester.getRect(find.text(_watermarkNote)).bottom, lessThan(tester.getRect(find.byKey(_runKey)).top));
+    expect(find.text('Extend · 75 coins'), findsOneWidget);
+  });
+
+  testWidgets('no watermark note when the photo needs no job', (tester) async {
+    await _pumpPage(tester, _Harness(photo: const PhotoSize(1080, 2340)));
+    await _pickPhoto(tester);
+    expect(find.text(_watermarkNote), findsNothing);
+  });
+
+  testWidgets('Pro sees no watermark note before or after a job', (tester) async {
+    final _Harness harness = _Harness()..onCall = (_) async => <String, Object?>{..._successMap, 'watermarked': false};
+    await _pumpPage(tester, harness, isPro: true);
+    await _pickPhoto(tester);
+    expect(find.text(_watermarkNote), findsNothing);
+
+    await tester.tap(find.byKey(_runKey));
+    await _settle(tester);
+    expect(find.text('Before'), findsOneWidget);
+    expect(find.text(_watermarkedResult), findsNothing);
+  });
+
   testWidgets('Pro pays half the extend cost, rounded up', (tester) async {
     await _pumpPage(tester, _Harness(), isPro: true);
     await _pickPhoto(tester);
@@ -539,6 +569,10 @@ void main() {
     expect(find.text('Set as wallpaper'), findsOneWidget);
     expect(find.text('Save to folder'), findsOneWidget);
     expect(find.text('Use another photo'), findsOneWidget);
+    expect(
+      tester.getRect(find.text(_watermarkedResult)).bottom,
+      lessThan(tester.getRect(find.text('Set as wallpaper')).top),
+    );
   });
 
   testWidgets('the Before side shows the photo where the user placed it, with the empty canvas around it', (

@@ -693,6 +693,10 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         const SizedBox(height: PrismSpace.md),
       ],
       PhotoPlanCard(mode: _mode, target: _target, styleLabel: aiStyleLabel(l10n, _style)),
+      if (_mode != null && !_isPro) ...<Widget>[
+        const SizedBox(height: PrismSpace.xs),
+        Text(l10n.economyAiWatermarkNote, style: PrismTextStyles.caption(context)),
+      ],
       const SizedBox(height: PrismSpace.xl),
       if (placement != null) ...<Widget>[
         Row(
@@ -762,8 +766,17 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
           AiDecodedImage(url: done.imageUrl, logicalWidth: box.maxWidth, logicalHeight: box.maxHeight),
     );
     // A job recovered after a restart has no photo to compare with, so it shows the result alone.
-    if (source == null) return <Widget>[PhotoFrame(canvas: done.size, child: after)];
-    return <Widget>[PhotoCompareView(canvas: done.size, before: _preview(source), after: after)];
+    return <Widget>[
+      // Above the picture: below it, the button bar covers the note on most phones.
+      if (done.watermarked) ...<Widget>[
+        Text(l10n.photoWallWatermarked, style: PrismTextStyles.caption(context), textAlign: TextAlign.center),
+        const SizedBox(height: PrismSpace.sm),
+      ],
+      if (source == null)
+        PhotoFrame(canvas: done.size, child: after)
+      else
+        PhotoCompareView(canvas: done.size, before: _preview(source), after: after),
+    ];
   }
 
   List<Widget> _failed(AppLocalizations l10n, PhotoJobFailed failed) => <Widget>[

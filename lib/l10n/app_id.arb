@@ -1311,6 +1311,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Fitur hadiah tersedia setelah akun Anda berusia 7 hari, yaitu {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Umpan balik haptik",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -4046,6 +4048,8 @@
   "economyAiPaymentCheckFailed": "Pembayaran gagal diverifikasi. Koin Anda akan dikembalikan.",
   "economyAiPreparingShare": "Menyiapkan untuk dibagikan",
   "economyAiPromptBlocked": "Prompt itu tidak diizinkan.",
+  "economyAiPromptBlockedNoCoins": "Prompt itu tidak diizinkan. Ubah lalu coba lagi. Tidak ada koin yang terpakai.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Deskripsi terlalu panjang (maks. {maximum} karakter).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -12614,6 +12618,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism, yaitu {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Masuk dengan akun terverifikasi untuk mengirim tip.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -12925,7 +12931,7 @@
   "promoErrorNewUsersOnly": "Kode ini hanya untuk akun baru.",
   "promoErrorPremiumNotOnIos": "Kode Pro tidak berfungsi di iPhone atau iPad. Gunakan kode App Store sebagai gantinya.",
   "promoErrorAlreadyPremium": "Kamu sudah punya Pro, jadi kode ini tidak diperlukan.",
-  "promoErrorRateLimited": "Terlalu banyak percobaan. Tunggu satu jam, lalu coba lagi.",
+  "promoErrorRateLimited": "Terlalu banyak percobaan dari akun atau jaringan ini. Kodemu mungkin masih berlaku. Tunggu satu jam, lalu coba lagi.",
   "promoErrorBusy": "Banyak orang sedang menukarkan kode. Coba lagi sebentar lagi.",
   "promoErrorSignedOut": "Masuk untuk menukarkan kode.",
   "promoErrorNetwork": "Tidak bisa terhubung ke Prism. Periksa koneksimu dan coba lagi.",
@@ -15160,6 +15166,8 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Disimpan ke perangkatmu",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWatermarked": "Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Pakai foto lain",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "Foto ini tidak dapat digunakan. Pilih foto lain.",

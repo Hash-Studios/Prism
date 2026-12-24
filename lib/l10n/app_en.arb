@@ -1195,6 +1195,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Gifts open when your account is 7 days old. For you, that is {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Haptic feedback",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3937,6 +3939,8 @@
   "economyAiPaymentCheckFailed": "Payment check failed. Your coins will be returned.",
   "economyAiPreparingShare": "Preparing share",
   "economyAiPromptBlocked": "That prompt is not allowed.",
+  "economyAiPromptBlockedNoCoins": "That prompt is not allowed. Change it and try again. No coins were used.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Description is too long (max {maximum} characters).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -13025,6 +13029,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "You can send tips 7 days after you join Prism. For you, that is {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Sign in with a verified account to send tips.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13336,7 +13342,7 @@
   "promoErrorNewUsersOnly": "This code is for new accounts only.",
   "promoErrorPremiumNotOnIos": "Pro codes don't work on iPhone or iPad. Use an App Store code instead.",
   "promoErrorAlreadyPremium": "You already have Pro, so this code isn't needed.",
-  "promoErrorRateLimited": "Too many tries. Wait an hour, then try again.",
+  "promoErrorRateLimited": "Too many tries from this account or network. Your code may still work. Wait an hour, then try again.",
   "promoErrorBusy": "Lots of people are redeeming right now. Try again in a moment.",
   "promoErrorSignedOut": "Sign in to redeem a code.",
   "promoErrorNetwork": "Can't reach Prism. Check your connection and try again.",
@@ -15867,6 +15873,8 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Saved to your device",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWatermarked": "This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Use another photo",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "This photo can't be used. Choose another photo.",

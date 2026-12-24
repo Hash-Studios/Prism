@@ -985,6 +985,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'Fitur hadiah tersedia setelah akun Anda berusia 7 hari.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Fitur hadiah tersedia setelah akun Anda berusia 7 hari, yaitu $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Umpan balik haptik';
 
   @override
@@ -4488,6 +4493,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'Prompt itu tidak diizinkan.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'Prompt itu tidak diizinkan. Ubah lalu coba lagi. Tidak ada koin yang terpakai.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13256,6 +13265,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get tipSenderTooNew => 'Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism, yaitu $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Masuk dengan akun terverifikasi untuk mengirim tip.';
 
   @override
@@ -13481,7 +13495,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'Kamu sudah punya Pro, jadi kode ini tidak diperlukan.';
 
   @override
-  String get promoErrorRateLimited => 'Terlalu banyak percobaan. Tunggu satu jam, lalu coba lagi.';
+  String get promoErrorRateLimited =>
+      'Terlalu banyak percobaan dari akun atau jaringan ini. Kodemu mungkin masih berlaku. Tunggu satu jam, lalu coba lagi.';
 
   @override
   String get promoErrorBusy => 'Banyak orang sedang menukarkan kode. Coba lagi sebentar lagi.';
@@ -15638,6 +15653,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Disimpan ke perangkatmu';
+
+  @override
+  String get photoWallWatermarked =>
+      'Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.';
 
   @override
   String get photoWallStartOver => 'Pakai foto lain';
