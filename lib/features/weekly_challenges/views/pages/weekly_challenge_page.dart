@@ -6,6 +6,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/share/share_card.dart';
@@ -17,6 +18,9 @@ import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
+import 'package:Prism/features/wallpaper_upload/views/widgets/upload_limits_note.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -58,6 +62,8 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
 
   Timer? _closeTimer;
   bool _picking = false;
+  int _serverUsed = 0;
+  int get _remainingFree => UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _serverUsed);
   String? _winnerViewed;
   List<WeeklyChallenge>? _cachedLastWeekPast;
   String? _cachedLastWeekCurrentId;
@@ -67,6 +73,13 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_cubit.load(widget.challengeId));
+    unawaited(_loadLimits());
+  }
+
+  Future<void> _loadLimits() async {
+    if (app_state.prismUser.premium) return;
+    final UploadLimits? limits = await UploadLimits.load();
+    if (mounted && limits != null) setState(() => _serverUsed = limits.weeklyUsed);
   }
 
   @override
@@ -81,7 +94,9 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_cubit.load(widget.challengeId));
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(_cubit.load(widget.challengeId));
+    unawaited(_loadLimits());
   }
 
   @override
@@ -97,7 +112,9 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
     toasts.info(context.l10n.challengeSignIn);
     unawaited(
       googleSignInPopUp(context, () {
-        if (mounted) unawaited(_cubit.load(widget.challengeId));
+        if (!mounted) return;
+        unawaited(_cubit.load(widget.challengeId));
+        unawaited(_loadLimits());
       }),
     );
     return false;
@@ -123,7 +140,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
     }
     final int limit = uploadPickLimit(
       isPremium: app_state.prismUser.premium,
-      remainingFree: UploadQuota.remainingFreeUploadsThisWeek(),
+      remainingFree: _remainingFree,
     ).clamp(0, remainingEntries);
     if (limit < 1) {
       unawaited(
@@ -132,6 +149,16 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
         ),
       );
       toasts.error(context.l10n.wallpaperUploadFreeQuotaMessage(UploadQuota.freeUploadsPerWeek));
+      _picking = true;
+      try {
+        await PaywallOrchestrator.instance.present(
+          placement: PaywallPlacement.uploadLimitReached,
+          source: 'challenge_upload_limit_reached',
+        );
+      } finally {
+        _picking = false;
+      }
+      if (mounted) setState(() {});
       return;
     }
     _picking = true;
@@ -146,9 +173,13 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
       }
       if (!mounted || picked.isEmpty) return;
       final files = picked.take(limit).map((row) => File(row.path)).toList();
-      final batch = UploadBatch(files, challengeSeed: challenge.seed);
+      final batch = UploadBatch(files, challengeSeed: challenge.seed)
+        ..keepUnsent(UploadDraftStore(), app_state.prismUser.id);
       await context.router.push(UploadWallRoute(image: files.first, batch: batch, challengeSeed: challenge.seed));
-      if (mounted) unawaited(_cubit.load(widget.challengeId));
+      if (mounted) {
+        unawaited(_cubit.load(widget.challengeId));
+        unawaited(_loadLimits());
+      }
     } catch (_) {
       if (mounted) toasts.error(context.l10n.challengeError);
     } finally {
@@ -248,7 +279,10 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                     : context.l10n.challengeError,
                 actionLabel: context.l10n.challengeRetry,
                 actionVariant: PrismButtonVariant.tonal,
-                onAction: () => _cubit.load(widget.challengeId),
+                onAction: () {
+                  unawaited(_cubit.load(widget.challengeId));
+                  unawaited(_loadLimits());
+                },
               );
             }
             final challenge = detail.challenge;
@@ -256,7 +290,10 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             final l10n = context.l10n;
             final pastRows = state.past.where((row) => row.id != challenge.id).toList(growable: false);
             return PrismRefresh(
-              onRefresh: () => _cubit.load(widget.challengeId),
+              onRefresh: () {
+                unawaited(_loadLimits());
+                return _cubit.load(widget.challengeId);
+              },
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xl),
@@ -271,7 +308,13 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                   const SizedBox(height: PrismSpace.md),
                   if (open) ...[
                     if (detail.myEntryCount >= _maxChallengeEntries)
-                      Text(l10n.challengeLimit, style: PrismTextStyles.body(context)),
+                      Text(l10n.challengeLimit, style: PrismTextStyles.body(context))
+                    else if (detail.myEntryCount > 0)
+                      Text(
+                        l10n.challengePlacesUsed(detail.myEntryCount, _maxChallengeEntries),
+                        style: PrismTextStyles.body(context),
+                      ),
+                    if (detail.myEntryCount > 0) const SizedBox(height: PrismSpace.sm),
                     Row(
                       children: [
                         Expanded(
@@ -310,12 +353,22 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                                       return;
                                     }
                                     await context.router.push(AiTabRoute(challengeSeed: challenge.seed));
-                                    if (mounted) unawaited(_cubit.load(widget.challengeId));
+                                    if (!mounted) return;
+                                    unawaited(_cubit.load(widget.challengeId));
+                                    unawaited(_loadLimits());
                                   },
                           ),
                         ),
                       ],
                     ),
+                    if (detail.myEntryCount < _maxChallengeEntries) ...[
+                      const SizedBox(height: PrismSpace.sm),
+                      UploadLimitsNote(
+                        remainingFree: app_state.prismUser.loggedIn && !app_state.prismUser.premium
+                            ? _remainingFree
+                            : null,
+                      ),
+                    ],
                   ] else
                     Text(switch (challenge.state) {
                       ChallengeState.votingClosed || ChallengeState.open => l10n.challengeWaiting,

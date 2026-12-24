@@ -10079,6 +10079,51 @@ class AppLocalizationsDe extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'Gespeichertes Hintergrundbild weiter bearbeiten';
 
   @override
+  String get wallpaperUploadResumeBatch => 'Stapel fortsetzen';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Fotos noch nicht gesendet',
+      one: '$countString Foto noch nicht gesendet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Die nächsten $countString Fotos bleiben gespeichert. Setze sie über „Erstellen“ fort.',
+      one: 'Das nächste Foto bleibt gespeichert. Setze es über „Erstellen“ fort.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString wartende Fotos sind nicht gespeichert. Wenn du gehst, musst du sie neu auswählen.',
+      one: '$countString wartendes Foto ist nicht gespeichert. Wenn du gehst, musst du es neu auswählen.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'Kontrast';
 
   @override
@@ -10198,6 +10243,14 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'Lade nur eigene, hochwertige Hintergrundbilder hoch. Lade keine Inhalte aus anderen Apps hoch.';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'Jedes Foto darf bis zu $mb MB groß sein.';
+  }
+
+  @override
+  String get uploadQuotaResetNote => 'Kostenlose Uploads gibt es wieder am Montag. Prism Pro hat kein Wochenlimit.';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'Bild und kleinere Vorschau werden vorbereitet';
@@ -12371,6 +12424,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der Upload wird aus der Prüfung entfernt und seine hochgeladenen Dateien werden gelöscht.';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'Du bekommst diesen wöchentlichen Upload zurück.';
+
+  @override
   String get wallUploadWithdrawn => 'Upload zurückgezogen';
 
   @override
@@ -12384,7 +12440,23 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get wallResubmitLimit =>
-      'Für dieses Hintergrundbild wurden bereits drei verknüpfte erneute Einreichungen erreicht.';
+      'Du hast dieses Hintergrundbild schon 3 Mal erneut eingereicht. Lade stattdessen ein neues hoch.';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Versuch $attemptString von $totalString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'Keine Versuche mehr';
+
+  @override
+  String get wallResubmitUploadNew => 'Neues Hintergrundbild hochladen';
 
   @override
   String get wallResubmitUnsupported =>
@@ -12719,7 +12791,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get challengeTitle => 'Wochen-Challenge';
 
   @override
-  String get challengeRules => 'Bis zu 3 Beiträge, die vor der Anzeige geprüft werden.';
+  String get challengeRules =>
+      'Bis zu 3 Beiträge, die vor der Anzeige geprüft werden. Abgelehnte oder zurückgezogene Beiträge zählen mit.';
 
   @override
   String challengeVotingRules(String date) {
@@ -12879,6 +12952,16 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get challengeLimit => 'Du hast 3 Wallpaper für diese Challenge eingereicht.';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Du hast $usedString von $totalString Beiträgen genutzt.';
+  }
 
   @override
   String get challengeRetry => 'Erneut versuchen';

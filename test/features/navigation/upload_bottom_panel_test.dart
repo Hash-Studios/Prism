@@ -13,6 +13,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
+import 'package:Prism/features/wallpaper_upload/biz/upload_session.dart';
 import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -116,6 +117,19 @@ class _ObservedUploadDraftStore extends UploadDraftStore {
 class _EmptyUploadDraftStore extends UploadDraftStore {
   @override
   Future<UploadDraft?> latestForOwner(String owner) async => null;
+
+  @override
+  Future<List<UploadDraft>> latestBatchForOwner(String owner) async => const <UploadDraft>[];
+
+  @override
+  Future<UploadDraft> save({
+    required String owner,
+    required String draftId,
+    required File selectedFile,
+    required SubmissionMetadata metadata,
+    UploadSession? session,
+    int creatorPrice = 0,
+  }) async => throw const UploadDraftLimitException('This fake stores nothing.');
 }
 
 void main() {

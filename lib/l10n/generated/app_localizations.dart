@@ -15715,6 +15715,30 @@ abstract class AppLocalizations {
   /// **'Continue editing your saved wallpaper'**
   String get wallpaperUploadContinueDraft;
 
+  /// Create sheet row that reopens a batch of photos picked together.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume your batch'**
+  String get wallpaperUploadResumeBatch;
+
+  /// How many photos of a saved batch were not submitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} photo not sent yet} other{{count} photos not sent yet}}'**
+  String wallpaperUploadBatchWaiting(int count);
+
+  /// Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{The next photo stays saved. Resume it from Create.} other{The next {count} photos stay saved. Resume them from Create.}}'**
+  String wallpaperUploadBatchKept(int count);
+
+  /// Exit warning: the waiting photos of the batch could not be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} waiting photo is not saved. If you leave, you have to pick it again.} other{{count} waiting photos are not saved. If you leave, you have to pick them again.}}'**
+  String wallpaperUploadBatchLost(int count);
+
   /// Label for the contrast adjustment slider.
   ///
   /// In en, this message translates to:
@@ -15912,6 +15936,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only upload original, high-quality wallpapers. Do not upload content from other apps.'**
   String get wallpaperUploadOriginalContentGuideline;
+
+  /// Largest photo file the upload accepts, shown before the user picks one.
+  ///
+  /// In en, this message translates to:
+  /// **'Each photo can be up to {mb} MB.'**
+  String uploadPhotoSizeLimit(int mb);
+
+  /// Shown when no free uploads are left this week.
+  ///
+  /// In en, this message translates to:
+  /// **'Free uploads come back on Monday. Prism Pro has no weekly limit.'**
+  String get uploadQuotaResetNote;
 
   /// Active upload check while image files are prepared.
   ///
@@ -19477,6 +19513,12 @@ abstract class AppLocalizations {
   /// **'This removes the upload from review and deletes its uploaded files.'**
   String get wallUploadWithdrawBody;
 
+  /// Added to the withdraw question when the weekly free upload is returned.
+  ///
+  /// In en, this message translates to:
+  /// **'You get this weekly upload back.'**
+  String get wallUploadWithdrawSlotBack;
+
   /// No description provided for @wallUploadWithdrawn.
   ///
   /// In en, this message translates to:
@@ -19504,8 +19546,26 @@ abstract class AppLocalizations {
   /// No description provided for @wallResubmitLimit.
   ///
   /// In en, this message translates to:
-  /// **'This wallpaper has reached its three linked resubmissions.'**
+  /// **'You already sent this wallpaper again 3 times. Upload a new wallpaper instead.'**
   String get wallResubmitLimit;
+
+  /// Which resubmission of a rejected wallpaper this is.
+  ///
+  /// In en, this message translates to:
+  /// **'Attempt {attempt} of {total}'**
+  String wallResubmitAttempt(int attempt, int total);
+
+  /// Title when a rejected wallpaper cannot be resubmitted again.
+  ///
+  /// In en, this message translates to:
+  /// **'No attempts left'**
+  String get wallResubmitNoneLeft;
+
+  /// Button that opens the upload sheet after the last resubmission.
+  ///
+  /// In en, this message translates to:
+  /// **'Upload a new wallpaper'**
+  String get wallResubmitUploadNew;
 
   /// No description provided for @wallResubmitUnsupported.
   ///
@@ -20092,7 +20152,7 @@ abstract class AppLocalizations {
   /// No description provided for @challengeRules.
   ///
   /// In en, this message translates to:
-  /// **'Up to 3 entries, each reviewed before appearing.'**
+  /// **'Up to 3 entries, each reviewed before appearing. Rejected or withdrawn entries still count.'**
   String get challengeRules;
 
   /// No description provided for @challengeVotingRules.
@@ -20352,6 +20412,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You have entered 3 wallpapers in this challenge.'**
   String get challengeLimit;
+
+  /// How many of the allowed challenge entries this user has used.
+  ///
+  /// In en, this message translates to:
+  /// **'You have used {used} of {total} entries.'**
+  String challengePlacesUsed(int used, int total);
 
   /// No description provided for @challengeRetry.
   ///

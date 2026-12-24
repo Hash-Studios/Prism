@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:Prism/core/purchases/upload_quota.dart';
+import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
 
 /// Most images one Prism Pro batch can hold.
 const int maxProBatchSize = 10;
@@ -19,6 +23,28 @@ class UploadBatch {
       files = List<File>.unmodifiable(files),
       outcomes = List<UploadItemOutcome>.filled(files.length, UploadItemOutcome.pending);
 
+  /// Reopens saved photos. They are copied first, because the editor writes into the file it opens.
+  static Future<UploadBatch> resume(List<UploadDraft> drafts, UploadDraftStore store) async {
+    final Directory folder = await Directory.systemTemp.createTemp('upload_batch');
+    final SubmissionMetadata metadata = drafts.first.metadata;
+    final UploadBatch batch = UploadBatch(
+      <File>[
+        for (final UploadDraft draft in drafts)
+          await draft.file.copy('${folder.path}/${draft.file.uri.pathSegments.last}'),
+      ],
+      challengeSeed: metadata.challengeId.isEmpty
+          ? null
+          : ChallengeSeed(id: metadata.challengeId, theme: metadata.challengeTheme),
+    );
+    batch
+      .._store = store
+      .._owner = drafts.first.owner;
+    for (final (int i, UploadDraft draft) in drafts.indexed) {
+      batch._savedIds[i] = draft.draftId;
+    }
+    return batch;
+  }
+
   final List<File> files;
   ChallengeSeed? challengeSeed;
   final List<UploadItemOutcome> outcomes;
@@ -27,6 +53,66 @@ class UploadBatch {
   /// The release time of the last submitted wall, so a set picked together can go live together.
   DateTime? releaseAt;
   int index = 0;
+
+  late final List<String?> _savedIds = List<String?>.filled(total, null);
+  late UploadDraftStore _store;
+  String _owner = '';
+  Future<void> _storeWork = Future<void>.value();
+
+  /// Saves the photos on this device, so an app close does not lose the ones that wait. The draft store has a size cap,
+  /// so a photo can stay unsaved: [waiting] tells how many.
+  void keepUnsent(UploadDraftStore store, String owner) {
+    if (!isMulti) return;
+    _store = store;
+    _owner = owner;
+    final int batchKey = DateTime.now().microsecondsSinceEpoch;
+    final SubmissionMetadata metadata = SubmissionMetadata(
+      challengeId: challengeSeed?.id ?? '',
+      challengeTheme: challengeSeed?.theme ?? '',
+    );
+    for (final (int i, File file) in files.indexed) {
+      _queue(() async {
+        final String id = UploadDraftStore.idForBatch(batchKey, i);
+        await store.save(owner: owner, draftId: id, selectedFile: file, metadata: metadata);
+        _savedIds[i] = id;
+      });
+    }
+  }
+
+  /// The upload screen now holds the current photo, or it is finished, so its waiting copy goes.
+  Future<void> releaseCurrent() {
+    final int done = index;
+    return _queue(() => _discardSaved(done));
+  }
+
+  /// Throws away every photo that still waits.
+  Future<void> discardUnsent() {
+    final int first = index;
+    return _queue(() async {
+      for (int i = first; i < total; i++) {
+        await _discardSaved(i);
+      }
+    });
+  }
+
+  /// How many photos from [from] on are saved on this device, and how many would be lost.
+  Future<({int saved, int lost})> waiting({required int from}) async {
+    await _storeWork;
+    final int saved = _savedIds.skip(from).whereType<String>().length;
+    return (saved: saved, lost: total - from - saved);
+  }
+
+  Future<void> _discardSaved(int i) async {
+    final String? id = _savedIds[i];
+    if (id == null) return;
+    await _store.discard(owner: _owner, draftId: id);
+    _savedIds[i] = null;
+  }
+
+  Future<void> _queue(Future<void> Function() work) =>
+      _storeWork = _storeWork.then((_) => work()).catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not update the saved batch', tag: 'Upload', error: error, stackTrace: stackTrace);
+      });
 
   int get total => files.length;
   int get position => index + 1;
@@ -40,6 +126,12 @@ class UploadBatch {
   void advance() {
     if (hasNext) index++;
   }
+
+  /// What happens to the waiting photos when the person leaves. Empty when none wait.
+  static String leaveNote(AppLocalizations l10n, ({int saved, int lost}) waiting) => <String>[
+    if (waiting.saved > 0) l10n.wallpaperUploadBatchKept(waiting.saved),
+    if (waiting.lost > 0) l10n.wallpaperUploadBatchLost(waiting.lost),
+  ].join(' ');
 
   String summary(AppLocalizations l10n) {
     final int notSent = total - submittedCount;

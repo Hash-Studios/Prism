@@ -26,6 +26,11 @@ class UploadDraftStore {
   static final Map<String, int> _ownerGenerations = <String, int>{};
   int _fileSequence = 0;
 
+  /// Photos of a batch that wait for their turn. The part after the prefix is the batch, then the place in it.
+  static const String _batchPrefix = 'batch_';
+
+  static String idForBatch(int batchKey, int index) => '$_batchPrefix${batchKey}_${index.toString().padLeft(3, '0')}';
+
   static String idForBytes(List<int> bytes) => sha256.convert(bytes).toString();
 
   Future<UploadDraft> save({
@@ -80,7 +85,10 @@ class UploadDraftStore {
       final List<MapEntry<String, Map<String, Object?>>> owned = records.entries
           .where(
             (entry) =>
-                entry.key.startsWith(prefix) && entry.value['owner'] == owner && entry.value['draftId'] is String,
+                entry.key.startsWith(prefix) &&
+                entry.value['owner'] == owner &&
+                entry.value['draftId'] is String &&
+                !(entry.value['draftId']! as String).startsWith(_batchPrefix),
           )
           .toList(growable: false);
       owned.sort((a, b) => (b.value['savedAtUtc'] as String? ?? '').compareTo(a.value['savedAtUtc'] as String? ?? ''));
@@ -101,6 +109,29 @@ class UploadDraftStore {
       }
       return null;
     });
+  }
+
+  /// The waiting photos of the newest saved batch, in the order they were picked.
+  Future<List<UploadDraft>> latestBatchForOwner(String owner) async {
+    if (owner.isEmpty) return const <UploadDraft>[];
+    final List<String> ids = await _serialize(() async {
+      await _repairFiles(owner: owner);
+      final Map<String, Map<String, Object?>> records = await _store.readAll();
+      return <String>[
+        for (final Map<String, Object?> record in records.values)
+          if (record case {
+            'owner': final String recordOwner,
+            'draftId': final String id,
+          } when recordOwner == owner && id.startsWith(_batchPrefix))
+            id,
+      ]..sort();
+    });
+    if (ids.isEmpty) return const <UploadDraft>[];
+    final String newest = ids.last.substring(0, ids.last.lastIndexOf('_') + 1);
+    return <UploadDraft>[
+      for (final String id in ids.where((String id) => id.startsWith(newest)))
+        if (await read(owner: owner, draftId: id) case final UploadDraft draft) draft,
+    ];
   }
 
   Future<void> discard({required String owner, required String draftId}) => _serialize(() async {

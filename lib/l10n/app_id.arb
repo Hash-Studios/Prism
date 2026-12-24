@@ -9607,6 +9607,40 @@
   "@wallpaperUploadContinueDraft": {
     "description": "Subtitle for resuming a saved wallpaper upload."
   },
+  "wallpaperUploadResumeBatch": "Lanjutkan kumpulan foto",
+  "@wallpaperUploadResumeBatch": {
+    "description": "Create sheet row that reopens a batch of photos picked together."
+  },
+  "wallpaperUploadBatchWaiting": "{count, plural, other{{count} foto belum dikirim}}",
+  "@wallpaperUploadBatchWaiting": {
+    "description": "How many photos of a saved batch were not submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchKept": "{count, plural, other{{count} foto berikutnya tetap tersimpan. Lanjutkan dari Buat.}}",
+  "@wallpaperUploadBatchKept": {
+    "description": "Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchLost": "{count, plural, other{{count} foto yang menunggu tidak tersimpan. Jika keluar, Anda harus memilihnya lagi.}}",
+  "@wallpaperUploadBatchLost": {
+    "description": "Exit warning: the waiting photos of the batch could not be saved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "wallpaperUploadContrast": "Kontras",
   "@wallpaperUploadContrast": {
     "description": "Label for the contrast adjustment slider."
@@ -9760,6 +9794,19 @@
   "wallpaperUploadOriginalContentGuideline": "Unggah hanya wallpaper orisinal berkualitas tinggi. Jangan unggah konten dari aplikasi lain.",
   "@wallpaperUploadOriginalContentGuideline": {
     "description": "Guideline shown before a user submits a wallpaper upload."
+  },
+  "uploadPhotoSizeLimit": "Ukuran setiap foto maksimal {mb} MB.",
+  "@uploadPhotoSizeLimit": {
+    "description": "Largest photo file the upload accepts, shown before the user picks one.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "uploadQuotaResetNote": "Unggahan gratis tersedia lagi pada hari Senin. Prism Pro tidak memiliki batas mingguan.",
+  "@uploadQuotaResetNote": {
+    "description": "Shown when no free uploads are left this week."
   },
   "wallpaperUploadPrepareCheckActive": "Menyiapkan gambar dan pratinjau berukuran lebih kecil",
   "@wallpaperUploadPrepareCheckActive": {
@@ -11753,11 +11800,37 @@
   "wallUploadWithdraw": "Tarik unggahan",
   "wallUploadWithdrawTitle": "Tarik unggahan ini?",
   "wallUploadWithdrawBody": "Tindakan ini menghapus unggahan dari peninjauan dan menghapus file yang diunggah.",
+  "wallUploadWithdrawSlotBack": "Jatah unggahan mingguan ini akan dikembalikan.",
+  "@wallUploadWithdrawSlotBack": {
+    "description": "Added to the withdraw question when the weekly free upload is returned."
+  },
   "wallUploadWithdrawn": "Unggahan ditarik",
   "wallUploadDeleteHistory": "Hapus dari riwayat",
   "wallMetadataInvalid": "Periksa teks dan tag, lalu coba lagi.",
   "wallUploadOwnerChanged": "Akun Anda berubah. Buka unggahan ini lagi.",
-  "wallResubmitLimit": "Wallpaper ini telah mencapai tiga pengiriman ulang yang ditautkan.",
+  "wallResubmitLimit": "Anda sudah mengirim ulang wallpaper ini 3 kali. Unggah wallpaper baru.",
+  "wallResubmitAttempt": "Percobaan {attempt} dari {total}",
+  "@wallResubmitAttempt": {
+    "description": "Which resubmission of a rejected wallpaper this is.",
+    "placeholders": {
+      "attempt": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallResubmitNoneLeft": "Tidak ada percobaan tersisa",
+  "@wallResubmitNoneLeft": {
+    "description": "Title when a rejected wallpaper cannot be resubmitted again."
+  },
+  "wallResubmitUploadNew": "Unggah wallpaper baru",
+  "@wallResubmitUploadNew": {
+    "description": "Button that opens the upload sheet after the last resubmission."
+  },
   "wallResubmitUnsupported": "Pilih lagi gambar aslinya. Detail sumber AI tidak dapat digunakan kembali.",
   "wallResubmitUnavailable": "Tidak dapat memuat unggahan yang ditolak ini. Coba lagi.",
   "wallMetadataEditDetails": "Edit detail",
@@ -11947,7 +12020,7 @@
     }
   },
   "challengeTitle": "Tantangan mingguan",
-  "challengeRules": "Maksimal 3 karya, ditinjau sebelum ditampilkan.",
+  "challengeRules": "Maksimal 3 karya, ditinjau sebelum ditampilkan. Karya yang ditolak atau ditarik tetap dihitung.",
   "challengeVotingRules": "Pilih karya kreator lain hingga {date}.",
   "@challengeVotingRules": {
     "placeholders": {
@@ -12043,6 +12116,20 @@
   "challengeVoteError": "Suara tidak dapat disimpan. Coba lagi.",
   "challengeSignIn": "Masuk untuk ikut atau memilih.",
   "challengeLimit": "Anda telah mengirim 3 wallpaper untuk tantangan ini.",
+  "challengePlacesUsed": "Anda sudah memakai {used} dari {total} karya.",
+  "@challengePlacesUsed": {
+    "description": "How many of the allowed challenge entries this user has used.",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "challengeRetry": "Coba lagi",
   "challengeOwnEntry": "Anda tidak dapat memilih karya sendiri.",
   "challengeDailyLimit": "Batas suara harian telah tercapai.",

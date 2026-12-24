@@ -16,6 +16,8 @@ import 'package:Prism/features/wallpaper_upload/biz/live_upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
 import 'package:Prism/features/wallpaper_upload/data/live_video_preparer.dart';
 import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
+import 'package:Prism/features/wallpaper_upload/views/widgets/upload_limits_note.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -39,19 +41,34 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
   final ImagePicker _picker = ImagePicker();
   late final UploadDraftStore _draftStore = widget.draftStoreForTesting ?? UploadDraftStore();
   UploadDraft? _latestDraft;
+  List<UploadDraft> _batchDrafts = const <UploadDraft>[];
   late String _latestDraftOwner = _draftOwner;
   int _draftLookupGeneration = 0;
   bool _picking = false;
+  int _serverUsed = 0;
+
+  int get _remainingFree => UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _serverUsed);
 
   String get _draftOwner => app_state.prismUser.loggedIn && app_state.prismUser.id.trim().isNotEmpty
       ? app_state.prismUser.id
       : UploadDraftStore.guestOwner;
   UploadDraft? get _visibleDraft => _latestDraftOwner == _draftOwner ? _latestDraft : null;
+  List<UploadDraft> get _visibleBatch => _latestDraftOwner == _draftOwner ? _batchDrafts : const <UploadDraft>[];
 
   @override
   void initState() {
     super.initState();
     _loadLatestDraft();
+    _loadLimits();
+  }
+
+  Future<void> _loadLimits() async {
+    if (app_state.prismUser.premium) return;
+    final String uid = app_state.prismUser.id;
+    final UploadLimits? limits = await UploadLimits.load();
+    if (mounted && limits != null && app_state.prismUser.id == uid && !app_state.prismUser.premium) {
+      setState(() => _serverUsed = limits.weeklyUsed);
+    }
   }
 
   Future<void> _loadLatestDraft({String? ownerOverride}) async {
@@ -64,6 +81,9 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
         _latestDraftOwner = owner;
         _latestDraft = draft?.owner == owner ? draft : null;
       });
+      final List<UploadDraft> batch = await _draftStore.latestBatchForOwner(owner);
+      if (!mounted || generation != _draftLookupGeneration || owner != _draftOwner) return;
+      if (batch.isNotEmpty || _batchDrafts.isNotEmpty) setState(() => _batchDrafts = batch);
     } catch (error, stackTrace) {
       logger.w('Could not restore upload draft entry', error: error, stackTrace: stackTrace);
     }
@@ -81,11 +101,27 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     router.push(UploadWallRoute(image: draft.file, resumedDraft: draft));
   }
 
+  Future<void> _resumeBatch() async {
+    final String owner = _draftOwner;
+    final List<UploadDraft> drafts = _visibleBatch;
+    if (_picking || drafts.isEmpty || drafts.first.owner != owner) return;
+    _picking = true;
+    try {
+      final UploadBatch batch = await UploadBatch.resume(drafts, _draftStore);
+      if (!mounted || owner != _draftOwner) return;
+      final router = context.router;
+      Navigator.pop(context);
+      router.push(EditWallRoute(image: batch.current, batch: batch));
+    } on FileSystemException catch (error, stackTrace) {
+      logger.w('Could not reopen the saved batch', error: error, stackTrace: stackTrace);
+      if (mounted) await _loadLatestDraft();
+    } finally {
+      _picking = false;
+    }
+  }
+
   Future<void> _pickWallpaperImage() async {
-    final int limit = uploadPickLimit(
-      isPremium: app_state.prismUser.premium,
-      remainingFree: UploadQuota.remainingFreeUploadsThisWeek(),
-    );
+    final int limit = uploadPickLimit(isPremium: app_state.prismUser.premium, remainingFree: _remainingFree);
     final List<XFile> picked = await _picker.pickMultiImage(limit: limit);
     if (!mounted || picked.isEmpty) {
       return;
@@ -93,7 +129,9 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     final List<File> wallpapers = picked.take(limit).map((file) => File(file.path)).toList();
     final router = context.router;
     Navigator.pop(context);
-    router.push(EditWallRoute(image: wallpapers.first, batch: wallpapers.length > 1 ? UploadBatch(wallpapers) : null));
+    final UploadBatch? batch = wallpapers.length > 1 ? UploadBatch(wallpapers) : null;
+    batch?.keepUnsent(_draftStore, _draftOwner);
+    router.push(EditWallRoute(image: wallpapers.first, batch: batch));
   }
 
   Future<void> _pickLiveVideo() async {
@@ -174,27 +212,32 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
 
   Future<void> _onWallpaperTap(WallKind kind) async {
     if (_picking) return;
+    final bool wasSignedIn = app_state.prismUser.loggedIn;
     if (!await requireSignedInAction(context, triggerSource: 'upload_panel') || !mounted) return;
-    analytics.track(
-      const UploadActionSelectedEvent(
-        action: AnalyticsActionValue.uploadWallpaperSelected,
-        entrypoint: EntryPointValue.bottomNav,
-      ),
-    );
-    if (!app_state.prismUser.premium && !UploadQuota.hasFreeUploadQuotaRemaining()) {
-      toasts.error(context.l10n.wallpaperUploadFreeQuotaMessage(UploadQuota.freeUploadsPerWeek));
-      if (mounted) {
-        Navigator.of(context).pop();
-        await PaywallOrchestrator.instance.present(
-          placement: PaywallPlacement.uploadLimitReached,
-          source: 'upload_wallpaper_limit_reached',
-        );
-      }
-      return;
-    }
-    PrismHaptics.tap();
     _picking = true;
     try {
+      if (!wasSignedIn && !app_state.prismUser.premium) {
+        await _loadLimits();
+        if (!mounted) return;
+      }
+      analytics.track(
+        const UploadActionSelectedEvent(
+          action: AnalyticsActionValue.uploadWallpaperSelected,
+          entrypoint: EntryPointValue.bottomNav,
+        ),
+      );
+      if (!app_state.prismUser.premium && _remainingFree == 0) {
+        toasts.error(context.l10n.wallpaperUploadFreeQuotaMessage(UploadQuota.freeUploadsPerWeek));
+        if (mounted) {
+          Navigator.of(context).pop();
+          await PaywallOrchestrator.instance.present(
+            placement: PaywallPlacement.uploadLimitReached,
+            source: 'upload_wallpaper_limit_reached',
+          );
+        }
+        return;
+      }
+      PrismHaptics.tap();
       if (kind == WallKind.live) {
         await _pickLiveVideo();
       } else {
@@ -255,6 +298,13 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
                       : draft.metadata.title,
                   onTap: _resumeLatestDraft,
                 ),
+              if (_visibleBatch case final batch when batch.isNotEmpty)
+                PrismRow(
+                  icon: Icons.photo_library_outlined,
+                  title: context.l10n.wallpaperUploadResumeBatch,
+                  subtitle: context.l10n.wallpaperUploadBatchWaiting(batch.length),
+                  onTap: _resumeBatch,
+                ),
               PrismRow(
                 icon: Icons.auto_awesome_rounded,
                 title: context.l10n.economyAiWallpaper,
@@ -272,16 +322,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
             ],
           ),
           const SizedBox(height: PrismSpace.md),
-          if (!isPremium) ...<Widget>[
-            Text(
-              context.l10n.wallpaperUploadQuotaRemaining(
-                UploadQuota.remainingFreeUploadsThisWeek(),
-                UploadQuota.freeUploadsPerWeek,
-              ),
-              style: PrismTextStyles.body(context).copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: PrismSpace.xxs),
-          ],
+          UploadLimitsNote(remainingFree: isPremium ? null : _remainingFree),
           Text(context.l10n.wallpaperUploadOriginalContentGuideline, style: caption),
         ],
       ),
@@ -297,8 +338,13 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
         setState(() {
           _latestDraftOwner = owner;
           _latestDraft = null;
+          _batchDrafts = const <UploadDraft>[];
+          _serverUsed = 0;
         });
-        if (owner == _draftOwner) _loadLatestDraft(ownerOverride: owner);
+        if (owner == _draftOwner) {
+          _loadLatestDraft(ownerOverride: owner);
+          _loadLimits();
+        }
       },
       child: content,
     );
