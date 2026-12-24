@@ -17,7 +17,7 @@ Backend only. Scheduled functions post wallpapers to the @PrismWallpapers accoun
 - Wallhaven captions name the theme without claiming the image is available in Prism.
 - Hashtag test, from 2026-12: one of the day's two stills carries `#wallpaper`, and the slot alternates daily (`hashtagLine` in `content.ts`). The Sunday Wall of the Day post is not part of it. Compare `metrics.post` of stills with and without `#`.
 - Theme list: minimalism, city, night (mixed styles) and cars (neon cities, not cars) were dropped after a look at their top walls.
-- Franchises get the most views (star wars 2.3 times a normal post of the same format, batman 1.7, on data to 2026-12-22), so the 17:00 still always comes from `FRANCHISES` in `content.ts`, and half the set themes are franchises. Dragon ball, one piece, lord of the rings and dark souls are new and unmeasured: check their numbers before you add more.
+- Franchises get the most views (star wars 2.3 times a normal post of the same format, batman 1.7, on data to 2026-12-22), so the 17:00 still comes from `FRANCHISES` (a Studio wall fills in when Wallhaven fails) in `content.ts`, and half the set themes are franchises. Dragon ball, one piece, lord of the rings and dark souls are new and unmeasured: check their numbers before you add more.
 - A set uses one art style (medium from tags), so a Batman set becomes a comic-art set. Nature themes marked `untagged` may also use walls with no style tag: those are nearly all photos. Subject themes may not, because their untagged walls mix styles.
 - A Wallhaven wall can return after 90 days, a Prism wall after 60.
 - Takedown: delete the post on X and add the Wallhaven id to `blockedIds`.
