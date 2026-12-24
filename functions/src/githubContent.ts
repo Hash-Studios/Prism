@@ -889,12 +889,18 @@ export const githubDeleteFile = onCall(
       try {
         await deleteRetainedUpload({repo, path, sha, ...(record?.sourceKind === "owned" ? {sourceKind: "owned" as const} : {}),
           expected: record!.retainedAsset as StoredUpload,
-          ...(record?.sourceKind === "owned" && (isLiveVideoPath(path) || isLiveFramePath(path)) ? {authorize: async (
-            tx: FirebaseFirestore.Transaction) => {
-            if (await (await import("./wallLive.js")).liveAssetReferenced(tx, record!.retainedAsset as StoredUpload)) {
+          // The claim checked the wall in an earlier transaction. Check again in the one that tombstones the file,
+          // so an approval in between cannot leave a published wall without its files.
+          authorize: async (tx: FirebaseFirestore.Transaction) => {
+            const asset = record!.retainedAsset as StoredUpload;
+            if (record?.sourceKind === "owned" && (isLiveVideoPath(path) || isLiveFramePath(path)) &&
+              await (await import("./wallLive.js")).liveAssetReferenced(tx, asset)) {
               throw new HttpsError("failed-precondition", "A live wall still references this upload.");
             }
-          }} : {})});
+            if (!isAdmin && await backsPublishedWall(tx, asset)) {
+              throw new HttpsError("failed-precondition", "A published or held wall still uses this upload.");
+            }
+          }});
       } catch (error) {
         // Keep ownership and the deleting state so a retry can finish cleanup after GitHub's 404.
         await db.runTransaction(async (tx) => {
