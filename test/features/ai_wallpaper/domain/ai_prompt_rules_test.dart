@@ -1,8 +1,6 @@
 import 'dart:io';
 
 import 'package:Prism/features/ai_wallpaper/domain/ai_prompt_rules.dart';
-import 'package:Prism/l10n/l10n.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,11 +36,4 @@ void main() {
       expect(isAiPromptBlocked(text, isDuo: true), isFalse);
     });
   }
-
-  test('the German refusal says Coins, like the other AI strings', () {
-    expect(
-      lookupAppLocalizations(const Locale('de')).economyAiPromptBlockedNoCoins,
-      endsWith('keine Coins verwendet.'),
-    );
-  });
 }

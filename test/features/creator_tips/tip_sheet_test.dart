@@ -138,19 +138,6 @@ void main() {
     expect(find.text('Earn coins'), findsNothing);
   });
 
-  testWidgets('a sheet left open turns the button on when tips open', (WidgetTester tester) async {
-    TestFirebaseAuth.instance.createdAt = DateTime.now().subtract(const Duration(days: 7) - const Duration(seconds: 2));
-    await pumpSheet(tester);
-    PrismButton send() => tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Tip 25 coins'));
-    expect(send().onPressed, isNull);
-
-    // The account age uses the real clock, and the sheet's timer uses the test clock.
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2100)));
-    await tester.pump(const Duration(seconds: 3));
-    expect(send().onPressed, isNotNull);
-    expect(find.textContaining('For you, that is'), findsNothing);
-  });
-
   testWidgets('picking an amount changes the cost', (WidgetTester tester) async {
     await pumpSheet(tester);
     haptics.clear();

@@ -65,7 +65,7 @@ class TipSheet extends StatefulWidget {
   State<TipSheet> createState() => _TipSheetState();
 }
 
-class _TipSheetState extends State<TipSheet> with CoinSendAgeWatcher<TipSheet> {
+class _TipSheetState extends State<TipSheet> {
   _Stage _stage = _Stage.choose;
   int _amount = tipAmounts[1];
   int _sentAmount = 0;
@@ -226,7 +226,7 @@ class _TipSheetState extends State<TipSheet> with CoinSendAgeWatcher<TipSheet> {
       );
     }
     final bool sending = _stage == _Stage.sending;
-    final DateTime? opensAt = watchCoinSendOpensAt();
+    final DateTime? opensAt = coinSendOpensAt();
     return ValueListenableBuilder<int>(
       valueListenable: CoinsService.instance.balanceNotifier,
       builder: (BuildContext context, int balance, _) {
