@@ -998,10 +998,26 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountHomeScreen => 'होम स्क्रीन';
 
   @override
+  String get accountHaveInvite => 'मेरे पास निमंत्रण है';
+
+  @override
   String get accountInviteFriends => 'दोस्तों को आमंत्रित करें';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'आपका आमंत्रण लिंक नहीं बन सका।';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'यह Prism पर नए दोस्तों के लिए है। एक दिन में ज़्यादा से ज़्यादा $perDayString और कुल $totalString।';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'पहले निमंत्रण लिंक कॉपी करें, फिर यहाँ दोबारा टैप करें।';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -2873,9 +2889,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreGenericSignInError => 'कुछ गड़बड़ हुई। कृपया फिर से कोशिश करें!';
 
   @override
-  String get coreGoHome => 'होम पर जाएँ';
-
-  @override
   String get coreGooglePlayServicesSignInError => 'इस डिवाइस पर Google Play services से साइन इन नहीं हो सकता।';
 
   @override
@@ -2888,7 +2901,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'होम स्क्रीन सेटअप अब उपलब्ध नहीं हैं।';
 
   @override
-  String get coreInvalidLinkBody => 'आपने जो लिंक खोला है, वह अमान्य है या अब उपलब्ध नहीं है।';
+  String get coreLinkNotWorking => 'यह लिंक काम नहीं कर रहा है';
+
+  @override
+  String get coreInvalidLinkBody => 'हो सकता है कि इसकी समय सीमा खत्म हो गई हो या इसे हटा दिया गया हो।';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -2998,6 +3014,31 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'प्रोफ़ाइल अपडेट की गई';
+
+  @override
+  String get coreReferralAlreadyUsed => 'यह अकाउंट पहले ही एक निमंत्रण इस्तेमाल कर चुका है।';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'आपके निमंत्रण से $coinsString कॉइन मिले।';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। अपने कॉइन पाने के लिए कल Prism खोलें।';
+
+  @override
+  String get coreReferralFriendLimit =>
+      'आपके दोस्त के सभी निमंत्रण इस्तेमाल हो चुके हैं, इसलिए इससे कॉइन नहीं मिलेंगे।';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'निमंत्रण के कॉइन सिर्फ़ नए अकाउंट के लिए हैं।';
+
+  @override
+  String get coreReferralOwnLink => 'यह आपका अपना निमंत्रण लिंक है। इसे किसी दोस्त को भेजें।';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3423,9 +3464,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'नया साल मुबारक';
-
-  @override
-  String get coreThisPageDoesNotExist => 'यह पेज मौजूद नहीं है';
 
   @override
   String get coreTryAgain => 'फिर कोशिश करें';

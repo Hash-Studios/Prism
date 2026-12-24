@@ -5,11 +5,13 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/platform/share_service.dart';
+import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
+import 'package:Prism/features/share_in/domain/shared_item.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
@@ -120,6 +122,21 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
     toasts.success(l10n.accountLinkCopied);
   }
 
+  /// The App Store carries no invite into the app, so a new iPhone user can bring the copied link in here.
+  /// Prism reads the clipboard only after this tap.
+  Future<void> _openCopiedInvite() async {
+    final AppLocalizations l10n = context.l10n;
+    final DeepLinkDispatcher? dispatcher = DeepLinkDispatcher.maybeOf(context.router);
+    final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final SharedItem? item = sharedItemFromText(data?.text ?? '');
+    if (item is! SharedPrismLink) {
+      toasts.info(l10n.accountInvitePasteEmpty);
+      return;
+    }
+    unawaited(dispatcher?.openUri(item.uri, source: DeepLinkSourceValue.inApp));
+  }
+
   Future<bool> _authorizeLink() async {
     if (!await requireSignedInAction(context) || !mounted) return false;
     if (_linkOwner != app_state.prismUser.id) await _loadLink();
@@ -165,6 +182,12 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
                   textAlign: TextAlign.center,
                   style: PrismTextStyles.body(context).copyWith(height: 1.4),
                 ),
+                const SizedBox(height: PrismSpace.xs),
+                Text(
+                  context.l10n.accountInviteLimits(CoinPolicy.referralMaxPerDay, CoinPolicy.referralMaxLifetime),
+                  textAlign: TextAlign.center,
+                  style: PrismTextStyles.caption(context),
+                ),
                 const SizedBox(height: PrismSpace.xl),
                 _LinkCard(
                   link: link,
@@ -180,6 +203,13 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
                 // The page is short, so the action follows the link instead of sitting in a bottom bar.
                 const SizedBox(height: PrismSpace.xl),
                 PrismButton(label: context.l10n.accountShareInvite, expand: true, loading: _loading, onPressed: _share),
+                const SizedBox(height: PrismSpace.xs),
+                PrismButton(
+                  label: context.l10n.accountHaveInvite,
+                  variant: PrismButtonVariant.ghost,
+                  expand: true,
+                  onPressed: _openCopiedInvite,
+                ),
               ],
             ),
           ),

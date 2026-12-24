@@ -13,6 +13,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -68,6 +69,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final backend = CoinsTestBackend();
   final service = CoinsService.instance;
+  const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final List<String> messages = <String>[];
 
   for (final uid in <String?>[null, 'different-user']) {
     test('bootstrap does not read private data with Firebase uid $uid', () async {
@@ -122,6 +126,11 @@ void main() {
   };
 
   setUp(() async {
+    messages.clear();
+    messenger.setMockMethodCallHandler(toastChannel, (call) async {
+      if (call.method == 'showToast') messages.add((call.arguments as Map<Object?, Object?>)['msg']! as String);
+      return true;
+    });
     await backend.install();
     backend.onCall = (_, _) async => CoinsTestBackend.claimPayload;
     service.consumeLastClaim();
@@ -130,6 +139,7 @@ void main() {
     service.earnFlagsNotifier.value = CoinEarnFlags.empty;
   });
   tearDown(() async {
+    messenger.setMockMethodCallHandler(toastChannel, null);
     service.consumeLastClaim();
     service.earnFlagsNotifier.value = CoinEarnFlags.empty;
     app_state.prismUser = app_constants.createGuestPrismUser();
@@ -275,6 +285,67 @@ void main() {
 
     expect(result.reason, 'referral_caller_not_new');
     expect(service.pendingReferralInviterId, isNull);
+  });
+
+  group('the invited person is told what the invite did', () {
+    void answer(String reason) =>
+        backend.onCall = (_, _) async => <String, Object>{'success': false, 'changed': false, 'reason': reason};
+
+    for (final (String reason, String message) in <(String, String)>[
+      ('referral_caller_not_new', 'Invite coins are for new accounts only.'),
+      ('referral_inviter_not_older', 'Invite coins are for new accounts only.'),
+      ('referral_already_processed', 'This account has already used an invite.'),
+      ('referral_inviter_lifetime_limit', 'Your friend has used all their invites, so this one adds no coins.'),
+    ]) {
+      test('$reason says "$message"', () async {
+        answer(reason);
+        await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+        expect(messages, <String>[message]);
+      });
+    }
+
+    test('a daily limit is said once, not on every sync', () async {
+      answer('referral_inviter_daily_limit');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      await service.processPendingReferralIfEligible();
+      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to get your coins."]);
+    });
+
+    test('your own link says so and asks no server', () async {
+      int calls = 0;
+      backend.onCall = (_, _) async => calls++;
+      await service.processPendingReferralIfEligible(inviterUserId: backend.userId);
+      expect(messages, <String>['This is your own invite link. Send it to a friend.']);
+      expect(calls, 0);
+    });
+
+    test('a failure that Prism retries stays silent', () async {
+      answer('unavailable');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, isEmpty);
+    });
+
+    test('a link tap and a sync at the same time claim once and say it once', () async {
+      int calls = 0;
+      backend.onCall = (_, _) async {
+        calls++;
+        return calls == 1
+            ? <String, Object>{
+                'success': true,
+                'changed': true,
+                'previousBalance': 0,
+                'currentBalance': 100,
+                'delta': 100,
+              }
+            : <String, Object>{'success': false, 'changed': false, 'reason': 'referral_already_processed'};
+      };
+      await Future.wait<void>(<Future<void>>[
+        service.processPendingReferralIfEligible(inviterUserId: 'inviter'),
+        service.processPendingReferralIfEligible(inviterUserId: 'inviter'),
+      ]);
+      expect(calls, 1);
+      expect(messages, <String>['Your invite added 100 coins.']);
+    });
   });
 
   test('daily referral cap keeps the queued inviter for a later retry', () async {

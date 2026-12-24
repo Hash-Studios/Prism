@@ -356,6 +356,7 @@ class CoinsService with WidgetsBindingObserver {
   static const String _coinStateField = 'coinState';
   static const String _txCollection = FirebaseCollections.coinTransactions;
   static const String _pendingReferralInviterPrefKey = 'pendingReferralInviterId';
+  static const String _referralWaitShownPrefKey = 'referralWaitShownFor';
   // The queue first held only AI refunds. The storage key stays so entries written by older builds still load.
   static const String _pendingRefundsPrefKey = 'pendingAiRefunds';
   static const String _pendingDownloadsPrefKey = 'pendingDownloads_v2';
@@ -2364,10 +2365,17 @@ class CoinsService with WidgetsBindingObserver {
     );
   }
 
+  Future<CoinMutationResult>? _referralClaim;
+
+  /// A tapped link and the resume sync can both ask at once. They share one claim, so the person sees one answer.
   Future<CoinMutationResult> processPendingReferralIfEligible({String? inviterUserId}) async {
     if (inviterUserId != null && inviterUserId.trim().isNotEmpty) {
       await setPendingReferralInviterId(inviterUserId);
     }
+    return _referralClaim ??= _claimPendingReferral().whenComplete(() => _referralClaim = null);
+  }
+
+  Future<CoinMutationResult> _claimPendingReferral() async {
     if (!_canMutateCoins()) {
       if (pendingReferralInviterId?.isNotEmpty ?? false) {
         analytics.track(const ReferralResultEvent(outcome: 'ineligible', role: 'referee', reason: 'not_logged_in'));
@@ -2382,6 +2390,7 @@ class CoinsService with WidgetsBindingObserver {
     if (pendingInviter == currentUserId) {
       analytics.track(const ReferralResultEvent(outcome: 'skipped', role: 'referee', reason: 'self_referral'));
       await clearPendingReferralInviterId();
+      await _showReferralResult('self_referral', inviter: pendingInviter);
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, reason: 'self_referral');
     }
 
@@ -2438,7 +2447,32 @@ class CoinsService with WidgetsBindingObserver {
         }.contains(result.reason)) {
       await clearPendingReferralInviterId();
     }
+    await _showReferralResult(
+      result.changed ? 'confirmed' : result.reason,
+      inviter: pendingInviter,
+      coins: result.delta,
+    );
     return result;
+  }
+
+  /// Tells the invited person what the invite did. Failures that Prism retries by itself stay silent.
+  Future<void> _showReferralResult(String reason, {required String inviter, int coins = 0}) async {
+    // Prism retries a daily limit on every sync, so say it once per inviter.
+    if (reason == 'referral_inviter_daily_limit') {
+      if (_settings.get<String>(_referralWaitShownPrefKey, defaultValue: '') == inviter) return;
+      await _settings.set(_referralWaitShownPrefKey, inviter);
+    }
+    final AppLocalizations l10n = await loadDeviceAppLocalizations();
+    if (reason == 'confirmed') return toasts.success(l10n.coreReferralClaimed(coins));
+    final String? message = switch (reason) {
+      'self_referral' => l10n.coreReferralOwnLink,
+      'referral_already_processed' => l10n.coreReferralAlreadyUsed,
+      'referral_caller_not_new' || 'referral_inviter_not_older' => l10n.coreReferralNewAccountsOnly,
+      'referral_inviter_lifetime_limit' => l10n.coreReferralFriendLimit,
+      'referral_inviter_daily_limit' => l10n.coreReferralFriendDailyLimit,
+      _ => null,
+    };
+    if (message != null) toasts.info(message);
   }
 
   Future<CoinMutationResult> _awardFixed(

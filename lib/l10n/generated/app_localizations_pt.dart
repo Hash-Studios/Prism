@@ -1016,10 +1016,26 @@ class AppLocalizationsPt extends AppLocalizations {
   String get accountHomeScreen => 'Tela inicial';
 
   @override
+  String get accountHaveInvite => 'Tenho um convite';
+
+  @override
   String get accountInviteFriends => 'Convidar amigos';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'Não foi possível criar seu link de convite.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Vale para amigos novos no Prism. Até $perDayString por dia e $totalString no total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Copie o link do convite primeiro e toque aqui de novo.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -2899,9 +2915,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreGenericSignInError => 'Algo deu errado. Tente novamente!';
 
   @override
-  String get coreGoHome => 'Ir para o início';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'Não é possível fazer login pelos serviços do Google Play neste dispositivo.';
 
@@ -2916,7 +2929,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'As configurações da tela inicial não estão mais disponíveis.';
 
   @override
-  String get coreInvalidLinkBody => 'O link que você abriu é inválido ou não está mais disponível.';
+  String get coreLinkNotWorking => 'Este link não funciona';
+
+  @override
+  String get coreInvalidLinkBody => 'Ele pode ter expirado ou sido removido.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -3028,6 +3044,30 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Perfil atualizado';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Esta conta já usou um convite.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Seu convite rendeu $coinsString moedas.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para receber suas moedas.';
+
+  @override
+  String get coreReferralFriendLimit => 'Seu amigo já usou todos os convites, então este não dá moedas.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'As moedas de convite são só para contas novas.';
+
+  @override
+  String get coreReferralOwnLink => 'Este é o seu próprio link de convite. Envie para um amigo.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3459,9 +3499,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Feliz Ano Novo';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Esta página não existe';
 
   @override
   String get coreTryAgain => 'Tentar novamente';
@@ -17742,10 +17779,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get accountHomeScreen => 'Tela inicial';
 
   @override
+  String get accountHaveInvite => 'Tenho um convite';
+
+  @override
   String get accountInviteFriends => 'Convidar amigos';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'Não foi possível criar seu link de convite.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Vale para amigos novos no Prism. Até $perDayString por dia e $totalString no total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Copie o link do convite primeiro e toque aqui de novo.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -19625,9 +19678,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get coreGenericSignInError => 'Algo deu errado. Tente novamente!';
 
   @override
-  String get coreGoHome => 'Ir para o início';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'Não é possível fazer login pelos serviços do Google Play neste dispositivo.';
 
@@ -19642,7 +19692,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get coreHomeScreenSetupUnavailable => 'As configurações da tela inicial não estão mais disponíveis.';
 
   @override
-  String get coreInvalidLinkBody => 'O link que você abriu é inválido ou não está mais disponível.';
+  String get coreLinkNotWorking => 'Este link não funciona';
+
+  @override
+  String get coreInvalidLinkBody => 'Ele pode ter expirado ou sido removido.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -19754,6 +19807,30 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreProfileUpdated => 'Perfil atualizado';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Esta conta já usou um convite.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Seu convite rendeu $coinsString moedas.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para receber suas moedas.';
+
+  @override
+  String get coreReferralFriendLimit => 'Seu amigo já usou todos os convites, então este não dá moedas.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'As moedas de convite são só para contas novas.';
+
+  @override
+  String get coreReferralOwnLink => 'Este é o seu próprio link de convite. Envie para um amigo.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -20185,9 +20262,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get winterNewYearGreeting => 'Feliz Ano Novo';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Esta página não existe';
 
   @override
   String get coreTryAgain => 'Tentar novamente';

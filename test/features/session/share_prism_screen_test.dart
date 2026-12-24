@@ -1,20 +1,40 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/session/views/pages/share_prism_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
+
+class _EmptyRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => const <AutoRoute>[];
+}
+
+class _RecordingDispatcher extends DeepLinkDispatcher {
+  _RecordingDispatcher(StackRouter router) : super(router: router, whenReady: () async => true);
+
+  final List<Uri> opened = <Uri>[];
+
+  @override
+  Future<DeepLinkDispatchResult> openUri(Uri uri, {required DeepLinkSourceValue source}) async {
+    opened.add(uri);
+    return DeepLinkDispatchResult.navigated;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,7 +71,7 @@ void main() {
     AnalyticsRuntime.reset();
   });
 
-  Future<void> pumpPage(WidgetTester tester) async {
+  Future<void> pumpPage(WidgetTester tester, {StackRouter? router}) async {
     // A phone screen: the cover mosaic header puts the action below the default 800x600 test view's fold.
     tester.view.physicalSize = const Size(393, 852);
     tester.view.devicePixelRatio = 1;
@@ -60,7 +80,9 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: SharePrismScreen(),
+        home: router == null
+            ? SharePrismScreen()
+            : StackRouterScope(controller: router, stateHash: 0, child: SharePrismScreen()),
       ),
     );
     // Glint loops, so pump a bounded time instead of settling.
@@ -73,6 +95,7 @@ void main() {
     expect(find.text('Invite friends'), findsOneWidget);
     expect(find.text('Give 100, get 100'), findsOneWidget);
     expect(find.text('Your friend gets 100 coins when they join. You get 100 too.'), findsOneWidget);
+    expect(find.text('Counts for friends who are new to Prism. Up to 3 a day and 20 in total.'), findsOneWidget);
     expect(find.text('Share invite'), findsOneWidget);
     // A short page: the action follows the link card instead of a pinned bottom bar.
     expect(tester.widget<Scaffold>(find.byType(Scaffold)).bottomNavigationBar, isNull);
@@ -120,13 +143,13 @@ void main() {
     SharePrismScreen.createLinkForTesting = (_) => link.future;
 
     await pumpPage(tester);
-    expect(tester.widget<PrismButton>(find.byType(PrismButton)).loading, isTrue);
+    expect(tester.widget<PrismButton>(find.byType(PrismButton).first).loading, isTrue);
 
     link.complete('https://prismwalls.com/s/abc');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Share invite'), findsOneWidget);
-    expect(tester.widget<PrismButton>(find.byType(PrismButton)).loading, isFalse);
+    expect(tester.widget<PrismButton>(find.byType(PrismButton).first).loading, isFalse);
     expect(find.text('https://prismwalls.com/s/abc'), findsOneWidget);
     expect(find.byTooltip('Copy link'), findsOneWidget);
   });
@@ -201,6 +224,39 @@ void main() {
     await tester.pump();
     expect(signInPrompts, 1);
     expect(copies, 0);
+  });
+
+  testWidgets('I have an invite reads the clipboard only after the tap and opens a Prism link', (tester) async {
+    signIn();
+    SharePrismScreen.createLinkForTesting = (_) async => 'https://prismwalls.com/s/abc';
+    String copied = 'just some text';
+    int reads = 0;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method != 'Clipboard.getData') return null;
+      reads++;
+      return <String, Object?>{'text': copied};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final _EmptyRouter router = _EmptyRouter();
+    addTearDown(router.dispose);
+    final _RecordingDispatcher dispatcher = _RecordingDispatcher(router);
+    addTearDown(dispatcher.dispose);
+
+    await pumpPage(tester, router: router);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(reads, 0);
+
+    await tester.tap(find.text('I have an invite'));
+    await tester.pump();
+    expect(toasts, <String>['Copy the invite link first, then tap here again.']);
+    expect(dispatcher.opened, isEmpty);
+
+    copied = 'Ana invited you to Prism https://prismwalls.com/refer/ana1';
+    await tester.tap(find.text('I have an invite'));
+    await tester.pump();
+    expect(dispatcher.opened, <Uri>[Uri.parse('https://prismwalls.com/refer/ana1')]);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('copying the link reports the same source for the tap and the result', (tester) async {

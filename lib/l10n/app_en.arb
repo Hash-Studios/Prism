@@ -1211,6 +1211,10 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "I have an invite",
+  "@accountHaveInvite": {
+    "description": "Button that opens the invite link the person copied."
+  },
   "accountInviteFriends": "Invite friends",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1218,6 +1222,24 @@
   "accountInviteLinkCouldNotCreate": "Could not create your invite link.",
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
+  },
+  "accountInviteLimits": "Counts for friends who are new to Prism. Up to {perDay} a day and {total} in total.",
+  "@accountInviteLimits": {
+    "description": "Who an invite counts for and how many invites pay coins.",
+    "placeholders": {
+      "perDay": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "accountInvitePasteEmpty": "Copy the invite link first, then tap here again.",
+  "@accountInvitePasteEmpty": {
+    "description": "Toast when the clipboard has no Prism link."
   },
   "accountInviteRewardHeadline": "Give {coins}, get {coins}",
   "@accountInviteRewardHeadline": {
@@ -2938,12 +2960,15 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Something went wrong, please try again!",
-  "coreGoHome": "Go home",
   "coreGooglePlayServicesSignInError": "Google Play services on this device cannot sign in.",
   "coreGoogleSignInNetworkError": "Google sign-in failed. Check your connection and try again.",
   "coreHomeScreen": "home screen",
   "coreHomeScreenSetupUnavailable": "Home screen setups are no longer available.",
-  "coreInvalidLinkBody": "The link you opened is invalid or no longer available.",
+  "coreLinkNotWorking": "This link does not work",
+  "@coreLinkNotWorking": {
+    "description": "Title of the page for a link that leads nowhere."
+  },
+  "coreInvalidLinkBody": "It may have expired or been removed.",
   "coreInvitedToPrismTitle": "{name} invited you to Prism",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3010,6 +3035,36 @@
   "corePreviousWallpaperRestored": "Previous wallpaper restored",
   "coreProfileSaveFailed": "Could not save your profile. Please try again.",
   "coreProfileUpdated": "Profile updated",
+  "coreReferralAlreadyUsed": "This account has already used an invite.",
+  "@coreReferralAlreadyUsed": {
+    "description": "Toast when this account already used an invite."
+  },
+  "coreReferralClaimed": "Your invite added {coins} coins.",
+  "@coreReferralClaimed": {
+    "description": "Toast after an invite paid coins to the new account.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "coreReferralFriendDailyLimit": "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+  "@coreReferralFriendDailyLimit": {
+    "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendLimit": "Your friend has used all their invites, so this one adds no coins.",
+  "@coreReferralFriendLimit": {
+    "description": "Toast when the inviter reached the total invite limit."
+  },
+  "coreReferralNewAccountsOnly": "Invite coins are for new accounts only.",
+  "@coreReferralNewAccountsOnly": {
+    "description": "Toast when the account is too old for an invite reward."
+  },
+  "coreReferralOwnLink": "This is your own invite link. Send it to a friend.",
+  "@coreReferralOwnLink": {
+    "description": "Toast when a person opens their own invite link."
+  },
   "coreReferralSaved": "Referral saved. Sign in to claim +{coins} coins.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3309,7 +3364,6 @@
   "winterAnnouncementTitle": "New: the Winter theme ❄️",
   "winterAnnouncementBody": "Cool blues and soft snow for the holidays. It is free. Tap to try it.",
   "winterNewYearGreeting": "Happy New Year",
-  "coreThisPageDoesNotExist": "This page does not exist",
   "coreTryAgain": "Try again",
   "coreUndo": "Undo",
   "coreUp": "up {coins}",
