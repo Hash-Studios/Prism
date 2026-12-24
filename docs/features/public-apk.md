@@ -22,12 +22,13 @@ Google Play adds its own licence check (classes named `com.pairip.licensecheck`)
 To bring the APK back, the owner does these steps in order:
 
 1. In Play Console, App integrity, turn off automatic protection (the installer check) for the next release. **Not verified:** nobody has tried this step yet, and the menu names may differ.
-2. Release as usual. Then run `make public-apk TAG=... DRY_RUN=1`. If it still names the licence check, stop: step 1 did not work.
+2. Release up to and including the GitHub release, and stop before the APK is attached (step 11b-2 of the prism-release skill). A file attached there is public at once. Then run `make public-apk TAG=... DRY_RUN=1`. If it still names the licence check, stop: step 1 did not work.
 3. Install the APK from `build/public-apk/` on a phone with no Google account. Open Prism, close it, and open it again. Attach the APK only if Prism's first screen shows both times.
 4. Run `make public-apk TAG=...` to attach it.
-5. Set `APK_DOWNLOAD_AVAILABLE` to true, and add the APK back to the download sentence in `web/public/llms-full.txt`. The skipped APK browser tests then run again.
+5. Remove the APK and its `.sha256` file from the older GitHub releases that contain the check. The page offers the newest APK in the last three releases, so without this it could fall back to a broken one.
+6. Set `APK_DOWNLOAD_AVAILABLE` to true, and add the APK back to the download sentence in `web/public/llms-full.txt`. The skipped APK browser tests then run again.
 
-APKs already attached to older GitHub releases still contain the check. Only the owner removes them.
+Until step 5, the APKs on older GitHub releases still contain the check. Only the owner removes them.
 
 ## Signing
 

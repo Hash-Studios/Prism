@@ -358,6 +358,9 @@ Before attaching, `bundletool dump manifest --bundle=<aab> --xpath=/manifest/@an
 
 ### 11b-2. Public APK (after the GitHub release exists)
 
+While `APK_DOWNLOAD_AVAILABLE` in `web/lib/site-config.ts` is false, run only the dry run and stop. Attach only after
+the device check in `docs/features/public-apk.md`, "Licence check".
+
 Attach the Play-signed universal APK plus its SHA-256 file. Users without Play install it from
 `https://prismwalls.com/download`. Policy and signing rules: `docs/features/public-apk.md`. Dry run first (it
 checks the signature and version code, attaches nothing):
