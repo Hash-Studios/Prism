@@ -114,28 +114,21 @@ class LivePhotoBloc extends Bloc<LivePhotoEvent, LivePhotoState> {
       );
       return;
     }
-    if (source == null) {
-      _clearExportTracking();
-      analytics.track(
-        LivePhotoExportCancelledEvent(
-          style: styleVal,
-          elapsedMs: stopwatch.elapsedMilliseconds,
-          stage: 'resolve_source',
-          progressPercent: 0,
-        ),
-      );
-      emit(state.copyWith(phase: LivePhotoPhase.picking, cancelling: false));
-      return;
-    }
     // Losing access also requests a cancel, so check access first.
     final bool hasAccess = !state.isLocked(style) && (canExport?.call(style) ?? true);
-    if (state.cancelling || !hasAccess) {
+    if (source == null || state.cancelling || !hasAccess) {
+      // A cancelled consent flow returns no source, so only a null without a cancel is a declined consent.
+      final bool declined = source == null && !state.cancelling;
       _clearExportTracking();
       analytics.track(
         LivePhotoExportCancelledEvent(
           style: styleVal,
           elapsedMs: stopwatch.elapsedMilliseconds,
-          stage: hasAccess ? 'user_cancelled' : 'access_revoked',
+          stage: declined
+              ? 'resolve_source'
+              : hasAccess
+              ? 'user_cancelled'
+              : 'access_revoked',
           progressPercent: 0,
         ),
       );

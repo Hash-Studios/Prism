@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -26,6 +27,7 @@ class _MockSessionRepository extends Mock implements SessionRepository {}
 
 void main() {
   late FakeLivePhotoRepository repository;
+  late FakeAppAnalytics analytics;
   late List<_Resolve> resolves;
   late int paywalls;
   BuildContext? resolveContext;
@@ -35,7 +37,8 @@ void main() {
 
   setUp(() {
     PrismDeviceCornerRadius.setValueForTesting(48);
-    AnalyticsRuntime.instance = FakeAppAnalytics();
+    analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
     repository = FakeLivePhotoRepository();
     getIt.registerSingleton<LivePhotoRepository>(repository);
     resolves = <_Resolve>[];
@@ -159,6 +162,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(repository.exports, isEmpty);
     expect(find.text('Save Live Photo'), findsOneWidget);
+    expect(analytics.events.whereType<LivePhotoExportCancelledEvent>().single.stage, 'user_cancelled');
   });
 
   testWidgets('a Pro wall opens the paywall for a user without Pro and shows no sheet', (tester) async {
