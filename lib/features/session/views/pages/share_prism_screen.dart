@@ -127,7 +127,12 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
   Future<void> _openCopiedInvite() async {
     final AppLocalizations l10n = context.l10n;
     final DeepLinkDispatcher? dispatcher = DeepLinkDispatcher.maybeOf(context.router);
-    final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } catch (_) {
+      data = null;
+    }
     if (!mounted) return;
     final SharedItem? item = sharedItemFromText(data?.text ?? '');
     if (item is! SharedPrismLink) {

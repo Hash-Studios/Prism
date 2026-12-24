@@ -11,7 +11,8 @@ internal class PrismInstallReferrer(private val context: Context) {
     /** Answers null when there is no referrer to use. An error means Play did not answer, so Dart can ask again. */
     fun read(result: MethodChannel.Result) {
         // An update keeps the referrer of the first install. That link is old by now.
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }
+            .getOrElse { return result.error("REFERRER_UNAVAILABLE", it.message, null) }
         if (info.firstInstallTime != info.lastUpdateTime) return result.success(null)
 
         val client = InstallReferrerClient.newBuilder(context).build()
@@ -19,8 +20,11 @@ internal class PrismInstallReferrer(private val context: Context) {
         fun answer(send: () -> Unit) {
             if (answered) return
             answered = true
-            send()
-            runCatching { client.endConnection() }
+            try {
+                send()
+            } finally {
+                runCatching { client.endConnection() }
+            }
         }
         val listener = object : InstallReferrerStateListener {
             override fun onInstallReferrerSetupFinished(responseCode: Int) = answer {
@@ -28,7 +32,8 @@ internal class PrismInstallReferrer(private val context: Context) {
                     InstallReferrerResponse.OK -> runCatching { client.installReferrer.installReferrer }
                         .onSuccess(result::success)
                         .onFailure { result.error("REFERRER_UNAVAILABLE", it.message, null) }
-                    InstallReferrerResponse.SERVICE_UNAVAILABLE ->
+                    InstallReferrerResponse.SERVICE_UNAVAILABLE,
+                    InstallReferrerResponse.SERVICE_DISCONNECTED ->
                         result.error("REFERRER_UNAVAILABLE", "Play did not answer", null)
                     else -> result.success(null)
                 }
@@ -39,6 +44,11 @@ internal class PrismInstallReferrer(private val context: Context) {
             }
         }
         runCatching { client.startConnection(listener) }
-            .onFailure { answer { result.error("REFERRER_UNAVAILABLE", it.message, null) } }
+            .onFailure { error ->
+                answer {
+                    if (error is SecurityException) result.success(null)
+                    else result.error("REFERRER_UNAVAILABLE", error.message, null)
+                }
+            }
     }
 }

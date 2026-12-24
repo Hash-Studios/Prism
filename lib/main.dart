@@ -1044,8 +1044,10 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   }
 
   Future<DeepLink> _routerDeepLinkBuilder(PlatformDeepLink platformDeepLink) async {
-    if (platformDeepLink.initial && !_launchLinks.claimInitialLink(platformDeepLink.uri)) {
-      return DeepLink.defaultPath;
+    if (platformDeepLink.initial) {
+      if (!_launchLinks.claimInitialLink(platformDeepLink.uri)) return DeepLink.defaultPath;
+    } else {
+      _launchLinks.markLinkReceived();
     }
     if (defaultTargetPlatform == TargetPlatform.iOS && _isShareIn(platformDeepLink.uri)) {
       AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.shareIn);
@@ -1164,7 +1166,8 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       openInstallReferrerLink(
         settings: getIt<SettingsLocalDataSource>(),
         dispatcher: _deepLinkDispatcher,
-        hasLaunchLink: () => _launchLinks.hasLink,
+        hasLaunchLink: () =>
+            _launchLinks.hasLaunchLink(defaultRouteName: WidgetsBinding.instance.platformDispatcher.defaultRouteName),
       ),
     );
     _shortLinkRetry = ShortLinkRetryScheduler(

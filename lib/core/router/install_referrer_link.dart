@@ -20,11 +20,19 @@ Uri? linkFromInstallReferrer(String referrer) {
   if (utf8.encode(referrer).length > _maxReferrerBytes) return null;
   try {
     final String path = Uri.splitQueryString(referrer)['prism_path'] ?? '';
-    if (!path.startsWith('/')) return null;
+    if (!path.startsWith('/') || path.startsWith('//')) return null;
     final Uri link = Uri.parse('https://prismwalls.com$path');
+    if (link.scheme != 'https' ||
+        link.host != 'prismwalls.com' ||
+        link.hasPort ||
+        link.userInfo.isNotEmpty ||
+        link.pathSegments.every((String segment) => segment.isEmpty)) {
+      return null;
+    }
     return const DeepLinkParser().parse(link) is UnknownIntent ? null : link;
   } on FormatException {
     return null;
+    // ignore: avoid_catching_errors, Uri.splitQueryString throws ArgumentError on truncated percent escapes.
   } on ArgumentError {
     return null;
   }
@@ -39,6 +47,10 @@ Future<void> openInstallReferrerLink({
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   if (settings.get<bool>(_handledKey, defaultValue: false)) return;
+  if (hasLaunchLink()) {
+    await settings.set(_handledKey, true);
+    return;
+  }
   try {
     final String? referrer = await _channel.invokeMethod<String>('read');
     final Uri? link = referrer == null || hasLaunchLink() ? null : linkFromInstallReferrer(referrer);

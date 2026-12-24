@@ -48,6 +48,10 @@ void main() {
     for (final (String name, String referrer) in <(String, String)>[
       ('the default Play referrer', 'utm_source=google-play&utm_medium=organic'),
       ('an empty referrer', ''),
+      ('a bare root path', _referrer('/')),
+      ('a root path with campaign query', _referrer('/?utm_source=share')),
+      ('a protocol-relative path', _referrer('//wallpaper/C2SV')),
+      ('a protocol-relative host', _referrer('//evil.test/wallpaper/C2SV')),
       ('a path that Prism does not know', _referrer('/nope/x')),
       ('another site', _referrer('https://evil.test/wallpaper/C2SV')),
       ('a host that continues the domain', _referrer('.evil.test/wallpaper/C2SV')),
@@ -114,8 +118,23 @@ void main() {
       expect(dispatcher.opened, hasLength(1));
     });
 
-    test('a link the person tapped wins, and the referrer never opens later', () async {
+    test('a link the person tapped wins without asking Play, and the referrer never opens later', () async {
+      answer = () async => throw PlatformException(code: 'REFERRER_UNAVAILABLE');
       await start(hasLaunchLink: true);
+      answer = () async => _referrer('/wallpaper/C2SV');
+      await start();
+      expect(dispatcher.opened, isEmpty);
+      expect(reads, 0);
+    });
+
+    test('a link that arrives while Play is answering wins and marks the referrer handled', () async {
+      bool tapped = false;
+      answer = () async {
+        tapped = true;
+        return _referrer('/wallpaper/C2SV');
+      };
+      await openInstallReferrerLink(settings: settings, dispatcher: dispatcher, hasLaunchLink: () => tapped);
+      tapped = false;
       await start();
       expect(dispatcher.opened, isEmpty);
       expect(reads, 1);

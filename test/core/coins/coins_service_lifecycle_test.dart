@@ -346,6 +346,110 @@ void main() {
       expect(calls, 1);
       expect(messages, <String>['Your invite added 100 coins.']);
     });
+
+    test('switching accounts during an in-flight claim lets the new account claim its own invite', () async {
+      final firstStarted = Completer<void>();
+      final firstReply = Completer<Object?>();
+      final List<String> claimedInviters = <String>[];
+      backend.onCall = (_, payload) {
+        final String inviter = (payload as Map<Object?, Object?>)['inviterUserId']! as String;
+        claimedInviters.add(inviter);
+        if (inviter == 'inviterA') {
+          firstStarted.complete();
+          return firstReply.future;
+        }
+        return Future<Object?>.value(<String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        });
+      };
+
+      final firstClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterA');
+      await firstStarted.future;
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'userB'
+        ..loggedIn = true;
+      TestFirebaseAuth.instance.uid = 'userB';
+      service.resetSession();
+
+      final secondResult = await service.processPendingReferralIfEligible(inviterUserId: 'inviterB');
+      firstReply.complete(<String, Object>{
+        'success': true,
+        'changed': true,
+        'previousBalance': 0,
+        'currentBalance': 100,
+        'delta': 100,
+      });
+      final firstResult = await firstClaim;
+
+      expect(claimedInviters, <String>['inviterA', 'inviterB']);
+      expect(secondResult.changed, isTrue);
+      expect(firstResult.reason, 'not_logged_in');
+      expect(messages, <String>['Your invite added 100 coins.']);
+    });
+
+    test('a second inviter tapped during a retryable in-flight claim runs next', () async {
+      final firstStarted = Completer<void>();
+      final firstReply = Completer<Object?>();
+      final List<String> claimedInviters = <String>[];
+      backend.onCall = (_, payload) {
+        final String inviter = (payload as Map<Object?, Object?>)['inviterUserId']! as String;
+        claimedInviters.add(inviter);
+        if (inviter == 'inviterA') {
+          firstStarted.complete();
+          return firstReply.future;
+        }
+        return Future<Object?>.value(<String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        });
+      };
+
+      final firstClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterA');
+      await firstStarted.future;
+      final secondClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterB');
+      firstReply.complete(<String, Object>{
+        'success': false,
+        'changed': false,
+        'reason': 'referral_inviter_daily_limit',
+      });
+
+      final firstResult = await firstClaim;
+      final secondResult = await secondClaim;
+
+      expect(firstResult.reason, 'referral_inviter_daily_limit');
+      expect(secondResult.changed, isTrue);
+      expect(claimedInviters, <String>['inviterA', 'inviterB']);
+      expect(service.pendingReferralInviterId, isNull);
+      expect(messages, <String>[
+        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+        'Your invite added 100 coins.',
+      ]);
+    });
+
+    test('daily limit notice is scoped per account so a new account on the same device still sees it', () async {
+      answer('referral_inviter_daily_limit');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'userB'
+        ..loggedIn = true;
+      TestFirebaseAuth.instance.uid = 'userB';
+      service.resetSession();
+
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, <String>[
+        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+      ]);
+    });
   });
 
   test('daily referral cap keeps the queued inviter for a later retry', () async {

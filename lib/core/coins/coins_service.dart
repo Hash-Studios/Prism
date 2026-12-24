@@ -548,6 +548,7 @@ class CoinsService with WidgetsBindingObserver {
     adsRemainingNotifier.value = null;
     _adsRemainingDay = '';
     _adsRemainingOwner = '';
+    _referralClaim = null;
     _resetEconomy('');
   }
 
@@ -2365,14 +2366,33 @@ class CoinsService with WidgetsBindingObserver {
     );
   }
 
-  Future<CoinMutationResult>? _referralClaim;
+  ({String userId, int generation, String inviter, Future<CoinMutationResult> future})? _referralClaim;
 
-  /// A tapped link and the resume sync can both ask at once. They share one claim, so the person sees one answer.
+  /// A tapped link and the resume sync can both ask at once. They share one claim for the same session and inviter,
+  /// so the person sees one answer. An account switch or a second inviter starts a new claim instead of reusing the old.
   Future<CoinMutationResult> processPendingReferralIfEligible({String? inviterUserId}) async {
     if (inviterUserId != null && inviterUserId.trim().isNotEmpty) {
       await setPendingReferralInviterId(inviterUserId);
     }
-    return _referralClaim ??= _claimPendingReferral().whenComplete(() => _referralClaim = null);
+    final String userId = app_state.prismUser.id;
+    final int generation = _economySessionGeneration;
+    final String? inviter = pendingReferralInviterId;
+    final inFlight = _referralClaim;
+    if (inFlight != null && inFlight.userId == userId && inFlight.generation == generation) {
+      if (inviter == null || inFlight.inviter == inviter) return inFlight.future;
+      await inFlight.future.catchError((Object _) => _notLoggedIn);
+      if (!_isCurrentOwner(userId, generation)) return _notLoggedIn;
+      return processPendingReferralIfEligible();
+    }
+    if (!_canMutateCoins() || inviter == null || inviter.isEmpty) {
+      return _claimPendingReferral();
+    }
+    late final Future<CoinMutationResult> future;
+    future = _claimPendingReferral().whenComplete(() {
+      if (identical(_referralClaim?.future, future)) _referralClaim = null;
+    });
+    _referralClaim = (userId: userId, generation: generation, inviter: inviter, future: future);
+    return future;
   }
 
   Future<CoinMutationResult> _claimPendingReferral() async {
@@ -2383,14 +2403,20 @@ class CoinsService with WidgetsBindingObserver {
       return _notLoggedIn;
     }
     final String currentUserId = app_state.prismUser.id;
+    final int generation = _economySessionGeneration;
     final String? pendingInviter = pendingReferralInviterId;
     if (pendingInviter == null || pendingInviter.isEmpty) {
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, reason: 'no_pending_referral');
     }
     if (pendingInviter == currentUserId) {
       analytics.track(const ReferralResultEvent(outcome: 'skipped', role: 'referee', reason: 'self_referral'));
-      await clearPendingReferralInviterId();
-      await _showReferralResult('self_referral', inviter: pendingInviter);
+      if (pendingReferralInviterId == pendingInviter) await clearPendingReferralInviterId();
+      await _showReferralResult(
+        'self_referral',
+        userId: currentUserId,
+        generation: generation,
+        inviter: pendingInviter,
+      );
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, reason: 'self_referral');
     }
 
@@ -2402,6 +2428,7 @@ class CoinsService with WidgetsBindingObserver {
       callableName: 'processReferral',
       inviterUserId: pendingInviter,
     );
+    if (!_isCurrentOwner(currentUserId, generation)) return _notLoggedIn;
     analytics.track(
       ReferralResultEvent(
         operationId: _newRequestId(),
@@ -2449,6 +2476,8 @@ class CoinsService with WidgetsBindingObserver {
     }
     await _showReferralResult(
       result.changed ? 'confirmed' : result.reason,
+      userId: currentUserId,
+      generation: generation,
       inviter: pendingInviter,
       coins: result.delta,
     );
@@ -2456,13 +2485,21 @@ class CoinsService with WidgetsBindingObserver {
   }
 
   /// Tells the invited person what the invite did. Failures that Prism retries by itself stay silent.
-  Future<void> _showReferralResult(String reason, {required String inviter, int coins = 0}) async {
-    // Prism retries a daily limit on every sync, so say it once per inviter.
+  Future<void> _showReferralResult(
+    String reason, {
+    required String userId,
+    required int generation,
+    required String inviter,
+    int coins = 0,
+  }) async {
+    // Prism retries a daily limit on every sync, so say it once per account and inviter.
     if (reason == 'referral_inviter_daily_limit') {
-      if (_settings.get<String>(_referralWaitShownPrefKey, defaultValue: '') == inviter) return;
-      await _settings.set(_referralWaitShownPrefKey, inviter);
+      final String key = '$userId:$inviter';
+      if (_settings.get<String>(_referralWaitShownPrefKey, defaultValue: '') == key) return;
+      await _settings.set(_referralWaitShownPrefKey, key);
     }
     final AppLocalizations l10n = await loadDeviceAppLocalizations();
+    if (!_isCurrentOwner(userId, generation)) return;
     if (reason == 'confirmed') return toasts.success(l10n.coreReferralClaimed(coins));
     final String? message = switch (reason) {
       'self_referral' => l10n.coreReferralOwnLink,

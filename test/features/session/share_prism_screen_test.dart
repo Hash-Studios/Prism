@@ -259,6 +259,30 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('I have an invite shows the copy hint when reading the clipboard fails', (tester) async {
+    signIn();
+    SharePrismScreen.createLinkForTesting = (_) async => 'https://prismwalls.com/s/abc';
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') throw PlatformException(code: 'unavailable');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final _EmptyRouter router = _EmptyRouter();
+    addTearDown(router.dispose);
+    final _RecordingDispatcher dispatcher = _RecordingDispatcher(router);
+    addTearDown(dispatcher.dispose);
+
+    await pumpPage(tester, router: router);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('I have an invite'));
+    await tester.pump();
+    expect(toasts, <String>['Copy the invite link first, then tap here again.']);
+    expect(dispatcher.opened, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('copying the link reports the same source for the tap and the result', (tester) async {
     signIn();
     SharePrismScreen.createLinkForTesting = (_) async => 'https://prismwalls.com/s/abc';
