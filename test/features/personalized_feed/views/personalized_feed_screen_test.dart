@@ -1458,6 +1458,22 @@ void main() {
     expect(haptics, <String>['tap']);
   });
 
+  testWidgets('with AI walls hidden, an empty For you offers to show them instead of the tune sheet', (tester) async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    await settings.set('showAiWallpapers', false);
+    when(() => fetchUseCase(any())).thenAnswer((_) async => Result.success(_page(<String>[])));
+
+    await pumpScreen(tester, onTuneTap: () {});
+
+    expect(find.text('Shape this feed'), findsNothing);
+    expect(find.text('No human-made walls here yet'), findsOneWidget);
+    await tester.tap(find.text('Show AI walls'));
+    await _settle(tester);
+    expect(settings.get<bool>('showAiWallpapers', defaultValue: false), isTrue);
+    expect(find.text('Shape this feed'), findsOneWidget);
+  });
+
   testWidgets('content shows the grid and the caught up state', (tester) async {
     when(
       () => fetchUseCase(any()),
@@ -1982,7 +1998,94 @@ void main() {
       expect(tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).edgeOffset, 96);
     });
 
-    testWidgets('choosing a tab starts it at the top', (tester) async {
+    // `tapTab` would first scroll the feed up to the tab bar.
+    for (final bool reduceMotion in <bool>[false, true]) {
+      testWidgets('a tab comes back where the user left it, with the header on screen'
+          '${reduceMotion ? ', also with reduce motion on' : ''}', (tester) async {
+        when(
+          () => feedRepository.fetchPopular(),
+        ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
+        when(
+          () => fetchUseCase(any()),
+        ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+        await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: reduceMotion);
+        final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+        await scroll(tester, -700);
+        await scroll(tester, -700);
+        await scroll(tester, 80);
+        final double forYou = position.pixels;
+        expect(forYou, greaterThan(1000));
+
+        await tester.tap(tab('Popular'));
+        await _settle(tester);
+        expect(position.pixels, 0);
+        await scroll(tester, -300);
+        await scroll(tester, 40);
+        final double popular = position.pixels;
+        expect(popular, inExclusiveRange(0, forYou));
+
+        await tester.tap(tab('For you'));
+        await _settle(tester);
+        expect(position.pixels, forYou);
+        expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+        expect(tester.getRect(find.byType(HomeFeedTabBar)).bottom, 96);
+
+        await tester.tap(tab('Popular'));
+        await _settle(tester);
+        expect(position.pixels, popular);
+        expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+
+        await scroll(tester, -300);
+        expect(shown(tester, find.byType(HomeFeedTabBar)), isFalse);
+      });
+    }
+
+    testWidgets('a changed content filter sends the other tabs back to the top', (tester) async {
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+
+      personalizedFeedSettingsRevision.value += 1;
+      await _settle(tester);
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+
+      expect(position.pixels, 0);
+    });
+
+    testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      when(
+        () => feedRepository.fetchPopular(),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+      await scroll(tester, -500);
+      await scroll(tester, 80);
+      final double popular = position.pixels;
+
+      fresh.complete(Result.success(_page(List<String>.generate(60, (i) => 'new$i'))));
+      await _settle(tester);
+      expect(position.pixels, popular);
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      expect(position.pixels, 0);
+    });
+
+    testWidgets('a tab opened for the first time starts at the top', (tester) async {
       await pumpScreen(tester, viewSize: const Size(600, 800));
       await scroll(tester, -700);
       await scroll(tester, 80);
