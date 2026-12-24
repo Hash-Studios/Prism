@@ -22,13 +22,7 @@ Uri? linkFromInstallReferrer(String referrer) {
     final String path = Uri.splitQueryString(referrer)['prism_path'] ?? '';
     if (!path.startsWith('/') || path.startsWith('//')) return null;
     final Uri link = Uri.parse('https://prismwalls.com$path');
-    if (link.scheme != 'https' ||
-        link.host != 'prismwalls.com' ||
-        link.hasPort ||
-        link.userInfo.isNotEmpty ||
-        link.pathSegments.every((String segment) => segment.isEmpty)) {
-      return null;
-    }
+    if (link.pathSegments.every((String segment) => segment.isEmpty)) return null;
     return const DeepLinkParser().parse(link) is UnknownIntent ? null : link;
   } on FormatException {
     return null;

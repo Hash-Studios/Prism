@@ -11,9 +11,6 @@ class LaunchLinkBuffer with WidgetsBindingObserver {
   bool _drained = false;
   bool _initialLinkHandled = false;
 
-  /// True once a tapped link opened the app or arrived while it started.
-  bool get hasLink => _initialLinkHandled;
-
   /// True when a tapped link has already been seen or is waiting in [defaultRouteName] before the router builds.
   bool hasLaunchLink({String? defaultRouteName}) {
     if (_initialLinkHandled) return true;
