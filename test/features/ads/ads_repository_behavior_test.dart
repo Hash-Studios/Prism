@@ -324,7 +324,9 @@ void main() {
     expect(quotes, [7]);
     await tester.pump(const Duration(seconds: 61));
     expect(uiResult?.reason, 'reward_pending');
-    expect(uiResult?.unknownOutcomeTransactionId, unknownRewardSession);
+    expect(uiResult?.unknownOutcomeTransactionId, 'session');
+    CoinMutationResult? late;
+    port.awaitPendingReward(uiResult!, isActive: () => true).then((value) => late = value);
     expect((await port.watchVerifiedReward('another')).reason, 'reward_pending');
     expect(begins, 1);
     expect(disposedIds, isNot(contains(id)));
@@ -338,6 +340,51 @@ void main() {
     expect(CoinsService.instance.confirmedRewardCoins('session'), 7);
     expect(disposedIds.where((value) => value == id), hasLength(1));
     await tester.pump(const Duration(seconds: 2));
+    expect(late?.changed, isTrue, reason: 'an ad longer than 60 seconds still finishes the waiting action');
+    expect(late?.delta, 7);
+  });
+
+  testWidgets('an ad closed early after 60 seconds ends the wait at once, with no reward', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    getIt.registerSingleton<AdsRepository>(repository);
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (name, _) async => <String, dynamic>{
+      'version': 1,
+      'status': 'reserved',
+      'sessionId': 'closed-early',
+      'userId': app_state.prismUser.id,
+      'customData': 'token',
+      'adUnitId': 'server-unit',
+      'rewardCoins': 7,
+      'adsRemaining': 3,
+      'currentBalance': 100,
+      'showBeforeMs': DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+    };
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc'), confirmRewardQuote: (_) async => true);
+    CoinMutationResult? watched;
+    port.watchVerifiedReward('download').then((value) => watched = value);
+    await tester.pump();
+    await adEvent(loadIds.single, 'onAdLoaded');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    CoinMutationResult? late;
+    port.awaitPendingReward(watched!, isActive: () => true).then((value) => late = value);
+    await adEvent(loadIds.single, 'onAdDismissedFullScreenContent');
+    await waitForRealIo(tester, () => late != null, reason: 'early close');
+    expect(late?.changed, isFalse);
+    expect(late?.reason, 'ad_not_completed');
+    await tester.pump(const Duration(seconds: 2));
+    // The reservation keeps the retry timer alive until it is gone.
+    await tester.runAsync(() async {
+      await getIt<SettingsLocalDataSource>().delete('verifiedRewardSession_v1.${app_state.prismUser.id}');
+      CoinsService.instance.startPendingRetryWatch();
+    });
   });
 
   testWidgets('delayed SSV settlement after dismissal completes the verified watch', (tester) async {
@@ -652,7 +699,9 @@ void main() {
     expect(nativeMethods.where((method) => method == 'MobileAds#initialize'), hasLength(1));
   });
 
-  testWidgets('server active_session unavailability maps to ad_unavailable instead of ad_noFill', (tester) async {
+  testWidgets('an earlier ad session that is still open counts as no ad, so the next prompt hides the option', (
+    tester,
+  ) async {
     final owner = app_state.prismUser;
     final backend = CoinsTestBackend();
     await backend.install();
@@ -671,7 +720,7 @@ void main() {
     };
     final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
     final result = await port.watchVerifiedReward('download');
-    expect(result.reason, 'ad_unavailable');
+    expect(result.reason, 'ad_noFill');
     await tester.runAsync(() async {
       await getIt<SettingsLocalDataSource>().delete('verifiedRewardSession_v1.${app_state.prismUser.id}');
       CoinsService.instance.startPendingRetryWatch();

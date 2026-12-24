@@ -73,6 +73,9 @@ class AppCoinGatePort implements CoinGatePort {
   final bool Function()? isPresentationCurrent;
   static bool _watching = false;
 
+  /// The latest ad. An ad can stay open past the 60 second limit of [watchVerifiedReward].
+  static ({String sessionId, Future<CoinMutationResult> result})? _lastWatch;
+
   @override
   Future<CoinMutationResult> watchVerifiedReward(String placement) => _watchVerifiedReward(placement);
 
@@ -100,8 +103,8 @@ class AppCoinGatePort implements CoinGatePort {
                   'daily_limit' => 'rewarded_ad_limit',
                   // The server spaces ads 20 seconds apart. An ad may well fill after that.
                   'cooldown' => 'ad_cooldown',
-                  // Only an ad network no-fill starts the no-fill cooldown, never server unavailability.
-                  _ => 'ad_unavailable',
+                  // Another session is open, or ads are off on the server. A retry now finds no ad either.
+                  _ => 'ad_noFill',
                 },
               );
       }
@@ -121,10 +124,8 @@ class AppCoinGatePort implements CoinGatePort {
       if (!(isPresentationCurrent?.call() ?? true)) {
         return CoinMutationResult.noChange(balance: balance, success: false, reason: 'reward_quote_cancelled');
       }
-      bool earnedAndDismissed = false;
       Future<CoinMutationResult> finishFullscreen() async {
         final shown = await repository.showRewardedAd();
-        earnedAndDismissed = shown.data?.rewardPending == true;
         await CoinsService.instance.reconcileRewardedSession();
         final deadline = DateTime.now().add(const Duration(seconds: 10));
         while (shown.data?.rewardPending == true &&
@@ -146,10 +147,8 @@ class AppCoinGatePort implements CoinGatePort {
 
       fullscreenStarted = true;
       final completion = finishFullscreen().whenComplete(() => _watching = false);
-      return await completion.timeout(
-        const Duration(seconds: 60),
-        onTimeout: () => earnedAndDismissed ? pending(session.sessionId) : pending(),
-      );
+      _lastWatch = (sessionId: session.sessionId, result: completion);
+      return await completion.timeout(const Duration(seconds: 60), onTimeout: () => pending(session.sessionId));
     } finally {
       if (!fullscreenStarted) _watching = false;
     }
@@ -166,6 +165,7 @@ class AppCoinGatePort implements CoinGatePort {
     );
   }
 
+  static const Duration _openAdWait = Duration(minutes: 3);
   static const Duration _pendingRewardWait = Duration(minutes: 2);
   static const Duration _pendingRewardPoll = Duration(seconds: 3);
 
@@ -175,6 +175,13 @@ class AppCoinGatePort implements CoinGatePort {
     final String owner = userId;
     if (sessionId == unknownRewardSession || owner.isEmpty || !app_state.prismUser.loggedIn || !isActive()) {
       return pending;
+    }
+    // An ad that is still open decides first: closed early, there is nothing to wait for.
+    final lastWatch = _lastWatch;
+    if (lastWatch != null && lastWatch.sessionId == sessionId) {
+      final CoinMutationResult watched = await lastWatch.result.timeout(_openAdWait, onTimeout: () => pending);
+      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
+      if (watched.changed || watched.unknownOutcomeTransactionId.isEmpty) return watched;
     }
     if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
     for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {

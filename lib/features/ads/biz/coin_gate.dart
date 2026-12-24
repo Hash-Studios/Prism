@@ -757,7 +757,7 @@ String creditFailureMessage(AppLocalizations l10n, CoinMutationResult credit) =>
   'ad_timeout' => l10n.economyAdNotCompleted,
   'ad_other' => l10n.economyAdNotCompleted,
   'ad_consent' => l10n.economyAdsOffPrivacy,
-  'ad_noFill' || 'ad_cooldown' || 'ad_unavailable' => l10n.economyAdUnavailable,
+  'ad_noFill' || 'ad_cooldown' => l10n.economyAdUnavailable,
   'ad_offline' => l10n.economyAdOffline,
   _ => l10n.economyAdCreditFailure,
 };

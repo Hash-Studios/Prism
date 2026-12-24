@@ -672,7 +672,7 @@ void main() {
       await CoinGate(port).run(spec());
       expect(CoinGate.noFillRecently, isFalse, reason: 'failure $reason should not trigger no-fill cooldown');
     }
-    for (final String serverReason in <String>['ad_cooldown', 'ad_unavailable', 'rewarded_ad_limit']) {
+    for (final String serverReason in <String>['ad_cooldown', 'rewarded_ad_limit']) {
       CoinGate.lastNoFillAt = null;
       port.balance = 1;
       port.adCompletes = true;
