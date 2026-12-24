@@ -61,17 +61,17 @@ Future<void> openLivePhoto(
     depthMapUrl: depthMapUrl,
     tint: tint,
     canExport: allowed,
-    resolveSource: () async {
-      if (!allowed() || !context.mounted) return null;
+    resolveSource: (sheetContext) async {
+      if (!allowed() || !sheetContext.mounted) return null;
       final String? source = await livePhotoResolveOriginal(
-        context,
+        sheetContext,
         url: url,
         wallpaperId: wallId,
         wallpaperSource: wallpaperSource,
         action: OriginalAccessAction.download,
         label: label,
       );
-      return allowed() && context.mounted ? source : null;
+      return allowed() && sheetContext.mounted ? source : null;
     },
   );
 }

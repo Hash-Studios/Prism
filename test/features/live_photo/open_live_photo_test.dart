@@ -28,6 +28,7 @@ void main() {
   late FakeLivePhotoRepository repository;
   late List<_Resolve> resolves;
   late int paywalls;
+  BuildContext? resolveContext;
   late String? grant;
   Completer<String?>? pendingGrant;
 
@@ -38,6 +39,7 @@ void main() {
     getIt.registerSingleton<LivePhotoRepository>(repository);
     resolves = <_Resolve>[];
     paywalls = 0;
+    resolveContext = null;
     grant = 'file:///tmp/original.jpg';
     pendingGrant = null;
     livePhotoResolveOriginal =
@@ -49,6 +51,7 @@ void main() {
           required action,
           required label,
         }) async {
+          resolveContext = context;
           resolves.add((url: url, wallpaperId: wallpaperId, source: wallpaperSource, action: action));
           return pendingGrant == null ? grant : await pendingGrant!.future;
         };
@@ -119,6 +122,23 @@ void main() {
     expect(resolves, hasLength(1));
     expect(repository.exports, isEmpty);
     expect(find.text('Save Live Photo'), findsOneWidget);
+  });
+
+  testWidgets('closing the sheet ends the consent flow, so a late ad cannot charge for nothing', (tester) async {
+    pendingGrant = Completer<String?>();
+    await open(tester, premiumWall: false, premiumUser: false);
+    await save(tester);
+    expect(resolveContext!.mounted, isTrue);
+
+    Navigator.of(resolveContext!).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('open'), findsOneWidget);
+    expect(resolveContext!.mounted, isFalse, reason: 'the consent flow stops when its context is gone');
+    pendingGrant!.complete(null);
+    await tester.pump();
+    expect(repository.exports, isEmpty);
   });
 
   testWidgets('a Pro wall opens the paywall for a user without Pro and shows no sheet', (tester) async {
