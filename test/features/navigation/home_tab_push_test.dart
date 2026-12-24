@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
@@ -13,6 +14,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ads/ads.dart';
@@ -28,9 +30,12 @@ import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
 import 'package:Prism/features/wall_of_the_day/biz/bloc/wotd_bloc.j.dart';
 import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_entity.dart';
+import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
+import 'package:Prism/features/wall_of_the_day/domain/usecases/fetch_wall_of_the_day_usecase.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
@@ -65,6 +70,8 @@ class _WotdBloc extends MockBloc<WotdEvent, WotdState> implements WotdBloc {}
 class _FeedBloc extends MockBloc<PersonalizedFeedEvent, PersonalizedFeedState> implements PersonalizedFeedBloc {}
 
 class _TrendingBloc extends MockBloc<TrendingEvent, TrendingState> implements TrendingBloc {}
+
+class _WotdRepository extends Mock implements WallOfTheDayRepository {}
 
 class _MemoryDurableStore extends DurableJsonStore {
   _MemoryDurableStore() : super('home_spooky_announcement', directory: Directory.systemTemp);
@@ -533,6 +540,37 @@ void main() {
 
     expect(route.args!.thumbnailUrl, 'https://w.wallhaven.cc/full/ab/wallhaven-ab.jpg');
   });
+
+  testWidgets('the Wall of the Day shortcut says why it cannot open a wall, and a failed load can be retried', (
+    tester,
+  ) async {
+    final repository = _WotdRepository();
+    final results = <Result<WallOfTheDayEntity?>>[Result.error(const NetworkFailure('offline')), Result.success(null)];
+    when(() => repository.fetchToday()).thenAnswer((_) async => results.removeAt(0));
+    getIt.registerSingleton<FetchWallOfTheDayUseCase>(FetchWallOfTheDayUseCase(repository));
+    await mount(tester);
+    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+    addTearDown(() => toasts.overlayResolver = null);
+
+    await messenger.handlePlatformMessage(
+      _quickActions.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('launch', 'Wall_of_the_Day')),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Couldn't load the Wall of the Day"), findsOneWidget);
+
+    await tester.tap(find.text('Try again').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Couldn't load the Wall of the Day"), findsNothing);
+    expect(find.text('No Wall of the Day to show right now'), findsOneWidget);
+    expect(results, isEmpty);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox());
+  }, variant: _ios);
 
   test('the Wall of the Day shortcut opens no tab', () {
     expect(quickActionTabIndex('Wall_of_the_Day'), isNull);

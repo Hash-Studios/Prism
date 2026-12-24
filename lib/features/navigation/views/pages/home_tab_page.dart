@@ -37,6 +37,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
 import 'package:Prism/notifications/topic_subscription.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -238,11 +239,19 @@ class _HomeTabPageState extends State<HomeTabPage> {
     final Result<WallOfTheDayEntity?> result = await getIt<FetchWallOfTheDayUseCase>()(const NoParams());
     if (!mounted) return;
     final WallOfTheDayEntity? entity = result.data;
-    context.router.root.popUntilRouteWithName(DashboardRoute.name);
     if (entity == null) {
-      context.tabsRouter.setActiveIndex(_homeTabIndex);
+      final AppLocalizations l10n = context.l10n;
+      if (result.isSuccess) {
+        toasts.info(l10n.wallpaperWotdNoneNow);
+      } else {
+        toasts.error(
+          l10n.wallpaperWotdLoadError,
+          action: (label: l10n.wallpaperTryAgain, onPressed: () => unawaited(_openWallOfTheDay())),
+        );
+      }
       return;
     }
+    context.router.root.popUntilRouteWithName(DashboardRoute.name);
     unawaited(context.router.push(wallOfTheDayRoute(entity)));
   }
 
