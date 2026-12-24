@@ -572,6 +572,56 @@ void main() {
       expect(drafts.saved.keys, contains(second));
     });
 
+    testWidgets('nothing else runs while a Skip of an unconfirmed photo waits for the saved batch', (tester) async {
+      final Completer<void> storeBusy = Completer<void>();
+      final Completer<WallSubmissionResult> sent = Completer<WallSubmissionResult>();
+      int records = 0;
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+          defaultsStoreForTesting: _HeldDefaults(),
+          uploadFileForTesting: ({required isThumbnail}) async =>
+              GitHubContent(downloadUrl: 'https://example.test/$isThumbnail', path: '$isThumbnail', sha: 's'),
+          createRecordForTesting: () {
+            if (records++ == 0) throw StateError('offline');
+            return sent.future;
+          },
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Upload'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      unawaited(batch.replaceCurrent<void>((_) => storeBusy.future));
+      await tester.tap(find.text('Skip this wallpaper'));
+      await tester.pump();
+
+      await tester.tap(find.text('Check review status'));
+      await tester.pump();
+      expect(
+        analytics.events.whereType<UploadFlowInteractionEvent>().map((event) => event.action),
+        isNot(contains('check_review_status')),
+      );
+
+      await tester.tap(find.text('Retry submit'));
+      await tester.pump();
+      storeBusy.complete();
+      await settle(tester);
+      sent.complete(WallSubmissionResult.submitted);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(drafts.saved.keys, contains(second), reason: 'a late answer must not drop the next photo');
+      expect(records, 1);
+      expect(find.byType(EditWallScreen), findsOneWidget);
+      expect(batch.index, 1);
+    });
+
     testWidgets('a double Skip before anything is uploaded skips one photo', (tester) async {
       await open(
         tester,

@@ -765,7 +765,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   }
 
   Future<void> _retrySubmit() async {
-    if (_stage != _UploadStage.failedSubmission || _submitted || _leaving) return;
+    if (_stage != _UploadStage.failedSubmission || _submitted || _discarding || _leaving) return;
     unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_submit')));
     await _saveRecord();
   }
@@ -1478,6 +1478,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                       variant: PrismButtonVariant.ghost,
                       size: PrismButtonSize.compact,
                       onPressed: () {
+                        // A Skip that still runs would replace the review page instead of this one.
+                        if (_discarding) return;
                         unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'check_review_status')));
                         unawaited(
                           context.router.push(

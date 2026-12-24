@@ -373,6 +373,28 @@ void main() {
       await tester.pump(const Duration(seconds: 12));
     });
 
+    testWidgets('a late server answer does not open the paywall over another page', (tester) async {
+      serverSays(weeklyUsed: 3);
+      await pumpChallenge(tester, entries: 0);
+      final Completer<Object?> reply = Completer<Object?>();
+      UploadLimits.callForTesting = (_) => reply.future;
+
+      await tester.tap(find.widgetWithText(PrismButton, 'Upload an entry'));
+      await tester.pump();
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('an entry')))),
+      );
+      await tester.pumpAndSettle();
+      reply.complete({'weeklyUsed': 3});
+      await tester.pumpAndSettle();
+
+      expect(find.text('an entry'), findsOneWidget);
+      expect(analytics.events.whereType<SubscriptionTriggerUploadLimitBlockEvent>(), isEmpty);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
     testWidgets('the count of one account does not block the next one when its own count is unknown', (tester) async {
       serverSays(weeklyUsed: 3);
       await pumpChallenge(tester, entries: 0);

@@ -147,7 +147,8 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
       } finally {
         _picking = false;
       }
-      if (!mounted) return;
+      // The answer can take seconds. A paywall or picker must not open over a page the person opened meanwhile.
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     }
     final int limit = uploadPickLimit(
       isPremium: app_state.prismUser.premium,
