@@ -3635,7 +3635,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Widget _streakExclusiveNote(BuildContext context) {
     final Color ink = Theme.of(context).colorScheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 13),
+      padding: const EdgeInsetsDirectional.only(start: 13, bottom: PrismSpace.sm),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
