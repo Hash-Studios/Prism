@@ -1,5 +1,6 @@
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {db, REGION, str} from "./common";
+import type {RenderedNotificationCopy} from "./notificationCatalog";
 import {emailToTopic, sendNotification, sendToUserByEmail} from "./notificationHelper";
 
 /** Topic the audience of an inbox entry subscribes to, or undefined when none does. */
@@ -12,8 +13,8 @@ export function topicForModifier(modifier: string): string | undefined {
 }
 
 /**
- * Pushes inbox entries that admins write straight to `notifications` (for
- * example wall rejections), so every in-app notification also arrives as a
+ * Pushes inbox entries that admins write straight to `notifications` and entries
+ * from `queuedNotificationDocument`, so every in-app notification also arrives as a
  * push. sendNotification marks its own entries pushHandled, so they are skipped.
  */
 export const onNotificationCreated = onDocumentCreated(
@@ -25,6 +26,11 @@ export const onNotificationCreated = onDocumentCreated(
     const snapshot = event.data;
     const doc = snapshot?.data();
     if (!snapshot || !doc || doc.pushHandled === true) return;
+    // Admin apps up to 3.41.0 write their own rejection entry after rejectWallForReview, which now writes a better one.
+    if (doc.data?.push_kind === "rejection" && !doc.message) {
+      await snapshot.ref.delete();
+      return;
+    }
     const modifier = str(doc.modifier);
     const personal = modifier.includes("@");
     const topic = topicForModifier(modifier);
@@ -49,6 +55,8 @@ export const onNotificationCreated = onDocumentCreated(
     const payload = {
       title,
       body,
+      ...(doc.message ? {message: {...doc.message, title, body} as RenderedNotificationCopy} : {}),
+      ...(str(doc.collapseKey) ? {collapseKey: str(doc.collapseKey)} : {}),
       data: {...data, route: data.route ?? "announcement"},
       imageUrl: data.imageUrl,
       modifier,

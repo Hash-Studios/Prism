@@ -1,11 +1,14 @@
 import * as admin from "firebase-admin";
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
+import {onSchedule} from "firebase-functions/v2/scheduler";
 import {logger} from "firebase-functions/v2";
 import {defineSecret} from "firebase-functions/params";
 import {parseAiSource, saveAiGenerationReceipt} from "./aiWallSource";
 import {getAdminEmails} from "./adminConfig";
 import {emailHash, sendToUserByEmail} from "./notificationHelper";
-import {db, findUserByEmail, REGION, str} from "./common";
+import {db, findUserByEmail, REGION, str, utcDateString} from "./common";
+import {isPendingWall} from "./reviewLiveActivity";
+import {STUDIO_ACCOUNT} from "./studio/account";
 import {isStudioWall} from "./studio/isStudioWall";
 import {notificationCopyPayload} from "./notificationCatalog";
 import {authorOf, authorUpdate} from "./wallAuthor";
@@ -39,7 +42,7 @@ export function isGithubRawUrl(url: unknown): boolean {
  * receipt, so the approval trigger can prove its owner after the record expires. Removes a `remixOf` that does not name
  * an approved AI original (see keepRemixOf), and a `variantOf` that fails a colourway check
  * (see checkSubmittedVariantOf). Then notifies the admins in `config/adminNotifications` when a premium
- * user submits a wall (walls start with review=false).
+ * user submits a wall (walls start with review=false). Free walls reach the admins through sendReviewQueueSummary.
  */
 export const onWallSubmitted = onDocumentCreated(
   {
@@ -180,6 +183,40 @@ export const onWallSubmitted = onDocumentCreated(
       wallTitle,
       adminCount: adminEmails.length,
     });
+  },
+);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Once a day, tells each admin how many creator walls wait for review. Sends nothing when the queue is empty. */
+export const sendReviewQueueSummary = onSchedule(
+  {schedule: "30 4 * * *", timeZone: "UTC", region: REGION, retryCount: 1, cpu: "gcf_gen1"},
+  async () => {
+    const walls = await db.collection("walls").where("review", "==", false)
+      .select("review", "email", "createdAt", "dropWeek", "releaseAt", "releaseApprovedAt", "publishedAt").get();
+    const waiting = walls.docs.map((doc) => doc.data())
+      .filter((wall) => isPendingWall(wall) && str(wall.email) !== STUDIO_ACCOUNT.email);
+    if (waiting.length === 0) return;
+    const nowMs = Date.now();
+    const oldestMs = Math.min(...waiting.map((wall) =>
+      wall.createdAt instanceof admin.firestore.Timestamp ? wall.createdAt.toMillis() : nowMs));
+    const copy = notificationCopyPayload({kind: "reviewQueueWaiting", wallCount: waiting.length,
+      oldestDays: Math.floor((nowMs - oldestMs) / DAY_MS)});
+    for (const adminEmail of await getAdminEmails()) {
+      const docId = `review_queue_${utcDateString(new Date(nowMs))}_${emailHash(adminEmail)}`;
+      // A retried run skips the admins that already have today's summary.
+      if ((await db.collection("notifications").doc(docId).get()).exists) continue;
+      // No scoreKind: a "moderation" push hides its text, and this one holds only a count.
+      await sendToUserByEmail({
+        ...copy,
+        data: {route: "/admin-review", notification_kind: "review_queue"},
+        modifier: adminEmail,
+        channelId: "moderation",
+        collapseKey: "review_queue",
+        docId,
+      }, adminEmail);
+    }
+    logger.info("sendReviewQueueSummary: sent.", {waiting: waiting.length});
   },
 );
 

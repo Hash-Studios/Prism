@@ -31,6 +31,15 @@
 - Win-back: deploy the `usersv2` index on `appOpenTimezoneOffsetMinutes` + `lastAppOpenAt` before it, or the job fails.
 - Topic digest cost at 10,000 followers (an estimate, not a measurement): worst case about 155,000 reads a day. A test runs 10,000 users in one offset on the fake database. The real time limit is not measured. To watch the job on the Firestore emulator, run `firebase emulators:exec --only firestore --project demo-prism "node tool/qa_topic_digest.mjs /tmp/topic-qa"` after `cd functions && npm run build`. The second run must send nothing.
 
+## Creator news (rejection, undo, hidden comment)
+
+- `rejectWallForReview`, `undoWallRejection` and `setCommentState` write the inbox entry in their own transaction (`queuedNotificationDocument`). `onNotificationCreated` claims it and pushes once. If an undo deletes the entry before the claim, no push goes out. If the push has gone out, the undo writes a `wallRestored` entry with the same collapse key, which replaces the banner.
+- A phone that already synced the rejection keeps that row in its local inbox until a full refresh. The `wallRestored` row above it explains the change.
+- Admin apps up to 3.41.0 also write their own "Wallpaper Rejected" entry. `onNotificationCreated` deletes an entry with `push_kind: rejection` and no `message`. Remove that rule when no admin uses such a build.
+- The hidden comment notice names no reporter and leaves out the comment text.
+- `sendReviewQueueSummary` (04:30 UTC) sends each admin one count of the creator walls that wait. Prism Studio walls, Drop walls and approved scheduled walls do not count. Pro walls still get their own ping on upload.
+- Deploy `rejectWallForReview`, `undoWallRejection`, `onNotificationCreated`, `setCommentHidden`, `onContentReportCreated` and `sendReviewQueueSummary` in one command, before the app release. The new admin app writes no rejection entry of its own.
+
 ## iOS Notification Service Extension
 
 - TestFlight needs the GitHub secret `IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64`: an App Store profile for `com.hash.prism.NotificationService`. `.github/workflows/testflight.yml` needs it.
