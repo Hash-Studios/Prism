@@ -329,6 +329,28 @@ void main() {
     expect(unlocks.accessFor(_pricedWall('asset', 'doc-asset')), CreatorWallAccess.unlocked);
   });
 
+  test('a cancel while the request is prepared sends no request', () async {
+    bool active = true;
+    int calls = 0;
+    final OriginalAccessService service = OriginalAccessService(
+      owner: () => 'alice',
+      call: (_) async {
+        calls++;
+        return <String, dynamic>{};
+      },
+    );
+    final Future<String> result = service.resolve(
+      url: 'https://stale.example/original.jpg',
+      wallpaperId: 'wall',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      isActive: () => active,
+    );
+    active = false;
+    await expectLater(result, throwsA(isA<OriginalAccessCancelled>()));
+    expect(calls, 0);
+  });
+
   for (final action in OriginalAccessAction.values) {
     test('${action.name}: denied access never invokes the original consumer', () async {
       var consumed = false;
