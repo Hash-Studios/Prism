@@ -90,14 +90,7 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
   Future<List<FavouriteWallEntity>> _read(String userId) async {
     if (userId.isEmpty) {
       final Map<String, Map<String, Object?>> saved = await _guestStore.readAll();
-      final List<FavouriteWallEntity> items =
-          saved.entries
-              .map(
-                (entry) =>
-                    mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, dynamic>.of(entry.value)), entry.key),
-              )
-              .toList()
-            ..sort(compareByCreatedAtDesc);
+      final List<FavouriteWallEntity> items = saved.entries.map(_guestWall).toList()..sort(compareByCreatedAtDesc);
       return items;
     }
     final List<FavouriteWallEntity> rows = await _firestoreClient
@@ -221,8 +214,12 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
     required FavouriteWallEntity wall,
     required bool currentlyFavourited,
   }) async {
-    if (userId.isEmpty) return Result.error(const ValidationFailure('Sign in to change favourites.'));
     final bool add = !currentlyFavourited;
+    if (userId.isEmpty) {
+      if (add) return Result.error(const ValidationFailure('Sign in to add favourites.'));
+      final Result<bool> removed = await _removeGuestFavourites(<String>[wall.key]);
+      return removed.isSuccess ? Result.success(false) : removed;
+    }
     final FavouriteWallEntity savedWall = add ? wall.withPinnedAt(null) : wall;
     if (add &&
         savedWall is PrismFavouriteWall &&
@@ -426,6 +423,40 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
     }
   }
 
+  /// Removes the favourites with [keys] from this device. The guest list holds each wall under its raw ID, so the stored
+  /// wall gives the key.
+  Future<Result<bool>> _removeGuestFavourites(List<String> keys) async {
+    try {
+      final Set<String> drop = keys.toSet();
+      await _guestStore.remove(<String>[
+        for (final MapEntry<String, Map<String, Object?>> entry in (await _guestStore.readAll()).entries)
+          if (drop.contains(_guestWall(entry).key)) entry.key,
+      ]);
+      await _favoritesLocal.setWallFavourites('', <String, bool>{for (final String key in drop) key: false});
+      return Result.success(true);
+    } catch (error) {
+      return Result.error(CacheFailure('Unable to remove guest favourites: $error'));
+    }
+  }
+
+  /// Puts back favourites that a guest just removed.
+  Future<Result<bool>> _restoreGuestFavourites(List<FavouriteWallEntity> walls) async {
+    try {
+      for (final FavouriteWallEntity wall in walls) {
+        await _guestStore.put(wall.id, favouriteWallToDoc(wall.withPinnedAt(null)));
+      }
+      await _favoritesLocal.setWallFavourites('', <String, bool>{
+        for (final FavouriteWallEntity wall in walls) wall.key: true,
+      });
+      return Result.success(true);
+    } catch (error) {
+      return Result.error(CacheFailure('Unable to restore guest favourites: $error'));
+    }
+  }
+
+  FavouriteWallEntity _guestWall(MapEntry<String, Map<String, Object?>> entry) =>
+      mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, dynamic>.of(entry.value)), entry.key);
+
   bool _isBundledStarter(FavouriteWallEntity wall) => BundledWallpapers.isStarterIdentity(wall.id, wall.source);
 
   /// The favourite's key doc, plus the raw-ID doc an older build wrote for the same wall.
@@ -436,7 +467,7 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
 
   @override
   Future<Result<bool>> clearAll({required String userId, required List<String> wallIds}) async {
-    if (userId.isEmpty) return Result.error(const ValidationFailure('Sign in to change favourites.'));
+    if (userId.isEmpty) return _removeGuestFavourites(wallIds);
     try {
       // [wallIds] are favourite keys (FavouriteWallEntity.key).
       final List<String> ids = wallIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
@@ -538,7 +569,7 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
 
   @override
   Future<Result<bool>> restoreMany({required String userId, required List<FavouriteWallEntity> walls}) async {
-    if (userId.isEmpty) return Result.error(const ValidationFailure('Sign in to change favourites.'));
+    if (userId.isEmpty) return _restoreGuestFavourites(walls);
     if (walls.isEmpty) return Result.success(true);
     try {
       final List<FavouriteWallEntity> unique = <FavouriteWallEntity>[];

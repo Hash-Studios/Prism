@@ -16,7 +16,6 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/depth_tag.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/selection_action_bar.dart';
@@ -35,7 +34,6 @@ import 'package:Prism/features/library/views/widgets/library_toolbar.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
-import 'package:Prism/main.dart' as main;
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
@@ -206,7 +204,6 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   }
 
   Future<void> _removeWalls(List<FavouriteWallEntity> walls, {bool playTapHaptic = true}) async {
-    if (!await requireSignedInAction(context) || !mounted) return;
     final FavouriteWallsAdapter adapter = context.favouriteWallsAdapter(listen: false);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final AppLocalizations l10n = context.l10n;
@@ -228,9 +225,8 @@ class _FavouriteGridState extends State<FavouriteGrid> {
 
   Future<void> _clearAll(List<FavouriteWallEntity> all) async {
     if (all.isEmpty) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
     final String userId = app_state.prismUser.id;
-    final bool guest = app_state.prismUser.id.isEmpty;
+    final bool guest = userId.isEmpty;
     final bool confirmed = await showPrismConfirm(
       context,
       title: all.length == 1
@@ -246,7 +242,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       unawaited(analytics.track(FavouritesActionEvent(action: 'clear_all_cancelled', count: all.length)));
       return;
     }
-    if (!mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
+    if (!mounted || app_state.prismUser.id != userId) return;
     final FavouriteWallsAdapter adapter = context.favouriteWallsAdapter(listen: false);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final List<FavouriteWallEntity> before = List<FavouriteWallEntity>.of(all);
@@ -271,14 +267,13 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       toasts.info(context.l10n.wallpaperFavouriteExportEmpty);
       return;
     }
-    if (!await requireSignedInAction(context) || !mounted) return;
     final String userId = app_state.prismUser.id;
     PrismHaptics.tap();
     final RenderObject? box = context.findRenderObject();
     final Rect origin = box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : Rect.zero;
     try {
       final file = await writeFavouritesExportFile(all);
-      if (!mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
+      if (!mounted || app_state.prismUser.id != userId) return;
       await SharePlus.instance.share(
         ShareParams(
           files: <XFile>[XFile(file.path)],
@@ -315,8 +310,8 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                 label: context.l10n.wallpaperSignIn,
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
-                onPressed: () {
-                  googleSignInPopUp(context, () => main.RestartWidget.restartApp(context));
+                onPressed: () async {
+                  if (await requireSignedInAction(context) && mounted) setState(() {});
                 },
               ),
               PrismIconButton(
@@ -337,7 +332,6 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   Future<void> _shareSelected(List<FavouriteWallEntity> all) async {
     final List<FavouriteWallEntity> walls = _selectedWalls(all);
     if (walls.isEmpty) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
     final String userId = app_state.prismUser.id;
     PrismHaptics.tap();
     try {
@@ -353,7 +347,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           core: first.toFeedItem().wallpaperCore,
         );
       }
-      if (!mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
+      if (!mounted || app_state.prismUser.id != userId) return;
       final String text =
           link ??
           walls

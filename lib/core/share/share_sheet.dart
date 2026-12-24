@@ -233,7 +233,6 @@ class _ShareSheetState extends State<ShareSheet> {
   bool get _actionSessionValid =>
       mounted &&
       _ownerSessionValid &&
-      app_state.prismUser.loggedIn &&
       app_state.prismUser.id == _actionUserId &&
       (widget.ownerUserId == null || _actionUserId == widget.ownerUserId);
 
@@ -408,8 +407,12 @@ class _ShareSheetState extends State<ShareSheet> {
 
   Future<void> _run(ShareTargetValue target, Future<bool> Function() action) async {
     if (!_ownerSessionValid) return;
-    if (!await requireSignedInAction(context, triggerSource: 'share_sheet.${widget.sourceContext}') || !mounted) return;
-    if (!_ownerSessionValid) return;
+    // Sharing works without an account. Saving the image needs one, like every other save.
+    if (target == ShareTargetValue.saveImage &&
+        !await requireSignedInAction(context, triggerSource: 'share_sheet.${widget.sourceContext}')) {
+      return;
+    }
+    if (!mounted || !_ownerSessionValid) return;
     if (_busy != null) return;
     _actionUserId = app_state.prismUser.id;
     PrismHaptics.tap();

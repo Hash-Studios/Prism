@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/error/failure.dart';
@@ -856,6 +857,48 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(bloc.state.items.map((wall) => wall.id), <String>['a', 'b']);
+    });
+
+    group('a guest needs no account to', () {
+      late int prompts;
+
+      setUp(() {
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        prompts = 0;
+        final original = signedInActionSignIn;
+        signedInActionSignIn = (_) async {
+          prompts++;
+          return false;
+        };
+        addTearDown(() => signedInActionSignIn = original);
+      });
+
+      testWidgets('remove favourites kept on this device', (tester) async {
+        createToolsBloc(<FavouriteWallEntity>[prismFav('a', author: 'Ada')]);
+        await pumpLoaded(tester);
+        await selectWithHold(tester, find.bySemanticsLabel('Wallpaper by Ada'));
+        await tester.pump();
+
+        await tester.tap(find.bySemanticsLabel('Remove from favourites'));
+        await settle(tester);
+
+        expect(prompts, 0);
+        expect(bloc.state.items, isEmpty);
+        expect(find.text('Undo'), findsOneWidget);
+      });
+
+      testWidgets('clear them all, and the message names this device', (tester) async {
+        createToolsBloc(<FavouriteWallEntity>[prismFav('a')]);
+        await pumpLoaded(tester);
+
+        await openMenu(tester, 'Clear all favourites');
+        expect(find.text('This removes them from this device.'), findsOneWidget);
+        await tester.tap(find.text('Clear all favourites'));
+        await settle(tester);
+
+        expect(prompts, 0);
+        expect(bloc.state.items, isEmpty);
+      });
     });
 
     testWidgets('a clear that fails shows an error and keeps the list', (tester) async {

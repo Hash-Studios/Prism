@@ -237,6 +237,74 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  group('a guest needs no account to', () {
+    late int prompts;
+
+    setUp(() {
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      current = current.copyWith(userId: '');
+      prompts = 0;
+      final original = signedInActionSignIn;
+      signedInActionSignIn = (_) async {
+        prompts++;
+        return false;
+      };
+      addTearDown(() => signedInActionSignIn = original);
+    });
+
+    Future<void> pick(WidgetTester tester, String label) async {
+      final gesture = await hold(tester);
+      await gesture.moveTo(tester.getCenter(find.bySemanticsLabel(label).last));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pump();
+    }
+
+    testWidgets('share a link', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await pumpTile(tester);
+
+      await pick(tester, 'Share link');
+      await tester.pump(const Duration(seconds: 7));
+
+      expect(prompts, 0);
+      expect(copied, contains('wall-1'));
+      expect(analytics.events.whereType<QuickActionSelectedEvent>().single.result, QuickActionResultValue.done);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('see less like a wall', (tester) async {
+      var calls = 0;
+      await pumpTile(tester, onShowLess: () => calls++);
+
+      await pick(tester, 'Show less like this');
+
+      expect(prompts, 0);
+      expect(calls, 1);
+    });
+
+    testWidgets('remove a favourite kept on this device', (tester) async {
+      await favourites.setWallFavourite('', 'wall-1', true);
+      await pumpTile(tester);
+
+      await pick(tester, 'Unfavourite');
+
+      expect(prompts, 0);
+      expect(events.single.mapOrNull(toggleRequested: (e) => e.desired), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
   for (final (FavouritePinOutcome?, QuickActionResultValue) entry in <(FavouritePinOutcome?, QuickActionResultValue)>[
     (FavouritePinOutcome.done, QuickActionResultValue.done),
     (FavouritePinOutcome.limit, QuickActionResultValue.failed),
