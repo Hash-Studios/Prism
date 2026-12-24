@@ -1475,7 +1475,9 @@ void main() {
 
       expect(find.text('Gift a 24-hour Pro pass'), findsOneWidget);
       expect(
-        find.textContaining('Ana Rivera gets every premium collection until tomorrow. Walls that creators sell are not included.'),
+        find.textContaining(
+          'Ana Rivera gets every premium collection until tomorrow. Walls that creators sell are not included.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Send gift'), findsOneWidget);
