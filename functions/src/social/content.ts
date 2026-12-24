@@ -322,32 +322,57 @@ export async function wallhavenCandidates(deadline = Infinity): Promise<Wallhave
  * was checked by eye on its top walls (2026-11-13). Landscapes search general and anime ("110"), which keeps the
  * painted anime-style skies; subjects search general only ("100"), where anime is mostly portraits. "-women" and
  * PORTRAIT_TAGS keep out pin-ups. Dropped: minimalism, city, night, planets (mixed), cars (neon cities, not cars),
- * castles, robots, marvel, video games (pin-ups the tags miss). `untagged` themes may use walls with no style tag: by
- * eye (2026-12-24) those are nearly all photos. In other themes they mix styles.
+ * castles, robots, marvel, video games, halo, pokemon, the witcher (pin-ups the tags miss), forests, flowers, japan
+ * (fewest views), cats and samurai (ran dry). `untagged` themes may use walls with no style tag: by
+ * eye (2026-12-24) those are nearly all photos. In other themes they mix styles. The list has an odd length, so each
+ * theme falls in both arms of the hashtag test.
  */
 export const THEMES: ReadonlyArray<{name: string; query: string; categories: string; untagged?: boolean}> = [
-  {name: "sunsets", query: "sunset -women", categories: "110"},
   {name: "batman", query: "Batman -women", categories: "100"},
+  {name: "sunsets", query: "sunset -women", categories: "110"},
+  {name: "dragon ball", query: "Dragon Ball -women", categories: "110"},
   {name: "mountains", query: "mountains -women -anime", categories: "110", untagged: true},
-  {name: "japan", query: "Japan -women", categories: "100"},
-  {name: "pixel art", query: "pixel art -women", categories: "110"},
   {name: "spider-man", query: "Spider-Man -women", categories: "100"},
-  {name: "snow", query: "snow -women -anime", categories: "110", untagged: true},
+  {name: "pixel art", query: "pixel art -women", categories: "110"},
   {name: "cyberpunk", query: "cyberpunk -women", categories: "100"},
+  {name: "snow", query: "snow -women -anime", categories: "110", untagged: true},
+  {name: "lord of the rings", query: "The Lord of the Rings -women", categories: "110"},
   {name: "ocean", query: "ocean -women -anime", categories: "110", untagged: true},
-  {name: "cats", query: "cats -women", categories: "100"},
-  {name: "forests", query: "forest -women -anime", categories: "110", untagged: true},
-  {name: "samurai", query: "samurai -women", categories: "100"},
-  {name: "space", query: "space -women -anime", categories: "110"},
   {name: "dragons", query: "dragon -women", categories: "100"},
+  {name: "space", query: "space -women -anime", categories: "110"},
+  {name: "one piece", query: "One Piece -women", categories: "110"},
   {name: "autumn", query: "autumn -women -anime", categories: "110", untagged: true},
-  {name: "elden ring", query: "Elden Ring -women", categories: "100"},
-  {name: "landscapes", query: "landscape -women -anime", categories: "110", untagged: true},
   {name: "star wars", query: "Star Wars -women", categories: "100"},
+  {name: "landscapes", query: "landscape -women -anime", categories: "110", untagged: true},
+  {name: "elden ring", query: "Elden Ring -women", categories: "100"},
   {name: "studio ghibli", query: "Studio Ghibli", categories: "110"},
-  {name: "flowers", query: "+flowers +photography", categories: "100"},
+  {name: "dark souls", query: "Dark Souls -women", categories: "110"},
 ];
 export type Theme = (typeof THEMES)[number];
+
+/**
+ * Themes for one of the two daily stills. In the first six weeks franchises did best: against a normal post of the same
+ * format, star wars had 2.3 times the views, batman 1.7 and spider-man 1.3, while most nature themes had 0.7 to 1. The
+ * best ones repeat in the list. The other four are new and unmeasured. Odd length, for the hashtag test.
+ */
+export const FRANCHISES: readonly Theme[] = ["star wars", "batman", "dragon ball", "spider-man", "star wars",
+  "lord of the rings", "batman", "one piece", "dark souls"].map((name) => {
+  const theme = THEMES.find((item) => item.name === name);
+  if (!theme) throw new Error(`Unknown theme: ${name}`);
+  return theme;
+});
+
+/** Eve (salt 0) takes a franchise and night a normal theme. The two and the day's set theme always differ. */
+export function stillTheme(day: string, salt: number): Theme {
+  const next = (themes: readonly Theme[], start: number, taken: string[]) => {
+    let offset = start;
+    while (taken.includes(rotate(themes, day, offset).name)) offset++;
+    return rotate(themes, day, offset);
+  };
+  const set = rotate(THEMES, day).name;
+  const franchise = next(FRANCHISES, 0, [set]);
+  return salt === 0 ? franchise : next(THEMES, 5, [set, franchise.name]);
+}
 
 /** Search pages read per theme at most. 24 walls a page, so a daily set can go months deep into a theme. */
 export const THEME_PAGES = 8;
@@ -553,7 +578,7 @@ export const SET_MIN = 8;
  * 13 of the top 40. Searches and details share the 45-a-minute limiter.
  */
 export const SET_DETAIL_BUDGET = 40;
-export const SET_DEADLINE_MS = 200_000;
+export const SET_DEADLINE_MS = 180_000;
 /**
  * The day's theme, then two fallbacks: a theme 8 days away, and a nature theme, because subject themes run dry together
  * and nature themes have the most walls.
@@ -601,18 +626,20 @@ export async function setContent(day: string, exclude: Set<string>, config: {blo
   };
 }
 
-/** Checks per themed still. The first walls of a theme are its best, so few checks are needed. */
-export const THEMED_STILL_BUDGET = 8;
-export const THEMED_STILL_DEADLINE_MS = 45_000;
+/**
+ * Checks per themed still. Walls that fail the tag checks stay at the top of a theme's favourites, so a small budget
+ * would spend itself on the same rejects every time.
+ */
+export const THEMED_STILL_BUDGET = 20;
+export const THEMED_STILL_DEADLINE_MS = 60_000;
 
 /**
- * The most favourited SFW wall of a theme not posted yet. Eve and night use different themes (offsets 3 and 5), and
- * both differ from the day's set theme and its first fallback (offsets 0 and 8).
+ * The most favourited SFW wall of a theme not posted yet. See `stillTheme` for the themes.
  */
 export async function themedStillContent(day: string, exclude: Set<string>, config: {blockedTags: string[]}, salt: number,
   deps: WallhavenDeps & {candidates: typeof wallhavenThemeCandidates} =
   {...wallhavenDeps, candidates: wallhavenThemeCandidates}): Promise<SocialContent | null> {
-  const theme = rotate(THEMES, day, salt === 0 ? 3 : 5);
+  const theme = stillTheme(day, salt);
   const picked = await pickWallhaven((deadline) => deps.candidates(theme.query, deadline, exclude, THEMED_STILL_BUDGET,
     theme.categories),
   exclude, {count: 1, min: 1,

@@ -5,7 +5,7 @@ import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import sharp from "sharp";
 import {db} from "../common";
-import {assertFits, DARK_STILL_TAILS, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, hashtagLine, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
+import {assertFits, DARK_STILL_TAILS, FRANCHISES, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, stillTheme, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
 import {alertMissing, applyPress, contentHash, defaultBuilders, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, publishDue, scheduledAt, socialPrepare, socialTelegramWebhook, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
 import {parsePress, socialBotToken, socialOwnerChatId, telegramClient, type Telegram, webhookSecret} from "../social/telegram";
 import {R2Storage} from "../r2Storage";
@@ -1260,19 +1260,41 @@ test("still captions are the lowercase title over a tail, and a light wall never
   assert.ok(light.includes("rose arch · sunrise"), "some posts are the title alone");
 });
 
-test("the hashtag test tags exactly one still a day, in both slots and for every theme", () => {
-  const tagged = new Set<string>();
-  const plain = new Set<string>();
-  for (let i = 0; i < THEMES.length; i++) {
+test("the hashtag test tags one still a day, and every still theme falls in both arms", () => {
+  assert.equal(THEMES.length % 2, 1);
+  assert.equal(FRANCHISES.length % 2, 1);
+  const arms = new Map<string, Set<boolean>>();
+  for (let i = 0; i < 2 * THEMES.length * FRANCHISES.length; i++) {
     const day = new Date(Date.parse("2026-12-25T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
-    const captions = [0, 1].map((salt) => themedStillCaption(rotate(THEMES, day, salt === 0 ? 3 : 5).name, day, salt));
+    const captions = [0, 1].map((salt) => themedStillCaption(stillTheme(day, salt).name, day, salt));
     assert.equal(captions.filter((text) => text.endsWith("\n#wallpaper")).length, 1, day);
     assert.equal(captions.filter((text) => text.includes("#")).length, 1, day);
-    for (const text of captions) (text.includes("#") ? tagged : plain).add(text.split("\n")[0]);
-    assert.equal(captions[0].includes("#"), hashtagLine(day, 0) !== "");
+    captions.forEach((text, salt) => {
+      const key = `${salt} ${text.split("\n")[0]}`;
+      arms.set(key, (arms.get(key) ?? new Set()).add(text.includes("#")));
+    });
   }
-  assert.equal(tagged.size, THEMES.length);
-  assert.equal(plain.size, THEMES.length);
+  for (const [key, seen] of arms) assert.equal(seen.size, 2, key);
+});
+
+test("every day has one franchise still, and the stills and the set never share a theme", () => {
+  const franchises = new Set(FRANCHISES.map((theme) => theme.name));
+  const count: Record<string, number> = {};
+  for (let i = 0; i < 2 * THEMES.length * FRANCHISES.length; i++) {
+    const day = new Date(Date.parse("2026-12-25T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
+    const [eve, night] = [stillTheme(day, 0).name, stillTheme(day, 1).name];
+    assert.ok(franchises.has(eve), day);
+    assert.equal(new Set([eve, night, rotate(THEMES, day).name]).size, 3, day);
+    count[eve] = (count[eve] ?? 0) + 1;
+  }
+  assert.ok(count["star wars"] > 1.5 * count["spider-man"], "the best franchises come more often");
+});
+
+test("walls that keep failing the tag checks do not use up a still's budget", async () => {
+  const rejects = Array.from({length: 12}, (_, i) => ({id: `r${i}`, purity: "sfw"}));
+  const d = await themeDeps([...rejects, {id: "good", purity: "sfw"}],
+    {tags: Object.fromEntries(rejects.map(({id}) => [id, ["Batman", "cleavage"]]))});
+  assert.deepEqual((await themedStillContent("2026-11-14", new Set(), {blockedTags: []}, 0, d))?.source.ids, ["good"]);
 });
 
 test("stillContent ignores malformed titles and supports non-Studio WOTD walls", async (t) => {
@@ -1501,10 +1523,10 @@ test("a themed still is the top unposted wall of a theme other than the set's", 
   const day = "2026-11-14";
   const eve = await themedStillContent(day, new Set(), {blockedTags: []}, 0, d);
   assert.deepEqual(eve?.source, {kind: "wallhaven", ids: ["top"], tags: ["landscape", "digital art"]});
-  assert.ok(eve?.text.startsWith(rotate(THEMES, day, 3).name));
+  assert.ok(eve?.text.startsWith(stillTheme(day, 0).name));
   assert.equal(await themedStillContent(day, new Set(["top"]), {blockedTags: []}, 1, d), null,
     "a wall with a flag hint never becomes a still");
-  const themes = [rotate(THEMES, day).query, rotate(THEMES, day, 3).query, rotate(THEMES, day, 5).query];
+  const themes = [rotate(THEMES, day).query, stillTheme(day, 0).query, stillTheme(day, 1).query];
   assert.equal(new Set(themes).size, 3);
   assert.deepEqual(d.queries, themes.slice(1));
 });
@@ -1718,7 +1740,7 @@ test("Wallhaven themed still captions never claim the image is in Prism", async 
     const content = await themedStillContent(day, new Set(), {blockedTags: []}, 0, d);
     assert.ok(content);
     assert.ok(!/prism/i.test(content.text), content.text);
-    assert.ok(content.text.startsWith(rotate(THEMES, day, 3).name), content.text);
+    assert.ok(content.text.startsWith(stillTheme(day, 0).name), content.text);
     tails.add(content.text.split("\n")[1] ?? "");
   }
   assert.equal(promotionalDays, 2);
@@ -1888,7 +1910,6 @@ test("a set tries the day's theme, one far from it, then a nature theme with ple
     assert.equal(themes[1], rotate(THEMES, day, 8));
     assert.ok(themes.some((theme) => theme.untagged), day);
     assert.equal(new Set(themes).size, 3, `${day}: three different themes, so there are always two fallbacks`);
-    for (const offset of [3, 5]) assert.ok(!themes.slice(0, 2).includes(rotate(THEMES, day, offset)));
   }
 });
 
