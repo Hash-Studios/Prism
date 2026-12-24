@@ -624,6 +624,51 @@ void main() {
     expect(port.log.where((entry) => entry.startsWith('spend:')), isEmpty);
   });
 
+  test('a price that rose while the ad was confirmed asks again before it charges', () async {
+    port.balance = 0;
+    port.awardAmount = 20;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
+    int price = 10;
+    final List<CoinGatePrompt> seen = <CoinGatePrompt>[];
+    final List<int> agreedPrices = <int>[];
+    final CoinGateResult result = await CoinGate(port).run(
+      CoinGateSpec(
+        action: CoinSpendAction.wallpaperDownload,
+        tags: _tags,
+        upsellSource: 'upsell',
+        upgradeSource: 'upgrade',
+        isMounted: () => true,
+        perform: () async => true,
+        confirmFirst: true,
+        repromptOnNudgeSpendInsufficient: false,
+        resolvePrompt: (prompt) => CoinGatePrompt(phase: prompt.phase, cost: price, balance: port.balance),
+        spend: (_) async {
+          final bool refused = price == 10;
+          if (refused) price = 15;
+          if (!refused) agreedPrices.add(price);
+          return CoinMutationResult(
+            success: !refused,
+            changed: false,
+            previousBalance: port.balance,
+            currentBalance: port.balance,
+            delta: 0,
+            insufficientBalance: refused,
+          );
+        },
+        choose: (prompt) async {
+          seen.add(prompt);
+          return seen.length == 1 ? CoinGateChoice.watchAd : CoinGateChoice.spend;
+        },
+      ),
+    );
+    expect(seen.map((prompt) => prompt.cost), <int>[10, 15]);
+    expect(agreedPrices, <int>[15]);
+    expect(port.log, contains('await:session-1'));
+    expect(result, CoinGateResult.performed);
+  });
+
   test('a pending ad with no known session is not waited for and shows the standard pending message', () async {
     port.balance = 1;
     choice = CoinGateChoice.watchAd;

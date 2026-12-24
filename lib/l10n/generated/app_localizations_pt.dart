@@ -52,7 +52,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
-  String get economyAdConfirming => 'Confirmando sua recompensa. Isto termina sozinho quando as moedas chegarem.';
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
 
   @override
   String get economyAdConfirmingSlow =>
@@ -16829,7 +16829,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
-  String get economyAdConfirming => 'Confirmando sua recompensa. Isto termina sozinho quando as moedas chegarem.';
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
 
   @override
   String get economyAdConfirmingSlow =>

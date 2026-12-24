@@ -173,23 +173,46 @@ class AppCoinGatePort implements CoinGatePort {
   Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive}) async {
     final String sessionId = pending.unknownOutcomeTransactionId;
     final String owner = userId;
-    if (sessionId == unknownRewardSession || owner.isEmpty || !app_state.prismUser.loggedIn || !isActive()) {
-      return pending;
-    }
+    bool stillWaiting() => app_state.prismUser.loggedIn && userId == owner && isActive();
+    if (sessionId == unknownRewardSession || owner.isEmpty || !stillWaiting()) return pending;
     // An ad that is still open decides first: closed early, there is nothing to wait for.
     final lastWatch = _lastWatch;
     if (lastWatch != null && lastWatch.sessionId == sessionId) {
-      final CoinMutationResult watched = await lastWatch.result.timeout(_openAdWait, onTimeout: () => pending);
-      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
-      if (watched.changed || watched.unknownOutcomeTransactionId.isEmpty) return watched;
+      CoinMutationResult? watched;
+      for (Duration waited = Duration.zero; watched == null && waited < _openAdWait; waited += _pendingRewardPoll) {
+        watched = await Future.any(<Future<CoinMutationResult?>>[
+          lastWatch.result,
+          Future<CoinMutationResult?>.delayed(_pendingRewardPoll),
+        ]);
+        if (!stillWaiting()) return pending;
+      }
+      if (watched != null && (watched.changed || watched.unknownOutcomeTransactionId.isEmpty)) return watched;
     }
-    if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
-    for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
-      await Future<void>.delayed(_pendingRewardPoll);
-      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
-      await CoinsService.instance.reconcileRewardedSession();
-      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
-      if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
+    // The check stores the settled session before it adds the coins, so the stored session alone does not count. A
+    // balance change after it does, even while the same check still waits for another session.
+    bool landed = false;
+    void onBalance() => landed = landed || CoinsService.instance.rewardSessionSettled(sessionId);
+    CoinsService.instance.balanceNotifier.addListener(onBalance);
+    try {
+      for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
+        // A slow check must not stretch the round. It goes on in the background and the next round joins it.
+        final Future<void> round = Future<void>.delayed(_pendingRewardPoll);
+        bool checked = false;
+        // A failed check does not end the wait. The next round asks again.
+        final Future<void> check = CoinsService.instance.reconcileRewardedSession().then<void>(
+          (_) => checked = true,
+          onError: (Object _) {},
+        );
+        await Future.any(<Future<void>>[check, round]);
+        if (!stillWaiting()) return pending;
+        if ((checked || landed) && CoinsService.instance.rewardSessionSettled(sessionId)) {
+          return _confirmedReward(sessionId);
+        }
+        await round;
+        if (!stillWaiting()) return pending;
+      }
+    } finally {
+      CoinsService.instance.balanceNotifier.removeListener(onBalance);
     }
     return pending;
   }

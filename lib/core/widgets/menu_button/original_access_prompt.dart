@@ -6,6 +6,7 @@ import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -51,8 +52,9 @@ OriginalTapPrice? originalTapPrice({
   return cost > 0 ? (cost: cost, freeLeft: null) : null;
 }
 
-/// Rebuilds a price when the free saves, passes, Drop unlocks, Downloads index, balance or session change.
+/// Rebuilds a price when the server prices, free saves, passes, Drop unlocks, Downloads index, balance or session change.
 final Listenable originalTapPriceChanges = Listenable.merge(<Listenable>[
+  EconomyConfig.notifier,
   CoinsService.instance.graceDownloadsUsedNotifier,
   CoinsService.instance.passesNotifier,
   CoinsService.instance.dropsUnlockedNotifier,

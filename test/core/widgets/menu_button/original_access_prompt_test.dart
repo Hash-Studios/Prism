@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -257,6 +258,14 @@ void main() {
       'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W50', url: 'https://drop.example/1.jpg'),
     });
     expect(notifications, greaterThan(beforeDrop));
+
+    final int beforeConfig = notifications;
+    final EconomyConfig config = EconomyConfig.current;
+    addTearDown(() => EconomyConfig.current = config);
+    EconomyConfig.current = EconomyConfig.fromMap(const <String, dynamic>{
+      'spend': <String, dynamic>{'wallpaperDownload': 11},
+    });
+    expect(notifications, greaterThan(beforeConfig));
 
     final int beforeRemember = notifications;
     await index.remember(link: 'https://prism.example/w1.jpg', id: 'w1', source: WallpaperSource.prism);
