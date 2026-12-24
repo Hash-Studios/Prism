@@ -64,8 +64,9 @@ const MAX_BATCH = 10;
 // The projection's share id shape, minus the __name__ ids Firestore reserves.
 const LIST_WALL_ID = /^(?!__.*__$)[A-Za-z0-9_-]{1,200}$/;
 const STATIC_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
-const CATALOG_FRESH_SECONDS = 300;
-const CATALOG_STALE_SECONDS = 3600;
+// Fresh plus stale is the longest a withdrawn wall can stay in a cached reply: 5 minutes.
+const CATALOG_FRESH_SECONDS = 60;
+const CATALOG_STALE_SECONDS = 240;
 const CATALOG_CACHE_CONTROL = `public, max-age=${CATALOG_FRESH_SECONDS}, stale-while-revalidate=${CATALOG_STALE_SECONDS}`;
 const AGENT_STORED_AT = 'x-agent-stored-at';
 const WALL_LIST_FIELDS = ['state', 'title', 'category', 'categorySlug', 'tags', 'width', 'height', 'creator', 'thumb'] as const;

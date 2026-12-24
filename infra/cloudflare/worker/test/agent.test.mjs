@@ -462,7 +462,7 @@ test('static agent metadata and catalog endpoints send Cache-Control, ETag/304, 
   assert.equal(await openapi304.text(), '');
 
   const list = await h.get('/api/v1/wallpapers');
-  assert.equal(list.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=3600');
+  assert.equal(list.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=240');
   const listEtag = list.headers.get('etag');
   await list.json();
   await h.flush();
@@ -470,6 +470,33 @@ test('static agent metadata and catalog endpoints send Cache-Control, ETag/304, 
   const readCount = h.reads.length;
   assert.equal((await h.get('/api/v1/wallpapers', { 'if-none-match': listEtag })).status, 304);
   assert.equal(h.reads.length, readCount);
+});
+
+test('a withdrawn wall leaves cached list and detail replies within 5 minutes', async (t) => {
+  const h = setup(t);
+  const entries = new Map();
+  globalThis.caches = {
+    default: {
+      async match(request) { return entries.get(request.url)?.clone(); },
+      async put(request, response) { entries.set(request.url, response); },
+      async delete(request) { return entries.delete(request.url); },
+    },
+  };
+  t.after(() => { delete globalThis.caches; });
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const ids = async () => (await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id);
+
+  assert.ok((await ids()).includes('W1'));
+  assert.equal((await h.get('/api/v1/wallpapers/W1')).status, 200);
+  await h.flush();
+  h.docs['webWalls/W1'].state = 'hidden';
+  now += 30_000;
+  assert.ok((await ids()).includes('W1'), 'the reply came from the cache');
+
+  now += 271_000;
+  assert.ok(!(await ids()).includes('W1'));
+  assert.equal((await h.get('/api/v1/wallpapers/W1')).status, 404);
 });
 
 function fillLatestPage(h, count) {

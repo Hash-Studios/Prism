@@ -1644,7 +1644,7 @@ test('agent endpoints cache in edge cache, emit ETags/304, and send Firestore ma
   // Dynamic catalog endpoints: mask.fieldPaths excludes blur, edge-cached with ETag/304.
   const list = await h.get('/api/v1/wallpapers');
   assert.equal(list.status, 200);
-  assert.equal(list.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=3600');
+  assert.equal(list.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=240');
   const listEtag = list.headers.get('etag');
   assert.match(listEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
   const listBody = await list.json();
