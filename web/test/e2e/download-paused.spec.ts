@@ -12,6 +12,7 @@ test("while the APK is paused, the page offers the stores, says why, and asks Gi
   await expect(main.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_STORE_URL);
   await expect(main.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE_URL);
   await expect(main.getByRole("heading", { name: "The APK download is paused" })).toBeVisible();
+  await expect(main).not.toContainText("will offer");
   await expect(main.locator("a")).toHaveCount(2);
   await expect(main).not.toContainText("Prism still opens");
   await expect(main).toContainText("Prism may not work on phones without them");

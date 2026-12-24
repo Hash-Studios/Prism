@@ -52,6 +52,7 @@ export default function DeleteAccountPage() {
           <li>Your favourites, folders, follows and comments</li>
           <li>Your Prism Coins and coin history</li>
           <li>Your AI wallpaper history, and your Photo to wallpaper results</li>
+          <li>Your draft setups, and uploads we did not accept</li>
         </ul>
       </Section>
 
@@ -63,6 +64,10 @@ export default function DeleteAccountPage() {
             them removed too, ask us by email instead of deleting in the app.
           </li>
           <li>Purchase history, which RevenueCat and your app store keep for their financial records.</li>
+          <li>
+            Our record of coin packs you bought and promo codes you used. It has your account ID, but not your name or
+            email address.
+          </li>
           <li>
             Analytics data and crash logs, for the times listed under Data Retention in the{" "}
             <a href="/privacy" className={link}>

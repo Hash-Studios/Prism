@@ -29,7 +29,7 @@ export function Footer({ adaptive = false }: { adaptive?: boolean }) {
           <p className="text-neutral-400">© {year} Hash Studios.</p>
         </div>
 
-        <div className="flex gap-24">
+        <div className="flex flex-wrap gap-x-12 gap-y-10 sm:gap-24">
           <div className="flex flex-col gap-2">
             <h3 className="mb-1 text-base font-semibold text-black">Company</h3>
             <a href="/about" className="text-neutral-400 hover:text-black transition-all">About</a>

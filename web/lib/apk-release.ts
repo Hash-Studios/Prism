@@ -3,7 +3,8 @@ import { GITHUB_URL } from "@/lib/site-config";
 export const RELEASES_API = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3";
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const LATEST_RELEASE_URL = `${GITHUB_URL}/releases/latest`;
-export const CACHE_KEY = "prism.apkRelease.v1";
+// v1 can hold an APK that does not open, from before the download was paused.
+export const CACHE_KEY = "prism.apkRelease.v2";
 // GitHub allows 60 unauthenticated API requests an hour per IP. One success per browser per hour stays far below it.
 export const CACHE_TTL_MS = 60 * 60 * 1000;
 
@@ -161,7 +162,9 @@ async function refresh(): Promise<ReleaseResult> {
   try {
     const response = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
     if (!response.ok) return failure;
-    const release = pickApkRelease(await response.json());
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) return failure;
+    const release = pickApkRelease(payload);
     const result: CachedRelease = { fetchedAt: now, status: release ? "ready" : "missing", release };
     writeCache(result);
     return result;

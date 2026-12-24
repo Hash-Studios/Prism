@@ -93,8 +93,8 @@ export default function DownloadPage() {
                   The APK download is paused
                 </h2>
                 <p className="mt-2 leading-relaxed text-neutral-600 dark:text-neutral-300">
-                  The current APK closes on phones where Google Play cannot confirm the install. This page will offer the
-                  APK again when we have a file that opens. For now, install Prism from Google Play.
+                  The current APK closes on phones where Google Play cannot confirm the install, so this page does not offer
+                  it. Install Prism from Google Play instead.
                 </p>
               </section>
             )}

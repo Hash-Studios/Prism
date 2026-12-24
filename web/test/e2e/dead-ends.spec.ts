@@ -64,6 +64,34 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+for (const width of [320, 360, 390]) {
+  test(`at ${width} px every header and footer link is on the screen, with no sideways scroll`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const route of ["/", "/delete-account", "/download", "/4k-wallpapers"]) {
+      await page.goto(route);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBeLessThanOrEqual(width);
+      // Boxes, not toBeInViewport: the footer hides its overflow, so a cut-off link still counts as visible.
+      const cut = await page.locator("a").evaluateAll((links) => links
+        .filter((link) => { const box = link.getBoundingClientRect(); return box.left < 0 || box.right > innerWidth; })
+        .map((link) => link.textContent));
+      expect(cut, route).toEqual([]);
+    }
+  });
+}
+
+test("on phones the header does not cover the release a changelog link opens", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/changelog");
+  const slug = await page.locator("main section[id]").first().getAttribute("id");
+  await page.goto("/privacy");
+  await page.goto(`/changelog#${slug}`);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const bar = (await page.locator("nav").first().boundingBox())!;
+  const heading = (await page.locator("main section[id] h2").first().boundingBox())!;
+  expect(heading.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+});
+
 test("every internal link in the Markdown and text files opens", async ({ request }) => {
   const links = new Map<string, string>();
   for (const file of readdirSync(publicDir, { recursive: true, encoding: "utf8" })) {
@@ -90,6 +118,8 @@ test("the delete account page gives both routes, and the site links to it", asyn
     "href", "mailto:hash.studios.inc@gmail.com?subject=Delete%20my%20Prism%20account");
   await expect(main).toContainText("within 30 days");
   await expect(main).toContainText("does not cancel a subscription");
+  await expect(main).toContainText("draft setups, and uploads we did not accept");
+  await expect(main).toContainText("Our record of coin packs you bought and promo codes you used");
   await expect(page.getByRole("link", { name: "Delete account", exact: true })).toHaveAttribute("href", "/delete-account");
   for (const sitemap of ["/sitemap.xml", "/sitemap-pages.xml"]) {
     expect(await (await request.get(sitemap)).text()).toContain("https://prismwalls.com/delete-account<");

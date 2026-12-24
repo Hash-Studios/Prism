@@ -4,7 +4,7 @@ import { APK_DOWNLOAD_AVAILABLE } from "../../lib/site-config";
 test.skip(!APK_DOWNLOAD_AVAILABLE, "The APK download is paused. See docs/features/public-apk.md.");
 
 const RELEASES_URL = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3";
-const CACHE_KEY = "prism.apkRelease.v1";
+const CACHE_KEY = "prism.apkRelease.v2";
 const APK_URL = "https://github.com/Hash-Studios/Prism/releases/download/v3.18.2%2B359/prism-3.18.2-359.apk";
 const RELEASES_PAGE_URL = "https://github.com/Hash-Studios/Prism/releases";
 const LATEST_URL = "https://github.com/Hash-Studios/Prism/releases/latest";
@@ -173,6 +173,19 @@ test("a failure saved by the old page does not block the APK", async ({ page }) 
   await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
 });
 
+test("an APK saved before the pause is not offered again", async ({ page }) => {
+  await mockGitHub(page, { calls: 0, status: 500 });
+  await page.addInitScript((url) => {
+    localStorage.setItem("prism.apkRelease.v1", JSON.stringify({ fetchedAt: 1, status: "ready", release: {
+      version: "3.18.2", code: 359, size: 54632448, url, sha256: null, shaFileUrl: null,
+      releaseUrl: "https://github.com/Hash-Studios/Prism/releases/tag/v3.18.2%2B359",
+    } }));
+  }, APK_URL);
+  await page.goto("/download");
+  await expect(page.getByTestId("apk-status")).toContainText("Unable to load the latest release");
+  await expect(page.locator(`a[href="${APK_URL}"]`)).toHaveCount(0);
+});
+
 test("a reload during a slow request asks again", async ({ page }) => {
   let calls = 0;
   let releaseResponse: (() => void) | undefined;
@@ -205,7 +218,7 @@ test("no horizontal scroll at phone width with large text", async ({ page }) => 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
-for (const [response, expectedCalls] of [["error", 3], ["empty", 1], ["malformed", 3]] as const) {
+for (const [response, expectedCalls] of [["error", 3], ["empty", 1], ["malformed", 3], ["not a list", 3]] as const) {
   test(`${response} responses ask GitHub ${expectedCalls} times over three page loads`, async ({ page, context }) => {
     let calls = 0;
     await context.route(RELEASES_URL, (route) => {
@@ -213,7 +226,7 @@ for (const [response, expectedCalls] of [["error", 3], ["empty", 1], ["malformed
       return route.fulfill({
         status: response === "error" ? 503 : 200,
         contentType: "application/json",
-        body: response === "empty" ? "[]" : "{",
+        body: response === "empty" ? "[]" : response === "not a list" ? '{"message":"error"}' : "{",
       });
     });
     await page.goto("/download");
