@@ -1,16 +1,22 @@
 # X posting
 
-Backend only. Scheduled functions post wallpapers to the @PrismWallpapers account on X. The owner approves some posts in a private Telegram chat. The code is in `functions/src/social/`.
+Backend only. Scheduled functions post wallpapers to the @PrismWallpapers account on X. The owner sees each post in a private Telegram chat an hour before it goes out and can skip it. The code is in `functions/src/social/`.
 
 ## Decisions
 
 - Posts carry no link and no link reply: X bills a post with a URL at about $0.20 against about $0.015 for a plain post. Links live in the account bio and a pinned post.
 - Automatic retries never intentionally resend a possibly accepted create. X provides no exactly-once guarantee. Owner-requested retries can duplicate a post if the owner misses it on the account.
 - A network error or 5xx on the create call can mean X made the post, so the doc stays `posting` and is reconciled against the account's own posts. With no match after 30 minutes it becomes `uncertain` and the owner gets **Post again** and **Leave it**.
-- No image is flagged by default, because X hides a flagged post ("Content warning: Nudity") and its reach drops to almost zero. Vision suggestions are only suggestions. **Approve + flag** flags the images.
-- Wallhaven posts always need owner approval. Wallhaven captions name the theme without claiming the image is available in Prism.
+- Posts go out without an approval (owner decision, 2026-12-24: 176 approvals and no skip in six weeks, and 20 posts lost to a missed press). `requireApproval: true` brings the Approve button back for posts prepared after the change.
+- The preview arrives about an hour before the post, with a **Skip** button. With `requireApproval` it arrives when the post is prepared, because the owner needs the time.
+- No image is flagged, because X hides a flagged post ("Content warning: Nudity") and its reach drops to almost zero. Vision still rejects the walls closest to nudity.
+- With no review, `sketchyPerPost` walls reach the account unless the owner presses Skip. Tags and Vision cannot prove what is in a picture. Set it to `0` for SFW grids only.
+- The bot sends a Telegram message when X refuses a post, when a post expires, and once after the 10:00 run for slots that could not be built.
+- Wallhaven captions name the theme without claiming the image is available in Prism.
+- Hashtag test, from 2026-12: one of the day's two stills carries `#wallpaper`, and the slot alternates daily (`hashtagLine` in `content.ts`). The Sunday Wall of the Day post is not part of it. Compare `metrics.post` of stills with and without `#`.
 - Theme list: minimalism, city, night (mixed styles) and cars (neon cities, not cars) were dropped after a look at their top walls.
-- A set uses one art style (medium from tags), so a Batman set becomes a comic-art set.
+- A set uses one art style (medium from tags), so a Batman set becomes a comic-art set. Nature themes marked `untagged` may also use walls with no style tag: those are nearly all photos. Subject themes may not, because their untagged walls mix styles.
+- A Wallhaven wall can return after 90 days, a Prism wall after 60.
 - Takedown: delete the post on X and add the Wallhaven id to `blockedIds`.
 - Telegram albums take 10 images, so a 12-wall set preview arrives as 2 albums. X takes up to 20.
 - The Wallhaven rate limiter (45 requests per rolling minute) is process-wide. Separate function instances do not share it.
@@ -23,7 +29,7 @@ Backend only. Scheduled functions post wallpapers to the @PrismWallpapers accoun
 
    ```json
    {"enabled": true, "dryRun": true, "slots": {"am": true, "noon": true, "set": true, "eve": true, "night": true},
-    "sketchyPerPost": 2, "autoApprove": {"panorama": false, "still": true}, "blockedTags": [], "blockedIds": []}
+    "sketchyPerPost": 2, "requireApproval": false, "blockedTags": [], "blockedIds": []}
    ```
 
 4. Dry run. Every post previews in Telegram and ends as `dry_run`. Nothing goes to X. Each `socialPrepare` run rebuilds the prepared day's never-attempted posts with new walls and sends new previews. Attempted posts stay intact. A live run keeps existing content but retries empty or failed builds (`no_content` or `build_failed`).

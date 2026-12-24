@@ -11,7 +11,7 @@ import {xWeightedLength} from "./x";
 
 export type Pipeline = "grid" | "panorama" | "still" | "set";
 
-export interface SocialMedia {jpeg: Buffer; alt: string; sensitive: boolean; /** Vision thinks it needs the flag. */ suggestFlag?: boolean}
+export interface SocialMedia {jpeg: Buffer; alt: string; sensitive: boolean}
 export interface SocialContent {
   pipeline: Pipeline;
   source: {kind: "prism" | "wallhaven"; ids: string[]; tags?: string[]};
@@ -26,14 +26,16 @@ export interface SocialContent {
  */
 const NO_REPLY = "";
 
-/** Rotates by day, so one line comes back only after `lines.length` days. Lists hold 14 lines for a 14-day gap. */
+const dayIndex = (day: string) => Math.floor(Date.parse(`${day}T00:00:00Z`) / 86_400_000);
+
+/** Rotates by day, so one line comes back only after `lines.length` days. */
 export function rotate<T>(lines: readonly T[], day: string, salt = 0): T {
-  const index = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86_400_000) + salt;
+  const index = dayIndex(day) + salt;
   return lines[((index % lines.length) + lines.length) % lines.length];
 }
 
 // Captions follow the research: the picture does the work, the words stay short. Hashtags are light or absent, and
-// the only sales line is "available in prism". Each list holds 14 lines, so a line comes back only after 14 days.
+// the only sales line is "available in prism". A line comes back only after about two weeks.
 
 /** Curator voice, like @Papers_app ("Epic Wallpapers I found Today 🤩"): casual, at most one emoji. */
 export const GRID_LINES = [
@@ -52,22 +54,30 @@ export const PANORAMA_LINES = [
   "made to be swiped", "every screen\na piece of it",
 ] as const;
 
-/** Second line under a still's title. Empty lines keep some posts to the title alone. */
+/**
+ * Second line under a still's title. Empty lines keep some posts to the title alone. No hashtags here: `hashtagLine`
+ * owns them. The lists (and the neutral one below) have an odd length, so a tail falls in both arms of the hashtag test.
+ */
 export const STILL_TAILS = [
-  "", "lock screen or home screen?", "available in prism", "", "save it for later", "#wallpaper", "",
-  "which phone is this going on?", "new in prism", "", "set it and forget it", "#wallpaper", "", "made to be looked at",
+  "", "lock screen or home screen?", "available in prism", "", "save it for later", "which phone is this going on?", "",
+  "new in prism", "", "set it and forget it", "", "made to be looked at", "",
 ] as const;
-/** The same idea for After Dark walls, where true black and AMOLED tags fit. */
+/** The same idea for After Dark walls, where true black fits. */
 export const DARK_STILL_TAILS = [
-  "", "#amoled #wallpaper", "true black, made for oled", "", "available in prism", "lock screen or home screen?", "",
-  "#amoled", "dark mode, but make it a wallpaper", "", "save it for tonight", "#wallpaper #amoled", "",
-  "easy on the eyes",
+  "", "true black, made for oled", "", "available in prism", "lock screen or home screen?", "",
+  "dark mode, but make it a wallpaper", "", "save it for tonight", "", "easy on the eyes", "", "set it and forget it",
 ] as const;
+
+/**
+ * A/B test from 2026-12: one of the day's two stills carries #wallpaper, and the slot alternates daily. The first 10
+ * tagged stills had 3.7 times the median views of the other 55. Compare `metrics.post` of stills with and without "#".
+ */
+export const hashtagLine = (day: string, salt: number) => (dayIndex(day) + salt) % 2 === 0 ? "\n#wallpaper" : "";
 
 /** "Deep Lure · Jade" over a tail line, all lowercase like the reference posts. */
 export function stillCaption(title: string, day: string, salt: number, dark: boolean): string {
   const tail = rotate(dark ? DARK_STILL_TAILS : STILL_TAILS, day, salt);
-  return captionWithTitle(title, "", tail ? `\n${tail}` : "");
+  return captionWithTitle(title, "", `${tail ? `\n${tail}` : ""}${hashtagLine(day, salt)}`);
 }
 
 /** Still tails that make no Prism claim, for Wallhaven walls that are not Prism uploads. */
@@ -75,7 +85,7 @@ const NEUTRAL_STILL_TAILS = STILL_TAILS.filter((tail) => !tail.includes("prism")
 /** "sunsets" over a tail line, like a Studio still. */
 export function themedStillCaption(theme: string, day: string, salt: number): string {
   const tail = rotate(NEUTRAL_STILL_TAILS, day, salt);
-  return captionWithTitle(theme, "", tail ? `\n${tail}` : "");
+  return captionWithTitle(theme, "", `${tail ? `\n${tail}` : ""}${hashtagLine(day, salt)}`);
 }
 
 /** Wall of the Day can be a creator wall with an unbounded legacy title. Keep the fixed caption lines intact. */
@@ -201,7 +211,9 @@ export async function stillContent(day: string, exclude: Set<string>, options: {
     pipeline: "still",
     source: {kind: "prism", ids: [picked.id]},
     media: [{jpeg, sensitive: false, alt: `${scene}. Phone wallpaper from Prism.`}],
-    text: picked.wotd ? captionWithTitle(title, "wall of the day ✨\n", "\nlock screen or home screen?") :
+    // Most community walls have no title, and "wall of the day" must not appear twice.
+    text: picked.wotd ? (title === "Wall of the Day" ? "wall of the day ✨\nlock screen or home screen?" :
+      captionWithTitle(title, "wall of the day ✨\n", "\nlock screen or home screen?")) :
       stillCaption(title, day, options.salt, picked.wall.seriesId === "after-dark"),
     replyText: NO_REPLY,
   };
@@ -209,7 +221,7 @@ export async function stillContent(day: string, exclude: Set<string>, options: {
 
 // ---------- P2 Wallhaven grid ----------
 
-/** Youth-coded tags. A backup guard: the owner approves every grid, because tags cannot prove age. */
+/** Youth-coded tags. Grids post without a review, so this and the owner's Skip button are the guards. Tags cannot prove age. */
 export const YOUTH_TAG = /\b(lolis?|lolicon|shota|shotacon|child(?:ren)?|kids?|(?:pre)?teen(?:s|age|agers?)?|adolescents?|toddlers?|infants?|bab(?:y|ies)|school[\s_-]*(?:girls?|boys?|uniforms?)|students?|underage|minors?|(?:little|young)[\s_-]+(?:girls?|boys?)|preschool|kindergarten|elementary)\b/i;
 
 export interface WallhavenWall {id: string; purity: string; path: string; tags: string[]; category?: string}
@@ -217,8 +229,8 @@ export interface WallhavenWall {id: string; purity: string; path: string; tags: 
 /**
  * Grid rules on Vision SafeSearch. Wallhaven's sketchy level already excludes nudity, yet Vision rates almost every
  * sketchy wall adult POSSIBLE or higher. So only adult VERY_LIKELY, the closest to nudity, rejects. `sensitive` (adult
- * POSSIBLE or LIKELY, or racy VERY_LIKELY) is only a hint: the owner decides the flag in Telegram, because a flag
- * makes X hide the post.
+ * POSSIBLE or LIKELY, or racy VERY_LIKELY) keeps a wall out of sets and stills. No post is flagged on X, because X
+ * hides a flagged post.
  */
 export function gridVisionDecision(safe: Record<string, unknown> | null | undefined):
   {ok: false; reason: string} | {ok: true; sensitive: boolean} {
@@ -309,22 +321,28 @@ export async function wallhavenCandidates(deadline = Infinity): Promise<Wallhave
  * Themes for the daily set and the Wallhaven stills, landscapes and subjects in turn so neighbouring days differ. Each
  * was checked by eye on its top walls (2026-11-13). Landscapes search general and anime ("110"), which keeps the
  * painted anime-style skies; subjects search general only ("100"), where anime is mostly portraits. "-women" and
- * PORTRAIT_TAGS keep out pin-ups. Dropped: minimalism, city, night (mixed), cars (neon cities, not cars).
+ * PORTRAIT_TAGS keep out pin-ups. Dropped: minimalism, city, night, planets (mixed), cars (neon cities, not cars),
+ * castles, robots, marvel, video games (pin-ups the tags miss). `untagged` themes may use walls with no style tag: by
+ * eye (2026-12-24) those are nearly all photos. In other themes they mix styles.
  */
-export const THEMES: ReadonlyArray<{name: string; query: string; categories: string}> = [
+export const THEMES: ReadonlyArray<{name: string; query: string; categories: string; untagged?: boolean}> = [
   {name: "sunsets", query: "sunset -women", categories: "110"},
   {name: "batman", query: "Batman -women", categories: "100"},
-  {name: "mountains", query: "mountains -women -anime", categories: "110"},
+  {name: "mountains", query: "mountains -women -anime", categories: "110", untagged: true},
   {name: "japan", query: "Japan -women", categories: "100"},
   {name: "pixel art", query: "pixel art -women", categories: "110"},
   {name: "spider-man", query: "Spider-Man -women", categories: "100"},
-  {name: "snow", query: "snow -women -anime", categories: "110"},
+  {name: "snow", query: "snow -women -anime", categories: "110", untagged: true},
+  {name: "cyberpunk", query: "cyberpunk -women", categories: "100"},
+  {name: "ocean", query: "ocean -women -anime", categories: "110", untagged: true},
   {name: "cats", query: "cats -women", categories: "100"},
-  {name: "forests", query: "forest -women -anime", categories: "110"},
+  {name: "forests", query: "forest -women -anime", categories: "110", untagged: true},
   {name: "samurai", query: "samurai -women", categories: "100"},
   {name: "space", query: "space -women -anime", categories: "110"},
   {name: "dragons", query: "dragon -women", categories: "100"},
-  {name: "landscapes", query: "landscape -women -anime", categories: "110"},
+  {name: "autumn", query: "autumn -women -anime", categories: "110", untagged: true},
+  {name: "elden ring", query: "Elden Ring -women", categories: "100"},
+  {name: "landscapes", query: "landscape -women -anime", categories: "110", untagged: true},
   {name: "star wars", query: "Star Wars -women", categories: "100"},
   {name: "studio ghibli", query: "Studio Ghibli", categories: "110"},
   {name: "flowers", query: "+flowers +photography", categories: "100"},
@@ -347,7 +365,7 @@ export async function wallhavenThemeCandidates(query: string, deadline = Infinit
 
 /**
  * The medium of a wall from its Wallhaven tags, first match wins: comic walls are also tagged "artwork", so the more
- * specific styles come first. Null when no tag names a medium, so unknown walls never join a set.
+ * specific styles come first. Null when no tag names a medium: only themes with `untagged` use such walls in a set.
  */
 const ART_STYLES: Array<[string, string[]]> = [
   ["pixel art", ["pixel art"]],
@@ -360,6 +378,10 @@ const ART_STYLES: Array<[string, string[]]> = [
     "artstation", "fan art", "digital painting"]],
 ];
 const GENERIC_STYLE = "digital art";
+/** The group of walls with no medium tag, for themes with `untagged`. Empty, so the caption names no medium. */
+const UNTAGGED = "";
+/** Specific styles rank first (0), then digital art, then untagged. */
+const catchAll = (style: string) => style === UNTAGGED ? 2 : style === GENERIC_STYLE ? 1 : 0;
 export function artStyle(wall: Pick<WallhavenWall, "tags" | "category">): string | null {
   if (wall.category === "anime") return "anime";
   const tags = new Set(wall.tags.map((tag) => tag.toLowerCase()));
@@ -406,7 +428,7 @@ interface Picked {wall: WallhavenWall; jpeg: Buffer; sensitive: boolean; style?:
  */
 async function pickWallhaven(candidates: (deadline: number) => Promise<WallhavenCandidate[]>, exclude: Set<string>,
   opts: {count: number; min: number; budget: number; deadlineMs: number; sketchyPerPost: number; blockedTags: string[];
-    strict: boolean; oneStyle?: boolean; deadline?: number}, deps: WallhavenDeps): Promise<Picked[] | null> {
+    strict: boolean; oneStyle?: boolean; untagged?: boolean; deadline?: number}, deps: WallhavenDeps): Promise<Picked[] | null> {
   const picked: Picked[] = [];
   const hashes: string[] = [];
   let sketchy = 0;
@@ -460,15 +482,16 @@ async function pickWallhaven(candidates: (deadline: number) => Promise<Wallhaven
       checked++;
       const wall = await bounded(detailsOk(candidate).catch(() => null));
       if (wall === "timeout") break;
-      const style = wall ? artStyle(wall) : null;
-      if (!wall || !style) continue;
+      if (!wall) continue;
+      const style = artStyle(wall) ?? (opts.untagged ? UNTAGGED : null);
+      if (style === null) continue;
       groups.set(style, [...(groups.get(style) ?? []), wall]);
-      // "digital art" is the catch-all, so only a specific style may end the scan early.
-      if (style !== GENERIC_STYLE && (groups.get(style)?.length ?? 0) >= opts.count + 4) break;
+      // "digital art" and untagged are catch-alls, so only a specific style may end the scan early.
+      if (catchAll(style) === 0 && (groups.get(style)?.length ?? 0) >= opts.count + 4) break;
     }
     // Phase 2: specific styles before the catch-all, then the largest; a group whose images fail falls to the next.
     const ranked = [...groups].filter(([, walls]) => walls.length >= opts.min).sort((a, b) =>
-      Number(a[0] === GENERIC_STYLE) - Number(b[0] === GENERIC_STYLE) || b[1].length - a[1].length);
+      catchAll(a[0]) - catchAll(b[0]) || b[1].length - a[1].length);
     for (const [style, walls] of ranked) {
       picked.length = 0;
       hashes.length = 0;
@@ -511,7 +534,7 @@ export async function gridContent(day: string, exclude: Set<string>, config: {sk
   return {
     pipeline: "grid",
     source: {kind: "wallhaven", ids: picked.map((p) => p.wall.id), tags: picked.flatMap((p) => p.wall.tags)},
-    media: picked.map((p, i) => ({jpeg: p.jpeg, sensitive: false, suggestFlag: p.sensitive,
+    media: picked.map((p, i) => ({jpeg: p.jpeg, sensitive: false,
       alt: `Phone wallpaper ${i + 1} of 3${p.wall.tags.length ? `: ${p.wall.tags.slice(0, 4).join(", ")}` : ""}.`})),
     text: rotate(GRID_LINES, day),
     replyText: NO_REPLY,
@@ -528,11 +551,19 @@ export const SET_MIN = 8;
  * 13 of the top 40. Searches and details share the 45-a-minute limiter.
  */
 export const SET_DETAIL_BUDGET = 40;
-export const SET_DEADLINE_MS = 120_000;
+export const SET_DEADLINE_MS = 200_000;
+/**
+ * The day's theme, then two fallbacks: a theme 8 days away, and a nature theme, because subject themes run dry together
+ * and nature themes have the most walls.
+ */
+export function setThemes(day: string): Theme[] {
+  const themes = [rotate(THEMES, day), rotate(THEMES, day, 8), rotate(THEMES.filter((theme) => theme.untagged), day)];
+  return [...new Set(themes)];
+}
 
 /**
  * Up to 12 SFW walls of one theme and one medium, like a curated thread. Themes rotate daily. When the day's theme has
- * no style group of 8 left, the next theme takes the rest of the time.
+ * no style group of 8 left, a fallback theme takes the rest of the time.
  */
 export async function setContent(day: string, exclude: Set<string>, config: {blockedTags: string[]},
   deps: WallhavenDeps & {candidates: typeof wallhavenThemeCandidates} =
@@ -540,9 +571,8 @@ export async function setContent(day: string, exclude: Set<string>, config: {blo
   const end = Date.now() + (deps.deadlineMs ?? SET_DEADLINE_MS);
   let theme: Theme = rotate(THEMES, day);
   let picked: Picked[] | null = null;
-  for (const offset of [0, 1]) {
+  for (theme of setThemes(day)) {
     if (Date.now() >= end) break;
-    theme = rotate(THEMES, day, offset);
     const query = theme.query;
     const categories = theme.categories;
     // Each theme gets the full detail budget: a thin theme can use most of it and still fail. The shared limiter and
@@ -551,7 +581,7 @@ export async function setContent(day: string, exclude: Set<string>, config: {blo
     picked = await pickWallhaven((deadline) => deps.candidates(query, deadline, exclude, budget, categories),
       exclude,
       {count: SET_SIZE, min: SET_MIN, budget, deadlineMs: SET_DEADLINE_MS, deadline: end, sketchyPerPost: 0,
-        blockedTags: config.blockedTags, strict: true, oneStyle: true}, deps)
+        blockedTags: config.blockedTags, strict: true, oneStyle: true, untagged: theme.untagged}, deps)
       .catch(() => null);
     if (picked) break;
   }
@@ -575,7 +605,7 @@ export const THEMED_STILL_DEADLINE_MS = 45_000;
 
 /**
  * The most favourited SFW wall of a theme not posted yet. Eve and night use different themes (offsets 3 and 5), and
- * both differ from the day's set theme (offset 0, or 1 when that theme runs dry).
+ * both differ from the day's set theme and its first fallback (offsets 0 and 8).
  */
 export async function themedStillContent(day: string, exclude: Set<string>, config: {blockedTags: string[]}, salt: number,
   deps: WallhavenDeps & {candidates: typeof wallhavenThemeCandidates} =

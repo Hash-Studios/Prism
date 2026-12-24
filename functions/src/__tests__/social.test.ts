@@ -5,12 +5,12 @@ import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import sharp from "sharp";
 import {db} from "../common";
-import {assertFits, DARK_STILL_TAILS, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, STILL_TAILS, stillCaption, stillContent, THEMES, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
-import {applyPress, contentHash, defaultBuilders, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, publishDue, scheduledAt, socialPrepare, socialTelegramWebhook, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
-import {callbackData, parsePress, socialBotToken, socialOwnerChatId, telegramClient, type Telegram, webhookSecret} from "../social/telegram";
+import {assertFits, DARK_STILL_TAILS, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, hashtagLine, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
+import {alertMissing, applyPress, contentHash, defaultBuilders, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, publishDue, scheduledAt, socialPrepare, socialTelegramWebhook, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
+import {parsePress, socialBotToken, socialOwnerChatId, telegramClient, type Telegram, webhookSecret} from "../social/telegram";
 import {R2Storage} from "../r2Storage";
 import {oauthHeader, xClient, xWeightedLength, XError, type XClient, type XOwnPost} from "../social/x";
-import {postDay} from "../studio/telegram";
+import {postDay, studioImageUrl} from "../studio/telegram";
 import {installFakeDb, type Doc} from "./fakeDb";
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -121,6 +121,7 @@ test("parsePress accepts only the owner's press with well-formed data", () => {
     action: "approve", postId: "2026-11-12_am", hash: "0123456789ab"});
   assert.equal(parsePress(update(42, "a:bad"), "42"), null);
   assert.equal(parsePress(update(42, "z:2026-11-12_am:0123456789ab"), "42"), null);
+  assert.equal(parsePress(update(42, "f:2026-11-12_am:0123456789ab"), "42"), null, "old flag buttons do nothing");
 });
 
 // ---------- jobs.ts ----------
@@ -148,7 +149,7 @@ function installSocialDb(t: TestContext, seed: Record<string, Doc> = {},
 }
 
 const HASH = "0123456789abcdef0123456789abcdef";
-const press = (action: "approve" | "flag" | "skip" | "retry" | "drop", hash = HASH.slice(0, 12)) =>
+const press = (action: "approve" | "skip" | "retry" | "drop", hash = HASH.slice(0, 12)) =>
   ({updateId: 1, callbackId: "c", messageId: 7, action, postId: "p1", hash});
 
 test("applyPress honors the hash and moves the status", async (t) => {
@@ -174,28 +175,6 @@ test("applyPress honors the hash and moves the status", async (t) => {
   assert.ok(Date.now() - retried < 60_000);
 });
 
-test("plain Approve posts no flag; Approve + flag works only on a pending grid", async (t) => {
-  const media = [{sha256: "a", alt: "1", sensitive: false, suggestFlag: true}, {sha256: "b", alt: "2", sensitive: false}];
-  const hash = contentHash(media.map((m) => m.sha256), "t", "", media.map(({alt, sensitive}) => ({alt, sensitive})));
-  const grid = {pipeline: "grid", status: "pending_approval", contentHash: hash, media, text: "t", replyText: ""};
-  const gridPress = (action: "approve" | "flag") => press(action, hash.slice(0, 12));
-  const store = installSocialDb(t, {
-    "socialPosts/p1": grid, "socialPosts/p2": {...grid, media: media.map((m) => ({...m, suggestFlag: false}))},
-    "socialPosts/p3": {...grid, pipeline: "panorama"}, "socialPosts/p4": {...grid, status: "approved"},
-  });
-  assert.equal(await applyPress(gridPress("approve")), "Approved.");
-  assert.deepEqual((store.get("socialPosts/p1")?.media as Doc[]).map((m) => m.sensitive), [false, false]);
-  assert.equal(store.get("socialPosts/p1")?.contentHash, hash);
-  // No suggestion: the owner's flag covers every image.
-  assert.equal(await applyPress({...gridPress("flag"), postId: "p2"}), "Approved with flag.");
-  assert.deepEqual((store.get("socialPosts/p2")?.media as Doc[]).map((m) => m.sensitive), [true, true]);
-  for (const id of ["p3", "p4"]) {
-    assert.match(await applyPress({...gridPress("flag"), postId: id}), /^Nothing to do/);
-  }
-  assert.equal(parsePress({update_id: 1, callback_query: {id: "c", from: {id: 42}, message: {chat: {id: 42}, message_id: 3},
-    data: "f:p1:0123456789ab"}}, "42")?.action, "flag");
-});
-
 const NOW = new Date("2026-11-12T10:00:00+05:30");
 const MIN = 60_000;
 const BYTES = Buffer.from("fake-jpeg-bytes");
@@ -203,7 +182,7 @@ const TEXT = "Today's finds";
 const ts = (ms: number) => admin.firestore.Timestamp.fromMillis(ms);
 
 const config = (patch: Partial<SocialConfig> = {}): SocialConfig => ({enabled: true, dryRun: false,
-  autoApprove: {panorama: true, still: true}, slots: {am: true, noon: true, set: true, eve: true, night: true},
+  requireApproval: false, slots: {am: true, noon: true, set: true, eve: true, night: true},
   sketchyPerPost: 2, blockedTags: [], blockedIds: [], ...patch});
 
 function fakeX(opts: {create?: () => Promise<string>; own?: () => XOwnPost[]} = {}) {
@@ -437,7 +416,7 @@ test("publisher rejects edited metadata and unapproved grids", async (t) => {
   await publishDue(deps(x, NOW));
   assert.equal(store.get(PATH)?.status, "failed");
   assert.equal(store.get(PATH)?.error, "content_changed");
-  store.set(PATH, postDoc({pipeline: "grid"}));
+  store.set(PATH, postDoc({pipeline: "grid", approval: {required: true}}));
   await publishDue(deps(x, NOW));
   assert.equal(store.get(PATH)?.status, "pending_approval");
   assert.equal(creates.length, 0);
@@ -592,12 +571,15 @@ test("publish honors slot disables and post-prepare blocklist changes", async (t
   assert.equal(creates.length, 0);
 });
 
-test("invalid config cannot enable still auto-approval or coerce a sketchy limit", async (t) => {
-  installSocialDb(t, {"socialConfig/current": {enabled: true, dryRun: false,
-    sketchyPerPost: null, autoApprove: {still: "false"}}});
+test("posts need no approval unless the config asks for it, and a bad sketchy limit falls back", async (t) => {
+  // The live document still carries the old autoApprove map.
+  const store = installSocialDb(t, {"socialConfig/current": {enabled: true, dryRun: false,
+    sketchyPerPost: null, autoApprove: {panorama: false, still: true}}});
   const cfg = await loadSocialConfig();
-  assert.equal(cfg.autoApprove.still, false);
+  assert.equal(cfg.requireApproval, false);
   assert.equal(cfg.sketchyPerPost, 2);
+  store.set("socialConfig/current", {enabled: true, requireApproval: true});
+  assert.equal((await loadSocialConfig()).requireApproval, true);
 });
 
 test("publisher retries a failed preview without requiring a new queue document", async (t) => {
@@ -1251,26 +1233,39 @@ test("new toplist pages cannot starve the original weekly fallback of its detail
   assert.equal(details.mock.callCount(), 15);
 });
 
-test("caption lists hold 14 lines, no grid or panorama line repeats, and every caption fits on X", () => {
-  for (const lines of [GRID_LINES, PANORAMA_LINES, STILL_TAILS, DARK_STILL_TAILS]) assert.equal(lines.length, 14);
-  for (const lines of [GRID_LINES, PANORAMA_LINES]) assert.equal(new Set(lines).size, 14);
+test("caption lists rotate for two weeks, no grid or panorama line repeats, and every caption fits on X", () => {
+  for (const lines of [GRID_LINES, PANORAMA_LINES]) {
+    assert.equal(lines.length, 14);
+    assert.equal(new Set(lines).size, 14);
+  }
+  // An odd length puts every tail in both arms of the hashtag test.
+  for (const lines of [STILL_TAILS, DARK_STILL_TAILS, STILL_TAILS.filter((l) => !l.includes("prism"))]) assert.equal(lines.length % 2, 1);
   for (const line of [...GRID_LINES, ...PANORAMA_LINES]) assert.ok(xWeightedLength(line) <= 280, line);
-  assert.ok(!GRID_LINES.some((line) => /https?:|#/.test(line)), "grid captions carry no link or hashtag");
+  assert.ok(![...GRID_LINES, ...STILL_TAILS, ...DARK_STILL_TAILS].some((line) => /https?:|#/.test(line)), "only hashtagLine adds a hashtag");
 });
 
-test("still captions are the lowercase title over a tail, and only dark walls get AMOLED tags", () => {
+test("still captions are the lowercase title over a tail, and a light wall never claims true black", () => {
   const days = Array.from({length: 14}, (_, i) => `2026-11-${String(10 + i).padStart(2, "0")}`);
   const light = days.map((day) => stillCaption("Rose Arch · Sunrise", day, 0, false));
-  const dark = days.map((day) => stillCaption("Deep Lure · Jade", day, 0, true));
   assert.ok(light.every((text) => text.startsWith("rose arch · sunrise")));
-  assert.ok(!light.some((text) => /amoled|oled/i.test(text)), "a light wall never claims AMOLED");
-  assert.ok(dark.some((text) => text.includes("#amoled")));
+  assert.ok(!light.some((text) => /oled/i.test(text)));
+  assert.ok(days.some((day) => stillCaption("Deep Lure · Jade", day, 0, true).includes("oled")));
   assert.ok(light.includes("rose arch · sunrise"), "some posts are the title alone");
-  // Two stills on one day (eve salt 0, night salt 1) never share a tail line unless both are blank.
-  for (const day of days) {
-    const [a, b] = [stillCaption("X", day, 0, true), stillCaption("X", day, 1, true)];
-    assert.ok(a !== b || a === "x");
+});
+
+test("the hashtag test tags exactly one still a day, in both slots and for every theme", () => {
+  const tagged = new Set<string>();
+  const plain = new Set<string>();
+  for (let i = 0; i < THEMES.length; i++) {
+    const day = new Date(Date.parse("2026-12-25T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
+    const captions = [0, 1].map((salt) => themedStillCaption(rotate(THEMES, day, salt === 0 ? 3 : 5).name, day, salt));
+    assert.equal(captions.filter((text) => text.endsWith("\n#wallpaper")).length, 1, day);
+    assert.equal(captions.filter((text) => text.includes("#")).length, 1, day);
+    for (const text of captions) (text.includes("#") ? tagged : plain).add(text.split("\n")[0]);
+    assert.equal(captions[0].includes("#"), hashtagLine(day, 0) !== "");
   }
+  assert.equal(tagged.size, THEMES.length);
+  assert.equal(plain.size, THEMES.length);
 });
 
 test("stillContent ignores malformed titles and supports non-Studio WOTD walls", async (t) => {
@@ -1284,9 +1279,10 @@ test("stillContent ignores malformed titles and supports non-Studio WOTD walls",
       store.set("wall_of_the_day/current", {wallId: "W1", date: ts(Date.parse(`${day}T00:00:00Z`))});
       const content = await stillContent(day, new Set(), {wotd: true, salt: 0});
       assert.ok(content);
-      const expected = typeof title === "string" && title.trim() ? title.toLowerCase() :
-        origin === "studio" ? "quiet water" : "wall of the day";
-      assert.equal(content.text, `wall of the day ✨\n${expected}\nlock screen or home screen?`);
+      // An untitled community wall gets no second "wall of the day" line.
+      const expected = typeof title === "string" && title.trim() ? `${title.toLowerCase()}\n` :
+        origin === "studio" ? "quiet water\n" : "";
+      assert.equal(content.text, `wall of the day ✨\n${expected}lock screen or home screen?`);
       assertFits(content);
     }
   }
@@ -1394,88 +1390,6 @@ test("grid rejects NSFW or changed detail purity before downloading", async (t) 
   }
 });
 
-test("Approve + flag flags the suggested images, reaches X, and metadata errors block posting", async (t) => {
-  const d = await gridDeps([{id: "s1", purity: "sketchy"}, {id: "s2", purity: "sketchy"},
-    {id: "w1", purity: "sfw"}]);
-  for (const failure of [0, 400, 429, 500, "network"] as const) {
-    await t.test(String(failure), async (t) => {
-      const store = installSocialDb(t);
-      const captions: string[] = [];
-      const cfg = config({slots: {am: true, noon: false, set: false, eve: false, night: false}});
-      const stored = new Map<string, Buffer>();
-      const metadata: Array<{metadata: {sensitive_media_warning?: {adult_content: boolean}}}> = [];
-      let uploads = 0;
-      let creates = 0;
-      const x = xClient({apiKey: "a", apiSecret: "s", token: "t", tokenSecret: "s"}, async (input, init) => {
-        const path = new URL(String(input)).pathname;
-        if (path === "/2/media/upload") return Response.json({data: {id: `M${++uploads}`}});
-        if (path === "/2/media/metadata") {
-          const body = JSON.parse(String(init?.body));
-          metadata.push(body);
-          // Fail on the second sensitive image, after the first flag already succeeded.
-          if (metadata.length === 2 && failure) {
-            if (failure === "network") throw new Error("offline");
-            return new Response("refused", {status: failure});
-          }
-          return Response.json({});
-        }
-        assert.equal(path, "/2/tweets");
-        creates++;
-        assert.deepEqual(JSON.parse(String(init?.body)).media.media_ids, ["M1", "M2", "M3"]);
-        return Response.json({data: {id: "T1"}});
-      });
-      const tg: Telegram = {sendPhotos: async (caption) => {
-        captions.push(caption);
-      },
-      sendText: async () => undefined, sendButtons: async () => undefined, answer: async () => undefined,
-      markDone: async () => undefined, setWebhook: async () => undefined};
-      const run: SocialDeps = {...deps(x, NOW, cfg), telegram: tg, storage: {
-        put: async (_bucket, key, bytes) => {
-          stored.set(key, bytes);
-          return true;
-        },
-        get: async (_bucket, key) => {
-          const bytes = stored.get(key);
-          assert.ok(bytes);
-          return Buffer.from(bytes);
-        },
-      }};
-      let checked = 0;
-      const made = await prepareDay(run, {grid: (day, exclude) => gridContent(day, exclude, cfg, {...d,
-        annotate: async () => ({safeSearchAnnotation: {adult: ["POSSIBLE", "LIKELY", "VERY_UNLIKELY"][checked++],
-          racy: "VERY_UNLIKELY", violence: "VERY_UNLIKELY", medical: "VERY_UNLIKELY"}}) as never}),
-      panorama: async () => null, still: async () => null, set: async () => null});
-      assert.equal(made.length, 1);
-      const path = `socialPosts/${made[0]}`;
-      const post = store.get(path);
-      assert.ok(post);
-      const media = post.media as Array<{sha256: string; alt: string; sensitive: boolean}>;
-      // Vision only suggests. Nothing is flagged until the owner says so.
-      assert.deepEqual(media.map((m) => m.sensitive), [false, false, false]);
-      assert.ok(captions[0].includes("Vision suggests a flag on: 2 of 3"));
-      const previewHash = String(post.contentHash);
-      assert.equal(await applyPress({...press("flag", previewHash.slice(0, 12)), postId: made[0]}), "Approved with flag.");
-      const flagged = store.get(path) as Doc;
-      const flaggedMedia = flagged.media as Array<{sha256: string; alt: string; sensitive: boolean}>;
-      assert.deepEqual(flaggedMedia.map((m) => m.sensitive), [true, true, false]);
-      assert.equal(flagged.contentHash, contentHash(flaggedMedia.map((m) => m.sha256), String(post.text), "",
-        flaggedMedia.map(({alt, sensitive}) => ({alt, sensitive}))));
-      assert.notEqual(flagged.contentHash, previewHash);
-      assert.equal((flagged.approval as Doc).approvedHash, flagged.contentHash);
-      // The old buttons no longer match the flagged content.
-      assert.equal(await applyPress({...press("approve", previewHash.slice(0, 12)), postId: made[0]}),
-        "This post changed or is gone.");
-      store.set(path, {...store.get(path), scheduledAt: ts(NOW.getTime())});
-      await publishDue(run);
-      assert.deepEqual(metadata.slice(0, 2).map((m) => m.metadata.sensitive_media_warning),
-        [{adult_content: true}, {adult_content: true}]);
-      assert.equal(creates, failure ? 0 : 1);
-      assert.equal(store.get(path)?.status, failure === 400 ? "failed" : failure ? "approved" : "posted");
-      if (!failure) assert.equal(metadata[2].metadata.sensitive_media_warning, undefined);
-    });
-  }
-});
-
 test("the grid stops at its deadline, even with a check in flight", async () => {
   const candidates = Array.from({length: 10}, (_, i) => ({id: `s${i}`, purity: "sfw"}));
   const d = await gridDeps(candidates);
@@ -1489,97 +1403,6 @@ test("the grid stops at its deadline, even with a check in flight", async () => 
   assert.equal(await gridContent("2026-11-12", new Set(), {sketchyPerPost: 2, blockedTags: []}, slow), null);
   assert.ok(Date.now() - started < 2000, "returned at the deadline, not after the hanging download");
   assert.equal(downloads, 2);
-});
-
-test("flag approval rejects stored content changed since the preview", async (t) => {
-  const original = postDoc({pipeline: "grid", status: "pending_approval", replyText: ""});
-  const store = installSocialDb(t, {[PATH]: {...original, text: "not the previewed text"}});
-  const before = store.get(PATH);
-  assert.equal(await applyPress({...press("flag", String(original.contentHash).slice(0, 12)),
-    postId: PATH.split("/")[1]}), "This post changed or is gone.");
-  assert.deepEqual(store.get(PATH), before);
-});
-
-test("legacy grid preview retries show existing flags and plain approval preserves them", async (t) => {
-  const original = postDoc({pipeline: "grid", status: "pending_approval", replyText: "",
-    media: [{r2Key: "social/a.jpg", sha256: sha(BYTES), bytes: BYTES.length, alt: "alt", sensitive: true}],
-    approval: {required: true}});
-  const store = installSocialDb(t, {[PATH]: original});
-  const captions: string[] = [];
-  const buttons: Parameters<Telegram["sendButtons"]>[1][] = [];
-  const tg: Telegram = {sendPhotos: async (caption) => {
-    captions.push(caption);
-  }, sendButtons: async (_text, choices) => {
-    buttons.push(choices);
-    if (buttons.length === 1) throw new Error("offline");
-  }, sendText: async () => undefined, answer: async () => undefined,
-  markDone: async () => undefined, setWebhook: async () => undefined};
-  const run = {...deps(null, NOW), telegram: tg};
-  await publishDue(run);
-  assert.equal(store.get(PATH)?.previewSentAt, undefined);
-  await publishDue(run);
-  assert.ok(store.get(PATH)?.previewSentAt);
-  assert.ok(captions.every((caption) => caption.includes("Sensitive flags: 1")));
-  assert.ok(captions.every((caption) => caption.includes("Vision suggests a flag on: 0 of 1")));
-  assert.deepEqual(buttons[1].map((b) => [b.label, b.action]),
-    [["Approve", "approve"], ["Approve + flag", "flag"], ["Skip", "skip"]]);
-  for (const b of buttons[1]) {
-    const data = callbackData(b.action, b.postId, b.hash);
-    assert.ok(Buffer.byteLength(data) <= 64);
-    assert.equal(parsePress(pressUpdate(data), "42")?.action, b.action);
-  }
-  await applyPress({...press("approve", String(original.contentHash).slice(0, 12)), postId: PATH.split("/")[1]});
-  assert.equal(store.get(PATH)?.contentHash, original.contentHash);
-  const {x, creates} = fakeX();
-  const metadata: boolean[] = [];
-  x.setMediaMetadata = async (_id, _alt, sensitive) => {
-    metadata.push(sensitive);
-  };
-  await publishDue(deps(x, NOW));
-  assert.deepEqual(metadata, [true]);
-  assert.equal(creates.length, 1);
-});
-
-test("flag and plain approval races keep the first decision and its matching hash", async (t) => {
-  for (const first of ["flag", "approve"] as const) {
-    await t.test(first, async (t) => {
-      const post = postDoc({pipeline: "grid", status: "pending_approval", replyText: ""});
-      const store = installSocialDb(t, {[PATH]: post});
-      const makePress = (action: "approve" | "flag" | "skip") =>
-        ({...press(action, String(post.contentHash).slice(0, 12)), postId: PATH.split("/")[1]});
-      const results = await Promise.all([applyPress(makePress(first)),
-        applyPress(makePress(first === "flag" ? "approve" : "flag"))]);
-      assert.equal(results[0], first === "flag" ? "Approved with flag." : "Approved.");
-      assert.match(results[1], first === "flag" ? /changed or is gone/ : /Nothing to do/);
-      const decided = store.get(PATH) as Doc;
-      assert.equal((decided.approval as Doc).approvedHash, decided.contentHash);
-      assert.equal((decided.media as Doc[])[0].sensitive, first === "flag");
-      if (first === "flag") {
-        for (const action of ["approve", "flag", "skip"] as const) {
-          assert.equal(await applyPress(makePress(action)), "This post changed or is gone.");
-        }
-        assert.deepEqual(store.get(PATH), decided);
-      }
-      const {x, creates} = fakeX();
-      await publishDue(deps(x, NOW, config({dryRun: true})));
-      assert.equal(store.get(PATH)?.status, "dry_run");
-      assert.equal(creates.length, 0);
-    });
-  }
-});
-
-test("flag is a no-op for every non-pending state and for non-grids", async (t) => {
-  const store = installSocialDb(t);
-  for (const pipeline of ["grid", "panorama", "still"]) {
-    for (const status of ["pending_approval", "approved", "posting", "posted", "uncertain", "skipped", "failed", "dry_run"]) {
-      if (pipeline === "grid" && status === "pending_approval") continue;
-      const post = postDoc({pipeline, status});
-      store.set(PATH, post);
-      assert.match(await applyPress({...press("flag", String(post.contentHash).slice(0, 12)),
-        postId: PATH.split("/")[1]}), /^Nothing to do/);
-      assert.deepEqual(store.get(PATH), post);
-    }
-  }
 });
 
 // ---------- weekly themed set and themed stills ----------
@@ -1618,7 +1441,7 @@ test("a set takes 12 SFW walls of one theme, without flag hints, sketchy walls o
   assert.equal(content.media.length, SET_SIZE);
   for (const id of ["k1", "w1", "w2", "w3"]) assert.ok(!content.source.ids.includes(id), id);
   assert.ok(content.source.ids.includes("w0"), "the first copy of a re-upload stays");
-  assert.ok(content.media.every((m) => m.sensitive === false && !m.suggestFlag));
+  assert.ok(content.media.every((m) => m.sensitive === false));
   const theme = rotate(THEMES, "2026-11-14");
   assert.deepEqual(d.queries, [theme.query]);
   assert.equal(content.text, `12 ${theme.name} wallpapers, all digital art\nwhich one is yours? 👇`);
@@ -1679,7 +1502,7 @@ test("a themed still is the top unposted wall of a theme other than the set's", 
   assert.deepEqual(d.queries, themes.slice(1));
 });
 
-test("the set slot runs every day, and every Wallhaven post waits for approval", async (t) => {
+test("the set slot runs every day, and posts wait for approval only when the config asks", async (t) => {
   const store = installSocialDb(t);
   const slots: string[] = [];
   const build = (kind: "prism" | "wallhaven") => async (_day: string, _exclude: Set<string>, slot: string) => {
@@ -1694,9 +1517,9 @@ test("the set slot runs every day, and every Wallhaven post waits for approval",
   // Friday's 22:00 run prepares Saturday.
   await prepareDay(deps(null, new Date("2026-11-13T22:00:00+05:30")), builders);
   assert.deepEqual(slots, ["am", "noon", "set", "eve", "night"]);
-  assert.equal(store.get("socialPosts/2026-11-14_set")?.status, "pending_approval");
-  assert.equal(store.get("socialPosts/2026-11-14_eve")?.status, "pending_approval", "a Wallhaven still needs the owner");
-  assert.equal(store.get("socialPosts/2026-11-14_noon")?.status, "approved", "auto-approved Prism posts stay so");
+  for (const slot of slots) assert.equal(store.get(`socialPosts/2026-11-14_${slot}`)?.status, "approved", slot);
+  await prepareDay(deps(null, new Date("2026-11-14T22:00:00+05:30"), config({requireApproval: true})), builders);
+  assert.equal(store.get("socialPosts/2026-11-15_noon")?.status, "pending_approval");
   const at = (store.get("socialPosts/2026-11-14_set")?.scheduledAt as admin.firestore.Timestamp).toMillis();
   assert.ok(Math.abs(at - Date.parse("2026-11-14T15:00:00+05:30")) <= JITTER_MS);
 });
@@ -1812,34 +1635,6 @@ test("a 12-image set uploads every image and reconciles only the complete carous
   assert.equal(store.get(PATH)?.status, "posted");
   assert.equal(store.get(PATH)?.tweetId, "complete");
   assert.equal(creates.length, 1);
-});
-
-test("legacy Wallhaven stills and sets need a current owner approval even without required", async (t) => {
-  for (const pipeline of ["still", "set"]) {
-    for (const required of [undefined, false]) {
-      await t.test(`${pipeline} required=${required}`, async (t) => {
-        const post = postDoc({pipeline, source: {kind: "wallhaven", ids: ["W1"]}, replyText: "",
-          approval: required === undefined ? undefined : {required}});
-        const store = installSocialDb(t, {[PATH]: post});
-        const {x, calls} = fakeX();
-        const buttons: Array<Array<{action: string}>> = [];
-        const telegram: Telegram = {sendPhotos: async () => undefined,
-          sendButtons: async (_text, choices) => void buttons.push(choices), sendText: async () => undefined,
-          answer: async () => undefined, markDone: async () => undefined, setWebhook: async () => undefined};
-        await publishDue({...deps(x, NOW), telegram});
-        assert.equal(store.get(PATH)?.status, "pending_approval");
-        assert.deepEqual(calls, []);
-        await publishDue({...deps(x, NOW), telegram});
-        assert.deepEqual(buttons.at(-1)?.map((b) => b.action), ["approve", "skip"]);
-        const id = PATH.split("/")[1];
-        await applyPress({...press("approve", "ffffffffffff"), postId: id});
-        assert.equal(store.get(PATH)?.status, "pending_approval");
-        await applyPress({...press("approve", String(post.contentHash).slice(0, 12)), postId: id});
-        await publishDue(deps(x, NOW));
-        assert.equal(store.get(PATH)?.status, "posted");
-      });
-    }
-  }
 });
 
 test("set media uploads start together and retain carousel order", async (t) => {
@@ -1997,7 +1792,7 @@ test("Saturday sets retry failed and empty builds and dry-run rebuilds reserve p
   await prepareDay(deps(null, saturday, cfg), builders);
   assert.equal(store.get(path)?.error, "no_content");
   await prepareDay(deps(null, saturday, cfg), builders);
-  assert.equal(store.get(path)?.status, "pending_approval");
+  assert.equal(store.get(path)?.status, "approved");
   await prepareDay(deps(null, saturday, {...cfg, dryRun: true}), builders);
   assert.deepEqual((store.get(path)?.source as Doc).ids, ["next"]);
   await prepareDay(deps(null, saturday, cfg), builders);
@@ -2039,7 +1834,7 @@ test("a subject set keeps the largest style group and never mixes media", async 
   assert.equal(content.media.length, 8, "8 comic walls in the pool");
   assert.match(content.text, /, all comic art\n/);
 
-  // No group reaches SET_MIN on the day's theme: the next theme in the rotation is tried.
+  // No group reaches SET_MIN on the day's theme: the first fallback theme is tried.
   const next = Array.from({length: 12}, (_, i) => ({id: `f${i}`, purity: "sfw"}));
   const thin = await themeDeps([...candidates, ...next], {tags: Object.fromEntries(candidates.map(({id}, i) =>
     [id, [i < 4 ? "comic art" : i < 8 ? "photography" : "Batman"]]))});
@@ -2049,9 +1844,60 @@ test("a subject set keeps the largest style group and never mixes media", async 
       queries.push(query);
       return query === rotate(THEMES, "2026-11-14").query ? candidates : next;
     }});
-  assert.deepEqual(queries, [rotate(THEMES, "2026-11-14").query, rotate(THEMES, "2026-11-14", 1).query]);
+  assert.deepEqual(queries, [rotate(THEMES, "2026-11-14").query, setThemes("2026-11-14")[1].query]);
   assert.equal(fallback?.media.length, 12);
-  assert.ok(fallback?.text.startsWith(`12 ${rotate(THEMES, "2026-11-14", 1).name} wallpapers`));
+  assert.ok(fallback?.text.startsWith(`12 ${setThemes("2026-11-14")[1].name} wallpapers`));
+});
+
+test("untagged walls make a set only in themes checked for it, and only when no tagged style can", async () => {
+  const dayOf = (untagged: boolean) => {
+    const index = THEMES.findIndex((theme) => (theme.untagged === true) === untagged);
+    return new Date(Date.parse("2026-11-14T00:00:00Z") + (index - rotate(THEMES.map((_, i) => i), "2026-11-14")) *
+      86_400_000).toISOString().slice(0, 10);
+  };
+  const plain = Array.from({length: 12}, (_, i) => ({id: `p${i}`, purity: "sfw"}));
+  const tags = Object.fromEntries(plain.map(({id}) => [id, ["lake", "nature"]]));
+  const only = (day: string, d: Awaited<ReturnType<typeof themeDeps>>) => ({...d, candidates: async (query: string) =>
+    query === rotate(THEMES, day).query ? d.candidates(query) : []});
+  const nature = dayOf(true);
+  const content = await setContent(nature, new Set(), {blockedTags: []}, only(nature, await themeDeps(plain, {tags})));
+  assert.equal(content?.media.length, 12);
+  assert.equal(content?.text, `12 ${rotate(THEMES, nature).name} wallpapers\nwhich one is yours? 👇`, "no medium is claimed");
+  const subject = dayOf(false);
+  assert.equal(await setContent(subject, new Set(), {blockedTags: []}, only(subject, await themeDeps(plain, {tags}))), null);
+
+  const art = Array.from({length: 8}, (_, i) => ({id: `a${i}`, purity: "sfw"}));
+  const mixed = await themeDeps([...plain, ...art], {tags});
+  const tagged = await setContent(nature, new Set(), {blockedTags: []}, only(nature, mixed));
+  assert.deepEqual(tagged?.source.ids, art.map(({id}) => id), "a tagged style wins over a larger untagged group");
+});
+
+test("a set tries the day's theme, one far from it, then a nature theme with plenty of walls", () => {
+  assert.equal(new Set(THEMES.map((theme) => theme.name)).size, THEMES.length);
+  for (let i = 0; i < 60; i++) {
+    const day = new Date(Date.parse("2026-12-25T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
+    const themes = setThemes(day);
+    assert.equal(themes[0], rotate(THEMES, day));
+    assert.equal(themes[1], rotate(THEMES, day, 8));
+    assert.ok(themes.some((theme) => theme.untagged), day);
+    assert.equal(new Set(themes).size, themes.length, "no theme is searched twice");
+    for (const offset of [3, 5]) assert.ok(!themes.slice(0, 2).includes(rotate(THEMES, day, offset)));
+  }
+});
+
+test("a Wallhaven wall may return after 90 days, not before", async (t) => {
+  const day = 86_400_000;
+  installSocialDb(t, {
+    "socialSeen/wallhaven_old": {kind: "wallhaven", id: "old", lastPostedAt: ts(NOW.getTime() - 91 * day)},
+    "socialSeen/wallhaven_new": {kind: "wallhaven", id: "new", lastPostedAt: ts(NOW.getTime() - 89 * day)},
+  });
+  let seen = new Set<string>();
+  const build = async (_day: string, exclude: Set<string>) => {
+    seen = new Set(exclude);
+    return null;
+  };
+  await prepareDay(deps(null, NOW), {grid: build, panorama: build, still: build, set: build});
+  assert.deepEqual([...seen], ["new"]);
 });
 
 test("sets skip pin-up tags and search each theme in its own categories", async () => {
@@ -2116,12 +1962,12 @@ test("a failed first theme search falls back without resetting the set deadline"
     }});
   assert.ok(content);
   assert.deepEqual(content.source.ids, next.map(({id}) => id));
-  assert.ok(content.text.startsWith("12 " + rotate(THEMES, "2026-11-14", 1).name));
+  assert.ok(content.text.startsWith("12 " + setThemes("2026-11-14")[1].name));
   assert.equal(deadlines.length, 2);
   assert.equal(deadlines[1], deadlines[0]);
 });
 
-test("a set exhausted at 120 seconds cannot start another theme", async (t) => {
+test("a set past its deadline cannot start another theme", async (t) => {
   const d = await themeDeps([]);
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -2129,7 +1975,7 @@ test("a set exhausted at 120 seconds cannot start another theme", async (t) => {
   const content = await setContent("2026-11-14", new Set(), {blockedTags: []}, {...d,
     candidates: async (query) => {
       queries.push(query);
-      if (queries.length === 1) now += 120001;
+      if (queries.length === 1) now += SET_DEADLINE_MS + 1;
       return [];
     }});
   assert.equal(content, null);
@@ -2208,4 +2054,128 @@ test("one failing wall is skipped and keeps the walls already picked", async () 
       return d.details(id);
     }});
   assert.deepEqual(content?.source.ids, ["g0", "g2", "g3"]);
+});
+
+// ---------- previews and alerts ----------
+
+function recorder() {
+  const log: string[] = [];
+  const buttons: string[][] = [];
+  const telegram: Telegram = {sendPhotos: async (caption) => void log.push(`photos ${caption}`),
+    sendButtons: async (text, choices) => {
+      log.push(`buttons ${text}`);
+      buttons.push(choices.map((b) => b.action));
+    },
+    sendText: async (text) => void log.push(`text ${text}`), answer: async () => undefined, markDone: async () => undefined,
+    setWebhook: async () => undefined};
+  return {telegram, log, buttons};
+}
+
+test("a post previews an hour before it goes out, with Skip only, then posts with no press", async (t) => {
+  const due = NOW.getTime() + 90 * MIN;
+  const store = installSocialDb(t, {[PATH]: postDoc({pipeline: "grid", source: {kind: "wallhaven", ids: ["w"], tags: []},
+    replyText: "", scheduledAt: ts(due)})});
+  const {telegram, log, buttons} = recorder();
+  const {x, creates} = fakeX();
+  const at = (minutesBefore: number) => ({...deps(x, new Date(due - minutesBefore * MIN)), telegram});
+  await publishDue(at(61));
+  assert.deepEqual(log, [], "nothing arrives early");
+  await publishDue(at(60));
+  await publishDue(at(55));
+  assert.equal(log.length, 2, "one preview and one button message");
+  assert.match(log[1], /posts at 11:30 IST unless you skip it/);
+  assert.deepEqual(buttons, [["skip"]]);
+  assert.equal(creates.length, 0);
+  await publishDue(at(0));
+  assert.equal(store.get(PATH)?.status, "posted");
+});
+
+test("Skip on the preview stops the post", async (t) => {
+  const post = postDoc({replyText: "", scheduledAt: ts(NOW.getTime() + 30 * MIN)});
+  const store = installSocialDb(t, {[PATH]: post});
+  const {x, creates} = fakeX();
+  await publishDue({...deps(x, NOW), telegram: recorder().telegram});
+  assert.equal(await applyPress({...press("skip", String(post.contentHash).slice(0, 12)), postId: PATH.split("/")[1]}), "Skipped.");
+  await publishDue(deps(x, later(31)));
+  assert.equal(store.get(PATH)?.status, "skipped");
+  assert.equal(creates.length, 0);
+});
+
+test("the live prepare run sends no preview; a dry run still does", async (t) => {
+  installSocialDb(t);
+  const build = async (_day: string, _exclude: Set<string>, slot: string) => ({pipeline: "still" as const,
+    source: {kind: "wallhaven" as const, ids: [slot]}, media: [{jpeg: BYTES, alt: "a", sensitive: false}], text: "w", replyText: ""});
+  const builders = {grid: build, panorama: build, still: build, set: build};
+  const live = recorder();
+  await prepareDay({...deps(null, NOW), telegram: live.telegram}, builders);
+  assert.deepEqual(live.log, []);
+  const dry = recorder();
+  await prepareDay({...deps(null, NOW, config({dryRun: true})), telegram: dry.telegram}, builders);
+  assert.equal(dry.log.filter((line) => line.startsWith("photos")).length, 5);
+});
+
+test("a post that will not go out tells the owner once, with the reason", async (t) => {
+  const cases: Array<[string, Doc, Partial<XClient>, RegExp]> = [
+    ["create", {}, {createPost: async () => {
+      throw new XError("X POST /2/tweets failed: 403", 403);
+    }}, /X refused it \(X POST \/2\/tweets failed: 403\)/],
+    ["media", {}, {uploadImage: async () => {
+      throw new XError("X POST /2/media/upload failed: 401", 401);
+    }}, /an image was refused .*401/],
+    ["expired", {scheduledAt: ts(NOW.getTime() - 3 * 60 * MIN), error: "create_rate_limited"}, {}, /window passed \(create_rate_limited\)/],
+    ["unapproved", {status: "pending_approval", approval: {required: true}, scheduledAt: ts(NOW.getTime() - 3 * 60 * MIN)}, {},
+      /nobody approved it in time/],
+  ];
+  for (const [name, patch, fail, reason] of cases) {
+    await t.test(name, async (t) => {
+      installSocialDb(t, {[PATH]: postDoc(patch)});
+      const {telegram, log} = recorder();
+      const x = {...fakeX().x, ...fail};
+      await publishDue({...deps(x, NOW), telegram});
+      await publishDue({...deps(x, later(5)), telegram});
+      assert.equal(log.length, 1);
+      assert.match(log[0], reason);
+      assert.ok(log[0].includes(PATH.split("/")[1]));
+    });
+  }
+  await t.test("a slot the owner turned off expires quietly", async (t) => {
+    const store = installSocialDb(t, {[PATH]: postDoc({scheduledAt: ts(NOW.getTime() - 3 * 60 * MIN)})});
+    const {telegram, log} = recorder();
+    const cfg = config();
+    cfg.slots.am = false;
+    await publishDue({...deps(fakeX().x, NOW, cfg), telegram});
+    assert.equal(store.get(PATH)?.error, "expired");
+    assert.deepEqual(log, []);
+  });
+});
+
+test("missing posts are reported once a day, after the last run that could build them", async (t) => {
+  const slot = (name: string, patch: Doc) => [`socialPosts/2026-11-12_${name}`, postDoc({slot: name, ...patch})];
+  installSocialDb(t, Object.fromEntries([slot("am", {status: "posted"}), slot("noon", {status: "skipped", error: "expired"}),
+    slot("set", {status: "skipped", error: "no_content"}), slot("night", {status: "failed", error: "build_failed"})]));
+  const {telegram, log} = recorder();
+  const run = (time: string, cfg = config()) => alertMissing({...deps(null, new Date(`2026-11-12T${time}:00+05:30`), cfg), telegram});
+  await run("07:00");
+  await run("22:00");
+  await run("10:00", config({enabled: false}));
+  assert.deepEqual(log, []);
+  await run("10:00");
+  assert.deepEqual(log, ["text ⚠️ 2026-11-12: no X post for\nset: no wallpapers found\neve: not built in time\nnight: build failed"]);
+});
+
+test("the image of a wall is signed by its id field, not its document id", async (t) => {
+  // A community wall: document DOC1, wall id 7ZBP. The signer looks the wall up by `id`.
+  installSocialDb(t, {"walls/DOC1": {id: "7ZBP", originalProtected: true, review: true}});
+  const manifests: string[] = [];
+  const real = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => {
+    const ref = real(name);
+    if (name !== "ownedAssets") return ref;
+    return {doc: (id: string) => {
+      manifests.push(id);
+      return ref.doc(id);
+    }};
+  });
+  await assert.rejects(studioImageUrl("DOC1", {id: "7ZBP", originalProtected: true}));
+  assert.deepEqual(manifests, ["7ZBP"]);
 });

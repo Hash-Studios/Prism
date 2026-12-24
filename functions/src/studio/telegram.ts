@@ -50,12 +50,13 @@ export function postDay(now: Date): string {
 
 /**
  * Where the bot reads the image. A converted wall has an empty `wallpaper_url`, so the bot uses a short-lived signed
- * URL of the private original. An unconverted wall still has its public worker URL.
+ * URL of the private original. An unconverted wall still has its public worker URL. Originals are keyed by the wall's
+ * `id` field, which equals the document id only for Studio walls.
  */
 export async function studioImageUrl(wallId: string, wall: admin.firestore.DocumentData): Promise<string> {
   if (wall.originalProtected === true) {
     try {
-      return (await signOriginalDelivery(wallId)).url;
+      return (await signOriginalDelivery(str(wall.id) || wallId)).url;
     } catch (error) {
       if (error instanceof Error && ["Invalid wall identity", "Owned wall unavailable"].includes(error.message)) {
         throw new PermanentStudioPostError("Studio wall has no valid original delivery.");
