@@ -250,12 +250,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
         } else {
           toasts.error(
             l10n.wallpaperWotdLoadError,
-            action: (
-              label: l10n.wallpaperTryAgain,
-              onPressed: () {
-                if (mounted) unawaited(_openWallOfTheDay());
-              },
-            ),
+            action: (label: l10n.wallpaperTryAgain, onPressed: () => unawaited(_openWallOfTheDay())),
           );
         }
         return;

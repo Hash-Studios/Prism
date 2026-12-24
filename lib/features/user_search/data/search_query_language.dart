@@ -97,7 +97,7 @@ Map<String, String> _englishNames(AppLocalizations l10n, {required bool romanceP
     final String key = _fold(_words(label).join(' '));
     exact.putIfAbsent(key, () => name);
     if (romancePlurals && !key.contains(' ')) {
-      for (final String form in _labelSingularForms(key)) {
+      for (final String form in _singularForms(key)) {
         singular.putIfAbsent(form, () => name);
       }
     }
@@ -118,7 +118,7 @@ Map<String, String> _englishNames(AppLocalizations l10n, {required bool romanceP
 String? _lookUp(Map<String, String> english, String phrase, {required bool romancePlurals}) {
   if (english[phrase] case final String name) return name;
   if (!romancePlurals || phrase.contains(' ')) return null;
-  for (final String form in _querySingularForms(phrase)) {
+  for (final String form in _singularForms(phrase)) {
     if (english[form] case final String name) return name;
   }
   return null;
@@ -134,20 +134,10 @@ String _fold(String text) => text
     .replaceAll(_combiningMarks, '')
     .replaceAllMapped(_accentedLetter, (match) => _plainLetters[match[0]]!);
 
-/// Spanish and Portuguese label singulars: `coches` -> `coche`, `flores` -> `flor`. Only strips `-es` after a
-/// consonant that takes `-es` (`r`, `l`, `n`, `d`), so `esportes` does not index `esport` and `nubes` does not index
-/// `nub`.
-List<String> _labelSingularForms(String word) => <String>[
+/// Spanish and Portuguese singulars: `bosques` gives `bosque`, and `flores` gives `flor`. Only a consonant that takes
+/// `-es` loses it, so `esportes` does not give `esport`.
+List<String> _singularForms(String word) => <String>[
   if (word.length > 4 && word.endsWith('s')) word.substring(0, word.length - 1),
-  if (word.length > 4 && word.endsWith('es') && _takesEsPlural(word[word.length - 3]))
+  if (word.length > 4 && word.endsWith('es') && 'rlnds'.contains(word[word.length - 3]))
     word.substring(0, word.length - 2),
 ];
-
-/// Spanish and Portuguese query singulars: `bosques` -> `bosque`, `azules` -> `azul`, `grises` -> `gris`.
-List<String> _querySingularForms(String word) => <String>[
-  if (word.length > 4 && word.endsWith('s')) word.substring(0, word.length - 1),
-  if (word.length > 4 && word.endsWith('es') && (_takesEsPlural(word[word.length - 3]) || word[word.length - 3] == 's'))
-    word.substring(0, word.length - 2),
-];
-
-bool _takesEsPlural(String ch) => ch == 'r' || ch == 'l' || ch == 'n' || ch == 'd';
