@@ -45,6 +45,10 @@ function setup(t) {
       reads.push(target);
       const { documents, mask } = JSON.parse(init.body);
       batches.push({ documents, mask: mask?.fieldPaths ?? [], cache: init.cache });
+      // Firestore refuses the whole batch when one document name is invalid.
+      if (documents.some((name) => !/^webWalls\/(?!__.*__$)(?!\.\.?$)[^/]+$/.test(name.slice(DOCUMENT_ROOT.length)))) {
+        return Response.json({ error: { code: 400, status: 'INVALID_ARGUMENT' } }, { status: 400 });
+      }
       // Firestore sends one entry per distinct document, in any order.
       return Response.json([...new Set(documents)].reverse().map((name) => {
         const path = name.slice(DOCUMENT_ROOT.length);
@@ -517,6 +521,18 @@ test('a wall listed twice on a page is returned twice', async (t) => {
   assert.deepEqual((await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id), ['W1', 'W2', 'W1']);
 });
 
+test('an unusable id on a page drops that item, not the list', async (t) => {
+  const h = setup(t);
+  fillLatestPage(h, 2);
+  const { items } = h.docs['webPages/latest~1'];
+  for (const item of [{ id: '' }, { id: 'a/b' }, { id: '.' }, { id: '__x__' }, { thumb: 'https://img.prismwalls.com/x.jpg' }, null]) {
+    h.docs['webPages/latest~1'].items = [items[0], item, items[1]];
+    const response = await h.get('/api/v1/wallpapers');
+    assert.equal(response.status, 200, JSON.stringify(item));
+    assert.deepEqual((await response.json()).data.map((wall) => wall.id), ['W1', 'W2'], JSON.stringify(item));
+  }
+});
+
 test('an empty page makes no wall read', async (t) => {
   const h = setup(t);
   fillLatestPage(h, 0);
@@ -532,7 +548,10 @@ test('a failed, broken or incomplete wall batch is unavailable, never a partial 
   const failures = {
     status: async () => new Response(null, { status: 503 }),
     network: async () => { throw new TypeError('connection reset'); },
-    timeout: async () => { throw new DOMException('timed out', 'TimeoutError'); },
+    timeout: async (input, init) => {
+      if (init.signal instanceof AbortSignal) throw new DOMException('timed out', 'TimeoutError');
+      return stub(input, init);
+    },
     invalidJson: async () => new Response('[{'),
     truncated: async (...args) => Response.json((await entries(...args)).slice(1)),
     errorEntry: async (...args) => Response.json([...(await entries(...args)).slice(1), { error: { code: 14, status: 'UNAVAILABLE' } }]),

@@ -61,6 +61,8 @@ const PRICING = {
 };
 
 const MAX_BATCH = 10;
+// The projection's share id shape, minus the __name__ ids Firestore reserves.
+const LIST_WALL_ID = /^(?!__.*__$)[A-Za-z0-9_-]{1,200}$/;
 const STATIC_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
 const CATALOG_FRESH_SECONDS = 300;
 const CATALOG_STALE_SECONDS = 3600;
@@ -178,7 +180,8 @@ async function listWallpapers(url: URL, env: AgentEnv) {
 async function listWallpapersParsed({ pageNumber, query, key }: ParsedListQuery, env: AgentEnv) {
   const page = await readDoc<PageDoc>(env, `webPages/${key}`, LIST_PAGE_FIELDS);
   if (!page) return { data: [], page: pageNumber, pages: 0, total: 0 };
-  const pageItems = page.items ?? [];
+  // Firestore refuses the whole batch for one invalid document name, so an unusable id is dropped here.
+  const pageItems = (page.items ?? []).filter((item) => LIST_WALL_ID.test(item?.id ?? ''));
   const walls = await readListWalls(env, pageItems.map((item) => item.id));
   const rows = pageItems.map((item) => {
     const wall = walls.get(item.id) ?? null;
