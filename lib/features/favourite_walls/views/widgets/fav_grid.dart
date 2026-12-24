@@ -27,10 +27,10 @@ import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
-import 'package:Prism/features/favourite_walls/views/export_favourites.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_pin_toggle.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_tile_image.dart';
+import 'package:Prism/features/library/data/favourites_export.dart';
 import 'package:Prism/features/library/views/widgets/library_toolbar.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -266,9 +266,30 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     );
   }
 
-  void _export(List<FavouriteWallEntity> all) {
+  Future<void> _export(List<FavouriteWallEntity> all) async {
+    if (all.isEmpty) {
+      toasts.info(context.l10n.wallpaperFavouriteExportEmpty);
+      return;
+    }
+    if (!await requireSignedInAction(context) || !mounted) return;
+    final String userId = app_state.prismUser.id;
     PrismHaptics.tap();
-    unawaited(exportFavourites(context, all));
+    final RenderObject? box = context.findRenderObject();
+    final Rect origin = box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : Rect.zero;
+    try {
+      final file = await writeFavouritesExportFile(all);
+      if (!mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != userId) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: <XFile>[XFile(file.path)],
+          sharePositionOrigin: origin.isEmpty ? const Rect.fromLTWH(1, 1, 1, 1) : origin,
+        ),
+      );
+      unawaited(analytics.track(FavouritesExportedEvent(count: all.length)));
+    } catch (error, stackTrace) {
+      logger.e('Could not export favourites', error: error, stackTrace: stackTrace, tag: favouritesExportSourceTag);
+      toasts.error(context.l10n.wallpaperFavouriteExportError);
+    }
   }
 
   void _markUnavailable(String id) {
@@ -491,7 +512,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           icon: const Icon(Icons.more_vert_rounded),
           onSelected: (action) => switch (action) {
             _FavouritesMenuAction.select => _enterSelection(),
-            _FavouritesMenuAction.export => _export(state.items),
+            _FavouritesMenuAction.export => unawaited(_export(state.items)),
             _FavouritesMenuAction.clearAll => unawaited(_clearAll(state.items)),
           },
           itemBuilder: (context) => <PopupMenuEntry<_FavouritesMenuAction>>[

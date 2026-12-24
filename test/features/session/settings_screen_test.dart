@@ -1212,10 +1212,11 @@ void main() {
   });
 
   group('privacy and data', () {
-    for (final empty in <bool>[false, true]) {
-      testWidgets('Export favourites ${empty ? 'says when there are none' : 'shares the file from Settings'}', (
-        tester,
-      ) async {
+    for (final (empty, guest) in <(bool, bool)>[(false, false), (true, false), (false, true)]) {
+      testWidgets('Export favourites ${empty ? 'says when there are none' : 'shares the file from Settings'}'
+          '${guest ? ' for a guest without a sign-in' : ''}', (tester) async {
+        final String userId = guest ? '' : 'user-1';
+        when(() => sessionRepository.currentUser).thenReturn(testUser(loggedIn: !guest)..id = userId);
         const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
         const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
         final dir = Directory.systemTemp.createTempSync('settings_export_test');
@@ -1234,7 +1235,7 @@ void main() {
         when(() => bloc.state).thenReturn(
           FavouriteWallsState.initial().copyWith(
             status: LoadStatus.success,
-            userId: 'user-1',
+            userId: userId,
             items: empty ? const [] : [prismFav('a'), pexelsFav('b')],
           ),
         );
@@ -1263,6 +1264,7 @@ void main() {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump();
         }
+        expect(find.text('Continue with Google'), findsNothing);
         expect(
           ((shared.single.arguments as Map)['paths'] as List).single,
           allOf(startsWith(dir.path), endsWith('.json')),

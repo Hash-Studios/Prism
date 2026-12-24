@@ -1017,7 +1017,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _exportFavourites() async {
     if (_exporting) return;
     _trackRow('export_favourites');
-    if (!await requireSignedInAction(context) || !mounted) return;
     final AppLocalizations l10n = context.l10n;
     final String userId = app_state.prismUser.id;
     setState(() => _exporting = true);
@@ -1034,10 +1033,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       logger.w('Loading favourites for the export failed.', error: error, stackTrace: stackTrace);
     }
     if (!mounted) return;
-    if (walls == null) {
-      toasts.error(l10n.wallpaperFavouriteExportError);
-    } else if (app_state.prismUser.id == userId) {
-      await exportFavourites(context, walls);
+    if (app_state.prismUser.id == userId) {
+      if (walls == null) {
+        toasts.error(l10n.wallpaperFavouriteExportError);
+      } else {
+        await exportFavourites(context, walls);
+      }
     }
     if (mounted) setState(() => _exporting = false);
   }
