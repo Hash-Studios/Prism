@@ -15794,6 +15794,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get photoWallSaved => 'Guardado en tu dispositivo';
 
   @override
+  String get photoWallWillWatermark => 'Sin Pro, este fondo tendrá una marca de agua de Prism.';
+
+  @override
   String get photoWallWatermarked =>
       'Este fondo tiene una marca de agua de Prism. Los fondos con fotos que crees con Pro no la tienen.';
 

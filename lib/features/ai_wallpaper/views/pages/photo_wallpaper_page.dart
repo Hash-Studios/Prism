@@ -695,7 +695,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       PhotoPlanCard(mode: _mode, target: _target, styleLabel: aiStyleLabel(l10n, _style)),
       if (_mode != null && !_isPro) ...<Widget>[
         const SizedBox(height: PrismSpace.xs),
-        Text(l10n.economyAiWatermarkNote, style: PrismTextStyles.caption(context)),
+        Text(l10n.photoWallWillWatermark, style: PrismTextStyles.caption(context)),
       ],
       const SizedBox(height: PrismSpace.xl),
       if (placement != null) ...<Widget>[

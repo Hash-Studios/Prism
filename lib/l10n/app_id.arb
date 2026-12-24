@@ -15166,6 +15166,8 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Disimpan ke perangkatmu",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Tanpa Pro, wallpaper ini akan memiliki tanda air Prism.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
   "photoWallWatermarked": "Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.",
   "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Pakai foto lain",

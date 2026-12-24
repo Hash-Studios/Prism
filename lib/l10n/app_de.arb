@@ -3822,7 +3822,7 @@
   "economyAiPaymentCheckFailed": "Zahlung konnte nicht geprüft werden. Deine Coins werden zurückerstattet.",
   "economyAiPreparingShare": "Teilen wird vorbereitet",
   "economyAiPromptBlocked": "Diese Beschreibung ist nicht zulässig.",
-  "economyAiPromptBlockedNoCoins": "Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Münzen verwendet.",
+  "economyAiPromptBlockedNoCoins": "Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.",
   "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Die Beschreibung ist zu lang (maximal {maximum} Zeichen).",
   "@economyAiPromptTooLong": {
@@ -15038,6 +15038,8 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Auf deinem Gerät gespeichert",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
   "photoWallWatermarked": "Dieses Hintergrundbild hat ein Prism-Wasserzeichen. Foto-Hintergrundbilder, die du mit Pro erstellst, haben keins.",
   "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Anderes Foto verwenden",

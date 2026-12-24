@@ -15655,6 +15655,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get photoWallSaved => 'Disimpan ke perangkatmu';
 
   @override
+  String get photoWallWillWatermark => 'Tanpa Pro, wallpaper ini akan memiliki tanda air Prism.';
+
+  @override
   String get photoWallWatermarked =>
       'Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.';
 

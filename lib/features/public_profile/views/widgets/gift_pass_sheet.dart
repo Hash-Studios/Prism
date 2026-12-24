@@ -25,7 +25,7 @@ class GiftPassSheet extends StatefulWidget {
   State<GiftPassSheet> createState() => _GiftPassSheetState();
 }
 
-class _GiftPassSheetState extends State<GiftPassSheet> {
+class _GiftPassSheetState extends State<GiftPassSheet> with CoinSendAgeWatcher<GiftPassSheet> {
   bool _sending = false;
   bool _completedAction = false;
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
@@ -126,7 +126,7 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
   Widget build(BuildContext context) {
     final int price = CoinPolicy.giftPremiumPass;
     final AppLocalizations l10n = context.l10n;
-    final DateTime? opensAt = coinSendOpensAt();
+    final DateTime? opensAt = watchCoinSendOpensAt();
     return ValueListenableBuilder<int>(
       valueListenable: CoinsService.instance.balanceNotifier,
       builder: (BuildContext context, int balance, _) {

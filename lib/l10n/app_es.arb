@@ -4530,6 +4530,7 @@
   "photoWallSet": "Definir como fondo de pantalla",
   "photoWallDownload": "Descargar",
   "photoWallSaved": "Guardado en tu dispositivo",
+  "photoWallWillWatermark": "Sin Pro, este fondo tendrá una marca de agua de Prism.",
   "photoWallWatermarked": "Este fondo tiene una marca de agua de Prism. Los fondos con fotos que crees con Pro no la tienen.",
   "photoWallStartOver": "Usar otra foto",
   "photoWallErrorUnsafeInput": "No se puede usar esta foto. Elige otra foto.",

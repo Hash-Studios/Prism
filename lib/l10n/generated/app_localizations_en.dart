@@ -15586,6 +15586,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get photoWallSaved => 'Saved to your device';
 
   @override
+  String get photoWallWillWatermark => 'Without Pro, this wallpaper gets a Prism watermark.';
+
+  @override
   String get photoWallWatermarked =>
       'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.';
 

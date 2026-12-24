@@ -105,6 +105,19 @@ void main() {
     expect(find.text('Earn coins'), findsNothing);
   });
 
+  testWidgets('a sheet left open turns the button on when gifts open', (WidgetTester tester) async {
+    TestFirebaseAuth.instance.createdAt = DateTime.now().subtract(const Duration(days: 7) - const Duration(seconds: 2));
+    await open(tester);
+    PrismButton send() => tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Send gift'));
+    expect(send().onPressed, isNull);
+
+    // The account age uses the real clock, and the sheet's timer uses the test clock.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2100)));
+    await tester.pump(const Duration(seconds: 3));
+    expect(send().onPressed, isNotNull);
+    expect(find.textContaining('For you, that is'), findsNothing);
+  });
+
   for (final (String name, Duration age) in <(String, Duration)>[
     ('a 7 day old account', const Duration(days: 7)),
     ('a device clock from before the account existed', const Duration(days: -30)),

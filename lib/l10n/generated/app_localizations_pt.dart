@@ -15970,6 +15970,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get photoWallSaved => 'Salvo no seu dispositivo';
 
   @override
+  String get photoWallWillWatermark => 'Sem o Pro, este papel de parede terá a marca d\'água do Prism.';
+
+  @override
   String get photoWallWatermarked =>
       'Este papel de parede tem a marca d\'água do Prism. Os papéis de parede com fotos que você cria com o Pro não têm.';
 
@@ -32713,6 +32716,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get photoWallSaved => 'Salvo no seu dispositivo';
+
+  @override
+  String get photoWallWillWatermark => 'Sem o Pro, este papel de parede terá a marca d\'água do Prism.';
 
   @override
   String get photoWallWatermarked =>

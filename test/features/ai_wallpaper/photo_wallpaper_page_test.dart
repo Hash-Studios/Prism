@@ -55,7 +55,7 @@ const Map<String, Object?> _successMap = <String, Object?>{
   'watermarked': true,
 };
 
-const String _watermarkNote = 'Free images carry a Prism watermark. Pro removes it.';
+const String _watermarkNote = 'Without Pro, this wallpaper gets a Prism watermark.';
 const String _watermarkedResult = 'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.';
 
 const ValueKey<String> _runKey = ValueKey<String>('photo-run');
@@ -1093,6 +1093,7 @@ void main() {
       expect(harness.lookups, 1);
       expect(harness.payloads, isEmpty);
       expect(find.byKey(_compareKey), findsNothing);
+      expect(find.text(_watermarkedResult), findsOneWidget);
       expect(find.text('Set as wallpaper'), findsOneWidget);
       expect(find.text('Use another photo'), findsOneWidget);
       expect(harness.pendingJson, isNull);

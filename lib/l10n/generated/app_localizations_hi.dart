@@ -15744,6 +15744,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get photoWallSaved => 'आपके डिवाइस में सहेजा गया';
 
   @override
+  String get photoWallWillWatermark => 'Pro के बिना, इस वॉलपेपर पर Prism का वॉटरमार्क होगा।';
+
+  @override
   String get photoWallWatermarked =>
       'इस वॉलपेपर पर Prism का वॉटरमार्क है। Pro के साथ बनाए गए फ़ोटो वॉलपेपर पर यह नहीं होता।';
 

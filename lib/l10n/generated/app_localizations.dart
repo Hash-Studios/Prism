@@ -24733,6 +24733,12 @@ abstract class AppLocalizations {
   /// **'Saved to your device'**
   String get photoWallSaved;
 
+  /// Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later.
+  ///
+  /// In en, this message translates to:
+  /// **'Without Pro, this wallpaper gets a Prism watermark.'**
+  String get photoWallWillWatermark;
+
   /// Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one.
   ///
   /// In en, this message translates to:

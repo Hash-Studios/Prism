@@ -4539,7 +4539,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get economyAiPromptBlockedNoCoins =>
-      'Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Münzen verwendet.';
+      'Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -15838,6 +15838,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Auf deinem Gerät gespeichert';
+
+  @override
+  String get photoWallWillWatermark => 'Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.';
 
   @override
   String get photoWallWatermarked =>
