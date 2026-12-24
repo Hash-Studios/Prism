@@ -11,6 +11,9 @@ class LaunchLinkBuffer with WidgetsBindingObserver {
   bool _drained = false;
   bool _initialLinkHandled = false;
 
+  /// True once a tapped link opened the app or arrived while it started.
+  bool get hasLink => _initialLinkHandled;
+
   void install() => WidgetsBinding.instance.addObserver(this);
 
   bool claimInitialLink(Uri link) {

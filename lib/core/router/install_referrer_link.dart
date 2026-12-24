@@ -1,0 +1,53 @@
+import 'dart:convert';
+
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart';
+import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/deep_link_parser.dart';
+import 'package:Prism/logger/logger.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+const MethodChannel _channel = MethodChannel('prism/install_referrer');
+const String _handledKey = 'install_referrer_handled';
+const int _maxReferrerBytes = 512;
+
+/// The Prism page in a Play Store referrer, or null. Prism's web pages send `prism_path=<encoded path and query>`.
+/// Anyone can write a store link, so the path goes through the same parser as every other link.
+@visibleForTesting
+Uri? linkFromInstallReferrer(String referrer) {
+  if (utf8.encode(referrer).length > _maxReferrerBytes) return null;
+  try {
+    final String path = Uri.splitQueryString(referrer)['prism_path'] ?? '';
+    if (!path.startsWith('/')) return null;
+    final Uri link = Uri.parse('https://prismwalls.com$path');
+    return const DeepLinkParser().parse(link) is UnknownIntent ? null : link;
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+}
+
+/// Opens the link that led a new Android user to the Play Store. Prism opens it once. When onboarding or a restart
+/// cuts it short, the next start tries again. [hasLaunchLink] is true when a tapped link already opened the app.
+Future<void> openInstallReferrerLink({
+  required SettingsLocalDataSource settings,
+  required DeepLinkDispatcher dispatcher,
+  required bool Function() hasLaunchLink,
+}) async {
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  if (settings.get<bool>(_handledKey, defaultValue: false)) return;
+  try {
+    final String? referrer = await _channel.invokeMethod<String>('read');
+    final Uri? link = referrer == null || hasLaunchLink() ? null : linkFromInstallReferrer(referrer);
+    if (link != null) {
+      final DeepLinkDispatchResult result = await dispatcher.openUri(link, source: DeepLinkSourceValue.installReferrer);
+      if (result == DeepLinkDispatchResult.cancelled) return;
+    }
+    await settings.set(_handledKey, true);
+  } catch (error) {
+    logger.w('Install referrer unavailable (${error.runtimeType}).');
+  }
+}

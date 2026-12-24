@@ -54,6 +54,7 @@ import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/router/install_referrer_link.dart';
 import 'package:Prism/core/router/launch_link_buffer.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
@@ -1159,6 +1160,13 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(link));
       unawaited(_deepLinkDispatcher.openUri(link, source: DeepLinkSourceValue.appLinks));
     });
+    unawaited(
+      openInstallReferrerLink(
+        settings: getIt<SettingsLocalDataSource>(),
+        dispatcher: _deepLinkDispatcher,
+        hasLaunchLink: () => _launchLinks.hasLink,
+      ),
+    );
     _shortLinkRetry = ShortLinkRetryScheduler(
       onlineChanges: () => getIt<ConnectivityService>().onConnectionChange,
       hasConnection: () => getIt<ConnectivityService>().hasConnection(),

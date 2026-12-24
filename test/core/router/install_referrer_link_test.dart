@@ -1,0 +1,130 @@
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/install_referrer_link.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/in_memory_local_store.dart';
+
+class _FakeDispatcher extends Fake implements DeepLinkDispatcher {
+  final List<(Uri, DeepLinkSourceValue)> opened = <(Uri, DeepLinkSourceValue)>[];
+  DeepLinkDispatchResult result = DeepLinkDispatchResult.navigated;
+
+  @override
+  Future<DeepLinkDispatchResult> openUri(Uri uri, {required DeepLinkSourceValue source}) async {
+    opened.add((uri, source));
+    return result;
+  }
+}
+
+String _referrer(String path) => 'prism_path=${Uri.encodeComponent(path)}';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('linkFromInstallReferrer', () {
+    for (final String path in <String>[
+      '/wallpaper/C2SV',
+      '/refer/uid1',
+      '/refer?userID=uid1',
+      '/folder/abc123?invite=ABCDEFGHJK',
+      '/l/abcdefg',
+      '/user/ana_w',
+    ]) {
+      test('keeps $path with its query', () {
+        expect(linkFromInstallReferrer(_referrer(path)).toString(), 'https://prismwalls.com$path');
+      });
+    }
+
+    test('finds the path next to campaign tags', () {
+      expect(
+        linkFromInstallReferrer('utm_source=share&${_referrer('/wallpaper/C2SV')}'),
+        Uri.parse('https://prismwalls.com/wallpaper/C2SV'),
+      );
+    });
+
+    for (final (String name, String referrer) in <(String, String)>[
+      ('the default Play referrer', 'utm_source=google-play&utm_medium=organic'),
+      ('an empty referrer', ''),
+      ('a path that Prism does not know', _referrer('/nope/x')),
+      ('another site', _referrer('https://evil.test/wallpaper/C2SV')),
+      ('a host that continues the domain', _referrer('.evil.test/wallpaper/C2SV')),
+      ('a user-info trick', _referrer('@evil.test/wallpaper/C2SV')),
+      ('broken percent encoding', 'prism_path=%FF'),
+      ('a cut-off percent code', 'prism_path=%2'),
+      ('a referrer over 512 bytes', _referrer('/refer/${'a' * 512}')),
+    ]) {
+      test('ignores $name', () => expect(linkFromInstallReferrer(referrer), isNull));
+    }
+  });
+
+  group('openInstallReferrerLink', () {
+    const MethodChannel channel = MethodChannel('prism/install_referrer');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late SettingsLocalDataSource settings;
+    late _FakeDispatcher dispatcher;
+    late int reads;
+    late Future<Object?> Function() answer;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      settings = SettingsLocalDataSource(InMemoryLocalStore());
+      dispatcher = _FakeDispatcher();
+      reads = 0;
+      answer = () async => _referrer('/wallpaper/C2SV');
+      messenger.setMockMethodCallHandler(channel, (_) {
+        reads++;
+        return answer();
+      });
+    });
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    Future<void> start({bool hasLaunchLink = false}) =>
+        openInstallReferrerLink(settings: settings, dispatcher: dispatcher, hasLaunchLink: () => hasLaunchLink);
+
+    test('opens the link once across starts', () async {
+      await start();
+      await start();
+      expect(dispatcher.opened, <(Uri, DeepLinkSourceValue)>[
+        (Uri.parse('https://prismwalls.com/wallpaper/C2SV'), DeepLinkSourceValue.installReferrer),
+      ]);
+      expect(reads, 1);
+    });
+
+    test('a start that ends during onboarding tries again next time', () async {
+      dispatcher.result = DeepLinkDispatchResult.cancelled;
+      await start();
+      dispatcher.result = DeepLinkDispatchResult.navigated;
+      await start();
+      await start();
+      expect(dispatcher.opened, hasLength(2));
+    });
+
+    test('Play that does not answer is asked again next time', () async {
+      answer = () async => throw PlatformException(code: 'REFERRER_UNAVAILABLE');
+      await start();
+      answer = () async => _referrer('/wallpaper/C2SV');
+      await start();
+      expect(dispatcher.opened, hasLength(1));
+    });
+
+    test('a link the person tapped wins, and the referrer never opens later', () async {
+      await start(hasLaunchLink: true);
+      await start();
+      expect(dispatcher.opened, isEmpty);
+      expect(reads, 1);
+    });
+
+    test('an iPhone has no referrer', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await start();
+      expect(reads, 0);
+    });
+  });
+}
