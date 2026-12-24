@@ -1496,6 +1496,9 @@
     "description": "Message when restore finds no purchases."
   },
   "accountPurchaseOnOtherSignIn": "यह खरीदारी किसी दूसरे Prism खाते की है। उसी खाते से साइन इन करें जिससे आपने खरीदा था।",
+  "@accountPurchaseOnOtherSignIn": {
+    "description": "Error when the store has the purchase but it belongs to a different Prism account."
+  },
   "accountNoResults": "कोई नतीजा नहीं",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -6972,23 +6975,75 @@
     "description": "Large headline at the top of the Prism Premium page."
   },
   "premiumActiveHeadline": "आपके पास Prism Pro है",
+  "@premiumActiveHeadline": {
+    "description": "Headline of the Prism Premium page for a person who already has Pro."
+  },
   "premiumPlanWeekly": "साप्ताहिक प्लान",
+  "@premiumPlanWeekly": {
+    "description": "Name of the weekly Pro plan."
+  },
   "premiumPlanMonthly": "मासिक प्लान",
+  "@premiumPlanMonthly": {
+    "description": "Name of the monthly Pro plan."
+  },
   "premiumPlanYearly": "सालाना प्लान",
+  "@premiumPlanYearly": {
+    "description": "Name of the yearly Pro plan."
+  },
   "premiumPlanLifetime": "लाइफ़टाइम प्लान",
+  "@premiumPlanLifetime": {
+    "description": "Name of the Pro plan that is bought once and never ends."
+  },
   "premiumPlanRenews": "{date} को रिन्यू होगा",
+  "@premiumPlanRenews": {
+    "description": "Date on which the Pro plan renews. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "premiumPlanEnds": "{date} को खत्म होगा। यह रिन्यू नहीं होगा।",
+  "@premiumPlanEnds": {
+    "description": "Date on which a Pro plan that does not renew ends. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "premiumBilledByAppStore": "आपके Pro प्लान का शुल्क App Store लेता है। इसे बदलने या रद्द करने के लिए, अपने iPhone या iPad पर App Store खोलें।",
+  "@premiumBilledByAppStore": {
+    "description": "Shown on Android when Pro was bought on an iPhone or iPad."
+  },
   "premiumBilledByGooglePlay": "आपके Pro प्लान का शुल्क Google Play लेता है। इसे बदलने या रद्द करने के लिए, अपने Android फ़ोन पर Google Play खोलें।",
+  "@premiumBilledByGooglePlay": {
+    "description": "Shown on an iPhone when Pro was bought on Android."
+  },
   "premiumGuestPlansTitle": "Prism Pro प्लान",
+  "@premiumGuestPlansTitle": {
+    "description": "Title of the sheet that shows Pro prices to a signed-out person."
+  },
   "premiumGuestPlansMessage": "Pro आपके Prism खाते से जुड़ा होता है, इसलिए खरीदने से पहले साइन इन करें।",
+  "@premiumGuestPlansMessage": {
+    "description": "Message on the sheet that shows Pro prices to a signed-out person."
+  },
   "premiumGuestPlansSignIn": "जारी रखने के लिए साइन इन करें",
+  "@premiumGuestPlansSignIn": {
+    "description": "Button on the sheet that shows Pro prices to a signed-out person."
+  },
   "premiumTrialPlayRule": "Google Play मुफ़्त ट्रायल सिर्फ़ उन खातों को देता है जिनके पास कभी Prism सब्सक्रिप्शन नहीं था।",
+  "@premiumTrialPlayRule": {
+    "description": "Android only. Google Play gives the free trial only to accounts that never had a Prism subscription."
+  },
   "premiumBenefitWalls": "सभी प्रीमियम कलेक्शन",
   "@premiumBenefitWalls": {
-    "description": "Premium benefit row: premium collections and walls open without coins or a pass."
+    "description": "Premium benefit row: premium collections open without coins or a pass."
   },
   "premiumBenefitWallsNote": "क्रिएटर जो वॉल बेचते हैं, उनके लिए फिर भी कॉइन लगते हैं",
+  "@premiumBenefitWallsNote": {
+    "description": "Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins."
+  },
   "premiumBenefitFree": "मुफ़्त डाउनलोड और कोई विज्ञापन नहीं",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."
