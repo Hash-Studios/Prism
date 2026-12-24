@@ -7669,6 +7669,37 @@ class AppLocalizationsId extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Wallpaper Anda kini punya versi desktop.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Wallpaper ditolak';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" tidak disetujui. Alasan: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Wallpaper Anda kembali';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Kami membatalkan keputusan kami tentang \"$wallTitle\". Anda tidak perlu melakukan apa pun.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Kami membatalkan keputusan kami tentang wallpaper Anda. Anda tidak perlu melakukan apa pun.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Komentar Anda disembunyikan';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Orang lain tidak dapat lagi melihat komentar Anda di \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Orang lain tidak dapat lagi melihat komentar Anda.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versi desktop tidak disetujui';
 
   @override
@@ -10168,6 +10199,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Dikirim untuk ditinjau';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Setiap wallpaper diperiksa oleh orang. Anda akan menerima pesan di Prism berisi keputusannya.';
 
   @override
   String get wallpaperUploadReviewCheckPending => 'Moderator akan meninjau sebelum konten tampil di Prism';

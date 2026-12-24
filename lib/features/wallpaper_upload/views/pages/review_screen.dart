@@ -196,6 +196,11 @@ class _WallReviewState extends State<_WallReview> {
         small: true,
         padding: EdgeInsets.only(top: first ? PrismSpace.xs : PrismSpace.xl, bottom: PrismSpace.sm),
       ),
+      if (!rejected && docs.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: PrismSpace.sm),
+          child: Text(context.l10n.wallpaperUploadReviewPromise, style: PrismTextStyles.body(context)),
+        ),
       if (snapshot.hasError)
         Row(
           children: <Widget>[

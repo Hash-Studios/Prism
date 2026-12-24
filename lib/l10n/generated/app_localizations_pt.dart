@@ -7896,6 +7896,37 @@ class AppLocalizationsPt extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Seu papel de parede agora tem uma versão para computador.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Papel de parede reprovado';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" não foi aprovado. Motivo: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Seu papel de parede voltou';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Voltamos atrás na decisão sobre \"$wallTitle\". Você não precisa fazer nada.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Voltamos atrás na decisão sobre seu papel de parede. Você não precisa fazer nada.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Seu comentário foi ocultado';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Outras pessoas não podem mais ver seu comentário em \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Outras pessoas não podem mais ver seu comentário.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versão para computador não aprovada';
 
   @override
@@ -10445,6 +10476,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Enviado para revisão';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Uma pessoa analisa cada papel de parede. Você recebe uma mensagem no Prism com a decisão.';
 
   @override
   String get wallpaperUploadReviewCheckPending =>
@@ -24622,6 +24657,37 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Seu papel de parede agora tem uma versão para computador.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Papel de parede reprovado';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" não foi aprovado. Motivo: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Seu papel de parede voltou';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Voltamos atrás na decisão sobre \"$wallTitle\". Você não precisa fazer nada.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Voltamos atrás na decisão sobre seu papel de parede. Você não precisa fazer nada.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Seu comentário foi ocultado';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Outras pessoas não podem mais ver seu comentário em \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Outras pessoas não podem mais ver seu comentário.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versão para computador não aprovada';
 
   @override
@@ -27171,6 +27237,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Enviado para revisão';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Uma pessoa analisa cada papel de parede. Você recebe uma mensagem no Prism com a decisão.';
 
   @override
   String get wallpaperUploadReviewCheckPending =>

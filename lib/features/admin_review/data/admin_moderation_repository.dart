@@ -545,7 +545,8 @@ class AdminModerationRepository {
         rethrow;
       }
     }
-    await _confirmRejection(wall, request);
+    // rejectWallForReview writes the creator's inbox entry, so the client adds none.
+    _recordRejection(wall.id, request);
   }
 
   void _recordRejection(String wallId, _RejectionRequest request) {
@@ -559,28 +560,6 @@ class AdminModerationRepository {
       );
     }
     _client.invalidateQueryCache(collection: FirebaseCollections.walls);
-  }
-
-  Future<void> _confirmRejection(FirestoreDocument wall, _RejectionRequest request) async {
-    _recordRejection(wall.id, request);
-    final Map<String, dynamic>? notification = _notification(
-      email: wall.email,
-      title: 'Wallpaper Rejected',
-      body: request.reason,
-      imageUrl: wall.wallpaperThumb,
-    );
-    if (notification == null) {
-      return;
-    }
-    try {
-      await _client.addDoc(
-        FirebaseCollections.notifications,
-        notification,
-        sourceTag: 'admin_review.reject_wall.notify',
-      );
-    } catch (error, stackTrace) {
-      logger.w('Rejection notification failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
-    }
   }
 
   /// Restores the committed rejection, never the stale queue card, and never overwrites a live wall.
@@ -742,29 +721,5 @@ class AdminModerationRepository {
     _reviewContextCache.remove(wall.id);
     _latestPendingWalls = null;
     _client.invalidateQueryCache(collection: FirebaseCollections.walls);
-  }
-
-  static Map<String, dynamic>? _notification({
-    required String email,
-    required String title,
-    required String body,
-    required String imageUrl,
-  }) {
-    if (email.isEmpty) {
-      return null;
-    }
-    return <String, dynamic>{
-      'modifier': email,
-      'notification': <String, dynamic>{'title': title, 'body': body},
-      'data': <String, dynamic>{
-        'pageName': '',
-        'arguments': const <Object?>[],
-        'url': '',
-        'imageUrl': imageUrl,
-        'route': 'announcement',
-        'push_kind': 'rejection',
-      },
-      'createdAt': DateTime.now().toUtc(),
-    };
   }
 }

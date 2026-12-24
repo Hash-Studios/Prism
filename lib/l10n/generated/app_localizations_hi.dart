@@ -7767,6 +7767,37 @@ class AppLocalizationsHi extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'आपके वॉलपेपर का अब एक डेस्कटॉप वर्शन है।';
 
   @override
+  String get notifPushWallRejectedTitle => 'वॉलपेपर अस्वीकृत';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" मंज़ूर नहीं हुआ। कारण: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'आपका वॉलपेपर वापस आ गया है';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'हमने \"$wallTitle\" पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'हमने आपके वॉलपेपर पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'आपकी टिप्पणी छिपा दी गई है';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return '\"$wallTitle\" पर आपकी टिप्पणी अब दूसरों को नहीं दिखती।';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'आपकी टिप्पणी अब दूसरों को नहीं दिखती।';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'डेस्कटॉप वर्शन मंज़ूर नहीं हुआ';
 
   @override
@@ -10267,6 +10298,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'समीक्षा के लिए सबमिट किया गया';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'हर वॉलपेपर को एक व्यक्ति जाँचता है। फ़ैसले का संदेश आपको Prism में मिलेगा।';
 
   @override
   String get wallpaperUploadReviewCheckPending => 'Prism पर दिखने से पहले मॉडरेटर इसकी समीक्षा करेंगे';

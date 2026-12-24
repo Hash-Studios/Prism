@@ -11809,6 +11809,54 @@ abstract class AppLocalizations {
   /// **'Your wallpaper now has a desktop version.'**
   String get notifPushDesktopVersionApprovedBodyUntitled;
 
+  /// Notification title when an admin rejects a wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper rejected'**
+  String get notifPushWallRejectedTitle;
+
+  /// Notification body with the reason the admin wrote.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{wallTitle}\" was not approved. Reason: {reason}'**
+  String notifPushWallRejectedBody(String wallTitle, String reason);
+
+  /// Notification title when an admin takes back a rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallpaper is back'**
+  String get notifPushWallRestoredTitle;
+
+  /// Notification body after a taken-back rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'We took back our decision on \"{wallTitle}\". You do not need to do anything.'**
+  String notifPushWallRestoredBody(String wallTitle);
+
+  /// Notification body after a taken-back rejection, when the wall has no title.
+  ///
+  /// In en, this message translates to:
+  /// **'We took back our decision on your wallpaper. You do not need to do anything.'**
+  String get notifPushWallRestoredBodyUntitled;
+
+  /// Notification title when moderation hides the user's comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Your comment was hidden'**
+  String get notifPushCommentHiddenTitle;
+
+  /// Notification body. It must not say who reported the comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people can no longer see your comment on \"{wallTitle}\".'**
+  String notifPushCommentHiddenBody(String wallTitle);
+
+  /// Notification body when the wall has no title.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people can no longer see your comment.'**
+  String get notifPushCommentHiddenBodyUntitled;
+
   /// Notification title when an admin rejects the creator's desktop version.
   ///
   /// In en, this message translates to:
@@ -16032,6 +16080,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Submitted for review'**
   String get wallpaperUploadReviewCheckDone;
+
+  /// Line under In review in Your uploads. It must not promise a time.
+  ///
+  /// In en, this message translates to:
+  /// **'A person checks every wallpaper. You get a message in Prism with the decision.'**
+  String get wallpaperUploadReviewPromise;
 
   /// Pending upload check for moderator review.
   ///
