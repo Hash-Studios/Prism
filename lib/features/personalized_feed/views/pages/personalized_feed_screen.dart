@@ -475,7 +475,10 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       if (!mounted || generation != _restoreGeneration || !_scrollController.hasClients) return;
       _notifyingRestore = true;
       try {
-        _scrollController.position.didUpdateScrollPositionBy(0);
+        // Not an update: the bottom bar would take the new offset for a scroll down and hide.
+        _scrollController.position
+          ..didStartScroll()
+          ..didEndScroll();
       } finally {
         _notifyingRestore = false;
       }
@@ -734,7 +737,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                                     },
                                   );
                                 }
-                                _maybeFetchMore(notification.metrics);
+                                if (notification is! ScrollStartNotification) _maybeFetchMore(notification.metrics);
                               }
                               return false;
                             },

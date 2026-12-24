@@ -78,6 +78,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -299,6 +300,7 @@ void main() {
     Size viewSize = const Size(600, 3000),
     Size? mediaSize,
     double statusBar = 0,
+    BottomBarController? bottomBar,
   }) async {
     // Tall by default, so the header, the carousel and the first rows of tiles are all on screen.
     tester.view.physicalSize = viewSize;
@@ -343,7 +345,19 @@ void main() {
                 BlocProvider<FavouriteWallsBloc>.value(value: favourites),
                 BlocProvider<InAppNotificationsBloc>.value(value: notifications),
               ],
-              child: PersonalizedFeedScreen(onTuneTap: onTuneTap, sessionStartedAt: sessionStartedAt),
+              child: Builder(
+                builder: (context) {
+                  final Widget feed = PersonalizedFeedScreen(onTuneTap: onTuneTap, sessionStartedAt: sessionStartedAt);
+                  return bottomBar == null
+                      ? feed
+                      : BottomBar(
+                          controller: bottomBar,
+                          showIcon: false,
+                          body: feed,
+                          child: const SizedBox(height: 60),
+                        );
+                },
+              ),
             ),
           ),
         ),
@@ -2039,6 +2053,28 @@ void main() {
         expect(shown(tester, find.byType(HomeFeedTabBar)), isFalse);
       });
     }
+
+    testWidgets('coming back to a deep tab keeps the bottom bar on screen', (tester) async {
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      final BottomBarController bottomBar = BottomBarController();
+      addTearDown(bottomBar.dispose);
+      await pumpScreen(tester, viewSize: const Size(600, 800), bottomBar: bottomBar);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      await scroll(tester, -700);
+      expect(bottomBar.isVisible, isFalse);
+      await scroll(tester, 80);
+      final double forYou = position.pixels;
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+
+      expect(position.pixels, forYou);
+      expect(bottomBar.isVisible, isTrue);
+    });
 
     testWidgets('a changed content filter sends the other tabs back to the top', (tester) async {
       when(
