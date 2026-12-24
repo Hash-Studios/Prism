@@ -198,6 +198,30 @@ test("manifest cleanup rejects an approved current wall", async (t) => {
   assert.equal(retained.mock.callCount(), 0);
 });
 
+// A held wall can have buyers. Its owner must not remove it or its files; an admin decides.
+for (const [state, wall, allowed] of [
+  ["held", {review: false, heldForReview: true}, false],
+  ["approved", {review: true}, false],
+  ["pending", {review: false}, true],
+] as const) {
+  for (const mode of ["wall identity", "raw path"] as const) {
+    test(`an owner ${allowed ? "can" : "cannot"} delete the files of a ${state} wall by ${mode}`, async (t) => {
+      const {remove, docs, original, retained} = manifestCleanupFixture(t);
+      docs.set("walls/doc", {id: "wall", ...wall, originalObjectId: original.objectId, originalProtected: true,
+        __createTime: {toMillis: () => 123, nanoseconds: 42}});
+      const attempt = () => mode === "wall identity" ? remove() : run(githubDeleteFile, {auth: {uid: "u"}, data: {
+        repo: "walls", path: original.path, sha: original.sha, message: "delete", sourceKind: "owned"}});
+      if (allowed) {
+        assert.deepEqual(await attempt(), {ok: true});
+        assert.equal(retained.mock.callCount(), 1);
+      } else {
+        await assert.rejects(attempt, {code: "failed-precondition"});
+        assert.equal(retained.mock.callCount(), 0);
+      }
+    });
+  }
+}
+
 test("manifest cleanup supports a legacy GitHub original without private path inputs", async (t) => {
   const {remove, github, retained} = manifestCleanupFixture(t, false);
   assert.deepEqual(await remove(), {ok: true});
