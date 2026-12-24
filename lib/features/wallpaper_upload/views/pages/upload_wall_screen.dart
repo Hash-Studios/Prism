@@ -1049,17 +1049,23 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   Future<void> _skip() async {
     final batch = widget.batch;
-    if (batch == null || _isBusy || _submitted || _leaving) return;
+    if (batch == null || _isBusy || _submitted || _leaving || _openedNext) return;
     final failed =
         _stage == _UploadStage.failedProcessing ||
         _stage == _UploadStage.failedUpload ||
         _stage == _UploadStage.failedSubmission;
-    if (_hasStagedFiles && !_submissionAttempted && !await _deleteFile()) {
-      if (mounted) toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
-      return;
+    if (_hasStagedFiles && !_submissionAttempted) {
+      // Holds back a second Skip, and a Try again that would send this photo after the next one opened.
+      setState(() => _discarding = true);
+      final bool deleted = await _deleteFile();
+      if (!mounted) return;
+      if (!deleted) {
+        setState(() => _discarding = false);
+        toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
+        return;
+      }
     }
-    // A second tap can wait for the same delete. Only the first one may move on.
-    if (!mounted || _leaving || _openedNext) return;
+    if (_leaving) return;
     unawaited(
       analytics.track(
         UploadFlowExitedEvent(outcome: 'skipped', stage: _stage.name, durationMs: _dwell.finish(), isBatch: true),

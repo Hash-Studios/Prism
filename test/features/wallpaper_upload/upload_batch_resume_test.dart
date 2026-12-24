@@ -504,6 +504,108 @@ void main() {
       expect(copies.existsSync(), isTrue);
     });
 
+    testWidgets('Try again while a skipped photo is deleted does not send it or drop the next photo', (tester) async {
+      final Completer<void> deleting = Completer<void>();
+      final Completer<WallSubmissionResult> sent = Completer<WallSubmissionResult>();
+      bool offline = true;
+      int records = 0;
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+          defaultsStoreForTesting: _HeldDefaults(),
+          uploadFileForTesting: ({required isThumbnail}) async {
+            if (isThumbnail && offline) throw StateError('offline');
+            return GitHubContent(downloadUrl: 'https://example.test/$isThumbnail', path: '$isThumbnail', sha: 's');
+          },
+          deleteFileForTesting: ({required path, required sha}) => deleting.future,
+          createRecordForTesting: () {
+            records++;
+            return sent.future;
+          },
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Upload'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      offline = false;
+      await tester.tap(find.text('Skip this wallpaper'));
+      await tester.pump();
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      deleting.complete();
+      await settle(tester);
+      sent.complete(WallSubmissionResult.submitted);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(records, 0);
+      expect(find.byType(EditWallScreen), findsOneWidget);
+      expect(batch.index, 1);
+      expect(drafts.saved.keys, contains(second));
+    });
+
+    testWidgets('a double Skip before anything is uploaded skips one photo', (tester) async {
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Skip this wallpaper'));
+      await tester.tap(find.text('Skip this wallpaper'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(find.byType(EditWallScreen), findsOneWidget);
+      expect(batch.outcomes, <UploadItemOutcome>[UploadItemOutcome.skipped, UploadItemOutcome.pending]);
+      expect(drafts.saved.keys, contains(second));
+    });
+
+    testWidgets('Skip works again after the uploaded files could not be deleted', (tester) async {
+      bool failDelete = true;
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+          uploadFileForTesting: ({required isThumbnail}) async {
+            if (isThumbnail) throw StateError('offline');
+            return const GitHubContent(downloadUrl: 'https://example.test/w', path: 'w.jpg', sha: 's');
+          },
+          deleteFileForTesting: ({required path, required sha}) async {
+            if (failDelete) throw StateError('offline');
+          },
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Upload'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Skip this wallpaper'));
+      await settle(tester);
+      expect(batch.index, 0);
+
+      failDelete = false;
+      await tester.tap(find.text('Skip this wallpaper'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(batch.index, 1);
+    });
+
     testWidgets('a photo sent from a closed screen does not wait any more', (tester) async {
       final Completer<WallSubmissionResult> sent = Completer<WallSubmissionResult>();
       await open(

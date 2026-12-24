@@ -140,17 +140,20 @@ class UploadDraftStore {
   }
 
   Future<void> discard({required String owner, required String draftId}) => _serialize(() async {
+    final Map<String, Object?>? value = await _store.read(_key(owner, draftId));
+    // First, because only this record still says that the replaced draft must go.
+    if (value?['replaces'] case final String replaced when replaced != draftId) await _delete(owner, replaced);
+    await _delete(owner, draftId);
+  });
+
+  /// Deletes a record, then its file. The draft is gone either way: a file left here goes with the next repair.
+  Future<void> _delete(String owner, String draftId) async {
     final String key = _key(owner, draftId);
     final Map<String, Object?>? value = await _store.read(key);
     if (value == null || value['owner'] != owner) return;
     final Object? relative = value['file'];
     final File? file = relative is String ? await _fileFor(relative) : null;
     await _store.delete(key);
-    await _deleteOrphan(file);
-  });
-
-  /// Deletes the file of a record that is gone. The draft is gone either way: a file left here goes with the next repair.
-  Future<void> _deleteOrphan(File? file) async {
     try {
       if (file != null && await file.exists()) await file.delete();
     } on FileSystemException catch (error) {
@@ -291,7 +294,7 @@ class UploadDraftStore {
   Future<void> _dropReplaced(String owner, String draftId, String? replacedDraftId) async {
     if (replacedDraftId == null || replacedDraftId == draftId) return;
     try {
-      await _store.delete(_key(owner, replacedDraftId));
+      await _delete(owner, replacedDraftId);
     } catch (error) {
       logger.w('A replaced draft waits for the next repair', tag: 'Upload', error: error);
     }
@@ -307,8 +310,9 @@ class UploadDraftStore {
         if (record case {
           'owner': final String owner,
           'draftId': final String id,
+          'file': final String file,
           'replaces': final String replaced,
-        } when replaced != id)
+        } when replaced != id && await _isUsable(await _fileFor(file)))
           _key(owner, replaced),
     };
     final Set<String> referencedPaths = <String>{};
@@ -325,9 +329,7 @@ class UploadDraftStore {
           record['owner'] is String &&
           record['draftId'] is String &&
           file != null &&
-          await file.exists() &&
-          await file.length() > 0 &&
-          await file.length() <= maxDraftFileBytes;
+          await _isUsable(file);
       if (!valid) {
         await _store.delete(entry.key);
         if (file != null && await file.exists()) await file.delete();
@@ -350,6 +352,12 @@ class UploadDraftStore {
       }
     }
     return (count: count, bytes: bytes, ownerCount: ownerCount, ownerBytes: ownerBytes);
+  }
+
+  static Future<bool> _isUsable(File? file) async {
+    if (file == null || !await file.exists()) return false;
+    final int bytes = await file.length();
+    return bytes > 0 && bytes <= maxDraftFileBytes;
   }
 
   Map<String, Object?> _recordValue(

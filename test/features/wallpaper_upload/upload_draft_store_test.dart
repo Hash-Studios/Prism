@@ -18,6 +18,19 @@ class _FailingRecordStore extends Fake implements DurableJsonStore {
   Future<void> write(String key, Map<String, Object?> value) async => throw StateError('disk full');
 }
 
+/// Deleting the record with the key [undeletable] fails.
+class _StuckRecordStore extends DurableJsonStore {
+  _StuckRecordStore(super.name, {super.directory});
+
+  String? undeletable;
+
+  @override
+  Future<void> delete(String key) async {
+    if (key == undeletable) throw const FileSystemException('disk error');
+    await super.delete(key);
+  }
+}
+
 void main() {
   late Directory root;
   late Directory recordsDirectory;
@@ -271,25 +284,66 @@ void main() {
     expect(await drafts.latestForOwner(UploadDraftStore.guestOwner), isNull);
   });
 
-  test('a replaced draft goes at the next read when its first delete fails', () async {
-    final Directory root = await Directory.systemTemp.createTemp('prism-draft-replace-');
-    addTearDown(() => root.delete(recursive: true));
+  group('a draft that replaces a waiting photo, whose first delete fails,', () {
+    final String waiting = UploadDraftStore.idForBatch(1, 0);
+    late _StuckRecordStore records;
+    late UploadDraftStore store;
+
+    setUp(() async {
+      final File selected = File('${root.path}/selected.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
+      records = _StuckRecordStore('replace_test', directory: recordsDirectory);
+      store = UploadDraftStore(store: records, directory: filesDirectory);
+      await store.save(owner: 'maker', draftId: waiting, selectedFile: selected, metadata: const SubmissionMetadata());
+      records.undeletable = 'draft/maker/$waiting';
+      await store.save(
+        owner: 'maker',
+        draftId: 'edited',
+        selectedFile: selected,
+        metadata: const SubmissionMetadata(),
+        replacedDraftId: waiting,
+      );
+      expect(await records.readAll(), hasLength(2), reason: 'the delete must fail for these tests to mean anything');
+    });
+
+    test('takes it along at the next read', () async {
+      records.undeletable = null;
+
+      expect(await store.latestBatchForOwner('maker'), isEmpty);
+      expect((await store.latestForOwner('maker'))?.draftId, 'edited');
+      expect(Directory('${filesDirectory.path}/files').listSync(), hasLength(1));
+    });
+
+    test('takes it along when it is discarded first', () async {
+      await expectLater(
+        store.discard(owner: 'maker', draftId: 'edited'),
+        throwsA(isA<FileSystemException>()),
+        reason: 'the caller can try again',
+      );
+      records.undeletable = null;
+      await store.discard(owner: 'maker', draftId: 'edited');
+
+      expect(await store.latestForOwner('maker'), isNull);
+      expect(await store.latestBatchForOwner('maker'), isEmpty);
+    });
+
+    test('leaves it alone when its own photo is gone', () async {
+      records.undeletable = null;
+      final Map<String, Object?> edited = (await records.read('draft/maker/edited'))!;
+      File('${filesDirectory.path}/${edited['file']}').deleteSync();
+
+      expect((await store.latestBatchForOwner('maker')).single.draftId, waiting);
+      expect(await store.latestForOwner('maker'), isNull);
+    });
+  });
+
+  test('a replaced photo leaves no file behind, so clearing the account removes all of them', () async {
     final File selected = File('${root.path}/selected.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
-    bool failDelete = false;
     final UploadDraftStore store = UploadDraftStore(
-      store: DurableJsonStore(
-        'replace_test',
-        directory: Directory('${root.path}/records'),
-        beforeDelete: (_) async {
-          if (failDelete) throw const FileSystemException('disk error');
-        },
-      ),
-      directory: Directory('${root.path}/drafts'),
+      store: DurableJsonStore('replace_file_test', directory: recordsDirectory),
+      directory: filesDirectory,
     );
     final String waiting = UploadDraftStore.idForBatch(1, 0);
     await store.save(owner: 'maker', draftId: waiting, selectedFile: selected, metadata: const SubmissionMetadata());
-
-    failDelete = true;
     await store.save(
       owner: 'maker',
       draftId: 'edited',
@@ -297,11 +351,9 @@ void main() {
       metadata: const SubmissionMetadata(),
       replacedDraftId: waiting,
     );
-    failDelete = false;
 
-    expect(await store.latestBatchForOwner('maker'), isEmpty);
-    expect((await store.latestForOwner('maker'))?.draftId, 'edited');
-    expect(Directory('${root.path}/drafts/files').listSync(), hasLength(1));
+    await store.clearForUser('maker');
+    expect(Directory('${filesDirectory.path}/files').listSync(), isEmpty);
   });
 
   test('a discard is done when only the photo file cannot be deleted', () async {
