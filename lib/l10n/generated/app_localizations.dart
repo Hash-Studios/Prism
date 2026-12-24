@@ -1614,7 +1614,7 @@ abstract class AppLocalizations {
   /// Gift pass sheet explanation.
   ///
   /// In en, this message translates to:
-  /// **'{recipientName} gets premium collections and premium walls until tomorrow. Costs {price} coins.'**
+  /// **'{recipientName} gets every premium collection until tomorrow. Walls that creators sell are not included. Costs {price} coins.'**
   String accountGiftPassMessage(String recipientName, int price);
 
   /// Gift pass sheet title.
@@ -2028,8 +2028,14 @@ abstract class AppLocalizations {
   /// Message when restore finds no purchases.
   ///
   /// In en, this message translates to:
-  /// **'No purchases to restore for this account.'**
+  /// **'No purchases for this sign-in. If you bought Pro before, sign in with the account you used then.'**
   String get accountNoPurchasesToRestore;
+
+  /// Error when the store has the purchase but it belongs to a different Prism account.
+  ///
+  /// In en, this message translates to:
+  /// **'This purchase belongs to another Prism account. Sign in with the account you bought it with.'**
+  String get accountPurchaseOnOtherSignIn;
 
   /// Empty state title when a follower or following list has no results.
   ///
@@ -12463,11 +12469,95 @@ abstract class AppLocalizations {
   /// **'The whole gallery, unlocked'**
   String get premiumPageHeadline;
 
-  /// Premium benefit row: premium collections and walls open without coins or a pass.
+  /// Headline of the Prism Premium page for a person who already has Pro.
   ///
   /// In en, this message translates to:
-  /// **'Every premium collection and wallpaper'**
+  /// **'You have Prism Pro'**
+  String get premiumActiveHeadline;
+
+  /// Name of the weekly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly plan'**
+  String get premiumPlanWeekly;
+
+  /// Name of the monthly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly plan'**
+  String get premiumPlanMonthly;
+
+  /// Name of the yearly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly plan'**
+  String get premiumPlanYearly;
+
+  /// Name of the Pro plan that is bought once and never ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Lifetime plan'**
+  String get premiumPlanLifetime;
+
+  /// Date on which the Pro plan renews. {date} is a localized date.
+  ///
+  /// In en, this message translates to:
+  /// **'Renews {date}'**
+  String premiumPlanRenews(String date);
+
+  /// Date on which a Pro plan that does not renew ends. {date} is a localized date.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends {date}. It does not renew.'**
+  String premiumPlanEnds(String date);
+
+  /// Shown on Android when Pro was bought on an iPhone or iPad.
+  ///
+  /// In en, this message translates to:
+  /// **'The App Store bills your Pro plan. To change or cancel it, open the App Store on your iPhone or iPad.'**
+  String get premiumBilledByAppStore;
+
+  /// Shown on an iPhone when Pro was bought on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play bills your Pro plan. To change or cancel it, open Google Play on your Android phone.'**
+  String get premiumBilledByGooglePlay;
+
+  /// Title of the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Pro plans'**
+  String get premiumGuestPlansTitle;
+
+  /// Message on the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro belongs to your Prism account, so sign in before you buy.'**
+  String get premiumGuestPlansMessage;
+
+  /// Button on the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to continue'**
+  String get premiumGuestPlansSignIn;
+
+  /// Android only. Google Play gives the free trial only to accounts that never had a Prism subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play gives a free trial only to accounts that never had a Prism subscription.'**
+  String get premiumTrialPlayRule;
+
+  /// Premium benefit row: premium collections open without coins or a pass.
+  ///
+  /// In en, this message translates to:
+  /// **'Every premium collection'**
   String get premiumBenefitWalls;
+
+  /// Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls that creators sell still cost coins'**
+  String get premiumBenefitWallsNote;
 
   /// Premium benefit row: downloads cost no coins and inline and full-screen ads are off.
   ///

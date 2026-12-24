@@ -7,17 +7,21 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/active_plan.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/purchases_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/premium/views/pages/premium_page.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:purchases_flutter/purchases_flutter.dart' show Store;
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
@@ -46,6 +50,8 @@ void main() {
   tearDown(() async {
     AnalyticsRuntime.reset();
     PurchasesService.instance.activeTrial.value = null;
+    PurchasesService.instance.activePlan.value = null;
+    CreatorWallsFlag.debugEnabled = null;
     app_state.prismUser = app_constants.createGuestPrismUser();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(purchasesChannel, null);
@@ -264,4 +270,96 @@ void main() {
     expect(find.text('View plans'), findsNothing);
     expect(find.text('Trial, ends Nov 8, 2026'), findsOneWidget);
   });
+
+  group('a Pro member with no trial', () {
+    Future<void> pumpPro(WidgetTester tester, ActivePlan? plan, {String tier = 'pro', bool loggedIn = true}) async {
+      phone(tester);
+      app_state.prismUser = profileUser(premium: true, loggedIn: loggedIn)..subscriptionTier = tier;
+      PurchasesService.instance.activePlan.value = plan;
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PremiumPage(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('You have Prism Pro'), findsOneWidget);
+      expect(find.text('View plans'), findsNothing);
+    }
+
+    ActivePlan yearly(Store store, {bool willRenew = true}) =>
+        (period: PlanPeriod.annual, billingStore: store, endsAt: DateTime.utc(2099, 3, 4, 10), willRenew: willRenew);
+
+    testWidgets('sees the plan, the renewal date and Manage', (tester) async {
+      await pumpPro(tester, yearly(Store.playStore));
+      expect(find.text('Yearly plan'), findsOneWidget);
+      expect(find.text('Renews Mar 4, 2099'), findsOneWidget);
+      expect(find.text('Manage subscription').hitTestable(), findsOneWidget);
+      expect(find.text('Restore purchases'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('sees that a cancelled plan ends', (tester) async {
+      await pumpPro(tester, yearly(Store.playStore, willRenew: false));
+      expect(find.text('Ends Mar 4, 2099. It does not renew.'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final (TargetPlatform platform, Store store, String text) in <(TargetPlatform, Store, String)>[
+      (TargetPlatform.android, Store.appStore, 'The App Store bills your Pro plan.'),
+      (TargetPlatform.iOS, Store.playStore, 'Google Play bills your Pro plan.'),
+    ]) {
+      testWidgets('reads which store bills a ${store.name} plan instead of a dead Manage button', (tester) async {
+        await pumpPro(tester, yearly(store));
+        expect(find.textContaining(text), findsOneWidget);
+        expect(find.text('Manage subscription'), findsNothing);
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
+    testWidgets('keeps Manage before RevenueCat answers', (tester) async {
+      await pumpPro(tester, null);
+      expect(find.text('Manage subscription'), findsOneWidget);
+    });
+
+    testWidgets('has nothing to manage with lifetime Pro', (tester) async {
+      await pumpPro(tester, null, tier: 'lifetime');
+      expect(find.text('Manage subscription'), findsNothing);
+    });
+
+    testWidgets('can still restore while signed out', (tester) async {
+      await pumpPro(tester, yearly(Store.playStore), loggedIn: false);
+      expect(find.text('Restore purchases'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the Google Play trial rule shows only on Android', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PremiumPage(),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text(AppLocalizationsEn().premiumTrialPlayRule, skipOffstage: false),
+      defaultTargetPlatform == TargetPlatform.android ? findsOneWidget : findsNothing,
+    );
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS}));
+
+  for (final bool selling in <bool>[true, false]) {
+    testWidgets('the creator wall note shows only with creator walls on: $selling', (tester) async {
+      phone(tester);
+      CreatorWallsFlag.debugEnabled = selling;
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PremiumPage(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Walls that creators sell still cost coins'), selling ? findsOneWidget : findsNothing);
+    });
+  }
 }

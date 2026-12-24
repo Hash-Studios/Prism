@@ -785,7 +785,8 @@ enum TrialTimelineActionValue {
 
 enum ManageSubscriptionResultValue {
   opened,
-  failed;
+  failed,
+  otherStore;
 
   String get wireValue => _snakeCase(name);
 }

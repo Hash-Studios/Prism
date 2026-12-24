@@ -1286,7 +1286,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya {price} koin.",
+  "accountGiftPassMessage": "{recipientName} akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya {price} koin.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1593,10 +1593,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk dipulihkan di akun ini.",
+  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.",
   "accountNoResults": "Tidak ada hasil",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -7085,10 +7086,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Semua koleksi dan wallpaper premium",
+  "premiumActiveHeadline": "Anda punya Prism Pro",
+  "premiumPlanWeekly": "Paket mingguan",
+  "premiumPlanMonthly": "Paket bulanan",
+  "premiumPlanYearly": "Paket tahunan",
+  "premiumPlanLifetime": "Paket seumur hidup",
+  "premiumPlanRenews": "Diperpanjang {date}",
+  "premiumPlanEnds": "Berakhir {date}. Tidak diperpanjang.",
+  "premiumBilledByAppStore": "App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.",
+  "premiumBilledByGooglePlay": "Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.",
+  "premiumGuestPlansTitle": "Paket Prism Pro",
+  "premiumGuestPlansMessage": "Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.",
+  "premiumGuestPlansSignIn": "Masuk untuk melanjutkan",
+  "premiumTrialPlayRule": "Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.",
+  "premiumBenefitWalls": "Semua koleksi premium",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "Wall yang dijual kreator tetap memerlukan koin",
   "premiumBenefitFree": "Unduhan gratis tanpa iklan",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."

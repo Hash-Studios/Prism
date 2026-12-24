@@ -1060,7 +1060,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} erhält 24 Stunden lang Premium-Sammlungen und Premium-Hintergrundbilder. Kostet {price} Coins.",
+  "accountGiftPassMessage": "{recipientName} erhält 24 Stunden lang alle Premium-Sammlungen. Von Creators verkaufte Walls sind nicht enthalten. Kostet {price} Coins.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1367,10 +1367,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "Für dieses Konto gibt es keine Käufe zum Wiederherstellen.",
+  "accountNoPurchasesToRestore": "Keine Käufe für diese Anmeldung. Wenn du Pro schon gekauft hast, melde dich mit dem Konto von damals an.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "Dieser Kauf gehört zu einem anderen Prism-Konto. Melde dich mit dem Konto an, mit dem du gekauft hast.",
   "accountNoResults": "Keine Ergebnisse",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -6859,10 +6860,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Alle Premium-Sammlungen und -Hintergrundbilder",
+  "premiumActiveHeadline": "Du hast Prism Pro",
+  "premiumPlanWeekly": "Wochenabo",
+  "premiumPlanMonthly": "Monatsabo",
+  "premiumPlanYearly": "Jahresabo",
+  "premiumPlanLifetime": "Einmalkauf, für immer",
+  "premiumPlanRenews": "Verlängert sich am {date}",
+  "premiumPlanEnds": "Endet am {date}. Keine Verlängerung.",
+  "premiumBilledByAppStore": "Dein Pro-Abo wird über den App Store abgerechnet. Zum Ändern oder Kündigen öffne den App Store auf deinem iPhone oder iPad.",
+  "premiumBilledByGooglePlay": "Dein Pro-Abo wird über Google Play abgerechnet. Zum Ändern oder Kündigen öffne Google Play auf deinem Android-Gerät.",
+  "premiumGuestPlansTitle": "Prism Pro-Abos",
+  "premiumGuestPlansMessage": "Pro gehört zu deinem Prism-Konto. Melde dich deshalb vor dem Kauf an.",
+  "premiumGuestPlansSignIn": "Anmelden und fortfahren",
+  "premiumTrialPlayRule": "Google Play bietet eine kostenlose Testphase nur Konten, die noch nie ein Prism-Abo hatten.",
+  "premiumBenefitWalls": "Alle Premium-Sammlungen",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "Von Creators verkaufte Walls kosten weiterhin Coins",
   "premiumBenefitFree": "Kostenlose Downloads und keine Werbung",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."

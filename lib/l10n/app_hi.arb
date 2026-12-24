@@ -1184,7 +1184,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} को कल तक Premium कलेक्शन और Premium वॉलपेपर मिलेंगे। कीमत {price} कॉइन है।",
+  "accountGiftPassMessage": "{recipientName} को कल तक सभी Premium कलेक्शन मिलेंगे। क्रिएटर जो वॉल बेचते हैं, वे शामिल नहीं हैं। कीमत {price} कॉइन है।",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1491,10 +1491,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "इस अकाउंट के लिए वापस पाने योग्य कोई खरीदारी नहीं है।",
+  "accountNoPurchasesToRestore": "इस साइन-इन के लिए कोई खरीदारी नहीं मिली। अगर आपने पहले Pro खरीदा था, तो उसी खाते से साइन इन करें।",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "यह खरीदारी किसी दूसरे Prism खाते की है। उसी खाते से साइन इन करें जिससे आपने खरीदा था।",
   "accountNoResults": "कोई नतीजा नहीं",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -6970,10 +6971,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "सभी प्रीमियम कलेक्शन और वॉलपेपर",
+  "premiumActiveHeadline": "आपके पास Prism Pro है",
+  "premiumPlanWeekly": "साप्ताहिक प्लान",
+  "premiumPlanMonthly": "मासिक प्लान",
+  "premiumPlanYearly": "सालाना प्लान",
+  "premiumPlanLifetime": "लाइफ़टाइम प्लान",
+  "premiumPlanRenews": "{date} को रिन्यू होगा",
+  "premiumPlanEnds": "{date} को खत्म होगा। यह रिन्यू नहीं होगा।",
+  "premiumBilledByAppStore": "आपके Pro प्लान का शुल्क App Store लेता है। इसे बदलने या रद्द करने के लिए, अपने iPhone या iPad पर App Store खोलें।",
+  "premiumBilledByGooglePlay": "आपके Pro प्लान का शुल्क Google Play लेता है। इसे बदलने या रद्द करने के लिए, अपने Android फ़ोन पर Google Play खोलें।",
+  "premiumGuestPlansTitle": "Prism Pro प्लान",
+  "premiumGuestPlansMessage": "Pro आपके Prism खाते से जुड़ा होता है, इसलिए खरीदने से पहले साइन इन करें।",
+  "premiumGuestPlansSignIn": "जारी रखने के लिए साइन इन करें",
+  "premiumTrialPlayRule": "Google Play मुफ़्त ट्रायल सिर्फ़ उन खातों को देता है जिनके पास कभी Prism सब्सक्रिप्शन नहीं था।",
+  "premiumBenefitWalls": "सभी प्रीमियम कलेक्शन",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "क्रिएटर जो वॉल बेचते हैं, उनके लिए फिर भी कॉइन लगते हैं",
   "premiumBenefitFree": "मुफ़्त डाउनलोड और कोई विज्ञापन नहीं",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."
