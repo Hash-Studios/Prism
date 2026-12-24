@@ -1,6 +1,6 @@
 # Public APK download
 
-Some Android users cannot use the Play Store (#573, #249). Each GitHub release gets a universal APK that Google Play signed. The website `/download` page offers it. The app shows that page only on installs that did not come from Google Play.
+Some Android users cannot use the Play Store (#573, #249). Each GitHub release gets a universal APK that Google Play signed. The website `/download` page offers it when `APK_DOWNLOAD_AVAILABLE` in `web/lib/site-config.ts` is true. It is false now, see "Licence check". The app shows that page only on installs that did not come from Google Play.
 
 ## What Google Play policy allows
 
@@ -10,6 +10,24 @@ Source: Google Play Developer Policy, Device and Network Abuse (<https://support
 - The app never downloads an APK. It opens `https://prismwalls.com/download` in the browser.
 - The rule is fail-closed: if the app cannot read the installer, it hides the link. iOS never shows it.
 - The gate covers links inside the app. The website footer still links `/download`, and the page shows the Play button first.
+
+## Licence check
+
+Google Play adds its own licence check (classes named `com.pairip.licensecheck`) to the APK it generates. When Google Play cannot confirm the install, the check shows "Something went wrong. Check that Google Play is enabled on your device" and closes the app before Prism starts. Seen with 3.41.0 on an Android 15 emulator that has the Play Store and no Google account. The check is in the public APKs sampled from 3.18.2 to 3.41.0.
+
+- Do not patch or strip the check.
+- `tool/public_apk.py` refuses an APK that contains the check, in a dry run too.
+- `/download` shows a short note in place of the APK.
+
+To bring the APK back, the owner does these steps in order:
+
+1. In Play Console, App integrity, turn off automatic protection (the installer check) for the next release. **Not verified:** nobody has tried this step yet, and the menu names may differ.
+2. Release as usual. Then run `make public-apk TAG=... DRY_RUN=1`. If it still names the licence check, stop: step 1 did not work.
+3. Install the APK from `build/public-apk/` on a phone with no Google account. Open Prism, close it, and open it again. Attach the APK only if Prism's first screen shows both times.
+4. Run `make public-apk TAG=...` to attach it.
+5. Set `APK_DOWNLOAD_AVAILABLE` to true, and add the APK back to the download sentence in `web/public/llms-full.txt`. The skipped APK browser tests then run again.
+
+APKs already attached to older GitHub releases still contain the check. Only the owner removes them.
 
 ## Signing
 
@@ -25,7 +43,7 @@ Source: Google Play Developer Policy, Device and Network Abuse (<https://support
 
 ## Google Play services
 
-Play Billing, FCM and Google Sign-In need Google Play services. Without them Prism starts and can browse and set wallpapers, but cannot sign in, buy Premium or get notifications (#249). The download page says this.
+Play Billing, FCM and Google Sign-In need Google Play services. Without them a person cannot sign in, buy Premium or get notifications (#249). Android asks for sign-in before browsing, so Prism may not work at all on these phones. The download page says this.
 
 ## Release step
 

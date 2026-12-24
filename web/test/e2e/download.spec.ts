@@ -1,4 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { APK_DOWNLOAD_AVAILABLE } from "../../lib/site-config";
+
+test.skip(!APK_DOWNLOAD_AVAILABLE, "The APK download is paused. See docs/features/public-apk.md.");
 
 const RELEASES_URL = "https://api.github.com/repos/Hash-Studios/Prism/releases?per_page=3";
 const CACHE_KEY = "prism.apkRelease.v1";

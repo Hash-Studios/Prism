@@ -4,7 +4,7 @@ import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
 import { seoMetadata } from "@/lib/seo-pages";
-import { APP_STORE_URL, GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
+import { APK_DOWNLOAD_AVAILABLE, APP_STORE_URL, GITHUB_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
 export const metadata = seoMetadata("open-source-android-wallpaper-app");
 
@@ -24,7 +24,12 @@ const facts: Array<[string, React.ReactNode]> = [
     </>,
   ],
   ["Price", "Free to download. Prism Pro is optional."],
-  ["Get it", "Google Play, the App Store, or the APK from GitHub Releases"],
+  [
+    "Get it",
+    APK_DOWNLOAD_AVAILABLE
+      ? "Google Play, the App Store, or the APK from GitHub Releases"
+      : "Google Play or the App Store",
+  ],
   ["Built with", "Flutter and Dart, with Firebase"],
 ];
 
@@ -70,11 +75,16 @@ export default function OpenSourceAppPage() {
               </a>
             </div>
             <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-              No Play Store?{" "}
-              <a href="/download" className={link}>
-                Download the APK
-              </a>
-              . Also on iPhone:{" "}
+              {APK_DOWNLOAD_AVAILABLE ? (
+                <>
+                  No Play Store?{" "}
+                  <a href="/download" className={link}>
+                    Download the APK
+                  </a>
+                  .{" "}
+                </>
+              ) : null}
+              Also on iPhone:{" "}
               <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={link}>
                 App Store
               </a>
