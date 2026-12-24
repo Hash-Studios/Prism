@@ -1313,12 +1313,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       final bool otherAccount = app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
       if (!otherAccount && rootNavigator.mounted) main.RestartWidget.restartApp(rootNavigator.context);
-      // After the frame, so the toast lands on the restarted app.
-      if (!wasOpen) {
-        WidgetsBinding.instance
-          ..addPostFrameCallback((_) => toasts.success(l10n.accountDeletionDone))
-          ..ensureVisualUpdate();
-      }
+      if (!wasOpen) unawaited(_announceDeletion(l10n.accountDeletionDone));
     } catch (error) {
       final bool wasOpen = closeProgressIfOpen();
       // The user who left the sheet was told that the deletion runs, so a closed prompt is not silent then.
@@ -1337,6 +1332,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : l10n.accountDeletionFailed;
       toasts.error(message);
     }
+  }
+
+  /// The restarted app has no overlay for a moment, and a toast sent then falls back to the short platform toast.
+  static Future<void> _announceDeletion(String message) async {
+    await WidgetsBinding.instance.endOfFrame;
+    for (int i = 0; i < 50 && toasts.overlayResolver != null && toasts.overlayResolver!() == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    toasts.success(message);
   }
 
   @override

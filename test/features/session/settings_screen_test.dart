@@ -37,6 +37,7 @@ import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.da
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/main.dart' as app_main;
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -923,6 +924,28 @@ void main() {
 
       expect(messages, <String>['Your account was deleted.']);
       expect(find.text('Sign in to Prism'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the deleted message waits for the restarted app and shows as an in-app toast', (tester) async {
+      final original = toasts.overlayResolver;
+      addTearDown(() => toasts.overlayResolver = original);
+      final server = await startSlowDeletion(tester);
+      await leaveSheet(tester);
+      var routerReady = false;
+      toasts.overlayResolver = () => routerReady ? tester.state<OverlayState>(find.byType(Overlay).first) : null;
+
+      server.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(messages, isEmpty);
+      routerReady = true;
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Your account was deleted.'), findsOneWidget);
+      expect(messages, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
       await tester.pump(const Duration(seconds: 1));
     });
 
