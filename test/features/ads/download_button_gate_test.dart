@@ -284,6 +284,7 @@ void main() {
     DownloadSet? set,
     String link = _link,
     WallpaperSource source = WallpaperSource.wallhaven,
+    bool owned = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -305,6 +306,7 @@ void main() {
             variant: variant,
             desktop: desktop,
             set: set,
+            owned: owned,
             onDownloaded: onDownloaded,
           ),
         ),
@@ -403,6 +405,20 @@ void main() {
   }
 
   group('price on the pill', () {
+    testWidgets('an owned creator wall reads Free with no free downloads left', (tester) async {
+      await pump(tester, owned: true);
+
+      expect(find.text('Save · Free'), findsOneWidget);
+      expect(semanticsLabel(tester), 'Save. Free, you own this wallpaper');
+    });
+
+    testWidgets('an owned creator wall does not count down free downloads', (tester) async {
+      await tester.runAsync(() => useGraceDownloads(2));
+      await pump(tester, owned: true);
+
+      expect(find.text('Save · Free'), findsOneWidget);
+    });
+
     testWidgets('a signed-in user sees the coin price', (tester) async {
       await pump(tester);
 
@@ -908,6 +924,15 @@ void main() {
 
       expect(find.text('Download again'), findsOneWidget);
       expect(find.text('Download again (-${CoinPolicy.wallpaperDownload} coins)'), findsNothing);
+    });
+
+    testWidgets('an owned creator wall repeat shows free', (tester) async {
+      downloadsOnDisk = <String>[await fileOnDisk()];
+      CoinsService.instance.isLinkDownloaded = (link) => link == _link;
+      await pump(tester, owned: true);
+      await tapSave(tester);
+
+      expect(find.text('Download again'), findsOneWidget);
     });
 
     testWidgets('an unlocked Drop wall repeat shows free', (tester) async {

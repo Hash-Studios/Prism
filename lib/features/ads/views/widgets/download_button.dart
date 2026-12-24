@@ -65,6 +65,7 @@ class DownloadButton extends StatefulWidget {
     this.expand = false,
     this.labelled = false,
     this.duoReveal = false,
+    this.owned = false,
     super.key,
   }) : assert(set == null || (variant == null && desktop == null), 'A set saves the original wall.');
 
@@ -123,6 +124,9 @@ class DownloadButton extends StatefulWidget {
   final bool labelled;
   final bool duoReveal;
 
+  /// The user bought this creator wall or made it, so the server charges nothing and uses no free download.
+  final bool owned;
+
   @override
   State<DownloadButton> createState() => _DownloadButtonState();
 }
@@ -150,6 +154,7 @@ class _DownloadTap {
     required this.ownerId,
     required this.isGuest,
     required this.duoReveal,
+    required this.owned,
     required this.desktop,
     required this.set,
     required this.fileIdentity,
@@ -175,6 +180,7 @@ class _DownloadTap {
   final String ownerId;
   final bool isGuest;
   final bool duoReveal;
+  final bool owned;
   final WallDesktopVariant? desktop;
   final DownloadSet? set;
 
@@ -337,7 +343,8 @@ class _DownloadButtonState extends State<DownloadButton> {
     } else if (_isGuest) {
       text = label;
       semantics = label;
-    } else if (OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource)) {
+    } else if (widget.owned ||
+        OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource)) {
       text = context.l10n.economyDownloadFreeFor(label);
       semantics = context.l10n.economyDownloadFreeOwnedSemantics(label);
     } else if (_downloadIsFree(widget.isPremiumContent) &&
@@ -470,6 +477,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         ownerId: app_state.prismUser.id,
         isGuest: _isGuest,
         duoReveal: widget.duoReveal,
+        owned: widget.owned,
         desktop: widget.desktop,
         set: widget.set,
         fileIdentity: widget.set == null
@@ -714,6 +722,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     final bool free =
         app_state.prismUser.premium ||
         _isGuest ||
+        tap.owned ||
         (_downloadIsFree(tap.isPremiumContent) &&
             (tap.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (tap.set?.paidItems ?? 1))) ||
         OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource);

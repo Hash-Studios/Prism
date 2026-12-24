@@ -3324,6 +3324,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       );
     }
 
+    final PrismWallpaper? creatorWall = localFile == null && entity is PrismFeedItem ? entity.wallpaper : null;
+
     // The round icon buttons and the compact button press-scale themselves. Only the labelled pill needs the wrapper.
     Widget downloadButton({
       String? label,
@@ -3331,7 +3333,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       bool expand = false,
       List<ReadabilityFix> fixes = const <ReadabilityFix>[],
     }) {
-      final Widget button = DownloadButton(
+      DownloadButton build({required bool owned}) => DownloadButton(
+        owned: owned,
         label: label,
         primary: compact || expand,
         expand: expand,
@@ -3370,6 +3373,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           unawaited(_recordDownload(entity));
         },
       );
+      final Widget button = creatorWall == null || !creatorWall.isCreatorPriced
+          ? build(owned: false)
+          : CreatorWallGate(
+              wall: creatorWall,
+              builder: (_, access) =>
+                  build(owned: access == CreatorWallAccess.owner || access == CreatorWallAccess.unlocked),
+            );
       return label == null || compact || expand ? button : PressScale(child: button);
     }
 
@@ -3409,7 +3419,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
     // A priced creator wall the user has not unlocked shows the unlock button in place of Save, Set and Download.
     final bool pendingCanonical = state.canonicalRefreshing && entity.source == WallpaperSource.prism;
-    final PrismWallpaper? creatorWall = localFile == null && entity is PrismFeedItem ? entity.wallpaper : null;
     final bool creatorLocked = creatorWall != null && CreatorWallUnlocks.instance.accessFor(creatorWall).locked;
     _saveAction = hideSetWallpaperUi && !creatorLocked && !pendingCanonical
         ? (label, fixes) => downloadButton(label: label, expand: true, fixes: fixes)

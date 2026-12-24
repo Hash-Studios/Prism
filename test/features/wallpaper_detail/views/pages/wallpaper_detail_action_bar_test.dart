@@ -29,6 +29,7 @@ import 'package:Prism/core/widgets/menu_button/share_button.dart';
 import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -719,6 +720,43 @@ void main() {
     final ShareButton share = tester.widget<ShareButton>(find.byType(ShareButton));
     expect(share.palette, const <Color>[Color(0xFF0066CC), Color(0xFFEA4C88)]);
     expect(share.creator, 'Akshay');
+  });
+
+  testWidgets('an unlocked creator wall saves as owned, also when the marker lands after the page opens', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'buyer'
+      ..loggedIn = true;
+    CreatorWallUnlocks.instance.resetSession();
+    addTearDown(() {
+      CreatorWallUnlocks.instance.resetSession();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    const PrismWallpaper wall = PrismWallpaper(
+      core: WallpaperCore(
+        id: 'prism-1',
+        source: WallpaperSource.prism,
+        fullUrl: '',
+        thumbnailUrl: 'https://img.test/thumb.jpg',
+        authorUid: 'seller',
+      ),
+      firestoreDocumentId: 'doc-1',
+      creatorPrice: 40,
+    );
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: FeedItemEntity.prism(id: 'prism-1', wallpaper: wall),
+        paletteLoading: false,
+      ),
+    );
+    expect(find.byType(DownloadButton), findsNothing);
+
+    CreatorWallUnlocks.instance.markUnlocked('doc-1', wallId: 'prism-1');
+    await tester.pump();
+    expect(tester.widget<DownloadButton>(find.byType(DownloadButton)).owned, isTrue);
   });
 
   testWidgets('a wall in a premium collection is a premium download', (tester) async {
