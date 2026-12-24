@@ -370,8 +370,10 @@ service cloud.firestore {
               && resource.data.review != true
               && request.resource.data.review != true
               && ownerReleaseEditOk()));
+      // A wall that reports put on hold can have buyers, and its deletion refunds them. Only an admin may delete it.
       allow delete: if isConfiguredAdmin()
-          || (isEmailOwner(resource.data.email) && resource.data.review != true);
+          || (isEmailOwner(resource.data.email) && resource.data.review != true
+              && resource.data.get('heldForReview', false) != true);
 
       // Only the comment callables write comments. Anyone reads the visible comments of an approved wall; a list must
       // filter on state == 'visible'. Admins also read hidden comments to review reports.

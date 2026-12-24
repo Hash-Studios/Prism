@@ -304,6 +304,11 @@ test("a held wall cannot be bought", async (t) => {
   assert.deepEqual(snapshot(store), before);
 });
 
+test("a held wall sells again after an admin approves it", async (t) => {
+  setup(t, {}, {review: true, heldForReview: true});
+  assert.equal((await unlock(unlockData())).success, true);
+});
+
 test("a deleted, closed or disabled creator cannot be bought from, and no coins move", async (t) => {
   const {store, disabled} = setup(t);
   store.set("usersv2/maker", {coins: 5, deleted: true});

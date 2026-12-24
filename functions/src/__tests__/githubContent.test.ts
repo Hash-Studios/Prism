@@ -198,6 +198,48 @@ test("manifest cleanup rejects an approved current wall", async (t) => {
   assert.equal(retained.mock.callCount(), 0);
 });
 
+// A held wall can have buyers. Its owner must not remove it or its files; an admin decides.
+for (const [state, wall, allowed] of [
+  ["held", {review: false, heldForReview: true}, false],
+  ["approved", {review: true}, false],
+  ["pending", {review: false}, true],
+] as const) {
+  for (const mode of ["wall identity", "raw path"] as const) {
+    test(`an owner ${allowed ? "can" : "cannot"} delete the files of a ${state} wall by ${mode}`, async (t) => {
+      const {remove, docs, original, retained} = manifestCleanupFixture(t);
+      docs.set("walls/doc", {id: "wall", ...wall, originalObjectId: original.objectId, originalProtected: true,
+        __createTime: {toMillis: () => 123, nanoseconds: 42}});
+      const attempt = () => mode === "wall identity" ? remove() : run(githubDeleteFile, {auth: {uid: "u"}, data: {
+        repo: "walls", path: original.path, sha: original.sha, message: "delete", sourceKind: "owned"}});
+      if (allowed) {
+        assert.deepEqual(await attempt(), {ok: true});
+        assert.equal(retained.mock.callCount(), 1);
+      } else {
+        await assert.rejects(attempt, {code: "failed-precondition"});
+        assert.equal(retained.mock.callCount(), 0);
+      }
+    });
+  }
+}
+
+for (const mode of ["wall identity", "raw path"] as const) {
+  test(`a wall approved after the claim keeps its files (${mode})`, async (t) => {
+    const {remove, docs, original, retained} = manifestCleanupFixture(t);
+    const wall = {id: "wall", originalObjectId: original.objectId, originalProtected: true,
+      __createTime: {toMillis: () => 123, nanoseconds: 42}};
+    docs.set("walls/doc", {...wall, review: false});
+    retained.mock.mockImplementation(async (input: {authorize?: (tx: FirebaseFirestore.Transaction) => Promise<void>}) => {
+      docs.set("walls/doc", {...wall, review: true});
+      assert.ok(input.authorize, "the tombstone transaction checks the wall again");
+      await db.runTransaction(input.authorize);
+    });
+    await assert.rejects(() => mode === "wall identity" ? remove() : run(githubDeleteFile, {auth: {uid: "u"}, data: {
+      repo: "walls", path: original.path, sha: original.sha, message: "delete", sourceKind: "owned"}}),
+    {code: "failed-precondition"});
+    assert.equal(docs.get("ownedAssets/wall")?.status, "ready");
+  });
+}
+
 test("manifest cleanup supports a legacy GitHub original without private path inputs", async (t) => {
   const {remove, github, retained} = manifestCleanupFixture(t, false);
   assert.deepEqual(await remove(), {ok: true});
@@ -315,6 +357,10 @@ test("manifest cleanup deletes live AI R2 assets for their owner without GitHub 
   await assert.rejects(() => run(githubDeleteFile, {auth: {uid: "u"}, data: {
     wallId: "wall", originalObjectId: original.objectId, assetRole: "wallpaper",
   }}), {code: "failed-precondition"}, "an approved current wall cannot be deleted by its owner");
+  store.set("walls/doc", {...store.get("walls/doc"), review: false, heldForReview: true});
+  await assert.rejects(() => run(githubDeleteFile, {auth: {uid: "u"}, data: {
+    wallId: "wall", originalObjectId: original.objectId, assetRole: "wallpaper",
+  }}), {code: "failed-precondition"}, "a held wall cannot be deleted by its owner");
   assert.equal(retained.mock.callCount(), 3);
   assert.equal(github.mock.callCount(), 0);
   assert.equal([...store.keys()].some((key) => key.startsWith("githubUploads/")), false);
@@ -907,7 +953,8 @@ test("retained deletion failure preserves evidence and retries after GitHub is g
     json: async () => ({})}));
   t.mock.method(ownedAssets, "ownedAssetStorageEnabled", () => true);
   let deletes = 0;
-  t.mock.method(ownedAssets, "deleteRetainedUpload", async (identity: unknown) => {
+  t.mock.method(ownedAssets, "deleteRetainedUpload", async ({authorize, ...identity}: {authorize?: unknown}) => {
+    assert.equal(typeof authorize, "function");
     assert.deepEqual(identity, {repo: "walls", path: "thumb_a.jpg", sha, expected: asset});
     if (++deletes === 1) throw new Error("storage delete unavailable");
   });

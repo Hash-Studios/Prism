@@ -13,7 +13,7 @@
 - A sale mints no coins and at least 30% is burned, so a ring of alts loses coins on every pass. `unlockCreatorWall` never calls `grantXp`.
 - A purchase is not a Creator fund event. A sale already pays the creator. Counting it again would pay twice and let alts buy walls to pull from the pool. A later download or set is a normal fund event.
 - The unlock is an entitlement, not a file. A failed download is never a reason to refund. `creatorWallUnlock` is not in `REFUNDABLE_ACTIONS`.
-- Wall deleted (for example by admin rejection): active buyers are refunded in full. Held for review: it cannot sell and new original requests are refused. Re-approval gives buyers access back. Price removed or changed: buyers keep unlocks.
+- Wall deleted (for example by admin rejection): active buyers are refunded in full. Held for review: it cannot sell and new original requests are refused. Only an admin can delete a held wall or its files, so a creator cannot spend a sale, delete the wall and leave Prism to pay the refund. Re-approval gives buyers access back. Price removed or changed: buyers keep unlocks.
 - A hold or removal cannot recall a signed URL already issued or erase a saved file.
 - Reusing a wall ID does not carry an unlock or refund to the replacement. The marker binds the wall document path and creation time.
 - Creator account deleted: walls stay as "Deleted Account", buyers keep access, new unlocks are refused.

@@ -349,6 +349,19 @@ async function completeUploadIntent(
   if (outcome === "closed") throw new HttpsError("failed-precondition", "account-closed");
 }
 
+/** True when `asset` is a file of a protected wall that is approved, or that reports put on hold. It can have buyers. */
+async function backsPublishedWall(tx: FirebaseFirestore.Transaction, asset: StoredUpload): Promise<boolean> {
+  const manifests = await Promise.all(["original.object", "thumb.object"].map((field) =>
+    tx.get(db.collection("ownedAssets").where(field, "==", asset.object))));
+  for (const manifest of manifests.flatMap((found) => found.docs)) {
+    const {canonicalPath, status} = manifest.data();
+    if (status !== "ready" || typeof canonicalPath !== "string" || !/^walls\/[^/]+$/.test(canonicalPath)) continue;
+    const wall = (await tx.get(db.collection("walls").doc(canonicalPath.slice("walls/".length)))).data();
+    if (wall?.review === true || wall?.heldForReview === true) return true;
+  }
+  return false;
+}
+
 async function claimDeleteIntent(
   callerUid: string,
   repo: string,
@@ -370,6 +383,9 @@ async function claimDeleteIntent(
     if (stored(currentRecord?.retainedAsset) &&
       await (await import("./wallLive.js")).liveAssetReferenced(tx, currentRecord.retainedAsset)) {
       throw new HttpsError("failed-precondition", "A live wall still references this upload.");
+    }
+    if (!isAdmin && stored(currentRecord?.retainedAsset) && await backsPublishedWall(tx, currentRecord.retainedAsset)) {
+      throw new HttpsError("failed-precondition", "A published or held wall still uses this upload.");
     }
     if (manifestProof && (!currentRecord || !sameStoredUpload(currentRecord.retainedAsset, manifestProof.asset))) {
       throw new HttpsError("failed-precondition", "Retained upload changed before deletion.");
@@ -509,7 +525,7 @@ async function readManifestDeleteProof(
     if (!canonical.createTime || wall?.id !== proof.wallId ||
       canonical.createTime.toMillis() !== manifest.incarnation || canonical.createTime.nanoseconds !== manifest.incarnationNanos ||
       wall.originalProtected !== true || wall.originalObjectId !== proof.originalObjectId ||
-      (!isAdmin && wall.review !== false)) {
+      (!isAdmin && (wall.review !== false || wall.heldForReview === true))) {
       throw new HttpsError("failed-precondition", "Wall is no longer the pending upload.");
     }
   }
@@ -873,12 +889,18 @@ export const githubDeleteFile = onCall(
       try {
         await deleteRetainedUpload({repo, path, sha, ...(record?.sourceKind === "owned" ? {sourceKind: "owned" as const} : {}),
           expected: record!.retainedAsset as StoredUpload,
-          ...(record?.sourceKind === "owned" && (isLiveVideoPath(path) || isLiveFramePath(path)) ? {authorize: async (
-            tx: FirebaseFirestore.Transaction) => {
-            if (await (await import("./wallLive.js")).liveAssetReferenced(tx, record!.retainedAsset as StoredUpload)) {
+          // The claim checked the wall in an earlier transaction. Check again in the one that tombstones the file,
+          // so an approval in between cannot leave a published wall without its files.
+          authorize: async (tx: FirebaseFirestore.Transaction) => {
+            const asset = record!.retainedAsset as StoredUpload;
+            if (record?.sourceKind === "owned" && (isLiveVideoPath(path) || isLiveFramePath(path)) &&
+              await (await import("./wallLive.js")).liveAssetReferenced(tx, asset)) {
               throw new HttpsError("failed-precondition", "A live wall still references this upload.");
             }
-          }} : {})});
+            if (!isAdmin && await backsPublishedWall(tx, asset)) {
+              throw new HttpsError("failed-precondition", "A published or held wall still uses this upload.");
+            }
+          }});
       } catch (error) {
         // Keep ownership and the deleting state so a retry can finish cleanup after GitHub's 404.
         await db.runTransaction(async (tx) => {
