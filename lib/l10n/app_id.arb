@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Hadiah iklanmu sedang dikonfirmasi. Ini akan selesai sendiri saat koin masuk.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The save then finishes with no new tap."},
+  "economyAdConfirmingSlow": "Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{Sisa 1 gratis} other{Sisa {count} gratis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Harga {count, plural, one{1 koin} other{{count} koin}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Belum ada folder",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -4853,7 +4875,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Sudah ada di Unduhan",
-  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} other{}}",
+  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} noFill{ Belum ada iklan saat ini. Coba lagi beberapa menit lagi.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {

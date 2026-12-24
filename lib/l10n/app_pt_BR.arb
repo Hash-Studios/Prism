@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Confirmando sua recompensa. Isto termina sozinho quando as moedas chegarem.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The save then finishes with no new tap."},
+  "economyAdConfirmingSlow": "Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, =0{{count} grátis} one{Resta 1 grátis} other{Restam {count} grátis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Custa {count, plural, =0{{count} moedas} one{1 moeda} other{{count} moedas}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Nenhuma pasta ainda",
   "foldersLibraryEmptyBody": "Segure o coração em um papel de parede para salvá-lo em uma pasta.",
   "foldersLoadAllError": "Não foi possível carregar suas pastas",
@@ -1680,7 +1702,7 @@
   "economyDownloadAgain": "Baixar novamente",
   "economyDownloadAgainCost": "Baixar novamente (-{cost} moedas)",
   "economyDownloadAlreadyInDownloads": "Já está em Downloads",
-  "economyDownloadCoinsNeeded": "Você precisa de mais {missing} moedas para salvar este papel de parede.{watch, select, true{ Cada anúncio rende {reward}.} other{}}{adState, select, disabled{ Os anúncios estão desativados. Mude isso em Configurações > Privacidade.} limit{ Limite diário atingido. Volte amanhã.} other{}}",
+  "economyDownloadCoinsNeeded": "Você precisa de mais {missing} moedas para salvar este papel de parede.{watch, select, true{ Cada anúncio rende {reward}.} other{}}{adState, select, disabled{ Os anúncios estão desativados. Mude isso em Configurações > Privacidade.} limit{ Limite diário atingido. Volte amanhã.} noFill{ Nenhum anúncio agora. Tente de novo em alguns minutos.} other{}}",
   "economyDownloadCost": "{label} · {cost}",
   "economyDownloadCostSemantics": "{label}. Custa {cost} moedas",
   "economyDownloadFailedLabel": "Falha no download",

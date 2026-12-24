@@ -5,15 +5,43 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/original_access_prompt.dart';
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/ads/ads.dart';
+import 'package:Prism/features/ads/data/ad_consent.dart';
+import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
+import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
+import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
+import 'package:Prism/features/ads/domain/repositories/ads_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/coins_test_backend.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../../../support/profile_user_fixture.dart';
+
+/// An ad the server confirms late. The session and the credit run through [CoinsTestBackend].
+class _LateAds extends AdsRepositoryImpl {
+  _LateAds({required this.fills});
+
+  final bool Function() fills;
+
+  @override
+  Future<Result<AdsEntity>> prepareSession(RewardedSession session, {String placement = 'rewarded_ad'}) async =>
+      Result.success(
+        fills()
+            ? AdsEntity.empty.copyWith(adLoaded: true)
+            : AdsEntity.empty.copyWith(adFailed: true, failureReason: AdFailureReason.noFill),
+      );
+
+  @override
+  Future<Result<AdsEntity>> showRewardedAd() async => Result.success(AdsEntity.empty.copyWith(rewardPending: true));
+}
 
 void main() {
   setUp(() {
@@ -37,6 +65,158 @@ void main() {
       ),
     ),
   );
+
+  group('watching an ad for a protected wall', () {
+    late CoinsTestBackend backend;
+    late bool adSettled;
+    late bool adFills;
+    late int balance;
+
+    const MethodChannel toasts = MethodChannel('PonnamKarthik/fluttertoast');
+
+    setUp(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        toasts,
+        (_) async => true,
+      );
+      backend = CoinsTestBackend();
+      await backend.install();
+      adSettled = false;
+      adFills = true;
+      balance = 3;
+      app_state.prismUser.coins = balance;
+      CoinGate.lastNoFillAt = null;
+      AdConsent.instance = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async {},
+        canRequestAds: () async => true,
+      );
+      getIt.registerSingleton<AdsRepository>(_LateAds(fills: () => adFills));
+      backend.onCall = (name, _) async => name == 'beginRewardedSession'
+          ? <String, dynamic>{
+              'version': 1,
+              'status': 'reserved',
+              'sessionId': 'late-session',
+              'userId': app_state.prismUser.id,
+              'customData': 'token',
+              'adUnitId': 'unit',
+              'rewardCoins': CoinsService.instance.adsRewardNow,
+              'adsRemaining': 3,
+              'showBeforeMs': DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+            }
+          : <String, dynamic>{
+              'version': 1,
+              'sessionId': 'late-session',
+              'status': adSettled ? 'settled' : 'reserved',
+              'rewardCoins': 20,
+              'currentBalance': adSettled ? balance = 23 : balance,
+              'adsRemaining': 3,
+            };
+    });
+    tearDown(() {
+      AdConsent.instance = AdConsent();
+      CoinGate.lastNoFillAt = null;
+      CoinsService.instance.resetSession();
+    });
+
+    // Glint never stops moving, so the sheet cannot settle.
+    Future<void> openSheet(WidgetTester tester) async {
+      for (int i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// A reservation keeps the retry timer alive until it is gone.
+    Future<void> stopRetryWatch(WidgetTester tester) => tester.runAsync(() async {
+      await getIt<SettingsLocalDataSource>().delete('verifiedRewardSession_v1.${app_state.prismUser.id}');
+      CoinsService.instance.startPendingRetryWatch();
+    });
+
+    Future<List<OriginalAccessQuote?>> start(WidgetTester tester, {int priceAfterAd = 10}) async {
+      final List<OriginalAccessQuote?> results = <OriginalAccessQuote?>[];
+      await mount(
+        tester,
+        (context) => () async {
+          results.add(
+            await quoteOriginalWithConsent(
+              context,
+              url: '',
+              wallpaperId: 'w1',
+              wallpaperSource: WallpaperSource.prism,
+              action: OriginalAccessAction.set,
+              label: 'Set as wallpaper',
+              quoteProvider: () async => OriginalAccessQuote(adSettled ? priceAfterAd : 10, balance),
+            ),
+          );
+        },
+      );
+      await tester.tap(find.text('open'));
+      await openSheet(tester);
+      return results;
+    }
+
+    Future<void> steps(WidgetTester tester, int seconds) async {
+      for (int i = 0; i < seconds; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    testWidgets('a confirmation after 10 seconds goes on by itself with no second question', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      expect(results, isEmpty);
+
+      adSettled = true;
+      await steps(tester, 6);
+      expect(results.single?.requiredCoins, 10);
+      expect(find.byType(PrismSheetBody), findsNothing);
+      await steps(tester, 3);
+    });
+
+    testWidgets('a price that rose while the ad was confirmed asks again', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester, priceAfterAd: 15);
+      await tester.tap(find.textContaining('Watch a video'));
+      adSettled = true;
+      await steps(tester, 6);
+      expect(results, isEmpty);
+      expect(find.text('Set as wallpaper'), findsWidgets);
+      await steps(tester, 3);
+    });
+
+    testWidgets('the short server gap between two ads does not hide the ad option', (tester) async {
+      backend.onCall = (_, _) async => <String, dynamic>{
+        'version': 1,
+        'status': 'unavailable',
+        'reason': 'cooldown',
+        'adsRemaining': 3,
+      };
+      await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 3);
+      await tester.tap(find.text('open'));
+      await openSheet(tester);
+      expect(find.textContaining('Watch a video'), findsOneWidget);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+
+    testWidgets('after no ad filled, the next sheet says so and offers no ad', (tester) async {
+      adFills = false;
+      await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 3);
+      await tester.tap(find.text('open'));
+      await openSheet(tester);
+      expect(find.textContaining('No ads right now'), findsOneWidget);
+      expect(find.textContaining('Watch a video'), findsNothing);
+      expect(find.text('Get coins'), findsOneWidget);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+  });
 
   testWidgets('a priced original requires consent and returns the exact quote after confirmation', (tester) async {
     OriginalAccessQuote? result;

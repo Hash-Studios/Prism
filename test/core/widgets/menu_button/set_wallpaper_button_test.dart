@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/coins/coin_policy.dart';
+import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -12,8 +15,10 @@ import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/pair_picker_sheet.dart';
+import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
@@ -47,7 +52,10 @@ Finder get setScreen => find.byType(ClockOverlay);
 
 class _MockStackRouter extends Mock implements StackRouter {}
 
-class _DownloadedWallIndex extends Mock implements DownloadedWallIndex {}
+class _DownloadedWallIndex extends Mock implements DownloadedWallIndex {
+  @override
+  bool hasOriginal({required String id, required WallpaperSource source}) => true;
+}
 
 /// Lets real file IO finish inside an Undo. Each step of the undo chain waits on the real event loop, so one pump is not
 /// enough.
@@ -202,7 +210,7 @@ void main() {
 
   /// Taps Set on the button, which opens the Set screen.
   Future<void> openSetScreen(WidgetTester tester) async {
-    await tester.tap(find.bySemanticsLabel(l10n.coreSetWallpaper));
+    await tester.tap(find.bySemanticsLabel(RegExp('^${l10n.coreSetWallpaper}')));
     await tester.pumpAndSettle();
   }
 
@@ -256,6 +264,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(callableCount, 0);
     expect(client.requests, isEmpty);
+  });
+
+  group('price before the tap', () {
+    Future<void> pumpPriced(
+      WidgetTester tester, {
+      int freeUsed = 0,
+      bool premium = false,
+      bool owned = false,
+      WallpaperSource source = WallpaperSource.prism,
+    }) async {
+      CoinsService.instance.setPassesForTest(Passes.empty);
+      CoinsService.instance.graceDownloadsUsedNotifier.value = freeUsed;
+      addTearDown(CoinsService.instance.resetSession);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Center(
+              child: SetWallpaperButton(
+                url: '',
+                label: 'Set',
+                wallpaperId: 'priced-wall',
+                wallpaperSource: source,
+                isPremiumContent: premium,
+                owned: owned,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    String semantics(WidgetTester tester) => tester.getSemantics(find.byType(PrimaryActionPill)).label;
+
+    testWidgets('shows the free saves left, then the coin price once they are used', (tester) async {
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads - 1);
+      expect(find.text(l10n.economyFreeSavesLeft(1)), findsOneWidget);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(semantics(tester), l10n.economyDownloadFreeDownloadsLeftSemantics(l10n.coreSetWallpaper, 1));
+
+      CoinsService.instance.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+      expect(find.byType(PrismCoinIcon), findsOneWidget);
+      expect(semantics(tester), l10n.economyDownloadCostSemantics(l10n.coreSetWallpaper, CoinPolicy.wallpaperDownload));
+    });
+
+    testWidgets('a premium wall costs coins even while free saves remain', (tester) async {
+      await pumpPriced(tester, premium: true);
+      expect(find.text('${CoinPolicy.premiumWallpaperDownload}'), findsOneWidget);
+    });
+
+    testWidgets('a paid Set repeats the price on the Set screen, and a free one does not', (tester) async {
+      final List<List<String>> notes = <List<String>>[];
+      SetWallpaperFlow.screenOpener = (_, request) async {
+        notes.add(request.notes);
+        return null;
+      };
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads);
+      await tester.tap(find.byType(SetWallpaperButton));
+      await tester.pumpAndSettle();
+      await pumpPriced(tester);
+      await tester.tap(find.byType(SetWallpaperButton));
+      await tester.pumpAndSettle();
+      expect(notes, <List<String>>[
+        <String>[l10n.economyCostsCoins(CoinPolicy.wallpaperDownload)],
+        <String>[],
+      ]);
+    });
+
+    for (final (String name, bool owned, bool pro, WallpaperSource source) in <(String, bool, bool, WallpaperSource)>[
+      ('an owned creator wall', true, false, WallpaperSource.prism),
+      ('a Pro user', false, true, WallpaperSource.prism),
+      ('a Wallhaven wall', false, false, WallpaperSource.wallhaven),
+    ]) {
+      testWidgets('$name shows no price', (tester) async {
+        app_state.prismUser.premium = pro;
+        await pumpPriced(tester, owned: owned, source: source);
+        expect(find.byType(PrismCoinIcon), findsNothing);
+        expect(semantics(tester), l10n.coreSetWallpaper);
+      });
+    }
   });
 
   group('signed-out user', () {
@@ -2032,7 +2123,7 @@ void main() {
       );
 
       await tester.pumpWidget(button(id: 'wall-a', url: '/tmp/wall-a.png'));
-      await tester.tap(find.bySemanticsLabel(l10n.coreSetWallpaper));
+      await tester.tap(find.bySemanticsLabel(RegExp('^${l10n.coreSetWallpaper}')));
       await tester.pump();
       expect(preparations, 1);
 

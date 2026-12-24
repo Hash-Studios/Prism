@@ -10,6 +10,7 @@ import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -867,6 +868,17 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                             wallpaperSource: selectedWalls.first.source,
                             onSet: _exitSelection,
                             entryPoint: 'favourites',
+                            isPremiumContent: switch (selectedWalls.first) {
+                              PrismFavouriteWall(:final wallpaper) => isPremiumWall(
+                                app_state.premiumCollections,
+                                wallpaper.collections ?? const <String>[],
+                              ),
+                              _ => false,
+                            },
+                            owned: switch (selectedWalls.first) {
+                              PrismFavouriteWall(:final wallpaper) => wallpaper.isCreatorPriced,
+                              _ => false,
+                            },
                           ),
                         CircularMenuButton(
                           label: context.l10n.wallpaperShare,

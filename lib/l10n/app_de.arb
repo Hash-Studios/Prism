@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Deine Anzeigenbelohnung wird geprüft. Nach der Bestätigung erscheinen die Münzen.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Deine Anzeigenbelohnung wird bestätigt. Sobald die Coins da sind, geht es von selbst weiter.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The save then finishes with no new tap."},
+  "economyAdConfirmingSlow": "Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{1 gratis übrig} other{{count} gratis übrig}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Kostet {count, plural, one{1 Coin} other{{count} Coins}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Noch keine Ordner",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -4627,7 +4649,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Bereits in den Downloads",
-  "economyDownloadCoinsNeeded": "Du brauchst noch {missing} Coins, um dieses Hintergrundbild zu speichern.{watch, select, true{ Pro Werbung erhältst du {reward}.} other{}}{adState, select, disabled{ Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.} limit{ Tageslimit erreicht. Morgen geht's weiter.} other{}}",
+  "economyDownloadCoinsNeeded": "Du brauchst noch {missing} Coins, um dieses Hintergrundbild zu speichern.{watch, select, true{ Pro Werbung erhältst du {reward}.} other{}}{adState, select, disabled{ Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.} limit{ Tageslimit erreicht. Morgen geht's weiter.} noFill{ Gerade gibt es keine Werbung. Versuch es in ein paar Minuten noch einmal.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {

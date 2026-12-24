@@ -68,6 +68,7 @@ class CoinGatePrompt {
     required this.balance,
     this.adsAllowed = true,
     this.adsRemaining,
+    this.noFill = false,
   });
 
   final CoinGatePhase phase;
@@ -80,11 +81,15 @@ class CoinGatePrompt {
   /// Rewarded ads left today, when known.
   final int? adsRemaining;
 
+  /// True for a short time after an ad request found no ad. See [CoinGate.noFillRecently].
+  final bool noFill;
+
   /// Coins the user still lacks. Zero when the balance covers the cost.
   int get missing => (cost - balance).clamp(0, cost);
 
-  /// Whether the prompt may offer a rewarded ad: consent is given and the daily limit is not reached.
-  bool get canWatchAd => adsAllowed && (adsRemaining ?? 1) > 0;
+  /// Whether the prompt may offer a rewarded ad: consent is given, the daily limit is not reached and the last request
+  /// did not just find no ad.
+  bool get canWatchAd => adsAllowed && !noFill && (adsRemaining ?? 1) > 0;
 
   bool get canSpend => balance >= cost;
 }
@@ -288,6 +293,17 @@ class CoinGate {
   final CoinGatePort _port;
   final AppLocalizations _l10n;
 
+  /// How long the prompts hide the ad option after a request found no ad.
+  static const Duration noFillCooldown = Duration(minutes: 2);
+
+  @visibleForTesting
+  static DateTime? lastNoFillAt;
+
+  static bool get noFillRecently {
+    final DateTime? at = lastNoFillAt;
+    return at != null && DateTime.now().difference(at) < noFillCooldown;
+  }
+
   /// [startInsufficient] opens the low-balance prompt first when the balance is short, as after an ad that did not
   /// cover the cost.
   Future<CoinGateResult> run(CoinGateSpec spec, {bool startInsufficient = false}) async {
@@ -457,10 +473,14 @@ class CoinGate {
       balance: prompt.balance,
       adsAllowed: adsAllowed,
       adsRemaining: _port.adsRemaining,
+      noFill: noFillRecently,
     );
   }
 
-  /// Earn-only path: watch a rewarded ad and credit the coins. Returns true when the coins landed.
+  /// Watch a rewarded ad and credit the coins. Returns true when the coins landed.
+  ///
+  /// With [finishesAction] the caller goes on with a paid action after the credit. A late confirmation is then waited
+  /// for here, in the same tap, so the action finishes by itself and can only be charged once.
   Future<bool> watchAdForCoins({
     required String sourceTag,
     required String upsellSource,
@@ -468,13 +488,23 @@ class CoinGate {
     bool creditAfterUnmount = true,
     String? adErrorMessage,
     void Function(int creditedCoins)? onCredited,
+    bool finishesAction = false,
   }) async {
     if (!isMounted()) {
       return false;
     }
-    final CoinMutationResult credit;
+    CoinMutationResult credit;
     try {
       credit = await _port.watchVerifiedReward(sourceTag);
+      final String pendingSession = credit.unknownOutcomeTransactionId;
+      if (finishesAction &&
+          !credit.changed &&
+          pendingSession.isNotEmpty &&
+          pendingSession != unknownRewardSession &&
+          isMounted()) {
+        _port.showInfo(_l10n.economyAdConfirming);
+        credit = await _port.awaitPendingReward(credit, isActive: isMounted);
+      }
     } catch (error, stackTrace) {
       _port.logCoinError(sourceTag: sourceTag, error: error, stackTrace: stackTrace);
       if (isMounted()) {
@@ -483,10 +513,11 @@ class CoinGate {
       return false;
     }
     if (!credit.changed) {
+      if (credit.reason == 'ad_noFill') lastNoFillAt = DateTime.now();
       if (credit.reason == 'reward_quote_cancelled') return false;
       if (isMounted()) {
         if (credit.unknownOutcomeTransactionId.isNotEmpty) {
-          _port.showInfo(rewardPendingMessage(_l10n));
+          _port.showInfo(finishesAction ? _l10n.economyAdConfirmingSlow : rewardPendingMessage(_l10n));
         } else {
           _port.showError(creditFailureMessage(_l10n, credit));
         }
@@ -511,6 +542,7 @@ class CoinGate {
       isMounted: spec.isMounted,
       creditAfterUnmount: spec.creditAfterUnmount,
       adErrorMessage: spec.adErrorMessage,
+      finishesAction: true,
     );
     if (!credited) {
       return CoinGateResult.cancelled;
@@ -707,7 +739,7 @@ String creditFailureMessage(AppLocalizations l10n, CoinMutationResult credit) =>
   'ad_timeout' => l10n.economyAdNotCompleted,
   'ad_other' => l10n.economyAdNotCompleted,
   'ad_consent' => l10n.economyAdsOffPrivacy,
-  'ad_noFill' => l10n.economyAdUnavailable,
+  'ad_noFill' || 'ad_cooldown' => l10n.economyAdUnavailable,
   'ad_offline' => l10n.economyAdOffline,
   _ => l10n.economyAdCreditFailure,
 };

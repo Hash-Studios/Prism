@@ -10,6 +10,8 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -35,6 +37,7 @@ import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actio
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
+import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
@@ -403,6 +406,87 @@ void main() {
     );
     return result;
   }
+
+  group('price under the round icon', () {
+    Future<void> pumpIcon(WidgetTester tester, {bool premiumContent = false}) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: FlatMenuButtons(
+              child: DownloadButton(
+                link: _link,
+                isPremiumContent: premiumContent,
+                contentId: 'wall-1',
+                wallpaperSource: WallpaperSource.wallhaven,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('shows the coins the download costs', (tester) async {
+      await pumpIcon(tester);
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+      expect(find.bySemanticsLabel('Download. Costs ${CoinPolicy.wallpaperDownload} coins'), findsOneWidget);
+      expect(tester.getSize(find.byType(CircularMenuButton)), const Size.square(54));
+    });
+
+    testWidgets('counts the free downloads for screen readers and shows no coins', (tester) async {
+      await tester.runAsync(() => useGraceDownloads(2));
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download. Free, 2 free downloads left'), findsOneWidget);
+    });
+
+    testWidgets('a premium wall costs coins even with free downloads left', (tester) async {
+      await tester.runAsync(() => useGraceDownloads(2));
+      await pumpIcon(tester, premiumContent: true);
+      expect(find.text('${CoinPolicy.premiumWallpaperDownload}'), findsOneWidget);
+    });
+
+    testWidgets('Pro shows no price', (tester) async {
+      app_state.prismUser.premium = true;
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a save that opens the iOS guide asks for no notifications and no rating', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await settings.delete('notificationPermissionPromptedV2');
+    await settings.set(RatePromptService.actionsKey, 5);
+    await settings.set(AppSessionTracker.firstLaunchKey, '2026-01-01T00:00:00Z');
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(messaging, null);
+      IosWallpaperGuideSession.shown = false;
+      await settings.delete(RatePromptService.actionsKey);
+    });
+
+    IosWallpaperGuideSession.shown = false;
+    await pump(tester);
+    await tapSave(tester);
+    expect(find.text('Open Photos'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    expect(notificationChecks, 0);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 6);
+
+    await pump(tester, contentId: 'wall-2', link: 'https://example.com/second.jpg');
+    await tapSave(tester);
+    expect(find.text('Open Photos'), findsNothing);
+    expect(notificationChecks, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   group('price on the pill', () {
     testWidgets('an owned creator wall reads Free with no free downloads left', (tester) async {

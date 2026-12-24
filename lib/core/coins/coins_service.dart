@@ -473,7 +473,11 @@ class CoinsService with WidgetsBindingObserver {
   int _economyRev = -1;
   int _economyMutationGeneration = 0;
   int _balanceMutationGeneration = 0;
-  int _graceDownloadsUsed = 0;
+
+  /// Free saves the signed-in user has used. A price on a button listens to it.
+  final ValueNotifier<int> graceDownloadsUsedNotifier = ValueNotifier<int>(0);
+  int get _graceDownloadsUsed => graceDownloadsUsedNotifier.value;
+  set _graceDownloadsUsed(int used) => graceDownloadsUsedNotifier.value = used;
   String? _adsTodayDay;
   int _adsTodayCount = 0;
   final Map<String, String> _pendingEconomyRequests = <String, String>{};

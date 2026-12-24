@@ -29,6 +29,10 @@ class EditButton extends StatefulWidget {
 
   /// Shows a caption under the round button.
   final bool labelled;
+
+  /// Prices the tap as the server does: premium walls cost more, and an [owned] creator wall costs nothing.
+  final bool isPremiumContent;
+  final bool owned;
   final VoidCallback? onEditTapped;
   const EditButton({
     required this.url,
@@ -37,6 +41,8 @@ class EditButton extends StatefulWidget {
     this.prepareSource,
     this.prepareAuthorized,
     this.labelled = false,
+    this.isPremiumContent = false,
+    this.owned = false,
     this.onEditTapped,
     super.key,
   });
@@ -56,17 +62,33 @@ class _EditButtonState extends State<EditButton> {
 
   @override
   Widget build(BuildContext context) {
-    return CircularMenuButton(
-      label: context.l10n.coreEdit,
-      caption: widget.labelled ? context.l10n.coreEdit : null,
-      onTap: () {
-        if (!isLoading) {
-          widget.onEditTapped?.call();
-          onEdit(widget.url);
-        }
+    return ListenableBuilder(
+      listenable: originalTapPriceChanges,
+      builder: (context, _) {
+        final int? cost = originalTapPrice(
+          url: widget.url,
+          wallpaperId: widget.wallpaperId,
+          wallpaperSource: widget.wallpaperSource,
+          action: OriginalAccessAction.edit,
+          premiumContent: widget.isPremiumContent,
+          owned: widget.owned,
+        )?.cost;
+        return CircularMenuButton(
+          label: cost == null
+              ? context.l10n.coreEdit
+              : context.l10n.economyDownloadCostSemantics(context.l10n.coreEdit, cost),
+          caption: widget.labelled ? context.l10n.coreEdit : null,
+          cost: cost,
+          onTap: () {
+            if (!isLoading) {
+              widget.onEditTapped?.call();
+              onEdit(widget.url);
+            }
+          },
+          isLoading: isLoading,
+          child: const Icon(JamIcons.pencil),
+        );
       },
-      isLoading: isLoading,
-      child: const Icon(JamIcons.pencil),
     );
   }
 
@@ -90,7 +112,6 @@ class _EditButtonState extends State<EditButton> {
     setState(() {
       isLoading = true;
     });
-    toasts.success(l10n.coreLoadingWallpaper, haptic: false);
     try {
       url = await resolveOriginalWithConsent(
         context,
@@ -109,6 +130,7 @@ class _EditButtonState extends State<EditButton> {
       toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
       return;
     }
+    toasts.success(l10n.coreLoadingWallpaper, haptic: false);
     final String authorizedUrl = url;
     final Future<String> Function()? prepare = widget.prepareAuthorized == null
         ? widget.prepareSource

@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Tu recompensa está pendiente de verificación. Las monedas aparecerán cuando se confirme.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Estamos confirmando tu recompensa. Esto terminará solo cuando lleguen las monedas.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The save then finishes with no new tap."},
+  "economyAdConfirmingSlow": "Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{Queda 1 gratis} other{Quedan {count} gratis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Cuesta {count, plural, one{1 moneda} other{{count} monedas}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Aún no hay carpetas",
   "foldersLibraryEmptyBody": "Mantén pulsado el corazón de un fondo de pantalla para guardarlo en una carpeta.",
   "foldersLoadAllError": "No se pudieron cargar tus carpetas",
@@ -1870,7 +1892,7 @@
   "economyDownloadAgain": "Descargar de nuevo",
   "economyDownloadAgainCost": "Descargar de nuevo (-{cost} monedas)",
   "economyDownloadAlreadyInDownloads": "Ya está en Descargas",
-  "economyDownloadCoinsNeeded": "Necesitas {missing} monedas más para guardar este fondo de pantalla.{watch, select, true{ Cada anuncio te da {reward}.} other{}}{adState, select, disabled{ Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.} limit{ Has alcanzado el límite diario. Vuelve mañana.} other{}}",
+  "economyDownloadCoinsNeeded": "Necesitas {missing} monedas más para guardar este fondo de pantalla.{watch, select, true{ Cada anuncio te da {reward}.} other{}}{adState, select, disabled{ Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.} limit{ Has alcanzado el límite diario. Vuelve mañana.} noFill{ Ahora no hay anuncios. Inténtalo en unos minutos.} other{}}",
   "economyDownloadCost": "{label} · {cost}",
   "economyDownloadCostSemantics": "{label}. Cuesta {cost} monedas",
   "economyDownloadFailedLabel": "No se pudo descargar",

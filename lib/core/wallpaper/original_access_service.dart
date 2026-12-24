@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
@@ -8,6 +10,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 enum OriginalAccessAction { download, set, edit, live }
@@ -286,7 +289,19 @@ class OriginalAccessService {
     }
     if (result.length != assetIds.length) throw StateError('Original access unavailable');
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
+    _refreshFreeSaves(reply);
     return {...local, ...result};
+  }
+
+  /// Reads the free-save count again after a grant that used one. The reply can be a replay, so it is never counted here.
+  void _refreshFreeSaves(Map<String, dynamic> reply) {
+    if (reply['basis'] != 'grace' && reply['basis'] != 'mixed') return;
+    unawaited(
+      CoinsService.instance.refreshBalance().catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not refresh the free saves', error: error, stackTrace: stackTrace);
+        return app_state.prismUser.coins;
+      }),
+    );
   }
 
   int _grantBalance(Map<String, dynamic> reply) {
@@ -398,6 +413,7 @@ class OriginalAccessService {
       throw StateError('Original access unavailable');
     }
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
+    _refreshFreeSaves(reply);
     return grantedUrl as String;
   }
 }

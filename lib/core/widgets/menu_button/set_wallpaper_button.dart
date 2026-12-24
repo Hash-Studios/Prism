@@ -929,6 +929,10 @@ class SetWallpaperButton extends StatefulWidget {
   /// Sets this screen straight away, without the Set screen or the saved default. Long press still opens it.
   final WallpaperTarget? target;
 
+  /// Prices the tap as the server does: premium walls cost more, and an [owned] creator wall costs nothing.
+  final bool isPremiumContent;
+  final bool owned;
+
   const SetWallpaperButton({
     super.key,
     required this.url,
@@ -950,6 +954,8 @@ class SetWallpaperButton extends StatefulWidget {
     this.target,
     this.duoReveal = false,
     this.allowDuo = false,
+    this.isPremiumContent = false,
+    this.owned = false,
   });
 
   @override
@@ -996,6 +1002,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     }
     WallpaperSetResult? result;
     if (!_isSignedInOwner(owner)) return;
+    final OriginalTapPrice? price = _price;
     _flowActive = true;
     try {
       result = await SetWallpaperFlow.run(
@@ -1012,7 +1019,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         target: tap.target,
         entryPoint: entryPoint ?? tap.entryPoint,
         requestId: tap.requestId,
-        notes: tap.notes,
+        notes: <String>[...tap.notes, if (price != null && price.cost > 0) l10n.economyCostsCoins(price.cost)],
         onMatchAccent: tap.onMatchAccent,
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
@@ -1044,13 +1051,32 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       current.wallpaperSource == tap.wallpaperSource &&
       current.previewTint == tap.previewTint;
 
+  OriginalTapPrice? get _price => originalTapPrice(
+    url: widget.url,
+    wallpaperId: widget.wallpaperId,
+    wallpaperSource: widget.wallpaperSource,
+    action: OriginalAccessAction.set,
+    premiumContent: widget.isPremiumContent,
+    owned: widget.owned,
+  );
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: originalTapPriceChanges, builder: (context, _) => _buildButton(context));
+
+  Widget _buildButton(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final WallpaperTarget? saved = widget.target ?? SetWallpaperFlow.defaultTarget();
-    final String semanticLabel = saved == null
+    final OriginalTapPrice? price = _price;
+    final int? cost = price == null || price.freeLeft != null ? null : price.cost;
+    final String action = saved == null
         ? context.l10n.coreSetWallpaper
         : context.l10n.coreSetWallpaperOn(_targetLabel(saved, context.l10n));
+    final String semanticLabel = switch (price) {
+      null => action,
+      (cost: _, freeLeft: final int left) => context.l10n.economyDownloadFreeDownloadsLeftSemantics(action, left),
+      (:final int cost, freeLeft: _) => context.l10n.economyDownloadCostSemantics(action, cost),
+    };
     final String? label = widget.label;
     final Widget button = widget.primary
         ? Semantics(
@@ -1069,10 +1095,20 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         ? CircularMenuButton(
             label: semanticLabel,
             caption: widget.labelled ? context.l10n.coreSet : null,
+            cost: cost,
             isLoading: isLoading,
             child: const Icon(JamIcons.picture),
           )
-        : PrimaryActionPill(label: label, semanticLabel: semanticLabel, isLoading: isLoading);
+        : PrimaryActionPill(
+            label: label,
+            semanticLabel: semanticLabel,
+            isLoading: isLoading,
+            cost: cost,
+            note: switch (price?.freeLeft) {
+              final int left => context.l10n.economyFreeSavesLeft(left),
+              null => null,
+            },
+          );
     final Widget setTarget = GestureDetector(
       behavior: label == null && !widget.primary ? HitTestBehavior.deferToChild : HitTestBehavior.opaque,
       onTap: widget.primary ? null : _start,

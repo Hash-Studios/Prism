@@ -163,6 +163,10 @@ class DownloadedWallIndex {
   bool hasAcquired({required String link, required String id, required WallpaperSource source}) =>
       _ensureIndex().acquiredTuples.contains((_currentOwner, link, id, source));
 
+  /// The index says this account saved the original of the wall. The file can be gone, so check it before use.
+  bool hasOriginal({required String id, required WallpaperSource source}) =>
+      _ensureIndex().originalBaseNamesByOwnerAndIdentity[(_currentOwner, id, source)]?.isNotEmpty ?? false;
+
   /// Legacy recovery evidence only. Index metadata must also resolve to a current, decodable native image.
   Future<bool> hasVerifiedLegacyNativeFile(String link) async {
     final String expectedName = downloadBaseName(link);

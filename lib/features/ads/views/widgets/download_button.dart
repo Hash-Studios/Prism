@@ -301,8 +301,28 @@ class _DownloadButtonState extends State<DownloadButton> {
 
   bool get _isGuest => !app_state.prismUser.premium && !app_state.prismUser.loggedIn;
 
+  /// The round icon has no room for "Free with Pro" and the like, so it shows a price only when the tap costs coins.
+  bool get _iconIsPriced =>
+      !_saved &&
+      !app_state.prismUser.premium &&
+      !_isGuest &&
+      !widget.owned &&
+      !OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource);
+
+  bool get _iconUsesFreeSave => _iconIsPriced && !widget.isPremiumContent && _downloadIsFree(false);
+
+  int? get _iconCost => _iconIsPriced && !_downloadIsFree(widget.isPremiumContent) ? _downloadSpendAction.cost() : null;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[
+      CoinsService.instance.graceDownloadsUsedNotifier,
+      CoinsService.instance.passesNotifier,
+    ]),
+    builder: (context, _) => _buildWithAward(context),
+  );
+
+  Widget _buildWithAward(BuildContext context) {
     final button = _buildButton(context);
     if (!DailyMomentConfig.enabled || _awardCoins <= 0 || _savedOwner != app_state.prismUser.id) return button;
     return Column(
@@ -320,9 +340,17 @@ class _DownloadButtonState extends State<DownloadButton> {
   Widget _buildButton(BuildContext context) {
     final String? label = widget.label;
     if (label == null && !widget.primary) {
+      final String download = context.l10n.economyDownload;
+      final int? cost = _iconCost;
+      final int left = CoinsService.instance.graceDownloadsLeft;
       return CircularMenuButton(
-        label: context.l10n.economyDownload,
-        caption: widget.labelled ? context.l10n.economyDownload : null,
+        label: cost != null
+            ? context.l10n.economyDownloadCostSemantics(download, cost)
+            : _iconUsesFreeSave
+            ? context.l10n.economyDownloadFreeDownloadsLeftSemantics(download, left)
+            : download,
+        caption: widget.labelled ? download : null,
+        cost: cost,
         onTap: _handleTap,
         isLoading: isLoading,
         child: const Icon(Icons.download_rounded),
@@ -830,7 +858,13 @@ class _DownloadButtonState extends State<DownloadButton> {
   Future<CoinGateChoice> _chooseLowBalanceAction(CoinGatePrompt prompt) async {
     final int missing = prompt.missing;
     final int? adsLeft = prompt.adsRemaining;
-    final String adState = !prompt.adsAllowed ? 'disabled' : (adsLeft != null && adsLeft <= 0 ? 'limit' : 'none');
+    final String adState = !prompt.adsAllowed
+        ? 'disabled'
+        : adsLeft != null && adsLeft <= 0
+        ? 'limit'
+        : prompt.noFill
+        ? 'noFill'
+        : 'none';
     bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
@@ -1017,6 +1051,7 @@ class _DownloadButtonState extends State<DownloadButton> {
           balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
           adsAllowed: prompt.adsAllowed,
           adsRemaining: prompt.adsRemaining,
+          noFill: prompt.noFill,
         ),
         choose: (actualPrompt) async {
           if (!mounted) return CoinGateChoice.cancel;
@@ -1337,9 +1372,11 @@ class _DownloadButtonState extends State<DownloadButton> {
     } catch (e, stackTrace) {
       logger.w('Download follow-up failed after media was saved', error: e, stackTrace: stackTrace);
     }
+    // One save opens at most one sheet. The notification ask and the rate card already share one slot per session.
+    bool guided = false;
     if (mounted && set == null) {
       try {
-        await showIosSetWallpaperGuide(
+        guided = await showIosSetWallpaperGuide(
           context,
           depthTier: tap.depthTier,
           spatialTier: tap.spatialTier,
@@ -1349,7 +1386,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         logger.w('iOS wallpaper guide failed after media was saved', error: e, stackTrace: stackTrace);
       }
     }
-    if (mounted) {
+    if (mounted && !guided) {
       try {
         await NotificationPermissionPromptService.instance.maybePromptAfterValueAction(
           context,
@@ -1361,7 +1398,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     }
     if (mounted) {
       try {
-        unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.download));
+        unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.download, ask: !guided));
       } catch (e, stackTrace) {
         logger.w('Rate prompt after download failed', error: e, stackTrace: stackTrace);
       }

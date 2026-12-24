@@ -52,6 +52,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your ad reward is awaiting verification. Coins will appear once it is confirmed.';
 
   @override
+  String get economyAdConfirming => 'Confirming your ad reward. This finishes by itself when the coins arrive.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Your ad reward is still not confirmed. When the coins arrive, tap again to finish.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count free left', one: '1 free left');
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count coins', one: '1 coin');
+    return 'Costs $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'No folders yet';
 
   @override
@@ -5438,6 +5457,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Ads are off. Change this in Settings > Privacy.',
       'limit': ' Daily limit reached. Back tomorrow.',
+      'noFill': ' No ads right now. Try again in a few minutes.',
       'other': '',
     });
     return 'You need $missingString more coins to save this wallpaper.$_temp0$_temp1';

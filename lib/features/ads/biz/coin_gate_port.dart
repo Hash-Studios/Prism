@@ -12,9 +12,16 @@ import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
 import 'package:Prism/features/ads/domain/repositories/ads_repository.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 
+/// The transaction id of a pending reward whose ad session is not known, so nothing can wait for it.
+const String unknownRewardSession = 'verified_session';
+
 /// Everything the coin gate needs from the outside world. Production uses [AppCoinGatePort]; tests use a fake.
 abstract interface class CoinGatePort {
   Future<CoinMutationResult> watchVerifiedReward(String placement);
+
+  /// Waits for the server to confirm the ad behind [pending], a [watchVerifiedReward] result. Returns [pending] when the
+  /// wait ends first or [isActive] turns false.
+  Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive});
   bool get isPremium;
   int get balance;
   String get userId;
@@ -70,11 +77,11 @@ class AppCoinGatePort implements CoinGatePort {
   Future<CoinMutationResult> watchVerifiedReward(String placement) => _watchVerifiedReward(placement);
 
   Future<CoinMutationResult> _watchVerifiedReward(String placement) async {
-    CoinMutationResult pending() => CoinMutationResult.noChange(
+    CoinMutationResult pending([String sessionId = unknownRewardSession]) => CoinMutationResult.noChange(
       balance: balance,
       success: false,
       reason: 'reward_pending',
-      unknownOutcomeTransactionId: 'verified_session',
+      unknownOutcomeTransactionId: sessionId,
     );
     if (_watching) return pending();
     _watching = true;
@@ -89,7 +96,12 @@ class AppCoinGatePort implements CoinGatePort {
             : CoinMutationResult.noChange(
                 balance: balance,
                 success: false,
-                reason: reason == 'daily_limit' ? 'rewarded_ad_limit' : 'ad_noFill',
+                reason: switch (reason) {
+                  'daily_limit' => 'rewarded_ad_limit',
+                  // The server spaces ads 20 seconds apart. An ad may well fill after that.
+                  'cooldown' => 'ad_cooldown',
+                  _ => 'ad_noFill',
+                },
               );
       }
       if (session.rewardCoins != displayedEstimate && !(await confirmRewardQuote?.call(session.rewardCoins) ?? false)) {
@@ -122,26 +134,48 @@ class AppCoinGatePort implements CoinGatePort {
         }
         final bool settled =
             app_state.prismUser.id == session.userId && CoinsService.instance.rewardSessionSettled(session.sessionId);
-        final int rewardCoins = settled ? CoinsService.instance.confirmedRewardCoins(session.sessionId) : 0;
         return settled
-            ? CoinMutationResult(
-                success: true,
-                changed: true,
-                previousBalance: balance - rewardCoins,
-                currentBalance: balance,
-                delta: rewardCoins,
-              )
+            ? _confirmedReward(session.sessionId)
             : shown.data?.rewardPending == true
-            ? pending()
+            ? pending(session.sessionId)
             : CoinMutationResult.noChange(balance: balance, success: false, reason: 'ad_not_completed');
       }
 
       fullscreenStarted = true;
       final completion = finishFullscreen().whenComplete(() => _watching = false);
-      return await completion.timeout(const Duration(seconds: 60), onTimeout: pending);
+      return await completion.timeout(const Duration(seconds: 60), onTimeout: () => pending(session.sessionId));
     } finally {
       if (!fullscreenStarted) _watching = false;
     }
+  }
+
+  CoinMutationResult _confirmedReward(String sessionId) {
+    final int rewardCoins = CoinsService.instance.confirmedRewardCoins(sessionId);
+    return CoinMutationResult(
+      success: true,
+      changed: true,
+      previousBalance: balance - rewardCoins,
+      currentBalance: balance,
+      delta: rewardCoins,
+    );
+  }
+
+  static const Duration _pendingRewardWait = Duration(minutes: 2);
+  static const Duration _pendingRewardPoll = Duration(seconds: 3);
+
+  @override
+  Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive}) async {
+    final String sessionId = pending.unknownOutcomeTransactionId;
+    if (sessionId == unknownRewardSession) return pending;
+    final String owner = userId;
+    for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
+      await Future<void>.delayed(_pendingRewardPoll);
+      if (userId != owner || !isActive()) return pending;
+      await CoinsService.instance.reconcileRewardedSession();
+      if (userId != owner) return pending;
+      if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
+    }
+    return pending;
   }
 
   @override

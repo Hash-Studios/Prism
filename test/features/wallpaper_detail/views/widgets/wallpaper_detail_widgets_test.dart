@@ -202,6 +202,19 @@ void main() {
       expect(target(tester, 'Edit'), const Size.square(24));
     });
 
+    testWidgets('a price under the icon does not change the button size', (tester) async {
+      await pumpRow(
+        tester,
+        const FlatMenuButtons(
+          iconSize: 24,
+          padding: EdgeInsets.all(13),
+          child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(Icons.edit)),
+        ),
+      );
+      expect(find.text('25'), findsOneWidget);
+      expect(target(tester, 'Edit'), const Size.square(50));
+    });
+
     testWidgets('outside a flat row the round button ignores padding and stays a 48 point circle', (tester) async {
       await pumpRow(tester, const CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)));
       expect(target(tester, 'Share'), const Size.square(CircularMenuButton.size));
