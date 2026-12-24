@@ -12715,6 +12715,7 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other: '$count new walls since your last visit',
       one: '1 new wall since your last visit',
+      zero: '$count new walls since your last visit',
     );
     return '$_temp0';
   }

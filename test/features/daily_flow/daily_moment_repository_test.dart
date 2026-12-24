@@ -54,6 +54,17 @@ void main() {
     expect(spin['maxCost'], 0);
     expect(spin['sourceTag'], 'coins.spin_wheel');
   });
+  test("a failed refresh is an error only while today's chest is unknown", () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    final repository = CoinsDailyMomentRepository(coins: service);
+    await repository.claimStreak();
+    service.questsNotifier.value = questState(dayKey: '2020-01-01');
+    await expectLater(repository.refresh(), throwsStateError);
+    service.questsNotifier.value = questState();
+    await repository.refresh();
+    expect(repository.chest?.opened, isFalse);
+  });
+
   test('publishes settled server balances and removes its listener on cancellation', () async {
     final repository = CoinsDailyMomentRepository(coins: service);
     final balances = <int>[];

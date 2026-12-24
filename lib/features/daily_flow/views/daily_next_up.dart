@@ -32,11 +32,36 @@ class DailyNextUp extends StatefulWidget {
 
 class _DailyNextUpState extends State<DailyNextUp> {
   int _newWalls = 0;
+  Timer? _ticker;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _tick);
     unawaited(_loadNewWalls());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) {
+      _ticker ??= Timer.periodic(const Duration(minutes: 1), (_) => _tick());
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadNewWalls() async {
@@ -57,7 +82,8 @@ class _DailyNextUpState extends State<DailyNextUp> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         for (final String line in <String>[
-          if (widget.showChest) nextChestLine(l10n, now),
+          // While today's chest is still closed, a countdown to the one after it would mislead.
+          if (widget.showChest && (widget.repository.chest?.opened ?? false)) nextChestLine(l10n, now),
           l10n.dailyMomentNextWotd(formatCountdown(l10n, nextWallOfTheDay(now).difference(now))),
           if (_newWalls > 0) l10n.dailyMomentNewWalls(_newWalls),
         ])

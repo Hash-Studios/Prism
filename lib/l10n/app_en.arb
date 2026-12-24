@@ -12338,7 +12338,7 @@
       }
     }
   },
-  "dailyMomentNewWalls": "{count, plural, one{1 new wall since your last visit} other{{count} new walls since your last visit}}",
+  "dailyMomentNewWalls": "{count, plural, =0{{count} new walls since your last visit} one{1 new wall since your last visit} other{{count} new walls since your last visit}}",
   "@dailyMomentNewWalls": {
     "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
     "placeholders": {

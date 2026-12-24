@@ -56,8 +56,10 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
 
   @override
   Future<void> refresh() async {
-    await _coins.progressQuest(null);
+    final bool ok = await _coins.refreshQuests();
     _coins.refreshSpinWheelStatus();
+    // Without today's quests the chest looks used up, so a failed call must not pass for a finished day.
+    if (!ok && chest == null) throw StateError('Daily quests could not be loaded.');
   }
 
   @override

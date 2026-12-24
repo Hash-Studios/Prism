@@ -70,6 +70,9 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   }
 
   String? _loadedUtcDay;
+
+  /// A new UTC day brings a new chest, so the price and quests on screen are old.
+  bool get dayChanged => _loadedUtcDay != _utcDay;
   String get _utcDay => repository.now().toUtc().toIso8601String().substring(0, 10);
 
   Future<void> _load(DailyMomentStep step, {bool forceRefresh = false}) async {
@@ -90,13 +93,16 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
         }
         return;
       }
-      final String today = _utcDay;
       // Reuse the refresh already fetched on this UTC day when advancing/skipping from chest -> spin so we never
       // fire a duplicate sequential progressQuest(null) Cloud Function call.
-      if (forceRefresh || _loadedUtcDay != today) {
+      // A refresh that crosses the reset loads again, because its reply can still hold the old day.
+      bool refresh = forceRefresh || dayChanged;
+      while (refresh) {
+        final String today = _utcDay;
         await repository.refresh();
         if (!_active) return;
         _loadedUtcDay = today;
+        refresh = dayChanged;
       }
       final DailyChestStatus? chest = repository.chest;
       final bool unavailable = switch (step) {
@@ -127,7 +133,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   }
 
   Future<void> primary() async {
-    if (!_active || state.busy || state.done || state.unavailable || state.needsCoins) return;
+    if (!_active || state.busy || state.done || state.unavailable) return;
     final DailyMomentStep? step = state.step;
     if (step == null) return;
     if (state.hasReceipt) {
@@ -142,10 +148,11 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       await _load(step, forceRefresh: true);
       return;
     }
-    if (_loadedUtcDay != _utcDay) {
+    if (dayChanged) {
       await _load(step);
       return;
     }
+    if (state.needsCoins) return;
     final int maxCost = state.chestCost;
     final int questsLeft = state.questsLeft;
     emit(
