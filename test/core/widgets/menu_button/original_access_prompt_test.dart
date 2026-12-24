@@ -16,6 +16,7 @@ import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
 import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
 import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
 import 'package:Prism/features/ads/domain/repositories/ads_repository.dart';
+import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -216,6 +217,50 @@ void main() {
       await steps(tester, 3);
       await stopRetryWatch(tester);
     });
+
+    testWidgets('ads off in privacy takes priority over a recent no-fill message', (tester) async {
+      CoinGate.lastNoFillAt = DateTime.now();
+      AdConsent.instance = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async {},
+        canRequestAds: () async => false,
+      );
+      await start(tester);
+      expect(find.textContaining('Ads are off'), findsOneWidget);
+      expect(find.textContaining('No ads right now'), findsNothing);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+  });
+
+  test('originalTapPriceChanges notifies on sign-out, Drop unlock and saved original', () async {
+    final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+    getIt.registerSingleton<DownloadedWallIndex>(index);
+    addTearDown(() async {
+      CoinsService.instance.resetSession();
+      if (getIt.isRegistered<DownloadedWallIndex>()) await getIt.unregister<DownloadedWallIndex>();
+    });
+    CoinsService.instance.resetSession();
+    int notifications = 0;
+    void onChange() => notifications++;
+    originalTapPriceChanges.addListener(onChange);
+    addTearDown(() => originalTapPriceChanges.removeListener(onChange));
+
+    // Even when graceDownloadsUsed, balance and passes are all at their zero/empty defaults, sign-out notifies.
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    CoinsService.instance.resetSession();
+    expect(notifications, greaterThanOrEqualTo(1));
+
+    final int beforeDrop = notifications;
+    app_state.prismUser = profileUser();
+    CoinsService.instance.setDropUnlocksForTest(const <String, DropUnlock>{
+      'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W50', url: 'https://drop.example/1.jpg'),
+    });
+    expect(notifications, greaterThan(beforeDrop));
+
+    final int beforeRemember = notifications;
+    await index.remember(link: 'https://prism.example/w1.jpg', id: 'w1', source: WallpaperSource.prism);
+    expect(notifications, greaterThan(beforeRemember));
   });
 
   testWidgets('a priced original requires consent and returns the exact quote after confirmation', (tester) async {

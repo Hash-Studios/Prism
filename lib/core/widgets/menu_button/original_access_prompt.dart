@@ -49,11 +49,14 @@ OriginalTapPrice? originalTapPrice({
   return cost > 0 ? (cost: cost, freeLeft: null) : null;
 }
 
-/// Rebuilds a price when the free saves, the passes or the balance change.
+/// Rebuilds a price when the free saves, passes, Drop unlocks, Downloads index, balance or session change.
 final Listenable originalTapPriceChanges = Listenable.merge(<Listenable>[
   CoinsService.instance.graceDownloadsUsedNotifier,
   CoinsService.instance.passesNotifier,
+  CoinsService.instance.dropsUnlockedNotifier,
   CoinsService.instance.balanceNotifier,
+  CoinsService.instance.sessionRevisionNotifier,
+  DownloadedWallIndex.changes,
 ]);
 
 bool _isSignedInOwner(String owner) => app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
@@ -105,11 +108,18 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
     if (quote.requiredCoins > 0 && !(enough && quote.requiredCoins <= agreedCoins)) {
       final l10n = context.l10n;
       final bool noFill = !enough && CoinGate.noFillRecently;
-      final adsAllowed =
-          !enough && !noFill && (CoinsService.instance.adsRemainingToday ?? 1) > 0 && await AdConsent.instance.ensure();
+      final bool consentAllowed = !enough && await AdConsent.instance.ensure();
       if (!context.mounted || !_isSignedInOwner(owner)) return null;
       final int missing = enough ? 0 : quote.requiredCoins - quote.currentBalance;
       final int? adsRemaining = CoinsService.instance.adsRemainingToday;
+      final bool adsAllowed = !enough && consentAllowed && !noFill && (adsRemaining ?? 1) > 0;
+      final String adState = !consentAllowed
+          ? 'disabled'
+          : (adsRemaining ?? 1) <= 0
+          ? 'limit'
+          : noFill
+          ? 'noFill'
+          : 'none';
       final String phase = enough ? 'confirm' : 'insufficient';
       final CoinSpendAction spendAction = _coinSpendActionFor(action);
       final LifecycleDwellSession dwell = LifecycleDwellSession()
@@ -142,13 +152,7 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
                   quote.requiredCoins - quote.currentBalance,
                   CoinsService.instance.adsRewardNow,
                   adsAllowed ? 'true' : 'false',
-                  adsAllowed
-                      ? 'none'
-                      : noFill
-                      ? 'noFill'
-                      : (adsRemaining ?? 1) <= 0
-                      ? 'limit'
-                      : 'disabled',
+                  adState,
                 ),
           options: [
             if (enough) CoinGateOption(label: label, value: CoinGateChoice.spend),

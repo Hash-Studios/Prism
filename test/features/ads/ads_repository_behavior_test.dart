@@ -324,6 +324,7 @@ void main() {
     expect(quotes, [7]);
     await tester.pump(const Duration(seconds: 61));
     expect(uiResult?.reason, 'reward_pending');
+    expect(uiResult?.unknownOutcomeTransactionId, unknownRewardSession);
     expect((await port.watchVerifiedReward('another')).reason, 'reward_pending');
     expect(begins, 1);
     expect(disposedIds, isNot(contains(id)));
@@ -649,5 +650,74 @@ void main() {
 
     expect(loadIds, hasLength(2));
     expect(nativeMethods.where((method) => method == 'MobileAds#initialize'), hasLength(1));
+  });
+
+  testWidgets('server active_session unavailability maps to ad_unavailable instead of ad_noFill', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    getIt.registerSingleton<AdsRepository>(repository);
+    addTearDown(() async {
+      CoinsService.instance.startPendingRetryWatch();
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (name, _) async => <String, dynamic>{
+      'version': 1,
+      'status': 'unavailable',
+      'reason': 'active_session',
+      'adsRemaining': 3,
+    };
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final result = await port.watchVerifiedReward('download');
+    expect(result.reason, 'ad_unavailable');
+    await tester.runAsync(() async {
+      await getIt<SettingsLocalDataSource>().delete('verifiedRewardSession_v1.${app_state.prismUser.id}');
+      CoinsService.instance.startPendingRetryWatch();
+    });
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('awaitPendingReward stops when isActive turns false during reconciliation', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    final settings = getIt<SettingsLocalDataSource>();
+    await settings.set(
+      'verifiedRewardSession_v1.${app_state.prismUser.id}',
+      '[{"userId":"${app_state.prismUser.id}","requestId":"req-1","sessionId":"session-late","placement":"download"}]',
+    );
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    bool active = true;
+    backend.onCall = (_, _) async {
+      active = false;
+      return <String, dynamic>{
+        'version': 1,
+        'sessionId': 'session-late',
+        'status': 'settled',
+        'rewardCoins': 20,
+        'currentBalance': 120,
+        'adsRemaining': 3,
+      };
+    };
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final pending = CoinMutationResult.noChange(
+      balance: 100,
+      success: false,
+      reason: 'reward_pending',
+      unknownOutcomeTransactionId: 'session-late',
+    );
+    CoinMutationResult? result;
+    port.awaitPendingReward(pending, isActive: () => active).then((value) => result = value);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(result?.changed, isFalse);
+    expect(result?.reason, 'reward_pending');
+    await tester.pump(const Duration(seconds: 2));
   });
 }

@@ -213,12 +213,83 @@ void main() {
       );
       expect(find.text('25'), findsOneWidget);
       expect(target(tester, 'Edit'), const Size.square(50));
+      final Rect buttonRect = tester.getRect(find.byType(CircularMenuButton));
+      final Rect iconRect = tester.getRect(find.byIcon(Icons.edit));
+      final Rect costRect = tester.getRect(find.text('25'));
+      expect(costRect.bottom, lessThanOrEqualTo(buttonRect.bottom + 0.5));
+      expect(costRect.top, greaterThanOrEqualTo(iconRect.bottom - 1));
     });
 
-    testWidgets('outside a flat row the round button ignores padding and stays a 48 point circle', (tester) async {
-      await pumpRow(tester, const CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)));
-      expect(target(tester, 'Share'), const Size.square(CircularMenuButton.size));
+    testWidgets('large text and long languages fit inside the 60 point bar with no overflow', (tester) async {
+      for (final (String label, String note, int cost) in <(String, String, int)>[
+        ('Festlegen', '3 gratis übrig', 125),
+        ('Establecer', 'Quedan 3 gratis', 25),
+        ('Definir', 'Restam 3 grátis', 25),
+      ]) {
+        await tester.pumpWidget(
+          _host(
+            MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2.5)),
+              child: SizedBox(
+                width: 320,
+                child: WallpaperActionBar(
+                  actions: <WallpaperBarAction>[
+                    const WallpaperBarAction(
+                      label: 'Favourite',
+                      child: CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(Icons.favorite)),
+                    ),
+                    const WallpaperBarAction(
+                      label: 'Share',
+                      child: CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)),
+                    ),
+                    WallpaperBarAction(
+                      label: 'Edit',
+                      child: CircularMenuButton(
+                        label: 'Edit',
+                        cost: cost,
+                        isLoading: false,
+                        child: const Icon(Icons.edit),
+                      ),
+                    ),
+                  ],
+                  secondary: <WallpaperBarAction>[
+                    WallpaperBarAction(
+                      label: 'Download',
+                      child: CircularMenuButton(
+                        label: 'Download',
+                        cost: cost,
+                        isLoading: false,
+                        child: const Icon(Icons.download),
+                      ),
+                    ),
+                  ],
+                  primary: WallpaperBarAction(
+                    label: label,
+                    child: PrimaryActionPill(label: label, semanticLabel: label, isLoading: false, note: note),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'overflow for $label / $note');
+        expect(tester.getSize(find.byType(WallpaperActionBar)).height, WallpaperActionBar.height);
+      }
     });
+
+    testWidgets(
+      'outside a flat row the round button ignores padding, stays 48 points, and shows its cost when priced',
+      (tester) async {
+        await pumpRow(tester, const CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)));
+        expect(target(tester, 'Share'), const Size.square(CircularMenuButton.size));
+
+        await pumpRow(
+          tester,
+          const CircularMenuButton(label: 'Set', cost: 10, isLoading: false, child: Icon(Icons.wallpaper)),
+        );
+        expect(find.text('10'), findsOneWidget);
+      },
+    );
   });
 
   group('WallpaperRecommendations', () {

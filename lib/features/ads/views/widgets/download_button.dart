@@ -24,6 +24,7 @@ import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/widgets/menu_button/original_access_prompt.dart';
 import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -301,26 +302,42 @@ class _DownloadButtonState extends State<DownloadButton> {
 
   bool get _isGuest => !app_state.prismUser.premium && !app_state.prismUser.loggedIn;
 
+  bool get _isSavedForCurrentUser => _saved && _savedOwner == app_state.prismUser.id;
+
+  bool get _isStarter {
+    final String id = widget.contentId?.trim() ?? '';
+    final WallpaperSource? source = widget.wallpaperSource;
+    return id.isNotEmpty && source != null && BundledWallpapers.isStarterIdentity(id, source);
+  }
+
+  /// True when the phone already holds this Prism wall's original, so a phone download (including a colour variation)
+  /// reuses it with no server charge. Desktop companions and sets with a desktop companion still need a grant.
+  bool get _hasFreeLocalOriginal {
+    final String id = widget.contentId?.trim() ?? '';
+    return id.isNotEmpty &&
+        widget.wallpaperSource == WallpaperSource.prism &&
+        widget.desktop == null &&
+        widget.set?.desktop == null &&
+        getIt.isRegistered<DownloadedWallIndex>() &&
+        getIt<DownloadedWallIndex>().hasOriginal(id: id, source: WallpaperSource.prism);
+  }
+
+  bool get _isFreeWall =>
+      widget.owned ||
+      _isStarter ||
+      _hasFreeLocalOriginal ||
+      OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource);
+
   /// The round icon has no room for "Free with Pro" and the like, so it shows a price only when the tap costs coins.
-  bool get _iconIsPriced =>
-      !_saved &&
-      !app_state.prismUser.premium &&
-      !_isGuest &&
-      !widget.owned &&
-      !OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource);
+  bool get _iconIsPriced => !_isSavedForCurrentUser && !app_state.prismUser.premium && !_isGuest && !_isFreeWall;
 
   bool get _iconUsesFreeSave => _iconIsPriced && !widget.isPremiumContent && _downloadIsFree(false);
 
   int? get _iconCost => _iconIsPriced && !_downloadIsFree(widget.isPremiumContent) ? _downloadSpendAction.cost() : null;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge(<Listenable>[
-      CoinsService.instance.graceDownloadsUsedNotifier,
-      CoinsService.instance.passesNotifier,
-    ]),
-    builder: (context, _) => _buildWithAward(context),
-  );
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: originalTapPriceChanges, builder: (context, _) => _buildWithAward(context));
 
   Widget _buildWithAward(BuildContext context) {
     final button = _buildButton(context);
@@ -362,7 +379,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     if (label == null) {
       text = context.l10n.economyDownload;
       semantics = context.l10n.economyDownload;
-    } else if (_saved && _savedOwner == app_state.prismUser.id) {
+    } else if (_isSavedForCurrentUser) {
       text = context.l10n.economyDownloadSaved;
       semantics = context.l10n.economyDownloadSavedInDownloads;
     } else if (app_state.prismUser.premium) {
@@ -371,8 +388,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     } else if (_isGuest) {
       text = label;
       semantics = label;
-    } else if (widget.owned ||
-        OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource)) {
+    } else if (_isFreeWall) {
       text = context.l10n.economyDownloadFreeFor(label);
       semantics = context.l10n.economyDownloadFreeOwnedSemantics(label);
     } else if (_downloadIsFree(widget.isPremiumContent) &&

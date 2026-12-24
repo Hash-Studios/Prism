@@ -301,7 +301,9 @@ class CoinGate {
 
   static bool get noFillRecently {
     final DateTime? at = lastNoFillAt;
-    return at != null && DateTime.now().difference(at) < noFillCooldown;
+    if (at == null) return false;
+    final Duration elapsed = DateTime.now().difference(at);
+    return !elapsed.isNegative && elapsed < noFillCooldown;
   }
 
   /// [startInsufficient] opens the low-balance prompt first when the balance is short, as after an ad that did not
@@ -310,6 +312,8 @@ class CoinGate {
     if (!spec.isMounted()) {
       return CoinGateResult.cancelled;
     }
+    final String owner = _port.userId;
+    bool isStillActive() => spec.isMounted() && _port.userId == owner;
     if (_premiumShortcut(spec)) {
       return await _perform(spec, 'premium_bypass') ? CoinGateResult.performedFree : CoinGateResult.failedNotRefunded;
     }
@@ -319,7 +323,12 @@ class CoinGate {
     final int? nudgeBelow = spec.nudgeBelow;
     final int balance = _port.balance;
     final bool low = nudgeBelow != null && balance < nudgeBelow;
-    if (startInsufficient && balance < cost) {
+    final int effectiveCost =
+        spec.resolvePrompt
+            ?.call(CoinGatePrompt(phase: CoinGatePhase.insufficient, cost: cost, balance: balance))
+            .cost ??
+        cost;
+    if (startInsufficient && balance < effectiveCost) {
       prompt = CoinGatePrompt(phase: CoinGatePhase.insufficient, cost: cost, balance: balance);
     } else if (low || spec.confirmFirst) {
       prompt = CoinGatePrompt(phase: CoinGatePhase.nudge, cost: cost, balance: balance);
@@ -403,19 +412,19 @@ class CoinGate {
             ),
           );
         }
-        if (!spec.isMounted()) {
+        if (!isStillActive()) {
           return CoinGateResult.cancelled;
         }
         switch (choice) {
           case CoinGateChoice.cancel || CoinGateChoice.getCoins:
             return CoinGateResult.cancelled;
           case CoinGateChoice.upgrade:
-            if (spec.isMounted()) {
+            if (isStillActive()) {
               await _port.presentLowBalancePaywall(source: spec.upgradeSource);
             }
             return CoinGateResult.cancelled;
           case CoinGateChoice.watchAd:
-            return _watchAndRetry(spec, cost);
+            return _watchAndRetry(spec, promptWithAdState.cost, owner);
           case CoinGateChoice.spend:
             nudgeSpendSelected = current.phase == CoinGatePhase.nudge;
             spendTag =
@@ -433,6 +442,9 @@ class CoinGate {
         }
       }
 
+      if (!isStillActive()) {
+        return CoinGateResult.cancelled;
+      }
       if (_premiumShortcut(spec)) {
         return await _perform(spec, 'premium_bypass') ? CoinGateResult.performedFree : CoinGateResult.failedNotRefunded;
       }
@@ -493,7 +505,10 @@ class CoinGate {
     if (!isMounted()) {
       return false;
     }
+    final String owner = _port.userId;
+    bool isStillActive() => isMounted() && _port.userId == owner;
     CoinMutationResult credit;
+    bool waitedPending = false;
     try {
       credit = await _port.watchVerifiedReward(sourceTag);
       final String pendingSession = credit.unknownOutcomeTransactionId;
@@ -501,13 +516,14 @@ class CoinGate {
           !credit.changed &&
           pendingSession.isNotEmpty &&
           pendingSession != unknownRewardSession &&
-          isMounted()) {
+          isStillActive()) {
+        waitedPending = true;
         _port.showInfo(_l10n.economyAdConfirming);
-        credit = await _port.awaitPendingReward(credit, isActive: isMounted);
+        credit = await _port.awaitPendingReward(credit, isActive: isStillActive);
       }
     } catch (error, stackTrace) {
       _port.logCoinError(sourceTag: sourceTag, error: error, stackTrace: stackTrace);
-      if (isMounted()) {
+      if (isStillActive()) {
         _port.showError(adErrorMessage ?? _l10n.economyAdCreditFailure);
       }
       return false;
@@ -515,16 +531,17 @@ class CoinGate {
     if (!credit.changed) {
       if (credit.reason == 'ad_noFill') lastNoFillAt = DateTime.now();
       if (credit.reason == 'reward_quote_cancelled') return false;
-      if (isMounted()) {
+      if (isStillActive()) {
         if (credit.unknownOutcomeTransactionId.isNotEmpty) {
-          _port.showInfo(finishesAction ? _l10n.economyAdConfirmingSlow : rewardPendingMessage(_l10n));
+          _port.showInfo(waitedPending ? _l10n.economyAdConfirmingSlow : rewardPendingMessage(_l10n));
         } else {
           _port.showError(creditFailureMessage(_l10n, credit));
         }
       }
       return false;
     }
-    if (isMounted()) {
+    lastNoFillAt = null;
+    if (isStillActive()) {
       try {
         onCredited?.call(credit.delta);
       } catch (error, stackTrace) {
@@ -534,12 +551,13 @@ class CoinGate {
     return true;
   }
 
-  Future<CoinGateResult> _watchAndRetry(CoinGateSpec spec, int cost) async {
+  Future<CoinGateResult> _watchAndRetry(CoinGateSpec spec, int cost, String owner) async {
+    bool isStillActive() => spec.isMounted() && _port.userId == owner;
     spec.onWatchChosen?.call();
     final bool credited = await watchAdForCoins(
       sourceTag: spec.tags.ad,
       upsellSource: spec.upsellSource,
-      isMounted: spec.isMounted,
+      isMounted: isStillActive,
       creditAfterUnmount: spec.creditAfterUnmount,
       adErrorMessage: spec.adErrorMessage,
       finishesAction: true,
@@ -547,7 +565,7 @@ class CoinGate {
     if (!credited) {
       return CoinGateResult.cancelled;
     }
-    if (!spec.isMounted()) {
+    if (!isStillActive()) {
       return CoinGateResult.cancelled;
     }
     final CoinGateSpec Function()? retrySpec = spec.retrySpec;
@@ -739,7 +757,7 @@ String creditFailureMessage(AppLocalizations l10n, CoinMutationResult credit) =>
   'ad_timeout' => l10n.economyAdNotCompleted,
   'ad_other' => l10n.economyAdNotCompleted,
   'ad_consent' => l10n.economyAdsOffPrivacy,
-  'ad_noFill' || 'ad_cooldown' => l10n.economyAdUnavailable,
+  'ad_noFill' || 'ad_cooldown' || 'ad_unavailable' => l10n.economyAdUnavailable,
   'ad_offline' => l10n.economyAdOffline,
   _ => l10n.economyAdCreditFailure,
 };

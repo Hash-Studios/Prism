@@ -495,7 +495,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       onGetCoins: () => tappedGetCoins = true,
       message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
       options: [
-        CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
+        if (prompt.canWatchAd) CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );

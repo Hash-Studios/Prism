@@ -59,16 +59,24 @@ class PrimaryActionPill extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Flexible(child: Text(label, style: style)),
+                        Flexible(
+                          child: Text(label, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
                         if (cost case final int cost) ...<Widget>[
                           const SizedBox(width: PrismSpace.xs),
                           const PrismCoinIcon(size: 14),
                           const SizedBox(width: PrismSpace.xxs),
-                          Text('$cost', style: style),
+                          Text('$cost', style: style, maxLines: 1, softWrap: false),
                         ],
                       ],
                     ),
-                    if (note case final String note) Text(note, style: style.copyWith(fontSize: 12, height: 1.2)),
+                    if (note case final String note)
+                      Text(
+                        note,
+                        style: style.copyWith(fontSize: 12, height: 1.2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                   ],
                 ),
               ),

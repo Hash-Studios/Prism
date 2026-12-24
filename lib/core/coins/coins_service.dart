@@ -478,6 +478,9 @@ class CoinsService with WidgetsBindingObserver {
   final ValueNotifier<int> graceDownloadsUsedNotifier = ValueNotifier<int>(0);
   int get _graceDownloadsUsed => graceDownloadsUsedNotifier.value;
   set _graceDownloadsUsed(int used) => graceDownloadsUsedNotifier.value = used;
+
+  /// Bumps on sign-out, account switch and session updates so button prices rebuild even when counts stay equal.
+  final ValueNotifier<int> sessionRevisionNotifier = ValueNotifier<int>(0);
   String? _adsTodayDay;
   int _adsTodayCount = 0;
   final Map<String, String> _pendingEconomyRequests = <String, String>{};
@@ -552,6 +555,7 @@ class CoinsService with WidgetsBindingObserver {
     _adsRemainingDay = '';
     _adsRemainingOwner = '';
     _resetEconomy('');
+    sessionRevisionNotifier.value++;
   }
 
   StreakClaimResult? get pendingClaimForCurrentUser {
@@ -3124,7 +3128,10 @@ class CoinsService with WidgetsBindingObserver {
     if (identical(session, _watchedSession)) return;
     unawaited(_sessionSubscription?.cancel());
     _watchedSession = session;
-    _sessionSubscription = session?.watchCurrentUser().listen((_) => refreshSpinWheelStatus());
+    _sessionSubscription = session?.watchCurrentUser().listen((_) {
+      refreshSpinWheelStatus();
+      sessionRevisionNotifier.value++;
+    });
   }
 
   /// One spin of the coin wheel. The server charges at most [maxCost], picks the slice and grants the prize.

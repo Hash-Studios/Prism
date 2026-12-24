@@ -7,6 +7,7 @@ import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/ads/biz/coin_gate.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -85,7 +86,7 @@ Future<T?> showCoinGateSheet<T>(
                         cost: cost,
                         balance: balance,
                         missing: missing,
-                        canWatchAd: (adsRemaining ?? 1) > 0,
+                        canWatchAd: !CoinGate.noFillRecently && (adsRemaining ?? 1) > 0,
                         adsRemaining: adsRemaining,
                         sourceTag: sourceTag ?? 'coin_gate_sheet',
                       ),

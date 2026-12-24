@@ -100,7 +100,8 @@ class AppCoinGatePort implements CoinGatePort {
                   'daily_limit' => 'rewarded_ad_limit',
                   // The server spaces ads 20 seconds apart. An ad may well fill after that.
                   'cooldown' => 'ad_cooldown',
-                  _ => 'ad_noFill',
+                  // Only an ad network no-fill starts the no-fill cooldown, never server unavailability.
+                  _ => 'ad_unavailable',
                 },
               );
       }
@@ -120,8 +121,10 @@ class AppCoinGatePort implements CoinGatePort {
       if (!(isPresentationCurrent?.call() ?? true)) {
         return CoinMutationResult.noChange(balance: balance, success: false, reason: 'reward_quote_cancelled');
       }
+      bool earnedAndDismissed = false;
       Future<CoinMutationResult> finishFullscreen() async {
         final shown = await repository.showRewardedAd();
+        earnedAndDismissed = shown.data?.rewardPending == true;
         await CoinsService.instance.reconcileRewardedSession();
         final deadline = DateTime.now().add(const Duration(seconds: 10));
         while (shown.data?.rewardPending == true &&
@@ -143,7 +146,10 @@ class AppCoinGatePort implements CoinGatePort {
 
       fullscreenStarted = true;
       final completion = finishFullscreen().whenComplete(() => _watching = false);
-      return await completion.timeout(const Duration(seconds: 60), onTimeout: () => pending(session.sessionId));
+      return await completion.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => earnedAndDismissed ? pending(session.sessionId) : pending(),
+      );
     } finally {
       if (!fullscreenStarted) _watching = false;
     }
@@ -166,13 +172,16 @@ class AppCoinGatePort implements CoinGatePort {
   @override
   Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive}) async {
     final String sessionId = pending.unknownOutcomeTransactionId;
-    if (sessionId == unknownRewardSession) return pending;
     final String owner = userId;
+    if (sessionId == unknownRewardSession || owner.isEmpty || !app_state.prismUser.loggedIn || !isActive()) {
+      return pending;
+    }
+    if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
     for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
       await Future<void>.delayed(_pendingRewardPoll);
-      if (userId != owner || !isActive()) return pending;
+      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
       await CoinsService.instance.reconcileRewardedSession();
-      if (userId != owner) return pending;
+      if (!app_state.prismUser.loggedIn || userId != owner || !isActive()) return pending;
       if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
     }
     return pending;

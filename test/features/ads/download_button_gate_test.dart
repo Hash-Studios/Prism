@@ -408,7 +408,14 @@ void main() {
   }
 
   group('price under the round icon', () {
-    Future<void> pumpIcon(WidgetTester tester, {bool premiumContent = false}) => tester.pumpWidget(
+    Future<void> pumpIcon(
+      WidgetTester tester, {
+      bool premiumContent = false,
+      String link = _link,
+      String contentId = 'wall-1',
+      WallpaperSource source = WallpaperSource.wallhaven,
+      DownloadVariant? variant,
+    }) => tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -416,10 +423,11 @@ void main() {
           body: Center(
             child: FlatMenuButtons(
               child: DownloadButton(
-                link: _link,
+                link: link,
                 isPremiumContent: premiumContent,
-                contentId: 'wall-1',
-                wallpaperSource: WallpaperSource.wallhaven,
+                contentId: contentId,
+                wallpaperSource: source,
+                variant: variant,
               ),
             ),
           ),
@@ -452,6 +460,54 @@ void main() {
       await pumpIcon(tester);
       expect(find.byType(PrismCoinIcon), findsNothing);
       expect(find.bySemanticsLabel('Download'), findsOneWidget);
+    });
+
+    testWidgets('a bundled starter wall shows no price on icon or pill', (tester) async {
+      await pumpIcon(tester, link: '/starter-sunset.jpg', contentId: 'starter-sunset', source: WallpaperSource.prism);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+
+      await pump(tester, link: '/starter-sunset.jpg', contentId: 'starter-sunset', source: WallpaperSource.prism);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.text('Save · Free'), findsOneWidget);
+    });
+
+    testWidgets('a colour variation of an already-saved Prism wall shows no price', (tester) async {
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        if (getIt.isRegistered<DownloadedWallIndex>()) await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(link: 'wall-1.jpg', id: 'wall-1', source: WallpaperSource.prism);
+      final DownloadVariant tint = DownloadVariant(key: 'tint-ff0000', prepare: () async => '/tmp/tinted.jpg');
+      await pumpIcon(tester, link: '', source: WallpaperSource.prism, variant: tint);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+    });
+
+    testWidgets('switching accounts after a save shows the coin price for the new account on the icon', (tester) async {
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        if (getIt.isRegistered<DownloadedWallIndex>()) await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(
+        link: _link,
+        id: 'wall-1',
+        source: WallpaperSource.wallhaven,
+        ownerId: app_state.prismUser.id,
+      );
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'other-user'
+        ..coins = 0;
+      CoinsService.instance.resetSession();
+      await tester.runAsync(() => useGraceDownloads(0));
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
     });
   });
 
