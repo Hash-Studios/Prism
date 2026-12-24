@@ -81,13 +81,36 @@ class UploadBatch {
       challengeId: challengeSeed?.id ?? '',
       challengeTheme: challengeSeed?.theme ?? '',
     );
+    final int generation = UploadDraftStore.ownerGeneration(owner);
     for (final (int i, File file) in files.indexed) {
       _queue(() async {
+        if (UploadDraftStore.ownerGeneration(owner) != generation) {
+          throw const UploadDraftSupersededException('The account was cleared before this photo was saved.');
+        }
         final String id = UploadDraftStore.idForBatch(batchKey, i);
         await store.save(owner: owner, draftId: id, selectedFile: file, metadata: metadata);
         _savedIds[i] = id;
       }).ignore();
     }
+  }
+
+  /// Takes the rest of the batch out of the challenge, also for the photos that wait on this device.
+  void removeChallenge() {
+    if (challengeSeed == null) return;
+    challengeSeed = null;
+    final int first = index;
+    _queue(() async {
+      for (final String id in _savedIds.skip(first).whereType<String>()) {
+        final UploadDraft? draft = await _store.read(owner: _owner, draftId: id);
+        if (draft == null) continue;
+        await _store.save(
+          owner: _owner,
+          draftId: id,
+          selectedFile: draft.file,
+          metadata: draft.metadata.copyWith(challengeId: '', challengeTheme: ''),
+        );
+      }
+    }).ignore();
   }
 
   /// Runs [save], which stores the edited current photo in place of its waiting copy. [save] gets the id of that copy. If

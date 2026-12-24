@@ -305,6 +305,15 @@ void main() {
       expect(await records.readAll(), hasLength(2), reason: 'the delete must fail for these tests to mean anything');
     });
 
+    test('keeps every lookup and save working while the delete still fails', () async {
+      expect((await store.latestForOwner('maker'))?.draftId, 'edited');
+      expect(await store.read(owner: 'maker', draftId: 'edited'), isNotNull);
+      expect(await store.latestBatchForOwner('maker'), isEmpty);
+      final File next = File('${root.path}/next.jpg')..writeAsBytesSync(<int>[4, 5]);
+      await store.save(owner: 'maker', draftId: 'next', selectedFile: next, metadata: const SubmissionMetadata());
+      expect(await store.latestBatchForOwner('maker'), isEmpty);
+    });
+
     test('takes it along at the next read', () async {
       records.undeletable = null;
 

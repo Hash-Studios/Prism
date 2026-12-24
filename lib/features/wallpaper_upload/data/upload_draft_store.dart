@@ -45,7 +45,7 @@ class UploadDraftStore {
     int creatorPrice = 0,
     String? replacedDraftId,
   }) {
-    final int generation = _ownerGenerations[owner] ?? 0;
+    final int generation = ownerGeneration(owner);
     return _serialize(
       () => _save(
         owner: owner,
@@ -176,6 +176,9 @@ class UploadDraftStore {
       }
     });
   }
+
+  /// Changes when the drafts of [owner] are cleared. A save that was planned before that must not run after it.
+  static int ownerGeneration(String owner) => _ownerGenerations[owner] ?? 0;
 
   void cancelPendingWritesForUser(String userId) {
     if (userId.isEmpty) return;
@@ -331,7 +334,12 @@ class UploadDraftStore {
           file != null &&
           await _isUsable(file);
       if (!valid) {
-        await _store.delete(entry.key);
+        // A record that cannot be deleted now must not block the good drafts. Without its file no lookup returns it.
+        try {
+          await _store.delete(entry.key);
+        } catch (error) {
+          logger.w('A broken or replaced draft waits for the next repair', tag: 'Upload', error: error);
+        }
         if (file != null && await file.exists()) await file.delete();
         continue;
       }
@@ -447,7 +455,7 @@ class UploadDraftStore {
   }
 
   static void _checkGeneration(String owner, int generation) {
-    if ((_ownerGenerations[owner] ?? 0) != generation) {
+    if (ownerGeneration(owner) != generation) {
       throw const UploadDraftSupersededException('The upload draft owner changed before this save completed.');
     }
   }

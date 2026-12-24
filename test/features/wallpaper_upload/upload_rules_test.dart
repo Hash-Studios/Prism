@@ -360,6 +360,19 @@ void main() {
       await tester.pump(const Duration(seconds: 12));
     });
 
+    testWidgets('Upload asks the server again before it says that no uploads are left', (tester) async {
+      serverSays(weeklyUsed: 3);
+      await pumpChallenge(tester, entries: 0);
+      serverSays(weeklyUsed: 2);
+
+      await tester.tap(find.widgetWithText(PrismButton, 'Upload an entry'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 of 3 free uploads left this week'), findsOneWidget);
+      expect(analytics.events.whereType<SubscriptionTriggerUploadLimitBlockEvent>(), isEmpty);
+      await tester.pump(const Duration(seconds: 12));
+    });
+
     testWidgets('the count of one account does not block the next one when its own count is unknown', (tester) async {
       serverSays(weeklyUsed: 3);
       await pumpChallenge(tester, entries: 0);

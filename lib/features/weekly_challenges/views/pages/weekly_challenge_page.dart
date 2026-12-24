@@ -139,6 +139,16 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
       );
       return;
     }
+    // A withdraw on a page above this one can have freed an upload since the last answer.
+    if (!app_state.prismUser.premium && _remainingFree == 0 && _serverUsed != null) {
+      _picking = true;
+      try {
+        await _loadLimits();
+      } finally {
+        _picking = false;
+      }
+      if (!mounted) return;
+    }
     final int limit = uploadPickLimit(
       isPremium: app_state.prismUser.premium,
       remainingFree: _remainingFree,

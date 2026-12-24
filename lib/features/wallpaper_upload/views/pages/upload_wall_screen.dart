@@ -367,7 +367,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   void _restoreMetadata(SubmissionMetadata restored) {
     final seed = widget.batch?.challengeSeed ?? widget.challengeSeed;
     _challengeRemoved = _challengeRemoved || restored.challengeRemoved;
-    if (_challengeRemoved) widget.batch?.challengeSeed = null;
+    if (_challengeRemoved) widget.batch?.removeChallenge();
     _metadata = _challengeRemoved
         ? restored.copyWith(challengeId: '', challengeTheme: '', challengeRemoved: true)
         : seed == null
@@ -1054,18 +1054,27 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         _stage == _UploadStage.failedProcessing ||
         _stage == _UploadStage.failedUpload ||
         _stage == _UploadStage.failedSubmission;
-    if (_hasStagedFiles && !_submissionAttempted) {
-      // Holds back a second Skip, and a Try again that would send this photo after the next one opened.
-      setState(() => _discarding = true);
-      final bool deleted = await _deleteFile();
+    // Holds back a second Skip, and a Try again that would send this photo after the next one opened.
+    setState(() => _discarding = true);
+    String? error;
+    if (_hasStagedFiles && !_submissionAttempted && !await _deleteFile()) {
       if (!mounted) return;
-      if (!deleted) {
-        setState(() => _discarding = false);
-        toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
-        return;
+      error = context.l10n.wallpaperUploadFilesRemoveError;
+    } else {
+      try {
+        await batch.releaseCurrent();
+      } catch (_) {
+        // The batch logged it. Without this stop, Create would offer the skipped photo again.
+        if (!mounted) return;
+        error = context.l10n.wallpaperUploadDiscardError;
       }
     }
-    if (_leaving) return;
+    if (!mounted || _leaving) return;
+    if (error != null) {
+      setState(() => _discarding = false);
+      toasts.error(error);
+      return;
+    }
     unawaited(
       analytics.track(
         UploadFlowExitedEvent(outcome: 'skipped', stage: _stage.name, durationMs: _dwell.finish(), isBatch: true),
@@ -1544,7 +1553,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                       setState(() {
                         _challengeRemoved = true;
                         _metadata = _metadata.copyWith(challengeId: '', challengeTheme: '', challengeRemoved: true);
-                        widget.batch?.challengeSeed = null;
+                        widget.batch?.removeChallenge();
                       });
                       unawaited(_persistDraft().then<void>((_) {}));
                     },

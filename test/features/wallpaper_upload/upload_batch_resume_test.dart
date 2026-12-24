@@ -134,6 +134,28 @@ void main() {
     },
   );
 
+  test('clearing the account also stops the photos that were not saved yet', () async {
+    final batch = UploadBatch(photos)..keepUnsent(store, 'maker');
+    await store.clearForUser('maker');
+
+    expect(await batch.waiting(from: 0), (saved: 0, lost: 3));
+    expect(await open().latestBatchForOwner('maker'), isEmpty);
+  });
+
+  test('a removed challenge stays removed for the photos that wait', () async {
+    final batch = UploadBatch(
+      photos,
+      challengeSeed: const ChallengeSeed(id: 'c1', theme: 'Quiet horizons'),
+    )..keepUnsent(store, 'maker');
+    batch.removeChallenge();
+    expect(await batch.waiting(from: 0), (saved: 3, lost: 0));
+
+    final UploadBatch resumed = await UploadBatch.resume(await open().latestBatchForOwner('maker'), store);
+    addTearDown(() => resumed.current.parent.delete(recursive: true));
+    expect(resumed.challengeSeed, isNull);
+    expect(resumed.total, 3);
+  });
+
   test('a new batch leaves an older saved batch alone', () async {
     final older = UploadBatch(photos.sublist(0, 2))..keepUnsent(store, 'maker');
     await older.waiting(from: 0);
@@ -604,6 +626,32 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       expect(batch.index, 1);
+    });
+
+    testWidgets('Skip stays on the photo when its waiting copy cannot be deleted, and works again', (tester) async {
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts..failSave = true,
+        ),
+      );
+      await ready(tester);
+      drafts.failDiscard = true;
+      await tester.tap(find.text('Skip this wallpaper'));
+      await settle(tester);
+      expect(batch.index, 0);
+      expect(drafts.saved, hasLength(2));
+
+      drafts.failDiscard = false;
+      await tester.tap(find.text('Skip this wallpaper'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(batch.index, 1);
+      expect(drafts.saved.keys, <String>[second]);
     });
 
     testWidgets('a photo sent from a closed screen does not wait any more', (tester) async {
