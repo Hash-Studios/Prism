@@ -2410,7 +2410,7 @@ class CoinsService with WidgetsBindingObserver {
     }
     if (pendingInviter == currentUserId) {
       analytics.track(const ReferralResultEvent(outcome: 'skipped', role: 'referee', reason: 'self_referral'));
-      if (pendingReferralInviterId == pendingInviter) await clearPendingReferralInviterId();
+      if (pendingReferralInviterId == pendingInviter) await _clearFinishedReferral();
       await _showReferralResult(
         'self_referral',
         userId: currentUserId,
@@ -2472,7 +2472,7 @@ class CoinsService with WidgetsBindingObserver {
           'referral_inviter_not_older',
           'referral_inviter_lifetime_limit',
         }.contains(result.reason)) {
-      await clearPendingReferralInviterId();
+      await _clearFinishedReferral();
     }
     await _showReferralResult(
       result.changed ? 'confirmed' : result.reason,
@@ -2482,6 +2482,15 @@ class CoinsService with WidgetsBindingObserver {
       coins: result.delta,
     );
     return result;
+  }
+
+  /// The claim is already done, so a failed save must not hide its result. The next sync asks again and clears it.
+  Future<void> _clearFinishedReferral() async {
+    try {
+      await clearPendingReferralInviterId();
+    } catch (error) {
+      logger.w('Finished referral not cleared (${error.runtimeType}).', tag: 'Coins');
+    }
   }
 
   /// Tells the invited person what the invite did. Failures that Prism retries by itself stay silent.

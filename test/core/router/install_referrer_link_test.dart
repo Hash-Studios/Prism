@@ -1,8 +1,12 @@
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/install_referrer_link.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +26,27 @@ class _FakeDispatcher extends Fake implements DeepLinkDispatcher {
 class _FullDiskStore extends InMemoryLocalStore {
   @override
   Future<void> set(String key, Object? value) async => throw StateError('The device did not save the local data.');
+}
+
+class _InviteRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[
+    AutoRoute(
+      path: '/',
+      page: PageInfo(
+        DashboardRoute.name,
+        builder: (_) => const AutoTabsRouter(routes: <PageRouteInfo>[HomeTabRoute(), RewardsTabRoute()]),
+      ),
+      children: <AutoRoute>[
+        AutoRoute(path: 'home', page: _page(HomeTabRoute.name)),
+        AutoRoute(path: 'rewards', page: _page(RewardsTabRoute.name)),
+      ],
+    ),
+    AutoRoute(path: '/downloads', page: _page(DownloadRoute.name)),
+    AutoRoute(path: '/not-found', page: _page(NotFoundRoute.name)),
+  ];
+
+  static PageInfo _page(String name) => PageInfo(name, builder: (_) => Text(name));
 }
 
 String _referrer(String path) => 'prism_path=${Uri.encodeComponent(path)}';
@@ -152,6 +177,39 @@ void main() {
         expect(dispatcher.opened, hasLength(opens));
       });
     }
+
+    testWidgets('an invite that was not saved is saved on the next start, then never opens again', (tester) async {
+      final router = _InviteRouter();
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router.config()));
+      await tester.pumpAndSettle();
+      int tries = 0;
+      final real = DeepLinkDispatcher(
+        router: router,
+        whenReady: () async => true,
+        navigation: DeepLinkNavigation(
+          onReferral: (_) async {
+            if (++tries == 1) throw StateError('The device did not save the local data.');
+          },
+        ),
+        track: (_) async {},
+      );
+      answer = () async => _referrer('/refer/uid1');
+      for (final (int saves, String page) in <(int, String)>[
+        (1, NotFoundRoute.name),
+        (2, RewardsTabRoute.name),
+        (2, DownloadRoute.name),
+      ]) {
+        // Rewards is a tab, so a page on top of the dashboard must not turn a saved invite into a failure.
+        router.push(const DownloadRoute()).ignore();
+        await tester.pumpAndSettle();
+        final opened = openInstallReferrerLink(settings: settings, dispatcher: real, hasLaunchLink: () => false);
+        await tester.pumpAndSettle();
+        await opened;
+        expect((tries, router.topRoute.name), (saves, page));
+      }
+      real.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    });
 
     test('a retry that the device cannot save does not throw', () async {
       await expectLater(

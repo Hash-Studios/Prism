@@ -457,6 +457,26 @@ void main() {
       expect(messages, hasLength(1));
     });
 
+    for (final (String inviter, String message) in <(String, String)>[
+      ('inviter', 'Your invite added 100 coins.'),
+      ('', 'This is your own invite link. Send it to a friend.'),
+    ]) {
+      test('a finished invite that the device cannot clear still says "$message"', () async {
+        useHookStore().onDelete = (key) {
+          if (key.contains('pendingReferralInviterId')) throw StateError('The device did not save the local data.');
+        };
+        backend.onCall = (_, _) async => <String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        };
+        await service.processPendingReferralIfEligible(inviterUserId: inviter.isEmpty ? backend.userId : inviter);
+        expect(messages, <String>[message]);
+      });
+    }
+
     test('a daily limit notice that an account switch hid is shown when the person comes back', () async {
       final store = useHookStore();
       void signIn(String uid) {
@@ -1217,6 +1237,7 @@ void main() {
 class _HookStore extends InMemoryLocalStore {
   void Function(String key)? onRead;
   void Function(String key)? onWrite;
+  void Function(String key)? onDelete;
 
   @override
   Object? get(String key) {
@@ -1228,5 +1249,11 @@ class _HookStore extends InMemoryLocalStore {
   Future<void> set(String key, Object? value) async {
     onWrite?.call(key);
     await super.set(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    onDelete?.call(key);
+    await super.delete(key);
   }
 }
