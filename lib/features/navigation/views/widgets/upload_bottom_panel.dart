@@ -45,9 +45,10 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
   late String _latestDraftOwner = _draftOwner;
   int _draftLookupGeneration = 0;
   bool _picking = false;
-  int _serverUsed = 0;
+  UploadLimits? _limits;
 
-  int get _remainingFree => UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _serverUsed);
+  int get _remainingFree =>
+      UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _limits?.weeklyUsedBy(app_state.prismUser.id) ?? 0);
 
   String get _draftOwner => app_state.prismUser.loggedIn && app_state.prismUser.id.trim().isNotEmpty
       ? app_state.prismUser.id
@@ -67,7 +68,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     final String uid = app_state.prismUser.id;
     final UploadLimits? limits = await UploadLimits.load();
     if (mounted && limits != null && app_state.prismUser.id == uid && !app_state.prismUser.premium) {
-      setState(() => _serverUsed = limits.weeklyUsed);
+      setState(() => _limits = limits);
     }
   }
 
@@ -108,7 +109,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     _picking = true;
     try {
       final UploadBatch batch = await UploadBatch.resume(drafts, _draftStore);
-      if (!mounted || owner != _draftOwner) return;
+      if (!mounted || owner != _draftOwner) return batch.close();
       final router = context.router;
       Navigator.pop(context);
       router.push(EditWallRoute(image: batch.current, batch: batch));
@@ -339,7 +340,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
           _latestDraftOwner = owner;
           _latestDraft = null;
           _batchDrafts = const <UploadDraft>[];
-          _serverUsed = 0;
+          _limits = null;
         });
         if (owner == _draftOwner) {
           _loadLatestDraft(ownerOverride: owner);

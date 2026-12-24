@@ -163,6 +163,14 @@ void main() {
       expect(UploadQuota.remainingFreeUploadsThisWeek(now: wednesday), 2);
     });
 
+    test('a server count ends with the server week and never moves to another account', () {
+      final limits = UploadLimits(uid: 'maker', readAt: DateTime.utc(2026, 12, 27, 23, 59), weeklyUsed: 3);
+
+      expect(limits.weeklyUsedBy('maker', now: DateTime.utc(2026, 12, 21)), 3);
+      expect(limits.weeklyUsedBy('maker', now: DateTime.utc(2026, 12, 28)), 0);
+      expect(limits.weeklyUsedBy('other', now: DateTime.utc(2026, 12, 27, 23, 59)), 0);
+    });
+
     test('hasWallFiles requires thumb_sha unless the wall is protected', () {
       expect(hasWallFiles(<String, dynamic>{'thumb_path': 'thumb_w.jpg'}), isFalse);
       expect(hasWallFiles(<String, dynamic>{'thumb_path': 'thumb_w.jpg', 'thumb_sha': 's'}), isTrue);
@@ -351,6 +359,17 @@ void main() {
       await tester.pump(const Duration(seconds: 12));
     });
 
+    testWidgets('the count of one account does not block the next one when its own count is unknown', (tester) async {
+      serverSays(weeklyUsed: 3);
+      await pumpChallenge(tester, entries: 0);
+      expect(find.text('0 of 3 free uploads left this week'), findsOneWidget);
+
+      UploadLimits.callForTesting = (_) async => throw StateError('offline');
+      app_state.prismUser.id = 'other';
+      await pumpChallenge(tester, entries: 0);
+      expect(find.text('3 of 3 free uploads left this week'), findsOneWidget);
+    });
+
     testWidgets('retrying after an offline error also re-checks weekly upload limits', (tester) async {
       quietScreen(tester);
       int calls = 0;
@@ -514,7 +533,9 @@ void main() {
               path: isThumbnail ? 'thumb_w.jpg' : 'w.jpg',
               sha: 's',
             ),
-            deleteFileForTesting: ({required path, required sha}) async => throw StateError('offline'),
+            deleteFileForTesting: ({required path, required sha}) async {
+              if (path.startsWith('thumb_')) throw StateError('offline');
+            },
             createRecordForTesting: () async => throw const ResubmissionLimitException(),
           ),
         ),
@@ -526,7 +547,9 @@ void main() {
 
       expect(find.text('No attempts left'), findsOneWidget);
       expect(find.textContaining('could not remove the uploaded files'), findsOneWidget);
-      expect(drafts.saved, isEmpty);
+      final UploadSession? receipt = drafts.saved.values.single.session;
+      expect(receipt?.original, isNull, reason: 'the first file is gone');
+      expect((receipt?.thumbnail?.path, receipt?.thumbnail?.sha), ('thumb_w.jpg', 's'));
     });
   });
 
@@ -799,6 +822,7 @@ class _MemoryDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => saved[draftId] = UploadDraft(
     owner: owner,
     draftId: draftId,

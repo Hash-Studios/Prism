@@ -152,7 +152,15 @@ class _EditWallScreenState extends State<EditWallScreen> {
       ),
     );
     if (keep == null) return;
-    if (!keep) await batch.discardUnsent();
+    if (!keep) {
+      try {
+        await batch.discardUnsent();
+      } catch (_) {
+        if (mounted) toasts.error(l10n.wallpaperUploadDiscardError);
+        return;
+      }
+    }
+    batch.close();
     if (mounted) Navigator.pop(context);
   }
 

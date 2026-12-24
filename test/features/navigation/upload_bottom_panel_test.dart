@@ -129,6 +129,7 @@ class _EmptyUploadDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => throw const UploadDraftLimitException('This fake stores nothing.');
 }
 

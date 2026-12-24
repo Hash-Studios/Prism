@@ -33,6 +33,7 @@ class UploadDraftStore {
 
   static String idForBytes(List<int> bytes) => sha256.convert(bytes).toString();
 
+  /// [replacedDraftId] is a draft that the caller discards after this save. Its space does not count against the limits.
   Future<UploadDraft> save({
     required String owner,
     required String draftId,
@@ -40,6 +41,7 @@ class UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) {
     final int generation = _ownerGenerations[owner] ?? 0;
     return _serialize(
@@ -50,6 +52,7 @@ class UploadDraftStore {
         metadata: metadata,
         session: session,
         creatorPrice: creatorPrice,
+        replacedDraftId: replacedDraftId,
         generation: generation,
       ),
     );
@@ -172,6 +175,7 @@ class UploadDraftStore {
     required SubmissionMetadata metadata,
     required UploadSession? session,
     required int creatorPrice,
+    required String? replacedDraftId,
     required int generation,
   }) async {
     if (owner.isEmpty || draftId.isEmpty) throw ArgumentError('An upload draft needs an owner and id.');
@@ -205,9 +209,14 @@ class UploadDraftStore {
       );
     }
     final int previousLength = previousFile != null && await previousFile.exists() ? await previousFile.length() : 0;
-    final bool addingNew = previous == null;
-    final int nextTotal = usage.bytes - previousLength + selectedLength;
-    final int nextOwnerTotal = usage.ownerBytes - previousLength + selectedLength;
+    final Object? replacedRelative = replacedDraftId == null || replacedDraftId == draftId
+        ? null
+        : (await _store.read(_key(owner, replacedDraftId)))?['file'];
+    final File? replacedFile = replacedRelative is String ? await _fileFor(replacedRelative) : null;
+    final int freedLength = previousLength + (await replacedFile?.length() ?? 0);
+    final bool addingNew = previous == null && replacedFile == null;
+    final int nextTotal = usage.bytes - freedLength + selectedLength;
+    final int nextOwnerTotal = usage.ownerBytes - freedLength + selectedLength;
     if ((addingNew && (usage.count >= maxDraftCount || usage.ownerCount >= maxDraftsPerOwner)) ||
         nextTotal > maxDraftBytes ||
         nextOwnerTotal > maxDraftBytesPerOwner) {

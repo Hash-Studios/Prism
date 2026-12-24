@@ -62,8 +62,9 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
 
   Timer? _closeTimer;
   bool _picking = false;
-  int _serverUsed = 0;
-  int get _remainingFree => UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _serverUsed);
+  UploadLimits? _limits;
+  int get _remainingFree =>
+      UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _limits?.weeklyUsedBy(app_state.prismUser.id) ?? 0);
   String? _winnerViewed;
   List<WeeklyChallenge>? _cachedLastWeekPast;
   String? _cachedLastWeekCurrentId;
@@ -79,7 +80,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
   Future<void> _loadLimits() async {
     if (app_state.prismUser.premium) return;
     final UploadLimits? limits = await UploadLimits.load();
-    if (mounted && limits != null) setState(() => _serverUsed = limits.weeklyUsed);
+    if (mounted && limits != null) setState(() => _limits = limits);
   }
 
   @override

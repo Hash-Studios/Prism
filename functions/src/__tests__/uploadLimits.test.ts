@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, {type TestContext} from "node:test";
+import * as admin from "firebase-admin";
 import {creatorWallIo} from "../creatorWalls";
 import {getUploadLimits} from "../uploadLimits";
 import {digest} from "../wallEditingCommon";
@@ -16,7 +17,7 @@ function setup(
 ) {
   t.mock.timers.enable({apis: ["Date"], now: NOW});
   t.mock.method(creatorWallIo, "account", async () => account);
-  return installFakeDb(t, docs);
+  return installFakeDb(t, {"usersv2/maker": {}, "usersv2/stranger": {}, ...docs});
 }
 const read = (data?: Doc, uid = "maker", token: Doc = {}) => getUploadLimits.run({auth: {uid, token}, data} as never);
 
@@ -32,18 +33,12 @@ test("resubmissions are counted per original, also from a rejected resubmission 
     "rejectedWalls/first": {creatorUid: "maker"},
     "rejectedWalls/second": {creatorUid: "maker"},
     "rejectedWalls/never": {creatorUid: "maker"},
-    "rejectedWalls/legacy": {email: "maker@example.com"},
     [`wallResubmissionRoots/${digest("first")}`]: {ownerUid: "maker", count: 2},
     "wallResubmissions/second": {ownerUid: "maker", rootKey: digest("first")},
   });
   assert.equal((await read({rejectedDocId: "first"})).resubmissionsUsed, 2);
   assert.equal((await read({rejectedDocId: "second"})).resubmissionsUsed, 2);
   assert.equal((await read({rejectedDocId: "never"})).resubmissionsUsed, 0);
-  assert.equal(
-    (await read({rejectedDocId: "legacy"}, "maker", {email: "maker@example.com", email_verified: true}))
-      .resubmissionsUsed,
-    0,
-  );
   assert.equal((await read({rejectedDocId: "missing"})).resubmissionsUsed, null);
 });
 
@@ -58,6 +53,19 @@ test("another account learns nothing about a wall's resubmissions, even when non
   assert.equal((await read({rejectedDocId: "first"}, "stranger")).resubmissionsUsed, null);
   assert.equal((await read({rejectedDocId: "second"}, "stranger")).resubmissionsUsed, null);
   assert.equal((await read({rejectedDocId: "never"}, "stranger")).resubmissionsUsed, null);
+});
+
+test("a legacy wall belongs to its mapped owner, not to a later account with the same email", async (t) => {
+  t.mock.method(admin.auth(), "getUserByEmail", async () => ({uid: "stranger", emailVerified: true} as admin.auth.UserRecord));
+  const store = setup(t, {
+    "rejectedWalls/legacy": {email: "maker@example.com"},
+    "legacyCreatorUids/maker@example.com": {uid: "maker"},
+  });
+  const token = {email: "maker@example.com", email_verified: true};
+  assert.equal((await read({rejectedDocId: "legacy"}, "maker", token)).resubmissionsUsed, 0);
+  assert.equal((await read({rejectedDocId: "legacy"}, "stranger", token)).resubmissionsUsed, null);
+  store.delete("legacyCreatorUids/maker@example.com");
+  assert.equal((await read({rejectedDocId: "legacy"}, "stranger", token)).resubmissionsUsed, 0);
 });
 
 const APPROVED = {creatorUid: "maker", review: true, wallpaper_provider: "Prism"};

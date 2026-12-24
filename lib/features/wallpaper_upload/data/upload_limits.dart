@@ -8,8 +8,16 @@ const int maxResubmissions = 3;
 
 /// The upload limits as the server counts them. The server still checks each one when the upload is sent.
 class UploadLimits {
-  const UploadLimits({this.weeklyUsed = 0, this.resubmissionsUsed, this.canSell});
+  const UploadLimits({
+    required this.uid,
+    required this.readAt,
+    this.weeklyUsed = 0,
+    this.resubmissionsUsed,
+    this.canSell,
+  });
 
+  final String uid;
+  final DateTime readAt;
   final int weeklyUsed;
 
   /// Null when it was not asked for, or the wall is not this account's.
@@ -17,6 +25,16 @@ class UploadLimits {
 
   /// Null when it was not asked for.
   final bool? canSell;
+
+  /// The weekly count while it still applies: zero for another account, and after the server starts a new week. The
+  /// server week starts on Monday, UTC.
+  int weeklyUsedBy(String account, {DateTime? now}) =>
+      account == uid && _serverWeek(now ?? DateTime.now()) == _serverWeek(readAt) ? weeklyUsed : 0;
+
+  static DateTime _serverWeek(DateTime time) {
+    final DateTime utc = time.toUtc();
+    return DateTime.utc(utc.year, utc.month, utc.day - (utc.weekday - DateTime.monday));
+  }
 
   @visibleForTesting
   static Future<Object?> Function(Map<String, Object?> input)? callForTesting;
@@ -30,6 +48,7 @@ class UploadLimits {
       if (rejectedDocId != null) 'rejectedDocId': rejectedDocId,
       if (seller) 'seller': true,
     };
+    final DateTime readAt = DateTime.now();
     try {
       final Object? reply =
           await (callForTesting?.call(input) ??
@@ -40,6 +59,8 @@ class UploadLimits {
       final Object? resubmissions = reply['resubmissionsUsed'];
       final Object? canSell = reply['canSell'];
       return UploadLimits(
+        uid: uid,
+        readAt: readAt,
         weeklyUsed: weekly is num ? weekly.toInt() : 0,
         resubmissionsUsed: resubmissions is num ? resubmissions.toInt() : null,
         canSell: canSell is bool ? canSell : null,

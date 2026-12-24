@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -13,6 +12,7 @@ import 'package:Prism/features/wallpaper_upload/views/pages/edit_wall_screen.dar
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
@@ -87,6 +87,44 @@ void main() {
 
     expect(await batch.waiting(from: 0), (saved: 2, lost: 1));
   });
+
+  test(
+    'the waiting photo stays when its edited copy cannot be saved, and a full store has room for one that fits',
+    () async {
+      void resize(File file, int bytes) => file.openSync(mode: FileMode.write)
+        ..truncateSync(bytes)
+        ..closeSync();
+      const int mib = 1024 * 1024;
+      // Ten photos of 6 MiB fill both limits of the account: 10 drafts and 60 MiB.
+      final List<File> ten = <File>[for (int i = 0; i < 10; i++) File('${root.path}/six_$i.jpg')];
+      for (final File file in ten) {
+        resize(file, 6 * mib);
+      }
+      final batch = UploadBatch(ten)..keepUnsent(store, 'maker');
+      expect(await batch.waiting(from: 0), (saved: 10, lost: 0));
+      final File edited = File('${root.path}/edited.jpg');
+      Future<UploadDraft> replace() => batch.replaceCurrent(
+        (String? waitingId) => store.save(
+          owner: 'maker',
+          draftId: 'edited',
+          selectedFile: edited,
+          metadata: const SubmissionMetadata(),
+          replacedDraftId: waitingId,
+        ),
+      );
+
+      resize(edited, 14 * mib);
+      await expectLater(replace(), throwsA(isA<UploadDraftLimitException>()));
+      expect(await batch.waiting(from: 0), (saved: 10, lost: 0));
+      expect(await open().latestBatchForOwner('maker'), hasLength(10));
+
+      resize(edited, 6 * mib);
+      await replace();
+      expect(await batch.waiting(from: 1), (saved: 9, lost: 0));
+      expect(await open().latestBatchForOwner('maker'), hasLength(9));
+      expect((await open().latestForOwner('maker'))?.draftId, 'edited');
+    },
+  );
 
   test('a new batch leaves an older saved batch alone', () async {
     final older = UploadBatch(photos.sublist(0, 2))..keepUnsent(store, 'maker');
@@ -195,7 +233,8 @@ void main() {
       );
       return UploadBatch.resume(<UploadDraft>[draft], fakeStore);
     }))!;
-    addTearDown(() => batch.current.parent.delete(recursive: true));
+    final Directory copies = batch.current.parent;
+    expect(copies.existsSync(), isTrue);
     await tester.pumpWidget(
       _app(
         Builder(
@@ -223,6 +262,37 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
 
+    final List<String> toasts = <String>[];
+    const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (MethodCall call) async {
+      if (call.method == 'showToast') toasts.add((call.arguments as Map<Object?, Object?>)['msg']! as String);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+
+    // A failed delete keeps the editor open, and Discard can be tried again.
+    fakeStore.failDiscard = true;
+    await tester.tap(find.text('Discard'));
+    await waitForRealIo(
+      tester,
+      () => fakeStore.discards == 1 && find.text('Discard').evaluate().isEmpty,
+      reason: 'the failed discard',
+      pumpDuration: const Duration(milliseconds: 50),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(EditWallScreen), findsOneWidget);
+    expect(copies.existsSync(), isTrue);
+    expect(toasts, <String>[lookupAppLocalizations(const Locale('en')).wallpaperUploadDiscardError]);
+
+    fakeStore.failDiscard = false;
+    await tester.tap(find.byTooltip('Back'));
+    await waitForRealIo(
+      tester,
+      () => find.text('Discard').evaluate().isNotEmpty,
+      reason: 'the second leave question',
+      pumpDuration: const Duration(milliseconds: 50),
+    );
+    await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Discard'));
     await waitForRealIo(
       tester,
@@ -232,11 +302,14 @@ void main() {
     );
     tester.takeException();
     expect(fakeStore.saved, isEmpty);
+    await waitForRealIo(tester, () => !copies.existsSync(), reason: 'the working copies to go');
   }, timeout: const Timeout(Duration(minutes: 1)));
 }
 
 class _FakeDraftStore extends UploadDraftStore {
   final Map<String, UploadDraft> saved = <String, UploadDraft>{};
+  bool failDiscard = false;
+  int discards = 0;
 
   @override
   Future<UploadDraft?> latestForOwner(String owner) async => null;
@@ -255,6 +328,7 @@ class _FakeDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => saved[draftId] = UploadDraft(
     owner: owner,
     draftId: draftId,
@@ -265,7 +339,11 @@ class _FakeDraftStore extends UploadDraftStore {
   );
 
   @override
-  Future<void> discard({required String owner, required String draftId}) async => saved.remove(draftId);
+  Future<void> discard({required String owner, required String draftId}) async {
+    discards++;
+    if (failDiscard) throw const FileSystemException('disk error');
+    saved.remove(draftId);
+  }
 
   @override
   Future<void> clearForUser(String userId) async => saved.removeWhere((_, UploadDraft d) => d.owner == userId);

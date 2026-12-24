@@ -20,6 +20,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/creator_walls/creator_walls.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/features/weekly_challenges/domain/repositories/weekly_challenges_repository.dart';
@@ -85,7 +86,13 @@ class _Callables {
         if (path.startsWith('thumb_') && weeklyUsed > 0) weeklyUsed--;
         return {'deleted': true};
       case 'submitWallResubmission':
-        return null;
+        if (resubmissionsUsed >= maxResubmissions) return null;
+        return {
+          'wallDocId': 'wall_resub_qa$resubmissionsUsed',
+          'logicalId': 'RSQA$resubmissionsUsed',
+          'attempt': ++resubmissionsUsed,
+          'operationId': data['operationId'],
+        };
       case 'setWallPrice':
         return {'success': false, 'reason': 'creator_wall_seller_no_approved_wall', 'price': 0};
       case 'getUploadLimits':

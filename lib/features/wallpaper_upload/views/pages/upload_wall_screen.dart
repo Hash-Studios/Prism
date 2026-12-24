@@ -199,6 +199,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   bool _discarding = false;
   bool _confirmingExit = false;
   bool _leaving = false;
+  bool _openedNext = false;
   GitHubContent? _liveVideo;
   final List<GitHubContent> _liveFrames = <GitHubContent>[];
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
@@ -458,8 +459,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       });
       if (mounted) setState(() => _stage = _submissionUnresolved ? _UploadStage.failedSubmission : _UploadStage.ready);
       _trackStage('ready');
-      // The waiting copy goes first, so a full draft store has room for the edited photo.
-      unawaited((widget.batch?.releaseCurrent() ?? Future<void>.value()).then<void>((_) => _persistDraft()));
+      unawaited(_persistDraft().then<void>((_) {}));
     } catch (error) {
       logger.w('Wallpaper preparation failed: $error');
       if (!mounted) return;
@@ -865,7 +865,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       _submissionAttempted = false;
       // No later try of this wall can pass. Deleting the files also gives the weekly upload back.
       final bool deleted = await _deleteFile();
-      if (_draftId case final draftId?) {
+      if (!deleted) {
+        // The draft keeps the paths and SHAs, so a later try can still delete the files.
+        await _persistDraft();
+      } else if (_draftId case final draftId?) {
         await _draftStore
             .discard(owner: _draftOwner, draftId: draftId)
             .catchError((Object error) => logger.w('Refused resubmission draft could not be cleared: $error'));
@@ -1003,8 +1006,9 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   Future<void> _goToNextOrFinish() async {
     final batch = widget.batch;
     final router = context.router;
-    unawaited(batch?.releaseCurrent());
+    batch?.releaseCurrent().ignore();
     if (batch != null && batch.hasNext) {
+      _openedNext = true;
       batch.advance();
       unawaited(router.replace(EditWallRoute(image: batch.current, batch: batch)));
       return;
@@ -1061,6 +1065,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   void _onPop() {
     _leaving = true;
+    if (!_openedNext) widget.batch?.close();
     if (!_submitted && !_submissionAttempted && !_isBusy) unawaited(_deleteFile());
   }
 
@@ -1159,16 +1164,15 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
       return;
     }
-    await batch?.releaseCurrent();
-    if (_draftId case final draftId?) {
-      try {
-        await _draftStore.discard(owner: _draftOwner, draftId: draftId);
-      } catch (error, stackTrace) {
-        logger.w('Upload draft could not be discarded', error: error, stackTrace: stackTrace);
-        setState(() => _discarding = false);
-        toasts.error(l10n.wallpaperUploadDiscardError);
-        return;
-      }
+    try {
+      await batch?.releaseCurrent();
+      if (_draftId case final draftId?) await _draftStore.discard(owner: _draftOwner, draftId: draftId);
+    } catch (error, stackTrace) {
+      logger.w('Upload draft could not be discarded', error: error, stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() => _discarding = false);
+      toasts.error(l10n.wallpaperUploadDiscardError);
+      return;
     }
     if (!mounted) return;
     unawaited(
@@ -1190,8 +1194,11 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     if (draftId == null || _submitted || _activeDraftOwner != _draftOwner) return false;
     final int generation = ++_draftSaveGeneration;
     final String owner = _draftOwner;
-    try {
-      final UploadDraft draft = await _draftStore.save(
+    Future<UploadDraft> save(String? replacedDraftId) {
+      // A batch can hold this back until its photos are saved. The upload can be over by then.
+      if (_submitted) throw StateError('The upload was already submitted.');
+      return _draftStore.save(
+        replacedDraftId: replacedDraftId,
         owner: owner,
         draftId: draftId,
         selectedFile: _selectedImage,
@@ -1217,6 +1224,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
               : GitHubContent(downloadUrl: wallpaperThumb, path: thumbPath, sha: thumbSha, sourceKind: thumbSourceKind),
         ),
       );
+    }
+
+    try {
+      final UploadDraft draft = await (widget.batch?.replaceCurrent(save) ?? save(null));
       if (mounted && generation == _draftSaveGeneration && owner == _draftOwner && owner == _activeDraftOwner) {
         setState(() {
           _draftImage = draft.file;

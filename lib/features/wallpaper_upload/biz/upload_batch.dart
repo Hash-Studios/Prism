@@ -26,19 +26,27 @@ class UploadBatch {
   /// Reopens saved photos. They are copied first, because the editor writes into the file it opens.
   static Future<UploadBatch> resume(List<UploadDraft> drafts, UploadDraftStore store) async {
     final Directory folder = await Directory.systemTemp.createTemp('upload_batch');
-    final SubmissionMetadata metadata = drafts.first.metadata;
-    final UploadBatch batch = UploadBatch(
-      <File>[
+    final List<File> copies;
+    try {
+      copies = <File>[
         for (final UploadDraft draft in drafts)
           await draft.file.copy('${folder.path}/${draft.file.uri.pathSegments.last}'),
-      ],
+      ];
+    } catch (_) {
+      await folder.delete(recursive: true);
+      rethrow;
+    }
+    final SubmissionMetadata metadata = drafts.first.metadata;
+    final UploadBatch batch = UploadBatch(
+      copies,
       challengeSeed: metadata.challengeId.isEmpty
           ? null
           : ChallengeSeed(id: metadata.challengeId, theme: metadata.challengeTheme),
     );
     batch
       .._store = store
-      .._owner = drafts.first.owner;
+      .._owner = drafts.first.owner
+      .._copies = folder;
     for (final (int i, UploadDraft draft) in drafts.indexed) {
       batch._savedIds[i] = draft.draftId;
     }
@@ -57,6 +65,9 @@ class UploadBatch {
   late final List<String?> _savedIds = List<String?>.filled(total, null);
   late UploadDraftStore _store;
   String _owner = '';
+
+  /// Holds the working copies of a resumed batch. Null for a batch that was just picked.
+  Directory? _copies;
   Future<void> _storeWork = Future<void>.value();
 
   /// Saves the photos on this device, so an app close does not lose the ones that wait. The draft store has a size cap,
@@ -75,17 +86,39 @@ class UploadBatch {
         final String id = UploadDraftStore.idForBatch(batchKey, i);
         await store.save(owner: owner, draftId: id, selectedFile: file, metadata: metadata);
         _savedIds[i] = id;
-      });
+      }).ignore();
     }
   }
 
-  /// The upload screen now holds the current photo, or it is finished, so its waiting copy goes.
+  /// Runs [save], which stores the edited current photo, and then drops its waiting copy. If [save] fails, the waiting
+  /// copy stays. [save] gets the id of that copy, so a full draft store can reuse its space.
+  Future<T> replaceCurrent<T>(Future<T> Function(String? waitingId) save) {
+    final int i = index;
+    return _queue(() async {
+      final T saved = await save(_savedIds[i]);
+      try {
+        await _discardSaved(i);
+      } catch (error, stackTrace) {
+        logger.w('Could not drop a waiting photo', tag: 'Upload', error: error, stackTrace: stackTrace);
+      }
+      return saved;
+    });
+  }
+
+  /// Deletes the working copies of a resumed batch. Call it when the batch flow ends. The saved photos stay.
+  void close() => _queue(() async {
+    final Directory? copies = _copies;
+    _copies = null;
+    await copies?.delete(recursive: true);
+  }).ignore();
+
+  /// The current photo is finished or thrown away, so its waiting copy goes. Fails when the copy cannot be deleted.
   Future<void> releaseCurrent() {
     final int done = index;
     return _queue(() => _discardSaved(done));
   }
 
-  /// Throws away every photo that still waits.
+  /// Throws away every photo that still waits. Fails when one cannot be deleted. A second call takes up the rest.
   Future<void> discardUnsent() {
     final int first = index;
     return _queue(() async {
@@ -109,10 +142,17 @@ class UploadBatch {
     _savedIds[i] = null;
   }
 
-  Future<void> _queue(Future<void> Function() work) =>
-      _storeWork = _storeWork.then((_) => work()).catchError((Object error, StackTrace stackTrace) {
+  /// The caller gets the failure. The next work runs anyway.
+  Future<T> _queue<T>(Future<T> Function() work) {
+    final Future<T> result = _storeWork.then((_) => work());
+    _storeWork = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
         logger.w('Could not update the saved batch', tag: 'Upload', error: error, stackTrace: stackTrace);
-      });
+      },
+    );
+    return result;
+  }
 
   int get total => files.length;
   int get position => index + 1;
