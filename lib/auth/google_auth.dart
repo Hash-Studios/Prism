@@ -584,9 +584,9 @@ class GoogleAuth {
       } catch (e, st) {
         logger.w('Day and night snapshot clear on sign-out failed.', tag: 'GoogleAuth', error: e, stackTrace: st);
       }
-      if (!operation.isCurrent) return;
-      await StreakWidgetSync.clear();
     }
+    if (!operation.isCurrent) return;
+    await StreakWidgetSync.clear();
   }
 
   /// Re-authenticates the current Firebase user with a fresh Google credential.

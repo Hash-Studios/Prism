@@ -438,6 +438,24 @@ void main() {
     expect(widgets.snapshots, <StreakWidgetSnapshot?>[null]);
   });
 
+  test('clears the Android streak widget snapshot so the next user does not inherit it', () async {
+    final _FakeWidgetApi widgets = _FakeWidgetApi();
+    WidgetChannel.api = widgets;
+    WidgetChannel.isSupportedPlatform = () => true;
+    addTearDown(() {
+      WidgetChannel.api = PrismWidgetHostApi();
+      WidgetChannel.isSupportedPlatform = () => false;
+      StreakWidgetSync.resetForTest();
+    });
+    app_state.prismUser = profileUser();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await auth.signOutGoogle();
+
+    expect(widgets.snapshots, <StreakWidgetSnapshot?>[null]);
+  });
+
   test('a switch during Shortcuts cleanup cannot clear the replacement account widget', () async {
     final started = Completer<void>();
     final gate = Completer<void>();
