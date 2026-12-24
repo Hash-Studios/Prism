@@ -64,11 +64,10 @@ const MAX_BATCH = 10;
 // The projection's share id shape, minus the __name__ ids Firestore reserves.
 const LIST_WALL_ID = /^(?!__.*__$)[A-Za-z0-9_-]{1,200}$/;
 const STATIC_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
-// Fresh plus stale is the longest a withdrawn wall can stay in a cached reply: 5 minutes.
+// Fresh plus stale is the longest a reply can be used after its Firestore read started: 5 minutes.
 const CATALOG_FRESH_SECONDS = 60;
 const CATALOG_STALE_SECONDS = 240;
-const CATALOG_CACHE_CONTROL = `public, max-age=${CATALOG_FRESH_SECONDS}, stale-while-revalidate=${CATALOG_STALE_SECONDS}`;
-const AGENT_STORED_AT = 'x-agent-stored-at';
+const AGENT_READ_AT = 'x-agent-read-at';
 const WALL_LIST_FIELDS = ['state', 'title', 'category', 'categorySlug', 'tags', 'width', 'height', 'creator', 'thumb'] as const;
 const WALL_DETAIL_FIELDS = [
   'state', 'title', 'description', 'category', 'categorySlug', 'tags', 'colors',
@@ -480,28 +479,31 @@ function staticJson(request: Request, body: object, extraHeaders: Record<string,
   return new Response(cached.text, { status: 200, headers });
 }
 
-async function prepareAgentResponse(response: Response): Promise<Response> {
+async function readAgentResponse(produce: () => Promise<Response>): Promise<Response> {
+  // Taken before the read: a wall withdrawn while the read runs must not get extra time.
+  const readAt = Date.now();
+  const response = await produce();
   if (response.status !== 200) return response;
   const bytes = new Uint8Array(await response.arrayBuffer());
   const headers = new Headers(response.headers);
   headers.set('etag', await computeWeakEtag(bytes));
   headers.set('content-length', `${bytes.byteLength}`);
-  headers.set('cache-control', CATALOG_CACHE_CONTROL);
+  headers.set(AGENT_READ_AT, `${readAt}`);
   return new Response(bytes, { status: 200, headers });
 }
 
 function agentStorable(response: Response): Response {
   const headers = new Headers(response.headers);
-  headers.set(AGENT_STORED_AT, `${Date.now()}`);
   headers.set('cache-control', `public, max-age=${CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS}`);
   return new Response(response.body, { status: response.status, headers });
 }
 
 function agentForClient(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
-  const storedAt = Number(headers.get(AGENT_STORED_AT));
-  const age = Number.isFinite(storedAt) && storedAt > 0 ? Math.max(0, Math.floor((Date.now() - storedAt) / 1000)) : 0;
-  headers.delete(AGENT_STORED_AT);
+  const age = Math.max(0, Math.floor((Date.now() - Number(headers.get(AGENT_READ_AT))) / 1000));
+  headers.delete(AGENT_READ_AT);
+  // The edge cache adds Age. The countdown below already subtracts it, so clients would count it twice.
+  headers.delete('age');
   const fresh = Math.max(0, CATALOG_FRESH_SECONDS - age);
   const stale = Math.max(0, CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS - age - fresh);
   headers.set('cache-control', `public, max-age=${fresh}, stale-while-revalidate=${stale}`);
@@ -518,7 +520,7 @@ async function cachedAgentJson(
   const cache = edgeCache();
   const cacheKey = new Request(`${SITE}/__agent/v1/${key}`);
   const hit = cache ? await cache.match(cacheKey) : undefined;
-  const age = hit ? (Date.now() - Number(hit.headers.get(AGENT_STORED_AT) ?? 0)) / 1000 : -1;
+  const age = hit ? (Date.now() - Number(hit.headers.get(AGENT_READ_AT) ?? 0)) / 1000 : -1;
   const store = async (response: Response) => {
     if (!cache) return;
     if (response.status === 200) {
@@ -538,7 +540,7 @@ async function cachedAgentJson(
         }
         let refresh = inFlight.get(key);
         if (!refresh) {
-          refresh = produce().then(prepareAgentResponse).then(store)
+          refresh = readAgentResponse(produce).then(store)
             .catch((error) => console.warn('[agent] revalidate_failed', `${error}`))
             .finally(() => inFlight?.delete(key));
           inFlight.set(key, refresh);
@@ -548,9 +550,8 @@ async function cachedAgentJson(
       return agentForClient(hit, request);
     }
   }
-  const produced = await produce();
-  if (produced.status !== 200) return produced;
-  const prepared = await prepareAgentResponse(produced);
+  const prepared = await readAgentResponse(produce);
+  if (prepared.status !== 200) return prepared;
   if (cache) {
     const putPromise = store(prepared.clone()).catch((error) => console.warn('[agent] cache_put_failed', `${error}`));
     ctx?.waitUntil(putPromise);

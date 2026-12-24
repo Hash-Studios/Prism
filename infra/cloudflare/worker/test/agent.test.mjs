@@ -472,17 +472,25 @@ test('static agent metadata and catalog endpoints send Cache-Control, ETag/304, 
   assert.equal(h.reads.length, readCount);
 });
 
-test('a withdrawn wall leaves cached list and detail replies within 5 minutes', async (t) => {
-  const h = setup(t);
+function installEdgeCache(t) {
   const entries = new Map();
   globalThis.caches = {
     default: {
-      async match(request) { return entries.get(request.url)?.clone(); },
+      async match(request) {
+        const hit = entries.get(request.url)?.clone();
+        hit?.headers.set('age', '30'); // Cloudflare adds Age to a hit.
+        return hit;
+      },
       async put(request, response) { entries.set(request.url, response); },
       async delete(request) { return entries.delete(request.url); },
     },
   };
   t.after(() => { delete globalThis.caches; });
+}
+
+test('a withdrawn wall leaves cached list and detail replies within 5 minutes', async (t) => {
+  const h = setup(t);
+  installEdgeCache(t);
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   const ids = async () => (await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id);
@@ -496,6 +504,36 @@ test('a withdrawn wall leaves cached list and detail replies within 5 minutes', 
 
   now += 271_000;
   assert.ok(!(await ids()).includes('W1'));
+  assert.equal((await h.get('/api/v1/wallpapers/W1')).status, 404);
+});
+
+test('the 5 minutes start when the wall read starts, for the edge entry and for clients', async (t) => {
+  const h = setup(t);
+  installEdgeCache(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const stub = globalThis.fetch;
+  let slow = true;
+  globalThis.fetch = async (...args) => {
+    const response = await stub(...args);
+    if (slow) now += 3_000;
+    return response;
+  };
+
+  const first = await h.get('/api/v1/wallpapers/W1');
+  assert.equal(first.headers.get('cache-control'), 'public, max-age=57, stale-while-revalidate=240');
+  await h.flush();
+  slow = false;
+  h.docs['webWalls/W1'].state = 'hidden';
+
+  now += 27_000;
+  const hit = await h.get('/api/v1/wallpapers/W1');
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get('cache-control'), 'public, max-age=30, stale-while-revalidate=240');
+  assert.equal(hit.headers.get('age'), null);
+  assert.equal(hit.headers.get('x-agent-read-at'), null);
+
+  now += 271_000;
   assert.equal((await h.get('/api/v1/wallpapers/W1')).status, 404);
 });
 
