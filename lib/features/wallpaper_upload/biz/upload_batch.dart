@@ -90,17 +90,13 @@ class UploadBatch {
     }
   }
 
-  /// Runs [save], which stores the edited current photo, and then drops its waiting copy. If [save] fails, the waiting
-  /// copy stays. [save] gets the id of that copy, so a full draft store can reuse its space.
+  /// Runs [save], which stores the edited current photo in place of its waiting copy. [save] gets the id of that copy. If
+  /// [save] fails, the waiting copy stays.
   Future<T> replaceCurrent<T>(Future<T> Function(String? waitingId) save) {
     final int i = index;
     return _queue(() async {
       final T saved = await save(_savedIds[i]);
-      try {
-        await _discardSaved(i);
-      } catch (error, stackTrace) {
-        logger.w('Could not drop a waiting photo', tag: 'Upload', error: error, stackTrace: stackTrace);
-      }
+      _savedIds[i] = null;
       return saved;
     });
   }

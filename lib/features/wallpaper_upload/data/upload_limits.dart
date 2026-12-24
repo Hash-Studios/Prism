@@ -26,10 +26,10 @@ class UploadLimits {
   /// Null when it was not asked for.
   final bool? canSell;
 
-  /// The weekly count while it still applies: zero for another account, and after the server starts a new week. The
+  /// The weekly count while it still applies: null for another account, and after the server starts a new week. The
   /// server week starts on Monday, UTC.
-  int weeklyUsedBy(String account, {DateTime? now}) =>
-      account == uid && _serverWeek(now ?? DateTime.now()) == _serverWeek(readAt) ? weeklyUsed : 0;
+  int? weeklyUsedBy(String account, {DateTime? now}) =>
+      account == uid && _serverWeek(now ?? DateTime.now()) == _serverWeek(readAt) ? weeklyUsed : null;
 
   static DateTime _serverWeek(DateTime time) {
     final DateTime utc = time.toUtc();

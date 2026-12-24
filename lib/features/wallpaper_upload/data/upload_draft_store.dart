@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_session.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -33,7 +34,8 @@ class UploadDraftStore {
 
   static String idForBytes(List<int> bytes) => sha256.convert(bytes).toString();
 
-  /// [replacedDraftId] is a draft that the caller discards after this save. Its space does not count against the limits.
+  /// [replacedDraftId] is a draft that goes when this one is saved, and stays when the save fails. Its space does not count
+  /// against the limits.
   Future<UploadDraft> save({
     required String owner,
     required String draftId,
@@ -144,8 +146,17 @@ class UploadDraftStore {
     final Object? relative = value['file'];
     final File? file = relative is String ? await _fileFor(relative) : null;
     await _store.delete(key);
-    if (file != null && await file.exists()) await file.delete();
+    await _deleteOrphan(file);
   });
+
+  /// Deletes the file of a record that is gone. The draft is gone either way: a file left here goes with the next repair.
+  Future<void> _deleteOrphan(File? file) async {
+    try {
+      if (file != null && await file.exists()) await file.delete();
+    } on FileSystemException catch (error) {
+      logger.w('A discarded draft file waits for the next repair', tag: 'Upload', error: error);
+    }
+  }
 
   Future<void> clearForUser(String userId) {
     if (userId.isEmpty) return Future<void>.value();
@@ -197,8 +208,9 @@ class UploadDraftStore {
         path.normalize(previousFile.absolute.path) == path.normalize(selectedFile.absolute.path)) {
       await _store.write(
         key,
-        _recordValue(owner, draftId, previousRelative! as String, metadata, session, creatorPrice),
+        _recordValue(owner, draftId, previousRelative! as String, metadata, session, creatorPrice, replacedDraftId),
       );
+      await _dropReplaced(owner, draftId, replacedDraftId);
       return UploadDraft(
         owner: owner,
         draftId: draftId,
@@ -252,7 +264,10 @@ class UploadDraftStore {
       await temporary.rename(destination.path);
       _checkGeneration(owner, generation);
       final String relativeFile = path.relative(destination.path, from: root.path);
-      await _store.write(key, _recordValue(owner, draftId, relativeFile, metadata, session, creatorPrice));
+      await _store.write(
+        key,
+        _recordValue(owner, draftId, relativeFile, metadata, session, creatorPrice, replacedDraftId),
+      );
     } catch (_) {
       if (await temporary.exists()) await temporary.delete();
       if (await destination.exists()) await destination.delete();
@@ -261,6 +276,7 @@ class UploadDraftStore {
     if (previousFile != null && previousFile.path != destination.path && await previousFile.exists()) {
       await previousFile.delete();
     }
+    await _dropReplaced(owner, draftId, replacedDraftId);
     return UploadDraft(
       owner: owner,
       draftId: draftId,
@@ -271,11 +287,30 @@ class UploadDraftStore {
     );
   }
 
+  /// The new record already names the draft it replaces, so [_repairFiles] finishes this after a crash or a failure.
+  Future<void> _dropReplaced(String owner, String draftId, String? replacedDraftId) async {
+    if (replacedDraftId == null || replacedDraftId == draftId) return;
+    try {
+      await _store.delete(_key(owner, replacedDraftId));
+    } catch (error) {
+      logger.w('A replaced draft waits for the next repair', tag: 'Upload', error: error);
+    }
+  }
+
   Future<({int count, int bytes, int ownerCount, int ownerBytes})> _repairFiles({String? owner}) async {
     final Directory root = await _directory();
     final Directory files = Directory(path.join(root.path, 'files'));
     await files.create(recursive: true);
     final Map<String, Map<String, Object?>> records = await _store.readAll();
+    final Set<String> replacedKeys = <String>{
+      for (final Map<String, Object?> record in records.values)
+        if (record case {
+          'owner': final String owner,
+          'draftId': final String id,
+          'replaces': final String replaced,
+        } when replaced != id)
+          _key(owner, replaced),
+    };
     final Set<String> referencedPaths = <String>{};
     var count = 0;
     var bytes = 0;
@@ -286,6 +321,7 @@ class UploadDraftStore {
       final Object? rawFile = record['file'];
       final File? file = rawFile is String ? await _fileFor(rawFile) : null;
       final bool valid =
+          !replacedKeys.contains(entry.key) &&
           record['owner'] is String &&
           record['draftId'] is String &&
           file != null &&
@@ -323,12 +359,14 @@ class UploadDraftStore {
     SubmissionMetadata metadata,
     UploadSession? session, [
     int creatorPrice = 0,
+    String? replacedDraftId,
   ]) => <String, Object?>{
     'owner': owner,
     'draftId': draftId,
     'file': file,
     if (creatorPrice > 0) 'creatorPrice': creatorPrice,
     if (session != null) 'session': session.toJson(),
+    if (replacedDraftId != null) 'replaces': replacedDraftId,
     'metadata': <String, Object?>{
       'title': metadata.title,
       'description': metadata.description,

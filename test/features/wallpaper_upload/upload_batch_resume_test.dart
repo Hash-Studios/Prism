@@ -673,6 +673,7 @@ class _FakeDraftStore extends UploadDraftStore {
   }) async {
     if (failSave) throw const UploadDraftLimitException('full');
     saves++;
+    saved.remove(replacedDraftId);
     return saved[draftId] = UploadDraft(
       owner: owner,
       draftId: draftId,

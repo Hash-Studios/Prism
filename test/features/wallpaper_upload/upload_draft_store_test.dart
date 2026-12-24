@@ -271,6 +271,62 @@ void main() {
     expect(await drafts.latestForOwner(UploadDraftStore.guestOwner), isNull);
   });
 
+  test('a replaced draft goes at the next read when its first delete fails', () async {
+    final Directory root = await Directory.systemTemp.createTemp('prism-draft-replace-');
+    addTearDown(() => root.delete(recursive: true));
+    final File selected = File('${root.path}/selected.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
+    bool failDelete = false;
+    final UploadDraftStore store = UploadDraftStore(
+      store: DurableJsonStore(
+        'replace_test',
+        directory: Directory('${root.path}/records'),
+        beforeDelete: (_) async {
+          if (failDelete) throw const FileSystemException('disk error');
+        },
+      ),
+      directory: Directory('${root.path}/drafts'),
+    );
+    final String waiting = UploadDraftStore.idForBatch(1, 0);
+    await store.save(owner: 'maker', draftId: waiting, selectedFile: selected, metadata: const SubmissionMetadata());
+
+    failDelete = true;
+    await store.save(
+      owner: 'maker',
+      draftId: 'edited',
+      selectedFile: selected,
+      metadata: const SubmissionMetadata(),
+      replacedDraftId: waiting,
+    );
+    failDelete = false;
+
+    expect(await store.latestBatchForOwner('maker'), isEmpty);
+    expect((await store.latestForOwner('maker'))?.draftId, 'edited');
+    expect(Directory('${root.path}/drafts/files').listSync(), hasLength(1));
+  });
+
+  test('a discard is done when only the photo file cannot be deleted', () async {
+    final Directory root = await Directory.systemTemp.createTemp('prism-draft-discard-');
+    final Directory files = Directory('${root.path}/drafts/files');
+    addTearDown(() {
+      Process.runSync('chmod', <String>['u+w', files.path]);
+      return root.delete(recursive: true);
+    });
+    final File selected = File('${root.path}/selected.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
+    final UploadDraftStore store = UploadDraftStore(
+      store: DurableJsonStore('discard_test', directory: Directory('${root.path}/records')),
+      directory: Directory('${root.path}/drafts'),
+    );
+    await store.save(owner: 'maker', draftId: 'd1', selectedFile: selected, metadata: const SubmissionMetadata());
+
+    Process.runSync('chmod', <String>['u-w', files.path]);
+    await store.discard(owner: 'maker', draftId: 'd1');
+    expect(files.listSync(), hasLength(1), reason: 'the file delete must fail for this test to mean anything');
+
+    Process.runSync('chmod', <String>['u+w', files.path]);
+    expect(await store.read(owner: 'maker', draftId: 'd1'), isNull);
+    expect(files.listSync(), isEmpty);
+  });
+
   test('does not report a draft saved when its metadata write fails', () async {
     final File original = File('${root.path}/selected.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);
     final UploadDraftStore drafts = UploadDraftStore(store: _FailingRecordStore(), directory: filesDirectory);

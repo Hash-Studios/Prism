@@ -167,8 +167,8 @@ void main() {
       final limits = UploadLimits(uid: 'maker', readAt: DateTime.utc(2026, 12, 27, 23, 59), weeklyUsed: 3);
 
       expect(limits.weeklyUsedBy('maker', now: DateTime.utc(2026, 12, 21)), 3);
-      expect(limits.weeklyUsedBy('maker', now: DateTime.utc(2026, 12, 28)), 0);
-      expect(limits.weeklyUsedBy('other', now: DateTime.utc(2026, 12, 27, 23, 59)), 0);
+      expect(limits.weeklyUsedBy('maker', now: DateTime.utc(2026, 12, 28)), isNull);
+      expect(limits.weeklyUsedBy('other', now: DateTime.utc(2026, 12, 27, 23, 59)), isNull);
     });
 
     test('hasWallFiles requires thumb_sha unless the wall is protected', () {
@@ -261,7 +261,8 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expect(find.text('3 of 3 free uploads left this week'), findsOneWidget);
+      expect(find.text('Free users can upload 3 wallpapers per week.'), findsOneWidget);
+      expect(find.textContaining('free uploads left'), findsNothing);
       expect(find.text('Each photo can be up to 15 MB.'), findsOneWidget);
 
       reply.complete({'weeklyUsed': 3});
@@ -367,7 +368,8 @@ void main() {
       UploadLimits.callForTesting = (_) async => throw StateError('offline');
       app_state.prismUser.id = 'other';
       await pumpChallenge(tester, entries: 0);
-      expect(find.text('3 of 3 free uploads left this week'), findsOneWidget);
+      expect(find.text('Free users can upload 3 wallpapers per week.'), findsOneWidget);
+      expect(find.textContaining('free uploads left'), findsNothing);
     });
 
     testWidgets('retrying after an offline error also re-checks weekly upload limits', (tester) async {
@@ -823,14 +825,17 @@ class _MemoryDraftStore extends UploadDraftStore {
     UploadSession? session,
     int creatorPrice = 0,
     String? replacedDraftId,
-  }) async => saved[draftId] = UploadDraft(
-    owner: owner,
-    draftId: draftId,
-    file: selectedFile,
-    metadata: metadata,
-    session: session,
-    creatorPrice: creatorPrice,
-  );
+  }) async {
+    saved.remove(replacedDraftId);
+    return saved[draftId] = UploadDraft(
+      owner: owner,
+      draftId: draftId,
+      file: selectedFile,
+      metadata: metadata,
+      session: session,
+      creatorPrice: creatorPrice,
+    );
+  }
 
   @override
   Future<void> discard({required String owner, required String draftId}) async => saved.remove(draftId);

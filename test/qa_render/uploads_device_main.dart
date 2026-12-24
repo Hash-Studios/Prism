@@ -56,7 +56,8 @@ class _Callables {
     server.listen((HttpRequest request) async {
       final Object? body = jsonDecode(await utf8.decoder.bind(request).join());
       final Map<String, Object?> data = Map<String, Object?>.from((body! as Map)['data'] as Map? ?? const {});
-      final Object? result = _answer(request.uri.pathSegments.last, data);
+      final String name = request.uri.pathSegments.last;
+      final Object? result = _answer(name, data);
       request.response
         ..statusCode = result == null ? HttpStatus.tooManyRequests : HttpStatus.ok
         ..headers.contentType = ContentType.json
@@ -64,7 +65,12 @@ class _Callables {
           jsonEncode(
             result == null
                 ? {
-                    'error': {'status': 'RESOURCE_EXHAUSTED', 'message': 'resubmission-limit'},
+                    'error': {
+                      'status': 'RESOURCE_EXHAUSTED',
+                      'message': name == 'githubPutFile'
+                          ? 'Free weekly wallpaper upload limit reached.'
+                          : 'resubmission-limit',
+                    },
                   }
                 : {'result': result},
           ),
@@ -77,7 +83,10 @@ class _Callables {
     final String path = data['path']?.toString() ?? '';
     switch (name) {
       case 'githubPutFile':
-        if (path.startsWith('thumb_')) weeklyUsed++;
+        if (path.startsWith('thumb_')) {
+          if (weeklyUsed >= UploadQuota.freeUploadsPerWeek) return null;
+          weeklyUsed++;
+        }
         return {
           'content': {'path': path, 'sha': 'sha${_files++}', 'download_url': _previewUrl(_files)},
           'sourceKind': 'github',
@@ -87,9 +96,13 @@ class _Callables {
         return {'deleted': true};
       case 'submitWallResubmission':
         if (resubmissionsUsed >= maxResubmissions) return null;
+        final String wallDocId = 'wall_resub_qa$resubmissionsUsed';
+        final Map<String, dynamic> wall = _wall(1, wallDocId)
+          ..['title'] = (data['metadata']! as Map<Object?, Object?>)['title'];
+        _firestore.add(FirebaseCollections.walls, wallDocId, wall);
         return {
-          'wallDocId': 'wall_resub_qa$resubmissionsUsed',
-          'logicalId': 'RSQA$resubmissionsUsed',
+          'wallDocId': wallDocId,
+          'logicalId': wallDocId,
           'attempt': ++resubmissionsUsed,
           'operationId': data['operationId'],
         };
@@ -123,6 +136,11 @@ class _Client extends FakeFirestoreClient {
     await for (final _ in _changed.stream) {
       yield rows();
     }
+  }
+
+  void add(String collection, String id, Map<String, dynamic> data) {
+    (docs[collection] ??= <String, Map<String, dynamic>>{})[id] = data;
+    _changed.add(null);
   }
 
   @override
@@ -210,28 +228,29 @@ Future<void> _setUsed(int used) async {
   }
 }
 
+Map<String, dynamic> _wall(int preview, String name) => <String, dynamic>{
+  'id': name,
+  'email': app_state.prismUser.email,
+  'title': 'Red dunes',
+  'desc': '',
+  'category': 'Nature',
+  'tags': <String>['desert'],
+  'createdAt': DateTime.now(),
+  'wallpaper_url': _previewUrl(preview),
+  'wallpaper_thumb': _previewUrl(preview),
+  'wallpaper_path': '$name.jpg',
+  'wallpaper_sha': 'a$name',
+  'thumb_path': 'thumb_$name.jpg',
+  'thumb_sha': 'b$name',
+  'size': '3.20MB',
+  'resolution': '1440x3200',
+  'review': false,
+};
+
 void _seedUploads() {
-  Map<String, dynamic> wall(int preview, String name) => <String, dynamic>{
-    'id': name,
-    'email': app_state.prismUser.email,
-    'title': 'Red dunes',
-    'desc': '',
-    'category': 'Nature',
-    'tags': <String>['desert'],
-    'createdAt': DateTime.now(),
-    'wallpaper_url': _previewUrl(preview),
-    'wallpaper_thumb': _previewUrl(preview),
-    'wallpaper_path': '$name.jpg',
-    'wallpaper_sha': 'a$name',
-    'thumb_path': 'thumb_$name.jpg',
-    'thumb_sha': 'b$name',
-    'size': '3.20MB',
-    'resolution': '1440x3200',
-    'review': false,
-  };
-  _firestore.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{'p1': wall(0, 'p1')};
+  _firestore.docs[FirebaseCollections.walls] = <String, Map<String, dynamic>>{'p1': _wall(0, 'p1')};
   _firestore.docs[FirebaseCollections.rejectedWalls] = <String, Map<String, dynamic>>{
-    'r1': <String, dynamic>{...wall(1, 'r1'), 'rejectionReason': 'Low resolution'},
+    'r1': <String, dynamic>{..._wall(1, 'r1'), 'rejectionReason': 'Low resolution'},
   };
 }
 
@@ -291,8 +310,8 @@ class _Menu extends StatelessWidget {
     if (context.mounted) unawaited(context.router.push(WeeklyChallengeRoute(challengeId: 'qa')));
   }
 
-  Future<void> _uploads(BuildContext context, {required int resubmissions}) async {
-    await _setUsed(3);
+  Future<void> _uploads(BuildContext context, {required int used, required int resubmissions}) async {
+    await _setUsed(used);
     _seedUploads();
     _server.resubmissionsUsed = resubmissions;
     if (context.mounted) unawaited(context.router.push(ReviewRoute()));
@@ -306,8 +325,8 @@ class _Menu extends StatelessWidget {
       'QA create now': () => showPrismSheet<void>(context, builder: (_) => const UploadBottomPanel()),
       'QA challenge limit': () => _challenge(context, used: 3, entries: 0),
       'QA challenge 1 entry': () => _challenge(context, used: 1, entries: 1),
-      'QA uploads 1 try used': () => _uploads(context, resubmissions: 1),
-      'QA uploads 3 tries used': () => _uploads(context, resubmissions: 3),
+      'QA uploads 1 try used': () => _uploads(context, used: 2, resubmissions: 1),
+      'QA uploads 3 tries used': () => _uploads(context, used: 3, resubmissions: 3),
     };
     return Scaffold(
       body: Center(

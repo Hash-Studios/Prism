@@ -47,8 +47,8 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
   bool _picking = false;
   UploadLimits? _limits;
 
-  int get _remainingFree =>
-      UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _limits?.weeklyUsedBy(app_state.prismUser.id) ?? 0);
+  int? get _serverUsed => _limits?.weeklyUsedBy(app_state.prismUser.id);
+  int get _remainingFree => UploadQuota.remainingFreeUploadsThisWeek(serverUsed: _serverUsed ?? 0);
 
   String get _draftOwner => app_state.prismUser.loggedIn && app_state.prismUser.id.trim().isNotEmpty
       ? app_state.prismUser.id
@@ -323,7 +323,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
             ],
           ),
           const SizedBox(height: PrismSpace.md),
-          UploadLimitsNote(remainingFree: isPremium ? null : _remainingFree),
+          UploadLimitsNote(remainingFree: isPremium ? null : _remainingFree, isExact: _serverUsed != null),
           Text(context.l10n.wallpaperUploadOriginalContentGuideline, style: caption),
         ],
       ),
