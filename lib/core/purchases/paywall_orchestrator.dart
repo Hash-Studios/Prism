@@ -134,7 +134,8 @@ class PaywallOrchestrator {
     _guestPlansActive = true;
     try {
       final Offering? offering = await _guestOffering();
-      if (!context.mounted) return false;
+      // The guest can leave the page or open another sheet, such as the sign-in for Restore, while the prices load.
+      if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return false;
       return offering == null || await showGuestPlansSheet(context, offering);
     } finally {
       _guestPlansActive = false;

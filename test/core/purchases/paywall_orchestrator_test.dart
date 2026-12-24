@@ -651,6 +651,57 @@ void main() {
         await tester.pumpAndSettle();
         expect(await first, isNull);
       });
+
+      for (final Offering? loaded in <Offering?>[plans, null]) {
+        testWidgets('${loaded == null ? 'no prices' : 'prices'} after another sheet opened add no second sheet', (
+          tester,
+        ) async {
+          final prices = Completer<Offering?>();
+          orchestrator.guestOfferingOverride = () => prices.future;
+          await pumpGuest(tester);
+          final result = open();
+          // Restore purchases stays active while the prices load, and it opens the sign-in sheet.
+          unawaited(showModalBottomSheet<void>(context: context, builder: (_) => const Text('Restore sign-in')));
+          await tester.pumpAndSettle();
+          prices.complete(loaded);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Restore sign-in'), findsOneWidget);
+          expect(find.text('Yearly plan'), findsNothing);
+          expect(signIns, 0);
+          expect(await result, isNull);
+          expect(orchestrator.presenting.value, isFalse);
+        });
+      }
+
+      testWidgets('long prices fit at the largest text size on a small phone', (tester) async {
+        tester.view.physicalSize = const Size(320, 700);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        orchestrator.guestOfferingOverride = () async => const Offering(
+          'v3_default',
+          '',
+          <String, Object>{},
+          <Package>[],
+          annual: Package(
+            r'$rc_annual',
+            PackageType.annual,
+            StoreProduct('prism_v3_pro_annual', '', '', 699000, 'Rp 699.000', 'IDR'),
+            PresentedOfferingContext('v3_default', null, null),
+          ),
+        );
+        await pumpGuest(tester);
+        final result = open();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(find.text('Yearly plan')).width, greaterThan(120));
+        Navigator.of(tester.element(find.text('Yearly plan'))).pop();
+        await tester.pumpAndSettle();
+        expect(await result, isNull);
+      });
     });
 
     testWidgets('overlapping sign-in refusals and errors release both presentation gates', (tester) async {

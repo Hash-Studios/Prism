@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/purchases/active_plan.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/manage_subscription.dart';
@@ -15,6 +16,7 @@ import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/premium/views/widgets/plan_label.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
@@ -34,6 +36,24 @@ class _PremiumPageState extends State<PremiumPage> {
   bool _presenting = false;
   bool _unavailable = false;
   bool _restoring = false;
+  StreamSubscription<Object?>? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pro can end or start with no plan before or after it, and the session stream is the only signal for that.
+    if (getIt.isRegistered<SessionRepository>()) {
+      _session = getIt<SessionRepository>().watchCurrentUser().skip(1).listen((_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_session?.cancel());
+    super.dispose();
+  }
 
   Future<void> _viewPlans() async {
     if (_presenting) return;

@@ -29,6 +29,8 @@ Future<bool> showGuestPlansSheet(BuildContext context, Offering offering) async 
         routeName: 'guest_plans',
         builder: (BuildContext sheetContext) {
           final AppLocalizations l10n = sheetContext.l10n;
+          // Beside a long price, large text leaves the plan name no room.
+          final bool priceBelow = MediaQuery.textScalerOf(sheetContext).scale(1) > 1.3;
           return PrismSheetBody(
             title: l10n.premiumGuestPlansTitle,
             message: l10n.premiumGuestPlansMessage,
@@ -42,7 +44,12 @@ Future<bool> showGuestPlansSheet(BuildContext context, Offering offering) async 
             child: PrismGroup(
               children: <Widget>[
                 for (final (PlanPeriod period, String price) in plans)
-                  PrismRow(title: planLabel(l10n, period) ?? '', value: price),
+                  PrismRow(
+                    title: planLabel(l10n, period) ?? '',
+                    value: priceBelow ? null : price,
+                    trailing: priceBelow ? Text(price, style: PrismTextStyles.body(sheetContext)) : null,
+                    trailingBelow: true,
+                  ),
               ],
             ),
           );
