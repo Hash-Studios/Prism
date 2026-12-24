@@ -3,17 +3,24 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/offline/durable_json_store.dart';
-import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
+import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_session.dart';
 import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
+import 'package:Prism/features/wallpaper_upload/domain/entities/wall_submission_result.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/edit_wall_screen.dart';
-import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
+import 'package:Prism/features/wallpaper_upload/views/pages/upload_wall_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_editor/image_editor.dart' show ImageEditorOption, ImageEditorPlatform, ImageMergeOption;
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/wait_for_real_io.dart';
@@ -33,7 +40,8 @@ Future<Uint8List> _png() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => AnalyticsRuntime.instance = FakeAppAnalytics());
+  late FakeAppAnalytics analytics;
+  setUp(() => AnalyticsRuntime.instance = analytics = FakeAppAnalytics());
   tearDown(AnalyticsRuntime.reset);
 
   late Directory root;
@@ -283,6 +291,11 @@ void main() {
     expect(find.byType(EditWallScreen), findsOneWidget);
     expect(copies.existsSync(), isTrue);
     expect(toasts, <String>[lookupAppLocalizations(const Locale('en')).wallpaperUploadDiscardError]);
+    int confirmed() => analytics.events
+        .whereType<EditWallActionEvent>()
+        .where((EditWallActionEvent event) => event.action == 'discard_confirmed')
+        .length;
+    expect(confirmed(), 0, reason: 'the editor did not close');
 
     fakeStore.failDiscard = false;
     await tester.tap(find.byTooltip('Back'));
@@ -302,14 +315,342 @@ void main() {
     );
     tester.takeException();
     expect(fakeStore.saved, isEmpty);
+    expect(confirmed(), 1);
     await waitForRealIo(tester, () => !copies.existsSync(), reason: 'the working copies to go');
   }, timeout: const Timeout(Duration(minutes: 1)));
+
+  group('a resumed batch of two', () {
+    late _FakeDraftStore drafts;
+    late UploadBatch batch;
+    late Directory copies;
+    late _FlowRouter router;
+    final String first = UploadDraftStore.idForBatch(1, 0);
+    final String second = UploadDraftStore.idForBatch(1, 1);
+
+    /// Lets file reads and the batch queue run while frames go on.
+    Future<void> settle(WidgetTester tester) async {
+      for (int i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    /// Opens the editor, or the upload screen that [upload] builds, on a resumed batch. The stores are in memory.
+    Future<void> open(WidgetTester tester, {Widget Function()? upload}) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      tester.view.physicalSize = const Size(500, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'maker'
+        ..loggedIn = true;
+      addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+      const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+      drafts = _FakeDraftStore();
+      batch = (await tester.runAsync(() async {
+        final Uint8List png = await _png();
+        final List<UploadDraft> saved = <UploadDraft>[
+          for (int i = 0; i < 2; i++)
+            await drafts.save(
+              owner: 'maker',
+              draftId: UploadDraftStore.idForBatch(1, i),
+              selectedFile: photos[i]..writeAsBytesSync(png),
+              metadata: const SubmissionMetadata(),
+            ),
+        ];
+        return UploadBatch.resume(saved, drafts);
+      }))!;
+      copies = batch.current.parent;
+      addTearDown(() {
+        if (copies.existsSync()) copies.deleteSync(recursive: true);
+      });
+      router = _FlowRouter(
+        edit: () => EditWallScreen(image: batch.current, batch: batch),
+        upload: upload ?? () => const Scaffold(body: Text('upload-stub')),
+      );
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+        ),
+      );
+      await router.navigatePath('/');
+      await tester.pumpAndSettle();
+      unawaited(
+        router.push<Object?>(
+          upload == null
+              ? EditWallRoute(image: batch.current, batch: batch)
+              : UploadWallRoute(image: batch.current, batch: batch),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+
+    Future<void> ready(WidgetTester tester) async {
+      await waitForRealIo(
+        tester,
+        () => find.text('Ready to submit').evaluate().isNotEmpty,
+        reason: 'the upload screen',
+        pumpDuration: const Duration(milliseconds: 16),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Future<Completer<Uint8List?>> startEdit(WidgetTester tester) async {
+      final ImageEditorPlatform previous = ImageEditorPlatform.instance;
+      final _HeldImageEditor editor = _HeldImageEditor();
+      ImageEditorPlatform.instance = editor;
+      addTearDown(() => ImageEditorPlatform.instance = previous);
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      expect(editor.calls, 1);
+      return editor.result;
+    }
+
+    testWidgets('its copies go when the editor or the upload screen is removed without a question', (tester) async {
+      await open(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await waitForRealIo(tester, () => !copies.existsSync(), reason: 'the copies of the editor to go');
+
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+        ),
+      );
+      await ready(tester);
+      expect(copies.existsSync(), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await waitForRealIo(tester, () => !copies.existsSync(), reason: 'the copies of the upload screen to go');
+      expect(drafts.saved.keys, contains(second));
+    });
+
+    testWidgets('its copies survive the step from the editor to the upload screen', (tester) async {
+      await open(tester);
+      final Completer<Uint8List?> edited = await startEdit(tester);
+      edited.complete(Uint8List.fromList(<int>[9]));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(find.text('upload-stub'), findsOneWidget);
+      expect(find.byType(EditWallScreen), findsNothing);
+      expect(batch.current.readAsBytesSync(), <int>[9]);
+    });
+
+    testWidgets('Back while the edit runs does not open the upload screen', (tester) async {
+      await open(tester);
+      final Completer<Uint8List?> edited = await startEdit(tester);
+      await tester.binding.handlePopRoute();
+      edited.complete(Uint8List.fromList(<int>[9]));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('upload-stub'), findsNothing);
+      expect(find.text('host'), findsOneWidget);
+      await waitForRealIo(tester, () => !copies.existsSync(), reason: 'the working copies to go');
+      expect(drafts.saved.keys, <String>[first, second]);
+    });
+
+    testWidgets('a double Skip and a late answer leave the next photo alone', (tester) async {
+      final _HeldDefaults defaults = _HeldDefaults();
+      final Completer<void> deleting = Completer<void>();
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+          defaultsStoreForTesting: defaults,
+          uploadFileForTesting: ({required isThumbnail}) async {
+            if (isThumbnail) throw StateError('offline');
+            return const GitHubContent(downloadUrl: 'https://example.test/w', path: 'w.jpg', sha: 's');
+          },
+          deleteFileForTesting: ({required path, required sha}) => deleting.future,
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Upload'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Upload did not finish'), findsOneWidget);
+      await tester.tap(find.text('Use last details'));
+      await tester.tap(find.text('Skip this wallpaper'));
+      await tester.tap(find.text('Skip this wallpaper'));
+      deleting.complete();
+      await tester.idle();
+      defaults.result.complete(const SubmissionMetadata(category: 'Nature', tags: <String>['forest']));
+      await tester.idle();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(find.byType(EditWallScreen), findsOneWidget);
+      expect(batch.index, 1);
+      expect(batch.outcomes, <UploadItemOutcome>[UploadItemOutcome.failed, UploadItemOutcome.pending]);
+      expect(drafts.saved.keys, contains(second));
+      expect(copies.existsSync(), isTrue);
+    });
+
+    testWidgets('a photo sent from a closed screen does not wait any more', (tester) async {
+      final Completer<WallSubmissionResult> sent = Completer<WallSubmissionResult>();
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts..failSave = true,
+          defaultsStoreForTesting: _HeldDefaults(),
+          uploadFileForTesting: ({required isThumbnail}) async =>
+              GitHubContent(downloadUrl: 'https://example.test/$isThumbnail', path: '$isThumbnail', sha: 's'),
+          createRecordForTesting: () => sent.future,
+        ),
+      );
+      await ready(tester);
+      await tester.tap(find.text('Upload'));
+      await tester.pump();
+      await tester.pump();
+      expect(drafts.saved.keys, <String>[first, second], reason: 'the edited copy could not be saved');
+      await tester.pumpWidget(const SizedBox.shrink());
+      sent.complete(WallSubmissionResult.submitted);
+      await waitForRealIo(tester, () => !drafts.saved.containsKey(first), reason: 'the sent photo to go');
+      expect(drafts.saved.keys, <String>[second]);
+    });
+
+    testWidgets('a save that waited does not write the draft of an account that is gone', (tester) async {
+      final Completer<void> storeBusy = Completer<void>();
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+        ),
+      );
+      await ready(tester);
+      final int before = drafts.saves;
+      unawaited(batch.replaceCurrent<void>((_) => storeBusy.future));
+      await tester.enterText(find.byType(TextField).first, 'Dunes');
+      await tester.pump();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      storeBusy.complete();
+      await settle(tester);
+
+      expect(drafts.saves, before);
+    });
+
+    testWidgets('an edit made during a discard does not bring the draft back', (tester) async {
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () async {},
+          draftStoreForTesting: drafts,
+        ),
+      );
+      await ready(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      final Completer<void> discarding = drafts.holdDiscard = Completer<void>();
+      final int discards = drafts.discards;
+      await tester.tap(find.text('Discard'));
+      await waitForRealIo(tester, () => drafts.discards > discards, reason: 'the discard to start');
+      tester.widget<TextField>(find.byType(TextField, skipOffstage: false).first).onChanged!('Dunes');
+      discarding.complete();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(UploadWallScreen), findsNothing);
+      expect(drafts.saved.keys, <String>[second]);
+    });
+  });
+}
+
+class _FlowRouter extends AppRouter {
+  _FlowRouter({required this.edit, required this.upload});
+
+  final Widget Function() edit;
+  final Widget Function() upload;
+
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[
+    AutoRoute(
+      path: '/',
+      page: PageInfo('Host', builder: (_) => const Scaffold(body: Text('host'))),
+    ),
+    AutoRoute(
+      path: '/edit',
+      page: PageInfo(EditWallRoute.name, builder: (_) => edit()),
+    ),
+    AutoRoute(
+      path: '/upload',
+      page: PageInfo(UploadWallRoute.name, builder: (_) => upload()),
+    ),
+  ];
+}
+
+class _HeldImageEditor extends ImageEditorPlatform {
+  final Completer<Uint8List?> result = Completer<Uint8List?>();
+  int calls = 0;
+
+  @override
+  Future<Uint8List?> editImage({required Uint8List image, required ImageEditorOption imageEditorOption}) {
+    calls++;
+    return result.future;
+  }
+
+  @override
+  Future<Uint8List?> editFileImage({required File file, required ImageEditorOption imageEditorOption}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<File?> editFileImageAndGetFile({required File file, required ImageEditorOption imageEditorOption}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<File> editImageAndGetFile({required Uint8List image, required ImageEditorOption imageEditorOption}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<File?> mergeToFile({required ImageMergeOption option}) => throw UnimplementedError();
+
+  @override
+  Future<Uint8List?> mergeToMemory({required ImageMergeOption option}) => throw UnimplementedError();
+}
+
+class _HeldDefaults extends LastSubmissionDefaultsStore {
+  final Completer<SubmissionMetadata?> result = Completer<SubmissionMetadata?>();
+
+  @override
+  Future<SubmissionMetadata?> read(String owner) => result.future;
+
+  @override
+  Future<void> save(String owner, SubmissionMetadata metadata) async {}
 }
 
 class _FakeDraftStore extends UploadDraftStore {
   final Map<String, UploadDraft> saved = <String, UploadDraft>{};
   bool failDiscard = false;
+  bool failSave = false;
+  Completer<void>? holdDiscard;
   int discards = 0;
+  int saves = 0;
 
   @override
   Future<UploadDraft?> latestForOwner(String owner) async => null;
@@ -329,20 +670,25 @@ class _FakeDraftStore extends UploadDraftStore {
     UploadSession? session,
     int creatorPrice = 0,
     String? replacedDraftId,
-  }) async => saved[draftId] = UploadDraft(
-    owner: owner,
-    draftId: draftId,
-    file: selectedFile,
-    metadata: metadata,
-    session: session,
-    creatorPrice: creatorPrice,
-  );
+  }) async {
+    if (failSave) throw const UploadDraftLimitException('full');
+    saves++;
+    return saved[draftId] = UploadDraft(
+      owner: owner,
+      draftId: draftId,
+      file: selectedFile,
+      metadata: metadata,
+      session: session,
+      creatorPrice: creatorPrice,
+    );
+  }
 
   @override
   Future<void> discard({required String owner, required String draftId}) async {
     discards++;
     if (failDiscard) throw const FileSystemException('disk error');
     saved.remove(draftId);
+    await holdDiscard?.future;
   }
 
   @override

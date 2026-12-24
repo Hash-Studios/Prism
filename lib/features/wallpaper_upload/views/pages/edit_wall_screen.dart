@@ -60,6 +60,8 @@ class _EditWallScreenState extends State<EditWallScreen> {
   bool _transformed = false;
   bool _saving = false;
   bool _confirmingDiscard = false;
+  bool _openedUpload = false;
+  bool _left = false;
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   @override
@@ -82,6 +84,8 @@ class _EditWallScreenState extends State<EditWallScreen> {
       );
     }
     _dwell.dispose();
+    // The upload screen takes over the batch. Every other way out ends it.
+    if (!_openedUpload) widget.batch?.close();
     super.dispose();
   }
 
@@ -142,6 +146,14 @@ class _EditWallScreenState extends State<EditWallScreen> {
         ],
       ),
     );
+    if (keep == false) {
+      try {
+        await batch.discardUnsent();
+      } catch (_) {
+        if (mounted) toasts.error(l10n.wallpaperUploadDiscardError);
+        return;
+      }
+    }
     unawaited(
       analytics.track(
         EditWallActionEvent(
@@ -151,17 +163,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
         ),
       ),
     );
-    if (keep == null) return;
-    if (!keep) {
-      try {
-        await batch.discardUnsent();
-      } catch (_) {
-        if (mounted) toasts.error(l10n.wallpaperUploadDiscardError);
-        return;
-      }
-    }
-    batch.close();
-    if (mounted) Navigator.pop(context);
+    if (keep != null && mounted) Navigator.pop(context);
   }
 
   Future<void> _confirmDiscard() async {
@@ -190,6 +192,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
     return PopScope(
       canPop: _saving || !_dirty && widget.batch == null,
       onPopInvokedWithResult: (didPop, result) {
+        if (didPop) _left = true;
         if (!didPop && !_confirmingDiscard) {
           _confirmingDiscard = true;
           unawaited(_confirmDiscard().whenComplete(() => _confirmingDiscard = false));
@@ -318,7 +321,8 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
     try {
       final Uint8List? result = await ImageEditor.editImage(image: img, imageEditorOption: option);
-      if (!mounted) return;
+      // Back works while the edit runs. The screen stays mounted until its exit animation ends.
+      if (!mounted || _left) return;
       if (result == null) {
         unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
         toasts.error(context.l10n.wallpaperUploadEditSaveError);
@@ -327,7 +331,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
       // The saved copy of this photo must be complete before the edit replaces the file.
       if (widget.batch case final batch?) await batch.waiting(from: batch.index);
-      if (!mounted) return;
+      if (!mounted || _left) return;
       widget.image.writeAsBytesSync(result);
       unawaited(
         analytics.track(
@@ -339,8 +343,10 @@ class _EditWallScreenState extends State<EditWallScreen> {
           ),
         ),
       );
+      _openedUpload = true;
       await context.router.replace(UploadWallRoute(image: widget.image, batch: widget.batch));
     } catch (_) {
+      _openedUpload = false;
       unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
       if (mounted) toasts.error(context.l10n.wallpaperUploadEditSaveError);
     } finally {

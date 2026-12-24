@@ -200,6 +200,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   bool _confirmingExit = false;
   bool _leaving = false;
   bool _openedNext = false;
+  bool _draftDropped = false;
   GitHubContent? _liveVideo;
   final List<GitHubContent> _liveFrames = <GitHubContent>[];
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
@@ -238,6 +239,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     if (!_leaving && !_submitted && !_submissionAttempted && !_isBusy && _hasStagedFiles) {
       unawaited(_deleteFile());
     }
+    // The next photo's editor takes over the batch. Every other way out ends it.
+    if (!_openedNext) widget.batch?.close();
     super.dispose();
   }
 
@@ -913,6 +916,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       }
     }
     _submitted = true;
+    // Also when this screen is already closed, or the sent photo would come back as one that waits.
+    widget.batch?.releaseCurrent().ignore();
     if (_showsPrice && _creatorPrice > 0) {
       await _sellerCheck;
       if (_canSell != false) {
@@ -1053,7 +1058,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       if (mounted) toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
       return;
     }
-    if (!mounted) return;
+    // A second tap can wait for the same delete. Only the first one may move on.
+    if (!mounted || _leaving || _openedNext) return;
     unawaited(
       analytics.track(
         UploadFlowExitedEvent(outcome: 'skipped', stage: _stage.name, durationMs: _dwell.finish(), isBatch: true),
@@ -1065,7 +1071,6 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   void _onPop() {
     _leaving = true;
-    if (!_openedNext) widget.batch?.close();
     if (!_submitted && !_submissionAttempted && !_isBusy) unawaited(_deleteFile());
   }
 
@@ -1164,11 +1169,13 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
       return;
     }
+    _draftDropped = true;
     try {
       await batch?.releaseCurrent();
       if (_draftId case final draftId?) await _draftStore.discard(owner: _draftOwner, draftId: draftId);
     } catch (error, stackTrace) {
       logger.w('Upload draft could not be discarded', error: error, stackTrace: stackTrace);
+      _draftDropped = false;
       if (!mounted) return;
       setState(() => _discarding = false);
       toasts.error(l10n.wallpaperUploadDiscardError);
@@ -1188,15 +1195,19 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     Navigator.pop(context);
   }
 
+  /// The draft was sent or thrown away, or the account changed, so a late save must not bring it back.
+  bool get _draftOver => _submitted || _draftDropped || _activeDraftOwner != _draftOwner;
+
   Future<bool> _persistDraft() async {
     if (!_draftsEnabled) return true;
     final String? draftId = _draftId;
-    if (draftId == null || _submitted || _activeDraftOwner != _draftOwner) return false;
+    // After the next photo opens, the batch points at that one, and a save here would drop its waiting copy.
+    if (draftId == null || _draftOver || _openedNext) return false;
     final int generation = ++_draftSaveGeneration;
     final String owner = _draftOwner;
     Future<UploadDraft> save(String? replacedDraftId) {
       // A batch can hold this back until its photos are saved. The upload can be over by then.
-      if (_submitted) throw StateError('The upload was already submitted.');
+      if (_draftOver) throw StateError('The upload is over or its owner changed.');
       return _draftStore.save(
         replacedDraftId: replacedDraftId,
         owner: owner,
