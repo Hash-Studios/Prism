@@ -92,11 +92,12 @@ void main() {
         .image!;
     final List<int> previewPixel = (await tester.runAsync(() => _firstPixel(retriedImage)))!;
     final List<int> exportPixel = (await tester.runAsync(() async {
-      final Uint8List exported = await renderEditedFile(
+      final Uint8List exported = (await renderEditedFile(
         source.path,
         stack: const <WallpaperFilter>[],
         adjustments: WallpaperAdjustments.none,
-      );
+        lossless: true,
+      )).bytes;
       final ui.Codec codec = await ui.instantiateImageCodec(exported);
       try {
         final ui.Image image = (await codec.getNextFrame()).image;

@@ -144,13 +144,14 @@ void main() {
         ];
         for (final (WatchFormat format, int width, int height) in cases) {
           final CropSpec crop = smartWatchCrop(sourceWidth: 1080, sourceHeight: 1920, format: format);
-          final Uint8List png = await renderEditedPng(
+          final Uint8List png = (await renderEdited(
             source,
             const <WallpaperFilter>[],
             WallpaperAdjustments.none,
             crop: crop,
             outputSize: (width: format.width, height: format.height),
-          );
+            lossless: true,
+          )).bytes;
           final size = await decodedSize(png);
           expect((size.width, size.height), (width, height), reason: format.id);
         }
@@ -169,13 +170,14 @@ void main() {
           sourceHeight: 960,
           format: WatchFormat.apple42,
         ).scaledTo(sourceWidth: 1080, sourceHeight: 1920);
-        final Uint8List png = await renderEditedPng(
+        final Uint8List png = (await renderEdited(
           source,
           const <WallpaperFilter>[],
           WallpaperAdjustments.none,
           crop: crop,
           outputSize: (width: 374, height: 446),
-        );
+          lossless: true,
+        )).bytes;
         final size = await decodedSize(png);
         expect((size.width, size.height), (374, 446));
       } finally {

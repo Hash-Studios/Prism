@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
@@ -81,13 +82,14 @@ Future<_Decoded> renderAndDecode(
   List<WallpaperFilter> stack = const <WallpaperFilter>[],
   double deviceLongSidePx = 0,
 }) async {
-  final Uint8List png = await renderEditedPng(
+  final Uint8List png = (await renderEdited(
     source,
     stack,
     WallpaperAdjustments.none,
     crop: crop,
     deviceLongSidePx: deviceLongSidePx,
-  );
+    lossless: true,
+  )).bytes;
   return decodePng(png);
 }
 
@@ -272,7 +274,7 @@ void main() {
       final ui.Image source = await leftRedRightBlue();
       try {
         await expectLater(
-          renderEditedPng(
+          renderEdited(
             source,
             const <WallpaperFilter>[],
             WallpaperAdjustments.none,
@@ -291,7 +293,7 @@ void main() {
       final ui.Image source = await leftRedRightBlue();
       try {
         await expectLater(
-          renderEditedPng(source, const <WallpaperFilter>[], WallpaperAdjustments.none, crop: spec(41, 20)),
+          renderEdited(source, const <WallpaperFilter>[], WallpaperAdjustments.none, crop: spec(41, 20)),
           throwsStateError,
         );
       } finally {
@@ -314,13 +316,14 @@ void main() {
       final File file = File('${dir.path}/source.png');
       await file.writeAsBytes(pngBytes.buffer.asUint8List());
 
-      final Uint8List png = await renderEditedFile(
+      final EncodedImage encoded = await renderEditedFile(
         file.path,
         stack: const <WallpaperFilter>[],
         adjustments: WallpaperAdjustments.none,
         crop: spec(30, 60).withPreset(CropPreset.free).resized(CropCorner.bottomRight, 0, -30),
+        lossless: true,
       );
-      final _Decoded out = await decodePng(png);
+      final _Decoded out = await decodePng(encoded.bytes);
       expect((out.width, out.height), (30, 30));
       expectRed(rgbaAt(out, 15, 15));
     });

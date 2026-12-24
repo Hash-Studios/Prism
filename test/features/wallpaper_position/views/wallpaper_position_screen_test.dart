@@ -42,7 +42,12 @@ class _Repository implements WallpaperPositionRepository {
   }
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize) async {
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  }) async {
     renders.add(placement);
     final ByteData data = (await source.image.toByteData(format: ui.ImageByteFormat.png))!;
     return File('${directory.path}/placement.png')..writeAsBytesSync(data.buffer.asUint8List());

@@ -167,12 +167,13 @@ void main() {
 
     await tester.runAsync(() async {
       Future<_Pixels> export(CropSpec crop) async => _decode(
-        await renderEditedFile(
+        (await renderEditedFile(
           source.path,
           stack: const <WallpaperFilter>[],
           adjustments: WallpaperAdjustments.none,
           crop: crop,
-        ),
+          lossless: true,
+        )).bytes,
       );
       final _Pixels uncropped = await export(initial);
       expect((uncropped.width, uncropped.height), (40, 80));

@@ -12,6 +12,8 @@ import 'package:flutter_cache_manager/file.dart' as cache_file;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../support/fake_jpeg_compressor.dart';
+
 class _MockCacheManager extends Mock implements BaseCacheManager {}
 
 class _PartialWriteFile extends Fake implements File {
@@ -114,7 +116,7 @@ void main() {
       final ui.Image source = await _redAndBlue();
       final List<Color> pixels;
       try {
-        pixels = await _pixels(await renderTintedPng(source, _green));
+        pixels = await _pixels((await renderTinted(source, _green, lossless: true)).bytes);
       } finally {
         source.dispose();
       }
@@ -191,6 +193,22 @@ void main() {
         expect(again, first);
         expect(other, isNot(first));
         expect(Directory('${directory.path}/prism_tint').listSync(), hasLength(2));
+      });
+    });
+
+    testWidgets('a tint made to set the wall is a JPEG and is never reused for a file the user keeps', (tester) async {
+      await tester.runAsync(() async {
+        final FakeJpegCompressor compressor = FakeJpegCompressor.install();
+        source.writeAsBytesSync(await _redAndBluePng());
+
+        final String set = await renderTintedWallpaper(source: source.path, tint: _green);
+        final String kept = await renderTintedWallpaper(source: source.path, tint: _green, lossless: true);
+
+        expect(set, endsWith('.jpg'));
+        expect(File(set).readAsBytesSync(), FakeJpegCompressor.jpeg);
+        expect(kept, endsWith('.png'));
+        expect((await _pixels(await File(kept).readAsBytes())).map(_hue), everyElement(closeTo(120, 10)));
+        expect(compressor.calls, hasLength(1));
       });
     });
 

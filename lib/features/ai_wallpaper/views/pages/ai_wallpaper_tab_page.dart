@@ -1232,7 +1232,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       if (!ownsSession()) return;
       // A readability fix saves a new copy at screen size. The AI original stays as it is.
       if (fixes.isNotEmpty) {
-        fixed = await PlacedWallpaper.render(localFile.path, WallpaperPlacement(fixes: fixes), screenPixels);
+        fixed = await PlacedWallpaper.render(
+          localFile.path,
+          WallpaperPlacement(fixes: fixes),
+          screenPixels,
+          lossless: true,
+        );
         if (!ownsSession()) return;
       }
       final request = DownloadRequest(

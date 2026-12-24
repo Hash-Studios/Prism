@@ -52,19 +52,24 @@ class PlacedWallpaper extends StudioResult {
   const PlacedWallpaper({required this.path, required this.placement, this.fromStudio = true});
 
   /// Renders the wall at [url] as [placement] says, at [outputSize] pixels, through the studio render. Readability
-  /// fixes use it, so a fix changes only this new file and never [url].
-  static Future<PlacedWallpaper> render(String url, WallpaperPlacement placement, Size outputSize) async {
+  /// fixes use it, so a fix changes only this new file and never [url]. A file the user keeps is [lossless].
+  static Future<PlacedWallpaper> render(
+    String url,
+    WallpaperPlacement placement,
+    Size outputSize, {
+    bool lossless = false,
+  }) async {
     final WallpaperPositionRepository repository = getIt<WallpaperPositionRepository>();
     final PlacementSource source = await repository.load(url);
     try {
-      final File file = await repository.render(source, placement, outputSize);
+      final File file = await repository.render(source, placement, outputSize, lossless: lossless);
       return PlacedWallpaper(path: file.path, placement: placement, fromStudio: false);
     } finally {
       source.image.dispose();
     }
   }
 
-  /// A PNG in a temporary folder of its own. [discard] deletes it.
+  /// An image in a temporary folder of its own. [discard] deletes it.
   final String path;
   final WallpaperPlacement placement;
 

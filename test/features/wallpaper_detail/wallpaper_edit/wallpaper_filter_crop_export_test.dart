@@ -7,6 +7,7 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_filter_screen.dart';
@@ -348,10 +349,20 @@ void main() {
       WallpaperFilterScreen.renderFile = originalRender;
       WallpaperFilterScreen.exportTimeLimit = originalLimit;
     });
-    final Completer<Uint8List> lateRender = Completer<Uint8List>();
+    final Completer<EncodedImage> lateRender = Completer<EncodedImage>();
     int renderCalls = 0;
+    bool? renderedLossless;
     WallpaperFilterScreen.renderFile =
-        (path, {required stack, required adjustments, crop, previewPixelShortSide, deviceLongSidePx = 0}) {
+        (
+          path, {
+          required stack,
+          required adjustments,
+          crop,
+          previewPixelShortSide,
+          deviceLongSidePx = 0,
+          bool lossless = false,
+        }) {
+          renderedLossless = lossless;
           renderCalls++;
           return lateRender.future;
         };
@@ -374,7 +385,8 @@ void main() {
     expect(renderCalls, 1);
     expect(tester.widget<IconButton>(_downloadButton()).onPressed, isNull);
 
-    lateRender.complete((await tester.runAsync(_sourcePng))!);
+    expect(renderedLossless, isTrue, reason: 'a saved edit stays a PNG');
+    lateRender.complete((bytes: (await tester.runAsync(_sourcePng))!, extension: 'png'));
     await waitForRealIo(
       tester,
       () => _downloadButton().evaluate().isNotEmpty && tester.widget<IconButton>(_downloadButton()).onPressed != null,

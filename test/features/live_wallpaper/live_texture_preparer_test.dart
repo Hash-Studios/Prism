@@ -4,17 +4,14 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/features/live_wallpaper/data/live_texture_preparer.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_apply_outcome.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/fake_jpeg_compressor.dart';
 import '../../support/offline_asset_fixture.dart';
-
-class _MockImageCompress extends Mock implements FlutterImageCompressPlatform {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() => registerFallbackValue(Uint8List(0)));
 
   test('downloads the wallpaper through the full-size image cache', () async {
     final OfflineAssetFixture fixture = await OfflineAssetFixture.create(cacheMissByDefault: true);
@@ -60,13 +57,7 @@ void main() {
     final File depth = await fixture.createImage('broken-depth.png');
     await depth.writeAsBytes(Uint8List.fromList(<int>[1, 2, 3]));
     fixture.mapSource('https://example.com/broken-depth.png', depth);
-    final FlutterImageCompressPlatform originalCompress = FlutterImageCompressPlatform.instance;
-    final compress = _MockImageCompress();
-    FlutterImageCompressPlatform.instance = compress;
-    addTearDown(() => FlutterImageCompressPlatform.instance = originalCompress);
-    when(() => compress.compressWithList(any(), minWidth: 2, minHeight: 4, quality: 90)).thenAnswer((_) async {
-      return Uint8List.fromList(<int>[255, 216, 255, 217]);
-    });
+    FakeJpegCompressor.install();
 
     await expectLater(
       const LiveTexturePreparer().prepareWithDepth(
@@ -89,8 +80,7 @@ void main() {
       final OfflineAssetFixture fixture = await OfflineAssetFixture.create(cacheMissByDefault: true);
       fixture.install(immediateResolver: true);
       addTearDown(fixture.dispose);
-      final originalCompress = FlutterImageCompressPlatform.instance;
-      addTearDown(() => FlutterImageCompressPlatform.instance = originalCompress);
+      final FakeJpegCompressor compressor = FakeJpegCompressor.install();
       final recorder = ui.PictureRecorder();
       ui.Canvas(recorder).drawPaint(ui.Paint());
       final picture = recorder.endRecording();
@@ -101,22 +91,15 @@ void main() {
       final File source = await fixture.createImage('source.png');
       await source.writeAsBytes(data.buffer.asUint8List());
       fixture.mapSource('https://example.com/a.png', source);
-      final compressed = Uint8List.fromList(<int>[255, 216, 255, 217]);
-      final compress = _MockImageCompress();
-      FlutterImageCompressPlatform.instance = compress;
-      when(() => compress.compressWithList(any(), minWidth: 2, minHeight: 4, quality: 90)).thenAnswer((call) async {
-        final codec = await ui.instantiateImageCodec(call.positionalArguments.first as Uint8List);
-        final cropped = (await codec.getNextFrame()).image;
-        expect((cropped.width, cropped.height), (2, 4));
-        cropped.dispose();
-        codec.dispose();
-        return compressed;
-      });
-
       final String path = await const LiveTexturePreparer().prepare('https://example.com/a.png', 0.5);
 
       expect(path, '${fixture.directory.path}/live_wallpaper_texture.jpg');
-      expect(await File(path).readAsBytes(), compressed);
+      expect(await File(path).readAsBytes(), FakeJpegCompressor.jpeg);
+      final call = compressor.calls.single;
+      expect((call.minWidth, call.minHeight, call.quality), (2, 4, 90));
+      final ui.Image cropped = await _decode(call.bitmap);
+      expect((cropped.width, cropped.height), (2, 4));
+      cropped.dispose();
     });
   });
 
@@ -132,22 +115,12 @@ void main() {
       await source.writeAsBytes(await _horizontalEdgePng(width: sourceWidth, height: sourceHeight, edgeY: 1299.5));
       fixture.mapSource('https://example.com/odd-dimensions.png', source);
 
-      final Uint8List compressed = Uint8List.fromList(<int>[255, 216, 255, 217]);
-      final compress = _MockImageCompress();
-      final FlutterImageCompressPlatform originalCompress = FlutterImageCompressPlatform.instance;
-      FlutterImageCompressPlatform.instance = compress;
-      addTearDown(() => FlutterImageCompressPlatform.instance = originalCompress);
-      Uint8List? preparedPng;
-      when(() => compress.compressWithList(any(), minWidth: 1200, minHeight: 2400, quality: 90)).thenAnswer((
-        call,
-      ) async {
-        preparedPng = Uint8List.fromList(call.positionalArguments.first as Uint8List);
-        return compressed;
-      });
+      final FakeJpegCompressor compressor = FakeJpegCompressor.install();
 
       await const LiveTexturePreparer().prepare('https://example.com/odd-dimensions.png', aspect);
 
-      final ui.Image actual = await _decode(preparedPng!);
+      final ui.Image actual = await _decode(compressor.calls.single.bitmap);
+      expect((actual.width, actual.height), (1200, 2400));
       final ByteData actualPixel = (await actual.toByteData())!;
       expect(actualPixel.getUint8(600 * 4), 127);
       actual.dispose();
@@ -159,26 +132,13 @@ void main() {
       final OfflineAssetFixture fixture = await OfflineAssetFixture.create(cacheMissByDefault: true);
       fixture.install(immediateResolver: true);
       addTearDown(fixture.dispose);
-      final originalCompress = FlutterImageCompressPlatform.instance;
-      addTearDown(() => FlutterImageCompressPlatform.instance = originalCompress);
       final File photo = await fixture.createImage('photo.png');
       await photo.writeAsBytes(await _splitPng(width: 300, height: 200, whiteWidth: 120));
       fixture.mapSource('https://example.com/photo.png', photo);
       final File depth = await fixture.createImage('depth.png');
       await depth.writeAsBytes(await _splitPng(width: 150, height: 100, whiteWidth: 60));
       fixture.mapSource('https://example.com/depth.png', depth);
-      final compressed = Uint8List.fromList(<int>[255, 216, 255, 217]);
-      final List<Uint8List> compressInputs = <Uint8List>[];
-      final compress = _MockImageCompress();
-      FlutterImageCompressPlatform.instance = compress;
-      when(() => compress.compressWithList(any(), minWidth: 100, minHeight: 200, quality: 90)).thenAnswer((call) async {
-        compressInputs.add(call.positionalArguments.first as Uint8List);
-        return compressed;
-      });
-      when(() => compress.compressWithList(any(), minWidth: 50, minHeight: 100, quality: 90)).thenAnswer((call) async {
-        compressInputs.add(call.positionalArguments.first as Uint8List);
-        return compressed;
-      });
+      final FakeJpegCompressor compressor = FakeJpegCompressor.install();
 
       final ({String photo, String depth}) paths = await const LiveTexturePreparer().prepareWithDepth(
         'https://example.com/photo.png',
@@ -187,9 +147,9 @@ void main() {
       );
 
       expect(paths.photo, isNot(paths.depth));
-      expect(compressInputs, hasLength(2));
-      final ui.Image photoImage = await _decode(compressInputs[0]);
-      final ui.Image depthImage = await _decode(compressInputs[1]);
+      expect(compressor.calls, hasLength(2));
+      final ui.Image photoImage = await _decode(compressor.calls[0].bitmap);
+      final ui.Image depthImage = await _decode(compressor.calls[1].bitmap);
       expect((photoImage.width, photoImage.height), (100, 200));
       expect((depthImage.width, depthImage.height), (50, 100));
       expect(await _redAt(photoImage, 0.1), 255);
@@ -235,8 +195,8 @@ Future<Uint8List> _splitPng({required int width, required int height, required i
   return data.buffer.asUint8List();
 }
 
-Future<ui.Image> _decode(Uint8List png) async {
-  final ui.Codec codec = await ui.instantiateImageCodec(png);
+Future<ui.Image> _decode(Uint8List bytes) async {
+  final ui.Codec codec = await ui.instantiateImageCodec(bytes);
   final ui.Image image = (await codec.getNextFrame()).image;
   codec.dispose();
   return image;

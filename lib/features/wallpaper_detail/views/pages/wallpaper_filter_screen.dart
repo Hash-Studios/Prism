@@ -17,6 +17,7 @@ import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/platform/wallpaper_set_feedback.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
@@ -48,13 +49,14 @@ class WallpaperFilterScreen extends StatefulWidget {
 
   /// Renders the export. Tests replace it.
   @visibleForTesting
-  static Future<Uint8List> Function(
+  static Future<EncodedImage> Function(
     String path, {
     required List<WallpaperFilter> stack,
     required WallpaperAdjustments adjustments,
     CropSpec? crop,
     double? previewPixelShortSide,
     double deviceLongSidePx,
+    bool lossless,
   })
   renderFile = renderEditedFile;
 
@@ -98,7 +100,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   String? _completedAction;
   bool _premiumFilterUnlockedForSession = false;
   double? _previewPixelsPerSourcePixel;
-  Future<Uint8List>? _pendingRender;
+  Future<EncodedImage>? _pendingRender;
 
   @override
   void dispose() {
@@ -268,9 +270,10 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     analytics.track(WallpaperCropAppliedEvent(preset: crop.preset, adjusted: crop.adjusted));
   }
 
-  /// Writes the edit to a PNG in a temporary folder of its own and returns it, or the source when nothing changed.
+  /// Writes the edit to a temporary folder of its own and returns the file, or the source when nothing changed.
+  /// A file the user keeps or shares is [lossless].
   /// Throws [EditExportTimedOut] when the render runs past [WallpaperFilterScreen.exportTimeLimit].
-  Future<File> saveFilteredImage() async {
+  Future<File> saveFilteredImage({required bool lossless}) async {
     final String sourcePath = widget.filePath;
     final int sourceGeneration = _sourceLoadGeneration;
     bool sourceIsCurrent() => mounted && sourceGeneration == _sourceLoadGeneration;
@@ -282,9 +285,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     if (stack.isEmpty && adjustments.isNone && (crop == null || crop.isIdentity)) {
       return File(widget.filePath);
     }
-    Future<Uint8List>? rendering = _pendingRender;
+    Future<EncodedImage>? rendering = _pendingRender;
     if (rendering == null) {
-      final Future<Uint8List> activeRender = WallpaperFilterScreen.renderFile(
+      final Future<EncodedImage> activeRender = WallpaperFilterScreen.renderFile(
         sourcePath,
         stack: stack,
         adjustments: adjustments,
@@ -293,6 +296,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
             ? null
             : math.min(crop.outputWidth, crop.outputHeight) * pixelsPerSourcePixel,
         deviceLongSidePx: screenPixels.longestSide,
+        lossless: lossless,
       );
       rendering = activeRender;
       _pendingRender = activeRender;
@@ -303,8 +307,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       );
     }
-    final Future<Uint8List> activeRender = rendering;
-    final Uint8List png = await withExportTimeLimit(activeRender, limit: WallpaperFilterScreen.exportTimeLimit);
+    final Future<EncodedImage> activeRender = rendering;
+    final EncodedImage encoded = await withExportTimeLimit(activeRender, limit: WallpaperFilterScreen.exportTimeLimit);
     if (!sourceIsCurrent()) {
       throw StateError('Wallpaper editor closed before export completed');
     }
@@ -318,9 +322,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       await exportDirectory.delete(recursive: true);
       throw StateError('Wallpaper editor closed before export completed');
     }
-    final File file = File('${exportDirectory.path}/edited.png');
+    final File file = File('${exportDirectory.path}/edited.${encoded.extension}');
     try {
-      await file.writeAsBytes(png);
+      await file.writeAsBytes(encoded.bytes);
     } catch (_) {
       await _deleteEditedFile(file);
       rethrow;
@@ -332,7 +336,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     return file;
   }
 
-  void _finishPendingRender(Future<Uint8List> rendering) {
+  void _finishPendingRender(Future<EncodedImage> rendering) {
     if (!identical(_pendingRender, rendering)) return;
     _pendingRender = null;
     if (mounted) setState(() {});
@@ -512,7 +516,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: true);
       if (!mounted ||
           _sourceLoadGeneration != sourceGeneration ||
           !app_state.prismUser.loggedIn ||
@@ -628,7 +632,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: false);
     } on EditExportTimedOut {
       unawaited(
         analytics.track(
@@ -764,7 +768,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: true);
       if (!mounted ||
           _sourceLoadGeneration != sourceGeneration ||
           !app_state.prismUser.loggedIn ||

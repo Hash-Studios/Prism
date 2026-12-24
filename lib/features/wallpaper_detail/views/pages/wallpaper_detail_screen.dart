@@ -3276,15 +3276,21 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     Future<String> Function(String)? prepareAuthorized;
     DownloadVariant? variant;
     if (desktop == null && tint != null) {
-      prepareAuthorized = (authorized) => renderTintedWallpaper(
-        source: authorized,
+      Future<String> renderTint(String from, {required bool lossless}) => renderTintedWallpaper(
+        source: from,
         tint: tint,
         deviceLongSidePx: deviceLongSidePx,
+        lossless: lossless,
         wallpaperId: entity.id,
         wallpaperSource: entity.source,
       );
-      prepareSource = () => prepareAuthorized!(source);
-      variant = DownloadVariant(key: _tintKey(tint), prepare: prepareSource, prepareAuthorized: prepareAuthorized);
+      prepareAuthorized = (authorized) => renderTint(authorized, lossless: false);
+      prepareSource = () => renderTint(source, lossless: false);
+      variant = DownloadVariant(
+        key: _tintKey(tint),
+        prepare: () => renderTint(source, lossless: true),
+        prepareAuthorized: (authorized) => renderTint(authorized, lossless: true),
+      );
     } else if (localFile != null) {
       final String? savedKey = _savedTintKeyOf(localFile.path);
       if (savedKey != null) variant = DownloadVariant(key: savedKey, prepare: () async => localFile.path);
@@ -3294,7 +3300,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       if (fixes.isEmpty || desktop != null) return variant;
       final Size screenPixels = _screenPixels(context);
       final WallpaperPlacement placement = WallpaperPlacement(fixes: fixes);
-      Future<String> fix(String path) async => (await PlacedWallpaper.render(path, placement, screenPixels)).path;
+      Future<String> fix(String path) async =>
+          (await PlacedWallpaper.render(path, placement, screenPixels, lossless: true)).path;
       // Deletes only the folder of the copy [fix] rendered, never the source or a tinted copy.
       Future<void> discard(String rendered) => PlacedWallpaper(path: rendered, placement: placement).discard();
 
@@ -3529,8 +3536,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       url: source,
                       wallpaperId: entity.id,
                       wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
-                      prepareSource: prepareSource ?? localSource,
-                      prepareAuthorized: prepareAuthorized,
+                      // The editor can save its source as it is, so it gets the lossless copy.
+                      prepareSource: variant?.prepare ?? localSource,
+                      prepareAuthorized: variant?.prepareAuthorized,
                       onEditTapped: () => _didEdit = true,
                     ),
                   ),
