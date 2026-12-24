@@ -275,6 +275,8 @@ void main() {
       MethodCall call,
     ) async {
       if (call.method == 'logOut') return _customerInfo();
+      // The purchases singleton outlives a test, so a test after a sign-out logs in again.
+      if (call.method == 'logIn') return <String, Object?>{'customerInfo': _customerInfo(), 'created': false};
       if (call.method != 'getCustomerInfo') return null;
       customerInfoStarted.complete();
       return delayCustomerInfo ? customerInfoGate.future : _customerInfo();
@@ -592,14 +594,54 @@ void main() {
   });
 
   test('a late first username does not replace one the user chose', () async {
-    app_state.prismUser = profileUser(username: '');
+    app_state.prismUser = profileUser();
+    final Completer<void> started = Completer<void>();
     final Completer<Object?> claim = Completer<Object?>();
-    UsernameService.instance = UsernameService(request: (_) => claim.future);
+    UsernameService.instance = UsernameService(
+      request: (_) {
+        started.complete();
+        return claim.future;
+      },
+    );
     final Future<void> retry = retryInitialUsername();
+    await started.future;
     app_state.prismUser.username = 'Chosen';
     claim.complete(<String, Object?>{'username': 'Server'});
     await retry;
     expect(app_state.prismUser.username, 'Chosen');
+  });
+
+  test('a retry keeps the username the profile got on another device', () async {
+    app_state.prismUser = profileUser();
+    firestore.docs[FirebaseCollections.usersV2]!['u1']!['username'] = 'Elsewhere';
+    int claims = 0;
+    UsernameService.instance = UsernameService(
+      request: (_) async {
+        claims++;
+        return <String, Object?>{'username': 'User_u1'};
+      },
+    );
+    await retryInitialUsername();
+    expect(app_state.prismUser.username, 'Elsewhere');
+    expect(claims, 0);
+  });
+
+  test('a retry that outlives its session does not ask for a name for the next account', () async {
+    app_state.prismUser = profileUser();
+    firestore.readGate = Completer<void>();
+    int claims = 0;
+    UsernameService.instance = UsernameService(
+      request: (_) async {
+        claims++;
+        return <String, Object?>{'username': 'Wrong'};
+      },
+    );
+    final Future<void> retry = retryInitialUsername();
+    app_state.prismUser = profileUser(id: 'other');
+    firestore.readGate!.complete();
+    await retry;
+    expect(claims, 0);
+    expect(app_state.prismUser.username, isEmpty);
   });
 
   test('an account the server refuses to name does not stay signed in', () async {
@@ -620,13 +662,13 @@ void main() {
 
   test('a server call that ends as cancelled is a failure, not a quiet cancel', () async {
     firestore.docs.clear();
-    firestore.readGate = Completer<void>()..complete();
-    firestore.writeGate.completeError(FirestoreError(code: 'cancelled', message: 'The operation was cancelled.'));
-
-    await expectLater(
+    final Future<void> rejected = expectLater(
       GoogleAuth(auth: _Auth(), googleSignIn: _GoogleSignIn(), messaging: _Messaging()).signInWithGoogle(),
       throwsA(isA<FirestoreError>()),
     );
+    await firestore.writeStarted.future;
+    firestore.writeGate.completeError(FirestoreError(code: 'cancelled', message: 'The operation was cancelled.'));
+    await rejected;
   });
 
   test('an initial claim completed after account switch cannot mutate or persist the new session', () async {

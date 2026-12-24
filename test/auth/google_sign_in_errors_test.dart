@@ -158,6 +158,16 @@ void main() {
       expect(_errorLogs(), isEmpty);
     });
 
+    test('refusing access on the web page is a quiet cancellation', () async {
+      final GoogleAuth auth = GoogleAuth(
+        auth: _Auth(webError: FirebaseAuthException(code: 'user-cancelled')),
+        googleSignIn: _noCredential(),
+      );
+
+      expect(await auth.signInWithGoogle(), SignInOutcome.cancelled);
+      expect(_errorLogs(), isEmpty);
+    });
+
     test('a missing Credential Manager provider opens Google web sign-in', () async {
       final _Auth firebase = _Auth();
       final GoogleAuth auth = GoogleAuth(
@@ -207,7 +217,11 @@ void main() {
       expect(_errorLogs().single.message, 'signInWithGoogle failed');
     });
 
-    for (final String code in <String>['network-request-failed', 'user-disabled']) {
+    for (final String code in <String>[
+      'network-request-failed',
+      'user-disabled',
+      'account-exists-with-different-credential',
+    ]) {
       test('web sign-in that fails with $code does not blame a missing account', () async {
         final GoogleAuth auth = GoogleAuth(
           auth: _Auth(webError: FirebaseAuthException(code: code)),
@@ -264,15 +278,17 @@ void main() {
       });
     }
 
-    test('web cancellation keeps the account-deletion cancellation contract', () async {
-      final user = _ReauthUser()..error = FirebaseAuthException(code: 'web-context-canceled');
+    for (final String code in <String>['web-context-canceled', 'user-cancelled']) {
+      test('web cancellation ($code) keeps the account-deletion cancellation contract', () async {
+        final user = _ReauthUser()..error = FirebaseAuthException(code: code);
 
-      await expectLater(
-        GoogleAuth(auth: _Auth()..currentUser = user, googleSignIn: _noCredential()).reauthenticateCurrentUser(),
-        throwsA(predicate<Object>(isReauthCancelled)),
-      );
-      expect(_errorLogs(), isEmpty);
-    });
+        await expectLater(
+          GoogleAuth(auth: _Auth()..currentUser = user, googleSignIn: _noCredential()).reauthenticateCurrentUser(),
+          throwsA(predicate<Object>(isReauthCancelled)),
+        );
+        expect(_errorLogs(), isEmpty);
+      });
+    }
 
     test('a different web account keeps the wrong-account message', () async {
       final user = _ReauthUser()..error = FirebaseAuthException(code: 'user-mismatch');

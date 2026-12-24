@@ -1359,10 +1359,8 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         ),
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) => previous.session.premium && !current.session.premium,
-          listener: (context, state) {
-            if (CreatorStatsEmulator.enabled || Env.localQa) return;
-            unawaited(ensureAdsSdkInitialized(isPremium: false));
-          },
+          // Pro can lapse in the middle of onboarding, so this waits like a normal start.
+          listener: (context, state) => unawaited(_startAds()),
         ),
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) =>

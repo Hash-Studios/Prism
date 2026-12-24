@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/monitoring/sentry_config.dart';
 import 'package:Prism/main.dart';
@@ -142,6 +143,13 @@ void main() {
 
     await run(onboarded: false, finished: Future<bool>.value(false));
     expect(starts, 2);
+  });
+
+  test('nothing in the app starts the consent form without the onboarding wait', () {
+    final String source = File('lib/main.dart').readAsStringSync();
+    // The declaration, and the one call that startAdsAfterOnboarding runs.
+    expect('ensureAdsSdkInitialized('.allMatches(source), hasLength(2));
+    expect(source, contains('startAds: () => ensureAdsSdkInitialized('));
   });
 
   test('shouldTriggerResumeThrottledTask blocks early resumes after boot and allows after throttle window', () {

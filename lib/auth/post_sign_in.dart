@@ -108,20 +108,32 @@ Future<void> _claimInitialUsername(String displayName, {required bool Function()
     logger.w('Initial username was not claimed.', tag: 'Auth', error: error, stackTrace: stackTrace);
     return;
   }
+  await _publishInitialUsername(claimed, isCurrent: isCurrent);
+}
+
+Future<void> _publishInitialUsername(String username, {required bool Function() isCurrent}) async {
   if (!isCurrent() || app_state.prismUser.username.isNotEmpty) return;
-  app_state.prismUser.username = claimed;
+  app_state.prismUser.username = username;
   await app_state.persistPrismUser();
 }
 
-/// Names a signed-in account whose first claim failed or never answered.
+/// Names a signed-in account whose first claim failed or never answered. A name the profile got meanwhile wins: the
+/// server replaces a name that is not in its registry, such as one an old app version wrote.
 Future<void> retryInitialUsername() async {
   final PrismUsersV2 user = app_state.prismUser;
-  if (!user.loggedIn || user.id.isEmpty || user.username.isNotEmpty) return;
+  final String userId = user.id;
+  bool isUnnamed() =>
+      app_state.prismUser.loggedIn && app_state.prismUser.id == userId && app_state.prismUser.username.isEmpty;
+  if (userId.isEmpty || !isUnnamed()) return;
   try {
-    await _claimInitialUsername(
-      user.name,
-      isCurrent: () => app_state.prismUser.loggedIn && app_state.prismUser.id == user.id,
+    final String? stored = await firestoreClient.getById<String>(
+      FirebaseCollections.usersV2,
+      userId,
+      (data, _) => data['username']?.toString().trim() ?? '',
+      sourceTag: 'auth.username_retry.find_user_doc',
     );
+    if (stored != null && stored.isNotEmpty) return await _publishInitialUsername(stored, isCurrent: isUnnamed);
+    if (isUnnamed()) await _claimInitialUsername(user.name, isCurrent: isUnnamed);
   } catch (error, stackTrace) {
     logger.w('Initial username retry failed.', tag: 'Auth', error: error, stackTrace: stackTrace);
   }

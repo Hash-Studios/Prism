@@ -9,7 +9,7 @@
 - A tab re-tap does not scroll to the top. The bottom bar sits above the tab pages, so it cannot reach their scroll controllers.
 - A short link that fails for network reasons retries once. Any other failure opens the Not found screen. The app never opens the link host in the browser.
 - Session ended: if the app starts with no Firebase user while the saved state says signed in, it resets to a guest without a sheet. If the session ends while the app runs, both platforms show the session ended sheet. Android shows it over the welcome screen.
-- First username: sign-in waits 8 s for it at most. If the claim fails or is slow, the user stays signed in with no username, and the app asks again at the next start or resume. The server also names a new account by itself. Only a refused account (`failed-precondition`, `unauthenticated`) stops sign-in.
+- First username: sign-in waits 8 s for it at most. If the claim fails or is slow, the user stays signed in with no username, and the app asks again at the next start or resume. It reads the profile first and keeps a name it finds there. The server also names a new account by itself. Only a refused account (`failed-precondition`, `unauthenticated`) stops sign-in.
 - Notification channel importance changes reach new installs only. Android keeps the importance of an existing channel.
 - Notification pre-prompt: "Not now" does not mark the prompt as done. Only one startup sheet shows per session.
 - Non-fatal handlers track `app_error`, not `AppCrashFatalEvent`.

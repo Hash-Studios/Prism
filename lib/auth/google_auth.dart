@@ -67,6 +67,9 @@ class NoGoogleAccountException implements Exception {
   String toString() => 'NoGoogleAccountException(${cause.code})';
 }
 
+/// The user closed Google's web sign-in, or refused access on its last page.
+const Set<String> _webCancelCodes = <String>{'web-context-canceled', 'user-cancelled'};
+
 bool _isConnectionError(Object error) {
   const Set<String> codes = <String>{
     'network-request-failed',
@@ -266,15 +269,11 @@ class GoogleAuth {
           GoogleAuthProvider()..setCustomParameters(<String, String>{'prompt': 'select_account'}),
         );
       } on FirebaseAuthException catch (webError) {
+        // Other codes are about the account the user picked in the browser, so "add an account" would be wrong.
+        const Set<String> webDidNotRun = <String>{'internal-error', 'web-internal-error', 'unknown'};
         final bool noAccount = error.code == GoogleSignInExceptionCode.unknownError;
-        if (!noAccount ||
-            _isSignInCancelled(webError) ||
-            _isConnectionError(webError) ||
-            webError.code == 'user-disabled' ||
-            webError.code == 'too-many-requests') {
-          rethrow;
-        }
-        throw NoGoogleAccountException(webError);
+        if (noAccount && webDidNotRun.contains(webError.code)) throw NoGoogleAccountException(webError);
+        rethrow;
       }
       // Read as Objects: a cast that throws here would skip the caller's rollback of this Firebase sign-in.
       final Object? name = credential.additionalUserInfo?.profile?['name'];
@@ -327,7 +326,7 @@ class GoogleAuth {
       return error.code == GoogleSignInExceptionCode.canceled;
     }
     if (error is FirebaseAuthException) {
-      return error.code == 'web-context-canceled';
+      return _webCancelCodes.contains(error.code);
     }
     return false;
   }
@@ -654,7 +653,7 @@ class GoogleAuth {
           GoogleAuthProvider()..setCustomParameters(<String, String>{'prompt': 'select_account'}),
         );
       } on FirebaseAuthException catch (error) {
-        if (error.code == 'web-context-canceled') {
+        if (_webCancelCodes.contains(error.code)) {
           // Account deletion recognizes the Google SDK's cancellation type.
           throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
         }
