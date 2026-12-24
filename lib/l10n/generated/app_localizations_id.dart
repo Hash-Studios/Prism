@@ -3029,7 +3029,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreReferralFriendDailyLimit =>
-      'Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mendapatkan koin Anda.';
+      'Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.';
 
   @override
   String get coreReferralFriendLimit =>

@@ -2493,23 +2493,23 @@ class CoinsService with WidgetsBindingObserver {
     int coins = 0,
   }) async {
     // Prism retries a daily limit on every sync, so say it once per account and inviter.
-    if (reason == 'referral_inviter_daily_limit') {
-      final String key = '$userId:$inviter';
-      if (_settings.get<String>(_referralWaitShownPrefKey, defaultValue: '') == key) return;
-      await _settings.set(_referralWaitShownPrefKey, key);
-    }
+    final bool isDailyLimit = reason == 'referral_inviter_daily_limit';
+    final String waitKey = '$userId:$inviter';
+    if (isDailyLimit && _settings.get<String>(_referralWaitShownPrefKey, defaultValue: '') == waitKey) return;
     final AppLocalizations l10n = await loadDeviceAppLocalizations();
     if (!_isCurrentOwner(userId, generation)) return;
     if (reason == 'confirmed') return toasts.success(l10n.coreReferralClaimed(coins));
     final String? message = switch (reason) {
       'self_referral' => l10n.coreReferralOwnLink,
       'referral_already_processed' => l10n.coreReferralAlreadyUsed,
-      'referral_caller_not_new' || 'referral_inviter_not_older' => l10n.coreReferralNewAccountsOnly,
+      'referral_caller_not_new' => l10n.coreReferralNewAccountsOnly,
+      'referral_inviter_not_older' => l10n.coreReferralFriendJoinedLater,
       'referral_inviter_lifetime_limit' => l10n.coreReferralFriendLimit,
       'referral_inviter_daily_limit' => l10n.coreReferralFriendDailyLimit,
       _ => null,
     };
     if (message != null) toasts.info(message);
+    if (isDailyLimit) await _settings.set(_referralWaitShownPrefKey, waitKey);
   }
 
   Future<CoinMutationResult> _awardFixed(

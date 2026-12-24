@@ -3050,7 +3050,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreReferralFriendDailyLimit =>
-      'Tu amigo alcanzó el límite de invitaciones de hoy. Abre Prism mañana para recibir tus monedas.';
+      'Tu amigo alcanzó el límite de invitaciones de hoy. Abre Prism mañana para intentarlo de nuevo.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Tu amigo se unió a Prism después que tú, así que esta invitación no da monedas.';
 
   @override
   String get coreReferralFriendLimit => 'Tu amigo ya usó todas sus invitaciones, así que esta no da monedas.';

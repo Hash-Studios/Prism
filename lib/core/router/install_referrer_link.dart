@@ -33,7 +33,8 @@ Uri? linkFromInstallReferrer(String referrer) {
 }
 
 /// Opens the link that led a new Android user to the Play Store. Prism opens it once. When onboarding or a restart
-/// cuts it short, the next start tries again. [hasLaunchLink] is true when a tapped link already opened the app.
+/// cuts it short, or the short link service is busy, the next start tries again. [hasLaunchLink] is true when a tapped
+/// link already opened the app.
 Future<void> openInstallReferrerLink({
   required SettingsLocalDataSource settings,
   required DeepLinkDispatcher dispatcher,
@@ -50,10 +51,22 @@ Future<void> openInstallReferrerLink({
     final Uri? link = referrer == null || hasLaunchLink() ? null : linkFromInstallReferrer(referrer);
     if (link != null) {
       final DeepLinkDispatchResult result = await dispatcher.openUri(link, source: DeepLinkSourceValue.installReferrer);
-      if (result == DeepLinkDispatchResult.cancelled) return;
+      if (result == DeepLinkDispatchResult.cancelled || result == DeepLinkDispatchResult.deferred) return;
     }
     await settings.set(_handledKey, true);
   } catch (error) {
     logger.w('Install referrer unavailable (${error.runtimeType}).');
   }
+}
+
+/// Ends the referrer when the retry of its deferred link opened in the same session. After any other result the next
+/// start asks again, and a link that is really dead ends there.
+Future<void> recordInstallReferrerRetry({
+  required SettingsLocalDataSource settings,
+  required DeepLinkSourceValue source,
+  required DeepLinkDispatchResult result,
+}) async {
+  if (source != DeepLinkSourceValue.installReferrer) return;
+  if (result != DeepLinkDispatchResult.navigated && result != DeepLinkDispatchResult.blocked) return;
+  await settings.set(_handledKey, true);
 }

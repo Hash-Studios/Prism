@@ -1176,7 +1176,17 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       retry: (String ticket) {
         final request = _shortLinkRetries.remove(ticket);
         if (request == null) return;
-        unawaited(_deepLinkDispatcher.openAction(request.$1, source: request.$2, isRetry: true));
+        unawaited(
+          _deepLinkDispatcher
+              .openAction(request.$1, source: request.$2, isRetry: true)
+              .then(
+                (result) => recordInstallReferrerRetry(
+                  settings: getIt<SettingsLocalDataSource>(),
+                  source: request.$2,
+                  result: result,
+                ),
+              ),
+        );
       },
     );
     NotificationRouteMapper.onMeasuredTap = NotificationSignals.instance.onTap;

@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
+import '../../support/in_memory_local_store.dart';
 import '../../support/test_firebase_auth.dart';
 
 class _ReminderFirestore extends CoinsTestFirestore {
@@ -293,7 +294,7 @@ void main() {
 
     for (final (String reason, String message) in <(String, String)>[
       ('referral_caller_not_new', 'Invite coins are for new accounts only.'),
-      ('referral_inviter_not_older', 'Invite coins are for new accounts only.'),
+      ('referral_inviter_not_older', 'Your friend joined Prism after you, so this invite adds no coins.'),
       ('referral_already_processed', 'This account has already used an invite.'),
       ('referral_inviter_lifetime_limit', 'Your friend has used all their invites, so this one adds no coins.'),
     ]) {
@@ -308,7 +309,7 @@ void main() {
       answer('referral_inviter_daily_limit');
       await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
       await service.processPendingReferralIfEligible();
-      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to get your coins."]);
+      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to try again."]);
     });
 
     test('your own link says so and asks no server', () async {
@@ -429,9 +430,40 @@ void main() {
       expect(claimedInviters, <String>['inviterA', 'inviterB']);
       expect(service.pendingReferralInviterId, isNull);
       expect(messages, <String>[
-        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
         'Your invite added 100 coins.',
       ]);
+    });
+
+    test('a daily limit notice that an account switch hid is shown when the person comes back', () async {
+      final SettingsLocalDataSource original = getIt<SettingsLocalDataSource>();
+      final store = _ReadHookStore();
+      getIt.unregister<SettingsLocalDataSource>();
+      getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(store));
+      addTearDown(() {
+        getIt.unregister<SettingsLocalDataSource>();
+        getIt.registerSingleton<SettingsLocalDataSource>(original);
+      });
+      void signIn(String uid) {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = uid
+          ..loggedIn = true;
+        TestFirebaseAuth.instance.uid = uid;
+      }
+
+      answer('referral_inviter_daily_limit');
+      store.onRead = (key) {
+        if (key.contains('referralWaitShownFor')) signIn('userB');
+      };
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(app_state.prismUser.id, 'userB');
+      expect(messages, isEmpty);
+
+      store.onRead = null;
+      signIn(backend.userId);
+      service.resetSession();
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to try again."]);
     });
 
     test('daily limit notice is scoped per account so a new account on the same device still sees it', () async {
@@ -446,8 +478,8 @@ void main() {
 
       await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
       expect(messages, <String>[
-        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
-        "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
       ]);
     });
   });
@@ -1165,4 +1197,14 @@ void main() {
       expect(stored(), isEmpty);
     });
   });
+}
+
+class _ReadHookStore extends InMemoryLocalStore {
+  void Function(String key)? onRead;
+
+  @override
+  Object? get(String key) {
+    onRead?.call(key);
+    return super.get(key);
+  }
 }

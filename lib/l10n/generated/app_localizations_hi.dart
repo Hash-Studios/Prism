@@ -3028,7 +3028,11 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreReferralFriendDailyLimit =>
-      'आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। अपने कॉइन पाने के लिए कल Prism खोलें।';
+      'आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। फिर से कोशिश करने के लिए कल Prism खोलें।';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'आपके दोस्त आपके बाद Prism से जुड़े, इसलिए इस निमंत्रण से कॉइन नहीं मिलेंगे।';
 
   @override
   String get coreReferralFriendLimit =>

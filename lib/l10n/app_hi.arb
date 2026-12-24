@@ -3063,9 +3063,13 @@
       }
     }
   },
-  "coreReferralFriendDailyLimit": "आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। अपने कॉइन पाने के लिए कल Prism खोलें।",
+  "coreReferralFriendDailyLimit": "आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। फिर से कोशिश करने के लिए कल Prism खोलें।",
   "@coreReferralFriendDailyLimit": {
     "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendJoinedLater": "आपके दोस्त आपके बाद Prism से जुड़े, इसलिए इस निमंत्रण से कॉइन नहीं मिलेंगे।",
+  "@coreReferralFriendJoinedLater": {
+    "description": "Toast when the inviter joined Prism after the invited person."
   },
   "coreReferralFriendLimit": "आपके दोस्त के सभी निमंत्रण इस्तेमाल हो चुके हैं, इसलिए इससे कॉइन नहीं मिलेंगे।",
   "@coreReferralFriendLimit": {

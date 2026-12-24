@@ -3058,7 +3058,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get coreReferralFriendDailyLimit =>
-      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para receber suas moedas.';
+      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para tentar de novo.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Seu amigo entrou no Prism depois de você, então este convite não dá moedas.';
 
   @override
   String get coreReferralFriendLimit => 'Seu amigo já usou todos os convites, então este não dá moedas.';
@@ -19821,7 +19825,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreReferralFriendDailyLimit =>
-      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para receber suas moedas.';
+      'Seu amigo atingiu o limite de convites de hoje. Abra o Prism amanhã para tentar de novo.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Seu amigo entrou no Prism depois de você, então este convite não dá moedas.';
 
   @override
   String get coreReferralFriendLimit => 'Seu amigo já usou todos os convites, então este não dá moedas.';

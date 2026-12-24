@@ -110,6 +110,32 @@ void main() {
       expect(dispatcher.opened, hasLength(2));
     });
 
+    test('a short link that waits for the service opens on the next start', () async {
+      dispatcher.result = DeepLinkDispatchResult.deferred;
+      await start();
+      dispatcher.result = DeepLinkDispatchResult.navigated;
+      await start();
+      await start();
+      expect(dispatcher.opened, hasLength(2));
+    });
+
+    for (final (DeepLinkDispatchResult retry, DeepLinkSourceValue source, int opens)
+        in <(DeepLinkDispatchResult, DeepLinkSourceValue, int)>[
+          (DeepLinkDispatchResult.navigated, DeepLinkSourceValue.installReferrer, 1),
+          (DeepLinkDispatchResult.blocked, DeepLinkSourceValue.installReferrer, 1),
+          (DeepLinkDispatchResult.failure, DeepLinkSourceValue.installReferrer, 2),
+          (DeepLinkDispatchResult.cancelled, DeepLinkSourceValue.installReferrer, 2),
+          (DeepLinkDispatchResult.navigated, DeepLinkSourceValue.appLinks, 2),
+        ]) {
+      test('a deferred link whose ${source.name} retry ends as ${retry.name} opens $opens times', () async {
+        dispatcher.result = DeepLinkDispatchResult.deferred;
+        await start();
+        await recordInstallReferrerRetry(settings: settings, source: source, result: retry);
+        await start();
+        expect(dispatcher.opened, hasLength(opens));
+      });
+    }
+
     test('Play that does not answer is asked again next time', () async {
       answer = () async => throw PlatformException(code: 'REFERRER_UNAVAILABLE');
       await start();

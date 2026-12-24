@@ -5280,8 +5280,14 @@ abstract class AppLocalizations {
   /// Toast when the inviter reached the daily invite limit. The app tries again later.
   ///
   /// In en, this message translates to:
-  /// **'Your friend reached today\'s invite limit. Open Prism tomorrow to get your coins.'**
+  /// **'Your friend reached today\'s invite limit. Open Prism tomorrow to try again.'**
   String get coreReferralFriendDailyLimit;
+
+  /// Toast when the inviter joined Prism after the invited person.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend joined Prism after you, so this invite adds no coins.'**
+  String get coreReferralFriendJoinedLater;
 
   /// Toast when the inviter reached the total invite limit.
   ///

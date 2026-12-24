@@ -3049,9 +3049,13 @@
       }
     }
   },
-  "coreReferralFriendDailyLimit": "Your friend reached today's invite limit. Open Prism tomorrow to get your coins.",
+  "coreReferralFriendDailyLimit": "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
   "@coreReferralFriendDailyLimit": {
     "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendJoinedLater": "Your friend joined Prism after you, so this invite adds no coins.",
+  "@coreReferralFriendJoinedLater": {
+    "description": "Toast when the inviter joined Prism after the invited person."
   },
   "coreReferralFriendLimit": "Your friend has used all their invites, so this one adds no coins.",
   "@coreReferralFriendLimit": {
