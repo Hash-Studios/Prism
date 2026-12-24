@@ -88,13 +88,21 @@ class _FavouriteGridState extends State<FavouriteGrid> {
 
   /// A guest closes the sign-in banner once per app session.
   static bool _guestBannerDismissed = false;
+  Future<void>? _favouritesLoad;
 
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController(text: context.read<FavouriteWallsBloc>().state.query);
     _contentLoadTracker.start();
-    unawaited(context.favouriteWallsAdapter(listen: false).getDataBase());
+    _loadFavourites();
+  }
+
+  void _loadFavourites() {
+    if (!mounted) return;
+    _favouritesLoad ??= context.favouriteWallsAdapter(listen: false).getDataBase().whenComplete(() {
+      _favouritesLoad = null;
+    });
   }
 
   @override
@@ -185,7 +193,12 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     await _removeWalls(walls);
   }
 
-  void _showUndo(ScaffoldMessengerState messenger, String message, Future<bool> Function() undo) {
+  void _showUndo(
+    ScaffoldMessengerState messenger,
+    String message,
+    Future<bool> Function() undo, {
+    required String ownerUserId,
+  }) {
     final AppLocalizations l10n = context.l10n;
     messenger
       ..hideCurrentSnackBar()
@@ -195,6 +208,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           action: SnackBarAction(
             label: l10n.notifUndo,
             onPressed: () async {
+              if (app_state.prismUser.id != ownerUserId) return;
               unawaited(analytics.track(const FavouritesActionEvent(action: 'undo_tapped')));
               if (!await undo()) toasts.error(l10n.wallpaperFavouriteRestoreError);
             },
@@ -204,6 +218,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   }
 
   Future<void> _removeWalls(List<FavouriteWallEntity> walls, {bool playTapHaptic = true}) async {
+    final String userId = app_state.prismUser.id;
     final FavouriteWallsAdapter adapter = context.favouriteWallsAdapter(listen: false);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final AppLocalizations l10n = context.l10n;
@@ -215,11 +230,12 @@ class _FavouriteGridState extends State<FavouriteGrid> {
     }
     unawaited(analytics.track(FavouritesActionEvent(action: 'bulk_removed', count: walls.length)));
     _exitSelection();
-    if (!mounted) return;
+    if (!mounted || app_state.prismUser.id != userId) return;
     _showUndo(
       messenger,
       walls.length == 1 ? l10n.wallpaperFavouriteRemovedOne : l10n.wallpaperFavouriteRemovedMany(walls.length),
       () => adapter.restoreWalls(walls),
+      ownerUserId: userId,
     );
   }
 
@@ -254,11 +270,12 @@ class _FavouriteGridState extends State<FavouriteGrid> {
       return;
     }
     unawaited(analytics.track(FavouritesActionEvent(action: 'clear_all_confirmed', count: before.length)));
-    if (!mounted) return;
+    if (!mounted || app_state.prismUser.id != userId) return;
     _showUndo(
       messenger,
       before.length == 1 ? l10n.wallpaperFavouriteClearedOne : l10n.wallpaperFavouriteClearedMany(before.length),
       () => adapter.restoreWalls(before),
+      ownerUserId: userId,
     );
   }
 
@@ -311,7 +328,12 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
                 onPressed: () async {
-                  if (await requireSignedInAction(context) && mounted) setState(() {});
+                  final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+                  if (await requireSignedInAction(context) && mounted) {
+                    messenger?.hideCurrentSnackBar();
+                    _loadFavourites();
+                    setState(() {});
+                  }
                 },
               ),
               PrismIconButton(
@@ -786,8 +808,16 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           previous.status != LoadStatus.failure && current.status == LoadStatus.failure && current.items.isNotEmpty,
       listener: (context, state) => toasts.info(context.l10n.wallpaperFavouriteRefreshFallback),
       builder: (context, state) {
+        final String userId = app_state.prismUser.id;
+        // Until the bloc reloads for a new account (or guest), it still holds the previous owner's items.
+        final bool otherAccount = state.userId != userId;
+        if (otherAccount || (state.status == LoadStatus.initial && userId.isNotEmpty)) {
+          scheduleMicrotask(_loadFavourites);
+        }
         final bool loaded =
-            state.status != LoadStatus.initial && (state.status != LoadStatus.loading || state.items.isNotEmpty);
+            !otherAccount &&
+            state.status != LoadStatus.initial &&
+            (state.status != LoadStatus.loading || state.items.isNotEmpty);
         if (loaded) {
           _contentLoadTracker.success(
             itemCount: state.items.length,
@@ -804,7 +834,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
             },
           );
         }
-        final bool selecting = _selecting;
+        final bool selecting = !otherAccount && _selecting;
         return PopScope(
           canPop: !selecting,
           onPopInvokedWithResult: (didPop, _) {
@@ -826,9 +856,8 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                     );
                   },
                 )
-              else ...<Widget>[
-                if (app_state.prismUser.id.isEmpty && state.items.isNotEmpty && !_guestBannerDismissed)
-                  _guestBanner(context),
+              else if (!otherAccount) ...<Widget>[
+                if (userId.isEmpty && state.items.isNotEmpty && !_guestBannerDismissed) _guestBanner(context),
                 if (state.items.isNotEmpty) _toolbar(context, state),
               ],
               Expanded(

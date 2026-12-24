@@ -16,17 +16,30 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// Shows the signed-in user's folders in a sheet. Null when the sheet closes or the account changes.
 Future<FolderEntity?> pickFolder(BuildContext context, String? current) async {
   final FoldersBloc folders = context.read<FoldersBloc>();
-  final String sheetOwnerId = app_state.prismUser.id;
-  unawaited(ensureFoldersLoaded(context));
+  String sheetOwnerId = app_state.prismUser.id;
+  Future<void>? folderLoad;
+  void loadFolders() {
+    if (!context.mounted || app_state.prismUser.id.isEmpty) return;
+    folderLoad ??= ensureFoldersLoaded(context).whenComplete(() => folderLoad = null);
+  }
+
+  loadFolders();
   final FolderEntity? picked = await showPrismSheet<FolderEntity>(
     context,
     builder: (sheetContext) => BlocBuilder<FoldersBloc, FoldersState>(
       bloc: folders,
       builder: (pickerContext, state) {
         final AppLocalizations l10n = pickerContext.l10n;
-        final bool mine = state.userId.isNotEmpty && state.userId == app_state.prismUser.id;
+        final String currentUserId = app_state.prismUser.id;
+        if (sheetOwnerId.isEmpty && currentUserId.isNotEmpty) {
+          sheetOwnerId = currentUserId;
+        }
+        final bool mine = state.userId.isNotEmpty && state.userId == currentUserId;
+        if (currentUserId.isNotEmpty && !mine) {
+          scheduleMicrotask(loadFolders);
+        }
         final Widget body = switch (state.status) {
-          _ when app_state.prismUser.id.isEmpty => SignInPrompt(feature: l10n.foldersSignInFeature),
+          _ when currentUserId.isEmpty => SignInPrompt(feature: l10n.foldersSignInFeature),
           LoadStatus.failure when mine => Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[

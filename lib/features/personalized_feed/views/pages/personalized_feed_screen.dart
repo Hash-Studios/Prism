@@ -134,6 +134,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   final ScrollController _scrollController = ScrollController();
   LatestFeedBloc? _latest;
   FollowingFeedBloc? _following;
+  String? _followingUserId;
   PopularFeedBloc? _popular;
   late final MoodsCubit _moods;
   final Set<String> _knownItemIds = <String>{};
@@ -321,9 +322,19 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   PagedFeedBloc? _chipBloc(HomeFeedChip chip) => switch (chip) {
     HomeFeedChip.forYou || HomeFeedChip.trending => null,
     HomeFeedChip.latest => _latest ??= getIt<LatestFeedBloc>()..add(const PagedFeedEvent.started()),
-    HomeFeedChip.following => _following ??= getIt<FollowingFeedBloc>()..add(const PagedFeedEvent.started()),
+    HomeFeedChip.following => _ensureFollowingBloc(),
     HomeFeedChip.popular => _popular ??= getIt<PopularFeedBloc>()..add(const PagedFeedEvent.started()),
   };
+
+  PagedFeedBloc _ensureFollowingBloc() {
+    final String userId = app_state.prismUser.id;
+    if (_following == null || _followingUserId != userId) {
+      unawaited(_following?.close());
+      _followingUserId = userId;
+      _following = getIt<FollowingFeedBloc>()..add(const PagedFeedEvent.started());
+    }
+    return _following!;
+  }
 
   AnalyticsSurfaceValue _surfaceForChip(HomeFeedChip chip) => switch (chip) {
     HomeFeedChip.forYou => AnalyticsSurfaceValue.homeWallpaperGrid,

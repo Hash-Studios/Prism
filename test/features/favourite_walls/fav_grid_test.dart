@@ -1002,6 +1002,38 @@ void main() {
       expect(find.text('Sign in to Prism'), findsOneWidget);
     });
 
+    testWidgets('signing in from the guest banner replaces guest favourites with the account list', (tester) async {
+      final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+      addTearDown(() => signedInActionSignIn = previousSignIn);
+      when(() => fetchUseCase(any())).thenAnswer((invocation) async {
+        final FetchFavouriteWallsParams params = invocation.positionalArguments.first as FetchFavouriteWallsParams;
+        if (params.userId.isEmpty) {
+          return Result.success(<FavouriteWallEntity>[prismFav('guest_1', author: 'Guest Artist')]);
+        }
+        return Result.success(<FavouriteWallEntity>[prismFav('acct_1', author: 'Account Artist')]);
+      });
+      signedInActionSignIn = (_) async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'user_1'
+          ..loggedIn = true;
+        return true;
+      };
+      createBloc();
+      await pumpGrid(tester);
+      await tester.pump();
+      await tester.pump();
+      expect(find.bySemanticsLabel('Wallpaper by Guest Artist'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.bySemanticsLabel('Wallpaper by Guest Artist'), findsNothing);
+      expect(find.bySemanticsLabel('Wallpaper by Account Artist'), findsOneWidget);
+      expect(find.text('Sign in to keep them on every device'), findsNothing);
+    });
+
     testWidgets('a guest with saved favourites sees the list and a banner that can be dismissed', (tester) async {
       when(
         () => fetchUseCase(any()),
@@ -1033,6 +1065,109 @@ void main() {
 
       expect(find.bySemanticsLabel('Wallpaper by Ada'), findsOneWidget);
       expect(find.text('Waiting to sync'), findsNothing);
+    });
+
+    testWidgets('signing in from the guest SignInPrompt loads the account list instead of spinning forever', (
+      tester,
+    ) async {
+      final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+      addTearDown(() => signedInActionSignIn = previousSignIn);
+      final Completer<Result<List<FavouriteWallEntity>>> guestGate = Completer<Result<List<FavouriteWallEntity>>>();
+      when(() => fetchUseCase(any())).thenAnswer((invocation) async {
+        final FetchFavouriteWallsParams params = invocation.positionalArguments.first as FetchFavouriteWallsParams;
+        if (params.userId.isEmpty) return guestGate.future;
+        return Result.success(<FavouriteWallEntity>[prismFav('acct_1', author: 'Account Artist')]);
+      });
+      signedInActionSignIn = (_) async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'user_1'
+          ..loggedIn = true;
+        return true;
+      };
+      createBloc();
+      await pumpGrid(tester);
+      expect(find.byType(SignInPrompt), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+      guestGate.complete(Result.success(const <FavouriteWallEntity>[]));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(SignInPrompt), findsNothing);
+      expect(find.byType(LoadingCards), findsNothing);
+      expect(find.bySemanticsLabel('Wallpaper by Account Artist'), findsOneWidget);
+    });
+
+    testWidgets('after sign-out a guest never sees the previous account favourites cached in the bloc', (tester) async {
+      final Completer<Result<List<FavouriteWallEntity>>> guestGate = Completer<Result<List<FavouriteWallEntity>>>();
+      when(() => fetchUseCase(any())).thenAnswer((invocation) async {
+        final FetchFavouriteWallsParams params = invocation.positionalArguments.first as FetchFavouriteWallsParams;
+        if (params.userId == 'prev_user') {
+          return Result.success(<FavouriteWallEntity>[prismFav('secret_1', author: 'Previous Owner')]);
+        }
+        return guestGate.future;
+      });
+      createBloc();
+      bloc.add(const FavouriteWallsEvent.started(userId: 'prev_user'));
+      await tester.pump();
+      expect(bloc.state.userId, 'prev_user');
+      expect(bloc.state.items, hasLength(1));
+
+      await pumpGrid(tester);
+
+      expect(find.bySemanticsLabel('Wallpaper by Previous Owner'), findsNothing);
+      expect(find.byType(LoadingCards), findsOneWidget);
+
+      guestGate.complete(Result.success(const <FavouriteWallEntity>[]));
+      await tester.pump();
+      await tester.pump();
+      expect(find.bySemanticsLabel('Wallpaper by Previous Owner'), findsNothing);
+    });
+
+    testWidgets('tapping Undo after signing in does not restore removed guest favourites into the new account', (
+      tester,
+    ) async {
+      final _MockClearFavouriteWallsUseCase clearUseCase = _MockClearFavouriteWallsUseCase();
+      final _MockToggleFavouriteWallUseCase toggleUseCase = _MockToggleFavouriteWallUseCase();
+      final FavouriteWallEntity guestWall = prismFav('guest_1', author: 'Guest Artist');
+      registerFallbackValue(const ClearFavouriteWallsParams(userId: '', wallIds: <String>[]));
+      registerFallbackValue(ToggleFavouriteWallParams(userId: '', wall: guestWall, currentlyFavourited: false));
+      when(() => fetchUseCase(any())).thenAnswer((invocation) async {
+        final FetchFavouriteWallsParams params = invocation.positionalArguments.first as FetchFavouriteWallsParams;
+        return Result.success(params.userId.isEmpty ? <FavouriteWallEntity>[guestWall] : const <FavouriteWallEntity>[]);
+      });
+      when(() => clearUseCase(any())).thenAnswer((_) async => Result.success(true));
+      when(() => toggleUseCase(any())).thenAnswer((_) async => Result.success(true));
+      bloc = FavouriteWallsBloc(fetchUseCase, toggleUseCase, clearUseCase, _MockSetFavouritePinUseCase());
+      addTearDown(bloc.close);
+
+      await pumpGrid(tester);
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('More favourites actions'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Clear all favourites'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(PrismButton, 'Clear all favourites'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Undo'), findsOneWidget);
+
+      // Sign in between the removal and tapping Undo.
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'user_1'
+        ..loggedIn = true;
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+      await tester.pump();
+
+      verifyNever(() => toggleUseCase(any()));
+      expect(bloc.state.items, isEmpty);
     });
   });
 
