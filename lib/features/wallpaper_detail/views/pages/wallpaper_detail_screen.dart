@@ -3928,7 +3928,12 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             canSendToComputer: !isPremiumFeedItem(entity, app_state.premiumCollections) && !wallpaper.isStreakExclusive,
           ),
         ),
-      if (showsWatchSet(entity)) padded(WatchSetRow(entity: entity)),
+      // A locked creator wall has no save of any kind. The gate also rebuilds the row when the unlock lands.
+      if (showsWatchSet(entity))
+        CreatorWallGate(
+          wall: entity is PrismFeedItem && _localFileFor(state) == null ? entity.wallpaper : null,
+          builder: (_, access) => access.locked ? const SizedBox.shrink() : padded(WatchSetRow(entity: entity)),
+        ),
       if (hideSetWallpaperUi && _liveOf(entity) != null) padded(const LiveIosNote()),
       if (_liveOf(entity) == null &&
           !hideSetWallpaperUi &&

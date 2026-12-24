@@ -48,6 +48,7 @@ import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_scr
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
+import 'package:Prism/features/watch_set/views/watch_set_row.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -753,10 +754,12 @@ void main() {
       ),
     );
     expect(find.byType(DownloadButton), findsNothing);
+    expect(find.byType(WatchSetRow, skipOffstage: false), findsNothing);
 
     CreatorWallUnlocks.instance.markUnlocked('doc-1', wallId: 'prism-1');
     await tester.pump();
     expect(tester.widget<DownloadButton>(find.byType(DownloadButton)).owned, isTrue);
+    expect(find.byType(WatchSetRow, skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('a wall in a premium collection is a premium download', (tester) async {

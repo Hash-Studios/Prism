@@ -73,7 +73,7 @@ Future<void> _openSheet(WidgetTester tester) async {
   }
 }
 
-Future<Directory> _openLoadedSheet(WidgetTester tester) async {
+Future<Directory> _openLoadedSheet(WidgetTester tester, {bool owned = false}) async {
   final Directory directory = Directory.systemTemp.createTempSync('watch_set_sheet');
   addTearDown(() => directory.deleteSync(recursive: true));
   final File preview = File('${directory.path}/preview.png');
@@ -91,6 +91,7 @@ Future<Directory> _openLoadedSheet(WidgetTester tester) async {
     link: preview.path,
     previewUrl: preview.path,
     isPremium: false,
+    owned: owned,
   );
   await tester.pumpWidget(_host((context) => showWatchSetSheet(context, wall)));
   await tester.tap(find.text('open'));
@@ -212,6 +213,13 @@ void main() {
     await tester.pump();
     expect(find.text('Which watch do you have?'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('the save button of an owned creator wall is told the wall is owned', (tester) async {
+    await getIt<SettingsLocalDataSource>().set(watchFormatSettingsKey, 'apple_46');
+    await _openLoadedSheet(tester, owned: true);
+
+    expect(tester.widget<DownloadButton>(find.byType(DownloadButton)).owned, isTrue);
   });
 
   testWidgets('a second save whose share copy fails drops the first share copy', (tester) async {

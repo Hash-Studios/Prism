@@ -1,9 +1,12 @@
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/watch_set/views/watch_set_row.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +59,37 @@ void main() {
   test('watchSetWallOf carries the desktop variant only when the wall has one', () {
     expect(watchSetWallOf(wall()).desktop?.version, 'aaaaaaaaaaaaaaaa');
     expect(watchSetWallOf(wall(hasDesktop: false)).desktop, isNull);
+  });
+
+  test('watchSetWallOf marks a priced creator wall as owned only for its maker or a buyer', () {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'maker'
+      ..loggedIn = true;
+    CreatorWallUnlocks.instance.resetSession();
+    addTearDown(() {
+      CreatorWallUnlocks.instance.resetSession();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    FeedItemEntity priced(String authorUid) => FeedItemEntity.prism(
+      id: 'p1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'p1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/p1-thumb.jpg',
+          authorUid: authorUid,
+        ),
+        firestoreDocumentId: 'doc-p1',
+        creatorPrice: 40,
+      ),
+    );
+
+    expect(watchSetWallOf(priced('maker')).owned, isTrue);
+    expect(watchSetWallOf(wall()).owned, isFalse);
+
+    CreatorWallUnlocks.instance.markUnlocked('doc-p1', wallId: 'p1');
+    expect(watchSetWallOf(priced('seller')).owned, isTrue);
   });
 
   test('showsWatchSet is true for a single wall and false for a duo wall', () {
