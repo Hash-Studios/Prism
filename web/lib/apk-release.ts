@@ -4,7 +4,7 @@ export const RELEASES_API = "https://api.github.com/repos/Hash-Studios/Prism/rel
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const LATEST_RELEASE_URL = `${GITHUB_URL}/releases/latest`;
 export const CACHE_KEY = "prism.apkRelease.v1";
-// GitHub allows 60 unauthenticated API requests an hour per IP. One per browser per hour stays far below it.
+// GitHub allows 60 unauthenticated API requests an hour per IP. One success per browser per hour stays far below it.
 export const CACHE_TTL_MS = 60 * 60 * 1000;
 
 export type ApkRelease = {
@@ -17,8 +17,13 @@ export type ApkRelease = {
   releaseUrl: string;
 };
 
-export type CachedRelease = {
+type CachedRelease = {
   fetchedAt: number;
+  status: "ready" | "missing";
+  release: ApkRelease | null;
+};
+
+export type ReleaseResult = {
   status: "ready" | "missing" | "failed";
   release: ApkRelease | null;
 };
@@ -125,15 +130,10 @@ function parseCache(value: unknown): CachedRelease | null {
   if (cached.status === "missing") {
     return cached.release === null ? { fetchedAt: cached.fetchedAt, status: "missing", release: null } : null;
   }
-  if (cached.status === "failed") {
-    return cached.release === null || isApkRelease(cached.release)
-      ? { fetchedAt: cached.fetchedAt, status: "failed", release: cached.release }
-      : null;
-  }
   return null;
 }
 
-export function readCache(): CachedRelease | null {
+function readCache(): CachedRelease | null {
   try {
     return parseCache(JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null"));
   } catch {
@@ -151,30 +151,29 @@ function fresh(entry: CachedRelease, now: number): boolean {
   return entry.fetchedAt <= now && now - entry.fetchedAt < CACHE_TTL_MS;
 }
 
-async function refresh(): Promise<CachedRelease> {
+async function refresh(): Promise<ReleaseResult> {
   const cached = readCache();
   const now = Date.now();
   if (cached && fresh(cached, now)) return cached;
 
-  // Saved before the request, so a failed or interrupted request still uses up this browser's hour.
-  const attempt: CachedRelease = { fetchedAt: now, status: "failed", release: cached?.release ?? null };
-  writeCache(attempt);
+  // Not saved, so a reload tries again. A stale release still shows while GitHub cannot be reached.
+  const failure: ReleaseResult = { status: "failed", release: cached?.release ?? null };
   try {
     const response = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
-    if (!response.ok) return attempt;
+    if (!response.ok) return failure;
     const release = pickApkRelease(await response.json());
     const result: CachedRelease = { fetchedAt: now, status: release ? "ready" : "missing", release };
     writeCache(result);
     return result;
   } catch {
-    return attempt;
+    return failure;
   }
 }
 
-let pageLoad: Promise<CachedRelease> | null = null;
+let pageLoad: Promise<ReleaseResult> | null = null;
 
-/** At most one GitHub request per browser per hour. Without storage, at most one per page load. */
-export function getApkRelease(): Promise<CachedRelease> {
+/** At most one successful GitHub request per browser per hour, and at most one request per page load. */
+export function getApkRelease(): Promise<ReleaseResult> {
   pageLoad ??= refresh();
   return pageLoad;
 }

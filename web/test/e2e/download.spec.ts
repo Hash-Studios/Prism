@@ -146,12 +146,34 @@ test("a stale cache refreshes, and survives an API failure", async ({ page }) =>
   await page.reload();
   await expect.poll(() => github.calls).toBe(2);
   await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
+  github.status = 200;
   await page.reload();
   await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
-  expect(github.calls).toBe(2);
+  await expect.poll(() => github.calls).toBe(3);
 });
 
-test("an interrupted request keeps its hourly reservation across reload", async ({ page }) => {
+test("a failed load is not remembered, so a reload gets the APK", async ({ page }) => {
+  const github: GitHubMock = { calls: 0, status: 403 };
+  await mockGitHub(page, github);
+  await page.goto("/download");
+  await expect(page.getByTestId("apk-status")).toContainText("Unable to load the latest release");
+  github.status = 200;
+  await page.reload();
+  await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
+  await expect(page.getByRole("link", { name: /^Download APK/ })).toHaveAttribute("href", APK_URL);
+});
+
+test("a failure saved by the old page does not block the APK", async ({ page }) => {
+  const github: GitHubMock = { calls: 0, status: 200 };
+  await mockGitHub(page, github);
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ fetchedAt: Date.now(), status: "failed", release: null }));
+  }, CACHE_KEY);
+  await page.goto("/download");
+  await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
+});
+
+test("a reload during a slow request asks again", async ({ page }) => {
   let calls = 0;
   let releaseResponse: (() => void) | undefined;
   const responseHeld = new Promise<void>((resolve) => { releaseResponse = resolve; });
@@ -165,8 +187,9 @@ test("an interrupted request keeps its hourly reservation across reload", async 
     await expect.poll(() => calls).toBe(1);
     await expect(page.getByTestId("apk-status")).toContainText("Checking the latest release");
     await page.reload();
-    await expect(page.getByTestId("apk-status")).toContainText("Unable to load the latest release");
-    expect(calls).toBe(1);
+    await expect.poll(() => calls).toBe(2);
+    releaseResponse?.();
+    await expect(page.getByTestId("apk-details")).toContainText("3.18.2 (359)");
   } finally {
     releaseResponse?.();
   }
@@ -182,8 +205,8 @@ test("no horizontal scroll at phone width with large text", async ({ page }) => 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
-for (const response of ["error", "empty", "malformed"] as const) {
-  test(`${response} responses keep the hourly budget across reloads and tabs`, async ({ page, context }) => {
+for (const [response, expectedCalls] of [["error", 3], ["empty", 1], ["malformed", 3]] as const) {
+  test(`${response} responses ask GitHub ${expectedCalls} times over three page loads`, async ({ page, context }) => {
     let calls = 0;
     await context.route(RELEASES_URL, (route) => {
       calls += 1;
@@ -202,7 +225,7 @@ for (const response of ["error", "empty", "malformed"] as const) {
     const second = await context.newPage();
     await second.goto("/download");
     await expect(second.getByTestId("apk-status")).not.toContainText("Checking");
-    expect(calls).toBe(1);
+    expect(calls).toBe(expectedCalls);
   });
 }
 

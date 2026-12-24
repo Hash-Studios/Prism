@@ -59,7 +59,7 @@ make public-apk TAG='v3.18.2+359'             # the same, then attach both files
 
 ## Website
 
-- The page reads no Firestore and does not call the links Worker, so the #780 catalogue read budget does not change. GitHub allows 60 unauthenticated requests an hour per IP. The page makes at most one an hour per browser (`localStorage` cache).
+- The page reads no Firestore and does not call the links Worker, so the #780 catalogue read budget does not change. GitHub allows 60 unauthenticated requests an hour per IP. When the APK is on, the page keeps a good answer for an hour per browser (`localStorage` cache). It does not keep a failure, so a reload tries again.
 
 ## Testing on a device
 
