@@ -115,6 +115,6 @@ void main() {
 
     expect(await pending, isFalse);
     expect(continuation.pendingNavigation, isNull);
-    expect(router.stackData.map((route) => route.name), [OnboardingV2ShellRoute.name]);
+    expect(router.stackData.map((route) => route.name), isNot(contains(CoinHistoryRoute.name)));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

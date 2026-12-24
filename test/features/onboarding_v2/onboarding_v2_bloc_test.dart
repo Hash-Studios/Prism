@@ -2310,102 +2310,90 @@ void main() {
     });
   });
 
-  group('guest path', () {
-    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
-    tearDown(() => debugDefaultTargetPlatformOverride = null);
+  for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
+    group('guest path on ${platform.name}', () {
+      setUp(() => debugDefaultTargetPlatformOverride = platform);
+      tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'Android rejects a direct guest event without writing completion or navigating',
-      setUp: () => debugDefaultTargetPlatformOverride = TargetPlatform.android,
-      build: buildBloc,
-      act: (bloc) => bloc.add(const OnboardingV2Event.guestBrowseStarted()),
-      expect: () => <OnboardingV2State>[],
-      verify: (bloc) {
-        expect(bloc.state.isGuest, isFalse);
-        expect(bloc.state.step, OnboardingV2Step.auth);
-        expect(bloc.state.navRequest, isNull);
-        verifyNever(() => settingsLocalDataSource.set(any(), any()));
-      },
-    );
-
-    Future<void> startAsGuest(OnboardingV2Bloc bloc) async {
-      bloc.add(const OnboardingV2Event.started());
-      await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
-      bloc.add(const OnboardingV2Event.guestBrowseStarted());
-      await bloc.stream.firstWhere((s) => s.isGuest);
-    }
-
-    void pickThree(OnboardingV2Bloc bloc) {
-      for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
-        bloc.add(OnboardingV2Event.interestToggled(interest));
+      Future<void> startAsGuest(OnboardingV2Bloc bloc) async {
+        bloc.add(const OnboardingV2Event.started());
+        await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
+        bloc.add(const OnboardingV2Event.guestBrowseStarted());
+        await bloc.stream.firstWhere((s) => s.isGuest);
       }
-    }
 
-    test('browsing without an account opens the interests step', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
+      void pickThree(OnboardingV2Bloc bloc) {
+        for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+          bloc.add(OnboardingV2Event.interestToggled(interest));
+        }
+      }
 
-      await startAsGuest(bloc);
+      test('browsing without an account opens the interests step', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
 
-      expect(bloc.state.step, OnboardingV2Step.interests);
-      expect(bloc.state.isGuest, isTrue);
+        await startAsGuest(bloc);
+
+        expect(bloc.state.step, OnboardingV2Step.interests);
+        expect(bloc.state.isGuest, isTrue);
+      });
+
+      test('confirming stores the picks on the device only and opens the dashboard', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        pickThree(bloc);
+        bloc.add(const OnboardingV2Event.interestsConfirmed());
+        final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
+
+        expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
+        verify(() => settingsLocalDataSource.set('onboarding_v2_interests', 'Nature,Anime,Minimal')).called(1);
+        verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+        verifyNever(() => saveInterestsUseCase(any()));
+        verifyNever(() => completeOnboardingUseCase(any()));
+        expect(trackedNames(), containsAll(<String>['onboarding_v2_interests_completed', 'onboarding_step_completed']));
+      });
+
+      test('skipping opens the dashboard without storing interests', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
+
+        expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
+        verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+        verifyNever(() => settingsLocalDataSource.set('onboarding_v2_interests', any()));
+      });
+
+      test('a failed local write reports the failure and stays on the step', () async {
+        when(() => settingsLocalDataSource.set('onboarding_v2_interests', any())).thenThrow(StateError('disk full'));
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        pickThree(bloc);
+        bloc.add(const OnboardingV2Event.interestsConfirmed());
+        final failed = await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.failure);
+
+        expect(failed.step, OnboardingV2Step.interests);
+        expect(failed.navRequest, isNull);
+        verifyNever(() => settingsLocalDataSource.set('onboarded_v2_new', true));
+      });
+
+      test('back returns a guest to the sign-in step and ends the guest path', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        bloc.add(const OnboardingV2Event.stepBack());
+        final back = await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.auth);
+
+        expect(back.isGuest, isFalse);
+        expect(back.navRequest, isNull);
+      });
     });
-
-    test('confirming stores the picks on the device only and opens the dashboard', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      pickThree(bloc);
-      bloc.add(const OnboardingV2Event.interestsConfirmed());
-      final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
-
-      expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
-      verify(() => settingsLocalDataSource.set('onboarding_v2_interests', 'Nature,Anime,Minimal')).called(1);
-      verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
-      verifyNever(() => saveInterestsUseCase(any()));
-      verifyNever(() => completeOnboardingUseCase(any()));
-      expect(trackedNames(), containsAll(<String>['onboarding_v2_interests_completed', 'onboarding_step_completed']));
-    });
-
-    test('skipping opens the dashboard without storing interests', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      bloc.add(const OnboardingV2Event.interestsSkipped());
-      final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
-
-      expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
-      verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
-      verifyNever(() => settingsLocalDataSource.set('onboarding_v2_interests', any()));
-    });
-
-    test('a failed local write reports the failure and stays on the step', () async {
-      when(() => settingsLocalDataSource.set('onboarding_v2_interests', any())).thenThrow(StateError('disk full'));
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      pickThree(bloc);
-      bloc.add(const OnboardingV2Event.interestsConfirmed());
-      final failed = await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.failure);
-
-      expect(failed.step, OnboardingV2Step.interests);
-      expect(failed.navRequest, isNull);
-      verifyNever(() => settingsLocalDataSource.set('onboarded_v2_new', true));
-    });
-
-    test('back returns a guest to the sign-in step and ends the guest path', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      bloc.add(const OnboardingV2Event.stepBack());
-      final back = await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.auth);
-
-      expect(back.isGuest, isFalse);
-      expect(back.navRequest, isNull);
-    });
-  });
+  }
 }
