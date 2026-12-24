@@ -362,16 +362,20 @@ export const FRANCHISES: readonly Theme[] = ["star wars", "batman", "dragon ball
   return theme;
 });
 
-/** Eve (salt 0) takes a franchise and night a normal theme. The two and the day's set theme always differ. */
+/**
+ * Eve (salt 0) takes a franchise, night any theme. The two differ from each other and from the set's theme and fallbacks.
+ * A taken theme moves the pick by 2, because a move by 1 lands on the next day's theme and runs it twice in a row. Both
+ * lists have an odd length, so steps of 2 reach every theme.
+ */
 export function stillTheme(day: string, salt: number): Theme {
   const next = (themes: readonly Theme[], start: number, taken: string[]) => {
     let offset = start;
-    while (taken.includes(rotate(themes, day, offset).name)) offset++;
+    while (taken.includes(rotate(themes, day, offset).name)) offset += 2;
     return rotate(themes, day, offset);
   };
-  const set = rotate(THEMES, day).name;
-  const franchise = next(FRANCHISES, 0, [set]);
-  return salt === 0 ? franchise : next(THEMES, 5, [set, franchise.name]);
+  const set = setThemes(day).map((theme) => theme.name);
+  const franchise = next(FRANCHISES, 0, set);
+  return salt === 0 ? franchise : next(THEMES, 5, [...set, franchise.name]);
 }
 
 /** Search pages read per theme at most. 24 walls a page, so a daily set can go months deep into a theme. */

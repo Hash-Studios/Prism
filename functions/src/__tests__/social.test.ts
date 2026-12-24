@@ -1277,14 +1277,17 @@ test("the hashtag test tags one still a day, and every still theme falls in both
   for (const [key, seen] of arms) assert.equal(seen.size, 2, key);
 });
 
-test("every day has one franchise still, and the stills and the set never share a theme", () => {
+test("every day has a franchise still, and no still shares a theme with the set, its fallbacks or the day before", () => {
   const franchises = new Set(FRANCHISES.map((theme) => theme.name));
   const count: Record<string, number> = {};
+  let before: string[] = [];
   for (let i = 0; i < 2 * THEMES.length * FRANCHISES.length; i++) {
     const day = new Date(Date.parse("2026-12-25T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
     const [eve, night] = [stillTheme(day, 0).name, stillTheme(day, 1).name];
     assert.ok(franchises.has(eve), day);
-    assert.equal(new Set([eve, night, rotate(THEMES, day).name]).size, 3, day);
+    assert.equal(new Set([eve, night, ...setThemes(day).map((theme) => theme.name)]).size, 5, day);
+    assert.ok(eve !== before[0] && night !== before[1], `${day}: a theme never runs twice in a row in one slot`);
+    before = [eve, night];
     count[eve] = (count[eve] ?? 0) + 1;
   }
   assert.ok(count["star wars"] > 1.5 * count["spider-man"], "the best franchises come more often");
