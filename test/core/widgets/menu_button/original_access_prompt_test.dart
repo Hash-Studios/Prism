@@ -17,6 +17,8 @@ import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
 import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
 import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
 import 'package:Prism/features/ads/domain/repositories/ads_repository.dart';
+import 'package:Prism/features/badges/domain/repositories/badge_repository.dart';
+import 'package:Prism/features/badges/views/widgets/badge_celebrate_sheet.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
@@ -46,7 +48,10 @@ class _LateAds extends AdsRepositoryImpl {
 }
 
 void main() {
+  final ValueNotifier<int> tab = ValueNotifier<int>(0);
+
   setUp(() {
+    tab.value = 0;
     app_state.prismUser = profileUser();
     getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
   });
@@ -61,8 +66,13 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(onPressed: action(context), child: const Text('open')),
+        // The home tabs keep a hidden tab mounted in a stack like this one.
+        body: ValueListenableBuilder<int>(
+          valueListenable: tab,
+          builder: (_, index, child) => IndexedStack(index: index, children: <Widget>[child!, const Text('next tab')]),
+          child: Builder(
+            builder: (context) => TextButton(onPressed: action(context), child: const Text('open')),
+          ),
         ),
       ),
     ),
@@ -175,6 +185,58 @@ void main() {
       await steps(tester, 6);
       expect(results.single?.requiredCoins, 10);
       expect(find.byType(PrismSheetBody), findsNothing);
+      await steps(tester, 3);
+    });
+
+    testWidgets('opening another page while the ad is confirmed stops the paid action', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      expect(results, isEmpty);
+
+      // A see-through page, as the wallpaper page is. The first page stays mounted.
+      unawaited(
+        Navigator.of(
+          tester.element(find.text('open')),
+        ).push<void>(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const Text('next page'))),
+      );
+      await tester.pump();
+      adSettled = true;
+      await steps(tester, 6);
+      expect(find.text('open'), findsOneWidget);
+      expect(results, <OriginalAccessQuote?>[null]);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+
+    testWidgets('opening another tab while the ad is confirmed stops the paid action', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      expect(results, isEmpty);
+
+      tab.value = 1;
+      await tester.pump();
+      adSettled = true;
+      await steps(tester, 6);
+      expect(find.text('open', skipOffstage: false), findsOneWidget);
+      expect(results, <OriginalAccessQuote?>[null]);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+
+    testWidgets('a badge sheet that opens by itself after the ad does not stop the paid action', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      expect(results, isEmpty);
+
+      unawaited(showBadgeCelebrateSheet(tester.element(find.text('open')), const EarnedBadge(id: 'creator', coins: 0)));
+      await tester.pump();
+      adSettled = true;
+      await steps(tester, 6);
+      expect(find.byType(BadgeCelebrateSheet), findsOneWidget);
+      expect(results.single?.requiredCoins, 10);
       await steps(tester, 3);
     });
 

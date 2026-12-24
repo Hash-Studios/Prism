@@ -26,12 +26,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Opens the Live Photo sheet for one wall, then the guide after a save. iOS only.
 ///
-/// [resolveSource] runs on each Save and returns the wall the user may export, after sign-in and any consent.
+/// [resolveSource] runs on each Save and returns the wall the user may export, after sign-in and any consent. It gets
+/// the context of the sheet, so closing the sheet stops a paid save that still waits for an ad.
 /// [preview] is the image the sheet animates. [depthMapUrl] turns on the 3D style.
 Future<void> showLivePhotoSheet(
   BuildContext context, {
   required String wallId,
-  required Future<String?> Function() resolveSource,
+  required Future<String?> Function(BuildContext sheetContext) resolveSource,
   ImageProvider? preview,
   String? depthMapUrl,
   Color? tint,
@@ -53,11 +54,11 @@ Future<void> showLivePhotoSheet(
   final bool? saved = await showPrismSheet<bool>(
     context,
     routeName: 'live_photo_sheet',
-    builder: (_) => BlocProvider<LivePhotoBloc>(
+    builder: (sheetContext) => BlocProvider<LivePhotoBloc>(
       create: (_) => LivePhotoBloc(
         repository ?? getIt<LivePhotoRepository>(),
         wallId: wallId,
-        resolveSource: resolveSource,
+        resolveSource: () => resolveSource(sheetContext),
         depthMapUrl: depthMapUrl,
         isPro: app_state.prismUser.premium,
         unlockedStyles: liveStyleUnlocks(),

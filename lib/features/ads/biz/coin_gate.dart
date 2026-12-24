@@ -244,6 +244,37 @@ class CoinGateSpec {
   final bool trackPromptAnalytics;
 }
 
+/// Sheets the home tabs open with no tap, often when the app resumes after an ad. The user did not leave the page.
+const Set<String> _selfOpenedSheets = <String>{
+  'badge_celebrate_sheet',
+  'daily_claim_sheet',
+  'daily_moment_sheet',
+  'store_update_sheet',
+};
+
+bool _isUnderSelfOpenedSheet(Route<Object?> route) {
+  String? top;
+  // Reads the top route. It pops nothing, because the first answer is true.
+  route.navigator?.popUntil((Route<dynamic> candidate) {
+    top = candidate.settings.name;
+    return true;
+  });
+  return _selfOpenedSheets.contains(top);
+}
+
+/// True when the user has no other page, sheet or tab over the page of [context], in its navigator and in the outer
+/// ones. The tab stack hides a tab without pausing its tickers, so [Visibility] is checked too.
+bool _isPageOnTop(BuildContext context) {
+  if (!context.mounted || !TickerMode.getValuesNotifier(context).value.enabled || !Visibility.of(context)) return false;
+  ModalRoute<Object?>? route = ModalRoute.of(context);
+  while (route != null) {
+    if (!route.isCurrent && !_isUnderSelfOpenedSheet(route)) return false;
+    final BuildContext? navigator = route.navigator?.context;
+    route = navigator == null ? null : ModalRoute.of(navigator);
+  }
+  return true;
+}
+
 /// One place for the premium bypass, spend, low-balance sheet, rewarded ad, credit, retry, refund sequence.
 class CoinGate {
   CoinGate(this._port, {AppLocalizations? l10n}) : _l10n = l10n ?? AppLocalizationsEn();
@@ -252,6 +283,7 @@ class CoinGate {
     AppCoinGatePort(
       () => context.read<AdsBloc>(),
       isPresentationCurrent: () => context.mounted,
+      isPageOnTop: () => _isPageOnTop(context),
       confirmRewardQuote: (rewardCoins) async {
         if (!context.mounted) return false;
         final int estimated = CoinsService.instance.adsRewardNow;
@@ -513,7 +545,9 @@ class CoinGate {
       return false;
     }
     final String owner = _port.userId;
-    bool isStillActive() => isMounted() && _port.userId == owner;
+    // Some flows start below their own overlay. Only a page that was on top can be left by opening another one.
+    final bool startedOnTop = finishesAction && _port.isPageOnTop;
+    bool isStillActive() => isMounted() && _port.userId == owner && (!startedOnTop || _port.isPageOnTop);
     CoinMutationResult credit;
     bool waitedPending = false;
     try {
@@ -555,6 +589,8 @@ class CoinGate {
         _port.logCoinError(sourceTag: sourceTag, error: error, stackTrace: stackTrace);
       }
     }
+    // The coins landed, but the user opened another page, so the paid action must not run behind it.
+    if (startedOnTop && !_port.isPageOnTop) return false;
     return true;
   }
 

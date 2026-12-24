@@ -22,6 +22,9 @@ abstract interface class CoinGatePort {
   /// Waits for the server to confirm the ad behind [pending], a [watchVerifiedReward] result. Returns [pending] when the
   /// wait ends first or [isActive] turns false.
   Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive});
+
+  /// False while a page, sheet or tab the user opened covers the page of the action, which can stay mounted below it.
+  bool get isPageOnTop;
   bool get isPremium;
   int get balance;
   String get userId;
@@ -66,11 +69,13 @@ abstract interface class CoinGatePort {
 
 class AppCoinGatePort implements CoinGatePort {
   /// [ads] is read lazily so a gate can run without an [AdsBloc] until an ad is actually needed.
-  AppCoinGatePort(this._ads, {this.confirmRewardQuote, this.isPresentationCurrent});
+  AppCoinGatePort(this._ads, {this.confirmRewardQuote, this.isPresentationCurrent, bool Function()? isPageOnTop})
+    : _isPageOnTop = isPageOnTop;
 
   final AdsBloc Function() _ads;
   final Future<bool> Function(int rewardCoins)? confirmRewardQuote;
   final bool Function()? isPresentationCurrent;
+  final bool Function()? _isPageOnTop;
   static bool _watching = false;
 
   /// The latest ad. An ad can stay open past the 60 second limit of [watchVerifiedReward].
@@ -216,6 +221,9 @@ class AppCoinGatePort implements CoinGatePort {
     }
     return pending;
   }
+
+  @override
+  bool get isPageOnTop => _isPageOnTop?.call() ?? true;
 
   @override
   bool get isPremium => app_state.prismUser.premium;
