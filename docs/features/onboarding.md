@@ -4,7 +4,7 @@
 
 - A new account sees sign-in, interests, the first wallpaper, then Home. `onboardingSteps` holds the order. The quiz, the creators and the AI step are built and tested but not in it: add one there to put it back.
 - Those three stay reachable in the app: the quiz from the "Tune your feed" sheet, creators from Search, AI from the AI page. The free AI trial has no other entry.
-- Onboarding shows no paywall and no notification question. Both come later, from an action that needs them.
+- Onboarding shows no paywall and no notification question between its steps. After a person set or saved the first wallpaper, the notification question opens once on the first Home. It does not open after Skip, or when a link opens. The daily sheet then stays closed for the rest of that session.
 - A wallpaper, profile or folder link that waits is named on the welcome page. Sign-in or guest entry then ends onboarding, and the dispatcher opens the link. An invite is named too, but it does not end onboarding.
 - An image in a link can come from anyone. Only the hosts that serve Prism's walls may fill the welcome page.
 - The first wallpaper is always free to set. When nothing loads or the server refuses, a wall from `BundledWallpapers` takes its place, and the person taps again to set it.

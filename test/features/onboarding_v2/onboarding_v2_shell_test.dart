@@ -8,6 +8,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -19,7 +20,9 @@ import 'package:Prism/features/onboarding_v2/src/utils/waiting_link.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +36,17 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
+
+class _ShellRouter extends AppRouter {
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[
+    AutoRoute(path: '/', page: OnboardingV2ShellRoute.page),
+    AutoRoute(
+      path: '/splash',
+      page: PageInfo(SplashWidgetRoute.name, builder: (_) => const Text('Home comes next')),
+    ),
+  ];
+}
 
 class _FakeUrlLauncher extends UrlLauncherPlatform {
   final List<String> launched = <String>[];
@@ -587,4 +601,39 @@ void main() {
       verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true))).called(1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
+
+  for (final (status, asks) in <(FirstWallpaperStatus, bool)>[
+    (FirstWallpaperStatus.success, true),
+    (FirstWallpaperStatus.idle, false),
+  ]) {
+    testWidgets('onboarding that ends with the wallpaper ${status.name} ${asks ? 'asks' : 'does not ask'} on Home', (
+      tester,
+    ) async {
+      final question = NotificationPermissionPromptService.instance.homeHeldOn;
+      var held = false;
+      void onHeld() => held = held || question.value != null;
+      question.addListener(onHeld);
+      addTearDown(() {
+        question.removeListener(onHeld);
+        question.value = null;
+      });
+      final last = wallpaperStep(status: status);
+      final ended = last.copyWith(navRequest: OnboardingV2NavRequest.completeOnboarding);
+      whenListen(bloc, states.stream, initialState: last);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: _ShellRouter().config(),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      states.add(ended);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Home comes next'), findsOneWidget);
+      expect(held, asks);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 }

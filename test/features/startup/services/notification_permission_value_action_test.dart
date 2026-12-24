@@ -10,6 +10,7 @@ import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ads/data/ad_consent.dart';
+import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/notifications/notification_pref_keys.dart';
@@ -281,5 +282,69 @@ void main() {
     expect(event().subscribedToWotd, isFalse);
     expect(event().sourceTag, 'save');
     expect(calls.where((call) => call.method == 'Messaging#requestPermission'), isEmpty);
+  });
+
+  group('on the first Home after onboarding', () {
+    final service = NotificationPermissionPromptService.instance;
+
+    /// One frame for Home to build, then the question.
+    Future<void> arriveHome(WidgetTester tester) async {
+      await settle(tester);
+      await settle(tester);
+    }
+
+    setUp(() {
+      service.homeHeldOn.value = null;
+      DailyMomentPresentationGate.instance.deepLinkActive = false;
+    });
+    tearDown(() {
+      service.homeHeldOn.value = null;
+      DailyMomentPresentationGate.instance.deepLinkActive = false;
+    });
+
+    testOnIOS('asks, and keeps Home for that day only', (tester) async {
+      final context = await host(tester);
+      final asked = service.askOnFirstHome(() => context, sourceTag: 'onboarding');
+      expect(service.holdsHome(DateTime.now()), isTrue, reason: 'held before Home builds');
+      await arriveHome(tester);
+      expect(find.text('Get the Wall of the Day'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await settle(tester);
+      await asked;
+
+      expect(event().sourceTag, 'onboarding');
+      expect(service.holdsHome(DateTime.now()), isTrue);
+      expect(service.holdsHome(DateTime.now().add(const Duration(days: 1))), isFalse);
+    });
+
+    testOnIOS('a link that opens goes first', (tester) async {
+      final context = await host(tester);
+      DailyMomentPresentationGate.instance.deepLinkActive = true;
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('someone already asked is not asked again', (tester) async {
+      await settings.set('notificationPermissionPromptedV2', true);
+      final context = await host(tester);
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('another startup sheet keeps the slot', (tester) async {
+      StartupModalSlot.tryClaim();
+      final context = await host(tester);
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
   });
 }

@@ -47,6 +47,7 @@ import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_scroll
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_staggered_fade.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/waiting_link_banner.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/taste_quiz/taste_quiz.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -178,6 +179,15 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
     switch (request) {
       case OnboardingV2NavRequest.completeOnboarding:
         if (!context.mounted) return;
+        final navigator = context.router.root.navigatorKey;
+        if (_bloc.state.wallpaperData.status == FirstWallpaperStatus.success) {
+          unawaited(
+            NotificationPermissionPromptService.instance.askOnFirstHome(
+              () => navigator.currentContext,
+              sourceTag: 'onboarding_v2.first_home',
+            ),
+          );
+        }
         context.router.replaceAll([const SplashWidgetRoute()]);
 
       case OnboardingV2NavRequest.openDashboardAsGuest:
