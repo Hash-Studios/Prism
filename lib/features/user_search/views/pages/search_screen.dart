@@ -24,6 +24,7 @@ import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/features/user_search/data/recent_searches_store.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
+import 'package:Prism/features/user_search/data/search_query_language.dart';
 import 'package:Prism/features/user_search/data/search_tags.dart';
 import 'package:Prism/features/user_search/data/wallpaper_search_service.dart';
 import 'package:Prism/features/user_search/domain/entities/photo_query.dart';
@@ -64,6 +65,9 @@ class _SearchScreenState extends State<SearchScreen> {
     ..add(const SearchDiscoveryEvent.fetchRequested());
   Future<WallpaperSearchPage>? _search;
   String _submittedQuery = '';
+
+  /// [_submittedQuery] with the known words in English. The providers get this one.
+  String _providerQuery = '';
   String? _searchId;
   SearchFilters _filters = const SearchFilters();
 
@@ -243,11 +247,13 @@ class _SearchScreenState extends State<SearchScreen> {
         if (_filters.kinds.contains(kind)) kind.wire,
     ];
     final int sessionGeneration = _sessionGeneration;
-    final Future<WallpaperSearchPage> search = getIt<WallpaperSearchService>().search(trimmed, filters: _filters)
+    final String providerQuery = englishSearchQuery(trimmed, context.l10n);
+    final Future<WallpaperSearchPage> search = getIt<WallpaperSearchService>().search(providerQuery, filters: _filters)
       ..ignore();
     setState(() {
       isSubmitted = true;
       _submittedQuery = trimmed;
+      _providerQuery = providerQuery;
       _searchId = searchId;
       _search = search;
       _photo = null;
@@ -359,7 +365,8 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  void _backToDiscover({bool endSession = true}) {
+  /// [searchEnded] is true when the user cleared or left the search, so its filters do not reach the next one.
+  void _backToDiscover({bool endSession = true, bool searchEnded = false}) {
     if (endSession) _endSearchSession();
     _photoResultGeneration++;
     _photoPickGeneration++;
@@ -369,7 +376,9 @@ class _SearchScreenState extends State<SearchScreen> {
       _searchId = null;
       _search = null;
       _photo = null;
-      if (_submittedQuery.isEmpty) {
+      if (searchEnded) {
+        _filters = const SearchFilters();
+      } else if (_submittedQuery.isEmpty) {
         _filters = _filters.copyWith(
           clearColor: true,
           depthOnly: false,
@@ -796,7 +805,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _cancelSearch() {
     searchController.clear();
     _focus.unfocus();
-    if (isSubmitted) _backToDiscover();
+    if (isSubmitted) _backToDiscover(searchEnded: true);
   }
 
   @override
@@ -854,7 +863,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   hint: context.l10n.accountSearchWallpapers,
                   onChanged: (text) {
                     if (text.trim().isEmpty && isSubmitted) {
-                      _backToDiscover(endSession: false);
+                      _backToDiscover(endSession: false, searchEnded: true);
                     }
                   },
                   onSubmitted: (text) {
@@ -936,9 +945,17 @@ class _SearchScreenState extends State<SearchScreen> {
             ],
           ),
         ),
+        if (!isSubmitted && !searchesInEnglish(context.l10n))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.sm),
+            child: Text(context.l10n.searchEnglishHint, style: PrismTextStyles.caption(context)),
+          ),
       ],
     );
   }
+
+  String _withEnglishHint(String body) =>
+      searchesInEnglish(context.l10n) ? body : '${context.l10n.searchEnglishHint}\n$body';
 
   Widget _results(BuildContext context) {
     return FutureBuilder<WallpaperSearchPage>(
@@ -992,7 +1009,7 @@ class _SearchScreenState extends State<SearchScreen> {
             return GlintState(
               kind: GlintStateKind.empty,
               title: emptyTitle,
-              body: context.l10n.searchRequestPrompt,
+              body: _withEnglishHint(context.l10n.searchRequestPrompt),
               actionLabel: context.l10n.searchRequestAction,
               onAction: () {
                 unawaited(
@@ -1014,7 +1031,11 @@ class _SearchScreenState extends State<SearchScreen> {
           return GlintState(
             kind: GlintStateKind.empty,
             title: emptyTitle,
-            body: filtered ? context.l10n.accountTryFewerFilters : context.l10n.accountTryShorterOrDifferentWord,
+            body: !filtered
+                ? context.l10n.accountTryShorterOrDifferentWord
+                : _submittedQuery.isEmpty
+                ? context.l10n.accountTryFewerFilters
+                : _withEnglishHint(context.l10n.accountTryFewerFilters),
             actionLabel: filtered ? context.l10n.accountResetFilters : null,
             onAction: filtered
                 ? () => _applyFilters(const SearchFilters(), trigger: 'empty_reset', clearedAll: true)
@@ -1023,7 +1044,7 @@ class _SearchScreenState extends State<SearchScreen> {
         }
         return SearchGrid(
           key: ValueKey<Future<WallpaperSearchPage>?>(_search),
-          query: photo == null ? _submittedQuery : _photoPageQuery,
+          query: photo == null ? _providerQuery : _photoPageQuery,
           searchId: _searchId,
           trackInitialResults: false,
           provider: page.provider,
@@ -1049,7 +1070,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return PopScope(
       canPop: !isSubmitted,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _backToDiscover();
+        if (!didPop) _backToDiscover(searchEnded: true);
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,

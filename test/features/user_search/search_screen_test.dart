@@ -23,12 +23,14 @@ import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart';
+import 'package:Prism/features/user_search/data/recent_searches_store.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
 import 'package:Prism/features/user_search/data/wallpaper_search_service.dart';
 import 'package:Prism/features/user_search/views/pages/search_screen.dart';
 import 'package:Prism/features/user_search/views/widgets/search_grid.dart';
 import 'package:Prism/features/wallpaper_detail/biz/tag_search_launcher.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
+import 'package:Prism/l10n/generated/app_localizations_es.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -107,16 +109,17 @@ void main() {
     await getIt.reset();
   });
 
-  Future<void> pumpScreen(WidgetTester tester) async {
+  Future<void> pumpScreen(WidgetTester tester, {Locale? locale}) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
+        locale: locale,
         builder: favouriteTestBuilder,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: SearchScreen(),
+        home: const SearchScreen(),
       ),
     );
     await tester.pump();
@@ -287,6 +290,43 @@ void main() {
     expect(find.text(AppLocalizationsEn().accountNoWallpapersFoundForQuery('zzz')), findsOneWidget);
     expect(find.text("Can't find it?"), findsOneWidget);
     expect(find.text('Request it'), findsOneWidget);
+  });
+
+  testWidgets('a word in the app language searches its English tag and keeps the word on screen', (tester) async {
+    when(
+      () => service.search(any(), filters: any(named: 'filters')),
+    ).thenAnswer((_) async => _page(<FeedItemEntity>[_wallpaper('wall-1')]));
+    await pumpScreen(tester, locale: const Locale('es'));
+
+    await enterQuery(tester, 'bosque');
+    await tester.pump();
+    await tester.pump();
+
+    verify(() => service.search('Forest', filters: any(named: 'filters'))).called(1);
+    expect(tester.widget<SearchGrid>(find.byType(SearchGrid)).query, 'Forest');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'bosque');
+    expect(RecentSearchesStore(getIt<SettingsLocalDataSource>()).read(), <String>['bosque']);
+  });
+
+  testWidgets('in another language Discover and an empty search say English words find more', (tester) async {
+    final AppLocalizationsEs es = AppLocalizationsEs();
+    when(() => service.search(any(), filters: any(named: 'filters'))).thenAnswer((_) async => _page(const []));
+    await pumpScreen(tester, locale: const Locale('es'));
+    expect(find.text(es.searchEnglishHint), findsOneWidget);
+
+    await enterQuery(tester, 'gatos');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(es.accountNoWallpapersFoundForQuery('gatos')), findsOneWidget);
+    expect(find.textContaining(es.searchEnglishHint), findsOneWidget);
+    expect(find.text(es.searchRequestAction), findsOneWidget);
+  });
+
+  testWidgets('an English app shows no hint about English words', (tester) async {
+    await pumpScreen(tester);
+
+    expect(find.text(AppLocalizationsEn().searchEnglishHint), findsNothing);
   });
 
   testWidgets('a failed search shows an error and retries the same query', (tester) async {
@@ -1013,6 +1053,28 @@ void main() {
       await tester.pump();
       verify(() => service.search('Nature')).called(1);
     });
+
+    for (final (String how, Future<void> Function(WidgetTester) leave)
+        in <(String, Future<void> Function(WidgetTester))>[
+          ('clearing the text', (tester) => tester.tap(find.byTooltip('Clear search'))),
+          ('going back', (tester) => tester.binding.handlePopRoute()),
+        ]) {
+      testWidgets('$how after a text search drops its filters before the next search', (tester) async {
+        await pumpWithScale(tester);
+        await sendRequest(tester, (
+          query: 'forest',
+          filters: const SearchFilters(kinds: <PrismWallKind>{PrismWallKind.live}, sort: SearchSort.latest),
+        ));
+        expect(kindChip('Live'), findsOneWidget);
+
+        await leave(tester);
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.widgetWithText(PrismChip, 'Nature'));
+        await tester.pump();
+        verify(() => service.search('Nature')).called(1);
+      });
+    }
 
     testWidgets('the filter button says Filters, 1 on and shows a badge of 1 while one kind is on', (tester) async {
       await pumpWithScale(tester);
