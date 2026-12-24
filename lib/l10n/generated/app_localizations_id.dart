@@ -14,6 +14,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyAd => 'Iklan';
 
   @override
+  String get economyBadgePixelArtist => 'Seniman Piksel';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Pasang satu piksel di Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -90,6 +96,160 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'Tidak dapat memperbarui sematan. Periksa koneksi Anda lalu coba lagi.';
+
+  @override
+  String get hintPrismPlace => 'Ketuk untuk menambahkan piksel kamu ke kanvas bersama minggu ini.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place sekarang jadi wallpaper';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors orang menggambarnya satu piksel demi satu piksel. Temukan piksel kamu.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle =>
+      'Menggambar bersama semua orang, satu piksel sekali waktu. Pada hari Senin, ini menjadi wallpaper.';
+
+  @override
+  String get placePlacePixel => 'Pasang piksel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Piksel berikutnya dalam $time';
+  }
+
+  @override
+  String get placePickPixel => 'Ketuk kanvas untuk memilih piksel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Warna $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'Kanvas piksel bersama. Cubit untuk memperbesar, seret untuk memindahkan, ketuk untuk memilih piksel.';
+
+  @override
+  String get placeSignInToDraw => 'Masuk untuk memasang piksel';
+
+  @override
+  String get placeRefusedCooldown => 'Tunggu sampai timer selesai, lalu pasang piksel berikutnya.';
+
+  @override
+  String get placeRefusedTooNew => 'Akun baru dapat memasang piksel setelah satu hari.';
+
+  @override
+  String get placeRefusedBanned => 'Kamu tidak dapat memasang piksel di Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'Kanvas ini sudah ditutup.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place sedang tidak aktif.';
+
+  @override
+  String get placeRefusedGuest => 'Masuk dengan akun terverifikasi untuk memasang piksel.';
+
+  @override
+  String get placeFailed => 'Piksel kamu gagal dipasang. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get placeUnconfirmed => 'Piksel kamu belum bisa dikonfirmasi. Cek kanvasnya.';
+
+  @override
+  String get placeLoadFailed => 'Prism Place tidak dapat dimuat';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Berakhir dalam $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'Prism Place minggu ini';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributorsString orang memasang $placementsString piksel',
+      one: '1 orang memasang $placementsString piksel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Temukan piksel saya';
+
+  @override
+  String get placeShowAll => 'Tampilkan semua piksel';
+
+  @override
+  String get placeNoneOfMine => 'Tidak ada piksel kamu di wallpaper akhir.';
+
+  @override
+  String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString piksel kamu ada di wallpaper',
+      one: '1 piksel kamu ada di wallpaper',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Laporkan kanvas ini';
+
+  @override
+  String get placeRollbackTitle => 'Kembalikan sebuah area';
+
+  @override
+  String get placeRollbackBody => 'Mengembalikan piksel di area yang dipilih ke keadaan semula.';
+
+  @override
+  String get placeRollbackSelect => 'Seret di kanvas untuk memilih area';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours jam lalu', one: '1 jam lalu');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Kembalikan';
+
+  @override
+  String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString piksel dikembalikan',
+      one: '1 piksel dikembalikan',
+      zero: 'Tidak ada piksel yang berubah',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'Area ini gagal dikembalikan. Coba lagi.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -2033,6 +2193,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get adminTelemetryCopied => 'Disalin ke papan klip. Tempel di tempat lain untuk menganalisisnya.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetri dinonaktifkan di build rilis';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Perekaman telemetri Firestore dimatikan di build rilis. Gunakan build debug atau profil untuk melihat log langsung.';
+
+  @override
   String get adminTelemetryReadError => 'Telemetri tidak dapat dibaca';
 
   @override
@@ -2633,6 +2800,11 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String coreEditKindLinkInvalid(String kind) {
     return 'Masukkan tautan $kind yang valid.';
+  }
+
+  @override
+  String coreEditFixLink(String kind) {
+    return 'Perbaiki tautan $kind kamu untuk menyimpan.';
   }
 
   @override
@@ -10790,10 +10962,22 @@ class AppLocalizationsId extends AppLocalizations {
   String get foldersCreateFolder => 'Buat folder';
 
   @override
-  String get foldersSuggested => 'Disarankan';
+  String get foldersCreateNewFolder => 'Buat folder baru';
 
   @override
-  String get foldersNewTag => 'Baru';
+  String get foldersCreateNewFolderSubtitle => 'Atur simpananmu';
+
+  @override
+  String get foldersNewFolderHelp => 'Buat folder untuk wallpaper kamu. Kamu bisa mengeditnya nanti.';
+
+  @override
+  String get foldersPickerEmpty => 'Kamu belum punya folder.';
+
+  @override
+  String get foldersCreateFailed => 'Folder tidak dapat dibuat. Coba lagi.';
+
+  @override
+  String get foldersClearName => 'Hapus nama';
 
   @override
   String foldersItemCount(int count) {
@@ -10888,12 +11072,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get foldersMoreOptions => 'Opsi lainnya';
-
-  @override
-  String get foldersSuggestionLockScreen => 'Layar kunci';
-
-  @override
-  String get foldersSuggestionHomeScreen => 'Layar utama';
 
   @override
   String get moodDreamyTitle => 'Impian';
@@ -12623,14 +12801,15 @@ class AppLocalizationsId extends AppLocalizations {
   String get statsUpload => 'Unggah wallpaper';
 
   @override
-  String get statsWeekNote => 'Minggu ini sejauh ini dibanding minggu lalu. Minggu dimulai Senin, UTC.';
+  String get statsWeekNote =>
+      'Minggu dimulai hari Senin, UTC. Minggu ini belum berakhir, jadi bisa terlihat rendah dibanding minggu lalu.';
 
   @override
   String get statsHistoryNote =>
-      'Delapan minggu, yang terlama lebih dulu. Tanda pisah berarti data tidak tersedia. Pelacakan dapat dimulai di tengah minggu, jadi data mingguan bisa tidak lengkap. Minggu ini belum selesai.';
+      'Grafik menampilkan delapan minggu, yang terlama lebih dulu. Tanda abu-abu pendek berarti riwayat tidak tersedia. Pelacakan dapat dimulai di tengah minggu, sehingga minggu yang tercatat mungkin tidak lengkap.';
 
   @override
-  String get statsTopWalls => 'Wallpaper teratas minggu ini';
+  String get statsTopWalls => 'Wallpaper teratas';
 
   @override
   String get statsUntitled => 'Wallpaper tanpa judul';
@@ -12651,23 +12830,8 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String statsWallValue(String metric, String value) {
-    return '$metric: $value minggu ini';
-  }
-
-  @override
-  String statsComparison(String current, String previous) {
-    return '$current minggu ini · $previous minggu lalu';
-  }
-
-  @override
   String statsTotal(String value) {
     return 'Total: $value';
-  }
-
-  @override
-  String statsChange(String value) {
-    return '$value dibanding minggu lalu';
   }
 
   @override
@@ -12681,9 +12845,54 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String statsChartSummary(String metric, String summary) {
-    return '$metric, delapan minggu. $summary';
+  String get statsPeriodThisWeek => 'Minggu ini';
+
+  @override
+  String get statsPeriodLastWeek => 'Minggu lalu';
+
+  @override
+  String get statsPeriodFourWeeks => '4 minggu';
+
+  @override
+  String statsVsLastWeek(String change) {
+    return '$change dibanding minggu lalu';
   }
+
+  @override
+  String statsVsWeekBefore(String change) {
+    return '$change dibanding minggu sebelumnya';
+  }
+
+  @override
+  String statsVsFourWeeksBefore(String change) {
+    return '$change dibanding 4 minggu sebelumnya';
+  }
+
+  @override
+  String get statsNoChange => 'Tidak ada perubahan';
+
+  @override
+  String get statsNoComparison => 'Riwayat belum cukup untuk dibandingkan';
+
+  @override
+  String get statsChartHint => 'Ketuk batang untuk melihat minggunya.';
+
+  @override
+  String get statsChartEmpty => 'Belum ada yang tercatat dalam delapan minggu ini.';
+
+  @override
+  String get statsChartEmptyHint => 'Bagikan wallpaper dari halamannya agar bisa dilihat.';
+
+  @override
+  String statsShowAllWalls(String count) {
+    return 'Tampilkan semua $count wallpaper';
+  }
+
+  @override
+  String get statsShowFewerWalls => 'Tampilkan lebih sedikit';
+
+  @override
+  String get statsAboutTitle => 'Tentang angka ini';
 
   @override
   String get shortcutsGuideHeadline => 'Wallpaper baru setiap hari';
@@ -15620,6 +15829,75 @@ class AppLocalizationsId extends AppLocalizations {
   String get readabilityApplyFailed => 'Perbaikan tidak dapat diterapkan. Coba lagi.';
 
   @override
+  String get homeFitTitle => 'Cocok dengan Layar Utama kamu';
+
+  @override
+  String get homeFitIntro =>
+      'Pilih tangkapan layar Layar Utama kamu. Prism menemukan ikon dan widget kamu, lalu menampilkan wallpaper yang bagian ramainya jatuh di ruang kosong lebih dulu.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Tangkapan layarmu tetap di ponsel ini. Prism hanya menyimpan kisi kecil berisi posisi ikonmu dan tidak pernah mengunggahnya.';
+
+  @override
+  String get homeFitPick => 'Pilih tangkapan layar';
+
+  @override
+  String get homeFitPickAgain => 'Pilih yang lain';
+
+  @override
+  String get homeFitFixHint => 'Ketuk kotak untuk memperbaikinya: kosong, ikon, atau widget.';
+
+  @override
+  String get homeFitSave => 'Simpan';
+
+  @override
+  String get homeFitSaved => 'Layar Utama disimpan';
+
+  @override
+  String get homeFitForget => 'Lupakan Layar Utama saya';
+
+  @override
+  String get homeFitReadError => 'Gambar itu tidak bisa dibaca. Coba tangkapan layar lain.';
+
+  @override
+  String get homeFitSort => 'Cocok dengan Layar Utama saya';
+
+  @override
+  String get homeFitSortSubtitle => 'Wallpaper yang cocok dengan ikonmu tampil lebih dulu';
+
+  @override
+  String get homeFitSetUp => 'Atur Layar Utama kamu';
+
+  @override
+  String get homeFitChange => 'Ubah Layar Utama kamu';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% cocok';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Seberapa cocok wallpaper ini dengan ikon Layar Utama kamu';
+
+  @override
+  String get homeFitMyIcons => 'Ikon saya';
+
+  @override
+  String get homeFitCellEmpty => 'Kosong';
+
+  @override
+  String get homeFitCellIcon => 'Ikon';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Baris $row, kolom $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Tips keterbacaan';
 
   @override
@@ -15817,4 +16095,313 @@ class AppLocalizationsId extends AppLocalizations {
   String coreCoinEventGeneric(String action, int multiplier) {
     return '$action · event ${multiplier}x';
   }
+
+  @override
+  String get creatorFundTitle => 'Dana kreator';
+
+  @override
+  String get creatorFundAbout =>
+      'Setiap minggu, sebagian dana Prism Coins dibagikan kepada kreator. Bagian Anda bergantung pada berapa banyak orang yang menyimpan, menetapkan, mengunduh, meremix, dan menambahkan wallpaper Anda ke folder.';
+
+  @override
+  String creatorFundPaid(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      coins,
+      locale: localeName,
+      other: 'Anda mendapat $coinsString koin minggu lalu',
+      one: 'Anda mendapat 1 koin minggu lalu',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String creatorFundShare(String share) {
+    return 'Itu $share dari dana.';
+  }
+
+  @override
+  String get creatorFundOff => 'Dana kreator tidak berjalan saat ini.';
+
+  @override
+  String get creatorFundPending => 'Hasil setiap minggu keluar pada hari Senin.';
+
+  @override
+  String get creatorFundNoActivity => 'Tidak ada yang berinteraksi dengan wallpaper Anda minggu lalu.';
+
+  @override
+  String creatorFundFewUsers(int count, int min) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Minggu lalu, $count orang berinteraksi dengan wallpaper Anda. Anda memerlukan minimal $min untuk memenuhi syarat.',
+      one:
+          'Minggu lalu, 1 orang berinteraksi dengan wallpaper Anda. Anda memerlukan minimal $min untuk memenuhi syarat.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String creatorFundSmallShare(int min) {
+    String _temp0 = intl.Intl.pluralLogic(
+      min,
+      locale: localeName,
+      other: 'Bagian Anda minggu lalu kurang dari pembayaran minimum $min koin.',
+      one: 'Bagian Anda minggu lalu kurang dari pembayaran minimum 1 koin.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get creatorFundModeration =>
+      'Minggu lalu tidak dihitung, karena laporan menahan salah satu wallpaper Anda untuk ditinjau.';
+
+  @override
+  String get creatorFundTeam => 'Akun tim Prism tidak termasuk dalam Dana kreator.';
+
+  @override
+  String get creatorFundError => 'Dana kreator tidak dapat dimuat. Periksa koneksi Anda lalu coba lagi.';
+
+  @override
+  String get coreCoinCreatorFund => 'Dana kreator';
+
+  @override
+  String notifPushCreatorFundPaidTitle(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      coins,
+      locale: localeName,
+      other: 'Anda mendapat $coinsString koin dari Dana kreator',
+      one: 'Anda mendapat 1 koin dari Dana kreator',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get notifPushCreatorFundPaidBody => 'Lihat bagian Anda di statistik kreator.';
+
+  @override
+  String get creatorWallPriceTitle => 'Jual wall ini';
+
+  @override
+  String get creatorWallPriceHelp =>
+      'Pembeli membayar sekali dan menyimpan versi asli dengan kualitas penuh. Anda mendapat 70% koin.';
+
+  @override
+  String get creatorWallPriceFree => 'Gratis';
+
+  @override
+  String creatorWallPriceOption(int price) {
+    return '$price koin';
+  }
+
+  @override
+  String get creatorWallPriceSaved => 'Harga disimpan';
+
+  @override
+  String get creatorWallPriceRemoved => 'Wall ini sekarang gratis';
+
+  @override
+  String get creatorWallPriceFailed => 'Harga tidak dapat disimpan. Coba lagi.';
+
+  @override
+  String get creatorWallPriceIneligible =>
+      'Anda dapat menjual wall saat email Anda terverifikasi, akun Anda berusia 7 hari, dan Anda punya wall yang disetujui.';
+
+  @override
+  String get creatorWallPriceNotOriginal => 'Hanya unggahan asli Anda yang dapat dijual.';
+
+  @override
+  String creatorWallChipSemantics(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price koin', one: '1 koin');
+    return 'Wall premium, $_temp0';
+  }
+
+  @override
+  String get creatorWallUnlockTitle => 'Buka wall ini';
+
+  @override
+  String creatorWallUnlockMessage(String creatorName) {
+    return 'Dapatkan versi asli dengan kualitas penuh. Wall ini milik Anda selamanya, di setiap perangkat. $creatorName mendapat 70% koin.';
+  }
+
+  @override
+  String creatorWallUnlockButton(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price koin', one: '1 koin');
+    return 'Buka dengan $_temp0';
+  }
+
+  @override
+  String creatorWallBalance(int balance) {
+    String _temp0 = intl.Intl.pluralLogic(balance, locale: localeName, other: '$balance koin', one: '1 koin');
+    return 'Saldo Anda: $_temp0';
+  }
+
+  @override
+  String creatorWallShortBy(int amount) {
+    String _temp0 = intl.Intl.pluralLogic(amount, locale: localeName, other: '$amount koin lagi', one: '1 koin lagi');
+    return 'Anda perlu $_temp0.';
+  }
+
+  @override
+  String get creatorWallGetCoins => 'Dapatkan koin';
+
+  @override
+  String get creatorWallUnlockedTitle => 'Terbuka';
+
+  @override
+  String get creatorWallUnlockedMessage => 'Versi asli sekarang milik Anda. Unduh atau atur kapan saja.';
+
+  @override
+  String get creatorWallUnlockedBadge => 'Terbuka';
+
+  @override
+  String get creatorWallDone => 'Selesai';
+
+  @override
+  String creatorWallPriceChanged(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price koin', one: '1 koin');
+    return 'Harga berubah menjadi $_temp0. Periksa lalu coba lagi.';
+  }
+
+  @override
+  String get creatorWallDailyLimit => 'Anda sudah mencapai batas buka hari ini. Coba lagi besok.';
+
+  @override
+  String creatorWallPairLimit(String creatorName) {
+    return 'Anda sudah membuka 3 wall dari $creatorName hari ini. Coba lagi besok.';
+  }
+
+  @override
+  String creatorWallCreatorLimit(String creatorName) {
+    return '$creatorName sudah mencapai batas penjualan hari ini. Coba lagi besok.';
+  }
+
+  @override
+  String get creatorWallBuyerTooNew => 'Akun Anda harus berusia 7 hari untuk membuka wall.';
+
+  @override
+  String get creatorWallBuyerIneligible => 'Verifikasi email Anda untuk membuka wall.';
+
+  @override
+  String get creatorWallUnavailable => 'Wall ini sedang tidak dijual.';
+
+  @override
+  String get creatorWallUnlockFailed => 'Wall tidak dapat dibuka. Anda tidak dikenai biaya.';
+
+  @override
+  String get creatorWallNotEnoughCoins => 'Koin tidak cukup.';
+
+  @override
+  String get creatorStatsSalesTitle => 'Penjualan';
+
+  @override
+  String get creatorStatsSalesUnlocks => 'Pembukaan';
+
+  @override
+  String get creatorStatsSalesCoins => 'Koin didapat';
+
+  @override
+  String get creatorStatsSalesEmpty => 'Belum ada penjualan. Beri harga pada salah satu wall Anda untuk menjualnya.';
+
+  @override
+  String creatorStatsSalesWall(int count, int coins) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count pembukaan', one: '1 pembukaan');
+    String _temp1 = intl.Intl.pluralLogic(coins, locale: localeName, other: '$coins koin', one: '1 koin');
+    return '$_temp0, $_temp1';
+  }
+
+  @override
+  String get coreCoinCreatorWallUnlock => 'Wall kreator';
+
+  @override
+  String get coreCoinCreatorWallSale => 'Penjualan wall';
+
+  @override
+  String get coreCoinCreatorWallRefund => 'Pengembalian dana wall kreator';
+
+  @override
+  String get coreCoinCreatorWallSaleReversal => 'Penjualan wall dibatalkan';
+
+  @override
+  String get coinPacksTitle => 'Dapatkan koin';
+
+  @override
+  String get coinPacksSubtitle => 'Gunakan koin untuk unduhan, wallpaper AI, Drops, dan tip.';
+
+  @override
+  String coinPacksCoins(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return '$coinsString koin';
+  }
+
+  @override
+  String coinPacksBonus(int percent) {
+    final intl.NumberFormat percentNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String percentString = percentNumberFormat.format(percent);
+
+    return 'Bonus +$percentString%';
+  }
+
+  @override
+  String coinPacksBuyLabel(int coins, String price) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Beli $coinsString koin seharga $price';
+  }
+
+  @override
+  String get coinPacksLoadFailed => 'Paket koin gagal dimuat. Periksa koneksi Anda lalu coba lagi.';
+
+  @override
+  String get coinPacksRetry => 'Coba lagi';
+
+  @override
+  String get coinPacksEmpty => 'Belum ada paket koin yang dijual.';
+
+  @override
+  String get coinPacksPurchasing => 'Menunggu toko…';
+
+  @override
+  String get coinPacksVerifying => 'Menambahkan koin Anda…';
+
+  @override
+  String coinPacksSuccess(int coins, int balance) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+    final intl.NumberFormat balanceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String balanceString = balanceNumberFormat.format(balance);
+
+    return '$coinsString koin ditambahkan. Saldo Anda $balanceString.';
+  }
+
+  @override
+  String get coinPacksPending => 'Pembelian Anda tertunda. Koin masuk setelah toko mengonfirmasinya.';
+
+  @override
+  String get coinPacksFailed =>
+      'Kami tidak dapat menambahkan koin untuk pembelian ini. Jika toko menagih Anda, hubungi dukungan di Setelan.';
+
+  @override
+  String get coinPacksDone => 'Selesai';
+
+  @override
+  String get coinPacksBuyCoins => 'Beli koin';
+
+  @override
+  String get coinPacksEarnInRewards => 'Dapatkan koin gratis di Hadiah';
+
+  @override
+  String get coreCoinCoinPack => 'Paket koin';
+
+  @override
+  String get coreCoinCoinPackRefund => 'Pengembalian paket koin';
 }

@@ -20,6 +20,8 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/prism_feed/data/prism_wall_search.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -63,6 +65,7 @@ class _FakeWallhavenRepository implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async {
     calls++;
     if (delay > Duration.zero) await Future<void>.delayed(delay);
@@ -99,6 +102,7 @@ class _FakePexelsRepository implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async {
     calls++;
     lastColor = color;
@@ -177,7 +181,81 @@ Map<String, dynamic> _prismDoc(
   'isAiGenerated': ai,
 };
 
+class _ReverseScorer extends WallFitScorer {
+  final started = Completer<void>();
+  Completer<void>? gate;
+
+  @override
+  Future<List<FeedItemEntity>> rank(List<FeedItemEntity> items, HomeScreenMask mask) async {
+    if (!started.isCompleted && items.isNotEmpty) started.complete();
+    await gate?.future;
+    return items.reversed.toList();
+  }
+}
+
 void main() {
+  group('locally sorted search', () {
+    late InMemoryLocalStore store;
+    late SettingsLocalDataSource settings;
+    late _ReverseScorer scorer;
+    late WallpaperSearchService service;
+    const fit = SearchFilters(sort: SearchSort.homeFit);
+    setUp(() async {
+      HomeFit.debugOverride = true;
+      store = InMemoryLocalStore();
+      settings = SettingsLocalDataSource(store);
+      await settings.set(HomeFit.maskKey, 'iosPhone:${'i' * 24}');
+      scorer = _ReverseScorer();
+      WallFitScorer.debugInstance = scorer;
+      service = _service(
+        store: store,
+        wallhaven: Result.success([_wallhaven('first'), _wallhaven('second')]),
+        firestore: FakeFirestoreClient(
+          onQuery: (_) => [
+            for (final id in ['a', 'b']) (id: id, data: _prismDoc(id, colors: ['orange'])),
+          ],
+        ),
+      );
+    });
+    tearDown(() {
+      HomeFit.debugOverride = null;
+      WallFitScorer.debugInstance = null;
+    });
+    for (final first in [true, false]) {
+      test('forgetting while ranking returns the provider order (first page: $first)', () async {
+        scorer.gate = Completer<void>();
+        final pending = first
+            ? service.search('forest', filters: fit).then((p) => p.results)
+            : service.fetchPage(SearchProviderValue.wallhaven, 'forest', refresh: false, filters: fit);
+        await scorer.started.future;
+        await HomeFit.forget(settings);
+        scorer.gate!.complete();
+        expect((await pending).map((w) => w.id), ['first', 'second']);
+      });
+    }
+    for (final source in SearchSource.values) {
+      test('photo matches honor explicit fit sort for ${source.name}', () async {
+        final photo = PhotoQuery(
+          preview: Uint8List(0),
+          palette: [(color: paletteColorById('orange')!, share: 1)],
+          labels: const ['Sunset'],
+          labelsStatus: PhotoLabelsStatus.found,
+        );
+        final base = (await service.searchByPhoto(photo, filters: SearchFilters(source: source))).page;
+        final page = (await service.searchByPhoto(
+          photo,
+          filters: SearchFilters(source: source, sort: SearchSort.homeFit),
+        )).page;
+        final plain = source == SearchSource.prism ? base.results : base.prismResults;
+        expect(plain, hasLength(2));
+        expect(
+          (source == SearchSource.prism ? page.results : page.prismResults).map((w) => w.id),
+          plain.reversed.map((w) => w.id),
+        );
+      });
+    }
+  });
+
   test('a slow remote search succeeds when there is no saved fallback', () async {
     final repository = _FakeWallhavenRepository(
       Result.success(<WallhavenWallpaper>[_wallhaven('slow')]),
@@ -418,6 +496,25 @@ void main() {
       await service.search('mountain', filters: const SearchFilters(sort: SearchSort.latest));
 
       expect(repository.calls, 2);
+    });
+
+    test('the local Home Screen sort reuses the cached relevance page and sends no Wallhaven sorting', () async {
+      final repository = _FakeWallhavenRepository(Result.success(<WallhavenWallpaper>[_wallhaven('a')]));
+      final service = _service(wallhaven: repository.result, wallhavenRepository: repository);
+
+      await service.search('mountain');
+      final page = await service.search('mountain', filters: const SearchFilters(sort: SearchSort.homeFit));
+
+      expect(repository.calls, 1);
+      expect(page.results.map((wall) => wall.id), <String>['a']);
+
+      await service.fetchPage(
+        SearchProviderValue.wallhaven,
+        'mountain',
+        refresh: true,
+        filters: const SearchFilters(sort: SearchSort.homeFit),
+      );
+      expect(repository.lastSorting, isNull);
     });
 
     test('load-more after a cached hit asks for the next page, not the first', () async {

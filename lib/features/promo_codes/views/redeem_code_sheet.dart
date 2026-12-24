@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -42,15 +43,24 @@ Future<void> showRedeemCodeSheet(
   PromoCodeRepository? repository,
   void Function(RedeemSucceeded result) onRedeemed = _applyGrant,
 }) async {
-  if (!await requireSignedInAction(context) || !context.mounted) return;
-  unawaited(analytics.track(RedeemSheetOpenedEvent(source: source)));
+  if (!await requireSignedInAction(context) || !context.mounted) {
+    unawaited(analytics.track(PromoCodeActionEvent(action: 'sign_in_cancelled', source: source)));
+    return;
+  }
+  unawaited(
+    analytics.track(
+      RedeemSheetOpenedEvent(source: source, hasInitialCode: initialCode != null && initialCode.trim().isNotEmpty),
+    ),
+  );
   await showPrismSheet<void>(
     context,
+    routeName: 'promo_code_sheet',
     dismissKeyboardOnDrag: true,
     builder: (_) => RedeemCodeBody(
       repository: repository ?? PromoCodeRepository(),
       initialCode: initialCode,
       onRedeemed: onRedeemed,
+      source: source,
     ),
   );
 }
@@ -102,11 +112,12 @@ final class _Redeemed extends _Phase {
 
 @visibleForTesting
 class RedeemCodeBody extends StatefulWidget {
-  const RedeemCodeBody({super.key, required this.repository, required this.onRedeemed, this.initialCode});
+  const RedeemCodeBody({super.key, required this.repository, required this.onRedeemed, this.initialCode, this.source});
 
   final PromoCodeRepository repository;
   final void Function(RedeemSucceeded result) onRedeemed;
   final String? initialCode;
+  final RedeemSheetSource? source;
 
   @override
   State<RedeemCodeBody> createState() => _RedeemCodeBodyState();
@@ -115,8 +126,10 @@ class RedeemCodeBody extends StatefulWidget {
 class _RedeemCodeBodyState extends State<RedeemCodeBody> {
   late final TextEditingController _code = TextEditingController(text: _clean(widget.initialCode ?? ''));
   final FocusNode _focus = FocusNode();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   _Phase _phase = const _Editing();
   ({String code, String requestId})? _lastAttempt;
+  int _attemptCount = 0;
 
   static String _clean(String raw) {
     final String kept = raw.toUpperCase().replaceAll(RegExp('[^A-Z0-9 -]'), '').trim();
@@ -124,13 +137,36 @@ class _RedeemCodeBodyState extends State<RedeemCodeBody> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
+
+  @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    if (_phase is! _Redeemed) {
+      unawaited(
+        analytics.track(
+          PromoCodeActionEvent(
+            action: 'dismissed_without_redeem',
+            source: widget.source,
+            attemptCount: _attemptCount,
+            durationMs: durationMs,
+          ),
+        ),
+      );
+    }
     _code.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   Future<void> _paste() async {
+    unawaited(analytics.track(PromoCodeActionEvent(action: 'paste_tapped', source: widget.source)));
     final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
     final String pasted = _clean(data?.text ?? '');
     if (!mounted || pasted.isEmpty) return;
@@ -144,9 +180,15 @@ class _RedeemCodeBodyState extends State<RedeemCodeBody> {
 
   Future<void> _redeem() async {
     if (_phase is _Redeeming) return;
+    _attemptCount++;
+    unawaited(
+      analytics.track(
+        PromoCodeActionEvent(action: 'submit_tapped', source: widget.source, attemptCount: _attemptCount),
+      ),
+    );
     final String code = normalizePromoCode(_code.text);
     if (!isPromoCodeShape(code)) {
-      _fail(RedeemFailureReason.invalidCode);
+      _fail(RedeemFailureReason.invalidCode, wasClientCheck: true, durationMs: 0);
       return;
     }
     _focus.unfocus();
@@ -154,6 +196,7 @@ class _RedeemCodeBodyState extends State<RedeemCodeBody> {
     final String requestId = last != null && last.code == code ? last.requestId : newPromoRequestId();
     _lastAttempt = (code: code, requestId: requestId);
     final String ownerId = app_state.prismUser.id;
+    final Stopwatch timer = Stopwatch()..start();
     setState(() => _phase = const _Redeeming());
     final RedeemOutcome outcome = await widget.repository.redeem(
       code,
@@ -165,22 +208,47 @@ class _RedeemCodeBodyState extends State<RedeemCodeBody> {
       case RedeemSucceeded(:final reward):
         if (ownerId != app_state.prismUser.id) {
           _lastAttempt = null;
-          _fail(RedeemFailureReason.signedOut);
+          _fail(RedeemFailureReason.signedOut, wasClientCheck: false, durationMs: timer.elapsedMilliseconds);
           return;
         }
-        unawaited(analytics.track(RedeemSucceededEvent(type: reward.type)));
+        final int rewardAmount = switch (reward) {
+          CoinsReward(:final coins) => coins,
+          PremiumDaysReward(:final days) => days,
+        };
+        unawaited(
+          analytics.track(
+            RedeemSucceededEvent(
+              type: reward.type,
+              source: widget.source,
+              rewardAmount: rewardAmount,
+              replayed: outcome.replayed,
+              attemptCount: _attemptCount,
+              durationMs: timer.elapsedMilliseconds,
+            ),
+          ),
+        );
         widget.onRedeemed(outcome);
         PrismHaptics.success();
         setState(() => _phase = _Redeemed(reward));
       case RedeemFailed(:final reason):
         if (!_retryable.contains(reason)) _lastAttempt = null;
-        _fail(reason);
+        _fail(reason, wasClientCheck: false, durationMs: timer.elapsedMilliseconds);
     }
   }
 
-  void _fail(RedeemFailureReason reason) {
+  void _fail(RedeemFailureReason reason, {required bool wasClientCheck, required int durationMs}) {
     PrismHaptics.error();
-    unawaited(analytics.track(RedeemFailedEvent(reason: reason)));
+    unawaited(
+      analytics.track(
+        RedeemFailedEvent(
+          reason: reason,
+          source: widget.source,
+          attemptCount: _attemptCount,
+          wasClientCheck: wasClientCheck,
+          durationMs: durationMs,
+        ),
+      ),
+    );
     setState(() => _phase = _Editing(reason));
     SemanticsService.sendAnnouncement(View.of(context), _redeemError(context.l10n, reason), Directionality.of(context));
   }

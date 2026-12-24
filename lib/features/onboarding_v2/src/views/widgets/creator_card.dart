@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
@@ -70,7 +71,9 @@ class _CardContent extends StatelessWidget {
               CircleAvatar(
                 radius: 20,
                 backgroundColor: Colors.white.withValues(alpha: 0.15),
-                backgroundImage: creator.photoUrl.isNotEmpty ? CachedNetworkImageProvider(creator.photoUrl) : null,
+                backgroundImage: creator.photoUrl.isNotEmpty
+                    ? CachedNetworkImageProvider(creator.photoUrl, cacheManager: PrismImageCache.instance)
+                    : null,
                 child: creator.photoUrl.isEmpty
                     ? Text(
                         creator.name.isNotEmpty ? creator.name[0].toUpperCase() : '?',
@@ -186,6 +189,7 @@ class _PreviewTile extends StatelessWidget {
       child: url != null
           ? CachedNetworkImage(
               imageUrl: url!,
+              cacheManager: PrismImageCache.instance,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,

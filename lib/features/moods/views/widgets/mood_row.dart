@@ -21,10 +21,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// A mood between For you grid tiles: title, one line, See all, and a strip of the user's best-matching walls.
 /// Nothing while it fails or has too few walls. [slot] is 0 or 1, for analytics.
 class MoodRow extends StatefulWidget {
-  const MoodRow({super.key, required this.list, required this.slot});
+  const MoodRow({super.key, required this.list, required this.slot, this.onItemOpened});
 
   final MoodList list;
   final int slot;
+
+  /// Called when a tile in this row is tapped to open detail.
+  final VoidCallback? onItemOpened;
 
   @override
   State<MoodRow> createState() => _MoodRowState();
@@ -44,7 +47,15 @@ class _MoodRowState extends State<MoodRow> {
     super.initState();
     _cubit = getIt<MoodWallsCubit>();
     _impressionSession = WallpaperImpressionSession();
-    unawaited(_cubit.load(widget.list.mood, limit: _loadLimit, wallIds: widget.list.wallIds));
+    unawaited(
+      _cubit.load(
+        widget.list.mood,
+        limit: _loadLimit,
+        wallIds: widget.list.wallIds,
+        surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+        sourceContext: 'home_mood_row_${widget.list.mood.id}',
+      ),
+    );
   }
 
   @override
@@ -56,7 +67,15 @@ class _MoodRowState extends State<MoodRow> {
         _seenTracked = false;
         _impressionSession = WallpaperImpressionSession();
       }
-      unawaited(_cubit.load(widget.list.mood, limit: _loadLimit, wallIds: widget.list.wallIds));
+      unawaited(
+        _cubit.load(
+          widget.list.mood,
+          limit: _loadLimit,
+          wallIds: widget.list.wallIds,
+          surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+          sourceContext: 'home_mood_row_${widget.list.mood.id}',
+        ),
+      );
     }
   }
 
@@ -73,6 +92,17 @@ class _MoodRowState extends State<MoodRow> {
   }
 
   void _open(BuildContext context) {
+    unawaited(
+      analytics.track(
+        SurfaceActionTappedEvent(
+          surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+          action: AnalyticsActionValue.seeMoreTapped,
+          sourceContext: 'home_mood_row_${widget.list.mood.id}',
+          itemId: widget.list.mood.id,
+          index: widget.slot,
+        ),
+      ),
+    );
     if (widget.list.mood == WallMood.duoReveal) {
       unawaited(analytics.track(const DuoRowOpenedEvent(source: 'row')));
     }
@@ -208,9 +238,10 @@ class _MoodRowState extends State<MoodRow> {
           crossAxisCount: columns,
           memCacheHeight: decodeHeight,
           impressionSession: _impressionSession,
-          sourceContext: 'home_mood_row',
+          sourceContext: 'home_mood_row_${widget.list.mood.id}',
           feed: items,
           onVisible: _seen,
+          onOpened: widget.onItemOpened,
         ),
       ),
     );

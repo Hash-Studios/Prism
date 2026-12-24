@@ -122,11 +122,13 @@ void main() {
   setUp(() {
     _GatedVideoController.created.clear();
     LiveWallVideo.createController = (url) => _GatedVideoController(url);
+    LiveWallVideo.cachedFile = (_) async => null;
     AnalyticsRuntime.instance = FakeAppAnalytics();
   });
 
   tearDown(() {
     LiveWallVideo.createController = _defaultCreateController;
+    LiveWallVideo.cachedFile = null;
     AnalyticsRuntime.reset();
   });
 

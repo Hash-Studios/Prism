@@ -31,4 +31,11 @@ void main() {
 
     expect(find.text('353'), findsOneWidget);
   });
+
+  test('initializeStartupDateFormatting loads en + device locale and ignores unknown locale tags cleanly', () async {
+    await expectLater(
+      app_main.initializeStartupDateFormatting(const <Locale>[Locale('xx', 'ZZ'), Locale('de', 'DE')]),
+      completes,
+    );
+  });
 }

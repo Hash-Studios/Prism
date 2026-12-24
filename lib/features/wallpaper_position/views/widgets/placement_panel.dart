@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -67,6 +71,20 @@ class PlacementPanel extends StatelessWidget {
                       divisions: 12,
                       label: NumberFormat.percentPattern(context.l10n.localeName).format(placement.dim),
                       onChanged: busy ? null : onDim,
+                      onChangeEnd: busy
+                          ? null
+                          : (double value) {
+                              final int bucket = ((value * 100).round() ~/ 10) * 10;
+                              unawaited(
+                                analytics.track(
+                                  ReadabilityAdjustmentCompletedEvent(
+                                    control: 'dim',
+                                    valueBucket: bucket,
+                                    surface: 'wallpaper_position',
+                                  ),
+                                ),
+                              );
+                            },
                     ),
                   ),
                   SizedBox(

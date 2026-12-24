@@ -18,10 +18,13 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getAll') return Map<String, Object>.from(disk);
       if (!writesSucceed) return false;
+      if (call.method == 'clear') {
+        disk.clear();
+        return true;
+      }
       final args = Map<String, Object?>.from(call.arguments as Map);
       if (call.method == 'setString') disk[args['key']! as String] = args['value']!;
       if (call.method == 'remove') disk.remove(args['key']);
-      if (call.method == 'clear') disk.clear();
       return true;
     });
     store = SharedPrefsStoreAdapter();
@@ -72,5 +75,84 @@ void main() {
     expect(reopened.get('legacyFlag'), isTrue);
     expect(reopened.get('legacyCount'), 3);
     expect(reopened.get('saved'), 'old');
+  });
+
+  test('caches decoded primitives, nulls, missing keys, and isolates mutable collections', () async {
+    writesSucceed = true;
+    final List<String> inputList = <String>['a', 'b'];
+    final Map<String, Object?> inputMap = <String, Object?>{
+      'nested': <String, Object?>{'count': 1},
+    };
+    await store.set('str', 'hello');
+    await store.set('flag', true);
+    await store.set('num', 42);
+    await store.set('dbl', 3.5);
+    await store.set('nil', null);
+    await store.set('list', inputList);
+    await store.set('map', inputMap);
+
+    // Mutating caller inputs after set() must not affect cached values.
+    inputList.add('mutated');
+    (inputMap['nested']! as Map<String, Object?>)['count'] = 999;
+
+    expect(store.get('str'), 'hello');
+    expect(store.get('flag'), isTrue);
+    expect(store.get('num'), 42);
+    expect(store.get('dbl'), 3.5);
+    expect(store.get('nil'), isNull);
+    expect(store.get('missing'), isNull);
+    expect(store.get('missing'), isNull);
+
+    // Mutating returned collections must not corrupt subsequent cached get() calls.
+    final List<Object?> readList = store.get('list')! as List<Object?>;
+    expect(readList, <Object?>['a', 'b']);
+    readList.add('caller-mutation');
+    expect(store.get('list'), <Object?>['a', 'b']);
+
+    final Map<String, Object?> readMap = store.get('map')! as Map<String, Object?>;
+    expect((readMap['nested']! as Map<String, Object?>)['count'], 1);
+    (readMap['nested']! as Map<String, Object?>)['count'] = 777;
+    expect(((store.get('map')! as Map<String, Object?>)['nested']! as Map<String, Object?>)['count'], 1);
+  });
+
+  test('clearPrefix deletes all matching keys in parallel and keeps cache in sync', () async {
+    writesSucceed = true;
+    await store.set('pref.a', '1');
+    await store.set('pref.b', '2');
+    await store.set('pref.c', '3');
+    await store.set('keep.x', 'stay');
+
+    expect(store.get('pref.a'), '1');
+    expect(store.get('keep.x'), 'stay');
+
+    await store.clearPrefix('pref.');
+
+    expect(store.get('pref.a'), isNull);
+    expect(store.get('pref.b'), isNull);
+    expect(store.get('pref.c'), isNull);
+    expect(store.get('keep.x'), 'stay');
+
+    await store.clearAll();
+    expect(store.get('keep.x'), isNull);
+  });
+
+  test('reflects external SharedPreferences writes, removals, and additions without stale cache', () async {
+    writesSucceed = true;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+
+    // Prime a cached miss and a cached value.
+    expect(store.get('external_new'), isNull);
+    await store.set('shared_key', 'v1');
+    expect(store.get('shared_key'), 'v1');
+
+    // Another writer updates SharedPreferences directly.
+    await prefs.setString('external_new', StoreValueCodec.encode('created'));
+    await prefs.setString('shared_key', StoreValueCodec.encode('v2'));
+    expect(store.get('external_new'), 'created');
+    expect(store.get('shared_key'), 'v2');
+
+    // Another writer removes the key directly.
+    await prefs.remove('shared_key');
+    expect(store.get('shared_key'), isNull);
   });
 }

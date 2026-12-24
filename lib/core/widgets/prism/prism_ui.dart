@@ -14,6 +14,7 @@ export 'package:Prism/core/widgets/prism/prism_chip.dart';
 export 'package:Prism/core/widgets/prism/prism_field.dart';
 export 'package:Prism/core/widgets/prism/prism_max_width.dart';
 export 'package:Prism/core/widgets/prism/prism_page.dart';
+export 'package:Prism/core/widgets/prism/prism_progress.dart';
 export 'package:Prism/core/widgets/prism/prism_row.dart';
 export 'package:Prism/core/widgets/prism/prism_section.dart';
 export 'package:Prism/core/widgets/prism/prism_skeleton.dart';

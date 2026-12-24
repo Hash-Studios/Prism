@@ -18,6 +18,7 @@ Future<void> showSimilarCreatorsSheet(
 }) {
   return showPrismSheet<void>(
     context,
+    routeName: 'similar_creators_sheet',
     useRootNavigator: true,
     builder: (_) => _SimilarCreatorsSheet(name: name, creators: creators),
   );

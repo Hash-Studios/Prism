@@ -55,7 +55,7 @@ extension ThemeEventPatterns on ThemeEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _AccountSynced value)?  accountSynced,TResult Function( _LightThemeChanged value)?  lightThemeChanged,TResult Function( _LightAccentChanged value)?  lightAccentChanged,TResult Function( _DarkThemeChanged value)?  darkThemeChanged,TResult Function( _DarkAccentChanged value)?  darkAccentChanged,TResult Function( _ModeChanged value)?  modeChanged,TResult Function( _SystemColorsChanged value)?  systemColorsChanged,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _AccountSynced value)?  accountSynced,TResult Function( _LightThemeChanged value)?  lightThemeChanged,TResult Function( _LightAccentChanged value)?  lightAccentChanged,TResult Function( _DarkThemeChanged value)?  darkThemeChanged,TResult Function( _DarkAccentChanged value)?  darkAccentChanged,TResult Function( _AccentsChanged value)?  accentsChanged,TResult Function( _ModeChanged value)?  modeChanged,TResult Function( _SystemColorsChanged value)?  systemColorsChanged,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -64,7 +64,8 @@ return accountSynced(_that);case _LightThemeChanged() when lightThemeChanged != 
 return lightThemeChanged(_that);case _LightAccentChanged() when lightAccentChanged != null:
 return lightAccentChanged(_that);case _DarkThemeChanged() when darkThemeChanged != null:
 return darkThemeChanged(_that);case _DarkAccentChanged() when darkAccentChanged != null:
-return darkAccentChanged(_that);case _ModeChanged() when modeChanged != null:
+return darkAccentChanged(_that);case _AccentsChanged() when accentsChanged != null:
+return accentsChanged(_that);case _ModeChanged() when modeChanged != null:
 return modeChanged(_that);case _SystemColorsChanged() when systemColorsChanged != null:
 return systemColorsChanged(_that);case _:
   return orElse();
@@ -84,7 +85,7 @@ return systemColorsChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _AccountSynced value)  accountSynced,required TResult Function( _LightThemeChanged value)  lightThemeChanged,required TResult Function( _LightAccentChanged value)  lightAccentChanged,required TResult Function( _DarkThemeChanged value)  darkThemeChanged,required TResult Function( _DarkAccentChanged value)  darkAccentChanged,required TResult Function( _ModeChanged value)  modeChanged,required TResult Function( _SystemColorsChanged value)  systemColorsChanged,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _AccountSynced value)  accountSynced,required TResult Function( _LightThemeChanged value)  lightThemeChanged,required TResult Function( _LightAccentChanged value)  lightAccentChanged,required TResult Function( _DarkThemeChanged value)  darkThemeChanged,required TResult Function( _DarkAccentChanged value)  darkAccentChanged,required TResult Function( _AccentsChanged value)  accentsChanged,required TResult Function( _ModeChanged value)  modeChanged,required TResult Function( _SystemColorsChanged value)  systemColorsChanged,}){
 final _that = this;
 switch (_that) {
 case _Started():
@@ -93,7 +94,8 @@ return accountSynced(_that);case _LightThemeChanged():
 return lightThemeChanged(_that);case _LightAccentChanged():
 return lightAccentChanged(_that);case _DarkThemeChanged():
 return darkThemeChanged(_that);case _DarkAccentChanged():
-return darkAccentChanged(_that);case _ModeChanged():
+return darkAccentChanged(_that);case _AccentsChanged():
+return accentsChanged(_that);case _ModeChanged():
 return modeChanged(_that);case _SystemColorsChanged():
 return systemColorsChanged(_that);case _:
   throw StateError('Unexpected subclass');
@@ -112,7 +114,7 @@ return systemColorsChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _AccountSynced value)?  accountSynced,TResult? Function( _LightThemeChanged value)?  lightThemeChanged,TResult? Function( _LightAccentChanged value)?  lightAccentChanged,TResult? Function( _DarkThemeChanged value)?  darkThemeChanged,TResult? Function( _DarkAccentChanged value)?  darkAccentChanged,TResult? Function( _ModeChanged value)?  modeChanged,TResult? Function( _SystemColorsChanged value)?  systemColorsChanged,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _AccountSynced value)?  accountSynced,TResult? Function( _LightThemeChanged value)?  lightThemeChanged,TResult? Function( _LightAccentChanged value)?  lightAccentChanged,TResult? Function( _DarkThemeChanged value)?  darkThemeChanged,TResult? Function( _DarkAccentChanged value)?  darkAccentChanged,TResult? Function( _AccentsChanged value)?  accentsChanged,TResult? Function( _ModeChanged value)?  modeChanged,TResult? Function( _SystemColorsChanged value)?  systemColorsChanged,}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -121,7 +123,8 @@ return accountSynced(_that);case _LightThemeChanged() when lightThemeChanged != 
 return lightThemeChanged(_that);case _LightAccentChanged() when lightAccentChanged != null:
 return lightAccentChanged(_that);case _DarkThemeChanged() when darkThemeChanged != null:
 return darkThemeChanged(_that);case _DarkAccentChanged() when darkAccentChanged != null:
-return darkAccentChanged(_that);case _ModeChanged() when modeChanged != null:
+return darkAccentChanged(_that);case _AccentsChanged() when accentsChanged != null:
+return accentsChanged(_that);case _ModeChanged() when modeChanged != null:
 return modeChanged(_that);case _SystemColorsChanged() when systemColorsChanged != null:
 return systemColorsChanged(_that);case _:
   return null;
@@ -140,7 +143,7 @@ return systemColorsChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function( ThemePreferences preferences)?  accountSynced,TResult Function( String themeId)?  lightThemeChanged,TResult Function( int accentColorValue)?  lightAccentChanged,TResult Function( String themeId,  ThemeMode? mode)?  darkThemeChanged,TResult Function( int accentColorValue)?  darkAccentChanged,TResult Function( ThemeMode mode)?  modeChanged,TResult Function( SystemColorSchemes? schemes)?  systemColorsChanged,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function( ThemePreferences preferences)?  accountSynced,TResult Function( String themeId)?  lightThemeChanged,TResult Function( int accentColorValue)?  lightAccentChanged,TResult Function( String themeId,  ThemeMode? mode)?  darkThemeChanged,TResult Function( int accentColorValue)?  darkAccentChanged,TResult Function( int? lightAccentColorValue,  int? darkAccentColorValue)?  accentsChanged,TResult Function( ThemeMode mode)?  modeChanged,TResult Function( SystemColorSchemes? schemes)?  systemColorsChanged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _AccountSynced() when accountSynced != null:
@@ -148,7 +151,8 @@ return accountSynced(_that.preferences);case _LightThemeChanged() when lightThem
 return lightThemeChanged(_that.themeId);case _LightAccentChanged() when lightAccentChanged != null:
 return lightAccentChanged(_that.accentColorValue);case _DarkThemeChanged() when darkThemeChanged != null:
 return darkThemeChanged(_that.themeId,_that.mode);case _DarkAccentChanged() when darkAccentChanged != null:
-return darkAccentChanged(_that.accentColorValue);case _ModeChanged() when modeChanged != null:
+return darkAccentChanged(_that.accentColorValue);case _AccentsChanged() when accentsChanged != null:
+return accentsChanged(_that.lightAccentColorValue,_that.darkAccentColorValue);case _ModeChanged() when modeChanged != null:
 return modeChanged(_that.mode);case _SystemColorsChanged() when systemColorsChanged != null:
 return systemColorsChanged(_that.schemes);case _:
   return orElse();
@@ -168,7 +172,7 @@ return systemColorsChanged(_that.schemes);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function( ThemePreferences preferences)  accountSynced,required TResult Function( String themeId)  lightThemeChanged,required TResult Function( int accentColorValue)  lightAccentChanged,required TResult Function( String themeId,  ThemeMode? mode)  darkThemeChanged,required TResult Function( int accentColorValue)  darkAccentChanged,required TResult Function( ThemeMode mode)  modeChanged,required TResult Function( SystemColorSchemes? schemes)  systemColorsChanged,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function( ThemePreferences preferences)  accountSynced,required TResult Function( String themeId)  lightThemeChanged,required TResult Function( int accentColorValue)  lightAccentChanged,required TResult Function( String themeId,  ThemeMode? mode)  darkThemeChanged,required TResult Function( int accentColorValue)  darkAccentChanged,required TResult Function( int? lightAccentColorValue,  int? darkAccentColorValue)  accentsChanged,required TResult Function( ThemeMode mode)  modeChanged,required TResult Function( SystemColorSchemes? schemes)  systemColorsChanged,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started();case _AccountSynced():
@@ -176,7 +180,8 @@ return accountSynced(_that.preferences);case _LightThemeChanged():
 return lightThemeChanged(_that.themeId);case _LightAccentChanged():
 return lightAccentChanged(_that.accentColorValue);case _DarkThemeChanged():
 return darkThemeChanged(_that.themeId,_that.mode);case _DarkAccentChanged():
-return darkAccentChanged(_that.accentColorValue);case _ModeChanged():
+return darkAccentChanged(_that.accentColorValue);case _AccentsChanged():
+return accentsChanged(_that.lightAccentColorValue,_that.darkAccentColorValue);case _ModeChanged():
 return modeChanged(_that.mode);case _SystemColorsChanged():
 return systemColorsChanged(_that.schemes);case _:
   throw StateError('Unexpected subclass');
@@ -195,7 +200,7 @@ return systemColorsChanged(_that.schemes);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function( ThemePreferences preferences)?  accountSynced,TResult? Function( String themeId)?  lightThemeChanged,TResult? Function( int accentColorValue)?  lightAccentChanged,TResult? Function( String themeId,  ThemeMode? mode)?  darkThemeChanged,TResult? Function( int accentColorValue)?  darkAccentChanged,TResult? Function( ThemeMode mode)?  modeChanged,TResult? Function( SystemColorSchemes? schemes)?  systemColorsChanged,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function( ThemePreferences preferences)?  accountSynced,TResult? Function( String themeId)?  lightThemeChanged,TResult? Function( int accentColorValue)?  lightAccentChanged,TResult? Function( String themeId,  ThemeMode? mode)?  darkThemeChanged,TResult? Function( int accentColorValue)?  darkAccentChanged,TResult? Function( int? lightAccentColorValue,  int? darkAccentColorValue)?  accentsChanged,TResult? Function( ThemeMode mode)?  modeChanged,TResult? Function( SystemColorSchemes? schemes)?  systemColorsChanged,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _AccountSynced() when accountSynced != null:
@@ -203,7 +208,8 @@ return accountSynced(_that.preferences);case _LightThemeChanged() when lightThem
 return lightThemeChanged(_that.themeId);case _LightAccentChanged() when lightAccentChanged != null:
 return lightAccentChanged(_that.accentColorValue);case _DarkThemeChanged() when darkThemeChanged != null:
 return darkThemeChanged(_that.themeId,_that.mode);case _DarkAccentChanged() when darkAccentChanged != null:
-return darkAccentChanged(_that.accentColorValue);case _ModeChanged() when modeChanged != null:
+return darkAccentChanged(_that.accentColorValue);case _AccentsChanged() when accentsChanged != null:
+return accentsChanged(_that.lightAccentColorValue,_that.darkAccentColorValue);case _ModeChanged() when modeChanged != null:
 return modeChanged(_that.mode);case _SystemColorsChanged() when systemColorsChanged != null:
 return systemColorsChanged(_that.schemes);case _:
   return null;
@@ -571,6 +577,74 @@ class __$DarkAccentChangedCopyWithImpl<$Res>
   return _then(_DarkAccentChanged(
 accentColorValue: null == accentColorValue ? _self.accentColorValue : accentColorValue // ignore: cast_nullable_to_non_nullable
 as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class _AccentsChanged implements ThemeEvent {
+  const _AccentsChanged({this.lightAccentColorValue, this.darkAccentColorValue});
+  
+
+ final  int? lightAccentColorValue;
+ final  int? darkAccentColorValue;
+
+/// Create a copy of ThemeEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$AccentsChangedCopyWith<_AccentsChanged> get copyWith => __$AccentsChangedCopyWithImpl<_AccentsChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AccentsChanged&&(identical(other.lightAccentColorValue, lightAccentColorValue) || other.lightAccentColorValue == lightAccentColorValue)&&(identical(other.darkAccentColorValue, darkAccentColorValue) || other.darkAccentColorValue == darkAccentColorValue));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,lightAccentColorValue,darkAccentColorValue);
+
+@override
+String toString() {
+  return 'ThemeEvent.accentsChanged(lightAccentColorValue: $lightAccentColorValue, darkAccentColorValue: $darkAccentColorValue)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$AccentsChangedCopyWith<$Res> implements $ThemeEventCopyWith<$Res> {
+  factory _$AccentsChangedCopyWith(_AccentsChanged value, $Res Function(_AccentsChanged) _then) = __$AccentsChangedCopyWithImpl;
+@useResult
+$Res call({
+ int? lightAccentColorValue, int? darkAccentColorValue
+});
+
+
+
+
+}
+/// @nodoc
+class __$AccentsChangedCopyWithImpl<$Res>
+    implements _$AccentsChangedCopyWith<$Res> {
+  __$AccentsChangedCopyWithImpl(this._self, this._then);
+
+  final _AccentsChanged _self;
+  final $Res Function(_AccentsChanged) _then;
+
+/// Create a copy of ThemeEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? lightAccentColorValue = freezed,Object? darkAccentColorValue = freezed,}) {
+  return _then(_AccentsChanged(
+lightAccentColorValue: freezed == lightAccentColorValue ? _self.lightAccentColorValue : lightAccentColorValue // ignore: cast_nullable_to_non_nullable
+as int?,darkAccentColorValue: freezed == darkAccentColorValue ? _self.darkAccentColorValue : darkAccentColorValue // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 

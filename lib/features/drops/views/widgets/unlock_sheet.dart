@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -23,16 +27,32 @@ Future<void> showDropUnlockSheet(
   final StackRouter router = context.router;
   return showPrismSheet<void>(
     context,
+    routeName: 'drop_unlock_sheet',
     builder: (sheetContext) => DropUnlockSheet(
       drop: drop,
       wall: wall,
       locked: locked,
       onUnlock: (wallId) {
+        unawaited(
+          analytics.track(
+            DropActionEvent(
+              action: 'unlock_choice',
+              weekKey: drop.weekKey,
+              wallId: wallId,
+              detail: wallId == null ? 'unlock_pack' : 'unlock_wall',
+            ),
+          ),
+        );
         Navigator.of(sheetContext).pop();
         onUnlock(wallId);
       },
       onWatch: onWatch,
       onEarn: () {
+        unawaited(
+          analytics.track(
+            DropActionEvent(action: 'unlock_choice', weekKey: drop.weekKey, wallId: wall?.id, detail: 'earn_coins'),
+          ),
+        );
         Navigator.of(sheetContext).pop();
         router.pushPath('/rewards');
       },
@@ -67,7 +87,47 @@ class DropUnlockSheet extends StatefulWidget {
 class _DropUnlockSheetState extends State<DropUnlockSheet> {
   bool _watching = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        DropActionEvent(
+          action: 'unlock_sheet_opened',
+          weekKey: widget.drop.weekKey,
+          wallId: widget.wall?.id,
+          detail: widget.wall == null ? 'pack' : 'single',
+        ),
+      ),
+    );
+  }
+
+  void _buyCoins() {
+    unawaited(
+      analytics.track(
+        DropActionEvent(
+          action: 'unlock_choice',
+          weekKey: widget.drop.weekKey,
+          wallId: widget.wall?.id,
+          detail: 'buy_coins',
+        ),
+      ),
+    );
+    Navigator.of(context).pop();
+    showCoinPacksSheet(context, source: 'drops_unlock');
+  }
+
   Future<void> _watch() async {
+    unawaited(
+      analytics.track(
+        DropActionEvent(
+          action: 'unlock_choice',
+          weekKey: widget.drop.weekKey,
+          wallId: widget.wall?.id,
+          detail: 'watch_ad',
+        ),
+      ),
+    );
     setState(() => _watching = true);
     try {
       await widget.onWatch();
@@ -168,6 +228,15 @@ class _DropUnlockSheetState extends State<DropUnlockSheet> {
                 Text(l10n.economyCoinsMissing(missing), style: PrismTextStyles.caption(context)),
                 if (remainder > 0 && CoinsService.instance.adsRemainingToday != 0)
                   Text(l10n.economyCoinsRemainAfterAd(remainder), style: PrismTextStyles.caption(context)),
+              ],
+              if (short && CoinPacksFlag.available) ...<Widget>[
+                const SizedBox(height: PrismSpace.xs),
+                PrismButton(
+                  label: l10n.coinPacksBuyCoins,
+                  expand: true,
+                  variant: PrismButtonVariant.tonal,
+                  onPressed: _buyCoins,
+                ),
               ],
               Wrap(
                 alignment: WrapAlignment.center,

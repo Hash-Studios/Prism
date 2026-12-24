@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:crypto/crypto.dart';
@@ -47,25 +49,79 @@ class OfflineAssetStore {
   final int maxRetainedAssets;
   Future<void> _writeTail = Future<void>.value();
   Future<void>? _ready;
+  bool _isReady = false;
+  bool _warmRequested = false;
   Future<DurableJsonStore>? _manifestStore;
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
+  final Map<String, File> _knownFiles = <String, File>{};
+  final ValueNotifier<int> _indexVersion = ValueNotifier<int>(0);
+
+  /// Whether the persisted retained-asset manifest has finished loading into the in-memory index.
+  bool get isIndexReady => _isReady;
+
+  /// Notifies listeners when the persisted retained-asset index finishes loading.
+  ValueListenable<int> get indexVersion => _indexVersion;
+
+  /// Starts loading the persisted retained-asset manifest once in the background without blocking the caller.
+  void warmIndex() {
+    if (_isReady || _warmRequested) return;
+    _warmRequested = true;
+    unawaited(_ensureReady().catchError((Object _) {}));
+  }
+
+  /// Synchronous hint indicating whether [source] may already exist locally in this store.
+  bool mayHaveLocalFile(String source) => _knownFiles.containsKey(source) || _retains.containsKey(source);
   int _fileId = 0;
 
+  static bool _isNetworkUrl(String source) {
+    if (source.length < 7) return false;
+    final int first = source.codeUnitAt(0) | 0x20;
+    if (first != 0x68) return false;
+    final String prefix = source.substring(0, source.length >= 8 ? 8 : 7).toLowerCase();
+    return prefix.startsWith('http://') || prefix.startsWith('https://');
+  }
+
+  /// Synchronous O(1) lookup against the in-memory retained-asset index.
+  ///
+  /// Returns the retained [File] if known, or `null` on a miss with zero filesystem syscalls,
+  /// zero SHA-256 hashing, and zero SQLite queries.
+  File? lookupSync(String source) => _knownFiles[source];
+
+  /// Returns `true` when [source] is known in the retained-asset index, or when this store is a custom
+  /// subclass overriding [lookup]. Returns `false` in O(1) for unretained network URLs.
+  bool mayHaveEntry(String source) {
+    if (_knownFiles.containsKey(source) || _retains.containsKey(source)) return true;
+    if (runtimeType != OfflineAssetStore) return true;
+    return false;
+  }
+
+  /// Drops [source] from the in-memory retained index (e.g. if the underlying file could not be decoded).
+  void evictFromSyncIndex(String source) => _knownFiles.remove(source);
+
   Future<File?> lookup(String source) async {
-    final local = File(source);
-    if (await _verifiedFile(local)) return local;
+    if (!_isNetworkUrl(source)) {
+      final local = File(source);
+      if (await _verifiedFile(local)) return local;
+    }
     await _ensureReady();
     final manifest = await _manifest();
     final record = await manifest.read(source);
     if (record != null) {
       final retained = _fileForRecord(record);
-      if (retained != null && await _matchesRecord(retained, record)) return retained;
+      if (retained != null && await _matchesRecord(retained, record)) {
+        _knownFiles[source] = retained;
+        return retained;
+      }
       await _discardRecord(source, record, retained);
     }
     try {
-      final cached = await _cacheManager.getFileFromCache(source);
-      if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
+      final String? stableKey = stableCacheKey(source);
+      for (final String key in <String>[?stableKey, source]) {
+        final cached = await _cacheManager.getFileFromCache(key);
+        if (cached != null && await _verifiedFile(cached.file)) return cached.file;
+      }
     } on Exception {
       return null;
     }
@@ -76,11 +132,39 @@ class OfflineAssetStore {
     final local = await lookup(source);
     if (local != null) return local;
     if (!allowNetwork) throw OfflineAssetUnavailableException(source);
-    final downloaded = await _cacheManager.getSingleFile(source);
+    final String? stableKey = stableCacheKey(source);
+    final downloaded = stableKey == null
+        ? await _cacheManager.getSingleFile(source)
+        : await _cacheManager.getSingleFile(source, key: stableKey);
     if (!await _verifiedFile(downloaded)) {
       throw const FormatException('The downloaded asset is empty, unreadable, or not a supported image.');
     }
     return downloaded;
+  }
+
+  /// Returns a stable cache key for presigned S3/R2 URLs by stripping volatile `X-Amz-*` query parameters so repeat
+  /// lookups for the same object hit disk cache instead of evicting other entries. Returns null for non-presigned URLs.
+  static String? stableCacheKey(String source) {
+    final Uri? uri = Uri.tryParse(source);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.queryParameters.isEmpty) {
+      return null;
+    }
+    final bool hasAmzParams = uri.queryParameters.keys.any((String key) => key.toLowerCase().startsWith('x-amz-'));
+    if (!hasAmzParams) return null;
+    final Map<String, List<String>> kept = <String, List<String>>{};
+    for (final MapEntry<String, List<String>> entry in uri.queryParametersAll.entries) {
+      if (!entry.key.toLowerCase().startsWith('x-amz-')) {
+        kept[entry.key] = entry.value;
+      }
+    }
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: kept.isEmpty ? null : kept,
+    ).toString();
   }
 
   Future<File> retain(String source, {File? file}) {
@@ -108,6 +192,7 @@ class OfflineAssetStore {
     for (final entry in records.entries.take(maxRetainedAssets)) {
       final file = _fileForRecord(entry.value);
       if (file != null && await _matchesRecord(file, entry.value)) {
+        _knownFiles[entry.key] = file;
         result[entry.key] = file.path;
       } else {
         await _discardRecord(entry.key, entry.value, file);
@@ -118,12 +203,14 @@ class OfflineAssetStore {
 
   Future<void> remove(String source) async {
     _retains.remove(source)?.cancelled = true;
+    _knownFiles.remove(source);
     await _ensureReady();
     await _serialize(() async {
       final manifest = await _manifest();
       final record = await manifest.read(source);
       final file = record == null ? null : _fileForRecord(record);
       await manifest.delete(source);
+      _knownFiles.remove(source);
       if (file != null && await _isConfinedRetainedFile(file) && await file.exists()) await file.delete();
     });
   }
@@ -133,12 +220,14 @@ class OfflineAssetStore {
       operation.cancelled = true;
     }
     _retains.clear();
+    _knownFiles.clear();
     await _ensureReady();
     await _serialize(() async {
       final assets = await _assetsDirectory(create: true);
       if (await assets.exists()) await assets.delete(recursive: true);
       await assets.create(recursive: true);
       await (await _manifest()).clear();
+      _knownFiles.clear();
     });
   }
 
@@ -164,10 +253,14 @@ class OfflineAssetStore {
     final oldRecord = await manifest.read(source);
     final oldFile = oldRecord == null ? null : _fileForRecord(oldRecord);
     if (oldFile != null && suppliedFile.path == oldFile.path && await _matchesRecord(oldFile, oldRecord!)) {
+      _knownFiles[source] = oldFile;
       return oldFile;
     }
     final sourceLength = await _validatedImageLength(suppliedFile);
-    if (sourceLength > maxRetainedBytes) throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    if (sourceLength > maxRetainedBytes) {
+      _trackLimitHit('bytes', maxRetainedBytes);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    }
     final records = await manifest.readAll();
     var retainedBytes = 0;
     var retainedCount = 0;
@@ -182,11 +275,15 @@ class OfflineAssetStore {
     final oldBytes = oldRecord?['bytes'];
     final replacingValid = oldFile != null && oldBytes is int && await _matchesRecord(oldFile, oldRecord!);
     if (!replacingValid && retainedCount >= maxRetainedAssets) {
+      _trackLimitHit('count', maxRetainedAssets);
       throw OfflineAssetStoreLimitException(maxRetainedBytes, reason: 'The retained asset count limit is full.');
     }
     final replacedBytes = replacingValid ? oldBytes : 0;
     final totalAfterSave = retainedBytes - replacedBytes + sourceLength;
-    if (totalAfterSave > maxRetainedBytes) throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    if (totalAfterSave > maxRetainedBytes) {
+      _trackLimitHit('bytes', maxRetainedBytes);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    }
 
     final assets = await _assetsDirectory(create: true);
     final basename = '${_sourceId(source)}-${DateTime.now().microsecondsSinceEpoch}-${_fileId++}.asset';
@@ -200,6 +297,7 @@ class OfflineAssetStore {
       await part.rename(destination.path);
       final relativePath = path.join('assets', basename);
       await manifest.write(source, <String, Object?>{'file': relativePath, 'bytes': sourceLength});
+      _knownFiles[source] = destination;
     } catch (_) {
       try {
         if (await part.exists()) await part.delete();
@@ -229,6 +327,9 @@ class OfflineAssetStore {
         if (chunk.isEmpty) break;
         copied += chunk.length;
         if (copied > expectedLength || copied > maxRetainedBytes) {
+          if (copied > maxRetainedBytes) {
+            _trackLimitHit('bytes', maxRetainedBytes);
+          }
           throw OfflineAssetStoreLimitException(maxRetainedBytes);
         }
         await output.writeFrom(chunk);
@@ -248,6 +349,7 @@ class OfflineAssetStore {
       return;
     }
     await manifest.delete(source);
+    _knownFiles.remove(source);
     if (file != null && await _isConfinedRetainedFile(file) && await file.exists()) await file.delete();
   });
 
@@ -336,10 +438,13 @@ class OfflineAssetStore {
   Future<void> _ensureReady() {
     final existing = _ready;
     if (existing != null) return existing;
-    final ready = _sweep();
+    final Future<void> ready = _sweep().then((_) {
+      _isReady = true;
+      _indexVersion.value++;
+    });
     _ready = ready;
     return ready.catchError((Object error, StackTrace stackTrace) {
-      _ready = null;
+      if (identical(_ready, ready)) _ready = null;
       Error.throwWithStackTrace(error, stackTrace);
     });
   }
@@ -347,15 +452,25 @@ class OfflineAssetStore {
   Future<void> _sweep() async {
     final root = await _rootDirectory();
     final assets = Directory(path.join(root.path, 'assets'));
-    if (await FileSystemEntity.type(assets.path, followLinks: false) == FileSystemEntityType.link) return;
-    if (!await assets.exists()) return;
-    if (!await _isConfinedAssetsDirectory(assets)) return;
+    if (await FileSystemEntity.type(assets.path, followLinks: false) == FileSystemEntityType.link ||
+        !await assets.exists() ||
+        !await _isConfinedAssetsDirectory(assets)) {
+      _knownFiles.clear();
+      return;
+    }
     final records = await (await _manifest()).readAll();
     final liveFiles = <String>{};
-    for (final record in records.values.take(maxRetainedAssets)) {
-      final file = _fileForRecord(record);
-      if (file != null && await _matchesRecord(file, record)) liveFiles.add(path.normalize(file.path));
+    final loaded = <String, File>{};
+    for (final entry in records.entries.take(maxRetainedAssets)) {
+      final file = _fileForRecord(entry.value);
+      if (file != null && await _matchesRecord(file, entry.value)) {
+        liveFiles.add(path.normalize(file.path));
+        loaded[entry.key] = file;
+      }
     }
+    _knownFiles
+      ..clear()
+      ..addAll(loaded);
     var scanned = 0;
     await for (final entity in assets.list(followLinks: false)) {
       if (scanned++ >= maxRetainedAssets * 2) break;
@@ -433,6 +548,18 @@ class OfflineAssetStore {
   }
 
   static String _sourceId(String source) => sha256.convert(utf8.encode(source)).toString();
+
+  static void _trackLimitHit(String limitKind, int limitValue) {
+    try {
+      unawaited(
+        analytics
+            .track(OfflineAssetLimitHitEvent(limitKind: limitKind, limitValue: limitValue))
+            .catchError((Object _) {}),
+      );
+    } catch (_) {
+      // Telemetry never interferes with offline storage limits.
+    }
+  }
 }
 
 class _PendingRetain {

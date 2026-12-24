@@ -7,6 +7,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/data/categories/category_definition.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
@@ -64,6 +65,13 @@ const GitHubContent _thumb = GitHubContent(downloadUrl: 'https://example.test/t.
 Future<GitHubContent> _upload({required bool isThumbnail}) async => isThumbnail ? _thumb : _wall;
 
 void main() {
+  test('the upload category picker is General plus every classifier category', () {
+    final categories = submissionCategories;
+    expect(categories.first, 'General');
+    expect(categories.skip(1).toSet(), prismClassifierCategories);
+    expect(categories.toSet(), hasLength(categories.length));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
   late FakeAppAnalytics recorder;

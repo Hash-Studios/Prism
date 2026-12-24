@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -29,10 +30,11 @@ typedef CommentsWall = ({String wallId, String statsId, String creatorUid});
 
 /// Opens the comments of one wall. Guests and signed-out users can read; the composer asks them to sign in.
 Future<void> showWallCommentsSheet(BuildContext context, CommentsWall wall, {WallCommentsCubit? cubit}) {
-  unawaited(analytics.track(const CommentsSheetOpenedEvent()));
+  unawaited(analytics.track(CommentsSheetOpenedEvent(wallId: wall.wallId, isGuest: !app_state.prismUser.loggedIn)));
   PrismHaptics.tap();
   return showPrismSheet<void>(
     context,
+    routeName: 'wall_comments_sheet',
     // Full height only: at the medium stop the keyboard leaves the list no room above the composer.
     detents: const <PrismSheetDetent>[PrismSheetDetent.large],
     dismissKeyboardOnDrag: true,
@@ -136,7 +138,16 @@ class _CommentList extends StatelessWidget {
     return ClipRect(
       child: NotificationListener<ScrollNotification>(
         onNotification: (ScrollNotification n) {
-          if (n.metrics.extentAfter < 400) unawaited(context.read<WallCommentsCubit>().loadMore());
+          final WallCommentsCubit cubit = context.read<WallCommentsCubit>();
+          final WallCommentsState liveState = cubit.state;
+          if (n.metrics.extentAfter < 400 && liveState.hasMore && !liveState.loadingMore) {
+            unawaited(
+              analytics.track(
+                CommentInteractionEvent(action: 'load_more', wallId: wall.wallId, commentCount: liveState.shown.length),
+              ),
+            );
+            unawaited(cubit.loadMore());
+          }
           return false;
         },
         child: ListView.builder(
@@ -173,6 +184,7 @@ class CommentRow extends StatelessWidget {
         : () {
             final StackRouter router = context.router;
             PrismHaptics.tap();
+            unawaited(analytics.track(CommentInteractionEvent(action: 'author_profile_tapped', wallId: wall.wallId)));
             Navigator.of(context).pop();
             unawaited(router.push(ProfileRoute(profileIdentifier: comment.authorUid)));
           };
@@ -266,8 +278,14 @@ Future<void> showCommentMenu(BuildContext context, WallComment comment, Comments
   final bool mine = me.isNotEmpty && comment.authorUid == me;
   final String name = comment.authorName.trim().isEmpty ? l10n.commentAuthorFallback : comment.authorName.trim();
   PrismHaptics.impact();
+  unawaited(
+    analytics.track(
+      CommentInteractionEvent(action: 'menu_opened', wallId: wall.wallId, commentCount: cubit.state.shown.length),
+    ),
+  );
   final String? choice = await showPrismSheet<String>(
     context,
+    routeName: 'comment_menu_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     builder: (BuildContext sheet) => PrismSheetBody(
       child: PrismGroup(
@@ -301,19 +319,32 @@ Future<void> showCommentMenu(BuildContext context, WallComment comment, Comments
   if (!context.mounted) return;
   switch (choice) {
     case 'report':
-      unawaited(analytics.track(const CommentReportedEvent()));
+      final int commentCount = cubit.state.shown.length;
       await showContentReportSheet(
         context,
         contentType: 'comment',
         targetFirestoreDocId: '${wall.wallId}:${comment.id}',
         subtitle: comment.text,
+        onSubmitted: () =>
+            analytics.track(CommentReportedEvent(wallId: wall.wallId, commentCount: commentCount, role: role)),
         onBlockCreator: me.isEmpty || comment.authorUid.isEmpty
             ? null
-            : () =>
-                  unawaited(confirmAndBlockUser(context: context, targetUserId: comment.authorUid, displayName: name)),
+            : () => unawaited(
+                confirmAndBlockUser(
+                  context: context,
+                  targetUserId: comment.authorUid,
+                  displayName: name,
+                  source: 'comment_report',
+                ),
+              ),
       );
     case 'block':
-      await confirmAndBlockUser(context: context, targetUserId: comment.authorUid, displayName: name);
+      await confirmAndBlockUser(
+        context: context,
+        targetUserId: comment.authorUid,
+        displayName: name,
+        source: 'comment_menu',
+      );
     case 'delete' when role != null:
       final bool ok = await showPrismConfirm(
         context,
@@ -322,12 +353,17 @@ Future<void> showCommentMenu(BuildContext context, WallComment comment, Comments
         confirmLabel: l10n.commentDelete,
         destructive: true,
       );
-      if (!ok || !context.mounted) return;
+      if (!ok) {
+        unawaited(analytics.track(CommentInteractionEvent(action: 'delete_cancelled', wallId: wall.wallId)));
+        return;
+      }
+      if (!context.mounted) return;
       if (await cubit.delete(comment)) {
-        unawaited(analytics.track(CommentDeletedEvent(role: role)));
+        unawaited(analytics.track(CommentDeletedEvent(role: role, wallId: wall.wallId)));
         getIt<FavouriteCountsCubit>().request(wall.statsId, force: true);
         toasts.success(l10n.commentDeleted);
       } else {
+        unawaited(analytics.track(CommentInteractionEvent(action: 'delete_failed', wallId: wall.wallId)));
         toasts.error(l10n.commentDeleteFailed);
       }
   }
@@ -346,10 +382,31 @@ class CommentComposer extends StatefulWidget {
 class _CommentComposerState extends State<CommentComposer> {
   static const int _counterFrom = 50;
   final TextEditingController _text = TextEditingController();
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
+
+  @override
   void dispose() {
+    if (_text.text.trim().isNotEmpty) {
+      unawaited(
+        analytics.track(
+          CommentInteractionEvent(
+            action: 'composer_abandoned',
+            wallId: widget.wall.wallId,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -358,6 +415,12 @@ class _CommentComposerState extends State<CommentComposer> {
     final WallCommentsCubit cubit = context.read<WallCommentsCubit>();
     final AppLocalizations l10n = context.l10n;
     final String text = _text.text;
+    final String me = app_state.prismUser.id.trim();
+    final CommentRoleValue postRole = widget.wall.creatorUid.isNotEmpty && widget.wall.creatorUid == me
+        ? CommentRoleValue.creator
+        : app_state.isAdminUser()
+        ? CommentRoleValue.admin
+        : CommentRoleValue.author;
     cubit.updateViewer(_viewer());
     _text.clear();
     setState(() => _error = null);
@@ -365,7 +428,11 @@ class _CommentComposerState extends State<CommentComposer> {
     // The post lands even when the sheet closed meanwhile, so the event and the count refresh come first.
     if (refusal == null) {
       PrismHaptics.success();
-      unawaited(analytics.track(const CommentPostedEvent()));
+      unawaited(
+        analytics.track(
+          CommentPostedEvent(wallId: widget.wall.wallId, commentCount: cubit.state.shown.length, role: postRole),
+        ),
+      );
       getIt<FavouriteCountsCubit>().request(widget.wall.statsId, force: true);
       return;
     }
@@ -385,6 +452,9 @@ class _CommentComposerState extends State<CommentComposer> {
         variant: PrismButtonVariant.tonal,
         expand: true,
         onPressed: () async {
+          unawaited(
+            analytics.track(CommentInteractionEvent(action: 'composer_sign_in_tapped', wallId: widget.wall.wallId)),
+          );
           if (await requireSignedInAction(context) && context.mounted) {
             context.read<WallCommentsCubit>().updateViewer(_viewer());
             setState(() {});

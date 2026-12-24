@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/manage_subscription.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
@@ -49,6 +53,7 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
 
   Future<void> _start() async {
     if (_starting) return;
+    unawaited(analytics.track(const PremiumPageCtaEvent(cta: PremiumCtaValue.startTrial, surface: 'trial_timeline')));
     setState(() => _starting = true);
     try {
       final bool started = await widget.onStartTrial(remind: _reminderDay != null && _remind);
@@ -60,7 +65,17 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
     }
   }
 
-  void _close(TrialTimelineChoice choice) => Navigator.of(context).pop(choice);
+  void _close(TrialTimelineChoice choice) {
+    unawaited(
+      analytics.track(
+        PremiumPageCtaEvent(
+          cta: choice == TrialTimelineChoice.seeAllPlans ? PremiumCtaValue.seeAllPlans : PremiumCtaValue.close,
+          surface: 'trial_timeline',
+        ),
+      ),
+    );
+    Navigator.of(context).pop(choice);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -141,19 +156,34 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
                 size: PrismButtonSize.compact,
                 trailing: const Icon(Icons.open_in_new_rounded, size: 16),
                 maxLines: 2,
-                onPressed: () => openManageSubscription(l10n),
+                onPressed: () {
+                  unawaited(
+                    analytics.track(const PremiumPageCtaEvent(cta: PremiumCtaValue.manage, surface: 'trial_timeline')),
+                  );
+                  openManageSubscription(l10n);
+                },
               ),
               PrismButton(
                 label: l10n.accountTermsOfUse,
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
-                onPressed: () => launchUrl(Uri.parse(_termsUrl), mode: LaunchMode.externalApplication),
+                onPressed: () {
+                  unawaited(
+                    analytics.track(const PremiumPageCtaEvent(cta: PremiumCtaValue.terms, surface: 'trial_timeline')),
+                  );
+                  launchUrl(Uri.parse(_termsUrl), mode: LaunchMode.externalApplication);
+                },
               ),
               PrismButton(
                 label: l10n.accountPrivacyPolicy,
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
-                onPressed: () => launchUrl(Uri.parse(_privacyUrl), mode: LaunchMode.externalApplication),
+                onPressed: () {
+                  unawaited(
+                    analytics.track(const PremiumPageCtaEvent(cta: PremiumCtaValue.privacy, surface: 'trial_timeline')),
+                  );
+                  launchUrl(Uri.parse(_privacyUrl), mode: LaunchMode.externalApplication);
+                },
               ),
             ],
           ),

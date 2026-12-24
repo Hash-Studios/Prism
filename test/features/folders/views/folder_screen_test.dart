@@ -481,10 +481,9 @@ void main() {
     when(() => shared.addedBy(any(), any())).thenAnswer((_) async => Result.success<String?>(addedByUid));
     when(() => shared.removeMember(any(), any())).thenAnswer((_) async => Result.success<void>(null));
     final _MockPublicProfileRepository profiles = _MockPublicProfileRepository();
-    when(() => profiles.watchProfile(any())).thenAnswer(
-      (invocation) =>
-          Stream<PublicProfileEntity?>.value(invocation.positionalArguments.first == 'owner' ? _anaProfile : null),
-    );
+    when(
+      () => profiles.fetchProfile(any()),
+    ).thenAnswer((invocation) async => invocation.positionalArguments.first == 'owner' ? _anaProfile : null);
     getIt.registerSingleton<SharedFoldersRepository>(shared);
     getIt.registerSingleton<PublicProfileRepository>(profiles);
     addTearDown(getIt.reset);
@@ -555,7 +554,7 @@ void main() {
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('removing an editor reloads the open folder items', (tester) async {
+  testWidgets('removing an editor updates members optimistically without reloading folder items', (tester) async {
     final result = await pumpTeamFolder(
       tester,
       userId: 'me',
@@ -575,8 +574,8 @@ void main() {
     await settle(tester);
 
     verify(() => shared.removeMember('work', 'friend')).called(1);
-    expect(repo.calls.where((call) => call == 'fetchItems:work'), hasLength(2));
-    expect(find.text('2 people'), findsOneWidget);
+    expect(repo.calls.where((call) => call == 'fetchItems:work'), hasLength(1));
+    expect(find.text('2 people'), findsNothing);
     expect(wallTile, findsOneWidget);
   });
 
@@ -718,14 +717,7 @@ void main() {
       folderId: 'work',
       rotation: AutoRotateState.initial(),
       folders: <FolderEntity>[large],
-      walls: const <FavouriteWallEntity>[
-        PrismFavouriteWall(
-          id: 'wall_1',
-          wallpaper: PrismWallpaper(
-            core: WallpaperCore(id: 'wall_1', source: WallpaperSource.prism, fullUrl: '', thumbnailUrl: ''),
-          ),
-        ),
-      ],
+      walls: <FavouriteWallEntity>[for (int i = 0; i < 12; i++) _wall('wall_$i')],
     );
 
     final Finder hint = find.ancestor(

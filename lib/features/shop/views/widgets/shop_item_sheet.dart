@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/platform/app_icon_channel.dart';
@@ -6,6 +11,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/biz/coin_gate.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/shop/biz/bloc/shop_bloc.j.dart';
 import 'package:Prism/features/shop/domain/shop_catalog.dart';
 import 'package:Prism/features/shop/views/widgets/shop_item_preview.dart';
@@ -22,6 +28,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 Future<void> showShopItemSheet(BuildContext context, ShopItem item) {
   return showPrismSheet<void>(
     context,
+    routeName: 'shop_item_sheet',
     builder: (_) => BlocProvider<ShopBloc>(
       create: (_) => getIt<ShopBloc>()..add(const ShopEvent.started()),
       child: ShopItemSheet(item: item),
@@ -42,8 +49,24 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
   ShopItem get item => widget.item;
   bool _watching = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        ShopActionEvent(
+          action: 'item_viewed',
+          itemId: item.id,
+          itemKind: item.kind.name,
+          balance: CoinsService.instance.balanceNotifier.value,
+        ),
+      ),
+    );
+  }
+
   Future<void> _watchAndBuy({required bool buyAfter}) async {
     if (_watching) return;
+    unawaited(analytics.track(ShopActionEvent(action: 'watch_ad', itemId: item.id, itemKind: item.kind.name)));
     setState(() => _watching = true);
     final ShopBloc bloc = context.read<ShopBloc>();
     final String owner = app_state.prismUser.id;
@@ -68,16 +91,37 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
     } else {
       context.setPrismDarkTheme(themeId);
     }
+    unawaited(analytics.track(CosmeticEquippedEvent(slot: 'theme', itemId: item.id, action: 'equip')));
     Navigator.of(context).pop();
   }
 
   Future<void> _useIcon() async {
-    final bool changed = await AppIconChannel.setIcon(item == defaultAppIcon ? null : item.id);
+    final bool isDefault = item == defaultAppIcon;
+    final bool changed = await AppIconChannel.setIcon(isDefault ? null : item.id);
     if (!mounted) return;
     if (changed) {
+      unawaited(
+        analytics.track(
+          CosmeticEquippedEvent(
+            slot: 'appIcon',
+            itemId: isDefault ? null : item.id,
+            action: isDefault ? 'unequip' : 'equip',
+          ),
+        ),
+      );
       toasts.success(context.l10n.economyShopIconEnabled(shopItemName(item, context.l10n)));
       Navigator.of(context).pop();
     } else {
+      unawaited(
+        analytics.track(
+          ShopActionEvent(
+            action: 'equip_failed',
+            itemId: item.id,
+            itemKind: item.kind.name,
+            reason: 'native_icon_failed',
+          ),
+        ),
+      );
       toasts.error(context.l10n.economyShopChangeIconFailed);
     }
   }
@@ -86,12 +130,20 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
       context.read<ShopBloc>().add(ShopEvent.equipRequested(itemId: item.id, equip: equip));
 
   void _earnCoins() {
+    unawaited(analytics.track(ShopActionEvent(action: 'earn_coins', itemId: item.id, itemKind: item.kind.name)));
     final StackRouter router = context.router;
     Navigator.of(context).pop();
     router.pushPath('/rewards');
   }
 
+  void _buyCoins() {
+    unawaited(analytics.track(ShopActionEvent(action: 'buy_coins', itemId: item.id, itemKind: item.kind.name)));
+    Navigator.of(context).pop();
+    showCoinPacksSheet(context, source: 'shop');
+  }
+
   Future<void> _getPro() async {
+    unawaited(analytics.track(ShopActionEvent(action: 'get_pro', itemId: item.id, itemKind: item.kind.name)));
     final BuildContext host = context;
     Navigator.of(host).pop();
     await PaywallOrchestrator.instance.presentOrRequireSignIn(
@@ -203,6 +255,13 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
                 ? null
                 : () => _watchAndBuy(buyAfter: CoinsService.instance.adsRewardNow >= price - state.balance),
           ),
+        if (CoinPacksFlag.available)
+          PrismButton(
+            label: context.l10n.coinPacksBuyCoins,
+            expand: true,
+            variant: PrismButtonVariant.tonal,
+            onPressed: _buyCoins,
+          ),
         PrismButton(
           label: context.l10n.economyEarnCoins,
           expand: true,
@@ -227,7 +286,7 @@ class _ShopItemSheetState extends State<ShopItemSheet> {
         final int price = shopPriceFor(item);
         final bool owned = state.isOwned(item);
         final ShopAvailability availability = state.availability(item);
-        final int missing = (price - state.balance).clamp(0, price);
+        final int missing = math.max(0, price - state.balance);
         return PrismSheetBody(
           title: shopItemName(item, context.l10n),
           message: _message(context.l10n, state, availability, owned, missing),

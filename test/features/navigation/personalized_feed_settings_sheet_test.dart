@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
@@ -44,6 +46,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/empty_editors_choice_repository.dart';
 import '../../support/empty_mood_repository.dart';
 import '../../support/empty_weekly_challenges_repository.dart';
+import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 
 class _MockPersonalizedFeedBloc extends MockBloc<PersonalizedFeedEvent, PersonalizedFeedState>
@@ -422,14 +425,26 @@ void main() {
         onSave: (_, _, _) => saveResult.future,
       ),
     );
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops events that earlier tests left in the buffer.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
 
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pump();
+    // A change during the save is not part of it.
+    await tester.tap(find.text('Minimal'));
     await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
     saveResult.complete(true);
     await tester.pump();
 
     expect(revisionChanges, 1);
+    final TuneFeedSavedEvent event = analytics.events.whereType<TuneFeedSavedEvent>().single;
+    expect(event.interestsCount, 3);
+    expect(event.durationMs, greaterThanOrEqualTo(20));
   });
 
   testWidgets('failed save does not publish a revision after the sheet is dismissed during persistence', (
@@ -722,6 +737,17 @@ void main() {
     expect(find.text('Open, save and set walls to teach your feed.'), findsOneWidget);
     expect(find.text('Learning history cleared'), findsOneWidget);
     expect(store.read(), isEmpty);
+  });
+
+  testWidgets('learned terms include shares and folder saves, like the feed', (tester) async {
+    await store.recordAll(<TasteSignal>[
+      TasteSignal(action: TasteAction.share, at: DateTime.now(), terms: const <String>['ocean']),
+      TasteSignal(action: TasteAction.folderAdd, at: DateTime.now(), terms: const <String>['forest']),
+    ]);
+    await pumpSheet(tester);
+
+    expect(find.text('Ocean'), findsOneWidget);
+    expect(find.text('Forest'), findsOneWidget);
   });
 
   testWidgets('a failed clear keeps the learned terms and says so', (tester) async {

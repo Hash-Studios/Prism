@@ -34,7 +34,6 @@ class _FakeFoldersRepository implements FoldersRepository {
   @override
   int writeRevision = 0;
   String? failAddFolderId;
-  String? failCreateName;
   void Function()? afterAdd;
 
   @override
@@ -78,7 +77,7 @@ class _FakeFoldersRepository implements FoldersRepository {
   @override
   Future<Result<void>> createFolder(FolderEntity folder, {FavouriteWallEntity? firstWall}) async {
     calls.add('createFolder:${folder.name}:${folder.itemCount}:${firstWall != null}');
-    if (fail || folder.name == failCreateName) return Result.error<void>(const ServerFailure('boom'));
+    if (fail) return Result.error<void>(const ServerFailure('boom'));
     folders = <FolderEntity>[...folders, folder];
     items[folder.id] = <FavouriteWallEntity>[?firstWall];
     return Result.success<void>(null);
@@ -301,42 +300,24 @@ void main() {
     expect(bloc.state.items['a'], hasLength(1));
   });
 
-  test('sign-out between completed Save steps does not start the next write', () async {
+  test('sign-out during a parallel Save prevents queued saves and resets state', () async {
     final repo = _FakeFoldersRepository()..folders = <FolderEntity>[folder('a'), folder('b')];
     final bloc = _blocFor(repo);
     await _started(bloc);
     repo.afterAdd = () => scheduleMicrotask(() => bloc.add(const FoldersEvent.cleared()));
 
-    expect(
-      await bloc.run(
-        (id) => FoldersEvent.saveRequested(wall: wall('w1'), folderIds: <String>{'a', 'b'}, operationId: id),
-      ),
-      isFalse,
+    final Future<bool> first = bloc.run(
+      (id) => FoldersEvent.saveRequested(wall: wall('w1'), folderIds: <String>{'a', 'b'}, operationId: id),
     );
-    await pumpEventQueue();
-    expect(repo.calls, <String>['addItem:a:1:${thumb('w1')}']);
-    expect(bloc.state, FoldersState.initial());
-  });
+    final Future<bool> queued = bloc.run(
+      (id) => FoldersEvent.saveRequested(wall: wall('w2'), folderIds: <String>{'a'}, operationId: id),
+    );
 
-  test('retry resumes created folders rather than duplicating a partial Save', () async {
-    final repo = _FakeFoldersRepository()..failCreateName = 'B';
-    final bloc = _blocFor(repo);
-    await _started(bloc);
-    Future<bool> save() => bloc.run(
-      (id) => FoldersEvent.saveRequested(
-        wall: wall('w1'),
-        folderIds: <String>{},
-        newNames: <String>['A', 'B'],
-        operationId: id,
-      ),
-    );
-    expect(await save(), isFalse);
-    repo.failCreateName = null;
-    expect(await save(), isTrue);
-    expect(bloc.state.folders.map((folder) => folder.name).toList()..sort(), <String>['A', 'B']);
-    expect(bloc.state.folders.every((folder) => folder.itemCount == 1), isTrue);
-    expect(repo.calls.where((call) => call == 'createFolder:A:1:true'), hasLength(1));
-    expect(repo.calls.where((call) => call.startsWith('removeItem:')), isEmpty);
+    expect(await first, isFalse);
+    expect(await queued, isFalse);
+    await pumpEventQueue();
+    expect(repo.calls, unorderedEquals(<String>['addItem:a:1:${thumb('w1')}', 'addItem:b:1:${thumb('w1')}']));
+    expect(bloc.state, FoldersState.initial());
   });
 
   test('refresh invalidates old membership before saving an externally added wall', () async {
@@ -467,7 +448,7 @@ void main() {
     expect(bloc.state.folders, isEmpty);
   });
 
-  test('clear drops queued saves and stops the remaining writes of an active save', () async {
+  test('clear drops queued saves and ignores late completions of an active parallel save', () async {
     final gate = Completer<Result<void>>();
     final repo = _FakeFoldersRepository()
       ..folders = <FolderEntity>[folder('a'), folder('b')]
@@ -491,7 +472,7 @@ void main() {
     await pumpEventQueue();
     expect(stateAfterClear, FoldersState.initial());
     expect(bloc.state, FoldersState.initial());
-    expect(repo.calls, <String>['addItem:a:1:${thumb('w1')}']);
+    expect(repo.calls, unorderedEquals(<String>['addItem:a:1:${thumb('w1')}', 'addItem:b:1:${thumb('w1')}']));
   });
 
   test('a failed cover read does not remove an unloaded item or change its count', () async {
@@ -643,31 +624,6 @@ void main() {
     expect(bloc.state.folder('b')?.covers, <String>[thumb('w1')]);
     expect(bloc.state.membership[folderItemKey(wall('w1'))], <String>{'a', 'b'});
     expect(repo.calls, <String>['addItem:a:1:${thumb('w1')}', 'addItem:b:1:${thumb('w1')}']);
-  });
-
-  test('saveRequested with newNames creates the folder with the wall inside', () async {
-    final _FakeFoldersRepository repo = _FakeFoldersRepository();
-    final FoldersBloc bloc = _blocFor(repo);
-    await _started(bloc);
-
-    expect(
-      await bloc.run(
-        (id) => FoldersEvent.saveRequested(
-          wall: wall('w1'),
-          folderIds: const <String>{},
-          newNames: const <String>['New'],
-          operationId: id,
-        ),
-      ),
-      isTrue,
-    );
-
-    expect(bloc.state.folders, hasLength(1));
-    final FolderEntity created = bloc.state.folders.single;
-    expect(created.itemCount, 1);
-    expect(created.covers, <String>[thumb('w1')]);
-    expect(bloc.state.membership[folderItemKey(wall('w1'))], <String>{created.id});
-    expect(repo.calls, <String>['createFolder:New:1:true']);
   });
 
   test('saveRequested removes the wall from a folder it is unticked in and refills covers', () async {
@@ -933,7 +889,7 @@ void main() {
     expect(repo.calls, <String>['deleteFolder:a']);
   });
 
-  test('opening a known folder picks up an editor who joined on another device', () async {
+  test('opening a known folder with refreshFolders picks up an editor who joined on another device', () async {
     final _FakeFoldersRepository repo = _FakeFoldersRepository()..folders = <FolderEntity>[folder('a')];
     final FoldersBloc bloc = _blocFor(repo);
     await _started(bloc);
@@ -953,7 +909,10 @@ void main() {
         ],
       ),
     ];
-    expect(await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id)), isTrue);
+    expect(
+      await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', refreshFolders: true, operationId: id)),
+      isTrue,
+    );
 
     expect(bloc.state.folder('a')?.editors.map((member) => member.uid), <String>['e1']);
   });

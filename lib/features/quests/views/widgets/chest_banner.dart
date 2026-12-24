@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -59,7 +61,10 @@ class _ChestRow extends StatelessWidget {
     final Widget openButton = PrismButton(
       label: context.l10n.economyOpen,
       size: PrismButtonSize.compact,
-      onPressed: () => unawaited(showDailyChest(context)),
+      onPressed: () {
+        unawaited(analytics.track(QuestActionEvent(action: 'chest_open_tapped', result: board.stage.name)));
+        unawaited(showDailyChest(context));
+      },
     );
     final (String state, Widget trailing) = switch (board.stage) {
       ChestStage.paid => (context.l10n.economyChestReadyPaid(done, total), openButton),
@@ -181,6 +186,7 @@ class _BoosterStripState extends State<_BoosterStrip> {
 
   Future<void> _watchAd() async {
     if (_loading) return;
+    unawaited(analytics.track(const QuestActionEvent(action: 'booster_ad_tapped')));
     final String owner = app_state.prismUser.id;
     int creditedCoins = 0;
     setState(() => _loading = true);
@@ -191,6 +197,9 @@ class _BoosterStripState extends State<_BoosterStrip> {
       isMounted: () => mounted,
       adErrorMessage: context.l10n.economyAdNotCompleted,
       onCredited: (amount) => creditedCoins = amount,
+    );
+    unawaited(
+      analytics.track(QuestActionEvent(action: 'booster_ad_result', result: credited ? 'credited' : 'not_credited')),
     );
     if (credited && mounted && owner == app_state.prismUser.id) {
       if (creditedCoins > 0) toasts.success(context.l10n.economyCoinsEarned(creditedCoins));
@@ -243,7 +252,10 @@ class _BoosterStripState extends State<_BoosterStrip> {
             size: PrismButtonSize.compact,
             loading: _loading,
             onPressed: pro
-                ? widget.onOpenSpin
+                ? () {
+                    unawaited(analytics.track(const QuestActionEvent(action: 'booster_spin_tapped')));
+                    widget.onOpenSpin?.call();
+                  }
                 : CoinsService.instance.adsRemainingToday == 0
                 ? null
                 : _watchAd,

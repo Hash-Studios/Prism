@@ -19,9 +19,22 @@ Future<AppLocalizations> localizationsFor(BuildContext context) {
   return loadDeviceAppLocalizations();
 }
 
+const int _maxDecimalFormatCacheEntries = 32;
+final Map<String, NumberFormat> _decimalFormatCache = <String, NumberFormat>{};
+
+NumberFormat _decimalFormatFor(String localeName) {
+  final NumberFormat? cached = _decimalFormatCache[localeName];
+  if (cached != null) return cached;
+  if (_decimalFormatCache.length >= _maxDecimalFormatCacheEntries) {
+    _decimalFormatCache.remove(_decimalFormatCache.keys.first);
+  }
+  final NumberFormat created = NumberFormat.decimalPattern(localeName);
+  _decimalFormatCache[localeName] = created;
+  return created;
+}
+
 /// Formats a whole number with the grouping and digits used by the active app locale.
-String formatLocalizedNumber(int value, AppLocalizations l10n) =>
-    NumberFormat.decimalPattern(l10n.localeName).format(value);
+String formatLocalizedNumber(int value, AppLocalizations l10n) => _decimalFormatFor(l10n.localeName).format(value);
 
 /// Loads messages for an explicit locale in code that has no [BuildContext].
 ///

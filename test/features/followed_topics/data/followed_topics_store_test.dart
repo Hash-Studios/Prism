@@ -695,4 +695,51 @@ void main() {
       await freshLoad;
     }
   });
+
+  test('follow updates topics, hasNew cache, and notifies listeners at 0ms before disk or network finishes', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    firestore.docs['topicNews'] = <String, Map<String, dynamic>>{
+      'current': <String, dynamic>{
+        'latest': <String, int>{pastel.key: 1000},
+      },
+    };
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    firestore.holdMutationTag = 'followed_topics.follow';
+    firestore.mutationStarted = Completer<void>();
+    firestore.releaseMutation = Completer<void>();
+    int notifications = 0;
+    store.addListener(() => notifications++);
+
+    final Future<TopicFollowResult> pending = store.follow(pastel);
+    // Synchronously updated at 0ms before Firestore transaction or local storage completes!
+    expect(store.isFollowed(pastel), isTrue);
+    expect(store.hasNew(pastel), isFalse);
+    expect(notifications, 1);
+
+    await firestore.mutationStarted!.future;
+    firestore.releaseMutation!.complete();
+    expect(await pending, TopicFollowResult.done);
+  });
+
+  test('rapid follow then unfollow on the same topic coalesces cleanly to unfollowed', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    firestore.holdMutationTag = 'followed_topics.follow';
+    firestore.mutationStarted = Completer<void>();
+    firestore.releaseMutation = Completer<void>();
+
+    final Future<TopicFollowResult> followFuture = store.follow(pastel);
+    await firestore.mutationStarted!.future;
+    expect(store.isFollowed(pastel), isTrue);
+
+    final Future<bool> unfollowFuture = store.unfollow(pastel);
+    expect(store.isFollowed(pastel), isFalse, reason: 'unfollow flips immediately at 0ms while follow is in flight');
+
+    firestore.releaseMutation!.complete();
+    expect(await followFuture, TopicFollowResult.done);
+    expect(await unfollowFuture, isTrue);
+    expect(store.isFollowed(pastel), isFalse);
+  });
 }

@@ -119,6 +119,10 @@ String _topicDigestTitle(Map<String, Object?> args, AppLocalizations l10n) {
         : l10n.notifPushEditorsChoiceBody(_stringArg(args, 'wallTitle')),
   ),
   'creatorStatsWeekly' => (title: l10n.statsWeeklyTitle, body: l10n.statsWeeklyBody(_stringArg(args, 'week'))),
+  'creatorFundPaid' => (
+    title: l10n.notifPushCreatorFundPaidTitle(_intArg(args, 'coins')),
+    body: l10n.notifPushCreatorFundPaidBody,
+  ),
   'streakReminder' => (title: l10n.notifPushStreakReminderTitle, body: l10n.notifPushStreakReminderBody),
   'wotdForCreator' => (title: l10n.notifPushWotdCreatorTitle, body: l10n.notifPushWotdCreatorBody),
   'wotdForAudience' => (
@@ -132,6 +136,10 @@ String _topicDigestTitle(Map<String, Object?> args, AppLocalizations l10n) {
   'winBack30' => (title: l10n.notifPushWinBack30Title, body: l10n.notifPushWinBack30Body),
   'winBack60' => (title: l10n.notifPushWinBack60Title, body: l10n.notifPushWinBack60Body),
   'dropLive' => (title: l10n.notifPushDropLiveTitle, body: l10n.notifPushDropLiveBody(_intArg(args, 'wallCount'))),
+  'placeWallReady' => (
+    title: l10n.notifPushPlaceWallReadyTitle,
+    body: l10n.notifPushPlaceWallReadyBody(_intArg(args, 'contributors')),
+  ),
   'galleryDrop' => (
     title: l10n.notifPushDropLiveTitle,
     body: _stringArg(args, 'tags').trim().isEmpty

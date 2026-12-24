@@ -1,6 +1,14 @@
 {
   "economyAd": "विज्ञापन",
   "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "economyBadgePixelArtist": "पिक्सल आर्टिस्ट",
+  "@economyBadgePixelArtist": {
+    "description": "Name of the Pixel Artist badge."
+  },
+  "economyBadgePixelArtistDescription": "Prism Place पर एक पिक्सल लगाएँ",
+  "@economyBadgePixelArtistDescription": {
+    "description": "Description of the Pixel Artist badge."
+  },
   "economyWatchAdForCoins": "{reward} सिक्कों के लिए विज्ञापन देखें",
   "@economyWatchAdForCoins": {"description": "Offer for the currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "आपको {count} और सिक्के चाहिए।",
@@ -58,6 +66,193 @@
   "favouritePinFailed": "पिन अपडेट नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "@favouritePinFailed": {
     "description": "Shown when pinning or unpinning a favourite fails."
+  },
+  "hintPrismPlace": "इस हफ़्ते के साझा कैनवास पर अपना पिक्सल जोड़ने के लिए टैप करें।",
+  "@hintPrismPlace": {
+    "description": "One-line feature hint, shown once next to the control it names."
+  },
+  "notifPushPlaceWallReadyTitle": "Prism Place अब एक वॉलपेपर है",
+  "@notifPushPlaceWallReadyTitle": {
+    "description": "Push notification title when the Prism Place wall is ready."
+  },
+  "notifPushPlaceWallReadyBody": "{contributors} लोगों ने इसे एक-एक पिक्सल करके बनाया। अपने पिक्सल खोजें।",
+  "@notifPushPlaceWallReadyBody": {
+    "description": "Push notification body when the Prism Place wall is ready.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      }
+    }
+  },
+  "placeTitle": "Prism Place",
+  "@placeTitle": {
+    "description": "Title of the Prism Place feature."
+  },
+  "placeHomeSubtitle": "सबके साथ मिलकर एक-एक पिक्सल से बनाएँ। सोमवार को यह एक वॉलपेपर बन जाता है।",
+  "@placeHomeSubtitle": {
+    "description": "Subtitle on the Prism Place card on Home."
+  },
+  "placePlacePixel": "पिक्सल लगाएँ",
+  "@placePlacePixel": {
+    "description": "Button that places the picked pixel."
+  },
+  "placeNextPixelIn": "अगला पिक्सल {time} में",
+  "@placeNextPixelIn": {
+    "description": "Cooldown label showing when the next pixel can be placed.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placePickPixel": "पिक्सल चुनने के लिए कैनवास पर टैप करें",
+  "@placePickPixel": {
+    "description": "Hint shown on the canvas until the user picks a pixel."
+  },
+  "placeColourSemantics": "रंग {index}",
+  "@placeColourSemantics": {
+    "description": "Screen reader label for one colour in the palette.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "placeCanvasSemantics": "साझा पिक्सल कैनवास। ज़ूम करने के लिए पिंच करें, हिलाने के लिए खींचें, पिक्सल चुनने के लिए टैप करें।",
+  "@placeCanvasSemantics": {
+    "description": "Screen reader label for the shared pixel canvas."
+  },
+  "placeSignInToDraw": "पिक्सल लगाने के लिए साइन इन करें",
+  "@placeSignInToDraw": {
+    "description": "Button label for signed out users on Prism Place."
+  },
+  "placeRefusedCooldown": "टाइमर खत्म होने तक रुकें, फिर अगला पिक्सल लगाएँ।",
+  "@placeRefusedCooldown": {
+    "description": "Message when a pixel is refused because the timer has not ended."
+  },
+  "placeRefusedTooNew": "नए खाते एक दिन बाद पिक्सल लगा सकते हैं।",
+  "@placeRefusedTooNew": {
+    "description": "Message when a new account is refused a pixel."
+  },
+  "placeRefusedBanned": "आप Prism Place पर पिक्सल नहीं लगा सकते।",
+  "@placeRefusedBanned": {
+    "description": "Message when a banned user is refused a pixel."
+  },
+  "placeRefusedClosed": "यह कैनवास बंद है।",
+  "@placeRefusedClosed": {
+    "description": "Message when the canvas is closed."
+  },
+  "placeRefusedDisabled": "Prism Place अभी बंद है।",
+  "@placeRefusedDisabled": {
+    "description": "Message when Prism Place is switched off remotely."
+  },
+  "placeRefusedGuest": "पिक्सल लगाने के लिए सत्यापित खाते से साइन इन करें।",
+  "@placeRefusedGuest": {
+    "description": "Message when a guest is refused a pixel."
+  },
+  "placeFailed": "आपका पिक्सल नहीं लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
+  "@placeFailed": {
+    "description": "Message when placing a pixel fails for a network or server reason."
+  },
+  "placeUnconfirmed": "आपका पिक्सल पक्का नहीं हो सका। कैनवास देखें।",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
+  "placeLoadFailed": "Prism Place लोड नहीं हो सका",
+  "@placeLoadFailed": {
+    "description": "Message when the Prism Place canvas fails to load."
+  },
+  "placeEndsIn": "{time} में खत्म होगा",
+  "@placeEndsIn": {
+    "description": "Label showing how long until the canvas ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFinalTitle": "इस हफ़्ते का Prism Place",
+  "@placeFinalTitle": {
+    "description": "Title of the finished weekly canvas."
+  },
+  "placeCredits": "{contributors, plural, =1{1 व्यक्ति ने {placements} पिक्सल लगाए} other{{contributors} लोगों ने {placements} पिक्सल लगाए}}",
+  "@placeCredits": {
+    "description": "Credit line under the finished canvas: how many people placed how many pixels.",
+    "placeholders": {
+      "contributors": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "placements": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeFindMine": "मेरे पिक्सल खोजें",
+  "@placeFindMine": {
+    "description": "Button that highlights the user pixels in the final wall."
+  },
+  "placeShowAll": "सभी पिक्सल दिखाएँ",
+  "@placeShowAll": {
+    "description": "Button that clears the highlight of the user pixels."
+  },
+  "placeNoneOfMine": "आपका कोई भी पिक्सल अंतिम वॉलपेपर में नहीं है।",
+  "@placeNoneOfMine": {
+    "description": "Message when none of the user pixels are in the final wall."
+  },
+  "placeMineCount": "{count, plural, =1{आपका 1 पिक्सल वॉलपेपर में है} other{आपके {count} पिक्सल वॉलपेपर में हैं}}",
+  "@placeMineCount": {
+    "description": "Count of the user pixels that are in the final wall.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeReport": "इस कैनवास की शिकायत करें",
+  "@placeReport": {
+    "description": "Menu item that reports the canvas."
+  },
+  "placeRollbackTitle": "एक क्षेत्र वापस लाएँ",
+  "@placeRollbackTitle": {
+    "description": "Title of the moderator roll back sheet."
+  },
+  "placeRollbackBody": "चुने गए क्षेत्र के पिक्सल को पहले जैसा कर देता है।",
+  "@placeRollbackBody": {
+    "description": "Explains what rolling back an area does."
+  },
+  "placeRollbackSelect": "क्षेत्र चुनने के लिए कैनवास पर खींचें",
+  "@placeRollbackSelect": {
+    "description": "Hint to select an area on the canvas for roll back."
+  },
+  "placeRollbackHoursAgo": "{hours, plural, =1{1 घंटा पहले} other{{hours} घंटे पहले}}",
+  "@placeRollbackHoursAgo": {
+    "description": "Time option in the roll back sheet, in hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackAction": "वापस लाएँ",
+  "@placeRollbackAction": {
+    "description": "Button that starts the roll back."
+  },
+  "placeRollbackDone": "{count, plural, =0{कोई पिक्सल नहीं बदला} =1{1 पिक्सल वापस लाया गया} other{{count} पिक्सल वापस लाए गए}}",
+  "@placeRollbackDone": {
+    "description": "Message after a roll back, with the number of pixels changed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeRollbackFailed": "यह क्षेत्र वापस नहीं लाया जा सका। फिर से कोशिश करें।",
+  "@placeRollbackFailed": {
+    "description": "Message when a roll back fails."
   },
   "wallpaperFavouriteSearchCountHint": "{count, plural, =1{1 पसंदीदा में खोजें} other{{count} पसंदीदा में खोजें}}",
   "@wallpaperFavouriteSearchCountHint": {
@@ -2336,6 +2531,8 @@
   "adminSwipeReview": "स्वाइप करके समीक्षा करें",
   "adminTarget": "लक्ष्य",
   "adminTelemetryCopied": "क्लिपबोर्ड पर कॉपी किया गया। विश्लेषण के लिए कहीं और पेस्ट करें।",
+  "adminTelemetryDisabledRelease": "रिलीज़ बिल्ड में टेलीमेट्री बंद है",
+  "adminTelemetryDisabledReleaseBody": "रिलीज़ बिल्ड में Firestore टेलीमेट्री रिकॉर्डिंग बंद रहती है। लाइव लॉग देखने के लिए डीबग या प्रोफ़ाइल बिल्ड का उपयोग करें।",
   "adminTelemetryReadError": "टेलीमेट्री पढ़ी नहीं जा सकी",
   "adminTitle": "एडमिन मॉडरेशन",
   "adminTitleLabel": "शीर्षक",
@@ -2687,6 +2884,15 @@
       }
     },
     "description": "Validation error for a named profile link."
+  },
+  "coreEditFixLink": "सेव करने के लिए अपना {kind} लिंक ठीक करें।",
+  "@coreEditFixLink": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    },
+    "description": "Shown under Save when a profile link of another type is not valid. kind is the link type name, for example Telegram."
   },
   "coreEditLinkInvalid": "मान्य लिंक दर्ज करें।",
   "coreEditProfile": "प्रोफ़ाइल संपादित करें",
@@ -10040,7 +10246,7 @@
   },
   "foldersAddToFolder": "फ़ोल्डर में जोड़ें",
   "@foldersAddToFolder": {
-    "description": "Action on the toast shown after a wallpaper is favourited. Opens the folder picker."
+    "description": "Title of the folder picker sheet, and the action on the toast shown after a wallpaper is favourited."
   },
   "foldersNewFolder": "नया फ़ोल्डर",
   "@foldersNewFolder": {
@@ -10056,15 +10262,31 @@
   },
   "foldersCreateFolder": "फ़ोल्डर बनाएँ",
   "@foldersCreateFolder": {
-    "description": "Tooltip of the icon button that adds the typed folder name."
+    "description": "Button on the New folder page that creates the folder."
   },
-  "foldersSuggested": "सुझाया गया",
-  "@foldersSuggested": {
-    "description": "Tag on a suggested folder name when the user has no folders yet."
+  "foldersCreateNewFolder": "नया फ़ोल्डर बनाएँ",
+  "@foldersCreateNewFolder": {
+    "description": "Row in the Add to folder sheet that opens the New folder page."
   },
-  "foldersNewTag": "नया",
-  "@foldersNewTag": {
-    "description": "Tag on a folder row that is created when the user taps Done."
+  "foldersCreateNewFolderSubtitle": "अपनी सेव की गई चीज़ें व्यवस्थित करें",
+  "@foldersCreateNewFolderSubtitle": {
+    "description": "Subtitle under Create new folder in the Add to folder sheet."
+  },
+  "foldersNewFolderHelp": "अपने वॉलपेपर के लिए एक फ़ोल्डर बनाएँ। आप इसे बाद में बदल सकते हैं।",
+  "@foldersNewFolderHelp": {
+    "description": "Help line on the New folder page of the Add to folder sheet."
+  },
+  "foldersPickerEmpty": "आपके पास अभी कोई फ़ोल्डर नहीं है।",
+  "@foldersPickerEmpty": {
+    "description": "Short line in the Add to folder sheet when the user has no folders."
+  },
+  "foldersCreateFailed": "फ़ोल्डर नहीं बनाया जा सका। फिर से कोशिश करें।",
+  "@foldersCreateFailed": {
+    "description": "Error under the name field when creating a folder fails."
+  },
+  "foldersClearName": "नाम साफ़ करें",
+  "@foldersClearName": {
+    "description": "Tooltip of the button that clears the folder name field."
   },
   "foldersItemCount": "{count, plural, =0{कोई वॉलपेपर नहीं} =1{1 वॉलपेपर} other{{count} वॉलपेपर}}",
   "@foldersItemCount": {
@@ -10174,14 +10396,6 @@
   "foldersMoreOptions": "और विकल्प",
   "@foldersMoreOptions": {
     "description": "Tooltip of the folder page overflow menu."
-  },
-  "foldersSuggestionLockScreen": "लॉक स्क्रीन",
-  "@foldersSuggestionLockScreen": {
-    "description": "Suggested folder name for wallpapers to use on the lock screen."
-  },
-  "foldersSuggestionHomeScreen": "होम स्क्रीन",
-  "@foldersSuggestionHomeScreen": {
-    "description": "Suggested folder name for wallpapers to use on the home screen."
   },
   "moodDreamyTitle": "स्वप्निल",
   "@moodDreamyTitle": {
@@ -12228,21 +12442,31 @@
   "statsEmptyTitle": "आपका पहला वॉलपेपर यहीं से शुरू होता है",
   "statsEmptyBody": "वॉलपेपर अपलोड करें। मंज़ूरी के बाद उसके आँकड़े दिखेंगे।",
   "statsUpload": "वॉलपेपर अपलोड करें",
-  "statsWeekNote": "इस हफ़्ते अब तक की तुलना पिछले हफ़्ते से। हफ़्ता सोमवार को UTC में शुरू होता है।",
-  "statsHistoryNote": "आठ हफ़्ते, सबसे पुराना पहले। डैश का अर्थ है डेटा उपलब्ध नहीं है। ट्रैकिंग हफ़्ते के बीच में शुरू हो सकती है, इसलिए दर्ज हफ़्तों के आँकड़े अधूरे हो सकते हैं। मौजूदा हफ़्ता अधूरा है।",
-  "statsTopWalls": "इस हफ़्ते के शीर्ष वॉलपेपर",
+  "statsWeekNote": "हफ़्ते सोमवार से शुरू होते हैं, UTC में। यह हफ़्ता अभी पूरा नहीं हुआ है, इसलिए पिछले हफ़्ते के सामने यह कम लग सकता है।",
+  "statsHistoryNote": "चार्ट में आठ हफ़्ते दिखते हैं, सबसे पुराना पहले। छोटा धूसर निशान बताता है कि इतिहास उपलब्ध नहीं है। ट्रैकिंग हफ़्ते के बीच में शुरू हो सकती है, इसलिए दर्ज हफ़्ते अधूरे हो सकते हैं।",
+  "statsTopWalls": "शीर्ष वॉलपेपर",
   "statsUntitled": "बिना शीर्षक का वॉलपेपर",
   "statsCountingNote": "कुल सेव मौजूदा पसंदीदा की संख्या है; साप्ताहिक सेव नए जोड़े गए पसंदीदा हैं। कुल रीमिक्स मौजूदा क्रेडिट वाले रीमिक्स हैं; साप्ताहिक रीमिक्स पहली बार स्वीकार किए गए क्रेडिट हैं। फ़ोल्डर में जोड़ने की गिनती ट्रैकिंग शुरू होने के बाद से है।",
   "statsUnavailable": "उपलब्ध नहीं",
   "statsWeeklyTitle": "इस हफ़्ते आपके वॉलपेपर",
   "statsWeeklyBody": "{week} में अपने वॉलपेपर के आँकड़े देखें।",
-  "statsWallValue": "{metric}: इस हफ़्ते {value}",
-  "statsComparison": "इस हफ़्ते {current} · पिछले हफ़्ते {previous}",
   "statsTotal": "कुल: {value}",
-  "statsChange": "पिछले हफ़्ते की तुलना में {value}",
   "statsUpdated": "{date} UTC को अपडेट हुआ",
   "statsChartWeek": "{date} से शुरू हफ़्ता: {value}",
-  "statsChartSummary": "{metric}, आठ हफ़्ते। {summary}",
+  "statsPeriodThisWeek": "इस हफ़्ते",
+  "statsPeriodLastWeek": "पिछला हफ़्ता",
+  "statsPeriodFourWeeks": "4 हफ़्ते",
+  "statsVsLastWeek": "{change} पिछले हफ़्ते की तुलना में",
+  "statsVsWeekBefore": "{change} उससे पिछले हफ़्ते की तुलना में",
+  "statsVsFourWeeksBefore": "{change} उससे पहले के 4 हफ़्तों की तुलना में",
+  "statsNoChange": "कोई बदलाव नहीं",
+  "statsNoComparison": "तुलना के लिए पर्याप्त इतिहास नहीं है",
+  "statsChartHint": "किसी बार पर टैप करके उसका हफ़्ता देखें।",
+  "statsChartEmpty": "इन आठ हफ़्तों में अभी तक कुछ दर्ज नहीं हुआ है।",
+  "statsChartEmptyHint": "किसी वॉलपेपर को उसके पेज से शेयर करें, ताकि उसे देखा जा सके।",
+  "statsShowAllWalls": "सभी {count} वॉलपेपर दिखाएं",
+  "statsShowFewerWalls": "कम दिखाएं",
+  "statsAboutTitle": "इन आँकड़ों के बारे में",
   "@statsTitle": {
     "description": "Creator dashboard: statsTitle"
   },
@@ -12317,38 +12541,8 @@
       }
     }
   },
-  "@statsWallValue": {
-    "description": "Creator dashboard: statsWallValue",
-    "placeholders": {
-      "metric": {
-        "type": "String"
-      },
-      "value": {
-        "type": "String"
-      }
-    }
-  },
-  "@statsComparison": {
-    "description": "Creator dashboard: statsComparison",
-    "placeholders": {
-      "current": {
-        "type": "String"
-      },
-      "previous": {
-        "type": "String"
-      }
-    }
-  },
   "@statsTotal": {
     "description": "Creator dashboard: statsTotal",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
-  "@statsChange": {
-    "description": "Creator dashboard: statsChange",
     "placeholders": {
       "value": {
         "type": "String"
@@ -12374,16 +12568,67 @@
       }
     }
   },
-  "@statsChartSummary": {
-    "description": "Creator dashboard: statsChartSummary",
+  "@statsPeriodThisWeek": {
+    "description": "Creator dashboard: statsPeriodThisWeek"
+  },
+  "@statsPeriodLastWeek": {
+    "description": "Creator dashboard: statsPeriodLastWeek"
+  },
+  "@statsPeriodFourWeeks": {
+    "description": "Creator dashboard: statsPeriodFourWeeks"
+  },
+  "@statsVsLastWeek": {
+    "description": "Creator dashboard: statsVsLastWeek",
     "placeholders": {
-      "metric": {
-        "type": "String"
-      },
-      "summary": {
+      "change": {
         "type": "String"
       }
     }
+  },
+  "@statsVsWeekBefore": {
+    "description": "Creator dashboard: statsVsWeekBefore",
+    "placeholders": {
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "@statsVsFourWeeksBefore": {
+    "description": "Creator dashboard: statsVsFourWeeksBefore",
+    "placeholders": {
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "@statsNoChange": {
+    "description": "Creator dashboard: statsNoChange"
+  },
+  "@statsNoComparison": {
+    "description": "Creator dashboard: statsNoComparison"
+  },
+  "@statsChartHint": {
+    "description": "Creator dashboard: statsChartHint"
+  },
+  "@statsChartEmpty": {
+    "description": "Creator dashboard: statsChartEmpty"
+  },
+  "@statsChartEmptyHint": {
+    "description": "Creator dashboard: statsChartEmptyHint"
+  },
+  "@statsShowAllWalls": {
+    "description": "Creator dashboard: statsShowAllWalls",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@statsShowFewerWalls": {
+    "description": "Creator dashboard: statsShowFewerWalls"
+  },
+  "@statsAboutTitle": {
+    "description": "Creator dashboard: statsAboutTitle"
   },
   "shortcutsGuideHeadline": "हर दिन एक नया वॉलपेपर",
   "@shortcutsGuideHeadline": {
@@ -15773,6 +16018,98 @@
   "@readabilityApplyFailed": {
     "description": "Error toast when the fix could not be rendered."
   },
+  "homeFitTitle": "आपकी होम स्क्रीन के अनुकूल",
+  "@homeFitTitle": {
+    "description": "Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons."
+  },
+  "homeFitIntro": "अपनी होम स्क्रीन का एक स्क्रीनशॉट चुनें। Prism आपके आइकन और विजेट खोजता है, फिर ऐसे वॉलपेपर दिखाता है जिनके भरे हिस्से खाली जगहों पर आते हैं।",
+  "@homeFitIntro": {
+    "description": "Intro text on the Home Screen fit sheet."
+  },
+  "homeFitPrivacy": "आपका स्क्रीनशॉट इसी फ़ोन पर रहता है। Prism सिर्फ़ एक छोटा ग्रिड रखता है, जिसमें आपके आइकन की जगह दर्ज होती है। Prism इसे कभी अपलोड नहीं करता।",
+  "@homeFitPrivacy": {
+    "description": "Privacy note on the Home Screen fit sheet."
+  },
+  "homeFitPick": "स्क्रीनशॉट चुनें",
+  "@homeFitPick": {
+    "description": "Button that opens the photo picker to choose a Home Screen screenshot."
+  },
+  "homeFitPickAgain": "दूसरा चुनें",
+  "@homeFitPickAgain": {
+    "description": "Button to choose a different Home Screen screenshot."
+  },
+  "homeFitFixHint": "ठीक करने के लिए किसी खाने पर टैप करें: खाली, आइकन या विजेट।",
+  "@homeFitFixHint": {
+    "description": "Help text under the detected grid. Each tap cycles the square through empty, icon and widget."
+  },
+  "homeFitSave": "सेव करें",
+  "@homeFitSave": {
+    "description": "Button that saves the Home Screen grid."
+  },
+  "homeFitSaved": "होम स्क्रीन सेव हो गई",
+  "@homeFitSaved": {
+    "description": "Short toast after the grid is saved."
+  },
+  "homeFitForget": "मेरी होम स्क्रीन भूल जाएँ",
+  "@homeFitForget": {
+    "description": "Button that deletes the saved grid from this phone."
+  },
+  "homeFitReadError": "वह इमेज नहीं पढ़ी जा सकी। कोई और स्क्रीनशॉट आज़माएँ।",
+  "@homeFitReadError": {
+    "description": "Error when the picked image cannot be decoded."
+  },
+  "homeFitSort": "मेरी होम स्क्रीन के अनुकूल",
+  "@homeFitSort": {
+    "description": "Sort option in the feed settings and search filters: puts walls that suit the user's icons first."
+  },
+  "homeFitSortSubtitle": "आपके आइकन से मेल खाने वाले वॉलपेपर पहले आते हैं",
+  "@homeFitSortSubtitle": {
+    "description": "Subtitle under the feed sort switch."
+  },
+  "homeFitSetUp": "अपनी होम स्क्रीन सेट करें",
+  "@homeFitSetUp": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when no grid is saved."
+  },
+  "homeFitChange": "अपनी होम स्क्रीन बदलें",
+  "@homeFitChange": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when a grid is saved."
+  },
+  "homeFitBadge": "{score}% अनुकूल",
+  "@homeFitBadge": {
+    "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
+    "placeholders": {
+      "score": {"type": "int"}
+    }
+  },
+  "homeFitBadgeTooltip": "यह वॉलपेपर आपकी होम स्क्रीन के आइकन से कितना मेल खाता है",
+  "@homeFitBadgeTooltip": {
+    "description": "Tooltip and screen reader label for the fit badge."
+  },
+  "homeFitMyIcons": "मेरे आइकन",
+  "@homeFitMyIcons": {
+    "description": "Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall."
+  },
+  "homeFitCellEmpty": "खाली",
+  "@homeFitCellEmpty": {
+    "description": "Screen reader name of an empty square in the Home Screen grid."
+  },
+  "homeFitCellIcon": "आइकन",
+  "@homeFitCellIcon": {
+    "description": "Screen reader name of a square with an app icon."
+  },
+  "homeFitCellWidget": "विजेट",
+  "@homeFitCellWidget": {
+    "description": "Screen reader name of a square covered by a widget."
+  },
+  "homeFitCellLabel": "पंक्ति {row}, कॉलम {column}: {kind}",
+  "@homeFitCellLabel": {
+    "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
+    "placeholders": {
+      "row": {"type": "int"},
+      "column": {"type": "int"},
+      "kind": {"type": "String"}
+    }
+  },
   "settingsReadabilityTipsTitle": "पठनीयता सुझाव",
   "@settingsReadabilityTipsTitle": {
     "description": "Settings switch that turns readability tips on or off."
@@ -15884,5 +16221,182 @@
   "coreCoinEventWeekend": "{action} · {multiplier}x वीकेंड",
   "@coreCoinEventWeekend": {"description": "Coin history line for an ad paid during a weekend coin event. action is the base label, like Watched a video.", "placeholders": {"action": {"type": "String"}, "multiplier": {"type": "int"}}},
   "coreCoinEventGeneric": "{action} · {multiplier}x इवेंट",
-  "@coreCoinEventGeneric": {"description": "Coin history line for an ad paid during a one-off coin event. action is the base label, like Watched a video.", "placeholders": {"action": {"type": "String"}, "multiplier": {"type": "int"}}}
+  "@coreCoinEventGeneric": {"description": "Coin history line for an ad paid during a one-off coin event. action is the base label, like Watched a video.", "placeholders": {"action": {"type": "String"}, "multiplier": {"type": "int"}}},
+  "creatorFundTitle": "क्रिएटर फंड",
+  "@creatorFundTitle": {"description": "Creator fund section title on the creator stats page."},
+  "creatorFundAbout": "हर हफ़्ते, Prism Coins का एक पूल क्रिएटर्स में बाँटा जाता है। आपका हिस्सा इस पर निर्भर है कि कितने लोग आपके वॉलपेपर सेव, सेट, डाउनलोड, रीमिक्स और फ़ोल्डर में जोड़ते हैं।",
+  "@creatorFundAbout": {"description": "Explains how the weekly Creator fund share is calculated."},
+  "creatorFundPaid": "{coins, plural, =1{आपने पिछले हफ़्ते 1 कॉइन कमाया} other{आपने पिछले हफ़्ते {coins} कॉइन कमाए}}",
+  "@creatorFundPaid": {"description": "Creator fund: coins earned last week.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "creatorFundShare": "यह फ़ंड का {share} है।",
+  "@creatorFundShare": {"description": "Creator fund: the user's share of the fund as a percentage.", "placeholders": {"share": {"type": "String"}}},
+  "creatorFundOff": "क्रिएटर फ़ंड अभी चालू नहीं है।",
+  "@creatorFundOff": {"description": "Creator fund is not running this week."},
+  "creatorFundPending": "हर हफ़्ते के नतीजे सोमवार को आते हैं।",
+  "@creatorFundPending": {"description": "Creator fund: the fund is on, but last week's results are not ready yet."},
+  "creatorFundNoActivity": "पिछले हफ़्ते किसी ने आपके वॉलपेपर से इंटरैक्ट नहीं किया।",
+  "@creatorFundNoActivity": {"description": "Creator fund not qualified: no engagement last week."},
+  "creatorFundFewUsers": "{count, plural, =1{पिछले हफ़्ते 1 व्यक्ति ने आपके वॉलपेपर से इंटरैक्ट किया। योग्य होने के लिए आपको कम से कम {min} चाहिए।} other{पिछले हफ़्ते {count} लोगों ने आपके वॉलपेपर से इंटरैक्ट किया। योग्य होने के लिए आपको कम से कम {min} चाहिए।}}",
+  "@creatorFundFewUsers": {"description": "Creator fund not qualified: too few people engaged.", "placeholders": {"count": {"type": "int"}, "min": {"type": "int"}}},
+  "creatorFundSmallShare": "{min, plural, =1{पिछले हफ़्ते आपका हिस्सा न्यूनतम भुगतान 1 कॉइन से कम था।} other{पिछले हफ़्ते आपका हिस्सा न्यूनतम भुगतान {min} कॉइन से कम था।}}",
+  "@creatorFundSmallShare": {"description": "Creator fund not qualified: share below the minimum payout.", "placeholders": {"min": {"type": "int"}}},
+  "creatorFundModeration": "पिछला हफ़्ता नहीं गिना जाएगा, क्योंकि रिपोर्ट के कारण आपका एक वॉलपेपर समीक्षा के लिए रोका गया।",
+  "@creatorFundModeration": {"description": "Creator fund not qualified: a wall was held for moderation review."},
+  "creatorFundTeam": "Prism की टीम के अकाउंट क्रिएटर फ़ंड का हिस्सा नहीं हैं।",
+  "@creatorFundTeam": {"description": "Creator fund not qualified: team account."},
+  "creatorFundError": "क्रिएटर फ़ंड लोड नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
+  "@creatorFundError": {"description": "Creator fund failed to load."},
+  "coreCoinCreatorFund": "क्रिएटर फ़ंड",
+  "@coreCoinCreatorFund": {"description": "Coin history label for a Creator fund payout."},
+  "notifPushCreatorFundPaidTitle": "{coins, plural, =1{आपने क्रिएटर फ़ंड से 1 कॉइन कमाया} other{आपने क्रिएटर फ़ंड से {coins} कॉइन कमाए}}",
+  "@notifPushCreatorFundPaidTitle": {"description": "Push notification title for a Creator fund payout.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "notifPushCreatorFundPaidBody": "अपनी क्रिएटर स्टैट्स में अपना हिस्सा देखें।",
+  "@notifPushCreatorFundPaidBody": {"description": "Push notification body for a Creator fund payout."},
+  "creatorWallPriceTitle": "यह वॉल बेचें",
+  "creatorWallPriceHelp": "खरीदार एक बार भुगतान करते हैं और पूरी क्वालिटी वाली मूल फ़ाइल अपने पास रखते हैं। आपको कॉइन्स का 70% मिलता है।",
+  "creatorWallPriceFree": "मुफ़्त",
+  "creatorWallPriceOption": "{price} कॉइन्स",
+  "@creatorWallPriceOption": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallPriceSaved": "कीमत सेव हो गई",
+  "creatorWallPriceRemoved": "यह वॉल अब मुफ़्त है",
+  "creatorWallPriceFailed": "कीमत सेव नहीं हो सकी। फिर से कोशिश करें।",
+  "creatorWallPriceIneligible": "जब आपका ईमेल सत्यापित हो, आपका खाता 7 दिन पुराना हो और आपके पास मंज़ूर की गई कोई वॉल हो, तब आप वॉल बेच सकते हैं।",
+  "creatorWallPriceNotOriginal": "सिर्फ़ आपकी अपनी मूल अपलोड की गई वॉल ही बेची जा सकती हैं।",
+  "creatorWallChipSemantics": "प्रीमियम वॉल, {price, plural, =1{1 कॉइन} other{{price} कॉइन्स}}",
+  "@creatorWallChipSemantics": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallUnlockTitle": "यह वॉल अनलॉक करें",
+  "creatorWallUnlockMessage": "पूरी क्वालिटी वाली मूल फ़ाइल पाएं। यह हर डिवाइस पर हमेशा के लिए आपकी होगी। {creatorName} को 70% कॉइन्स मिलते हैं।",
+  "@creatorWallUnlockMessage": {
+    "placeholders": {
+      "creatorName": {
+        "type": "String"
+      }
+    }
+  },
+  "creatorWallUnlockButton": "{price, plural, =1{1 कॉइन} other{{price} कॉइन्स}} में अनलॉक करें",
+  "@creatorWallUnlockButton": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallBalance": "आपका बैलेंस: {balance, plural, =1{1 कॉइन} other{{balance} कॉइन्स}}",
+  "@creatorWallBalance": {
+    "placeholders": {
+      "balance": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallShortBy": "आपको {amount, plural, =1{1 और कॉइन} other{{amount} और कॉइन्स}} चाहिए।",
+  "@creatorWallShortBy": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallGetCoins": "कॉइन्स पाएं",
+  "creatorWallUnlockedTitle": "अनलॉक हो गई",
+  "creatorWallUnlockedMessage": "मूल फ़ाइल अब आपकी है। कभी भी डाउनलोड करें या सेट करें।",
+  "creatorWallUnlockedBadge": "अनलॉक",
+  "creatorWallDone": "हो गया",
+  "creatorWallPriceChanged": "कीमत बदलकर {price, plural, =1{1 कॉइन} other{{price} कॉइन्स}} हो गई है। जाँचें और फिर से कोशिश करें।",
+  "@creatorWallPriceChanged": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "creatorWallDailyLimit": "आज की अनलॉक सीमा पूरी हो गई है। कल फिर कोशिश करें।",
+  "creatorWallPairLimit": "आपने आज {creatorName} की 3 वॉल अनलॉक की हैं। कल फिर कोशिश करें।",
+  "@creatorWallPairLimit": {
+    "placeholders": {
+      "creatorName": {
+        "type": "String"
+      }
+    }
+  },
+  "creatorWallCreatorLimit": "{creatorName} की आज की बिक्री सीमा पूरी हो गई है। कल फिर कोशिश करें।",
+  "@creatorWallCreatorLimit": {
+    "placeholders": {
+      "creatorName": {
+        "type": "String"
+      }
+    }
+  },
+  "creatorWallBuyerTooNew": "वॉल अनलॉक करने के लिए आपका खाता 7 दिन पुराना होना चाहिए।",
+  "creatorWallBuyerIneligible": "वॉल अनलॉक करने के लिए अपना ईमेल सत्यापित करें।",
+  "creatorWallUnavailable": "यह वॉल अभी बिक्री के लिए नहीं है।",
+  "creatorWallUnlockFailed": "वॉल अनलॉक नहीं हो सकी। आपसे कोई शुल्क नहीं लिया गया।",
+  "creatorWallNotEnoughCoins": "कॉइन्स पर्याप्त नहीं हैं।",
+  "creatorStatsSalesTitle": "बिक्री",
+  "creatorStatsSalesUnlocks": "अनलॉक",
+  "creatorStatsSalesCoins": "कमाए गए कॉइन्स",
+  "creatorStatsSalesEmpty": "अभी तक कोई बिक्री नहीं। बेचने के लिए अपनी किसी वॉल पर कीमत लगाएं।",
+  "creatorStatsSalesWall": "{count, plural, =1{1 अनलॉक} other{{count} अनलॉक}}, {coins, plural, =1{1 कॉइन} other{{coins} कॉइन्स}}",
+  "@creatorStatsSalesWall": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
+  "coreCoinCreatorWallUnlock": "क्रिएटर वॉल",
+  "coreCoinCreatorWallSale": "वॉल बिक्री",
+  "coreCoinCreatorWallRefund": "क्रिएटर वॉल रिफ़ंड",
+  "coreCoinCreatorWallSaleReversal": "वॉल बिक्री रद्द हुई",
+  "coinPacksTitle": "सिक्के पाएं",
+  "@coinPacksTitle": {"description": "Title of the sheet that sells coin packs."},
+  "coinPacksSubtitle": "डाउनलोड, AI वॉलपेपर, Drops और टिप पर सिक्के खर्च करें।",
+  "@coinPacksSubtitle": {"description": "Short line under the coin pack sheet title."},
+  "coinPacksCoins": "{coins} सिक्के",
+  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksBonus": "+{percent}% बोनस",
+  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksBuyLabel": "{price} में {coins} सिक्के खरीदें",
+  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "coinPacksLoadFailed": "सिक्का पैक लोड नहीं हुए। अपना कनेक्शन जांचें और फिर से कोशिश करें।",
+  "@coinPacksLoadFailed": {"description": "The coin packs could not load."},
+  "coinPacksRetry": "फिर से कोशिश करें",
+  "@coinPacksRetry": {"description": "Button that loads the coin packs again."},
+  "coinPacksEmpty": "अभी कोई सिक्का पैक उपलब्ध नहीं है।",
+  "@coinPacksEmpty": {"description": "No coin packs are for sale now."},
+  "coinPacksPurchasing": "स्टोर का इंतज़ार…",
+  "@coinPacksPurchasing": {"description": "The store purchase is in progress."},
+  "coinPacksVerifying": "आपके सिक्के जोड़े जा रहे हैं…",
+  "@coinPacksVerifying": {"description": "The server is checking the purchase and adding coins."},
+  "coinPacksSuccess": "{coins} सिक्के जोड़े गए। आपका बैलेंस {balance} है।",
+  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksPending": "आपकी खरीद बाकी है। स्टोर के पुष्टि करने पर सिक्के आ जाएंगे।",
+  "@coinPacksPending": {"description": "The store has not confirmed the purchase yet."},
+  "coinPacksFailed": "इस खरीद के सिक्के हम नहीं जोड़ पाए। अगर स्टोर ने पैसे लिए हैं, तो सेटिंग्स में सपोर्ट से संपर्क करें।",
+  "@coinPacksFailed": {"description": "Coins could not be added for a purchase."},
+  "coinPacksDone": "हो गया",
+  "@coinPacksDone": {"description": "Button that closes the coin pack sheet."},
+  "coinPacksBuyCoins": "सिक्के खरीदें",
+  "@coinPacksBuyCoins": {"description": "Button that opens the coin pack sheet."},
+  "coinPacksEarnInRewards": "रिवॉर्ड्स में मुफ़्त सिक्के कमाएं",
+  "@coinPacksEarnInRewards": {"description": "Link from the coin pack sheet to the free ways to earn coins."},
+  "coreCoinCoinPack": "सिक्का पैक",
+  "@coreCoinCoinPack": {"description": "Coin history label for a bought coin pack."},
+  "coreCoinCoinPackRefund": "सिक्का पैक रिफ़ंड",
+  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."}
 }

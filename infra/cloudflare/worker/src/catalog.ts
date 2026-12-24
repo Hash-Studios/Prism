@@ -2,6 +2,7 @@
 // Pages render from the webWalls and webPages projections (functions/src/webCatalog.ts), which hold public fields
 // only. The HTML is the same for every visitor, so one edge-cached copy serves crawlers and people alike.
 
+import { computeWeakEtag, edgeCache, etagMatches, hashHexSync, notModifiedResponse, utf8ByteLength } from './http_cache';
 import { formatCount, renderOgCardHtml } from './og_card';
 import { buildAndroidIntentUrl, escapeAttribute, escapeHtml, screenshotCard, type ScreenshotEnv } from './page_kit';
 
@@ -126,6 +127,7 @@ type Route =
   | { kind: 'preview'; id: string }
   | { kind: 'desktop-image'; id: string; version: string | null }
   | { kind: 'download'; id: string; file: DownloadKind }
+  | { kind: 'style'; hash: string }
   | { kind: 'redirect'; location: string }
   | { kind: 'not-found' };
 
@@ -149,17 +151,19 @@ export async function handleCatalogRequest(
   const route = matchRoute(url);
   if (route == null) return null;
   if (route.kind === 'redirect') return Response.redirect(route.location, 301);
+  if (route.kind === 'style') return renderStyle(route.hash, request);
   if (request.method === 'HEAD' && ['download', 'preview', 'desktop-image'].includes(route.kind)) {
     return new Response(null, { status: 405, headers: { 'cache-control': 'no-store', allow: 'GET' } });
   }
   // Downloads never touch the page cache: every one checks the Referer, the rate limit and the wall's current state.
   if (route.kind === 'download') return withMethod(request, await handleDownload(request, url, route, env, ctx, limitDownload));
-  const key = cacheKeyOf(route);
+  const acceptWebp = route.kind === 'preview' && wantsWebpPreview(request);
+  const key = cacheKeyOf(route, acceptWebp);
   try {
     if (route.kind === 'desktop-image') return await renderDesktopImage(route.id, route.version, env);
-    const response = await cached(key, ctx, () => route.kind === 'not-found'
+    const response = await cached(request, key, ctx, () => route.kind === 'not-found'
       ? renderMissing(404, 'page', env)
-      : render(route, request, env, limitOgRender));
+      : render(route, request, env, limitOgRender, acceptWebp));
     return withMethod(request, response);
   } catch (error) {
     if (error instanceof NoDiscoverList) return withMethod(request, landing());
@@ -192,6 +196,8 @@ function matchRoute(url: URL): Route | null {
   if (og) return { kind: 'og', id: og[1] };
   const preview = /^\/api\/catalog\/preview\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
   if (preview) return { kind: 'preview', id: preview[1] };
+  const style = /^\/api\/catalog\/style\.([a-f0-9]{8,32})\.css$/.exec(path);
+  if (style) return { kind: 'style', hash: style[1] };
   const desktopImage = /^\/api\/catalog\/desktop\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
   if (desktopImage) return { kind: 'desktop-image', id: desktopImage[1], version: url.searchParams.get('v') };
   const download = /^\/api\/catalog\/download\/([A-Za-z0-9_-]{1,200})\/(phone|desktop|desktop-16x9)\.jpg$/.exec(path);
@@ -222,11 +228,16 @@ function matchList(segments: string[]): Route | null {
   return null;
 }
 
+function wantsWebpPreview(request: Request): boolean {
+  return /\bimage\/webp\b/i.test(request.headers.get('accept') ?? '');
+}
+
 /** Only the parsed route names the cache entry, never the raw URL: query strings and headers cannot pick a copy. */
-function cacheKeyOf(route: Route): string {
+function cacheKeyOf(route: Route, acceptWebp = false): string {
   switch (route.kind) {
     case 'wall': return route.desktop ? `wall/${route.id}/desktop` : `wall/${route.id}`;
-    case 'folder': case 'og': case 'preview': return `${route.kind}/${route.id}`;
+    case 'preview': return `preview/${route.id}/${acceptWebp ? 'webp' : 'jpeg'}`;
+    case 'folder': case 'og': return `${route.kind}/${route.id}`;
     case 'folders': return 'folders';
     case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}`;
     case 'hub': return `hub/${route.list}/${route.slug}/${route.page}`;
@@ -238,15 +249,24 @@ function cacheKeyOf(route: Route): string {
   }
 }
 
-function edgeCache(): Cache | null {
-  return (globalThis as { caches?: { default?: Cache } }).caches?.default ?? null;
+async function withEtag(response: Response): Promise<Response> {
+  if (response.status !== 200 || response.headers.get(EPHEMERAL) === '1' || response.headers.has('etag')) {
+    return response;
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const headers = new Headers(response.headers);
+  headers.set('etag', await computeWeakEtag(bytes));
+  if (!headers.has('content-length')) headers.set('content-length', `${bytes.byteLength}`);
+  return new Response(bytes, { status: response.status, headers });
 }
 
 /**
  * Edge cache with stale-while-revalidate. The Cache API has no stale serving of its own, so each entry carries the
  * time it was stored and is kept a day longer than it is fresh.
  */
-async function cached(key: string, ctx: ExecutionContext, render: () => Promise<Response>): Promise<Response> {
+async function cached(
+  request: Request, key: string, ctx: ExecutionContext, render: () => Promise<Response>,
+): Promise<Response> {
   const cache = edgeCache();
   const cacheKey = new Request(`${SITE}/__catalog/v1/${key}`);
   const hit = cache ? await cache.match(cacheKey) : undefined;
@@ -264,7 +284,7 @@ async function cached(key: string, ctx: ExecutionContext, render: () => Promise<
   };
   if (hit) {
     const fresh = hit.status === 200 ? FRESH_SECONDS : MISS_SECONDS;
-    if (age <= fresh) return forClient(hit);
+    if (age <= fresh) return forClient(hit, request);
     if (hit.status === 200 && age <= FRESH_SECONDS + STALE_SECONDS) {
       if (cache) {
         let inFlight = activeRefreshes.get(cache);
@@ -274,24 +294,24 @@ async function cached(key: string, ctx: ExecutionContext, render: () => Promise<
         }
         let refresh = inFlight.get(key);
         if (!refresh) {
-          refresh = render().then(store, dropIfEmpty)
+          refresh = render().then(withEtag).then(store, dropIfEmpty)
             .catch((error) => console.warn('[catalog] revalidate_failed', `${error}`))
             .finally(() => inFlight?.delete(key));
           inFlight.set(key, refresh);
         }
         ctx.waitUntil(refresh);
       } else {
-        ctx.waitUntil(render().then(store, dropIfEmpty)
+        ctx.waitUntil(render().then(withEtag).then(store, dropIfEmpty)
           .catch((error) => console.warn('[catalog] revalidate_failed', `${error}`)));
       }
-      return forClient(hit);
+      return forClient(hit, request);
     }
   }
   try {
     if (key.startsWith('og/')) {
       let inflight = activeOgRenders.get(key);
       if (!inflight) {
-        inflight = render().then((response) => {
+        inflight = render().then(withEtag).then((response) => {
           ctx.waitUntil(store(response.clone()));
           return response;
         }, dropIfEmpty).finally(() => {
@@ -299,13 +319,13 @@ async function cached(key: string, ctx: ExecutionContext, render: () => Promise<
         });
         activeOgRenders.set(key, inflight);
       }
-      return forClient((await inflight).clone());
+      return forClient((await inflight).clone(), request);
     }
-    const response = await render();
-    ctx.waitUntil(store(response));
-    return forClient(response);
+    const response = await withEtag(await render());
+    ctx.waitUntil(store(response.clone()));
+    return forClient(response, request);
   } catch (error) {
-    if (hit && age <= FRESH_SECONDS + STALE_SECONDS && error instanceof FirestoreUnavailable) return forClient(hit);
+    if (hit && age <= FRESH_SECONDS + STALE_SECONDS && error instanceof FirestoreUnavailable) return forClient(hit, request);
     return dropIfEmpty(error);
   }
 }
@@ -317,7 +337,7 @@ function storable(response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-function forClient(response: Response): Response {
+function forClient(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
   if (headers.get(EPHEMERAL) === '1') {
     headers.delete(EPHEMERAL);
@@ -332,6 +352,10 @@ function forClient(response: Response): Response {
     const fresh = Math.max(0, FRESH_SECONDS - age);
     const stale = Math.max(0, FRESH_SECONDS + STALE_SECONDS - age - fresh);
     headers.set('cache-control', `public, max-age=${fresh}, stale-while-revalidate=${stale}`);
+    if (etagMatches(request.headers.get('if-none-match'), headers.get('etag'))) {
+      response.body?.cancel().catch(() => undefined);
+      return notModifiedResponse(headers);
+    }
   } else {
     headers.set('cache-control', `public, max-age=${Math.max(0, MISS_SECONDS - age)}`);
   }
@@ -339,10 +363,31 @@ function forClient(response: Response): Response {
 }
 
 function withMethod(request: Request, response: Response): Response {
-  return request.method === 'HEAD' ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  if (request.method === 'HEAD') {
+    response.body?.cancel().catch(() => undefined);
+    return new Response(null, { status: response.status, headers: response.headers });
+  }
+  return response;
 }
 
-async function render(route: Route, request: Request, env: CatalogEnv, limitOgRender: DownloadLimiter): Promise<Response> {
+function renderStyle(hash: string, request: Request): Response {
+  const immutable = hash === STYLE_HASH;
+  const headers = new Headers({
+    'content-type': 'text/css; charset=utf-8',
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    etag: STYLE_ETAG,
+    'content-length': STYLE_LENGTH,
+    'x-content-type-options': 'nosniff',
+  });
+  if (etagMatches(request.headers.get('if-none-match'), STYLE_ETAG)) {
+    return notModifiedResponse(headers);
+  }
+  return new Response(request.method === 'HEAD' ? null : STYLE, { status: 200, headers });
+}
+
+async function render(
+  route: Route, request: Request, env: CatalogEnv, limitOgRender: DownloadLimiter, acceptWebp: boolean,
+): Promise<Response> {
   switch (route.kind) {
     case 'wall': return renderWall(route.id, route.desktop, env);
     case 'folder': return renderFolder(route.id, env);
@@ -353,7 +398,7 @@ async function render(route: Route, request: Request, env: CatalogEnv, limitOgRe
     case 'sitemap-index': return renderSitemapIndex(env);
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
-    case 'preview': return renderPreview(route.id, env);
+    case 'preview': return renderPreview(route.id, acceptWebp, env);
     case 'desktop-image': return renderDesktopImage(route.id, route.version, env);
     default: return renderMissing(404, 'page', env);
   }
@@ -1119,12 +1164,16 @@ async function renderOgImage(
   return (await inflight).clone();
 }
 
-async function renderPreview(id: string, env: CatalogEnv): Promise<Response> {
+async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv): Promise<Response> {
   const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`);
   const wall = wallDoc == null ? null : parseWall(wallDoc, env);
   if (wall?.state !== 'live' || !wall.thumb) return new Response('Not found', { status: 404 });
-  const response = await fetchRendition(id, wall, 'phone', env);
-  return response ? jpeg(response.body) : redirect(wall.thumb, 302);
+  const response = await fetchRendition(id, wall, 'phone', env, acceptWebp);
+  if (!response) return redirect(wall.thumb, 302);
+  const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
+    ? 'image/webp'
+    : 'image/jpeg';
+  return new Response(response.body, { status: 200, headers: { 'content-type': contentType, vary: 'Accept' } });
 }
 
 /** The desktop web rendition, shown in the wall page's desktop mock. Same gate as the phone preview. */
@@ -1141,7 +1190,9 @@ async function renderDesktopImage(id: string, version: string | null, env: Catal
 }
 
 /** One web rendition from wallpaperPreview, which checks the wall again and never returns an original. */
-async function fetchRendition(id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv): Promise<Response | null> {
+async function fetchRendition(
+  id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv, acceptWebp = false,
+): Promise<Response | null> {
   const origin = env.CATALOG_PREVIEW_ORIGIN || `https://us-central1-${env.FIREBASE_PROJECT_ID}.cloudfunctions.net`;
   const url = new URL(`${origin}/wallpaperPreview`);
   url.searchParams.set('id', id);
@@ -1151,8 +1202,12 @@ async function fetchRendition(id: string, wall: WebWall, file: DownloadKind, env
     url.searchParams.set('v', wall.desktop?.v ?? '');
   }
   try {
-    const response = await fetch(url.toString(), { signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS) });
-    if (response.ok && response.headers.get('content-type')?.startsWith('image/jpeg')) return response;
+    const response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
+      ...(acceptWebp ? { headers: { accept: 'image/webp, image/jpeg' } } : {}),
+    });
+    const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+    if (response.ok && (contentType === 'image/jpeg' || (acceptWebp && contentType === 'image/webp'))) return response;
   } catch (error) {
     console.warn('[catalog] rendition_fetch_failed', { file, error: `${error}` });
   }
@@ -1312,7 +1367,7 @@ function documentHtml(input: PageInput): string {
   ${input.appUrl ? `<meta name="apple-itunes-app" content="app-id=6670200846, app-argument=${escapeAttribute(input.appUrl)}">` : ''}
   <link rel="icon" href="/assets/ios.png">
   ${ld}
-  <style>${STYLE}</style>
+  <link rel="stylesheet" href="${STYLE_PATH}">
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
@@ -1618,3 +1673,8 @@ h2{font-size:1.25rem;font-weight:700}
 .site-foot a{text-decoration:none}.site-foot a:hover{color:var(--text)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
+
+const STYLE_HASH = hashHexSync(STYLE);
+const STYLE_PATH = `/api/catalog/style.${STYLE_HASH}.css`;
+const STYLE_ETAG = `W/"${STYLE_HASH}"`;
+const STYLE_LENGTH = `${utf8ByteLength(STYLE)}`;

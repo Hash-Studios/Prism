@@ -34,35 +34,41 @@ class PersistenceMigrationRunner {
       final itemId = withoutPrefix.substring(dotIndex + 1);
       wallsByScope.putIfAbsent(scope, () => <String>{}).add(itemId);
     }
-    for (final entry in wallsByScope.entries) {
-      final setKey = PersistenceKeys.favoritesWallSet(entry.key);
-      final existing = store.get(setKey);
-      final existingSet = existing is List ? Set<String>.from(existing.cast<String>()) : <String>{};
-      existingSet.addAll(entry.value);
-      await store.set(setKey, existingSet.toList(growable: false));
-    }
-    // Delete all old per-item wall favorite keys.
-    for (final key in wallKeys) {
-      if (!key.contains('__set.')) {
-        await store.delete(key);
-      }
+    if (wallsByScope.isNotEmpty) {
+      await Future.wait(
+        wallsByScope.entries.map((entry) {
+          final setKey = PersistenceKeys.favoritesWallSet(entry.key);
+          final existing = store.get(setKey);
+          final existingSet = existing is List ? Set<String>.from(existing.cast<String>()) : <String>{};
+          existingSet.addAll(entry.value);
+          return store.set(setKey, existingSet.toList(growable: false));
+        }),
+      );
     }
 
-    // Remove stale large-payload keys from SharedPreferences.
-    //    These now live in JSON files via LazyFileCache.
-    await store.clearPrefix(PersistenceKeys.cacheFeedPrefix);
-    await store.delete(PersistenceKeys.cacheIconsAppsPayload);
-    await store.delete(PersistenceKeys.cacheIconsAppsUpdatedAtUtc);
-    await store.delete(PersistenceKeys.notificationsItems);
+    // Delete all old per-item wall favorite keys and stale large-payload keys in parallel.
+    // Large payloads now live in JSON files via DurableJsonStore / LazyFileCache.
+    await Future.wait(<Future<void>>[
+      for (final key in wallKeys)
+        if (!key.contains('__set.')) store.delete(key),
+      store.clearPrefix(PersistenceKeys.cacheFeedPrefix),
+      store.delete(PersistenceKeys.cacheIconsAppsPayload),
+      store.delete(PersistenceKeys.cacheIconsAppsUpdatedAtUtc),
+      store.delete(PersistenceKeys.notificationsItems),
+    ]);
 
-    // Stamp the new schema version.
-    await store.set(PersistenceKeys.schemaVersion, 3);
-    await store.set(PersistenceKeys.schemaMigratedAtUtc, DateTime.now().toUtc().toIso8601String());
+    // Stamp the new schema version after all deletes succeed.
+    await Future.wait(<Future<void>>[
+      store.set(PersistenceKeys.schemaVersion, 3),
+      store.set(PersistenceKeys.schemaMigratedAtUtc, DateTime.now().toUtc().toIso8601String()),
+    ]);
   }
 
   static Future<void> _migrateToV4(LocalStore store) async {
     await store.clearPrefix(PersistenceKeys.favoritesSetupPrefix);
-    await store.set(PersistenceKeys.schemaVersion, 4);
-    await store.set(PersistenceKeys.schemaMigratedAtUtc, DateTime.now().toUtc().toIso8601String());
+    await Future.wait(<Future<void>>[
+      store.set(PersistenceKeys.schemaVersion, 4),
+      store.set(PersistenceKeys.schemaMigratedAtUtc, DateTime.now().toUtc().toIso8601String()),
+    ]);
   }
 }

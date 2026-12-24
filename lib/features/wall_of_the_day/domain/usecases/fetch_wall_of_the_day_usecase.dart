@@ -11,7 +11,8 @@ class FetchWallOfTheDayUseCase implements UseCase<WallOfTheDayEntity?, NoParams>
   final WallOfTheDayRepository _repository;
 
   @override
-  Future<Result<WallOfTheDayEntity?>> call(NoParams params) => _repository.fetchToday();
+  Future<Result<WallOfTheDayEntity?>> call(NoParams params, {bool forceRefresh = false}) =>
+      _repository.fetchToday(forceRefresh: forceRefresh);
 
   Future<WallOfTheDayEntity?> readCachedToday() => _repository.readCachedToday();
 }

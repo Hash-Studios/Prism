@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -121,7 +123,11 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
       _image = img;
     });
     _resolve(
-      widget.mapProvider ?? ResizeImage(NetworkImage(widget.mapUrl), width: _mapDecodeWidth),
+      widget.mapProvider ??
+          ResizeImage(
+            CachedNetworkImageProvider(widget.mapUrl, cacheManager: PrismImageCache.instance),
+            width: _mapDecodeWidth,
+          ),
       config,
       generation,
       (img) {

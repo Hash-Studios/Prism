@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
@@ -14,6 +16,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _DenyGuard extends AutoRouteGuard {
   @override
@@ -670,6 +674,16 @@ void main() {
     expect(results().map((event) => event.targetType), everyElement(TargetTypeValue.unknown));
   });
 
+  testWidgets('a failed link replaces the path recorded for an earlier platform link', (tester) async {
+    await mount(tester);
+    NotFoundPage.recordIncomingPath('/downloads');
+    addTearDown(() => NotFoundPage.recordIncomingPath(null));
+    final result = dispatcher.openUri(Uri.parse('prism://nowhere/42'), source: DeepLinkSourceValue.inApp);
+    await tester.pumpAndSettle();
+    expect(await result, DeepLinkDispatchResult.failure);
+    expect(NotFoundPage.lastIncomingPath, '/nowhere');
+  });
+
   testWidgets('a malformed push URL still opens its legacy metadata destination', (tester) async {
     await mount(tester);
     final result = dispatcher.openPush(<String, dynamic>{'url': 'https://prismwalls.com/user/%FF', 'route': 'rewards'});
@@ -730,6 +744,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(await first, DeepLinkDispatchResult.deferred);
     expect(results(), isEmpty);
+    expect(events.whereType<DeepLinkDeferredEvent>(), hasLength(1));
+    expect(events.whereType<DeepLinkDeferredEvent>().single.source, DeepLinkSourceValue.push);
     final second = dispatcher.openAction(retry!.$1, source: retry!.$2, isRetry: true);
     await tester.pumpAndSettle();
     expect(await second, DeepLinkDispatchResult.navigated);
@@ -737,6 +753,7 @@ void main() {
     expect(events.whereType<DeepLinkResolvedEvent>(), hasLength(2));
     expect(results(), hasLength(1));
     expect(results().single.source, DeepLinkSourceValue.push);
+    expect(results().single.isRetry, isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -966,5 +983,56 @@ void main() {
     }
     expect(events.whereType<WidgetTappedEvent>(), isEmpty);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('short links prefetch HTTP eagerly without running referral side effects before bootstrap', (
+    tester,
+  ) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> ready = Completer<bool>();
+    final Completer<http.Response> httpPending = Completer<http.Response>();
+    int httpCalls = 0;
+    int referralCalls = 0;
+    final MockClient client = MockClient((_) {
+      httpCalls++;
+      return httpPending.future;
+    });
+    dispatcher = create(
+      whenReady: () => ready.future,
+      navigation: DeepLinkNavigation(
+        httpClient: client,
+        onReferral: (_) async {
+          referralCalls++;
+        },
+      ),
+    );
+
+    final Future<DeepLinkDispatchResult> pending = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/l/fast123'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    // HTTP short-code lookup started immediately during cold start, before readiness.
+    expect(httpCalls, 1);
+    expect(referralCalls, 0);
+    expect(router.topRoute.name, HomeTabRoute.name);
+
+    httpPending.complete(
+      http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/refer?inviterId=alice'}), 200),
+    );
+    await tester.pump();
+    // Referral side effects MUST NOT run before startup readiness completes.
+    expect(referralCalls, 0);
+    expect(router.topRoute.name, HomeTabRoute.name);
+
+    ready.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(await pending, DeepLinkDispatchResult.navigated);
+    // Reused the prefetched short-link cache (still 1 HTTP call) and ran onReferral after readiness.
+    expect(httpCalls, 1);
+    expect(referralCalls, 1);
+    expect(router.topRoute.name, RewardsTabRoute.name);
   });
 }

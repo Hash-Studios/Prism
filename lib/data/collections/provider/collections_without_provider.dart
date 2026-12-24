@@ -10,6 +10,7 @@ import 'package:Prism/data/offline/offline_snapshot_codec.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 
 const int _pageSize = 24;
+const int _collectionsIndexLimit = 100;
 const Duration _offlineQueryTimeout = Duration(seconds: 2);
 
 List<Map<String, dynamic>> collections = <Map<String, dynamic>>[];
@@ -27,20 +28,22 @@ FeedCacheLocalDataSource get _feedCacheLocal => getIt.isRegistered<FeedCacheLoca
     ? getIt<FeedCacheLocalDataSource>()
     : _fallbackCache ??= FeedCacheLocalDataSource();
 
-Future<void> getCollections() async {
+Future<void> getCollections({bool forceRefresh = false}) async {
   final int generation = ++_indexGeneration;
-  final List<Map<String, dynamic>>? cached = await _readCollectionIndex();
+  final ({List<Map<String, dynamic>> items, bool isFresh})? cached = await _readCollectionIndex();
   if (generation != _indexGeneration) return;
-  if (cached != null) collections = cached;
+  if (cached != null) collections = cached.items;
+  if (!forceRefresh && cached != null && cached.isFresh) return;
   final bool hasSnapshot = cached != null || collections.isNotEmpty;
   try {
     final Future<List<Map<String, dynamic>>> request = firestoreClient.query<Map<String, dynamic>>(
-      const FirestoreQuerySpec(
+      FirestoreQuerySpec(
         collection: FirebaseCollections.collections,
         sourceTag: 'collections.getCollections',
-        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'lastEditTime', descending: true)],
-        cachePolicy: FirestoreCachePolicy.memoryFirst,
-        dedupeWindowMs: 30000,
+        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'lastEditTime', descending: true)],
+        limit: _collectionsIndexLimit,
+        cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: forceRefresh ? 0 : 30000,
       ),
       (data, _) => data,
     );
@@ -182,10 +185,11 @@ Future<void> _loadCollectionPage({
   }
 }
 
-Future<List<Map<String, dynamic>>?> _readCollectionIndex() async {
+Future<({List<Map<String, dynamic>> items, bool isFresh})?> _readCollectionIndex() async {
   try {
     final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'collections', scope: 'index');
-    return snapshot == null ? null : OfflineSnapshotCodec.decodeCollectionIndex(snapshot);
+    if (snapshot == null) return null;
+    return (items: OfflineSnapshotCodec.decodeCollectionIndex(snapshot), isFresh: !snapshot.isStale);
   } catch (_) {
     return null;
   }

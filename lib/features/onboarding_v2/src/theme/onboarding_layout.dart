@@ -53,7 +53,6 @@ class OnboardingLayout {
   static const double progressStepSpacing = 16;
 
   static const double loadingIndicatorSize = 18;
-  static const double loadingIndicatorStroke = 2.2;
 
   // AI generation step content (below the two-line headline at stepTitleY=100)
   static const double aiChipX = 27;

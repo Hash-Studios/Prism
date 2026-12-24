@@ -5,6 +5,7 @@ class FakeAppAnalytics implements AppAnalytics {
   final List<AnalyticsEvent> events = <AnalyticsEvent>[];
   final List<String?> userIds = <String?>[];
   final List<MapEntry<String, String?>> userProperties = <MapEntry<String, String?>>[];
+  final List<MapEntry<String, String?>> onceUserProperties = <MapEntry<String, String?>>[];
 
   @override
   Future<void> flush() async {}
@@ -24,6 +25,11 @@ class FakeAppAnalytics implements AppAnalytics {
   @override
   Future<void> setUserProperty({required String name, String? value}) async {
     userProperties.add(MapEntry<String, String?>(name, value));
+  }
+
+  @override
+  Future<void> setUserPropertyOnce({required String name, String? value}) async {
+    onceUserProperties.add(MapEntry<String, String?>(name, value));
   }
 
   @override

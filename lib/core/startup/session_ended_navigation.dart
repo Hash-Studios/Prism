@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/guest_browsing_policy.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/auth_navigation_continuation.dart';
@@ -16,6 +20,7 @@ Future<void> handleSessionEndedNavigation({
   // failed after local cleanup. Only a still-signed-in session keeps its routes.
   if (!isMounted() || app_state.prismUser.loggedIn) return;
   if (!guestBrowsingAllowed) {
+    unawaited(analytics.track(const SessionEndedShownEvent(guestAllowed: false)));
     await router.replaceAll([OnboardingV2ShellRoute()]);
     return;
   }

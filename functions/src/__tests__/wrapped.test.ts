@@ -7,7 +7,7 @@ import {db} from "../common";
 import {installFakeDb} from "./fakeDb";
 import {notificationCopyPayload} from "../notificationCatalog";
 import {sendToUser} from "../notificationHelper";
-import {buildWrappedDocs, claimWrappedNotification, notifyWrapped} from "../scripts/buildWrapped";
+import {buildWrappedDocs, claimWrappedNotification, notifyWrapped, wrappedCandidates} from "../scripts/buildWrapped";
 import {
   buildWrapped,
   CreatorProfile,
@@ -381,6 +381,11 @@ test("the window starts on 1 January UTC and ends at build time, never past the 
   assert.deepEqual(wrappedWindow(new Date("2026-11-25T12:00:00Z")),
     {startMs: Date.UTC(2026, 0, 1), endMs: Date.parse("2026-11-25T12:00:00Z")});
   assert.equal(wrappedWindow(new Date("2027-02-01T00:00:00Z")).endMs, Date.UTC(2027, 0, 1));
+  const december = wrappedWindow(new Date("2026-12-11T12:00:00Z"));
+  for (const day of ["2026-01-01T00:00:00Z", "2026-11-15T00:00:00Z", "2026-12-11T11:59:59Z"]) {
+    const ms = Date.parse(day);
+    assert.ok(ms >= december.startMs && ms < december.endMs, `a December build counts ${day}`);
+  }
 });
 
 test("the wall index loads large collections in bounded pages", async () => {
@@ -474,4 +479,124 @@ test("the yearly notification claim survives deleting and rebuilding an ineligib
     docId: "wrapped_2026_u1", pushOnly: true,
   }, {uid: "u1", email: "", loggedOut: true});
   assert.equal(store.has("notifications/wrapped_2026_u1"), false);
+});
+
+test("wrapped candidates match the signal reads: exact owner path, unparseable favouritedAt falls back, tips need a spend", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  installFakeDb(t, {
+    "usersv2/u-bad-fav/images/W1": {id: "W1", provider: "Prism", favouritedAt: "", createdAt: inWindow},
+    "usersv2/u-old-fav/images/W1": {id: "W1", provider: "Prism",
+      favouritedAt: ts("2025-12-31T00:00:00Z"), createdAt: inWindow},
+    "other/x/usersv2/u-nested/images/W1": {id: "W1", provider: "Prism", favouritedAt: inWindow},
+    "users/u-legacy/images/W1": {id: "W1", provider: "Prism", favouritedAt: inWindow},
+    "aiGenerations/g-in": {userId: "u-ai", createdAt: inWindow},
+    "aiGenerations/g-old": {userId: "u-ai-old", createdAt: ts("2025-06-01T00:00:00Z")},
+    "folders/f-in": {ownerId: "u-folder", createdAt: inWindow},
+    "challenges/ch1/entries/e-approved": {creatorUid: "u-approved", state: "approved", createTime: inWindow},
+    "challenges/ch1/entries/e-pending": {creatorUid: "u-pending", state: "pending", createTime: inWindow},
+    "coinTransactions/tip-zero": {userId: "u-tip-zero", action: "tipSent", delta: 0, createdAt: inWindow},
+    "coinTransactions/tip-gain": {userId: "u-tip-gain", action: "tipSent", delta: 5, createdAt: inWindow},
+    "coinTransactions/tip-spend": {userId: "u-tip-spend", action: "tipSent", delta: -5, createdAt: inWindow},
+    "wrapped/u-existing/years/2026": {uid: "u-existing", year: 2026},
+    "wrapped/u-old-year/years/2025": {uid: "u-old-year", year: 2025},
+  });
+  const without = ["u-ai", "u-approved", "u-bad-fav", "u-folder", "u-tip-spend"];
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), without);
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, true), [...without, "u-existing"].sort());
+});
+
+test("wrapped candidates reject uids that are not valid document ids", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  const bad = ["a/b", "a/b/c", ".", "..", "__bad__", "x".repeat(1501)];
+  const seed: Record<string, Record<string, unknown>> = {};
+  bad.forEach((uid, i) => {
+    seed[`aiGenerations/bad-${i}`] = {userId: uid, createdAt: inWindow};
+    seed[`folders/bad-${i}`] = {ownerId: uid, createdAt: inWindow};
+    seed[`challenges/ch1/entries/bad-${i}`] = {creatorUid: uid, state: "approved", createTime: inWindow};
+    seed[`coinTransactions/bad-${i}`] = {userId: uid, action: "tipSent", delta: -5, createdAt: inWindow};
+  });
+  seed["aiGenerations/good"] = {userId: "good-uid", createdAt: inWindow};
+  installFakeDb(t, seed);
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), ["good-uid"]);
+});
+
+test("wrapped candidates and the resume cursor use Firestore UTF-8 byte order, not UTF-16", async (t) => {
+  const ts = (iso: string) => admin.firestore.Timestamp.fromDate(new Date(iso));
+  const inWindow = ts("2026-05-01T00:00:00Z");
+  // UTF-8 (Firestore) puts first (0xEE...) before second (0xF0...). UTF-16 (JS sort) puts second (0xD800) before first (0xE000).
+  const first = "u";
+  const second = "u\u{10000}";
+  installFakeDb(t, {
+    [`aiGenerations/g-${first}`]: {userId: first, createdAt: inWindow},
+    [`aiGenerations/g-${second}`]: {userId: second, createdAt: inWindow},
+    [`usersv2/${first}`]: {coinState: {}, deleted: false},
+    [`usersv2/${second}`]: {coinState: {}, deleted: false},
+    "wrappedRuns/2026": {phase: "building", cursor: first, endMs: WINDOW.endMs, removeStale: false, runId: "run-utf8"},
+  });
+  assert.deepEqual(await wrappedCandidates(db, WINDOW, false), [first, second]);
+  const resumed = await buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined});
+  assert.equal(resumed.scanned, 1);
+  assert.equal(resumed.phase, "built");
+});
+
+test("an exact-fit page finishes the build without an empty terminal pass", async (t) => {
+  const inWindow = admin.firestore.Timestamp.fromDate(new Date("2026-05-01T00:00:00Z"));
+  const store = installFakeDb(t, {
+    "aiGenerations/g-u1": {userId: "u1", createdAt: inWindow},
+    "aiGenerations/g-u2": {userId: "u2", createdAt: inWindow},
+    "usersv2/u1": {coinState: {}, deleted: false},
+    "usersv2/u2": {coinState: {}, deleted: false},
+  });
+  const dry = await buildWrappedDocs(db, {apply: false, now: NOW, pageSize: 2, maxPages: 1, log: () => undefined});
+  assert.equal(dry.phase, "dry-run");
+  assert.equal(dry.cursor, null);
+  assert.equal(dry.scanned, 2);
+
+  const built = await buildWrappedDocs(db, {apply: true, now: NOW, pageSize: 2, maxPages: 1, log: () => undefined});
+  assert.equal(built.phase, "built");
+  assert.equal(built.cursor, null);
+  assert.equal(built.scanned, 2);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "built");
+  assert.equal(store.get("wrappedRuns/2026")?.cursor, null);
+});
+
+test("a build with no candidates finishes in one page", async (t) => {
+  installFakeDb(t, {});
+  const result = await buildWrappedDocs(db, {apply: true, restart: true, now: NOW, maxPages: 1, log: () => undefined});
+  assert.equal(result.phase, "built");
+  assert.equal(result.cursor, null);
+  assert.equal(result.scanned, 0);
+});
+
+test("a restart removes stale Wrapped docs even when no earlier run exists", async (t) => {
+  const store = installFakeDb(t, {
+    "wrapped/orphan/years/2026": {uid: "orphan", year: 2026, notifiedAt: admin.firestore.Timestamp.fromDate(NOW)},
+  });
+  const result = await buildWrappedDocs(db, {apply: true, restart: true, now: NOW, log: () => undefined});
+  assert.equal(result.phase, "built");
+  assert.equal(result.scanned, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.removed, 1);
+  assert.equal(store.has("wrapped/orphan/years/2026"), false);
+  assert.equal(Boolean(store.get("wrapped/orphan")?.notifiedAt_2026), true);
+  assert.equal(store.get("wrappedRuns/2026")?.removeStale, true);
+});
+
+test("a resumed run with invalid state is rejected before any write advances it", async (t) => {
+  const inWindow = admin.firestore.Timestamp.fromDate(new Date("2026-05-01T00:00:00Z"));
+  const store = installFakeDb(t, {
+    "aiGenerations/g1": {userId: "u1", createdAt: inWindow},
+    "usersv2/u1": {coinState: {}, deleted: false},
+    "wrappedRuns/2026": {phase: "building", cursor: null, endMs: WINDOW.endMs},
+  });
+  await assert.rejects(() => buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined}),
+    /Invalid wrappedRuns\/2026 state/);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "building");
+
+  store.set("wrappedRuns/2026", {phase: "paused", cursor: null, endMs: WINDOW.endMs, runId: "r1"});
+  await assert.rejects(() => buildWrappedDocs(db, {apply: true, now: NOW, log: () => undefined}),
+    /Invalid wrappedRuns\/2026 state/);
+  assert.equal(store.get("wrappedRuns/2026")?.phase, "paused");
 });

@@ -1,15 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/features/live_wallpaper/data/live_texture_preparer.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/fake_jpeg_compressor.dart';
 import '../../support/offline_asset_fixture.dart';
-
-class _MockImageCompress extends Mock implements FlutterImageCompressPlatform {}
 
 class _MockFile extends Mock implements File {}
 
@@ -31,13 +30,7 @@ void main() {
     image.dispose();
     picture.dispose();
     fixture.mapSource('https://example.com/photo.png', photo);
-    final FlutterImageCompressPlatform original = FlutterImageCompressPlatform.instance;
-    addTearDown(() => FlutterImageCompressPlatform.instance = original);
-    final _MockImageCompress compress = _MockImageCompress();
-    FlutterImageCompressPlatform.instance = compress;
-    when(
-      () => compress.compressWithList(any(), minWidth: 2, minHeight: 4, quality: 90),
-    ).thenAnswer((_) async => Uint8List.fromList(<int>[255, 216, 255, 217]));
+    FakeJpegCompressor.install();
     return fixture;
   }
 
@@ -67,7 +60,7 @@ void main() {
       await expectLater(
         IOOverrides.runZoned(
           () => const LiveTexturePreparer().prepare('https://example.com/photo.png', 0.5, uniquePaths: true),
-          createFile: (_) => target,
+          createFile: (path) => path.contains('live_wallpaper_texture') ? target : Zone.root.run(() => File(path)),
         ),
         throwsA(isA<LiveTextureException>()),
       );

@@ -15,6 +15,7 @@ import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/photo_wallpaper_repository.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
@@ -38,6 +39,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/test_firebase_auth.dart';
 
 /// A 1 x 1 PNG. The picker and the measure step are faked, so the bytes only need to decode.
 final Uint8List _png = base64Decode(
@@ -115,6 +117,9 @@ class _FoldersBloc extends Mock implements FoldersBloc {
     when(() => state).thenReturn(FoldersState.initial().copyWith(status: LoadStatus.success, userId: 'user-1'));
     when(() => stream).thenAnswer((_) => const Stream<FoldersState>.empty());
   }
+
+  @override
+  Future<bool> run(FoldersEvent Function(int operationId) eventFor) async => true;
 }
 
 class _Assets extends OfflineAssetStore {
@@ -269,6 +274,8 @@ Future<void> _pickPhoto(WidgetTester tester) async {
 }
 
 void main() {
+  setUpAll(() => TestFirebaseAuth.instance.install('report-viewer'));
+
   testWidgets('empty state offers a photo and the fal.ai privacy note', (tester) async {
     final _Harness harness = _Harness();
     await _pumpPage(tester, harness);
@@ -321,7 +328,7 @@ void main() {
   testWidgets('a pending retry stays available when the original charge leaves a short balance', (tester) async {
     final _Harness harness = _Harness()
       ..onCall = (Map<String, Object?> _) async => throw StateError('connection dropped');
-    harness.onLookup = (_) async => _successMap;
+    harness.onLookup = (_) async => throw StateError('still offline');
     await _pumpPage(tester, harness);
     await _pickPhoto(tester);
 
@@ -329,6 +336,7 @@ void main() {
     await _waitUntilGone(tester, find.byKey(_runKey));
     expect(harness.payloads, hasLength(2));
 
+    harness.onLookup = (_) async => _successMap;
     CoinsService.instance.balanceNotifier.value = 0;
     await tester.pump();
     expect(find.text('Extend · 75 coins'), findsOneWidget);
@@ -337,7 +345,7 @@ void main() {
     await tester.tap(find.byKey(_runKey));
     await _waitUntilGone(tester, find.byKey(_runKey));
     expect(harness.payloads, hasLength(2));
-    expect(harness.lookups, 1);
+    expect(harness.lookups, 2);
     expect(harness.payloads.map((Map<String, Object?> payload) => payload['requestId']).toSet(), hasLength(1));
   });
 
@@ -585,6 +593,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a result offers Report, as Google Play requires for AI output', (tester) async {
+    await _pumpPage(tester, _Harness());
+    await _pickPhoto(tester);
+    await tester.tap(find.byKey(_runKey));
+    await _settle(tester);
+
+    expect(find.byTooltip('Report'), findsOneWidget);
+  });
+
+  testWidgets('a stale result cannot open Report after the account changes', (tester) async {
+    final _Harness harness = _Harness();
+    await _pumpPage(tester, harness);
+    await _pickPhoto(tester);
+    await tester.tap(find.byKey(_runKey));
+    await _settle(tester);
+    final PrismIconButton report = tester.widget<PrismIconButton>(
+      find.ancestor(of: find.byTooltip('Report'), matching: find.byType(PrismIconButton)),
+    );
+
+    harness.session.switchTo(null);
+    report.onPressed!();
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byType(ContentReportSheetBody), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a blocked output shows the refund line and Try again', (tester) async {
     final _Harness harness = _Harness();
     harness.onCall = (Map<String, Object?> payload) async => <String, Object?>{
@@ -793,7 +830,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(_runKey));
     await _settle(tester);
-    expect(harness.payloads, hasLength(2));
+    expect(harness.payloads, hasLength(1));
     expect(harness.analytics.events.whereType<PhotoRestyleFinishedEvent>(), isEmpty);
     await tester.tap(find.byKey(_runKey));
     await _settle(tester);
@@ -1217,8 +1254,8 @@ void main() {
       await _settle(tester);
 
       expect(harness.encodes, 1);
-      expect(harness.lookups, 1);
-      expect(harness.payloads, hasLength(2));
+      expect(harness.lookups, 2);
+      expect(harness.payloads, hasLength(1));
       expect(harness.pendingJson, saved);
       expect(find.text('Still working on your last photo.'), findsOneWidget);
     });

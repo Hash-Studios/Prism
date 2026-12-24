@@ -84,6 +84,7 @@ interface Snap {
 interface FakeRef {
   id: string;
   path: string;
+  parent: {id: string; path: string; parent: FakeRef | null};
   get: () => Promise<Snap>;
   set: (data: Doc, options?: {merge?: boolean}) => Promise<void>;
   create: (data: Doc) => Promise<void>;
@@ -93,6 +94,7 @@ interface FakeRef {
 }
 
 const lost = (code: number) => Object.assign(new Error(`firestore ${code}`), {code});
+const RETRY_TRANSACTION = Symbol("retry transaction");
 
 /**
  * An in-memory Firestore for tests: documents, queries, transactions and the FieldValue helpers that the
@@ -100,7 +102,8 @@ const lost = (code: number) => Object.assign(new Error(`firestore ${code}`), {co
  */
 export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
   observed?: {reads: number; writes: number; outsideReads?: number; outsideWrites?: number; readRounds?: number},
-  options: {failCommits?: number; failCommitAt?: number; createTimes?: Record<string, admin.firestore.Timestamp>} = {}) {
+  options: {failCommits?: number; failCommitAt?: number; retryCommitAt?: number; beforeRetry?: () => void;
+    createTimes?: Record<string, admin.firestore.Timestamp>} = {}) {
   const store = new Map<string, Doc>(Object.entries(seed));
   const incarnations = new Map<string, number>(Object.keys(seed).map((path) => [path, 1]));
   let incarnation = 1;
@@ -159,10 +162,19 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
     else apply();
   };
 
+  function parentOf(path: string): FakeRef["parent"] {
+    const collectionPath = path.slice(0, path.lastIndexOf("/"));
+    const ownerCut = collectionPath.lastIndexOf("/");
+    return {id: collectionPath.slice(ownerCut + 1), path: collectionPath,
+      parent: ownerCut < 0 ? null : ref(collectionPath.slice(0, ownerCut))};
+  }
+
   function ref(path: string): FakeRef {
     return {
       id: path.split("/").pop() as string,
       path,
+      // A plain property, so tests that stub `ref.parent` with Object.assign can still replace it.
+      parent: parentOf(path),
       get: async () => {
         if (!pending || transactionReadDepth === 0) {
           if (observed?.outsideReads !== undefined) observed.outsideReads++;
@@ -219,6 +231,13 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
             comparable(fieldValue(d.data() as Doc, field as string)) as never;
         docs = docs.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0) * (dir === "desc" ? -1 : 1));
       }
+      if (state.orders.length === 0) {
+        docs = docs.sort((x, y) => {
+          const xKey = state.group ? x.ref.path : x.id;
+          const yKey = state.group ? y.ref.path : y.id;
+          return xKey < yKey ? -1 : xKey > yKey ? 1 : 0;
+        });
+      }
       if (state.startAt !== undefined) docs = docs.filter((d) => d.id >= (state.startAt as string));
       const startAfter = state.startAfter;
       if (typeof startAfter === "string") docs = docs.filter((d) => (state.group ? d.ref.path : d.id) > startAfter);
@@ -243,9 +262,12 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
       limit: (n: number) => next({limitTo: n}),
       offset: (n: number) => next({offsetBy: n}),
       startAt: (value: unknown) => next({startAt: value}),
-      startAfter: (value: Snap | {id: string; path?: string}) =>
-        next({startAfter: "data" in value ? value : state.group ? value.path : value.id}),
+      startAfter: (value: string | Snap | {id: string; path?: string}) =>
+        next({startAfter: typeof value === "string" ? value : "data" in value ? value : state.group ? value.path : value.id}),
       select: (...fields: string[]) => next({projection: fields}),
+      stream: async function* () {
+        for (const doc of rows()) yield doc;
+      },
       count: () => ({get: async () => {
         if ((!pending || transactionReadDepth === 0) && observed?.outsideReads !== undefined) observed.outsideReads++;
         return {data: () => ({count: rows().length})};
@@ -271,6 +293,7 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
   function collection(path: string) {
     return {
       ...query(path, {filters: [], orders: [], offsetBy: 0}),
+      path,
       doc: (id?: string) => ref(`${path}/${id ?? `auto${++auto}`}`),
       add: async (data: Doc) => {
         const added = ref(`${path}/auto${++auto}`);
@@ -284,10 +307,48 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
   t.mock.method(db, "collectionGroup", (name: string) =>
     query("", {filters: [], orders: [], offsetBy: 0, group: name}));
   t.mock.method(db, "doc", (path: string) => ref(path));
+  const withFieldMask = (refs: FakeRef[]) => refs.filter((r) => "get" in r);
+  t.mock.method(db, "getAll", async (...refs: FakeRef[]) => Promise.all(withFieldMask(refs).map((r) => r.get())));
+  t.mock.method(db, "batch", () => {
+    const ops: Array<() => Promise<unknown>> = [];
+    const batch = {
+      set: (r: FakeRef, data: Doc, options?: {merge?: boolean}) => {
+        ops.push(() => r.set(data, options));
+        return batch;
+      },
+      update: (r: FakeRef, data: Doc) => {
+        ops.push(() => r.update(data));
+        return batch;
+      },
+      delete: (r: FakeRef) => {
+        ops.push(() => r.delete());
+        return batch;
+      },
+      commit: async () => {
+        for (const op of ops.splice(0)) await op();
+        return [];
+      },
+    };
+    return batch;
+  });
+  t.mock.method(db, "recursiveDelete", async (target: {path: string}) => {
+    for (const path of [...store.keys()]) {
+      if (path === target.path || path.startsWith(`${target.path}/`)) write(path, undefined);
+    }
+  });
   // The fake keeps one write buffer, so transactions run one at a time, like a Firestore with full contention.
   let turn: Promise<unknown> = Promise.resolve();
   t.mock.method(db, "runTransaction", (callback: (tx: unknown) => Promise<unknown>) => {
-    const run = turn.then(() => transaction(callback));
+    const run = turn.then(async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          return await transaction(callback);
+        } catch (error) {
+          if (error !== RETRY_TRANSACTION) throw error;
+        }
+      }
+      throw new Error("fakeDb: transaction retry limit exceeded");
+    });
     turn = run.catch(() => undefined);
     return run;
   });
@@ -339,7 +400,7 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
       },
       getAll: async (...targets: Array<{get: () => Promise<unknown>}>) => {
         if (wrote) throw new Error("Firestore transaction reads must precede writes");
-        return startOrQueue(() => Promise.all(targets.map(read)));
+        return startOrQueue(() => Promise.all(targets.filter((target) => "get" in target).map(read)));
       },
       set: guarded((r: FakeRef, data: Doc, options?: {merge?: boolean}) => r.set(data, options)),
       update: guarded((r: FakeRef, data: Doc) => r.update(data)),
@@ -350,6 +411,11 @@ export function installFakeDb(t: TestContext, seed: Record<string, Doc> = {},
       const result = await callback(tx);
       if (failure) throw failure;
       commitAttempts++;
+      if (commitAttempts === options.retryCommitAt) {
+        options.retryCommitAt = undefined;
+        options.beforeRetry?.();
+        throw RETRY_TRANSACTION;
+      }
       if (commitAttempts === options.failCommitAt) throw new Error("injected transaction commit failure");
       const failuresLeft = options.failCommits ?? 0;
       if (failuresLeft > 0) {

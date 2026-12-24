@@ -9,6 +9,7 @@ List<AnalyticsEvent> verifiedPurchaseEvents({
   required String source,
   required String placement,
   required String subscriptionTier,
+  bool freeTrial = false,
 }) {
   final String id = transaction.transactionIdentifier.trim();
   if (id.isEmpty || recordedTransactions.contains(id)) return const <AnalyticsEvent>[];
@@ -28,14 +29,21 @@ List<AnalyticsEvent> verifiedPurchaseEvents({
         productId: transaction.productIdentifier,
         packageType: selectedPackage.packageType.name,
         subscriptionTier: subscriptionTier,
-        price: selectedPackage.storeProduct.price,
+        // A trial start charges nothing, so it carries no value for ad networks to count as revenue.
+        price: freeTrial ? 0 : selectedPackage.storeProduct.price,
         currency: selectedPackage.storeProduct.currencyCode,
         transactionId: id,
         restored: false,
         priceType: 'catalog',
+        freeTrial: freeTrial,
       ),
   ];
 }
+
+/// True when this purchase started a free trial, so its catalog price was not charged.
+bool startsFreeTrial(CustomerInfo info, String productId) => info.entitlements.active.values.any(
+  (EntitlementInfo e) => e.productIdentifier == productId && e.periodType == PeriodType.trial,
+);
 
 List<AnalyticsEvent> restoredPurchaseEvents(Iterable<String> productIds) => <AnalyticsEvent>[
   for (final productId in productIds.toSet()) PurchaseVerifiedEvent(productId: productId, restored: true),

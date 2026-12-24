@@ -706,7 +706,7 @@ void main() {
     expect(_log, contains('auth.signOut'));
     expect(app_state.prismUser.id, isEmpty);
     expect(analytics.userIdAttempts, 1);
-    expect(analytics.propertyAttempts, 2);
+    expect(analytics.propertyAttempts, 3);
   });
 
   test('a sign-in that fails after Firebase accepted the credential signs out again', () async {

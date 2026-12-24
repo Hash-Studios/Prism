@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -19,10 +21,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// Opens Day and night as an in-app page. It has no route path, so it needs no deep-link or web allowlist entry.
-Future<void> openDayNightScreen(BuildContext context) => Navigator.of(
-  context,
-  rootNavigator: true,
-).push<void>(MaterialPageRoute<void>(builder: (_) => const DayNightScreen()));
+Future<void> openDayNightScreen(BuildContext context) => Navigator.of(context, rootNavigator: true).push<void>(
+  MaterialPageRoute<void>(
+    settings: const RouteSettings(name: 'day_night_screen'),
+    builder: (_) => const DayNightScreen(),
+  ),
+);
 
 class DayNightScreen extends StatelessWidget {
   const DayNightScreen({super.key});
@@ -167,7 +171,7 @@ class DayNightScreen extends StatelessWidget {
             children: <Widget>[
               Text(l10n.dayNightPreparing, style: PrismTextStyles.caption(context)),
               const SizedBox(height: PrismSpace.xs),
-              const LinearProgressIndicator(),
+              const PrismProgressBar(height: 4),
             ],
           ),
         ),
@@ -223,6 +227,7 @@ class DayNightScreen extends StatelessWidget {
   }
 
   void _seePro(BuildContext context) {
+    unawaited(analytics.track(const DayNightProGateEvent(action: 'cta_tapped')));
     if (!app_state.prismUser.loggedIn) {
       googleSignInPopUp(context, () => _presentPaywall(context));
     } else {
@@ -235,10 +240,21 @@ class DayNightScreen extends StatelessWidget {
   }
 }
 
-class _ProGate extends StatelessWidget {
+class _ProGate extends StatefulWidget {
   const _ProGate({required this.onSeePro});
 
   final VoidCallback onSeePro;
+
+  @override
+  State<_ProGate> createState() => _ProGateState();
+}
+
+class _ProGateState extends State<_ProGate> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(analytics.track(const DayNightProGateEvent(action: 'shown')));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +269,7 @@ class _ProGate extends StatelessWidget {
             const SizedBox(height: PrismSpace.xxs),
             Text(l10n.wallpaperAutoRotateProBody, style: PrismTextStyles.body(context)),
             const SizedBox(height: PrismSpace.md),
-            PrismButton(label: l10n.wallpaperSeePrismPro, expand: true, onPressed: onSeePro),
+            PrismButton(label: l10n.wallpaperSeePrismPro, expand: true, onPressed: widget.onSeePro),
           ],
         ),
       ),

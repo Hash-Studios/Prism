@@ -55,7 +55,7 @@ extension FoldersEventPatterns on FoldersEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _Cleared value)?  cleared,TResult Function( _WriteFailed value)?  writeFailed,TResult Function( _FolderOpened value)?  folderOpened,TResult Function( _MembershipRequested value)?  membershipRequested,TResult Function( _CreateRequested value)?  createRequested,TResult Function( _RenameRequested value)?  renameRequested,TResult Function( _VisibilityRequested value)?  visibilityRequested,TResult Function( _DeleteRequested value)?  deleteRequested,TResult Function( _SaveRequested value)?  saveRequested,TResult Function( _ItemRemoved value)?  itemRemoved,TResult Function( _OrganizeRequested value)?  organizeRequested,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _Cleared value)?  cleared,TResult Function( _WriteFailed value)?  writeFailed,TResult Function( _FolderOpened value)?  folderOpened,TResult Function( _MembershipRequested value)?  membershipRequested,TResult Function( _CreateRequested value)?  createRequested,TResult Function( _RenameRequested value)?  renameRequested,TResult Function( _VisibilityRequested value)?  visibilityRequested,TResult Function( _DeleteRequested value)?  deleteRequested,TResult Function( _SaveRequested value)?  saveRequested,TResult Function( _ItemRemoved value)?  itemRemoved,TResult Function( _OrganizeRequested value)?  organizeRequested,TResult Function( _EditorRemoved value)?  editorRemoved,TResult Function( _FolderLeft value)?  folderLeft,TResult Function( _SmartFolderUpserted value)?  smartFolderUpserted,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -70,7 +70,10 @@ return visibilityRequested(_that);case _DeleteRequested() when deleteRequested !
 return deleteRequested(_that);case _SaveRequested() when saveRequested != null:
 return saveRequested(_that);case _ItemRemoved() when itemRemoved != null:
 return itemRemoved(_that);case _OrganizeRequested() when organizeRequested != null:
-return organizeRequested(_that);case _:
+return organizeRequested(_that);case _EditorRemoved() when editorRemoved != null:
+return editorRemoved(_that);case _FolderLeft() when folderLeft != null:
+return folderLeft(_that);case _SmartFolderUpserted() when smartFolderUpserted != null:
+return smartFolderUpserted(_that);case _:
   return orElse();
 
 }
@@ -88,7 +91,7 @@ return organizeRequested(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _Cleared value)  cleared,required TResult Function( _WriteFailed value)  writeFailed,required TResult Function( _FolderOpened value)  folderOpened,required TResult Function( _MembershipRequested value)  membershipRequested,required TResult Function( _CreateRequested value)  createRequested,required TResult Function( _RenameRequested value)  renameRequested,required TResult Function( _VisibilityRequested value)  visibilityRequested,required TResult Function( _DeleteRequested value)  deleteRequested,required TResult Function( _SaveRequested value)  saveRequested,required TResult Function( _ItemRemoved value)  itemRemoved,required TResult Function( _OrganizeRequested value)  organizeRequested,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _Cleared value)  cleared,required TResult Function( _WriteFailed value)  writeFailed,required TResult Function( _FolderOpened value)  folderOpened,required TResult Function( _MembershipRequested value)  membershipRequested,required TResult Function( _CreateRequested value)  createRequested,required TResult Function( _RenameRequested value)  renameRequested,required TResult Function( _VisibilityRequested value)  visibilityRequested,required TResult Function( _DeleteRequested value)  deleteRequested,required TResult Function( _SaveRequested value)  saveRequested,required TResult Function( _ItemRemoved value)  itemRemoved,required TResult Function( _OrganizeRequested value)  organizeRequested,required TResult Function( _EditorRemoved value)  editorRemoved,required TResult Function( _FolderLeft value)  folderLeft,required TResult Function( _SmartFolderUpserted value)  smartFolderUpserted,}){
 final _that = this;
 switch (_that) {
 case _Started():
@@ -103,7 +106,10 @@ return visibilityRequested(_that);case _DeleteRequested():
 return deleteRequested(_that);case _SaveRequested():
 return saveRequested(_that);case _ItemRemoved():
 return itemRemoved(_that);case _OrganizeRequested():
-return organizeRequested(_that);case _:
+return organizeRequested(_that);case _EditorRemoved():
+return editorRemoved(_that);case _FolderLeft():
+return folderLeft(_that);case _SmartFolderUpserted():
+return smartFolderUpserted(_that);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -120,7 +126,7 @@ return organizeRequested(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _Cleared value)?  cleared,TResult? Function( _WriteFailed value)?  writeFailed,TResult? Function( _FolderOpened value)?  folderOpened,TResult? Function( _MembershipRequested value)?  membershipRequested,TResult? Function( _CreateRequested value)?  createRequested,TResult? Function( _RenameRequested value)?  renameRequested,TResult? Function( _VisibilityRequested value)?  visibilityRequested,TResult? Function( _DeleteRequested value)?  deleteRequested,TResult? Function( _SaveRequested value)?  saveRequested,TResult? Function( _ItemRemoved value)?  itemRemoved,TResult? Function( _OrganizeRequested value)?  organizeRequested,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _Cleared value)?  cleared,TResult? Function( _WriteFailed value)?  writeFailed,TResult? Function( _FolderOpened value)?  folderOpened,TResult? Function( _MembershipRequested value)?  membershipRequested,TResult? Function( _CreateRequested value)?  createRequested,TResult? Function( _RenameRequested value)?  renameRequested,TResult? Function( _VisibilityRequested value)?  visibilityRequested,TResult? Function( _DeleteRequested value)?  deleteRequested,TResult? Function( _SaveRequested value)?  saveRequested,TResult? Function( _ItemRemoved value)?  itemRemoved,TResult? Function( _OrganizeRequested value)?  organizeRequested,TResult? Function( _EditorRemoved value)?  editorRemoved,TResult? Function( _FolderLeft value)?  folderLeft,TResult? Function( _SmartFolderUpserted value)?  smartFolderUpserted,}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -135,7 +141,10 @@ return visibilityRequested(_that);case _DeleteRequested() when deleteRequested !
 return deleteRequested(_that);case _SaveRequested() when saveRequested != null:
 return saveRequested(_that);case _ItemRemoved() when itemRemoved != null:
 return itemRemoved(_that);case _OrganizeRequested() when organizeRequested != null:
-return organizeRequested(_that);case _:
+return organizeRequested(_that);case _EditorRemoved() when editorRemoved != null:
+return editorRemoved(_that);case _FolderLeft() when folderLeft != null:
+return folderLeft(_that);case _SmartFolderUpserted() when smartFolderUpserted != null:
+return smartFolderUpserted(_that);case _:
   return null;
 
 }
@@ -152,21 +161,24 @@ return organizeRequested(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String userId,  int operationId)?  started,TResult Function()?  cleared,TResult Function( String userId,  Failure failure)?  writeFailed,TResult Function( String folderId,  int operationId)?  folderOpened,TResult Function( FavouriteWallEntity wall,  int operationId)?  membershipRequested,TResult Function( String name,  FavouriteWallEntity? wall,  int operationId)?  createRequested,TResult Function( String folderId,  String name,  int operationId)?  renameRequested,TResult Function( String folderId,  bool isPublic,  int operationId)?  visibilityRequested,TResult Function( String folderId,  int operationId)?  deleteRequested,TResult Function( FavouriteWallEntity wall,  Set<String> folderIds,  List<String> newNames,  int operationId)?  saveRequested,TResult Function( String folderId,  FavouriteWallEntity wall,  int operationId)?  itemRemoved,TResult Function( String folderId,  FolderEdit edit,  int operationId)?  organizeRequested,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String userId,  int operationId)?  started,TResult Function()?  cleared,TResult Function( String userId,  Failure failure)?  writeFailed,TResult Function( String folderId,  bool refreshFolders,  int operationId)?  folderOpened,TResult Function( FavouriteWallEntity wall,  int operationId)?  membershipRequested,TResult Function( String name,  String? folderId,  FavouriteWallEntity? wall,  int operationId)?  createRequested,TResult Function( String folderId,  String name,  int operationId)?  renameRequested,TResult Function( String folderId,  bool isPublic,  int operationId)?  visibilityRequested,TResult Function( String folderId,  int operationId)?  deleteRequested,TResult Function( FavouriteWallEntity wall,  Set<String> folderIds,  int operationId)?  saveRequested,TResult Function( String folderId,  FavouriteWallEntity wall,  int operationId)?  itemRemoved,TResult Function( String folderId,  FolderEdit edit,  int operationId)?  organizeRequested,TResult Function( String folderId,  String uid,  int operationId)?  editorRemoved,TResult Function( String folderId,  int operationId)?  folderLeft,TResult Function( FolderEntity folder,  int operationId)?  smartFolderUpserted,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.userId,_that.operationId);case _Cleared() when cleared != null:
 return cleared();case _WriteFailed() when writeFailed != null:
 return writeFailed(_that.userId,_that.failure);case _FolderOpened() when folderOpened != null:
-return folderOpened(_that.folderId,_that.operationId);case _MembershipRequested() when membershipRequested != null:
+return folderOpened(_that.folderId,_that.refreshFolders,_that.operationId);case _MembershipRequested() when membershipRequested != null:
 return membershipRequested(_that.wall,_that.operationId);case _CreateRequested() when createRequested != null:
-return createRequested(_that.name,_that.wall,_that.operationId);case _RenameRequested() when renameRequested != null:
+return createRequested(_that.name,_that.folderId,_that.wall,_that.operationId);case _RenameRequested() when renameRequested != null:
 return renameRequested(_that.folderId,_that.name,_that.operationId);case _VisibilityRequested() when visibilityRequested != null:
 return visibilityRequested(_that.folderId,_that.isPublic,_that.operationId);case _DeleteRequested() when deleteRequested != null:
 return deleteRequested(_that.folderId,_that.operationId);case _SaveRequested() when saveRequested != null:
-return saveRequested(_that.wall,_that.folderIds,_that.newNames,_that.operationId);case _ItemRemoved() when itemRemoved != null:
+return saveRequested(_that.wall,_that.folderIds,_that.operationId);case _ItemRemoved() when itemRemoved != null:
 return itemRemoved(_that.folderId,_that.wall,_that.operationId);case _OrganizeRequested() when organizeRequested != null:
-return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _:
+return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _EditorRemoved() when editorRemoved != null:
+return editorRemoved(_that.folderId,_that.uid,_that.operationId);case _FolderLeft() when folderLeft != null:
+return folderLeft(_that.folderId,_that.operationId);case _SmartFolderUpserted() when smartFolderUpserted != null:
+return smartFolderUpserted(_that.folder,_that.operationId);case _:
   return orElse();
 
 }
@@ -184,21 +196,24 @@ return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String userId,  int operationId)  started,required TResult Function()  cleared,required TResult Function( String userId,  Failure failure)  writeFailed,required TResult Function( String folderId,  int operationId)  folderOpened,required TResult Function( FavouriteWallEntity wall,  int operationId)  membershipRequested,required TResult Function( String name,  FavouriteWallEntity? wall,  int operationId)  createRequested,required TResult Function( String folderId,  String name,  int operationId)  renameRequested,required TResult Function( String folderId,  bool isPublic,  int operationId)  visibilityRequested,required TResult Function( String folderId,  int operationId)  deleteRequested,required TResult Function( FavouriteWallEntity wall,  Set<String> folderIds,  List<String> newNames,  int operationId)  saveRequested,required TResult Function( String folderId,  FavouriteWallEntity wall,  int operationId)  itemRemoved,required TResult Function( String folderId,  FolderEdit edit,  int operationId)  organizeRequested,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String userId,  int operationId)  started,required TResult Function()  cleared,required TResult Function( String userId,  Failure failure)  writeFailed,required TResult Function( String folderId,  bool refreshFolders,  int operationId)  folderOpened,required TResult Function( FavouriteWallEntity wall,  int operationId)  membershipRequested,required TResult Function( String name,  String? folderId,  FavouriteWallEntity? wall,  int operationId)  createRequested,required TResult Function( String folderId,  String name,  int operationId)  renameRequested,required TResult Function( String folderId,  bool isPublic,  int operationId)  visibilityRequested,required TResult Function( String folderId,  int operationId)  deleteRequested,required TResult Function( FavouriteWallEntity wall,  Set<String> folderIds,  int operationId)  saveRequested,required TResult Function( String folderId,  FavouriteWallEntity wall,  int operationId)  itemRemoved,required TResult Function( String folderId,  FolderEdit edit,  int operationId)  organizeRequested,required TResult Function( String folderId,  String uid,  int operationId)  editorRemoved,required TResult Function( String folderId,  int operationId)  folderLeft,required TResult Function( FolderEntity folder,  int operationId)  smartFolderUpserted,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started(_that.userId,_that.operationId);case _Cleared():
 return cleared();case _WriteFailed():
 return writeFailed(_that.userId,_that.failure);case _FolderOpened():
-return folderOpened(_that.folderId,_that.operationId);case _MembershipRequested():
+return folderOpened(_that.folderId,_that.refreshFolders,_that.operationId);case _MembershipRequested():
 return membershipRequested(_that.wall,_that.operationId);case _CreateRequested():
-return createRequested(_that.name,_that.wall,_that.operationId);case _RenameRequested():
+return createRequested(_that.name,_that.folderId,_that.wall,_that.operationId);case _RenameRequested():
 return renameRequested(_that.folderId,_that.name,_that.operationId);case _VisibilityRequested():
 return visibilityRequested(_that.folderId,_that.isPublic,_that.operationId);case _DeleteRequested():
 return deleteRequested(_that.folderId,_that.operationId);case _SaveRequested():
-return saveRequested(_that.wall,_that.folderIds,_that.newNames,_that.operationId);case _ItemRemoved():
+return saveRequested(_that.wall,_that.folderIds,_that.operationId);case _ItemRemoved():
 return itemRemoved(_that.folderId,_that.wall,_that.operationId);case _OrganizeRequested():
-return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _:
+return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _EditorRemoved():
+return editorRemoved(_that.folderId,_that.uid,_that.operationId);case _FolderLeft():
+return folderLeft(_that.folderId,_that.operationId);case _SmartFolderUpserted():
+return smartFolderUpserted(_that.folder,_that.operationId);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -215,21 +230,24 @@ return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String userId,  int operationId)?  started,TResult? Function()?  cleared,TResult? Function( String userId,  Failure failure)?  writeFailed,TResult? Function( String folderId,  int operationId)?  folderOpened,TResult? Function( FavouriteWallEntity wall,  int operationId)?  membershipRequested,TResult? Function( String name,  FavouriteWallEntity? wall,  int operationId)?  createRequested,TResult? Function( String folderId,  String name,  int operationId)?  renameRequested,TResult? Function( String folderId,  bool isPublic,  int operationId)?  visibilityRequested,TResult? Function( String folderId,  int operationId)?  deleteRequested,TResult? Function( FavouriteWallEntity wall,  Set<String> folderIds,  List<String> newNames,  int operationId)?  saveRequested,TResult? Function( String folderId,  FavouriteWallEntity wall,  int operationId)?  itemRemoved,TResult? Function( String folderId,  FolderEdit edit,  int operationId)?  organizeRequested,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String userId,  int operationId)?  started,TResult? Function()?  cleared,TResult? Function( String userId,  Failure failure)?  writeFailed,TResult? Function( String folderId,  bool refreshFolders,  int operationId)?  folderOpened,TResult? Function( FavouriteWallEntity wall,  int operationId)?  membershipRequested,TResult? Function( String name,  String? folderId,  FavouriteWallEntity? wall,  int operationId)?  createRequested,TResult? Function( String folderId,  String name,  int operationId)?  renameRequested,TResult? Function( String folderId,  bool isPublic,  int operationId)?  visibilityRequested,TResult? Function( String folderId,  int operationId)?  deleteRequested,TResult? Function( FavouriteWallEntity wall,  Set<String> folderIds,  int operationId)?  saveRequested,TResult? Function( String folderId,  FavouriteWallEntity wall,  int operationId)?  itemRemoved,TResult? Function( String folderId,  FolderEdit edit,  int operationId)?  organizeRequested,TResult? Function( String folderId,  String uid,  int operationId)?  editorRemoved,TResult? Function( String folderId,  int operationId)?  folderLeft,TResult? Function( FolderEntity folder,  int operationId)?  smartFolderUpserted,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.userId,_that.operationId);case _Cleared() when cleared != null:
 return cleared();case _WriteFailed() when writeFailed != null:
 return writeFailed(_that.userId,_that.failure);case _FolderOpened() when folderOpened != null:
-return folderOpened(_that.folderId,_that.operationId);case _MembershipRequested() when membershipRequested != null:
+return folderOpened(_that.folderId,_that.refreshFolders,_that.operationId);case _MembershipRequested() when membershipRequested != null:
 return membershipRequested(_that.wall,_that.operationId);case _CreateRequested() when createRequested != null:
-return createRequested(_that.name,_that.wall,_that.operationId);case _RenameRequested() when renameRequested != null:
+return createRequested(_that.name,_that.folderId,_that.wall,_that.operationId);case _RenameRequested() when renameRequested != null:
 return renameRequested(_that.folderId,_that.name,_that.operationId);case _VisibilityRequested() when visibilityRequested != null:
 return visibilityRequested(_that.folderId,_that.isPublic,_that.operationId);case _DeleteRequested() when deleteRequested != null:
 return deleteRequested(_that.folderId,_that.operationId);case _SaveRequested() when saveRequested != null:
-return saveRequested(_that.wall,_that.folderIds,_that.newNames,_that.operationId);case _ItemRemoved() when itemRemoved != null:
+return saveRequested(_that.wall,_that.folderIds,_that.operationId);case _ItemRemoved() when itemRemoved != null:
 return itemRemoved(_that.folderId,_that.wall,_that.operationId);case _OrganizeRequested() when organizeRequested != null:
-return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _:
+return organizeRequested(_that.folderId,_that.edit,_that.operationId);case _EditorRemoved() when editorRemoved != null:
+return editorRemoved(_that.folderId,_that.uid,_that.operationId);case _FolderLeft() when folderLeft != null:
+return folderLeft(_that.folderId,_that.operationId);case _SmartFolderUpserted() when smartFolderUpserted != null:
+return smartFolderUpserted(_that.folder,_that.operationId);case _:
   return null;
 
 }
@@ -409,10 +427,11 @@ as Failure,
 
 
 class _FolderOpened implements FoldersEvent {
-  const _FolderOpened({required this.folderId, this.operationId = 0});
+  const _FolderOpened({required this.folderId, this.refreshFolders = false, this.operationId = 0});
   
 
  final  String folderId;
+@JsonKey() final  bool refreshFolders;
 @JsonKey() final  int operationId;
 
 /// Create a copy of FoldersEvent
@@ -425,16 +444,16 @@ _$FolderOpenedCopyWith<_FolderOpened> get copyWith => __$FolderOpenedCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FolderOpened&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FolderOpened&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.refreshFolders, refreshFolders) || other.refreshFolders == refreshFolders)&&(identical(other.operationId, operationId) || other.operationId == operationId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,folderId,operationId);
+int get hashCode => Object.hash(runtimeType,folderId,refreshFolders,operationId);
 
 @override
 String toString() {
-  return 'FoldersEvent.folderOpened(folderId: $folderId, operationId: $operationId)';
+  return 'FoldersEvent.folderOpened(folderId: $folderId, refreshFolders: $refreshFolders, operationId: $operationId)';
 }
 
 
@@ -445,7 +464,7 @@ abstract mixin class _$FolderOpenedCopyWith<$Res> implements $FoldersEventCopyWi
   factory _$FolderOpenedCopyWith(_FolderOpened value, $Res Function(_FolderOpened) _then) = __$FolderOpenedCopyWithImpl;
 @useResult
 $Res call({
- String folderId, int operationId
+ String folderId, bool refreshFolders, int operationId
 });
 
 
@@ -462,10 +481,11 @@ class __$FolderOpenedCopyWithImpl<$Res>
 
 /// Create a copy of FoldersEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? folderId = null,Object? operationId = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? folderId = null,Object? refreshFolders = null,Object? operationId = null,}) {
   return _then(_FolderOpened(
 folderId: null == folderId ? _self.folderId : folderId // ignore: cast_nullable_to_non_nullable
-as String,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
+as String,refreshFolders: null == refreshFolders ? _self.refreshFolders : refreshFolders // ignore: cast_nullable_to_non_nullable
+as bool,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }
@@ -545,10 +565,12 @@ as int,
 
 
 class _CreateRequested implements FoldersEvent {
-  const _CreateRequested({required this.name, this.wall, this.operationId = 0});
+  const _CreateRequested({required this.name, this.folderId, this.wall, this.operationId = 0});
   
 
  final  String name;
+/// The id for the new folder. A caller that sets it knows which folder it made.
+ final  String? folderId;
  final  FavouriteWallEntity? wall;
 @JsonKey() final  int operationId;
 
@@ -562,16 +584,16 @@ _$CreateRequestedCopyWith<_CreateRequested> get copyWith => __$CreateRequestedCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _CreateRequested&&(identical(other.name, name) || other.name == name)&&(identical(other.wall, wall) || other.wall == wall)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _CreateRequested&&(identical(other.name, name) || other.name == name)&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.wall, wall) || other.wall == wall)&&(identical(other.operationId, operationId) || other.operationId == operationId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,name,wall,operationId);
+int get hashCode => Object.hash(runtimeType,name,folderId,wall,operationId);
 
 @override
 String toString() {
-  return 'FoldersEvent.createRequested(name: $name, wall: $wall, operationId: $operationId)';
+  return 'FoldersEvent.createRequested(name: $name, folderId: $folderId, wall: $wall, operationId: $operationId)';
 }
 
 
@@ -582,7 +604,7 @@ abstract mixin class _$CreateRequestedCopyWith<$Res> implements $FoldersEventCop
   factory _$CreateRequestedCopyWith(_CreateRequested value, $Res Function(_CreateRequested) _then) = __$CreateRequestedCopyWithImpl;
 @useResult
 $Res call({
- String name, FavouriteWallEntity? wall, int operationId
+ String name, String? folderId, FavouriteWallEntity? wall, int operationId
 });
 
 
@@ -599,10 +621,11 @@ class __$CreateRequestedCopyWithImpl<$Res>
 
 /// Create a copy of FoldersEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? name = null,Object? wall = freezed,Object? operationId = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? name = null,Object? folderId = freezed,Object? wall = freezed,Object? operationId = null,}) {
   return _then(_CreateRequested(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
-as String,wall: freezed == wall ? _self.wall : wall // ignore: cast_nullable_to_non_nullable
+as String,folderId: freezed == folderId ? _self.folderId : folderId // ignore: cast_nullable_to_non_nullable
+as String?,wall: freezed == wall ? _self.wall : wall // ignore: cast_nullable_to_non_nullable
 as FavouriteWallEntity?,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
 as int,
   ));
@@ -823,7 +846,7 @@ as int,
 
 
 class _SaveRequested implements FoldersEvent {
-  const _SaveRequested({required this.wall, required final  Set<String> folderIds, final  List<String> newNames = const <String>[], this.operationId = 0}): _folderIds = folderIds,_newNames = newNames;
+  const _SaveRequested({required this.wall, required final  Set<String> folderIds, this.operationId = 0}): _folderIds = folderIds;
   
 
  final  FavouriteWallEntity wall;
@@ -832,13 +855,6 @@ class _SaveRequested implements FoldersEvent {
   if (_folderIds is EqualUnmodifiableSetView) return _folderIds;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableSetView(_folderIds);
-}
-
- final  List<String> _newNames;
-@JsonKey() List<String> get newNames {
-  if (_newNames is EqualUnmodifiableListView) return _newNames;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_newNames);
 }
 
 @JsonKey() final  int operationId;
@@ -853,16 +869,16 @@ _$SaveRequestedCopyWith<_SaveRequested> get copyWith => __$SaveRequestedCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SaveRequested&&(identical(other.wall, wall) || other.wall == wall)&&const DeepCollectionEquality().equals(other._folderIds, _folderIds)&&const DeepCollectionEquality().equals(other._newNames, _newNames)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SaveRequested&&(identical(other.wall, wall) || other.wall == wall)&&const DeepCollectionEquality().equals(other._folderIds, _folderIds)&&(identical(other.operationId, operationId) || other.operationId == operationId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,wall,const DeepCollectionEquality().hash(_folderIds),const DeepCollectionEquality().hash(_newNames),operationId);
+int get hashCode => Object.hash(runtimeType,wall,const DeepCollectionEquality().hash(_folderIds),operationId);
 
 @override
 String toString() {
-  return 'FoldersEvent.saveRequested(wall: $wall, folderIds: $folderIds, newNames: $newNames, operationId: $operationId)';
+  return 'FoldersEvent.saveRequested(wall: $wall, folderIds: $folderIds, operationId: $operationId)';
 }
 
 
@@ -873,7 +889,7 @@ abstract mixin class _$SaveRequestedCopyWith<$Res> implements $FoldersEventCopyW
   factory _$SaveRequestedCopyWith(_SaveRequested value, $Res Function(_SaveRequested) _then) = __$SaveRequestedCopyWithImpl;
 @useResult
 $Res call({
- FavouriteWallEntity wall, Set<String> folderIds, List<String> newNames, int operationId
+ FavouriteWallEntity wall, Set<String> folderIds, int operationId
 });
 
 
@@ -890,12 +906,11 @@ class __$SaveRequestedCopyWithImpl<$Res>
 
 /// Create a copy of FoldersEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? wall = null,Object? folderIds = null,Object? newNames = null,Object? operationId = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? wall = null,Object? folderIds = null,Object? operationId = null,}) {
   return _then(_SaveRequested(
 wall: null == wall ? _self.wall : wall // ignore: cast_nullable_to_non_nullable
 as FavouriteWallEntity,folderIds: null == folderIds ? _self._folderIds : folderIds // ignore: cast_nullable_to_non_nullable
-as Set<String>,newNames: null == newNames ? _self._newNames : newNames // ignore: cast_nullable_to_non_nullable
-as List<String>,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
+as Set<String>,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }
@@ -1036,6 +1051,212 @@ class __$OrganizeRequestedCopyWithImpl<$Res>
 folderId: null == folderId ? _self.folderId : folderId // ignore: cast_nullable_to_non_nullable
 as String,edit: null == edit ? _self.edit : edit // ignore: cast_nullable_to_non_nullable
 as FolderEdit,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class _EditorRemoved implements FoldersEvent {
+  const _EditorRemoved({required this.folderId, required this.uid, this.operationId = 0});
+  
+
+ final  String folderId;
+ final  String uid;
+@JsonKey() final  int operationId;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$EditorRemovedCopyWith<_EditorRemoved> get copyWith => __$EditorRemovedCopyWithImpl<_EditorRemoved>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _EditorRemoved&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.uid, uid) || other.uid == uid)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,folderId,uid,operationId);
+
+@override
+String toString() {
+  return 'FoldersEvent.editorRemoved(folderId: $folderId, uid: $uid, operationId: $operationId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$EditorRemovedCopyWith<$Res> implements $FoldersEventCopyWith<$Res> {
+  factory _$EditorRemovedCopyWith(_EditorRemoved value, $Res Function(_EditorRemoved) _then) = __$EditorRemovedCopyWithImpl;
+@useResult
+$Res call({
+ String folderId, String uid, int operationId
+});
+
+
+
+
+}
+/// @nodoc
+class __$EditorRemovedCopyWithImpl<$Res>
+    implements _$EditorRemovedCopyWith<$Res> {
+  __$EditorRemovedCopyWithImpl(this._self, this._then);
+
+  final _EditorRemoved _self;
+  final $Res Function(_EditorRemoved) _then;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? folderId = null,Object? uid = null,Object? operationId = null,}) {
+  return _then(_EditorRemoved(
+folderId: null == folderId ? _self.folderId : folderId // ignore: cast_nullable_to_non_nullable
+as String,uid: null == uid ? _self.uid : uid // ignore: cast_nullable_to_non_nullable
+as String,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class _FolderLeft implements FoldersEvent {
+  const _FolderLeft({required this.folderId, this.operationId = 0});
+  
+
+ final  String folderId;
+@JsonKey() final  int operationId;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$FolderLeftCopyWith<_FolderLeft> get copyWith => __$FolderLeftCopyWithImpl<_FolderLeft>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FolderLeft&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,folderId,operationId);
+
+@override
+String toString() {
+  return 'FoldersEvent.folderLeft(folderId: $folderId, operationId: $operationId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$FolderLeftCopyWith<$Res> implements $FoldersEventCopyWith<$Res> {
+  factory _$FolderLeftCopyWith(_FolderLeft value, $Res Function(_FolderLeft) _then) = __$FolderLeftCopyWithImpl;
+@useResult
+$Res call({
+ String folderId, int operationId
+});
+
+
+
+
+}
+/// @nodoc
+class __$FolderLeftCopyWithImpl<$Res>
+    implements _$FolderLeftCopyWith<$Res> {
+  __$FolderLeftCopyWithImpl(this._self, this._then);
+
+  final _FolderLeft _self;
+  final $Res Function(_FolderLeft) _then;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? folderId = null,Object? operationId = null,}) {
+  return _then(_FolderLeft(
+folderId: null == folderId ? _self.folderId : folderId // ignore: cast_nullable_to_non_nullable
+as String,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class _SmartFolderUpserted implements FoldersEvent {
+  const _SmartFolderUpserted({required this.folder, this.operationId = 0});
+  
+
+ final  FolderEntity folder;
+@JsonKey() final  int operationId;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$SmartFolderUpsertedCopyWith<_SmartFolderUpserted> get copyWith => __$SmartFolderUpsertedCopyWithImpl<_SmartFolderUpserted>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SmartFolderUpserted&&(identical(other.folder, folder) || other.folder == folder)&&(identical(other.operationId, operationId) || other.operationId == operationId));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,folder,operationId);
+
+@override
+String toString() {
+  return 'FoldersEvent.smartFolderUpserted(folder: $folder, operationId: $operationId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$SmartFolderUpsertedCopyWith<$Res> implements $FoldersEventCopyWith<$Res> {
+  factory _$SmartFolderUpsertedCopyWith(_SmartFolderUpserted value, $Res Function(_SmartFolderUpserted) _then) = __$SmartFolderUpsertedCopyWithImpl;
+@useResult
+$Res call({
+ FolderEntity folder, int operationId
+});
+
+
+
+
+}
+/// @nodoc
+class __$SmartFolderUpsertedCopyWithImpl<$Res>
+    implements _$SmartFolderUpsertedCopyWith<$Res> {
+  __$SmartFolderUpsertedCopyWithImpl(this._self, this._then);
+
+  final _SmartFolderUpserted _self;
+  final $Res Function(_SmartFolderUpserted) _then;
+
+/// Create a copy of FoldersEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? folder = null,Object? operationId = null,}) {
+  return _then(_SmartFolderUpserted(
+folder: null == folder ? _self.folder : folder // ignore: cast_nullable_to_non_nullable
+as FolderEntity,operationId: null == operationId ? _self.operationId : operationId // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }

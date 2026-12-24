@@ -14,6 +14,7 @@ import 'package:Prism/core/widgets/live_tag.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/spatial_tag.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/creator_walls.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
 import 'package:Prism/features/personalized_feed/views/pages/personalized_feed_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
@@ -30,10 +31,13 @@ class WallpaperTile extends StatelessWidget {
     this.memCacheHeight,
     this.crossAxisCount,
     this.onShowLessLikeThis,
+    this.surface,
     this.sourceContext,
     this.overlay,
     this.impressionSession,
     this.onVisible,
+    this.onOpened,
+    this.isBoosted,
     this.feed,
     this.gridItems,
     this.desktopDownload = false,
@@ -43,6 +47,15 @@ class WallpaperTile extends StatelessWidget {
   final int index;
   final WallpaperImpressionSession? impressionSession;
   final VoidCallback? onVisible;
+
+  /// Called when the tile is tapped to open the detail screen.
+  final VoidCallback? onOpened;
+
+  /// Whether this tile is currently boosted.
+  final bool? isBoosted;
+
+  /// Replaces the analytics surface that the tile derives from the wallpaper source.
+  final AnalyticsSurfaceValue? surface;
 
   /// The loaded walls of this tile's feed, for swiping between them in the detail page.
   final List<FeedItemEntity>? feed;
@@ -69,11 +82,13 @@ class WallpaperTile extends StatelessWidget {
   /// Opens the detail page with Download set to the desktop version.
   final bool desktopDownload;
 
-  AnalyticsSurfaceValue get _surface => switch (item.source) {
-    WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
-    WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
-    _ => AnalyticsSurfaceValue.homeWallpaperGrid,
-  };
+  AnalyticsSurfaceValue get _surface =>
+      surface ??
+      switch (item.source) {
+        WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
+        WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
+        _ => AnalyticsSurfaceValue.homeWallpaperGrid,
+      };
 
   String get _sourceContext =>
       sourceContext ??
@@ -98,6 +113,12 @@ class WallpaperTile extends StatelessWidget {
       ?liveFeedLayerFor(item, radius: PrismWallGrid.tileRadius),
       ?depthTagFor(depthTierOf(item)),
       ?spatialTagFor(spatialOf(item)?.tier),
+      if (item case PrismFeedItem(:final wallpaper) when wallpaper.isCreatorPriced)
+        PositionedDirectional(
+          top: 6,
+          start: 6,
+          child: IgnorePointer(child: CreatorPriceChip(price: wallpaper.creatorPrice)),
+        ),
       if (holdHint)
         ClipRRect(
           borderRadius: PrismWallGrid.tileRadius,
@@ -141,6 +162,7 @@ class WallpaperTile extends StatelessWidget {
           overlay: _overlay(context, holdHint: _showsHoldHint(context, scrollable)),
           onTap: () {
             PrismHaptics.tap();
+            onOpened?.call();
             unawaited(
               analytics.track(
                 SurfaceActionTappedEvent(
@@ -152,6 +174,12 @@ class WallpaperTile extends StatelessWidget {
                   index: index,
                   requestId: session.requestId,
                   provider: item.source.name,
+                  // A boost can end while the tile stays on screen.
+                  isBoosted: switch (item) {
+                    PrismFeedItem(:final wallpaper) when isBoosted == true =>
+                      wallpaper.isBoostedAt(DateTime.now()) ? true : null,
+                    _ => isBoosted,
+                  },
                 ),
               ),
             );

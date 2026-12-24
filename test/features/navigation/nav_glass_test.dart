@@ -89,4 +89,27 @@ void main() {
     expect(filters, hasLength(2));
     expect(filters.every((filter) => filter.backdropKey == key), isTrue);
   });
+
+  test('tintOf memoizes results per (primaryColor, secondary) pair and distinguishes different themes', () {
+    final ThemeData grey1 = ThemeData(
+      primaryColor: Colors.white,
+      colorScheme: const ColorScheme.light(secondary: Color(0xFF666666)),
+    );
+    final ThemeData grey2 = ThemeData(
+      primaryColor: Colors.white,
+      colorScheme: const ColorScheme.light(secondary: Color(0xFF666666)),
+    );
+    final ThemeData dark = ThemeData(
+      primaryColor: Colors.black,
+      colorScheme: const ColorScheme.dark(secondary: Colors.white),
+    );
+
+    final double first = NavGlass.tintOf(grey1);
+    final double second = NavGlass.tintOf(grey2);
+    final double darkTint = NavGlass.tintOf(dark);
+
+    expect(second, first);
+    expect(first, greaterThan(NavGlass.tintAlpha));
+    expect(darkTint, NavGlass.tintAlpha);
+  });
 }

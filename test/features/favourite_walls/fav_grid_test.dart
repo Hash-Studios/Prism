@@ -525,6 +525,7 @@ void main() {
     late List<String> toasts;
     late List<MethodCall> shareCalls;
     late Completer<MethodCall> shareRequested;
+    late String shareReply;
     late Directory tempDir;
     const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
     const MethodChannel shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
@@ -541,6 +542,7 @@ void main() {
       toasts = <String>[];
       shareCalls = <MethodCall>[];
       shareRequested = Completer<MethodCall>();
+      shareReply = 'shared';
       tempDir = Directory.systemTemp.createTempSync('fav_export_test');
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(toastChannel, (call) async {
@@ -550,7 +552,7 @@ void main() {
       messenger.setMockMethodCallHandler(shareChannel, (call) async {
         shareCalls.add(call);
         if (!shareRequested.isCompleted) shareRequested.complete(call);
-        return 'shared';
+        return shareReply;
       });
       final Directory documentsDir = Directory('${tempDir.path}/documents')..createSync();
       messenger.setMockMethodCallHandler(pathChannel, (call) async {
@@ -708,6 +710,26 @@ void main() {
 
       expect(tester.widget<FavouriteTileImage>(find.byType(FavouriteTileImage)).allowFullUrlFallback, isTrue);
     });
+
+    for (final String reply in <String>['shared', '']) {
+      testWidgets('bulk share is ${reply.isEmpty ? 'not tracked when closed' : 'tracked when sent'}', (tester) async {
+        final FakeAppAnalytics analytics = FakeAppAnalytics();
+        AnalyticsRuntime.instance = analytics;
+        shareReply = reply;
+        createToolsBloc(<FavouriteWallEntity>[prismFav('a', author: 'Ana')]);
+        await pumpLoaded(tester);
+        await selectWithHold(tester, find.byType(FavouriteTileImage));
+        await tester.pump();
+        await tester.tap(find.bySemanticsLabel('Share'));
+        await settle(tester);
+
+        expect(shareCalls, hasLength(1));
+        expect(
+          analytics.events.map((e) => e.toWireParameters()['action']).where((a) => a == 'bulk_shared'),
+          reply.isEmpty ? isEmpty : hasLength(1),
+        );
+      });
+    }
 
     testWidgets('unknown remote sharing keeps a reference without the original URL', (tester) async {
       createToolsBloc(<FavouriteWallEntity>[

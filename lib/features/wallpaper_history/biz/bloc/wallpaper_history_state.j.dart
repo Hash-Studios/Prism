@@ -8,6 +8,7 @@ abstract class WallpaperHistoryState with _$WallpaperHistoryState {
     required List<AppliedWallpaper> items,
     @Default(<HistoryWall>[]) List<HistoryWall> viewed,
     @Default(true) bool viewingHistoryOn,
+    @Default(false) bool loaded,
   }) = _WallpaperHistoryState;
 
   factory WallpaperHistoryState.initial() => const WallpaperHistoryState(items: <AppliedWallpaper>[]);

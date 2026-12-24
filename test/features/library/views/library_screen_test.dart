@@ -265,7 +265,45 @@ void main() {
     await settle(tester);
     expect(find.text('No wallpapers yet'), findsOneWidget);
     expect(tabNames(), <String>['favourites', 'downloads', 'history']);
-    expect(tabEvents()[1].toWireParameters(), <String, Object?>{'tab': 'downloads'});
+    final Map<String, Object?> secondTabParams = tabEvents()[1].toWireParameters();
+    expect(secondTabParams['tab'], 'downloads');
+    expect(secondTabParams['previous_tab'], 'favourites');
+    expect(secondTabParams['previous_dwell_ms'], allOf(isA<int>(), greaterThanOrEqualTo(0)));
+  });
+
+  testWidgets('disposing LibraryScreen emits dwell for the final active tab even without switching', (tester) async {
+    await pumpLibrary(tester);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final List<LibraryTabDwellEvent> dwells = analytics.events.whereType<LibraryTabDwellEvent>().toList();
+    expect(dwells, hasLength(1));
+    expect(dwells.single.tab, 'favourites');
+    expect(dwells.single.exitReason, 'dispose');
+    expect(dwells.single.durationMs, greaterThanOrEqualTo(0));
+  });
+
+  testWidgets('backgrounding LibraryScreen flushes dwell and avoids double emission when disposed paused', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    await pumpLibrary(tester);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    List<LibraryTabDwellEvent> dwells = analytics.events.whereType<LibraryTabDwellEvent>().toList();
+    expect(dwells, hasLength(1));
+    expect(dwells.single.tab, 'favourites');
+    expect(dwells.single.exitReason, 'background');
+    expect(dwells.single.durationMs, greaterThanOrEqualTo(0));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    dwells = analytics.events.whereType<LibraryTabDwellEvent>().toList();
+    expect(dwells, hasLength(1));
   });
 
   testWidgets('initialTab opens that tab and tracks it as the viewed tab', (tester) async {
@@ -487,4 +525,67 @@ void main() {
     await tester.pump();
     expect(find.text('Offline'), findsNothing);
   });
+
+  testWidgets('history bloc is lazily created only when History is selected and skips unchanged revisits', (
+    tester,
+  ) async {
+    int historyBlocCreations = 0;
+    int startedEvents = 0;
+    getIt.unregister<WallpaperHistoryBloc>();
+    getIt.registerFactory<WallpaperHistoryBloc>(() {
+      historyBlocCreations++;
+      return _CountingHistoryBloc(
+        getIt<WallpaperHistoryStore>(),
+        getIt<SyncedHistoryStore>(),
+        getIt<RecentlyViewedStore>(),
+        onStarted: () => startedEvents++,
+      );
+    });
+
+    await pumpLibrary(tester);
+    expect(historyBlocCreations, 0);
+    expect(startedEvents, 0);
+
+    await tapTab(tester, 'Downloads');
+    expect(historyBlocCreations, 0);
+    expect(startedEvents, 0);
+
+    await tapTab(tester, 'History');
+    expect(historyBlocCreations, 1);
+    expect(startedEvents, 1);
+
+    // Switching away and back with unchanged stores does not re-dispatch started().
+    await tapTab(tester, 'Favourites');
+    await tapTab(tester, 'History');
+    expect(historyBlocCreations, 1);
+    expect(startedEvents, 1);
+
+    // Recording a new history item bumps store revision so the next visit refreshes.
+    await getIt<WallpaperHistoryStore>().record(
+      AppliedWallpaper(
+        id: 'rev-1',
+        source: 'prism',
+        wallpaperId: 'w-rev',
+        thumbnailUrl: '/nope.jpg',
+        fullUrl: 'https://example.com/w-rev.jpg',
+        target: 'home',
+        appliedAt: DateTime.now(),
+      ),
+    );
+    await tapTab(tester, 'Downloads');
+    await tapTab(tester, 'History');
+    expect(startedEvents, 2);
+  });
+}
+
+class _CountingHistoryBloc extends WallpaperHistoryBloc {
+  _CountingHistoryBloc(super.store, super.synced, super.viewed, {required this.onStarted});
+
+  final VoidCallback onStarted;
+
+  @override
+  void add(WallpaperHistoryEvent event) {
+    if (event == const WallpaperHistoryEvent.started()) onStarted();
+    super.add(event);
+  }
 }

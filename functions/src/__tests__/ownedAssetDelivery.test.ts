@@ -126,11 +126,27 @@ test("retention verifies Git blob SHA, create-only object metadata, bytes, and p
   assert.ok(stored(retained));
   assert.equal(store.get(`r2ObjectRegistry/${retained.objectId}`)?.status, "active");
   assert.equal(calls.filter((call) => call.method === "PUT").length, 2);
+  assert.equal(calls.filter((call) => call.method === "HEAD").length, 2);
+  assert.equal(calls.filter((call) => call.method === "GET").length, 0,
+    "retainUpload verifies PUT via HEAD without downloading full bodies back from R2");
   assert.ok(calls.every((call) => call.headers.has("authorization")));
   const docCount = store.size;
   await assert.rejects(retainUpload({repo: "walls", path: "../thumb_wall.jpg", sha, uid: "owner", bytes, sourceKind: "owned"}),
     /Invalid upload identity/);
   assert.equal(store.size, docCount);
+
+  // HEAD size/metadata mismatch still fails closed without calling GET.
+  const badBytes = Buffer.from("another thumbnail");
+  const badSha = createHash("sha1").update(`blob ${badBytes.length}\0`).update(badBytes).digest("hex");
+  t.mock.method(globalThis, "fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PUT") return new Response(null, {status: 200});
+    if (init?.method === "HEAD") {
+      return new Response(null, {status: 200, headers: {"content-length": String(badBytes.length + 1)}});
+    }
+    throw new Error(`unexpected method ${init?.method}`);
+  });
+  await assert.rejects(retainUpload({repo: "walls", path: "thumb_bad.jpg", sha: badSha, uid: "owner",
+    bytes: badBytes, sourceKind: "owned"}), /Retained upload mismatch/);
 });
 
 test("live upload cannot start after creator deletion closes the upload barrier", async (t) => {
@@ -172,15 +188,16 @@ test("live upload raced by creator deletion is tombstoned and cleaned after read
     objects.add(`${kind}/${object}`);
     return true;
   });
-  t.mock.method(R2Storage.prototype, "head", async (kind: string, object: string) => ({size: bytes.length,
-    sha256: digest, objectId, uid: "owner", repo: "walls", path: identity.path, gitSha: sha,
-    uploadId: "imported", contentType: "video/mp4"}));
-  t.mock.method(R2Storage.prototype, "get", async (kind: string) => {
+  t.mock.method(R2Storage.prototype, "head", async (kind: string) => {
     if (kind === "preview") {
       store.set("usersv2/owner", {deleted: true});
       store.set("creatorDeletionState/owner", {closed: true});
     }
-    return bytes;
+    return {size: bytes.length, sha256: digest, objectId, uid: "owner", repo: "walls", path: identity.path, gitSha: sha,
+      uploadId: "imported", contentType: "video/mp4"};
+  });
+  const get = t.mock.method(R2Storage.prototype, "get", async () => {
+    throw new Error("retainUpload must not download full bodies via GET");
   });
   const deletes: string[] = [];
   t.mock.method(R2Storage.prototype, "delete", async (kind: string, object: string) => {
@@ -188,6 +205,7 @@ test("live upload raced by creator deletion is tombstoned and cleaned after read
     objects.delete(`${kind}/${object}`);
   });
   await assert.rejects(retainUpload({...identity, bytes}), /deleted during upload/);
+  assert.equal(get.mock.callCount(), 0);
   assert.equal(store.get(`r2ObjectRegistry/${objectId}`)?.status, "tombstoned");
   assert.ok(deletes.includes(`private/private-originals/${objectId}`));
   assert.ok(deletes.includes(`preview/previews/${objectId}.img`));
@@ -364,6 +382,16 @@ test("wall binding accepts matching GitHub receipts and redacts source URLs", as
   assert.equal(store.get("walls/wall")?.wallpaper_thumb,
     `https://images.example.com/previews/${assets[1].objectId}.img`);
   assert.deepEqual(store.get("ownedAssets/wall")?.original, assets[0]);
+
+  store.set("walls/wall", {...store.get("walls/wall"), creatorPrice: 40});
+  store.set("walls/wall2", {...records["walls/wall"], id: "wall2"});
+  await bindOwnedWall("wall2");
+  assert.equal(store.has("ownedAssets/wall2"), false, "a free alias cannot bind an original already priced elsewhere");
+
+  store.set("walls/wall", {...store.get("walls/wall"), creatorPrice: undefined});
+  store.set("walls/wall2", {...records["walls/wall"], id: "wall2", creatorPrice: 40});
+  await bindOwnedWall("wall2");
+  assert.equal(store.has("ownedAssets/wall2"), false, "a priced pending alias cannot bind another wall's original");
 });
 
 test("live rejection preserves exact protected poster incarnation for undo, not a stale archive", async (t) => {

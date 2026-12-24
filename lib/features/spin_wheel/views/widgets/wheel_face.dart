@@ -125,6 +125,54 @@ class WheelFacePainter extends CustomPainter {
       oldDelegate.dim != dim;
 }
 
+/// Paints only the landing dim mask and winning slice glint arc at full strength so it can be composited above
+/// [WheelFace] via a [FadeTransition] without invalidating [WheelFace]'s [RepaintBoundary] at 60-120fps.
+class WheelLandingOverlayPainter extends CustomPainter {
+  const WheelLandingOverlayPainter({
+    required this.segmentCount,
+    required this.palette,
+    required this.geometry,
+    required this.winner,
+  });
+
+  final int segmentCount;
+  final WheelPalette palette;
+  final WheelGeometry geometry;
+  final int winner;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (segmentCount <= 0) return;
+    final Offset c = size.center(Offset.zero);
+    final double face = geometry.faceRadius;
+    final double s = 2 * math.pi / segmentCount;
+    final Rect rect = Rect.fromCircle(center: c, radius: face);
+    final Paint shade = Paint()..color = palette.ink.withValues(alpha: 0.36);
+    for (int i = 0; i < segmentCount; i++) {
+      if (i == winner) continue;
+      canvas.drawArc(rect, -math.pi / 2 + i * s, s, true, shade);
+    }
+    canvas.drawArc(
+      rect.deflate(geometry.diameter * 0.006),
+      -math.pi / 2 + winner * s + 0.02,
+      s - 0.04,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = geometry.diameter * 0.009
+        ..color = palette.gold.glint.withValues(alpha: 0.9),
+    );
+  }
+
+  @override
+  bool shouldRepaint(WheelLandingOverlayPainter oldDelegate) =>
+      oldDelegate.segmentCount != segmentCount ||
+      oldDelegate.palette.colorScheme != palette.colorScheme ||
+      oldDelegate.geometry != geometry ||
+      oldDelegate.winner != winner;
+}
+
 /// The turning part of the wheel: the painted face with its labels. Put it in a `RepaintBoundary` and rotate it with a
 /// `Transform`, so a frame changes only a matrix.
 class WheelFace extends StatelessWidget {

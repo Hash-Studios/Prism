@@ -1,6 +1,14 @@
 {
   "economyAd": "Anuncio",
   "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "economyBadgePixelArtist": "Artista de píxeles",
+  "@economyBadgePixelArtist": {
+    "description": "Name of the Pixel Artist badge."
+  },
+  "economyBadgePixelArtistDescription": "Coloca un píxel en Prism Place",
+  "@economyBadgePixelArtistDescription": {
+    "description": "Description of the Pixel Artist badge."
+  },
   "economyWatchAdForCoins": "Ver anuncio por {reward} monedas",
   "@economyWatchAdForCoins": {"description": "Currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "Te faltan {count} monedas.",
@@ -24,6 +32,193 @@
   "favouritePinnedBadge": "Fijado",
   "favouritePinLimit": "{count, plural, other{Puedes fijar hasta {count} favoritos. Desfija uno para fijar este fondo de pantalla.}}",
   "favouritePinFailed": "No se pudo actualizar el fijado. Revisa tu conexión e inténtalo de nuevo.",
+  "hintPrismPlace": "Toca para añadir tu píxel al lienzo compartido de esta semana.",
+  "@hintPrismPlace": {
+    "description": "One-line feature hint, shown once next to the control it names."
+  },
+  "notifPushPlaceWallReadyTitle": "Prism Place ya es un fondo de pantalla",
+  "@notifPushPlaceWallReadyTitle": {
+    "description": "Push notification title when the Prism Place wall is ready."
+  },
+  "notifPushPlaceWallReadyBody": "{contributors} personas lo dibujaron un píxel a la vez. Encuentra tus píxeles.",
+  "@notifPushPlaceWallReadyBody": {
+    "description": "Push notification body when the Prism Place wall is ready.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      }
+    }
+  },
+  "placeTitle": "Prism Place",
+  "@placeTitle": {
+    "description": "Title of the Prism Place feature."
+  },
+  "placeHomeSubtitle": "Dibuja con todos, un píxel a la vez. El lunes se convierte en un fondo de pantalla.",
+  "@placeHomeSubtitle": {
+    "description": "Subtitle on the Prism Place card on Home."
+  },
+  "placePlacePixel": "Colocar píxel",
+  "@placePlacePixel": {
+    "description": "Button that places the picked pixel."
+  },
+  "placeNextPixelIn": "Siguiente píxel en {time}",
+  "@placeNextPixelIn": {
+    "description": "Cooldown label showing when the next pixel can be placed.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placePickPixel": "Toca el lienzo para elegir un píxel",
+  "@placePickPixel": {
+    "description": "Hint shown on the canvas until the user picks a pixel."
+  },
+  "placeColourSemantics": "Color {index}",
+  "@placeColourSemantics": {
+    "description": "Screen reader label for one colour in the palette.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "placeCanvasSemantics": "Lienzo de píxeles compartido. Pellizca para hacer zoom, arrastra para mover y toca para elegir un píxel.",
+  "@placeCanvasSemantics": {
+    "description": "Screen reader label for the shared pixel canvas."
+  },
+  "placeSignInToDraw": "Inicia sesión para colocar píxeles",
+  "@placeSignInToDraw": {
+    "description": "Button label for signed out users on Prism Place."
+  },
+  "placeRefusedCooldown": "Espera a que termine el temporizador y luego coloca tu siguiente píxel.",
+  "@placeRefusedCooldown": {
+    "description": "Message when a pixel is refused because the timer has not ended."
+  },
+  "placeRefusedTooNew": "Las cuentas nuevas pueden colocar píxeles después de un día.",
+  "@placeRefusedTooNew": {
+    "description": "Message when a new account is refused a pixel."
+  },
+  "placeRefusedBanned": "No puedes colocar píxeles en Prism Place.",
+  "@placeRefusedBanned": {
+    "description": "Message when a banned user is refused a pixel."
+  },
+  "placeRefusedClosed": "Este lienzo está cerrado.",
+  "@placeRefusedClosed": {
+    "description": "Message when the canvas is closed."
+  },
+  "placeRefusedDisabled": "Prism Place está desactivado ahora mismo.",
+  "@placeRefusedDisabled": {
+    "description": "Message when Prism Place is switched off remotely."
+  },
+  "placeRefusedGuest": "Inicia sesión con una cuenta verificada para colocar píxeles.",
+  "@placeRefusedGuest": {
+    "description": "Message when a guest is refused a pixel."
+  },
+  "placeFailed": "No se pudo colocar tu píxel. Revisa tu conexión e inténtalo de nuevo.",
+  "@placeFailed": {
+    "description": "Message when placing a pixel fails for a network or server reason."
+  },
+  "placeUnconfirmed": "No se pudo confirmar tu píxel. Revisa el lienzo.",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
+  "placeLoadFailed": "No se pudo cargar Prism Place",
+  "@placeLoadFailed": {
+    "description": "Message when the Prism Place canvas fails to load."
+  },
+  "placeEndsIn": "Termina en {time}",
+  "@placeEndsIn": {
+    "description": "Label showing how long until the canvas ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFinalTitle": "El Prism Place de esta semana",
+  "@placeFinalTitle": {
+    "description": "Title of the finished weekly canvas."
+  },
+  "placeCredits": "{contributors, plural, =1{1 persona colocó {placements} píxeles} other{{contributors} personas colocaron {placements} píxeles}}",
+  "@placeCredits": {
+    "description": "Credit line under the finished canvas: how many people placed how many pixels.",
+    "placeholders": {
+      "contributors": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "placements": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeFindMine": "Encontrar mis píxeles",
+  "@placeFindMine": {
+    "description": "Button that highlights the user pixels in the final wall."
+  },
+  "placeShowAll": "Mostrar todos los píxeles",
+  "@placeShowAll": {
+    "description": "Button that clears the highlight of the user pixels."
+  },
+  "placeNoneOfMine": "Ninguno de tus píxeles está en el fondo final.",
+  "@placeNoneOfMine": {
+    "description": "Message when none of the user pixels are in the final wall."
+  },
+  "placeMineCount": "{count, plural, =1{1 de tus píxeles está en el fondo} other{{count} de tus píxeles están en el fondo}}",
+  "@placeMineCount": {
+    "description": "Count of the user pixels that are in the final wall.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeReport": "Denunciar este lienzo",
+  "@placeReport": {
+    "description": "Menu item that reports the canvas."
+  },
+  "placeRollbackTitle": "Revertir un área",
+  "@placeRollbackTitle": {
+    "description": "Title of the moderator roll back sheet."
+  },
+  "placeRollbackBody": "Devuelve los píxeles del área seleccionada a como estaban.",
+  "@placeRollbackBody": {
+    "description": "Explains what rolling back an area does."
+  },
+  "placeRollbackSelect": "Arrastra en el lienzo para seleccionar un área",
+  "@placeRollbackSelect": {
+    "description": "Hint to select an area on the canvas for roll back."
+  },
+  "placeRollbackHoursAgo": "{hours, plural, =1{Hace 1 hora} other{Hace {hours} horas}}",
+  "@placeRollbackHoursAgo": {
+    "description": "Time option in the roll back sheet, in hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackAction": "Revertir",
+  "@placeRollbackAction": {
+    "description": "Button that starts the roll back."
+  },
+  "placeRollbackDone": "{count, plural, =0{No se cambió ningún píxel} =1{Se revirtió 1 píxel} other{Se revirtieron {count} píxeles}}",
+  "@placeRollbackDone": {
+    "description": "Message after a roll back, with the number of pixels changed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeRollbackFailed": "No se pudo revertir esta área. Inténtalo de nuevo.",
+  "@placeRollbackFailed": {
+    "description": "Message when a roll back fails."
+  },
   "wallpaperFavouriteSearchCountHint": "{count, plural, =1{Buscar en 1 favorito} other{Buscar en {count} favoritos}}",
   "wallpaperFavouriteSortAndFilter": "Ordenar y filtrar",
   "wallpaperFavouriteSortBy": "Ordenar por",
@@ -784,6 +979,8 @@
   "adminSwipeReview": "Revisión con deslizamiento",
   "adminTarget": "Destino",
   "adminTelemetryCopied": "Copiado al portapapeles. Pégalo en otro lugar para analizarlo.",
+  "adminTelemetryDisabledRelease": "Telemetría desactivada en compilaciones de producción",
+  "adminTelemetryDisabledReleaseBody": "El registro de telemetría de Firestore está desactivado en compilaciones de producción. Usa una compilación de depuración o perfil para ver registros en vivo.",
   "adminTelemetryReadError": "No se pudo leer la telemetría",
   "adminTitle": "Moderación de administración",
   "adminTitleLabel": "Título",
@@ -970,6 +1167,14 @@
   "coreEditDiscardTitle": "¿Descartar los cambios?",
   "coreEditEmailInvalid": "Introduce una dirección de correo electrónico válida.",
   "coreEditKindLinkInvalid": "Introduce un enlace de {kind} válido.",
+  "coreEditFixLink": "Corrige tu enlace de {kind} para guardar.",
+  "@coreEditFixLink": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
   "coreEditLinkInvalid": "Introduce un enlace válido.",
   "coreEditProfile": "Editar perfil",
   "coreEditProfileLink": "Enlace de {kind}",
@@ -2904,8 +3109,12 @@
   "foldersNameHint": "Nombre de la carpeta",
   "foldersCreate": "Crear",
   "foldersCreateFolder": "Crear carpeta",
-  "foldersSuggested": "Sugerida",
-  "foldersNewTag": "Nueva",
+  "foldersCreateNewFolder": "Crear nueva carpeta",
+  "foldersCreateNewFolderSubtitle": "Organiza tus guardados",
+  "foldersNewFolderHelp": "Crea una carpeta para tus fondos de pantalla. Podrás editarla más tarde.",
+  "foldersPickerEmpty": "Aún no tienes carpetas.",
+  "foldersCreateFailed": "No se pudo crear la carpeta. Inténtalo de nuevo.",
+  "foldersClearName": "Borrar nombre",
   "foldersItemCount": "{count, plural, =0{Sin fondos de pantalla} =1{1 fondo de pantalla} other{{count} fondos de pantalla}}",
   "foldersSavedToCount": "{count, plural, =1{Guardado en 1 carpeta.} other{Guardado en {count} carpetas.}}",
   "foldersUpdated": "Carpetas actualizadas.",
@@ -2929,8 +3138,6 @@
   "foldersNotFoundBody": "Es posible que se haya eliminado.",
   "foldersSignInFeature": "carpetas",
   "foldersMoreOptions": "Más opciones",
-  "foldersSuggestionLockScreen": "Pantalla de bloqueo",
-  "foldersSuggestionHomeScreen": "Pantalla de inicio",
   "moodDreamyTitle": "Soñador",
   "moodDreamyBody": "Cielos suaves y luz pastel.",
   "moodDarkQuietTitle": "Oscuro y tranquilo",
@@ -3514,21 +3721,31 @@
   "statsEmptyTitle": "Tu primer fondo empieza aquí",
   "statsEmptyBody": "Sube un fondo. Sus estadísticas aparecerán cuando se apruebe.",
   "statsUpload": "Subir un fondo",
-  "statsWeekNote": "Esta semana hasta ahora frente a la anterior. Las semanas empiezan el lunes, UTC.",
-  "statsHistoryNote": "Ocho semanas, la más antigua primero. Un guion indica datos no disponibles. El seguimiento puede empezar a mitad de semana, por lo que los datos semanales pueden ser parciales. La semana actual está incompleta.",
-  "statsTopWalls": "Mejores fondos de esta semana",
+  "statsWeekNote": "Las semanas empiezan los lunes, UTC. Esta semana aún no ha terminado, así que puede parecer baja frente a la anterior.",
+  "statsHistoryNote": "El gráfico muestra ocho semanas, la más antigua primero. Una marca gris corta indica que no hay historial disponible. El seguimiento puede empezar a mitad de semana, así que las semanas registradas pueden estar incompletas.",
+  "statsTopWalls": "Mejores fondos",
   "statsUntitled": "Fondo sin título",
   "statsCountingNote": "El total de guardados cuenta los favoritos actuales; el dato semanal cuenta las adiciones. El total de remixes cuenta los créditos actuales; el dato semanal cuenta los primeros créditos aceptados. Las adiciones a carpetas se registran desde el inicio del seguimiento.",
   "statsUnavailable": "No disponible",
   "statsWeeklyTitle": "Tus fondos esta semana",
   "statsWeeklyBody": "Consulta los resultados de tus fondos en {week}.",
-  "statsWallValue": "{metric}: {value} esta semana",
-  "statsComparison": "{current} esta semana · {previous} la anterior",
   "statsTotal": "Total: {value}",
-  "statsChange": "{value} frente a la semana anterior",
   "statsUpdated": "Actualizado {date} UTC",
   "statsChartWeek": "Semana del {date}: {value}",
-  "statsChartSummary": "{metric}, ocho semanas. {summary}",
+  "statsPeriodThisWeek": "Esta semana",
+  "statsPeriodLastWeek": "Semana anterior",
+  "statsPeriodFourWeeks": "4 semanas",
+  "statsVsLastWeek": "{change} frente a la semana anterior",
+  "statsVsWeekBefore": "{change} frente a la semana previa",
+  "statsVsFourWeeksBefore": "{change} frente a las 4 semanas previas",
+  "statsNoChange": "Sin cambios",
+  "statsNoComparison": "No hay historial suficiente para comparar",
+  "statsChartHint": "Toca una barra para ver su semana.",
+  "statsChartEmpty": "Todavía no hay datos registrados en estas ocho semanas.",
+  "statsChartEmptyHint": "Comparte un fondo desde su página para que lo vean.",
+  "statsShowAllWalls": "Mostrar todos los {count} fondos",
+  "statsShowFewerWalls": "Mostrar menos",
+  "statsAboutTitle": "Sobre estos números",
   "shortcutsGuideHeadline": "Un fondo nuevo cada día",
   "shortcutsGuideBody": "Configura Atajos una vez. Cada día, la automatización pone un fondo de tu carpeta de rotación. Sus 200 fondos más recientes aparecen una vez antes de que se repita alguno.",
   "shortcutsSourceRotation": "Carpeta de rotación",
@@ -4465,6 +4682,98 @@
   "@readabilityApplyFailed": {
     "description": "Error toast when the fix could not be rendered."
   },
+  "homeFitTitle": "Se adapta a tu pantalla de inicio",
+  "@homeFitTitle": {
+    "description": "Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons."
+  },
+  "homeFitIntro": "Elige una captura de tu pantalla de inicio. Prism encuentra tus iconos y widgets y primero muestra los fondos cuyas zonas cargadas caen en los espacios vacíos.",
+  "@homeFitIntro": {
+    "description": "Intro text on the Home Screen fit sheet."
+  },
+  "homeFitPrivacy": "Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos y nunca la sube.",
+  "@homeFitPrivacy": {
+    "description": "Privacy note on the Home Screen fit sheet."
+  },
+  "homeFitPick": "Elegir captura",
+  "@homeFitPick": {
+    "description": "Button that opens the photo picker to choose a Home Screen screenshot."
+  },
+  "homeFitPickAgain": "Elegir otra",
+  "@homeFitPickAgain": {
+    "description": "Button to choose a different Home Screen screenshot."
+  },
+  "homeFitFixHint": "Toca un cuadro para corregirlo: vacío, icono o widget.",
+  "@homeFitFixHint": {
+    "description": "Help text under the detected grid. Each tap cycles the square through empty, icon and widget."
+  },
+  "homeFitSave": "Guardar",
+  "@homeFitSave": {
+    "description": "Button that saves the Home Screen grid."
+  },
+  "homeFitSaved": "Pantalla de inicio guardada",
+  "@homeFitSaved": {
+    "description": "Short toast after the grid is saved."
+  },
+  "homeFitForget": "Olvidar mi pantalla de inicio",
+  "@homeFitForget": {
+    "description": "Button that deletes the saved grid from this phone."
+  },
+  "homeFitReadError": "No se pudo leer esa imagen. Prueba con otra captura.",
+  "@homeFitReadError": {
+    "description": "Error when the picked image cannot be decoded."
+  },
+  "homeFitSort": "Se adapta a mi pantalla de inicio",
+  "@homeFitSort": {
+    "description": "Sort option in the feed settings and search filters: puts walls that suit the user's icons first."
+  },
+  "homeFitSortSubtitle": "Los fondos que encajan con tus iconos aparecen primero",
+  "@homeFitSortSubtitle": {
+    "description": "Subtitle under the feed sort switch."
+  },
+  "homeFitSetUp": "Configura tu pantalla de inicio",
+  "@homeFitSetUp": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when no grid is saved."
+  },
+  "homeFitChange": "Cambia tu pantalla de inicio",
+  "@homeFitChange": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when a grid is saved."
+  },
+  "homeFitBadge": "{score} % compatible",
+  "@homeFitBadge": {
+    "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
+    "placeholders": {
+      "score": {"type": "int"}
+    }
+  },
+  "homeFitBadgeTooltip": "Qué tan bien este fondo encaja con los iconos de tu pantalla de inicio",
+  "@homeFitBadgeTooltip": {
+    "description": "Tooltip and screen reader label for the fit badge."
+  },
+  "homeFitMyIcons": "Mis iconos",
+  "@homeFitMyIcons": {
+    "description": "Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall."
+  },
+  "homeFitCellEmpty": "Vacío",
+  "@homeFitCellEmpty": {
+    "description": "Screen reader name of an empty square in the Home Screen grid."
+  },
+  "homeFitCellIcon": "Icono",
+  "@homeFitCellIcon": {
+    "description": "Screen reader name of a square with an app icon."
+  },
+  "homeFitCellWidget": "Widget",
+  "@homeFitCellWidget": {
+    "description": "Screen reader name of a square covered by a widget."
+  },
+  "homeFitCellLabel": "Fila {row}, columna {column}: {kind}",
+  "@homeFitCellLabel": {
+    "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
+    "placeholders": {
+      "row": {"type": "int"},
+      "column": {"type": "int"},
+      "kind": {"type": "String"}
+    }
+  },
   "settingsReadabilityTipsTitle": "Consejos de legibilidad",
   "@settingsReadabilityTipsTitle": {
     "description": "Settings switch that turns readability tips on or off."
@@ -4524,5 +4833,80 @@
   "coinEventAdBadge": "{multiplier}x",
   "coinEventAdBadgeLabel": "Evento de monedas {multiplier}x",
   "coreCoinEventWeekend": "{action} · fin de semana {multiplier}x",
-  "coreCoinEventGeneric": "{action} · evento {multiplier}x"
+  "coreCoinEventGeneric": "{action} · evento {multiplier}x",
+  "creatorFundTitle": "Fondo para creadores",
+  "creatorFundAbout": "Cada semana, un fondo de Prism Coins se reparte entre los creadores. Tu parte depende de cuántas personas guardan, ponen, descargan, remezclan y añaden tus wallpapers a carpetas.",
+  "creatorFundPaid": "{coins, plural, =1{Ganaste 1 moneda la semana pasada} other{Ganaste {coins} monedas la semana pasada}}",
+  "creatorFundShare": "Eso es el {share} del fondo.",
+  "creatorFundOff": "El Fondo para creadores no está activo en este momento.",
+  "creatorFundPending": "Los resultados de cada semana salen el lunes.",
+  "creatorFundNoActivity": "Nadie interactuó con tus wallpapers la semana pasada.",
+  "creatorFundFewUsers": "{count, plural, =1{La semana pasada, 1 persona interactuó con tus wallpapers. Necesitas al menos {min} para calificar.} other{La semana pasada, {count} personas interactuaron con tus wallpapers. Necesitas al menos {min} para calificar.}}",
+  "creatorFundSmallShare": "{min, plural, =1{Tu parte de la semana pasada fue menor que el pago mínimo de 1 moneda.} other{Tu parte de la semana pasada fue menor que el pago mínimo de {min} monedas.}}",
+  "creatorFundModeration": "La semana pasada no cuenta, porque los reportes pusieron uno de tus wallpapers en revisión.",
+  "creatorFundTeam": "Las cuentas de equipo de Prism no forman parte del Fondo para creadores.",
+  "creatorFundError": "No se pudo cargar el Fondo para creadores. Revisa tu conexión e inténtalo de nuevo.",
+  "coreCoinCreatorFund": "Fondo para creadores",
+  "notifPushCreatorFundPaidTitle": "{coins, plural, =1{Ganaste 1 moneda del Fondo para creadores} other{Ganaste {coins} monedas del Fondo para creadores}}",
+  "notifPushCreatorFundPaidBody": "Mira tu parte en tus estadísticas de creador.",
+  "creatorWallPriceTitle": "Vender este fondo",
+  "creatorWallPriceHelp": "Los compradores pagan una vez y se quedan con el original en calidad completa. Tú recibes el 70 % de las monedas.",
+  "creatorWallPriceFree": "Gratis",
+  "creatorWallPriceOption": "{price} monedas",
+  "creatorWallPriceSaved": "Precio guardado",
+  "creatorWallPriceRemoved": "Este fondo ahora es gratis",
+  "creatorWallPriceFailed": "No se pudo guardar el precio. Inténtalo de nuevo.",
+  "creatorWallPriceIneligible": "Puedes vender fondos cuando verifiques tu correo, tu cuenta tenga 7 días y tengas un fondo aprobado.",
+  "creatorWallPriceNotOriginal": "Solo se pueden vender tus propias subidas originales.",
+  "creatorWallChipSemantics": "Fondo premium, {price, plural, =1{1 moneda} other{{price} monedas}}",
+  "creatorWallUnlockTitle": "Desbloquear este fondo",
+  "creatorWallUnlockMessage": "Obtén el original en calidad completa. Será tuyo para siempre, en todos tus dispositivos. {creatorName} recibe el 70 % de las monedas.",
+  "creatorWallUnlockButton": "Desbloquear por {price, plural, =1{1 moneda} other{{price} monedas}}",
+  "creatorWallBalance": "Tu saldo: {balance, plural, =1{1 moneda} other{{balance} monedas}}",
+  "creatorWallShortBy": "Te faltan {amount, plural, =1{1 moneda} other{{amount} monedas}}.",
+  "creatorWallGetCoins": "Obtener monedas",
+  "creatorWallUnlockedTitle": "Desbloqueado",
+  "creatorWallUnlockedMessage": "El original es tuyo. Puedes descargarlo o establecerlo cuando quieras.",
+  "creatorWallUnlockedBadge": "Desbloqueado",
+  "creatorWallDone": "Listo",
+  "creatorWallPriceChanged": "El precio cambió a {price, plural, =1{1 moneda} other{{price} monedas}}. Revísalo e inténtalo de nuevo.",
+  "creatorWallDailyLimit": "Llegaste al límite de desbloqueos de hoy. Inténtalo mañana.",
+  "creatorWallPairLimit": "Hoy desbloqueaste 3 fondos de {creatorName}. Inténtalo mañana.",
+  "creatorWallCreatorLimit": "{creatorName} llegó al límite de ventas de hoy. Inténtalo mañana.",
+  "creatorWallBuyerTooNew": "Tu cuenta debe tener 7 días para desbloquear fondos.",
+  "creatorWallBuyerIneligible": "Verifica tu correo para desbloquear fondos.",
+  "creatorWallUnavailable": "Este fondo no está a la venta en este momento.",
+  "creatorWallUnlockFailed": "No se pudo desbloquear el fondo. No se te cobró nada.",
+  "creatorWallNotEnoughCoins": "No tienes suficientes monedas.",
+  "creatorStatsSalesTitle": "Ventas",
+  "creatorStatsSalesUnlocks": "Desbloqueos",
+  "creatorStatsSalesCoins": "Monedas ganadas",
+  "creatorStatsSalesEmpty": "Aún no hay ventas. Pon un precio a uno de tus fondos para venderlo.",
+  "creatorStatsSalesWall": "{count, plural, =1{1 desbloqueo} other{{count} desbloqueos}}, {coins, plural, =1{1 moneda} other{{coins} monedas}}",
+  "coreCoinCreatorWallUnlock": "Fondo de creador",
+  "coreCoinCreatorWallSale": "Venta de fondo",
+  "coreCoinCreatorWallRefund": "Reembolso de fondo de creador",
+  "coreCoinCreatorWallSaleReversal": "Venta de fondo revertida",
+  "coinPacksTitle": "Conseguir monedas",
+  "coinPacksSubtitle": "Usa monedas en descargas, fondos con IA, Drops y propinas.",
+  "coinPacksCoins": "{coins} monedas",
+  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksBonus": "+{percent}% extra",
+  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksBuyLabel": "Comprar {coins} monedas por {price}",
+  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "coinPacksLoadFailed": "Los paquetes de monedas no cargaron. Revisa tu conexión e inténtalo de nuevo.",
+  "coinPacksRetry": "Reintentar",
+  "coinPacksEmpty": "Ahora no hay paquetes de monedas a la venta.",
+  "coinPacksPurchasing": "Esperando a la tienda…",
+  "coinPacksVerifying": "Añadiendo tus monedas…",
+  "coinPacksSuccess": "Se añadieron {coins} monedas. Tu saldo es {balance}.",
+  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
+  "coinPacksPending": "Tu compra está pendiente. Tus monedas llegan cuando la tienda la confirme.",
+  "coinPacksFailed": "No pudimos añadir monedas por esta compra. Si la tienda te cobró, contacta con soporte en Ajustes.",
+  "coinPacksDone": "Listo",
+  "coinPacksBuyCoins": "Comprar monedas",
+  "coinPacksEarnInRewards": "Gana monedas gratis en Recompensas",
+  "coreCoinCoinPack": "Paquete de monedas",
+  "coreCoinCoinPackRefund": "Reembolso de paquete de monedas"
 }

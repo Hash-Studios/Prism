@@ -15,7 +15,7 @@ bool canBlockWallCreator(FeedItemEntity entity) {
 }
 
 /// Asks to confirm and blocks the creator by UID. Legacy email-only walls fail closed.
-Future<void> blockWallCreator(BuildContext context, FeedItemEntity entity) async {
+Future<void> blockWallCreator(BuildContext context, FeedItemEntity entity, {String source = 'wallpaper_detail'}) async {
   if (BundledWallpapers.isStarter(entity)) return;
   final String creatorUid = entity.wallpaperCore.authorUid?.trim() ?? '';
   if (creatorUid.isEmpty || creatorUid == app_state.prismUser.id.trim()) {
@@ -26,5 +26,6 @@ Future<void> blockWallCreator(BuildContext context, FeedItemEntity entity) async
     context: context,
     targetUserId: creatorUid,
     displayName: entity.wallpaperCore.authorName ?? '',
+    source: source,
   );
 }

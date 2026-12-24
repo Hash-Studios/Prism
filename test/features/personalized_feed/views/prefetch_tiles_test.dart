@@ -97,7 +97,8 @@ void main() {
     verifyFetched('https://example.com/w1-thumb.jpg', 1);
   });
 
-  testWidgets('skips the visible tiles and caps a page at 24', (tester) async {
+  testWidgets('skips the visible tiles and caps a page at 10', (tester) async {
+    expect(kPrefetchTileCount, 10);
     final BuildContext context = await pumpContext(tester);
 
     prefetchTileImages(context, <FeedItemEntity>[for (int i = 0; i < 40; i++) _item(i)], memCacheHeight: 300, skip: 6);
@@ -121,6 +122,66 @@ void main() {
     verifyNever(
       () => cache.getFileStream(
         'https://example.com/w${6 + kPrefetchTileCount}-thumb.jpg',
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    );
+  });
+
+  testWidgets('new query prefetch cancels queued stale prefetches from earlier generation', (tester) async {
+    final List<Completer<FileResponse>> opened = <Completer<FileResponse>>[];
+    final List<String> requestedUrls = <String>[];
+    when(
+      () => cache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((invocation) {
+      requestedUrls.add(invocation.positionalArguments.first as String);
+      final Completer<FileResponse> response = Completer<FileResponse>();
+      opened.add(response);
+      return Stream<FileResponse>.fromFuture(response.future);
+    });
+    final BuildContext context = await pumpContext(tester);
+
+    prefetchTileImages(context, <FeedItemEntity>[for (int i = 0; i < 10; i++) _item(i)], memCacheHeight: 300);
+    await tester.pump();
+    await tester.pump();
+    expect(opened, hasLength(kPrefetchMaxConcurrent));
+
+    // A new query supersedes the old one: queued w4..w9 must be dropped and replaced by w100..w101.
+    prefetchTileImages(context, <FeedItemEntity>[_item(100), _item(101)], memCacheHeight: 300);
+    for (final Completer<FileResponse> response in opened.toList()) {
+      response.completeError(const SocketException('offline'));
+    }
+    await tester.pump();
+    await tester.pump();
+    for (final Completer<FileResponse> response in opened.where((c) => !c.isCompleted).toList()) {
+      response.completeError(const SocketException('offline'));
+    }
+    await tester.pump();
+    await tester.pump();
+
+    expect(requestedUrls, contains('https://example.com/w100-thumb.jpg'));
+    expect(requestedUrls, contains('https://example.com/w101-thumb.jpg'));
+    expect(requestedUrls, isNot(contains('https://example.com/w4-thumb.jpg')));
+    expect(requestedUrls, isNot(contains('https://example.com/w9-thumb.jpg')));
+  });
+
+  testWidgets('cancelPendingTilePrefetches cancels scheduled prefetches before frame ends', (tester) async {
+    final BuildContext context = await pumpContext(tester);
+
+    prefetchTileImages(context, <FeedItemEntity>[_item(50), _item(51)], memCacheHeight: 300);
+    cancelPendingTilePrefetches();
+    await tester.pump();
+    await tester.pump();
+
+    verifyNever(
+      () => cache.getFileStream(
+        any(),
         key: any(named: 'key'),
         headers: any(named: 'headers'),
         withProgress: any(named: 'withProgress'),

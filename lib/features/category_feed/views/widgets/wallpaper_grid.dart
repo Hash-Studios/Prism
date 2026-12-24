@@ -8,10 +8,13 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
 class WallpaperGrid extends StatelessWidget {
-  const WallpaperGrid({super.key, this.desktopDownload = false});
+  const WallpaperGrid({super.key, this.desktopDownload = false, this.onItemOpened});
 
   /// The Desktop category: each wallpaper opens with Download set to its desktop version.
   final bool desktopDownload;
+
+  /// Called when any tile is tapped to open detail.
+  final VoidCallback? onItemOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +23,7 @@ class WallpaperGrid extends StatelessWidget {
       listName: ScrollListNameValue.wallpaperGrid,
       sourceContextPrefix: desktopDownload ? 'category_desktop' : 'home_wallpaper_grid',
       desktopDownload: desktopDownload,
+      onItemOpened: onItemOpened,
       itemWrapper: (context, item, tile) {
         if (!isPremiumWall(app_state.premiumCollections, item.wallpaper.collections ?? const <String>[])) return tile;
         return Stack(

@@ -51,6 +51,30 @@ void main() {
       });
     });
 
+    test('encodes the prepared bytes returned by prepareBytes instead of raw input', () async {
+      final _FakeCaller caller = _FakeCaller(
+        (String name, Map<String, Object?> data) async => <String, Object?>{
+          'submissionId': 'sub_10',
+          'state': 'pending',
+        },
+      );
+      final Uint8List raw = Uint8List.fromList(List<int>.filled(1024, 9));
+      final Uint8List prepared = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
+      final DesktopSubmissionRepository repo = DesktopSubmissionRepository.withCaller(
+        FakeFirestoreClient(),
+        caller.call,
+        prepareBytes: (Uint8List input) async {
+          expect(input, raw);
+          return prepared;
+        },
+      );
+
+      final String id = await repo.submit(wallDocId: 'wall_doc_2', bytes: raw);
+
+      expect(id, 'sub_10');
+      expect(caller.payloads.single['contentBase64'], base64Encode(prepared));
+    });
+
     test('maps each image error message to its failure', () async {
       final Map<String, DesktopSubmitFailure> expected = <String, DesktopSubmitFailure>{
         'desktop-not-landscape': DesktopSubmitFailure.notLandscape,

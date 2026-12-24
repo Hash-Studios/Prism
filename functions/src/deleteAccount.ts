@@ -19,6 +19,7 @@ import {PHOTO_JOB_CLOSURES, PHOTO_JOB_DAILY, removePhotoJobsForAccount} from "./
 import {r2Secrets} from "./r2Storage";
 import {falKey} from "./wallDepth";
 import {tombstoneUnreferencedLiveUploads} from "./wallLive";
+import {removePlaceOwnership} from "./place";
 
 const USERS = "usersv2";
 const COIN_TRANSACTIONS = "coinTransactions";
@@ -27,10 +28,11 @@ const DRAFT_SETUPS = "draftSetups";
 const BLOCKED_USERS = "blockedUsers";
 const GITHUB_UPLOADS = "githubUploads";
 const DRAW_TICKETS = "drawTickets";
+const PLACE_USERS = "placeUsers";
 const BOOSTS = "boosts";
 const DELETED_NAME = "Deleted Account";
 /** Docs keyed by the bare uid. The last two are legacy collections. */
-const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", COMMENT_RATE,
+const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "badgeCheckRate", "users", "tokens", "rewardedAdUsers", "creatorTips", "creatorSales", "placeBans", COMMENT_RATE,
   PHOTO_JOB_DAILY, PHOTO_JOB_CLOSURES];
 /** Docs keyed `<uid>_<day>`. */
 const UID_PREFIX_KEYED = [
@@ -68,6 +70,31 @@ async function queueUpdateWhere(
 ): Promise<void> {
   const snap = await db.collection(collection).where(field, op, value).get();
   snap.docs.forEach((doc) => queue(doc.ref, data));
+}
+
+export async function removeFundData(uid: string): Promise<void> {
+  await db.recursiveDelete(db.doc(`creatorDeletionState/${uid}`).collection("fundStrikes"));
+  const weeks = db.collection("creatorFund").select();
+  for (const query of [weeks, db.collection("creatorFundEvents").where("actorUid", "==", uid),
+    db.collectionGroup("fundPairs").where("uid", "==", uid)]) {
+    let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
+    for (;;) {
+      const page = await (cursor ? query.startAfter(cursor) : query).limit(200).get();
+      const batch = db.batch();
+      for (const doc of page.docs) {
+        if (query === weeks) {
+          batch.delete(db.doc(`creatorFund/${doc.id}/creators/${uid}`));
+          const key = encodeURIComponent(uid).replace(/_/g, "%5F");
+          batch.delete(db.doc(`notifications/creator_fund_${key}_${doc.id}`));
+        } else if (doc.ref.path.startsWith("creatorFundEvents/") || /^creatorFund\/[^/]+\/fundPairs\/[^/]+$/.test(doc.ref.path)) {
+          batch.delete(doc.ref);
+        }
+      }
+      if (page.size) await batch.commit();
+      if (page.size < 200) break;
+      cursor = page.docs[page.size - 1];
+    }
+  }
 }
 
 /** Deletes the user's boosts and clears `boostedUntil` on the walls they boosted. */
@@ -119,6 +146,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
 
   // Close rewards before deleting private state, including cross-user member receipts.
   await closeCreatorProgressForDeletion(callerUid);
+  await removeFundData(callerUid);
   await removeUidFollowGraph(callerUid);
   await removeWallRequestsForAccount(callerUid);
   await removeChallengeVotesForAccount(callerUid);
@@ -130,6 +158,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
   await removeCommentsForAccount(callerUid);
   await removeDesktopSubmissionsForAccount(callerUid);
   await removePhotoJobsForAccount(callerUid);
+  await removePlaceOwnership(callerUid);
 
   // 1. Favourite/private subcollections — same set the client wipes in delete_account_service.dart.
   await db.recursiveDelete(userRef.collection("images"));
@@ -138,6 +167,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
   await db.recursiveDelete(userRef.collection("private"));
   await db.recursiveDelete(userRef.collection("history"));
   await db.recursiveDelete(userRef.collection("wallActionReceipts"));
+  await db.recursiveDelete(userRef.collection("creatorWallUnlocks"));
   await db.recursiveDelete(userRef.collection(FOLLOWED_FOLDERS));
   await db.recursiveDelete(db.collection(WRAPPED_COLLECTION).doc(callerUid));
   await db.recursiveDelete(db.collection(PHOTO_SEARCH_RATE).doc(callerUid));
@@ -171,6 +201,8 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
     await queueDeleteWhereEqual(COIN_TRANSACTIONS, "userId", callerUid, queue);
     await queueDeleteWhereEqual("tipRateDaily", "senderUid", callerUid, queue);
     await queueDeleteWhereEqual("tipRateDaily", "creatorUid", callerUid, queue);
+    await queueDeleteWhereEqual("creatorWallSaleDaily", "buyerUid", callerUid, queue);
+    await queueDeleteWhereEqual("creatorWallSaleDaily", "creatorUid", callerUid, queue);
     await queueDeleteWhereEqual("rewardedAdSessions", "uid", callerUid, queue);
     await queueDeleteWhereEqual(AI_GENERATIONS, "userId", callerUid, queue);
     await queueDeleteWhereEqual("githubUploadIntents", "uid", callerUid, queue);
@@ -184,6 +216,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
     }
     await queueDeleteWhereEqual("wallMetadataEditRates", "uid", callerUid, queue);
     await queueDeleteWhereEqual(DRAW_TICKETS, "uid", callerUid, queue);
+    await queueDeleteWhereEqual(PLACE_USERS, "uid", callerUid, queue);
     await queueBoosts(callerUid, queue, queueUpdate);
     // No update-time precondition: the repair trigger updates a folder while its items are deleted above.
     folders.docs.forEach((folder) => queue(folder.ref));

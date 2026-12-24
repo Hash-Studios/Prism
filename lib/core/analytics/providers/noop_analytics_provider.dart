@@ -13,6 +13,9 @@ class NoopAnalyticsProvider implements AnalyticsProvider {
   Future<void> setUserProperty({required String name, String? value}) async {}
 
   @override
+  Future<void> setUserPropertyOnce({required String name, String? value}) async {}
+
+  @override
   Future<void> logScreenView({
     required String screenName,
     String? screenClass,

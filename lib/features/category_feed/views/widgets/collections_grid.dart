@@ -21,6 +21,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class CollectionsGrid extends StatefulWidget {
@@ -48,6 +49,14 @@ class _CollectionsGridState extends State<CollectionsGrid> {
       return;
     }
     if (!app_state.prismUser.loggedIn) {
+      unawaited(
+        analytics.track(
+          const FeedEmptyCtaTappedEvent(
+            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+            cta: 'guest_sign_in_collection',
+          ),
+        ),
+      );
       googleSignInPopUp(context, () {
         unawaited(_handleCollectionTap(isPremium: isPremium, collectionName: normalizedCollectionName));
       });
@@ -84,14 +93,29 @@ class _CollectionsGridState extends State<CollectionsGrid> {
   }
 
   void _openCollection(String collectionName) {
-    context.router.push(CollectionViewRoute(collectionName: collectionName.trim().toLowerCase()));
+    final String normalized = collectionName.trim().toLowerCase();
+    unawaited(
+      analytics.track(
+        SurfaceActionTappedEvent(
+          surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+          action: AnalyticsActionValue.tileOpened,
+          sourceContext: 'collections_grid_collection',
+          itemId: normalized,
+        ),
+      ),
+    );
+    context.router.push(CollectionViewRoute(collectionName: normalized));
   }
 
   Future<CoinGateChoice> _choosePreviewAction(CoinGatePrompt prompt) async {
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
       title: context.l10n.wallpaperPremiumCollection,
       cost: CoinPolicy.premiumPreview24h,
+      action: CoinSpendAction.premiumPreview24h,
+      sourceTag: 'coins.preview.low_balance_nudge.collections_grid',
+      onGetCoins: () => tappedGetCoins = true,
       message: (missing) => missing > 0
           ? context.l10n.wallpaperPreviewUnlockCostMissing(CoinPolicy.premiumPreview24h, missing)
           : context.l10n.wallpaperPreviewUnlockCost(CoinPolicy.premiumPreview24h),
@@ -112,6 +136,10 @@ class _CollectionsGridState extends State<CollectionsGrid> {
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 
@@ -170,9 +198,19 @@ class _CollectionsGridState extends State<CollectionsGrid> {
     return CoinGate.forContext(context).run(previewSpec());
   }
 
-  Future<void> refreshList() async {
+  Future<void> refreshList({bool fromPull = false}) async {
+    if (fromPull) {
+      unawaited(
+        analytics.track(
+          const FeedPullRefreshEvent(
+            surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+            sourceContext: 'collections_grid_refresh',
+          ),
+        ),
+      );
+    }
     try {
-      await c_data.getCollections();
+      await c_data.getCollections(forceRefresh: true);
     } catch (error, stackTrace) {
       logger.w('Failed to refresh collections.', error: error, stackTrace: stackTrace);
     }
@@ -234,9 +272,10 @@ class _CollectionsGridState extends State<CollectionsGrid> {
 
     return PrismRefresh(
       onRefresh: () {
-        return refreshList();
+        return refreshList(fromPull: true);
       },
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
         physics: AlwaysScrollableScrollPhysics(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
         slivers: <Widget>[
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),

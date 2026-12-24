@@ -15,6 +15,9 @@ import 'package:injectable/injectable.dart';
 /// The long side of the copy that is sent for labels.
 const int photoUploadSize = 512;
 
+/// JPEG quality for the 512 px copy sent to Cloud Vision for object labels.
+const int photoSearchJpegQuality = 75;
+
 /// The daily number of photo searches with labels, the same as `MAX_PHOTO_SEARCHES_PER_DAY` in
 /// `functions/src/photoSearchLabels.ts`.
 const int photoSearchDailyCap = 20;
@@ -141,12 +144,12 @@ class PhotoSearchService {
     return file?.readAsBytes();
   }
 
-  /// The input is a metadata-free PNG, so the JPEG has no metadata either.
+  /// The input is a metadata-free PNG, and `FlutterImageCompress` defaults to `keepExif: false`.
   static Future<Uint8List> _jpegOf(Uint8List png) => FlutterImageCompress.compressWithList(
     png,
     minWidth: photoUploadSize,
     minHeight: photoUploadSize,
-    quality: 85,
+    quality: photoSearchJpegQuality,
     autoCorrectionAngle: false,
   );
 }

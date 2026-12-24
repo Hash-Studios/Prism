@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/utils/side_safe_column.dart';
@@ -77,27 +79,56 @@ class BottomBar extends StatefulWidget {
 
 class _BottomBarState extends State<BottomBar> {
   /// More than two screens down the active vertical scroll view. Only then is scroll-to-top worth a button.
-  bool _deep = false;
+  final ValueNotifier<bool> _deep = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _isRewardsTab = ValueNotifier<bool>(false);
+  final floating.BottomBarController _barController = floating.BottomBarController();
+  TabsRouter? _tabsRouter;
   int? _activeTabIndex;
 
   /// One key for the life of the bar, so the glass controls keep sharing the same backdrop layer across rebuilds.
   final BackdropKey _backdropKey = BackdropKey();
 
+  void _syncActiveTab() {
+    final int activeTabIndex = _tabsRouter?.activeIndex ?? 0;
+    if (_activeTabIndex != activeTabIndex) {
+      _activeTabIndex = activeTabIndex;
+      _deep.value = false;
+      _isRewardsTab.value = activeTabIndex == NavTab.rewards.index;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final TabsRouter router = AutoTabsRouter.of(context);
+    if (router != _tabsRouter) {
+      _tabsRouter?.removeListener(_syncActiveTab);
+      _tabsRouter = router;
+      _tabsRouter!.addListener(_syncActiveTab);
+    }
+    _syncActiveTab();
+  }
+
+  @override
+  void dispose() {
+    _tabsRouter?.removeListener(_syncActiveTab);
+    _deep.dispose();
+    _isRewardsTab.dispose();
+    _barController.dispose();
+    super.dispose();
+  }
+
   bool _onScroll(ScrollNotification notification) {
     final ScrollMetrics metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) return false;
     final bool deep = metrics.pixels > 2 * metrics.viewportDimension;
-    if (deep != _deep) setState(() => _deep = deep);
+    if (deep != _deep.value) _deep.value = deep;
     return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final int activeTabIndex = AutoTabsRouter.of(context, watch: true).activeIndex;
-    if (_activeTabIndex != activeTabIndex) {
-      _activeTabIndex = activeTabIndex;
-      _deep = false;
-    }
+    _syncActiveTab();
     final Widget? child = widget.child;
     final ThemeData theme = Theme.of(context);
     final ColorScheme cs = theme.colorScheme;
@@ -164,97 +195,95 @@ class _BottomBarState extends State<BottomBar> {
     }
     return BackdropGroup(
       backdropKey: _backdropKey,
-      child: floating.BottomBar(
-        layout: floating.BottomBarLayout(
-          width: MediaQuery.sizeOf(context).width,
-          borderRadius: BorderRadius.circular(500),
-          fit: StackFit.expand,
-          // The package lifts the row over the keyboard by default. It rode up with the keyboard while it faded.
-          avoidKeyboard: false,
-        ),
-        theme: floating.BottomBarThemeData(
-          barDecoration: BoxDecoration(color: Colors.transparent, borderRadius: BorderRadius.circular(500)),
-          // The circle is drawn by [icon], so it can fade and scale in. The package clips the icon to an oval, so a
-          // shadow would be cut off.
-          iconDecoration: const BoxDecoration(),
-          iconWidth: _scrollTopSize,
-          iconHeight: _scrollTopSize,
-        ),
-        // Rewards is a card page, not a wall grid: the button would cover its text.
-        showIcon: _deep && !keyboardUp && activeTabIndex != NavTab.rewards.index,
-        iconTooltip: context.l10n.navigationScrollToTop,
-        icon: (width, height) => TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0, end: 1),
-          duration: context.motion(PrismDurations.fast),
-          curve: PrismCurves.enter,
-          builder: (context, t, child) => Opacity(
-            opacity: t,
-            child: Transform.scale(scale: 0.95 + 0.05 * t, child: child),
-          ),
-          child: NavGlass(
-            circle: true,
-            child: Center(child: Icon(Icons.arrow_upward_rounded, color: cs.onSurface, size: 20)),
-          ),
-        ),
-        // The tab Scaffolds do not know about the pill, so lift their floating snackbars above it. The keyboard hides
-        // the pill, so then they sit on the keyboard.
-        body: Theme(
-          data: keyboardUp
-              ? theme
-              : theme.copyWith(
-                  snackBarTheme: theme.snackBarTheme.copyWith(
-                    insetPadding: (theme.snackBarTheme.insetPadding ?? const EdgeInsets.fromLTRB(15, 5, 15, 10))
-                        .copyWith(bottom: _snackBarBottomInset + (avatarAbove ? _controlSize + PrismSpace.xs : 0)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          floating.BottomBar(
+            controller: _barController,
+            layout: floating.BottomBarLayout(
+              width: MediaQuery.sizeOf(context).width,
+              borderRadius: BorderRadius.circular(500),
+              fit: StackFit.expand,
+              // The package lifts the row over the keyboard by default. It rode up with the keyboard while it faded.
+              avoidKeyboard: false,
+            ),
+            theme: floating.BottomBarThemeData(
+              barDecoration: BoxDecoration(color: Colors.transparent, borderRadius: BorderRadius.circular(500)),
+              iconDecoration: const BoxDecoration(),
+              iconWidth: _scrollTopSize,
+              iconHeight: _scrollTopSize,
+            ),
+            // Rendered by [_ScrollToTopButton] below so crossing the scroll-to-top threshold never rebuilds
+            // [floating.BottomBar] or diffs the tab subtree.
+            showIcon: false,
+            // The tab Scaffolds do not know about the pill, so lift their floating snackbars above it. The keyboard hides
+            // the pill, so then they sit on the keyboard.
+            body: Theme(
+              data: keyboardUp
+                  ? theme
+                  : theme.copyWith(
+                      snackBarTheme: theme.snackBarTheme.copyWith(
+                        insetPadding: (theme.snackBarTheme.insetPadding ?? const EdgeInsets.fromLTRB(15, 5, 15, 10))
+                            .copyWith(bottom: _snackBarBottomInset + (avatarAbove ? _controlSize + PrismSpace.xs : 0)),
+                      ),
+                    ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScroll,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
-                ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: MediaQuery.viewPaddingOf(context).bottom + _fadeHeight,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [cs.surface.withValues(alpha: 0), cs.surface.withValues(alpha: 0.6)],
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: MediaQuery.viewPaddingOf(context).bottom + _fadeHeight,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [cs.surface.withValues(alpha: 0), cs.surface.withValues(alpha: 0.6)],
+                          ),
+                        ),
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+            child: IgnorePointer(
+              ignoring: keyboardUp,
+              child: AnimatedOpacity(
+                opacity: keyboardUp ? 0 : 1,
+                duration: context.motion(PrismDurations.fast),
+                child: Align(
+                  heightFactor: 1.0,
+                  child: oneHanded
+                      ? _OneHandedRow(avatarAbove: avatarAbove, roomy: oneHandedRowHasRoom(context))
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PrismBottomNav(labels: navLabelsFit(context)),
+                            const SizedBox(width: _createGap),
+                            const PrismFab(),
+                          ],
+                        ),
                 ),
               ),
-            ],
-          ),
-        ),
-        child: IgnorePointer(
-          ignoring: keyboardUp,
-          child: AnimatedOpacity(
-            opacity: keyboardUp ? 0 : 1,
-            duration: context.motion(PrismDurations.fast),
-            child: Align(
-              heightFactor: 1.0,
-              child: oneHanded
-                  ? _OneHandedRow(avatarAbove: avatarAbove, roomy: oneHandedRowHasRoom(context))
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IntrinsicWidth(child: PrismBottomNav(labels: navLabelsFit(context))),
-                        const SizedBox(width: _createGap),
-                        const PrismFab(),
-                      ],
-                    ),
             ),
           ),
-        ),
+          _ScrollToTopButton(
+            deep: _deep,
+            isRewardsTab: _isRewardsTab,
+            barController: _barController,
+            keyboardUp: keyboardUp,
+            iconColor: cs.onSurface,
+          ),
+        ],
       ),
     );
   }
@@ -273,7 +302,7 @@ class _OneHandedRow extends StatelessWidget {
     final Widget tabsAndCreate = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IntrinsicWidth(child: PrismBottomNav(labels: _oneHandedLabelsFit(context))),
+        PrismBottomNav(labels: _oneHandedLabelsFit(context)),
         const SizedBox(width: _createGap),
         const PrismFab(),
       ],
@@ -303,6 +332,88 @@ class _OneHandedRow extends StatelessWidget {
           NotificationBell(source: NotificationsEntrySourceValue.bottom),
         ],
       ],
+    );
+  }
+}
+
+/// Floating scroll-to-top disc that rebuilds independently of [floating.BottomBar] and the tab subtree when the
+/// active scroll view crosses the two-viewport threshold or when the bar hides/shows.
+class _ScrollToTopButton extends StatelessWidget {
+  const _ScrollToTopButton({
+    required this.deep,
+    required this.isRewardsTab,
+    required this.barController,
+    required this.keyboardUp,
+    required this.iconColor,
+  });
+
+  final ValueNotifier<bool> deep;
+  final ValueNotifier<bool> isRewardsTab;
+  final floating.BottomBarController barController;
+  final bool keyboardUp;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (keyboardUp) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[deep, isRewardsTab, barController]),
+      builder: (BuildContext context, Widget? _) {
+        // Rewards is a card page, not a wall grid: the button would cover its text.
+        if (!deep.value || barController.isVisible || isRewardsTab.value) {
+          return const SizedBox.shrink();
+        }
+        final String label = context.l10n.navigationScrollToTop;
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(_barInset),
+              child: ExcludeSemantics(
+                excluding: false,
+                child: Semantics(
+                  button: true,
+                  label: label,
+                  child: Tooltip(
+                    excludeFromSemantics: true,
+                    message: label,
+                    child: SizedBox(
+                      width: kMinInteractiveDimension,
+                      height: kMinInteractiveDimension,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => unawaited(barController.scrollToStart()),
+                          child: Center(
+                            child: SizedBox(
+                              width: _scrollTopSize,
+                              height: _scrollTopSize,
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween<double>(begin: 0, end: 1),
+                                duration: context.motion(PrismDurations.fast),
+                                curve: PrismCurves.enter,
+                                builder: (BuildContext context, double t, Widget? child) => Opacity(
+                                  opacity: t,
+                                  child: Transform.scale(scale: 0.95 + 0.05 * t, child: child),
+                                ),
+                                child: NavGlass(
+                                  circle: true,
+                                  child: Center(child: Icon(Icons.arrow_upward_rounded, color: iconColor, size: 20)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

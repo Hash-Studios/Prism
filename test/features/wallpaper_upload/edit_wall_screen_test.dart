@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/edit_wall_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -9,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_editor/image_editor.dart' show ImageEditorOption, ImageEditorPlatform, ImageMergeOption;
+
+import '../../support/fake_app_analytics.dart';
 
 class _FailingImageEditorPlatform extends ImageEditorPlatform {
   final List<({Uint8List image, ImageEditorOption option})> calls = <({Uint8List image, ImageEditorOption option})>[];
@@ -180,4 +183,32 @@ void main() {
     expect(save.onPressed, isNotNull);
     await tester.pump(const Duration(seconds: 1));
   });
+
+  for (final bool edited in <bool>[false, true]) {
+    testWidgets('leaving ${edited ? 'by discarding edits' : 'without edits'} tracks one timed exit', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops what earlier tests tracked before a recorder was attached.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      await pumpScreen(tester);
+      if (edited) {
+        await tester.drag(find.byType(Slider).first, const Offset(60, 0));
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      expect(
+        analytics.events
+            .map((e) => e.toWireParameters())
+            .where((p) => p['duration_ms'] != null)
+            .map((p) => p['action']),
+        <String>[if (edited) 'discard_confirmed' else 'exited'],
+      );
+    });
+  }
 }

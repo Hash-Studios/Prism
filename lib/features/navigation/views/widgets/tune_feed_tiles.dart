@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/personalization/personalized_interests_catalog.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
@@ -98,6 +99,7 @@ class InterestTile extends StatelessWidget {
                     if (asset != null) return Image.asset(asset, cacheWidth: decodeWidth, fit: BoxFit.cover);
                     return CachedNetworkImage(
                       imageUrl: interest.imageUrl,
+                      cacheManager: PrismImageCache.instance,
                       fit: BoxFit.cover,
                       memCacheWidth: decodeWidth,
                       fadeInDuration: fast,

@@ -7,6 +7,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 QuestTileModel _daily({
@@ -187,6 +188,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      handle.dispose();
+    });
+
+    testWidgets('is not announced as tappable to screen readers', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await _pump(tester, _daily());
+      final SemanticsNode node = tester.getSemantics(find.byType(QuestTile));
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       handle.dispose();
     });
   });

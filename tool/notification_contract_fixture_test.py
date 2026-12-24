@@ -20,7 +20,7 @@ class NotificationContractFixtureTest(unittest.TestCase):
             work = Path(directory).resolve()
             for name in ('pubspec.yaml', 'pubspec.lock', '.fvmrc', 'shorebird.yaml'):
                 shutil.copy(ROOT / name, work)
-            for name in ('lib', 'assets', 'fonts', 'shaders'):
+            for name in ('lib', 'assets', 'fonts', 'shaders', 'packages'):
                 if (ROOT / name).exists():
                     (work / name).symlink_to(ROOT / name, target_is_directory=True)
             (work / '.dart_tool').mkdir()

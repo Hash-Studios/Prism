@@ -1,9 +1,11 @@
 import 'package:Prism/core/color/prism_palette.dart';
+import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
 import 'package:Prism/features/user_search/views/widgets/palette_swatch.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -70,6 +72,7 @@ String _sortLabel(AppLocalizations l10n, SearchSort sort) => switch (sort) {
   SearchSort.relevance => l10n.accountRelevance,
   SearchSort.latest => l10n.accountLatest,
   SearchSort.toplist => l10n.accountTop,
+  SearchSort.homeFit => l10n.homeFitSort,
 };
 
 String _resolutionLabel(AppLocalizations l10n, int? shortSide) => switch (shortSide) {
@@ -85,7 +88,11 @@ Future<SearchFilters?> showSearchFilterSheet(BuildContext context, SearchFilters
     context,
     // The Search tab has its own navigator under the floating nav bar; the root one puts the sheet above it.
     useRootNavigator: true,
-    builder: (BuildContext sheetContext) => _SearchFilterSheet(initial: current),
+    routeName: 'search_filter_sheet',
+    builder: (BuildContext sheetContext) => ValueListenableBuilder<int>(
+      valueListenable: personalizedFeedSettingsRevision,
+      builder: (_, _, _) => _SearchFilterSheet(initial: current),
+    ),
   );
 }
 
@@ -102,6 +109,8 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
   late bool _portraitOnly = widget.initial.portraitOnly;
   late int? _shortSide = shortSideOf(widget.initial);
   late SearchSort _sort = widget.initial.sort;
+  SearchSort get _availableSort =>
+      _sort == SearchSort.homeFit && HomeFit.current == null ? SearchSort.relevance : _sort;
   late PrismPaletteColor? _color = widget.initial.color;
   late bool _depthOnly = widget.initial.depthOnly;
   late SearchSource _source = widget.initial.source;
@@ -129,7 +138,7 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
             buildSearchFilters(
               portraitOnly: _portraitOnly,
               shortSide: _shortSide,
-              sort: _sort,
+              sort: _availableSort,
               color: _color,
               depthOnly: _depthOnly,
               spatialOnly: widget.initial.spatialOnly,
@@ -178,11 +187,12 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
             spacing: PrismSpace.xs,
             children: <Widget>[
               for (final sort in SearchSort.values)
-                chip(
-                  label: _sortLabel(context.l10n, sort),
-                  selected: _sort == sort,
-                  onSelected: () => setState(() => _sort = sort),
-                ),
+                if (sort != SearchSort.homeFit || HomeFit.current != null)
+                  chip(
+                    label: _sortLabel(context.l10n, sort),
+                    selected: _availableSort == sort,
+                    onSelected: () => setState(() => _sort = sort),
+                  ),
             ],
           ),
           const SizedBox(height: PrismSpace.md),

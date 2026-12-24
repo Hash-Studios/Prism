@@ -124,6 +124,12 @@ class _UserProfileGridState extends State<UserProfileGrid> {
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
     final bool hideAi = !ownProfile && !AiContentFilter.showsAi(settings);
     return BlocConsumer<PublicProfileBloc, PublicProfileState>(
+      buildWhen: (previous, current) =>
+          previous.profileId != current.profileId ||
+          previous.status != current.status ||
+          previous.walls != current.walls ||
+          previous.hasMoreWalls != current.hasMoreWalls ||
+          previous.isFetchingMoreWalls != current.isFetchingMoreWalls,
       listenWhen: (previous, current) {
         return current.status == LoadStatus.loading ||
             (_visibleWallCountAtSeeMore != null &&

@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' show max;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -78,6 +81,10 @@ class RemixesCubit extends Cubit<RemixesState> {
     } catch (error, stackTrace) {
       if (isClosed || loadVersion != _loadVersion) return;
       logger.w('[RemixesCubit] load failed for ${original.id}', error: error, stackTrace: stackTrace);
+      final String docId = original.firestoreDocumentId?.trim() ?? '';
+      unawaited(
+        analytics.track(RemixLoadFailedEvent(surface: 'grid', originalWallId: docId.isNotEmpty ? docId : original.id)),
+      );
       emit(const RemixesEmpty());
     }
   }

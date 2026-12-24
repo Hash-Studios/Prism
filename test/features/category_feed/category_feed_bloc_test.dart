@@ -280,6 +280,7 @@ void main() {
 
     final calls = verify(() => fetch(captureAny())).captured.cast<FetchCategoryFeedParams>();
     expect(calls.map((call) => call.refresh), <bool>[true, true, false]);
+    expect(calls.map((call) => call.preferCache), <bool>[true, false, false]);
     expect(bloc.state.items.map((e) => e.id), <String>['1', '2']);
     expect(bloc.state.hasMore, isFalse);
   });

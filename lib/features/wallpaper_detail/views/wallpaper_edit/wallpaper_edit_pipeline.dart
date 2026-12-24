@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/color_matrix.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
@@ -113,12 +113,12 @@ class EditExportTimedOut implements Exception {
 Future<T> withExportTimeLimit<T>(Future<T> export, {Duration limit = editExportTimeLimit}) =>
     export.timeout(limit, onTimeout: () => throw const EditExportTimedOut());
 
-/// Renders [source] with the edit applied and returns PNG bytes.
+/// Renders [source] with the edit applied and encodes it, see [encodeWallpaper].
 ///
 /// A [crop] that is not the identity is applied first, in source pixels, so the filters run on the kept area only. The
 /// output is then the kept area at full resolution, or the kept area scaled to [outputSize] when it is given. Without a
 /// crop the long side is capped, see [exportSize].
-Future<Uint8List> renderEditedPng(
+Future<EncodedImage> renderEdited(
   ui.Image source,
   List<WallpaperFilter> stack,
   WallpaperAdjustments adjustments, {
@@ -126,6 +126,7 @@ Future<Uint8List> renderEditedPng(
   ({int width, int height})? outputSize,
   double? previewPixelShortSide,
   double deviceLongSidePx = 0,
+  bool lossless = false,
 }) async {
   if (crop != null && (crop.sourceWidth != source.width || crop.sourceHeight != source.height)) {
     throw StateError(
@@ -174,35 +175,35 @@ Future<Uint8List> renderEditedPng(
   final ui.Picture picture = recorder.endRecording();
   final ui.Image rendered = await rasterizePicture(picture, width, height);
   try {
-    final ByteData? data = await rendered.toByteData(format: ui.ImageByteFormat.png);
-    if (data == null) throw StateError('PNG encode returned null');
-    return data.buffer.asUint8List();
+    return await encodeWallpaper(rendered, lossless: lossless);
   } finally {
     rendered.dispose();
   }
 }
 
-/// Decodes the image at [path] and renders it with the edit, see [renderEditedPng]. The decode, the render and the
-/// PNG encode run on the engine's threads, so the UI thread only waits.
-Future<Uint8List> renderEditedFile(
+/// Decodes the image at [path] and renders it with the edit, see [renderEdited]. The decode, the render and the
+/// encode run off the UI thread, so it only waits.
+Future<EncodedImage> renderEditedFile(
   String path, {
   required List<WallpaperFilter> stack,
   required WallpaperAdjustments adjustments,
   CropSpec? crop,
   double? previewPixelShortSide,
   double deviceLongSidePx = 0,
+  bool lossless = false,
 }) async {
   final ui.Codec codec = await ui.instantiateImageCodecFromBuffer(await ui.ImmutableBuffer.fromFilePath(path));
   try {
     final ui.FrameInfo frame = await codec.getNextFrame();
     try {
-      return await renderEditedPng(
+      return await renderEdited(
         frame.image,
         stack,
         adjustments,
         crop: crop,
         previewPixelShortSide: previewPixelShortSide,
         deviceLongSidePx: deviceLongSidePx,
+        lossless: lossless,
       );
     } finally {
       frame.image.dispose();

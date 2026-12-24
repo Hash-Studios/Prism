@@ -1,5 +1,62 @@
 ## Changelog
 
+### v3.40.0
+- Setting a wallpaper on both screens at once is more reliable
+- Security and stability fixes
+
+### v3.39.0
+- Clearer wording when Prism asks for tracking permission on iPhone
+- Security and stability fixes
+
+### v3.38.0
+- Groundwork for new features that arrive in the next weeks
+- Security and stability fixes
+
+### v3.37.0
+- New wallpaper uploads get reviewed and approved faster
+- Security and stability fixes
+
+### v3.36.1
+- Prism opens faster, and a wallpaper opens the moment you tap it
+- Favourites, folders, follows and settings now change the moment you tap
+- Wallpapers load faster and use less data
+- Feeds and grids scroll more smoothly
+- Prism notices when your connection changes and catches up on its own
+- You can now buy Prism Coins in packs
+- Security and stability fixes
+
+### v3.36.0
+- On iPhone and iPad, Prism asks about tracking a moment after the app opens, not during setup
+- Ads use no ad identifier until you tap Allow on iPhone and iPad
+- Security and stability fixes
+
+### v3.35.0
+- Report an AI wallpaper or a photo result if it looks wrong or harmful: tap the flag on the result
+- The action buttons on AI results now fit on small screens and with large text
+- Security and stability fixes
+
+### v3.34.0
+- A profile link you are fixing now stays when you change its link type
+- The hint for a link that needs a fix now shows right under Save
+- On iPhone and iPad, Prism asks about tracking at the right time
+- Ads are not personalized until you allow tracking on iPhone and iPad
+- Security and stability fixes
+
+### v3.33.0
+- A new Creator stats page: one main number for this week, last week or the last 4 weeks, with a chart you can tap
+- Tap a bar or a tile on Creator stats to see the exact numbers
+- Add to folder is now one sheet: check the folders you want, then tap Done
+- Make a new folder in the same sheet. It shows first and is already checked
+- Creator stats has a new Creator fund row
+- Security and stability fixes
+
+### v3.32.0
+- For you learns faster from what you like, share and save to folders
+- "Show less like this" now stays strong, even after many likes
+- For you shows one wall from each light and dark pair
+- More like this now follows your taste as well as the wall you opened
+- Security and stability fixes
+
 ### v3.31.0
 - Restyle a photo in one of 13 AI styles with Photo to wallpaper
 - During a coin event, a rewarded ad pays double or triple coins. Rewards shows when the next event starts

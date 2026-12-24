@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -52,7 +54,10 @@ class _WeeklyChallengeCardState extends State<WeeklyChallengeCard> with WidgetsB
           compact: true,
           icon: Icons.emoji_events_rounded,
           label: context.l10n.challengeTitle,
-          onTap: () => context.router.push(WeeklyChallengeRoute(challengeId: challenge.id)),
+          onTap: () {
+            unawaited(analytics.track(ChallengeActionEvent(action: 'card_tapped', challengeId: challenge.id)));
+            context.router.push(WeeklyChallengeRoute(challengeId: challenge.id));
+          },
         ),
       );
     },

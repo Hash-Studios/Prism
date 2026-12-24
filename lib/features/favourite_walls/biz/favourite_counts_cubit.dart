@@ -17,6 +17,7 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
   static const _maxEntries = 512;
   final _expires = <String, DateTime>{};
   final _pending = <String>{};
+  final _forced = <String>{};
   final _inFlight = <String>{};
   final _refreshIds = <String>{};
   Timer? _batchTimer;
@@ -29,15 +30,50 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     final id = prismStatsId(rawId);
     if (id == null) return;
     if (_inFlight.contains(id)) {
-      if (force) _pending.add(id);
+      if (force) {
+        _pending.add(id);
+        _forced.add(id);
+      }
       return;
     }
     if (!force && (_expires[id]?.isAfter(_now()) ?? false)) return;
     _pending.add(id);
+    if (force) _forced.add(id);
     if (!_fetching) _batchTimer ??= Timer(Duration.zero, _flush);
   }
 
-  /// The image write ACK precedes aggregation. Refetch twice, without inventing a local global delta.
+  /// Optimistically updates the cached favourite count for [rawId] by [delta] at 0ms,
+  /// clamping at 0. Only adjusts entries already present in state so unknown totals stay unknown
+  /// until fetched; server refreshes overwrite with authoritative totals.
+  void applyOptimisticFavouriteDelta(String rawId, int delta) {
+    if (isClosed || delta == 0) return;
+    final id = prismStatsId(rawId);
+    if (id == null) return;
+    final PrismWallpaperStats? current = state[id];
+    if (current == null) return;
+    final int nextFavourites = current.favourites + delta < 0 ? 0 : current.favourites + delta;
+    if (nextFavourites == current.favourites) return;
+    final next = Map<String, PrismWallpaperStats>.of(state)
+      ..[id] = PrismWallpaperStats(favourites: nextFavourites, views: current.views, comments: current.comments);
+    emit(Map.unmodifiable(next));
+  }
+
+  /// Optimistically updates the cached comment count for [rawId] by [delta] at 0ms,
+  /// clamping at 0.
+  void applyOptimisticCommentDelta(String rawId, int delta) {
+    if (isClosed || delta == 0) return;
+    final id = prismStatsId(rawId);
+    if (id == null) return;
+    final PrismWallpaperStats? current = state[id];
+    if (current == null) return;
+    final int nextComments = current.comments + delta < 0 ? 0 : current.comments + delta;
+    if (nextComments == current.comments) return;
+    final next = Map<String, PrismWallpaperStats>.of(state)
+      ..[id] = PrismWallpaperStats(favourites: current.favourites, views: current.views, comments: nextComments);
+    emit(Map.unmodifiable(next));
+  }
+
+  /// The image write ACK precedes aggregation. Refetch twice (2 s and 8 s) so the authoritative count reconciles.
   void refreshAfterChange(String rawId) {
     final id = prismStatsId(rawId);
     if (isClosed || id == null) return;
@@ -65,9 +101,12 @@ class FavouriteCountsCubit extends Cubit<Map<String, PrismWallpaperStats>> {
     _fetching = true;
     final ids = _pending.take(30).toSet();
     _pending.removeAll(ids);
+    // Remove every forced id in this batch; `any` would stop at the first and leak the rest.
+    final bool forceRefresh = _forced.intersection(ids).isNotEmpty;
+    _forced.removeAll(ids);
     _inFlight.addAll(ids);
     try {
-      final counts = await _repository.fetch(ids);
+      final counts = await _repository.fetch(ids, forceRefresh: forceRefresh);
       if (isClosed) return;
       final next = Map<String, PrismWallpaperStats>.of(state)..addAll(counts);
       for (final id in ids) {

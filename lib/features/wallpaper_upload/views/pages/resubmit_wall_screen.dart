@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -37,10 +40,12 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
   final formKey = GlobalKey<SubmissionMetadataFormState>();
   SubmissionMetadata? metadata;
   bool picking = false;
+  bool _trackedLoadResult = false;
 
   @override
   void initState() {
     super.initState();
+    unawaited(analytics.track(ResubmitWallActionEvent(action: 'opened', wallDocId: widget.rejectedDocId)));
     if (widget.cubit == null) cubit.load(widget.rejectedDocId);
   }
 
@@ -56,7 +61,14 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
     setState(() => picking = true);
     try {
       final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-      if (mounted && picked != null && app_state.prismUser.id == cubit.uid) cubit.chooseImage(File(picked.path));
+      if (mounted && picked != null && app_state.prismUser.id == cubit.uid) {
+        unawaited(
+          analytics.track(
+            ResubmitWallActionEvent(action: 'image_replaced', imageState: 'replaced', wallDocId: widget.rejectedDocId),
+          ),
+        );
+        cubit.chooseImage(File(picked.path));
+      }
     } catch (_) {
       if (mounted) toasts.error(context.l10n.wallResubmitUnavailable);
     } finally {
@@ -69,6 +81,7 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
     if (formKey.currentState?.flush() == false) return;
     FocusScope.of(context).unfocus();
     final seed = preparation.seed;
+    unawaited(analytics.track(ResubmitWallActionEvent(action: 'continued', wallDocId: seed.rejectedDocId)));
     context.router.push(
       UploadWallRoute(
         image: preparation.original!,
@@ -86,6 +99,23 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
     bloc: cubit,
     builder: (context, state) {
       final preparation = state.preparation;
+      if (!state.loading && !_trackedLoadResult) {
+        _trackedLoadResult = true;
+        if (state.failed || preparation == null) {
+          unawaited(analytics.track(ResubmitWallActionEvent(action: 'load_failed', wallDocId: widget.rejectedDocId)));
+        } else {
+          final String imageState = preparation.original != null
+              ? 'kept'
+              : preparation.unsupportedSource
+              ? 'unsupported'
+              : 'missing';
+          unawaited(
+            analytics.track(
+              ResubmitWallActionEvent(action: 'loaded', imageState: imageState, wallDocId: widget.rejectedDocId),
+            ),
+          );
+        }
+      }
       return PrismPage(
         title: context.l10n.wallResubmitTitle,
         bottomBar: preparation?.original == null
@@ -98,7 +128,11 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
                 kind: GlintStateKind.error,
                 title: context.l10n.wallResubmitUnavailable,
                 actionLabel: context.l10n.wallpaperTryAgain,
-                onAction: () => cubit.load(widget.rejectedDocId),
+                onAction: () {
+                  _trackedLoadResult = false;
+                  unawaited(analytics.track(ResubmitWallActionEvent(action: 'retry', wallDocId: widget.rejectedDocId)));
+                  cubit.load(widget.rejectedDocId);
+                },
               )
             : SingleChildScrollView(
                 padding: const EdgeInsets.all(PrismSpace.page),

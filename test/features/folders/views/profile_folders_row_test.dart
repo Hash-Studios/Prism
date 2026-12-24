@@ -199,7 +199,7 @@ void main() {
 
     expect(find.text('Night Owl'), findsOneWidget);
     expect(tester.getSize(find.byType(ProfileFoldersRow)).height, height);
-    verify(() => router.push(FolderRoute(folderId: 'a'))).called(1);
+    verify(() => router.push(FolderRoute(folderId: 'a', source: 'profile'))).called(1);
     semantics.dispose();
   });
 

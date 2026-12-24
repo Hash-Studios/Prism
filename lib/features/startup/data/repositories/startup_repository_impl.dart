@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
@@ -8,11 +9,16 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/monitoring/field_diagnostics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/personalization/ranking_rules.dart';
+import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/notifications/notifications.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
+import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
+import 'package:Prism/features/coin_packs/domain/coin_packs_flag.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
@@ -28,10 +34,14 @@ const Duration remoteConfigFetchBudget = Duration(seconds: 3);
 /// A successful fetch newer than this is fresh enough that the splash does not wait for the next one.
 const Duration remoteConfigFreshFor = Duration(hours: 24);
 
-/// Applies cached values at once, then waits at most [fetchBudget] for fresh ones. A slow fetch keeps running and
-/// activates on its own. Splash never waits on the network for long, and not at all when the last fetch is fresh.
+/// Release builds throttle Remote Config fetches to once per 12 hours.
+const Duration remoteConfigReleaseMinimumFetchInterval = Duration(hours: 12);
+
+/// Applies cached values at once and always starts a background fetch; the SDK's minimum fetch interval decides
+/// whether it touches the network. The splash skips the wait while the last fetch is fresh. Otherwise it waits at most
+/// [fetchBudget] for fresh values; a slow fetch keeps running and activates on its own.
 @visibleForTesting
-Future<void> prepareRemoteConfig(
+Future<RemoteConfigStatusValue> prepareRemoteConfig(
   FirebaseRemoteConfig remoteConfig, {
   required bool release,
   Duration fetchBudget = remoteConfigFetchBudget,
@@ -40,7 +50,7 @@ Future<void> prepareRemoteConfig(
   await remoteConfig.setConfigSettings(
     RemoteConfigSettings(
       fetchTimeout: remoteConfigFetchBudget,
-      minimumFetchInterval: release ? const Duration(hours: 1) : Duration.zero,
+      minimumFetchInterval: release ? remoteConfigReleaseMinimumFetchInterval : Duration.zero,
     ),
   );
   await remoteConfig.setDefaults(<String, dynamic>{
@@ -66,6 +76,10 @@ Future<void> prepareRemoteConfig(
     AdExperimentConfig.remoteConfigKey: '{}',
     iosShortcutLinkRemoteConfigKey: '',
     FieldDiagnostics.sampleRateKey: FieldDiagnostics.defaultSampleRate,
+    RankingRules.remoteConfigKey: RankingRules.defaultEnabled,
+    CreatorWallsFlag.remoteConfigKey: CreatorWallsFlag.defaultEnabled,
+    CoinPacksFlag.remoteConfigKey: CoinPacksFlag.defaultEnabled,
+    MetaAdsFlag.remoteConfigKey: MetaAdsFlag.defaultEnabled,
   });
   try {
     await remoteConfig.activate();
@@ -73,17 +87,24 @@ Future<void> prepareRemoteConfig(
     logger.w('Remote Config activate failed; using defaults.', tag: 'StartupRepository', error: error);
   }
   FieldDiagnostics.configureSampling(remoteConfig.getDouble(FieldDiagnostics.sampleRateKey));
-  final Future<bool> fetch = remoteConfig.fetchAndActivate();
-  unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
   final bool fresh =
       remoteConfig.lastFetchStatus == RemoteConfigFetchStatus.success &&
       now().difference(remoteConfig.lastFetchTime) < remoteConfigFreshFor;
-  if (fresh) return;
+  final Future<bool> fetch = remoteConfig.fetchAndActivate();
+  unawaited(fetch.then<void>((_) {}, onError: (Object _) {}));
+  HomeFit.notifyOnActivation(fetch);
+  MetaAdsFlag.notifyOnActivation(fetch);
+  if (fresh) return RemoteConfigStatusValue.fresh;
   try {
     await fetch.timeout(fetchBudget);
+    return RemoteConfigStatusValue.fetched;
+  } on TimeoutException catch (error) {
+    logger.w('Remote Config fetch timed out; using cached values.', tag: 'StartupRepository', error: error);
+    return RemoteConfigStatusValue.timeout;
   } catch (error) {
     // Offline, throttled or slow: keep the defaults and last activated values instead of failing startup.
     logger.w('Remote Config fetch failed; using cached values.', tag: 'StartupRepository', error: error);
+    return RemoteConfigStatusValue.fetchFailed;
   }
 }
 
@@ -101,6 +122,9 @@ class StartupRepositoryImpl implements StartupRepository {
   // which happens in the background after runApp(). Injecting it here would cause
   // the DI factory to call Firebase.instance before Firebase is ready.
   // Instead, it is accessed lazily inside bootstrap() after awaiting FirebaseInit.readyFuture.
+
+  static bool? lastFirebaseReady;
+  static RemoteConfigStatusValue? lastRemoteConfigStatus;
 
   StartupConfigEntity? _currentConfig;
 
@@ -121,6 +145,7 @@ class StartupRepositoryImpl implements StartupRepository {
   Future<Result<StartupConfigEntity>> bootstrap() async {
     // Wait for Firebase (started in background from main()) before touching RemoteConfig.
     final bool firebaseReady = await FirebaseInit.waitUntilReady();
+    lastFirebaseReady = firebaseReady;
 
     final FirebaseRemoteConfig? remoteConfig = firebaseReady ? FirebaseInit.remoteConfigIfInitialized : null;
 
@@ -138,17 +163,20 @@ class StartupRepositoryImpl implements StartupRepository {
     try {
       if (remoteConfig != null) {
         try {
-          await PerformanceProbe.measure(
+          lastRemoteConfigStatus = await PerformanceProbe.measure(
             'startup',
             'remote_config',
             () => prepareRemoteConfig(remoteConfig, release: kReleaseMode).timeout(remoteConfigFetchBudget),
           );
         } on TimeoutException {
+          lastRemoteConfigStatus = RemoteConfigStatusValue.timeout;
           logger.w('Remote Config preparation timed out; using locally activated values.', tag: 'StartupRepository');
         } catch (error) {
+          lastRemoteConfigStatus = RemoteConfigStatusValue.fetchFailed;
           logger.w('Remote Config preparation failed; using local defaults.', tag: 'StartupRepository', error: error);
         }
       } else {
+        lastRemoteConfigStatus = RemoteConfigStatusValue.fetchFailed;
         logger.w('Firebase not ready; using hardcoded default config values.', tag: 'StartupRepository');
       }
 

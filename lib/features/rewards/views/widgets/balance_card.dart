@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -6,6 +10,7 @@ import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism/prism_row.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
@@ -44,11 +49,23 @@ class BalanceCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: PrismSpace.sm),
+          if (CoinPacksFlag.available) ...<Widget>[
+            PrismButton(
+              label: context.l10n.coinPacksBuyCoins,
+              variant: PrismButtonVariant.tonal,
+              onPressed: () {
+                unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'balance_card', cta: 'buy_coins')));
+                showCoinPacksSheet(context, source: 'wallet');
+              },
+            ),
+            const SizedBox(height: PrismSpace.sm),
+          ],
           Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
           PrismRow(
             title: context.l10n.economyCoinsWhatYouCanDo,
             onTap: () {
               PrismHaptics.tap();
+              unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'balance_card', cta: 'see_uses')));
               onSeeUses();
             },
             padding: const EdgeInsets.symmetric(vertical: PrismSpace.sm),
@@ -61,11 +78,14 @@ class BalanceCard extends StatelessWidget {
                   label: context.l10n.economySeePro,
                   variant: PrismButtonVariant.ghost,
                   size: PrismButtonSize.compact,
-                  onPressed: () => PaywallOrchestrator.instance.presentOrRequireSignIn(
-                    context,
-                    placement: PaywallPlacement.mainUpsell,
-                    source: 'rewards_balance_card',
-                  ),
+                  onPressed: () {
+                    unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'balance_card', cta: 'see_pro')));
+                    PaywallOrchestrator.instance.presentOrRequireSignIn(
+                      context,
+                      placement: PaywallPlacement.mainUpsell,
+                      source: 'rewards_balance_card',
+                    );
+                  },
                 ),
               ],
             ),

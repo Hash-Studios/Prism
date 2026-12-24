@@ -111,6 +111,18 @@ abstract class AppLocalizations {
   /// **'Ad'**
   String get economyAd;
 
+  /// Name of the Pixel Artist badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel Artist'**
+  String get economyBadgePixelArtist;
+
+  /// Description of the Pixel Artist badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Place a pixel on Prism Place'**
+  String get economyBadgePixelArtistDescription;
+
   /// Offer for the currently quoted rewarded ad amount.
   ///
   /// In en, this message translates to:
@@ -218,6 +230,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unable to update the pin. Check your connection and try again.'**
   String get favouritePinFailed;
+
+  /// One-line feature hint, shown once next to the control it names.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to add your pixel to this week\'s shared canvas.'**
+  String get hintPrismPlace;
+
+  /// Push notification title when the Prism Place wall is ready.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place is a wallpaper now'**
+  String get notifPushPlaceWallReadyTitle;
+
+  /// Push notification body when the Prism Place wall is ready.
+  ///
+  /// In en, this message translates to:
+  /// **'{contributors} people drew it one pixel at a time. Find your pixels.'**
+  String notifPushPlaceWallReadyBody(int contributors);
+
+  /// Title of the Prism Place feature.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place'**
+  String get placeTitle;
+
+  /// Subtitle on the Prism Place card on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw with everyone, one pixel at a time. On Monday it becomes a wallpaper.'**
+  String get placeHomeSubtitle;
+
+  /// Button that places the picked pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Place pixel'**
+  String get placePlacePixel;
+
+  /// Cooldown label showing when the next pixel can be placed.
+  ///
+  /// In en, this message translates to:
+  /// **'Next pixel in {time}'**
+  String placeNextPixelIn(String time);
+
+  /// Hint shown on the canvas until the user picks a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the canvas to pick a pixel'**
+  String get placePickPixel;
+
+  /// Screen reader label for one colour in the palette.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour {index}'**
+  String placeColourSemantics(int index);
+
+  /// Screen reader label for the shared pixel canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared pixel canvas. Pinch to zoom, drag to move, tap to pick a pixel.'**
+  String get placeCanvasSemantics;
+
+  /// Button label for signed out users on Prism Place.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to place pixels'**
+  String get placeSignInToDraw;
+
+  /// Message when a pixel is refused because the timer has not ended.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for the timer to end, then place your next pixel.'**
+  String get placeRefusedCooldown;
+
+  /// Message when a new account is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'New accounts can place pixels after one day.'**
+  String get placeRefusedTooNew;
+
+  /// Message when a banned user is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t place pixels on Prism Place.'**
+  String get placeRefusedBanned;
+
+  /// Message when the canvas is closed.
+  ///
+  /// In en, this message translates to:
+  /// **'This canvas is closed.'**
+  String get placeRefusedClosed;
+
+  /// Message when Prism Place is switched off remotely.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Place is off right now.'**
+  String get placeRefusedDisabled;
+
+  /// Message when a guest is refused a pixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with a verified account to place pixels.'**
+  String get placeRefusedGuest;
+
+  /// Message when placing a pixel fails for a network or server reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t place your pixel. Check your connection and try again.'**
+  String get placeFailed;
+
+  /// Message when a placement got no answer, so it is unknown whether the pixel was placed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t confirm your pixel. Check the canvas.'**
+  String get placeUnconfirmed;
+
+  /// Message when the Prism Place canvas fails to load.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load Prism Place'**
+  String get placeLoadFailed;
+
+  /// Label showing how long until the canvas ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends in {time}'**
+  String placeEndsIn(String time);
+
+  /// Title of the finished weekly canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'This week\'s Prism Place'**
+  String get placeFinalTitle;
+
+  /// Credit line under the finished canvas: how many people placed how many pixels.
+  ///
+  /// In en, this message translates to:
+  /// **'{contributors, plural, =1{1 person placed {placements} pixels} other{{contributors} people placed {placements} pixels}}'**
+  String placeCredits(int contributors, int placements);
+
+  /// Button that highlights the user pixels in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'Find my pixels'**
+  String get placeFindMine;
+
+  /// Button that clears the highlight of the user pixels.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all pixels'**
+  String get placeShowAll;
+
+  /// Message when none of the user pixels are in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'None of your pixels are in the final wall.'**
+  String get placeNoneOfMine;
+
+  /// Count of the user pixels that are in the final wall.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 of your pixels is in the wall} other{{count} of your pixels are in the wall}}'**
+  String placeMineCount(int count);
+
+  /// Menu item that reports the canvas.
+  ///
+  /// In en, this message translates to:
+  /// **'Report this canvas'**
+  String get placeReport;
+
+  /// Title of the moderator roll back sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back an area'**
+  String get placeRollbackTitle;
+
+  /// Explains what rolling back an area does.
+  ///
+  /// In en, this message translates to:
+  /// **'Puts the pixels in the selected area back to how they were.'**
+  String get placeRollbackBody;
+
+  /// Hint to select an area on the canvas for roll back.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag on the canvas to select an area'**
+  String get placeRollbackSelect;
+
+  /// Time option in the roll back sheet, in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours, plural, =1{1 hour ago} other{{hours} hours ago}}'**
+  String placeRollbackHoursAgo(int hours);
+
+  /// Button that starts the roll back.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back'**
+  String get placeRollbackAction;
+
+  /// Message after a roll back, with the number of pixels changed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No pixels changed} =1{Rolled back 1 pixel} other{Rolled back {count} pixels}}'**
+  String placeRollbackDone(int count);
+
+  /// Message when a roll back fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t roll back this area. Try again.'**
+  String get placeRollbackFailed;
 
   /// Hint in the favourites search field. It also tells how many favourites there are.
   ///
@@ -3549,6 +3771,18 @@ abstract class AppLocalizations {
   /// **'Copied to clipboard. Paste elsewhere to analyze.'**
   String get adminTelemetryCopied;
 
+  /// No description provided for @adminTelemetryDisabledRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Telemetry disabled in release builds'**
+  String get adminTelemetryDisabledRelease;
+
+  /// No description provided for @adminTelemetryDisabledReleaseBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.'**
+  String get adminTelemetryDisabledReleaseBody;
+
   /// No description provided for @adminTelemetryReadError.
   ///
   /// In en, this message translates to:
@@ -4664,6 +4898,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter a valid {kind} link.'**
   String coreEditKindLinkInvalid(String kind);
+
+  /// Shown under Save when a profile link of another type is not valid. kind is the link type name, for example Telegram.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix your {kind} link to save.'**
+  String coreEditFixLink(String kind);
 
   /// No description provided for @coreEditLinkInvalid.
   ///
@@ -17269,7 +17509,7 @@ abstract class AppLocalizations {
   /// **'Save to folder'**
   String get foldersSaveToFolder;
 
-  /// Action on the toast shown after a wallpaper is favourited. Opens the folder picker.
+  /// Title of the folder picker sheet, and the action on the toast shown after a wallpaper is favourited.
   ///
   /// In en, this message translates to:
   /// **'Add to folder'**
@@ -17293,23 +17533,47 @@ abstract class AppLocalizations {
   /// **'Create'**
   String get foldersCreate;
 
-  /// Tooltip of the icon button that adds the typed folder name.
+  /// Button on the New folder page that creates the folder.
   ///
   /// In en, this message translates to:
   /// **'Create folder'**
   String get foldersCreateFolder;
 
-  /// Tag on a suggested folder name when the user has no folders yet.
+  /// Row in the Add to folder sheet that opens the New folder page.
   ///
   /// In en, this message translates to:
-  /// **'Suggested'**
-  String get foldersSuggested;
+  /// **'Create new folder'**
+  String get foldersCreateNewFolder;
 
-  /// Tag on a folder row that is created when the user taps Done.
+  /// Subtitle under Create new folder in the Add to folder sheet.
   ///
   /// In en, this message translates to:
-  /// **'New'**
-  String get foldersNewTag;
+  /// **'Organise your saves'**
+  String get foldersCreateNewFolderSubtitle;
+
+  /// Help line on the New folder page of the Add to folder sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Make a folder for your walls. You can edit it later.'**
+  String get foldersNewFolderHelp;
+
+  /// Short line in the Add to folder sheet when the user has no folders.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no folders yet.'**
+  String get foldersPickerEmpty;
+
+  /// Error under the name field when creating a folder fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create the folder. Try again.'**
+  String get foldersCreateFailed;
+
+  /// Tooltip of the button that clears the folder name field.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear name'**
+  String get foldersClearName;
 
   /// Number of wallpapers in a folder.
   ///
@@ -17448,18 +17712,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'More options'**
   String get foldersMoreOptions;
-
-  /// Suggested folder name for wallpapers to use on the lock screen.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock screen'**
-  String get foldersSuggestionLockScreen;
-
-  /// Suggested folder name for wallpapers to use on the home screen.
-  ///
-  /// In en, this message translates to:
-  /// **'Home screen'**
-  String get foldersSuggestionHomeScreen;
 
   /// Home mood name for soft, pastel wallpapers.
   ///
@@ -20242,19 +20494,19 @@ abstract class AppLocalizations {
   /// Creator dashboard: statsWeekNote
   ///
   /// In en, this message translates to:
-  /// **'This week so far compared with last week. Weeks start on Monday, UTC.'**
+  /// **'Weeks start on Monday, UTC. This week is not over yet, so it can look low next to last week.'**
   String get statsWeekNote;
 
   /// Creator dashboard: statsHistoryNote
   ///
   /// In en, this message translates to:
-  /// **'Eight weeks, oldest first. A dash means unavailable history. Tracking can begin partway through a week, so recorded weeks may be partial. The current week is incomplete.'**
+  /// **'The chart shows eight weeks, oldest first. A short grey mark means history is unavailable. Tracking can begin partway through a week, so recorded weeks may be partial.'**
   String get statsHistoryNote;
 
   /// Creator dashboard: statsTopWalls
   ///
   /// In en, this message translates to:
-  /// **'Top walls this week'**
+  /// **'Top walls'**
   String get statsTopWalls;
 
   /// Creator dashboard: statsUntitled
@@ -20287,29 +20539,11 @@ abstract class AppLocalizations {
   /// **'See how your walls did in {week}.'**
   String statsWeeklyBody(String week);
 
-  /// Creator dashboard: statsWallValue
-  ///
-  /// In en, this message translates to:
-  /// **'{metric}: {value} this week'**
-  String statsWallValue(String metric, String value);
-
-  /// Creator dashboard: statsComparison
-  ///
-  /// In en, this message translates to:
-  /// **'{current} this week · {previous} last week'**
-  String statsComparison(String current, String previous);
-
   /// Creator dashboard: statsTotal
   ///
   /// In en, this message translates to:
   /// **'Total: {value}'**
   String statsTotal(String value);
-
-  /// Creator dashboard: statsChange
-  ///
-  /// In en, this message translates to:
-  /// **'{value} compared with last week'**
-  String statsChange(String value);
 
   /// Creator dashboard: statsUpdated
   ///
@@ -20323,11 +20557,89 @@ abstract class AppLocalizations {
   /// **'Week of {date}: {value}'**
   String statsChartWeek(String date, String value);
 
-  /// Creator dashboard: statsChartSummary
+  /// Creator dashboard: statsPeriodThisWeek
   ///
   /// In en, this message translates to:
-  /// **'{metric}, eight weeks. {summary}'**
-  String statsChartSummary(String metric, String summary);
+  /// **'This week'**
+  String get statsPeriodThisWeek;
+
+  /// Creator dashboard: statsPeriodLastWeek
+  ///
+  /// In en, this message translates to:
+  /// **'Last week'**
+  String get statsPeriodLastWeek;
+
+  /// Creator dashboard: statsPeriodFourWeeks
+  ///
+  /// In en, this message translates to:
+  /// **'4 weeks'**
+  String get statsPeriodFourWeeks;
+
+  /// Creator dashboard: statsVsLastWeek
+  ///
+  /// In en, this message translates to:
+  /// **'{change} vs last week'**
+  String statsVsLastWeek(String change);
+
+  /// Creator dashboard: statsVsWeekBefore
+  ///
+  /// In en, this message translates to:
+  /// **'{change} vs the week before'**
+  String statsVsWeekBefore(String change);
+
+  /// Creator dashboard: statsVsFourWeeksBefore
+  ///
+  /// In en, this message translates to:
+  /// **'{change} vs the 4 weeks before'**
+  String statsVsFourWeeksBefore(String change);
+
+  /// Creator dashboard: statsNoChange
+  ///
+  /// In en, this message translates to:
+  /// **'No change'**
+  String get statsNoChange;
+
+  /// Creator dashboard: statsNoComparison
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough history to compare'**
+  String get statsNoComparison;
+
+  /// Creator dashboard: statsChartHint
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a bar to read its week.'**
+  String get statsChartHint;
+
+  /// Creator dashboard: statsChartEmpty
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing recorded in these eight weeks yet.'**
+  String get statsChartEmpty;
+
+  /// Creator dashboard: statsChartEmptyHint
+  ///
+  /// In en, this message translates to:
+  /// **'Share a wall from its page to get it seen.'**
+  String get statsChartEmptyHint;
+
+  /// Creator dashboard: statsShowAllWalls
+  ///
+  /// In en, this message translates to:
+  /// **'Show all {count} walls'**
+  String statsShowAllWalls(String count);
+
+  /// Creator dashboard: statsShowFewerWalls
+  ///
+  /// In en, this message translates to:
+  /// **'Show fewer'**
+  String get statsShowFewerWalls;
+
+  /// Creator dashboard: statsAboutTitle
+  ///
+  /// In en, this message translates to:
+  /// **'About these numbers'**
+  String get statsAboutTitle;
 
   /// Headline of the iOS Shortcuts guide.
   ///
@@ -24745,6 +25057,132 @@ abstract class AppLocalizations {
   /// **'Couldn\'t apply the fix. Try again.'**
   String get readabilityApplyFailed;
 
+  /// Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons.
+  ///
+  /// In en, this message translates to:
+  /// **'Fits your Home Screen'**
+  String get homeFitTitle;
+
+  /// Intro text on the Home Screen fit sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a screenshot of your Home Screen. Prism finds your icons and widgets, then shows walls whose busy parts land in the empty spaces first.'**
+  String get homeFitIntro;
+
+  /// Privacy note on the Home Screen fit sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.'**
+  String get homeFitPrivacy;
+
+  /// Button that opens the photo picker to choose a Home Screen screenshot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick screenshot'**
+  String get homeFitPick;
+
+  /// Button to choose a different Home Screen screenshot.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick another'**
+  String get homeFitPickAgain;
+
+  /// Help text under the detected grid. Each tap cycles the square through empty, icon and widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a square to fix it: empty, icon or widget.'**
+  String get homeFitFixHint;
+
+  /// Button that saves the Home Screen grid.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get homeFitSave;
+
+  /// Short toast after the grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Screen saved'**
+  String get homeFitSaved;
+
+  /// Button that deletes the saved grid from this phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget my Home Screen'**
+  String get homeFitForget;
+
+  /// Error when the picked image cannot be decoded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read that image. Try another screenshot.'**
+  String get homeFitReadError;
+
+  /// Sort option in the feed settings and search filters: puts walls that suit the user's icons first.
+  ///
+  /// In en, this message translates to:
+  /// **'Fits my Home Screen'**
+  String get homeFitSort;
+
+  /// Subtitle under the feed sort switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls that suit your icons come first'**
+  String get homeFitSortSubtitle;
+
+  /// Row in the feed settings that opens the Home Screen fit sheet when no grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your Home Screen'**
+  String get homeFitSetUp;
+
+  /// Row in the feed settings that opens the Home Screen fit sheet when a grid is saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Change your Home Screen'**
+  String get homeFitChange;
+
+  /// Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.
+  ///
+  /// In en, this message translates to:
+  /// **'{score}% fit'**
+  String homeFitBadge(int score);
+
+  /// Tooltip and screen reader label for the fit badge.
+  ///
+  /// In en, this message translates to:
+  /// **'How well this wall suits your Home Screen icons'**
+  String get homeFitBadgeTooltip;
+
+  /// Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall.
+  ///
+  /// In en, this message translates to:
+  /// **'My icons'**
+  String get homeFitMyIcons;
+
+  /// Screen reader name of an empty square in the Home Screen grid.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty'**
+  String get homeFitCellEmpty;
+
+  /// Screen reader name of a square with an app icon.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get homeFitCellIcon;
+
+  /// Screen reader name of a square covered by a widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Widget'**
+  String get homeFitCellWidget;
+
+  /// Screen reader label of one square in the Home Screen grid. Tapping changes it.
+  ///
+  /// In en, this message translates to:
+  /// **'Row {row}, column {column}: {kind}'**
+  String homeFitCellLabel(int row, int column, String kind);
+
   /// Settings switch that turns readability tips on or off.
   ///
   /// In en, this message translates to:
@@ -25068,6 +25506,432 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{action} · {multiplier}x event'**
   String coreCoinEventGeneric(String action, int multiplier);
+
+  /// Creator fund section title on the creator stats page.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator fund'**
+  String get creatorFundTitle;
+
+  /// Explains how the weekly Creator fund share is calculated.
+  ///
+  /// In en, this message translates to:
+  /// **'Each week, a pool of Prism Coins is shared among creators. Your share depends on how many people save, set, download, remix, and add your walls to folders.'**
+  String get creatorFundAbout;
+
+  /// Creator fund: coins earned last week.
+  ///
+  /// In en, this message translates to:
+  /// **'{coins, plural, =1{You earned 1 coin last week} other{You earned {coins} coins last week}}'**
+  String creatorFundPaid(int coins);
+
+  /// Creator fund: the user's share of the fund as a percentage.
+  ///
+  /// In en, this message translates to:
+  /// **'That is {share} of the fund.'**
+  String creatorFundShare(String share);
+
+  /// Creator fund is not running this week.
+  ///
+  /// In en, this message translates to:
+  /// **'The Creator fund is not running right now.'**
+  String get creatorFundOff;
+
+  /// Creator fund: the fund is on, but last week's results are not ready yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Results for each week come out on Monday.'**
+  String get creatorFundPending;
+
+  /// Creator fund not qualified: no engagement last week.
+  ///
+  /// In en, this message translates to:
+  /// **'No one engaged with your walls last week.'**
+  String get creatorFundNoActivity;
+
+  /// Creator fund not qualified: too few people engaged.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Last week, 1 person engaged with your walls. You need at least {min} to qualify.} other{Last week, {count} people engaged with your walls. You need at least {min} to qualify.}}'**
+  String creatorFundFewUsers(int count, int min);
+
+  /// Creator fund not qualified: share below the minimum payout.
+  ///
+  /// In en, this message translates to:
+  /// **'{min, plural, =1{Your share last week was less than the minimum payout of 1 coin.} other{Your share last week was less than the minimum payout of {min} coins.}}'**
+  String creatorFundSmallShare(int min);
+
+  /// Creator fund not qualified: a wall was held for moderation review.
+  ///
+  /// In en, this message translates to:
+  /// **'Last week does not count, because reports held one of your walls for review.'**
+  String get creatorFundModeration;
+
+  /// Creator fund not qualified: team account.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism team accounts are not part of the Creator fund.'**
+  String get creatorFundTeam;
+
+  /// Creator fund failed to load.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to load the Creator fund. Check your connection and try again.'**
+  String get creatorFundError;
+
+  /// Coin history label for a Creator fund payout.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator fund'**
+  String get coreCoinCreatorFund;
+
+  /// Push notification title for a Creator fund payout.
+  ///
+  /// In en, this message translates to:
+  /// **'{coins, plural, =1{You earned 1 coin from the Creator fund} other{You earned {coins} coins from the Creator fund}}'**
+  String notifPushCreatorFundPaidTitle(int coins);
+
+  /// Push notification body for a Creator fund payout.
+  ///
+  /// In en, this message translates to:
+  /// **'See your share in Creator stats.'**
+  String get notifPushCreatorFundPaidBody;
+
+  /// No description provided for @creatorWallPriceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sell this wall'**
+  String get creatorWallPriceTitle;
+
+  /// No description provided for @creatorWallPriceHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Buyers pay once and keep the full-quality original. You get 70% of the coins.'**
+  String get creatorWallPriceHelp;
+
+  /// No description provided for @creatorWallPriceFree.
+  ///
+  /// In en, this message translates to:
+  /// **'Free'**
+  String get creatorWallPriceFree;
+
+  /// No description provided for @creatorWallPriceOption.
+  ///
+  /// In en, this message translates to:
+  /// **'{price} coins'**
+  String creatorWallPriceOption(int price);
+
+  /// No description provided for @creatorWallPriceSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Price saved'**
+  String get creatorWallPriceSaved;
+
+  /// No description provided for @creatorWallPriceRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'This wall is free now'**
+  String get creatorWallPriceRemoved;
+
+  /// No description provided for @creatorWallPriceFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the price. Try again.'**
+  String get creatorWallPriceFailed;
+
+  /// No description provided for @creatorWallPriceIneligible.
+  ///
+  /// In en, this message translates to:
+  /// **'You can sell walls when your email is verified, your account is 7 days old, and you have an approved wall.'**
+  String get creatorWallPriceIneligible;
+
+  /// No description provided for @creatorWallPriceNotOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Only your own original uploads can be sold.'**
+  String get creatorWallPriceNotOriginal;
+
+  /// No description provided for @creatorWallChipSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium wall, {price, plural, =1{1 coin} other{{price} coins}}'**
+  String creatorWallChipSemantics(int price);
+
+  /// No description provided for @creatorWallUnlockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock this wall'**
+  String get creatorWallUnlockTitle;
+
+  /// No description provided for @creatorWallUnlockMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Get the full-quality original. It is yours forever, on every device. {creatorName} gets 70% of the coins.'**
+  String creatorWallUnlockMessage(String creatorName);
+
+  /// No description provided for @creatorWallUnlockButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock for {price, plural, =1{1 coin} other{{price} coins}}'**
+  String creatorWallUnlockButton(int price);
+
+  /// No description provided for @creatorWallBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance: {balance, plural, =1{1 coin} other{{balance} coins}}'**
+  String creatorWallBalance(int balance);
+
+  /// No description provided for @creatorWallShortBy.
+  ///
+  /// In en, this message translates to:
+  /// **'You need {amount, plural, =1{1 more coin} other{{amount} more coins}}.'**
+  String creatorWallShortBy(int amount);
+
+  /// No description provided for @creatorWallGetCoins.
+  ///
+  /// In en, this message translates to:
+  /// **'Get coins'**
+  String get creatorWallGetCoins;
+
+  /// No description provided for @creatorWallUnlockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocked'**
+  String get creatorWallUnlockedTitle;
+
+  /// No description provided for @creatorWallUnlockedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The original is yours. Download or set it any time.'**
+  String get creatorWallUnlockedMessage;
+
+  /// No description provided for @creatorWallUnlockedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocked'**
+  String get creatorWallUnlockedBadge;
+
+  /// No description provided for @creatorWallDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get creatorWallDone;
+
+  /// No description provided for @creatorWallPriceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The price changed to {price, plural, =1{1 coin} other{{price} coins}}. Check it and try again.'**
+  String creatorWallPriceChanged(int price);
+
+  /// No description provided for @creatorWallDailyLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You reached today\'s unlock limit. Try again tomorrow.'**
+  String get creatorWallDailyLimit;
+
+  /// No description provided for @creatorWallPairLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You unlocked 3 walls from {creatorName} today. Try again tomorrow.'**
+  String creatorWallPairLimit(String creatorName);
+
+  /// No description provided for @creatorWallCreatorLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'{creatorName} reached today\'s sales limit. Try again tomorrow.'**
+  String creatorWallCreatorLimit(String creatorName);
+
+  /// No description provided for @creatorWallBuyerTooNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account must be 7 days old to unlock walls.'**
+  String get creatorWallBuyerTooNew;
+
+  /// No description provided for @creatorWallBuyerIneligible.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify your email to unlock walls.'**
+  String get creatorWallBuyerIneligible;
+
+  /// No description provided for @creatorWallUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This wall is not for sale right now.'**
+  String get creatorWallUnavailable;
+
+  /// No description provided for @creatorWallUnlockFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not unlock the wall. You were not charged.'**
+  String get creatorWallUnlockFailed;
+
+  /// No description provided for @creatorWallNotEnoughCoins.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough coins.'**
+  String get creatorWallNotEnoughCoins;
+
+  /// No description provided for @creatorStatsSalesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sales'**
+  String get creatorStatsSalesTitle;
+
+  /// No description provided for @creatorStatsSalesUnlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocks'**
+  String get creatorStatsSalesUnlocks;
+
+  /// No description provided for @creatorStatsSalesCoins.
+  ///
+  /// In en, this message translates to:
+  /// **'Coins earned'**
+  String get creatorStatsSalesCoins;
+
+  /// No description provided for @creatorStatsSalesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No sales yet. Put a price on one of your walls to sell it.'**
+  String get creatorStatsSalesEmpty;
+
+  /// No description provided for @creatorStatsSalesWall.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 unlock} other{{count} unlocks}}, {coins, plural, =1{1 coin} other{{coins} coins}}'**
+  String creatorStatsSalesWall(int count, int coins);
+
+  /// No description provided for @coreCoinCreatorWallUnlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator wall'**
+  String get coreCoinCreatorWallUnlock;
+
+  /// No description provided for @coreCoinCreatorWallSale.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall sale'**
+  String get coreCoinCreatorWallSale;
+
+  /// No description provided for @coreCoinCreatorWallRefund.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator wall refund'**
+  String get coreCoinCreatorWallRefund;
+
+  /// No description provided for @coreCoinCreatorWallSaleReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall sale reversed'**
+  String get coreCoinCreatorWallSaleReversal;
+
+  /// Title of the sheet that sells coin packs.
+  ///
+  /// In en, this message translates to:
+  /// **'Get coins'**
+  String get coinPacksTitle;
+
+  /// Short line under the coin pack sheet title.
+  ///
+  /// In en, this message translates to:
+  /// **'Spend coins on downloads, AI wallpapers, Drops and tips.'**
+  String get coinPacksSubtitle;
+
+  /// Coins in one pack.
+  ///
+  /// In en, this message translates to:
+  /// **'{coins} coins'**
+  String coinPacksCoins(int coins);
+
+  /// Bonus coins a pack adds, as a percent.
+  ///
+  /// In en, this message translates to:
+  /// **'+{percent}% bonus'**
+  String coinPacksBonus(int percent);
+
+  /// Accessibility label of one pack row.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy {coins} coins for {price}'**
+  String coinPacksBuyLabel(int coins, String price);
+
+  /// The coin packs could not load.
+  ///
+  /// In en, this message translates to:
+  /// **'Coin packs did not load. Check your connection and try again.'**
+  String get coinPacksLoadFailed;
+
+  /// Button that loads the coin packs again.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get coinPacksRetry;
+
+  /// No coin packs are for sale now.
+  ///
+  /// In en, this message translates to:
+  /// **'No coin packs are for sale right now.'**
+  String get coinPacksEmpty;
+
+  /// The store purchase is in progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the store…'**
+  String get coinPacksPurchasing;
+
+  /// The server is checking the purchase and adding coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding your coins…'**
+  String get coinPacksVerifying;
+
+  /// Coins were added after a purchase.
+  ///
+  /// In en, this message translates to:
+  /// **'{coins} coins added. Your balance is {balance}.'**
+  String coinPacksSuccess(int coins, int balance);
+
+  /// The store has not confirmed the purchase yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Your purchase is pending. Your coins arrive when the store confirms it.'**
+  String get coinPacksPending;
+
+  /// Coins could not be added for a purchase.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not add coins for this purchase. If the store charged you, contact support in Settings.'**
+  String get coinPacksFailed;
+
+  /// Button that closes the coin pack sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get coinPacksDone;
+
+  /// Button that opens the coin pack sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy coins'**
+  String get coinPacksBuyCoins;
+
+  /// Link from the coin pack sheet to the free ways to earn coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Earn coins for free in Rewards'**
+  String get coinPacksEarnInRewards;
+
+  /// Coin history label for a bought coin pack.
+  ///
+  /// In en, this message translates to:
+  /// **'Coin pack'**
+  String get coreCoinCoinPack;
+
+  /// Coin history label for a refunded coin pack.
+  ///
+  /// In en, this message translates to:
+  /// **'Coin pack refund'**
+  String get coreCoinCoinPackRefund;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

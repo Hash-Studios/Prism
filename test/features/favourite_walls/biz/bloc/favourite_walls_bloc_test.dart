@@ -212,14 +212,22 @@ void main() {
   });
 
   group('clear all', () {
-    test('fetches first, then removes what the server holds', () async {
+    test('optimistically empties items at 0ms without refetching and clears all loaded keys', () async {
       when(
         () => fetchUseCase(any()),
       ).thenAnswer((_) async => Result.success(<FavouriteWallEntity>[prismFav('a'), prismFav('from_other_device')]));
+      final Completer<Result<bool>> pendingClear = Completer<Result<bool>>();
+      when(() => clearUseCase(any())).thenAnswer((_) => pendingClear.future);
       final bloc = build()..add(const FavouriteWallsEvent.started(userId: 'user_1'));
       await bloc.stream.firstWhere((state) => state.status == LoadStatus.success);
+      clearInteractions(fetchUseCase);
 
       bloc.add(const FavouriteWallsEvent.clearRequested(operationId: 1));
+      await bloc.stream.firstWhere((state) => state.items.isEmpty);
+      expect(bloc.state.items, isEmpty, reason: 'items clear optimistically before clearUseCase completes');
+      verifyNever(() => fetchUseCase(any()));
+
+      pendingClear.complete(Result.success(true));
       await bloc.stream.firstWhere((state) => state.completedOperationId == 1);
 
       final ClearFavouriteWallsParams params =
@@ -229,16 +237,20 @@ void main() {
       await bloc.close();
     });
 
-    test('a failed fetch aborts with a failure and never clears', () async {
+    test('a failed clear rolls back all cleared items and reports failure', () async {
+      final Completer<Result<bool>> pendingClear = Completer<Result<bool>>();
+      when(() => clearUseCase(any())).thenAnswer((_) => pendingClear.future);
       final bloc = build()..add(const FavouriteWallsEvent.started(userId: 'user_1'));
       await bloc.stream.firstWhere((state) => state.status == LoadStatus.success);
-      when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
 
       bloc.add(const FavouriteWallsEvent.clearRequested(operationId: 1));
+      await bloc.stream.firstWhere((state) => state.items.isEmpty);
+
+      pendingClear.complete(Result.error(const ServerFailure('permission-denied')));
       await bloc.stream.firstWhere((state) => state.completedOperationId == 1);
 
       expect(bloc.state.actionStatus, ActionStatus.failure);
-      verifyNever(() => clearUseCase(any()));
+      expect(bloc.state.items.map((wall) => wall.id), <String>['w1']);
       await bloc.close();
     });
   });

@@ -1177,6 +1177,18 @@ void main() {
           downloaded.hasAcquired(link: 'full_tint-00ff00.png', id: 'prism-1', source: WallpaperSource.prism),
           isFalse,
         );
+        final Directory retainedDir = Directory('${directory.path}/retained');
+        await waitForRealIo(
+          tester,
+          () =>
+              retainedDir.existsSync() &&
+              retainedDir.listSync(recursive: true).any((e) => e is File && e.path.endsWith('.json')),
+          reason: 'background original retention manifest write',
+        );
+        for (int i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump(const Duration(milliseconds: 10));
+        }
         final File? retained = await tester.runAsync<File?>(
           () => OfflineAssetStore.instance.lookup('https://img.test/full.jpg'),
         );

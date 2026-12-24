@@ -27,6 +27,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- The Meta SDK adds this for Privacy Sandbox custom audiences (retargeting). Prism uses Meta only for attribution. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE"
+        tools:node="remove" />
 
     <queries>
         <package android:name="com.instagram.android" />
@@ -181,6 +185,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -332,6 +337,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -453,6 +459,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -574,6 +581,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -695,6 +703,7 @@
                 <data android:path="/folders" />
                 <data android:path="/editors-choice" />
                 <data android:path="/wrapped" />
+                <data android:path="/place" />
                 <data android:path="/followers" />
                 <data android:path="/following" />
                 <data android:path="/admin-review" />
@@ -765,6 +774,32 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-4649644680694757~6175744196" />
+        <!-- Meta App Events. Off until Dart turns it on (Remote Config meta_ads_enabled plus consent). See docs/features/meta-ads-attribution.md. -->
+        <meta-data
+            android:name="com.facebook.sdk.ApplicationId"
+            android:value="@string/facebook_app_id" />
+        <meta-data
+            android:name="com.facebook.sdk.ClientToken"
+            android:value="@string/facebook_client_token" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoInitEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogMetaDataEnabled"
+            android:value="false" />
+        <!-- The SDK starts itself at process start through this provider. Without it, it starts only when Dart calls initializeSdk().
+             facebook-core declares it, but the plugin keeps facebook-core off the app classpath, so lint cannot see the class. -->
+        <provider
+            android:name="com.facebook.internal.FacebookInitProvider"
+            android:authorities="${applicationId}.FacebookInitProvider"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

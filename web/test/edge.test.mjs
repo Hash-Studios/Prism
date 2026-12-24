@@ -226,3 +226,95 @@ test('documentation index describes unsupported agent authentication', async () 
   assert.match(index, /agent authentication is not supported/i);
   assert.doesNotMatch(index, /protected integration identity concepts/);
 });
+
+function createMemoryCache() {
+  const store = new Map();
+  return {
+    store,
+    cache: {
+      async match(req) {
+        const key = req instanceof Request ? req.url : String(req);
+        const entry = store.get(key);
+        return entry ? entry.clone() : undefined;
+      },
+      async put(req, res) {
+        const key = req instanceof Request ? req.url : String(req);
+        store.set(key, res.clone());
+      },
+    },
+  };
+}
+
+test('homepage caches html and md in 2-state caches.default and serves 304 on If-None-Match', async (t) => {
+  const previousCaches = globalThis.caches;
+  const { store, cache } = createMemoryCache();
+  globalThis.caches = { default: cache };
+  t.after(() => { globalThis.caches = previousCaches; });
+
+  const { binding, calls } = assets({
+    '/': new Response('<html>home</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    '/index.md': new Response('# Prism home', { headers: { 'Content-Type': 'text/plain', Vary: 'Accept-Encoding' } }),
+  });
+
+  // First HTML request populates html cache slot and emits ETag
+  const html1 = await worker.fetch(request('/', { 'User-Agent': 'Chrome/1' }), { ASSETS: binding });
+  assert.equal(html1.status, 200);
+  const htmlEtag = html1.headers.get('ETag');
+  assert.match(htmlEtag ?? '', /^W\/"[0-9a-f]{16}"$/);
+  assert.equal(html1.headers.get('Vary'), 'Accept, User-Agent');
+  assert.match(html1.headers.get('Link') ?? '', /<\/sitemap\.xml>; rel="sitemap"/);
+  assert.equal(await html1.text(), '<html>home</html>');
+  assert.deepEqual(calls, ['/']);
+
+  // Second HTML request with different UA hits caches.default without calling ASSETS again
+  const html2 = await worker.fetch(request('/', { 'User-Agent': 'Safari/2' }), { ASSETS: binding });
+  assert.equal(html2.status, 200);
+  assert.equal(html2.headers.get('ETag'), htmlEtag);
+  assert.equal(html2.headers.get('Vary'), 'Accept, User-Agent');
+  assert.equal(await html2.text(), '<html>home</html>');
+  assert.deepEqual(calls, ['/']);
+
+  // Matching If-None-Match returns 304 with empty body and preserves ETag, Vary, Link
+  const html304 = await worker.fetch(request('/', { 'User-Agent': 'Firefox/3', 'If-None-Match': htmlEtag }), { ASSETS: binding });
+  assert.equal(html304.status, 304);
+  assert.equal(await html304.text(), '');
+  assert.equal(html304.headers.get('ETag'), htmlEtag);
+  assert.equal(html304.headers.get('Vary'), 'Accept, User-Agent');
+  assert.match(html304.headers.get('Link') ?? '', /<\/sitemap\.xml>; rel="sitemap"/);
+  assert.deepEqual(calls, ['/']);
+
+  // Markdown request uses the separate md slot
+  const md1 = await worker.fetch(request('/', { 'User-Agent': 'GPTBot/1.0' }), { ASSETS: binding });
+  assert.equal(md1.status, 200);
+  const mdEtag = md1.headers.get('ETag');
+  assert.notEqual(mdEtag, htmlEtag);
+  assert.match(md1.headers.get('Vary') ?? '', /Accept-Encoding/i);
+  assert.match(md1.headers.get('Vary') ?? '', /Accept/i);
+  assert.match(md1.headers.get('Vary') ?? '', /User-Agent/i);
+  assert.equal(await md1.text(), '# Prism home');
+  assert.deepEqual(calls, ['/', '/index.md']);
+
+  // Second markdown request via Accept header hits the same md slot (no extra ASSETS call)
+  const md2 = await worker.fetch(request('/', { Accept: 'text/markdown', 'User-Agent': 'curl/8' }), { ASSETS: binding });
+  assert.equal(md2.status, 200);
+  assert.equal(md2.headers.get('ETag'), mdEtag);
+  assert.match(md2.headers.get('Vary') ?? '', /Accept-Encoding/i);
+  assert.equal(await md2.text(), '# Prism home');
+  assert.deepEqual(calls, ['/', '/index.md']);
+
+  // Matching If-None-Match on markdown returns 304
+  const md304 = await worker.fetch(request('/', { Accept: 'text/markdown', 'If-None-Match': mdEtag }), { ASSETS: binding });
+  assert.equal(md304.status, 304);
+  assert.equal(await md304.text(), '');
+
+  // Mismatched If-None-Match returns 200 with full body
+  const mdMiss = await worker.fetch(request('/', { Accept: 'text/markdown', 'If-None-Match': 'W/"0000000000000000"' }), { ASSETS: binding });
+  assert.equal(mdMiss.status, 200);
+  assert.equal(await mdMiss.text(), '# Prism home');
+
+  // Only 2 cache keys exist (html and md); agent mode is never cached
+  assert.equal(store.size, 2);
+  const agent = await worker.fetch(request('/?mode=agent'), { ASSETS: binding });
+  assert.equal(agent.headers.get('Cache-Control'), 'no-store');
+  assert.equal(store.size, 2);
+});

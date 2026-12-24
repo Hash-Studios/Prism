@@ -43,46 +43,159 @@ class WallMoodFields {
 }
 
 /// The moods of a wall, in the order of the server's `MOODS`. Unknown mood ids are skipped.
-List<WallMood> wallMoodsOf(WallMoodFields wall) => <WallMood>[
-  for (final Map<String, Object?> rule in _rules)
-    if (WallMood.parse(rule['id']) case final WallMood mood when _matches(rule, wall)) mood,
-];
-
-final List<Map<String, Object?>> _rules = (jsonDecode(wallMoodRulesJson) as List<Object?>).cast<Map<String, Object?>>();
-
-List<String>? _list(Map<String, Object?> rule, String key) => (rule[key] as List<Object?>?)?.cast<String>();
-
-/// A Dart copy of `matchesMood` in functions/src/wallMoods.ts. True when the wall satisfies every field the rule sets.
-bool _matches(Map<String, Object?> rule, WallMoodFields wall) {
+List<WallMood> wallMoodsOf(WallMoodFields wall) {
   final List<String> colors = wall.colors;
-  final List<String> tags = wall.tags.map((tag) => tag.trim().toLowerCase()).toList();
-  final List<String> labels = wall.visionLabels.map((label) => label.toLowerCase()).toList();
+  final List<String> tags = wall.tags.isEmpty
+      ? const <String>[]
+      : <String>[for (final String tag in wall.tags) tag.trim().toLowerCase()];
+  final List<String> labels = wall.visionLabels.isEmpty
+      ? const <String>[]
+      : <String>[for (final String label in wall.visionLabels) label.toLowerCase()];
   final List<String> collections = <String>[
-    ...wall.collections.map((c) => c.trim().toLowerCase()),
+    for (final String c in wall.collections) c.trim().toLowerCase(),
     wall.category.toLowerCase(),
   ];
-  final List<String>? anyTag = _list(rule, 'anyTag');
-  if (anyTag != null && !tags.any(anyTag.contains)) return false;
-  final List<String>? firstColour = _list(rule, 'firstColour');
-  if (firstColour != null && (colors.isEmpty || !firstColour.contains(colors.first))) return false;
-  final List<String>? onlyColours = _list(rule, 'onlyColours');
-  if (onlyColours != null && !colors.every(onlyColours.contains)) return false;
-  final int? maxColours = rule['maxColours'] as int?;
-  if (maxColours != null && colors.length > maxColours) return false;
-  if (rule['minColoursFrom'] case {'colours': final List<Object?> colours, 'count': final int count}) {
-    if (colors.where(colours.contains).length < count) return false;
+  final String spatialTier = wall.spatialTier;
+  final String depthTier = wall.depthTier;
+  return <WallMood>[
+    for (final _CompiledMoodRule rule in _compiledRules)
+      if (rule.matches(
+        colors: colors,
+        tags: tags,
+        labels: labels,
+        collections: collections,
+        spatialTier: spatialTier,
+        depthTier: depthTier,
+      ))
+        rule.mood,
+  ];
+}
+
+final List<_CompiledMoodRule> _compiledRules = _compileRules();
+
+List<_CompiledMoodRule> _compileRules() {
+  final List<Object?> rawRules = jsonDecode(wallMoodRulesJson) as List<Object?>;
+  final List<_CompiledMoodRule> out = <_CompiledMoodRule>[];
+  for (final Object? entry in rawRules) {
+    if (entry is! Map<String, Object?>) continue;
+    final WallMood? mood = WallMood.parse(entry['id']);
+    if (mood == null) continue;
+    Set<String>? stringSet(String key) {
+      final Object? raw = entry[key];
+      if (raw is! List<Object?>) return null;
+      return <String>{for (final Object? item in raw) item! as String};
+    }
+
+    Set<String>? minColours;
+    int? minCount;
+    if (entry['minColoursFrom'] case {'colours': final List<Object?> colours, 'count': final int count}) {
+      minColours = <String>{for (final Object? item in colours) item! as String};
+      minCount = count;
+    }
+    out.add(
+      _CompiledMoodRule(
+        mood: mood,
+        anyTag: stringSet('anyTag'),
+        firstColour: stringSet('firstColour'),
+        onlyColours: stringSet('onlyColours'),
+        maxColours: entry['maxColours'] as int?,
+        minColoursFromColours: minColours,
+        minColoursFromCount: minCount,
+        noColours: stringSet('noColours'),
+        anyLabel: stringSet('anyLabel'),
+        noLabel: stringSet('noLabel'),
+        anyCollection: stringSet('anyCollection'),
+        spatialTiers: stringSet('spatialTiers'),
+        depthTiers: stringSet('depthTiers'),
+      ),
+    );
   }
-  final List<String>? noColours = _list(rule, 'noColours');
-  if (noColours != null && colors.any(noColours.contains)) return false;
-  final List<String>? anyLabel = _list(rule, 'anyLabel');
-  if (anyLabel != null && !labels.any(anyLabel.contains)) return false;
-  final List<String>? noLabel = _list(rule, 'noLabel');
-  if (noLabel != null && labels.any(noLabel.contains)) return false;
-  final List<String>? anyCollection = _list(rule, 'anyCollection');
-  if (anyCollection != null && !collections.any(anyCollection.contains)) return false;
-  final List<String>? spatialTiers = _list(rule, 'spatialTiers');
-  if (spatialTiers != null && !spatialTiers.contains(wall.spatialTier)) return false;
-  final List<String>? depthTiers = _list(rule, 'depthTiers');
-  if (depthTiers != null && !depthTiers.contains(wall.depthTier)) return false;
-  return true;
+  return List<_CompiledMoodRule>.unmodifiable(out);
+}
+
+/// Precompiled mood matcher with [Set] fields — a Dart copy of `matchesMood` in `functions/src/wallMoods.ts`.
+class _CompiledMoodRule {
+  const _CompiledMoodRule({
+    required this.mood,
+    this.anyTag,
+    this.firstColour,
+    this.onlyColours,
+    this.maxColours,
+    this.minColoursFromColours,
+    this.minColoursFromCount,
+    this.noColours,
+    this.anyLabel,
+    this.noLabel,
+    this.anyCollection,
+    this.spatialTiers,
+    this.depthTiers,
+  });
+
+  final WallMood mood;
+  final Set<String>? anyTag;
+  final Set<String>? firstColour;
+  final Set<String>? onlyColours;
+  final int? maxColours;
+  final Set<String>? minColoursFromColours;
+  final int? minColoursFromCount;
+  final Set<String>? noColours;
+  final Set<String>? anyLabel;
+  final Set<String>? noLabel;
+  final Set<String>? anyCollection;
+  final Set<String>? spatialTiers;
+  final Set<String>? depthTiers;
+
+  bool matches({
+    required List<String> colors,
+    required List<String> tags,
+    required List<String> labels,
+    required List<String> collections,
+    required String spatialTier,
+    required String depthTier,
+  }) {
+    final Set<String>? anyTagSet = anyTag;
+    if (anyTagSet != null && !_anyIn(tags, anyTagSet)) return false;
+    final Set<String>? firstColourSet = firstColour;
+    if (firstColourSet != null && (colors.isEmpty || !firstColourSet.contains(colors.first))) return false;
+    final Set<String>? onlyColoursSet = onlyColours;
+    if (onlyColoursSet != null && !_everyIn(colors, onlyColoursSet)) return false;
+    final int? maxC = maxColours;
+    if (maxC != null && colors.length > maxC) return false;
+    final Set<String>? minColoursSet = minColoursFromColours;
+    final int? minCount = minColoursFromCount;
+    if (minColoursSet != null && minCount != null) {
+      int matched = 0;
+      for (final String color in colors) {
+        if (minColoursSet.contains(color)) matched++;
+      }
+      if (matched < minCount) return false;
+    }
+    final Set<String>? noColoursSet = noColours;
+    if (noColoursSet != null && _anyIn(colors, noColoursSet)) return false;
+    final Set<String>? anyLabelSet = anyLabel;
+    if (anyLabelSet != null && !_anyIn(labels, anyLabelSet)) return false;
+    final Set<String>? noLabelSet = noLabel;
+    if (noLabelSet != null && _anyIn(labels, noLabelSet)) return false;
+    final Set<String>? anyCollectionSet = anyCollection;
+    if (anyCollectionSet != null && !_anyIn(collections, anyCollectionSet)) return false;
+    final Set<String>? spatialSet = spatialTiers;
+    if (spatialSet != null && !spatialSet.contains(spatialTier)) return false;
+    final Set<String>? depthSet = depthTiers;
+    if (depthSet != null && !depthSet.contains(depthTier)) return false;
+    return true;
+  }
+
+  static bool _anyIn(List<String> values, Set<String> target) {
+    for (final String value in values) {
+      if (target.contains(value)) return true;
+    }
+    return false;
+  }
+
+  static bool _everyIn(List<String> values, Set<String> target) {
+    for (final String value in values) {
+      if (!target.contains(value)) return false;
+    }
+    return true;
+  }
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/user_blocks/user_block_actions.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -19,9 +21,17 @@ class BlockedUserProfileShell extends StatefulWidget {
 class _BlockedUserProfileShellState extends State<BlockedUserProfileShell> {
   bool _unblocking = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(const UserBlockActionEvent(action: 'blocked_profile_viewed', source: 'blocked_profile_shell')),
+    );
+  }
+
   Future<void> _unblock() async {
     setState(() => _unblocking = true);
-    await unblockUserWithFeedback(context, widget.targetUserId);
+    await unblockUserWithFeedback(context, widget.targetUserId, source: 'blocked_profile_shell');
     // On success the profile stream swaps this shell out, so only reset when it is still here.
     if (mounted) setState(() => _unblocking = false);
   }

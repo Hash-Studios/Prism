@@ -127,7 +127,7 @@ void main() {
   });
 
   test('manual refresh racing readiness wins without a duplicate request', () async {
-    when(() => fetch(any())).thenAnswer((_) async {
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
       calls++;
       return calls == 1
           ? TrendingFetch.error(const ServerFailure('not ready'), retryAfterInitialization: initialization.future)
@@ -144,7 +144,7 @@ void main() {
 
   test('manual request already in flight cancels the queued startup retry', () async {
     final manual = Completer<TrendingFetch>();
-    when(() => fetch(any())).thenAnswer((_) {
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) {
       calls++;
       return calls == 1
           ? Future.value(
@@ -167,7 +167,7 @@ void main() {
   test('manual refresh after automatic retry starts wins over its late response', () async {
     final automatic = Completer<TrendingFetch>();
     final manual = Completer<TrendingFetch>();
-    when(() => fetch(any())).thenAnswer((_) {
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) {
       calls++;
       if (calls == 1) {
         return Future.value(
@@ -285,7 +285,7 @@ void main() {
           emittedWalls.add(state.walls.map((wall) => wall.id).toList());
         });
         addTearDown(subscription.cancel);
-        when(() => fetch(any())).thenAnswer((_) {
+        when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) {
           calls++;
           if (automaticRetry && calls == 1) {
             return Future.value(
@@ -350,7 +350,7 @@ void main() {
     });
     addTearDown(subscription.cancel);
     when(() => fetch.readCached()).thenAnswer((_) => cached.future);
-    when(() => fetch(any())).thenAnswer((_) async {
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
       calls++;
       return TrendingFetch.success(<PrismWallpaper>[_wall(calls == 1 ? 'old-fresh' : 'current-owner')]);
     });

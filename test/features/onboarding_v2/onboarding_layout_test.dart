@@ -1,4 +1,5 @@
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f1_interests_page.dart';
@@ -161,7 +162,7 @@ void main() {
     testWidgets('an empty interests list offers Try again and Skip instead of a spinner', (tester) async {
       await pumpPage(tester, const F1InterestsPage(), stateWith());
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PrismSpinner), findsNothing);
       await tester.tap(find.text('Try again'));
       verify(() => bloc.add(const OnboardingV2Event.loadRetried())).called(1);
       expect(find.text('Skip'), findsOneWidget);
@@ -170,7 +171,7 @@ void main() {
     testWidgets('a list that is still loading shows the spinner', (tester) async {
       await pumpPage(tester, const F1InterestsPage(), stateWith(loadStatus: LoadStatus.loading));
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(PrismSpinner), findsOneWidget);
       expect(find.text('Try again'), findsNothing);
     });
 

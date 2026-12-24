@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
@@ -60,12 +61,23 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
   final Uri? _link = iosShortcutLink();
   String? _rotationId;
   bool _rotationLoaded = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     unawaited(ensureFoldersLoaded(context));
     unawaited(_loadRotation());
+  }
+
+  @override
+  void dispose() {
+    unawaited(analytics.track(IosShortcutsActionEvent(action: 'dwell', durationMs: _dwell.finish())));
+    _dwell.dispose();
+    super.dispose();
   }
 
   Future<void> _loadRotation() async {
@@ -101,7 +113,11 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
   Future<void> _change() async {
     final String ownerId = app_state.prismUser.id;
     final FolderEntity? picked = await pickFolder(context, _rotationId);
-    if (picked == null || !mounted || app_state.prismUser.id != ownerId) return;
+    if (picked == null) {
+      unawaited(analytics.track(const IosShortcutsActionEvent(action: 'folder_picker_cancelled')));
+      return;
+    }
+    if (!mounted || app_state.prismUser.id != ownerId) return;
     await ShortcutsFoldersStore.setRotationFolder(picked.id);
     unawaited(
       analytics.track(IosRotationFolderSetEvent(source: 'guide', itemCountBucket: folderCountBucket(picked.itemCount))),
@@ -111,6 +127,7 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
 
   Future<void> _stop() async {
     await ShortcutsFoldersStore.setRotationFolder(null);
+    unawaited(analytics.track(const IosShortcutsActionEvent(action: 'rotation_stopped')));
     if (mounted) setState(() => _rotationId = null);
   }
 

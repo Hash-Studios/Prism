@@ -14,7 +14,7 @@ void main() {
   testWidgets('PrismButton blocks taps and shows a spinner while loading', (tester) async {
     int taps = 0;
     await tester.pumpWidget(_host(PrismButton(label: 'Save', loading: true, onPressed: () => taps++)));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(PrismSpinner), findsOneWidget);
     expect(find.text('Save'), findsNothing);
     await tester.tap(find.byType(PrismButton));
     expect(taps, 0);

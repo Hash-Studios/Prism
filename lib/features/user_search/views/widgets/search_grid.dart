@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -51,6 +52,8 @@ class SearchGrid extends StatefulWidget {
     this.trackInitialResults = true,
     this.footer,
     this.fromPhoto = false,
+    this.onResultClicked,
+    this.clock,
   });
 
   final String query;
@@ -64,11 +67,18 @@ class SearchGrid extends StatefulWidget {
   final String? searchId;
   final bool trackInitialResults;
 
-  /// Shown under the results, above the bottom bar clearance.
-  final Widget? footer;
+  /// Shown under the results, above the bottom bar clearance. Gets the number of results in the grid, which a refresh
+  /// can change.
+  final Widget Function(int resultCount)? footer;
 
   /// The results are for a picked photo, so an opened result also sends [PhotoSearchResultOpenedEvent].
   final bool fromPhoto;
+
+  /// Notifies the host screen when a user clicks a search result (for session zero-click abandonment metrics).
+  final VoidCallback? onResultClicked;
+
+  /// Optional clock override for deterministic `time_to_click_ms` tests.
+  final DateTime Function()? clock;
 
   @override
   State<SearchGrid> createState() => _SearchGridState();
@@ -83,13 +93,45 @@ class _SearchGridState extends State<SearchGrid> {
   int _currentPage = 1;
   int _loadGeneration = 0;
   late WallpaperImpressionSession _impressions = WallpaperImpressionSession(requestId: widget.searchId);
+  final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
+  late DateTime _resultsShownAt;
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
   bool get _showAi =>
       !getIt.isRegistered<SettingsLocalDataSource>() || AiContentFilter.showsAi(getIt<SettingsLocalDataSource>());
-  // Drop repeated source/ID pairs, matching Home and More like this.
-  List<FeedItemEntity> get _visibleResults => distinctWalls(AiContentFilter.filterFeedItems(_results, showAi: _showAi));
-  List<FeedItemEntity> get _visiblePrismResults =>
-      AiContentFilter.filterFeedItems(widget.prismResults, showAi: _showAi);
+
+  List<FeedItemEntity>? _cachedVisibleResults;
+  List<FeedItemEntity>? _cachedVisiblePrismResults;
+  List<FeedItemEntity>? _cachedResultsSource;
+  List<FeedItemEntity>? _cachedPrismSource;
+  bool? _cachedShowAi;
+
+  void _ensureVisibleCache() {
+    final bool showAi = _showAi;
+    if (_cachedVisibleResults == null || !identical(_cachedResultsSource, _results) || _cachedShowAi != showAi) {
+      _cachedResultsSource = _results;
+      // Drop repeated source/ID pairs, matching Home and More like this.
+      _cachedVisibleResults = distinctWalls(AiContentFilter.filterFeedItems(_results, showAi: showAi));
+    }
+    if (_cachedVisiblePrismResults == null ||
+        !identical(_cachedPrismSource, widget.prismResults) ||
+        _cachedShowAi != showAi) {
+      _cachedPrismSource = widget.prismResults;
+      _cachedVisiblePrismResults = AiContentFilter.filterFeedItems(widget.prismResults, showAi: showAi);
+    }
+    _cachedShowAi = showAi;
+  }
+
+  List<FeedItemEntity> get _visibleResults {
+    _ensureVisibleCache();
+    return _cachedVisibleResults!;
+  }
+
+  List<FeedItemEntity> get _visiblePrismResults {
+    _ensureVisibleCache();
+    return _cachedVisiblePrismResults!;
+  }
 
   bool get _hasExternalResults => !widget.isLocal && widget.provider != SearchProviderValue.prism;
 
@@ -97,7 +139,7 @@ class _SearchGridState extends State<SearchGrid> {
 
   int get _resultCount => _visibleResults.length + _visiblePrismResults.length;
 
-  void _trackResultsLoaded({required int page, required EventResultValue result, String? reason}) {
+  void _trackResultsLoaded({required int page, required EventResultValue result, String? reason, int? durationMs}) {
     analytics.track(
       SearchResultsLoadedEvent(
         provider: widget.provider,
@@ -107,6 +149,9 @@ class _SearchGridState extends State<SearchGrid> {
         result: result,
         searchId: widget.searchId,
         reason: reason,
+        durationMs: durationMs,
+        isLocal: widget.isLocal,
+        fromPhoto: widget.fromPhoto,
       ),
     );
   }
@@ -147,10 +192,17 @@ class _SearchGridState extends State<SearchGrid> {
         searchId: widget.searchId,
       ),
     );
+    final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final more = await _search.fetchPage(widget.provider, widget.query, refresh: false, filters: widget.filters);
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
       if (!mounted || generation != _loadGeneration) {
-        _trackResultsLoaded(page: nextPage, result: EventResultValue.cancelled, reason: 'superseded');
+        _trackResultsLoaded(
+          page: nextPage,
+          result: EventResultValue.cancelled,
+          reason: 'superseded',
+          durationMs: durationMs,
+        );
         return;
       }
       setState(() {
@@ -159,17 +211,23 @@ class _SearchGridState extends State<SearchGrid> {
         _hasMore = more.isNotEmpty;
       });
       _prefetch(more);
-      _trackResultsLoaded(page: nextPage, result: _loadedResult);
+      _trackResultsLoaded(page: nextPage, result: _loadedResult, durationMs: durationMs);
     } catch (error, stackTrace) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
       if (!mounted || generation != _loadGeneration) {
-        _trackResultsLoaded(page: nextPage, result: EventResultValue.cancelled, reason: 'superseded');
+        _trackResultsLoaded(
+          page: nextPage,
+          result: EventResultValue.cancelled,
+          reason: 'superseded',
+          durationMs: durationMs,
+        );
         return;
       }
       logger.e('Failed to load search results page.', error: error, stackTrace: stackTrace);
       if (mounted && generation == _loadGeneration) {
         setState(() => _loadMoreFailed = true);
       }
-      _trackResultsLoaded(page: nextPage, result: EventResultValue.failure);
+      _trackResultsLoaded(page: nextPage, result: EventResultValue.failure, durationMs: durationMs);
     } finally {
       if (mounted && generation == _loadGeneration) {
         setState(() {
@@ -182,6 +240,7 @@ class _SearchGridState extends State<SearchGrid> {
   @override
   void initState() {
     super.initState();
+    _resultsShownAt = _now();
     personalizedFeedSettingsRevision.addListener(_onFeedSettingsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -191,7 +250,19 @@ class _SearchGridState extends State<SearchGrid> {
   }
 
   @override
+  void didUpdateWidget(SearchGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchId != widget.searchId ||
+        oldWidget.query != widget.query ||
+        !identical(oldWidget.initialResults, widget.initialResults) ||
+        !identical(oldWidget.prismResults, widget.prismResults)) {
+      _resultsShownAt = _now();
+    }
+  }
+
+  @override
   void dispose() {
+    cancelPendingTilePrefetches();
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
     super.dispose();
   }
@@ -200,10 +271,21 @@ class _SearchGridState extends State<SearchGrid> {
     if (!_hasExternalResults) {
       return;
     }
+    _scrollMilestoneTracker.reset();
+    unawaited(
+      analytics.track(
+        const FeedPullRefreshEvent(
+          surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+          sourceContext: 'search_results_refresh',
+        ),
+      ),
+    );
     final int generation = ++_loadGeneration;
     setState(() => seeMoreLoader = false);
+    final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final fresh = await _search.fetchPage(widget.provider, widget.query, refresh: true, filters: widget.filters);
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
       if (!mounted || generation != _loadGeneration) {
         return;
       }
@@ -211,19 +293,23 @@ class _SearchGridState extends State<SearchGrid> {
         if (fresh.isNotEmpty) {
           _results = fresh;
         }
+        _resultsShownAt = _now();
         _currentPage = 1;
         _hasMore = fresh.isNotEmpty;
         _loadMoreFailed = false;
       });
       if (fresh.isNotEmpty) _prefetch(fresh, firstScreen: true);
-      _trackResultsLoaded(page: 1, result: _loadedResult);
+      _trackResultsLoaded(page: 1, result: _loadedResult, durationMs: durationMs);
     } catch (error, stackTrace) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
       if (!mounted || generation != _loadGeneration) return;
       logger.e('Failed to refresh search results.', error: error, stackTrace: stackTrace);
       toasts.error(context.l10n.accountCouldNotRefreshSearch);
-      _trackResultsLoaded(page: 1, result: EventResultValue.failure);
+      _trackResultsLoaded(page: 1, result: EventResultValue.failure, durationMs: durationMs);
     }
   }
+
+  int get _timeToClickMs => _now().difference(_resultsShownAt).inMilliseconds.clamp(0, 86400000);
 
   void _trackPhotoResultOpened(SearchProviderValue provider, FeedItemEntity wallpaper, int index) {
     if (!widget.fromPhoto) return;
@@ -233,6 +319,8 @@ class _SearchGridState extends State<SearchGrid> {
   }
 
   void _openWallpaper(BuildContext grid, FeedItemEntity wallpaper, int index) {
+    final int timeToClickMs = _timeToClickMs;
+    widget.onResultClicked?.call();
     _trackPhotoResultOpened(widget.provider, wallpaper, index);
     analytics.track(
       SearchResultOpenedEvent(
@@ -242,6 +330,9 @@ class _SearchGridState extends State<SearchGrid> {
         index: index,
         queryLength: _queryLength,
         searchId: widget.searchId,
+        timeToClickMs: timeToClickMs,
+        section: 'main_grid',
+        fromPhoto: widget.fromPhoto,
       ),
     );
     context.router.push(
@@ -262,6 +353,8 @@ class _SearchGridState extends State<SearchGrid> {
   }
 
   void _openPrismWallpaper(BuildContext grid, FeedItemEntity wallpaper, int index, List<FeedItemEntity> results) {
+    final int timeToClickMs = _timeToClickMs;
+    widget.onResultClicked?.call();
     _trackPhotoResultOpened(SearchProviderValue.prism, wallpaper, index);
     analytics.track(
       SearchResultOpenedEvent(
@@ -271,6 +364,9 @@ class _SearchGridState extends State<SearchGrid> {
         index: index,
         queryLength: _queryLength,
         searchId: widget.searchId,
+        timeToClickMs: timeToClickMs,
+        section: 'from_prism_row',
+        fromPhoto: widget.fromPhoto,
       ),
     );
     context.router.push(
@@ -304,6 +400,21 @@ class _SearchGridState extends State<SearchGrid> {
         onNotification: (ScrollNotification scrollInfo) {
           // The "From Prism" row scrolls sideways inside this list. Only the results list asks for more.
           if (scrollInfo.depth != 0) return false;
+          _scrollMilestoneTracker.onScroll(
+            metrics: scrollInfo.metrics,
+            itemCount: _resultCount,
+            onMilestoneReached: (depth, {required int itemCount}) async {
+              await analytics.track(
+                ScrollMilestoneReachedEvent(
+                  surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                  listName: ScrollListNameValue.searchResultsGrid,
+                  depth: depth,
+                  sourceContext: 'search_results_scroll',
+                  itemCount: itemCount,
+                ),
+              );
+            },
+          );
           if (!_loadMoreFailed && isNearFeedEnd(scrollInfo.metrics)) {
             unawaited(_requestNextPage());
           }
@@ -386,10 +497,10 @@ class _SearchGridState extends State<SearchGrid> {
                 }, childCount: results.length + (showFooter ? 1 : 0)),
               ),
             ),
-            if (widget.footer case final Widget footer)
+            if (widget.footer case final Widget Function(int) footer)
               SliverPadding(
                 padding: const EdgeInsets.only(bottom: PrismSpace.bottomBarClearance),
-                sliver: SliverToBoxAdapter(child: footer),
+                sliver: SliverToBoxAdapter(child: footer(_results.length + widget.prismResults.length)),
               ),
           ],
         ),

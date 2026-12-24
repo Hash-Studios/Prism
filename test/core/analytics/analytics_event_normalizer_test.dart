@@ -37,6 +37,95 @@ void main() {
       expect(event.parameters.containsKey('null_value'), isFalse);
     });
 
+    test('strips query strings, fragments, and credentials from URL values', () {
+      final Map<String, Object> params = normalizer.normalizeParameters(<String, Object?>{
+        'r2_url': 'https://pub.r2.dev/walls/abc.jpg?X-Amz-Signature=secret123&X-Amz-Expires=60#preview',
+        'firebase_url': 'http://user:pass@storage.googleapis.com:8080/bucket/file.png?token=xyz',
+        'uri_object': Uri.parse('https://cdn.example.com/img.webp?sig=secret#top'),
+        'nested': <String, Object?>{'url': 'https://cdn.example.com/a.jpg?token=leak'},
+      });
+
+      expect(params['r2_url'], 'https://pub.r2.dev/walls/abc.jpg');
+      expect(params['firebase_url'], 'http://storage.googleapis.com:8080/bucket/file.png');
+      expect(params['uri_object'], 'https://cdn.example.com/img.webp');
+      expect(params['nested'], '{"url":"https://cdn.example.com/a.jpg"}');
+    });
+
+    test('redacts raw local device file paths while keeping app routes intact', () {
+      final Map<String, Object> params = normalizer.normalizeParameters(<String, Object?>{
+        'android_data': '/data/user/0/com.hash.prism/cache/wall.jpg',
+        'ios_var': '/var/mobile/Containers/Data/Application/UUID/tmp/wall.jpg',
+        'ios_private_var': '/private/var/mobile/Containers/Data/Application/UUID/wall.jpg',
+        'mac_users': '/Users/akshay/Documents/wall.jpg',
+        'android_storage': '/storage/emulated/0/Download/wall.jpg',
+        'file_uri': 'file:///Users/akshay/wall.jpg',
+        'content_uri': 'content://com.android.providers.media.documents/document/image%3A12',
+        'windows_path': r'C:\Users\akshay\wall.jpg',
+        'app_route': '/home/featured',
+        'users_route': '/users/profile',
+      });
+
+      expect(params['android_data'], 'local_file');
+      expect(params['ios_var'], 'local_file');
+      expect(params['ios_private_var'], 'local_file');
+      expect(params['mac_users'], 'local_file');
+      expect(params['android_storage'], 'local_file');
+      expect(params['file_uri'], 'local_file');
+      expect(params['content_uri'], 'local_file');
+      expect(params['windows_path'], 'local_file');
+      expect(params['app_route'], '/home/featured');
+      expect(params['users_route'], '/users/profile');
+    });
+
+    test('redacts quoted local paths that hold spaces up to their closing quote', () {
+      final Map<String, Object> params = normalizer.normalizeParameters(<String, Object?>{
+        'single': "open failed: '/Users/Jane Doe/wall.jpg', retry",
+        'double': 'open failed: "/storage/emulated/0/My Walls/a b.jpg"',
+        'apostrophe': "open failed: '/Users/Jane's Mac/wall.jpg'",
+        'possessive': "open failed: '/Users/Jane Doe/artists'-work.jpg'",
+        'before_extension': "open failed: '/Users/Jane Doe/artists'.jpg'.",
+        'closing_before_hyphen': "open failed: '/Users/Jane Doe/wall.jpg'- denied",
+        'closing_before_word': "open failed: '/Users/Jane Doe/wall.jpg'.Try again",
+        'windows': r"open failed: 'C:\Users\Jane Doe\wall.jpg'",
+        'route': "open failed: '/users/my profile'",
+        'nested': '''{error: "open failed: '/Users/Jane Doe/wall.jpg'"}''',
+        'question': "missing '/Users/Jane Doe/wall.jpg'?",
+        'accent': "missing '/Users/L'été Doe/wall.jpg'",
+      });
+
+      expect(params['single'], "open failed: 'local_file', retry");
+      expect(params['double'], 'open failed: "local_file"');
+      expect(params['apostrophe'], "open failed: 'local_file'");
+      expect(params['possessive'], "open failed: 'local_file'");
+      expect(params['before_extension'], "open failed: 'local_file'.");
+      expect(params['closing_before_hyphen'], "open failed: 'local_file'- denied");
+      expect(params['closing_before_word'], "open failed: 'local_file'.Try again");
+      expect(params['windows'], "open failed: 'local_file'");
+      expect(params['route'], "open failed: '/users/my profile'");
+      expect(params['nested'], '''{error: "open failed: 'local_file'"}''');
+      expect(params['question'], "missing 'local_file'?");
+      expect(params['accent'], "missing 'local_file'");
+    });
+
+    test('caps string and JSON-encoded values to maxStringLength', () {
+      final String longText = 'x' * 400;
+      final String longUrl = 'https://cdn.example.com/${'a' * 300}?token=secret';
+      final List<String> longList = List<String>.filled(40, 'wallpaper_tag');
+
+      final Map<String, Object> params = normalizer.normalizeParameters(<String, Object?>{
+        'long_text': longText,
+        'long_url': longUrl,
+        'long_list': longList,
+        'blank': ' ' * 400,
+      });
+
+      expect((params['long_text']! as String).length, AnalyticsEventNormalizer.maxStringLength);
+      expect((params['long_url']! as String).length, AnalyticsEventNormalizer.maxStringLength);
+      expect(params['long_url']! as String, isNot(contains('token')));
+      expect((params['long_list']! as String).length, AnalyticsEventNormalizer.maxStringLength);
+      expect((params['blank']! as String).length, AnalyticsEventNormalizer.maxStringLength);
+    });
+
     test('normalizes screen names', () {
       expect(normalizer.normalizeScreenName('/'), 'root');
       expect(normalizer.normalizeScreenName('/User/Profile'), 'user_profile');

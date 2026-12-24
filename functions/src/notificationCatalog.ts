@@ -1,6 +1,7 @@
 /** English notification copy is the compatibility fallback for old clients and unsupported locales. */
 export type NotificationCopy =
   | { kind: "creatorStatsWeekly"; week: string }
+  | { kind: "creatorFundPaid"; coins: number; week: string }
   | { kind: "challengeWinner"; theme: string }
   | { kind: "wallApprovedForArtist"; wallTitle: string }
   | { kind: "desktopVersionApproved"; wallTitle: string }
@@ -45,6 +46,7 @@ export type NotificationCopy =
   | { kind: "wallRequestFilled"; requestText: string }
   | { kind: "drawWinner" }
   | { kind: "wrappedReady"; year: number }
+  | { kind: "placeWallReady"; contributors: number }
   | { kind: "giftReceived"; senderName: string }
   | { kind: "tipReceived"; senderName: string; amount: number; wallTitle: string }
   | { kind: "tipsReceived"; tipCount: number; coins: number }
@@ -93,6 +95,11 @@ export function renderNotificationCopy(
   case "creatorStatsWeekly":
     return {kind: copy.kind, args: {week: copy.week}, title: "Your walls this week",
       body: `See how your walls did in ${copy.week}.`};
+  case "creatorFundPaid":
+    return {kind: copy.kind, args: {coins: copy.coins, week: copy.week},
+      title: copy.coins === 1 ? "You earned 1 coin from the Creator fund" :
+        `You earned ${copy.coins.toLocaleString("en-US")} coins from the Creator fund`,
+      body: "See your share in Creator stats."};
   case "challengeWinner":
     return {kind: copy.kind, args: {theme: copy.theme}, title: "You won the weekly challenge",
       body: `Your wallpaper won “${copy.theme}”. See the results.`};
@@ -375,6 +382,13 @@ export function renderNotificationCopy(
       title: "New Premium Wall for review! 🎉",
       body: `New post by ${copy.artistName} (${copy.artistEmail}) is up for review.`,
     };
+  case "placeWallReady":
+    return {
+      kind: copy.kind,
+      args: {contributors: copy.contributors},
+      title: "Prism Place is a wallpaper now",
+      body: `${copy.contributors} people drew it one pixel at a time. Find your pixels.`,
+    };
   case "custom":
     return {kind: copy.kind, args: {}, title: copy.title, body: copy.body};
   default: {
@@ -439,6 +453,8 @@ export function nativeNotificationLocalization(
   message: Pick<RenderedNotificationCopy, "kind" | "args">,
 ): NativeNotificationLocalization | null {
   const kind = message.kind;
+  // Installed builds lack notif_push_creator_fund_paid_* resources, so the banner stays English and the inbox localizes.
+  if (kind === "creatorFundPaid") return null;
   if (kind === "custom" || kind === "wallRemixed" || kind === "editorsChoicePicked" || kind === "creatorStatsWeekly" ||
     kind === "challengeWinner") return null;
   // Later tips of the day only rewrite the inbox item, so this copy never reaches a system banner.
@@ -452,6 +468,8 @@ export function nativeNotificationLocalization(
   if (kind === "wallsReleasedForArtist" || kind === "wallsReleasedForFollowers") return null;
   // A shared folder owner can be on a build without notif_push_folder_activity_* keys, so this copy stays English.
   if (kind === "folderActivity") return null;
+  // Installed builds lack notif_push_place_wall_ready_* resources, so the banner stays English and the inbox localizes.
+  if (kind === "placeWallReady") return null;
 
   const prefix = `notif_push_${kind.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`;
   const stringArg = (key: string): string => String(message.args[key] ?? "");

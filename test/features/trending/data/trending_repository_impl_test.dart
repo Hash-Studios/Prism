@@ -223,10 +223,10 @@ void main() {
     expect((await repository.fetch()).result.data, hasLength(1));
 
     setList('trending', <Object?>[]);
-    expect((await repository.fetch()).result.data, isEmpty);
+    expect((await repository.fetch(forceRefresh: true)).result.data, isEmpty);
     setList('trending', <Object?>['A']);
     client.queryError = Exception('offline');
-    final offline = (await repository.fetch()).result;
+    final offline = (await repository.fetch(forceRefresh: true)).result;
 
     expect(offline.isSuccess, isTrue);
     expect(offline.data, isEmpty);
@@ -355,6 +355,12 @@ void main() {
         walls = <String, Map<String, dynamic>>{'A': _wall('A')};
         setList('trending', <Object?>['A']);
         await repository.fetch();
+        final FeedSnapshot saved = cache.snapshots['trending/week']!;
+        cache.snapshots['trending/week'] = FeedSnapshot(
+          payload: saved.payload,
+          cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 4)),
+          ttlHours: saved.ttlHours,
+        );
       }
       final initialization = Completer<bool>();
       final startup = TrendingRepositoryImpl(
@@ -454,5 +460,35 @@ void main() {
     expect(initialization.isCompleted, isTrue);
     expect(outcome.retryAfterInitialization, isNotNull);
     expect(await outcome.retryAfterInitialization, isTrue);
+  });
+
+  test('returns fresh local cache without hitting Firestore and bypasses on forceRefresh or expiry', () async {
+    walls = <String, Map<String, dynamic>>{'A': _wall('A'), 'B': _wall('B')};
+    setList('trending', <Object?>['A']);
+    expect((await repository.fetch()).result.data!.map((wall) => wall.id), <String>['A']);
+    expect(client.querySpecs, hasLength(1));
+
+    // Mutate remote list; a non-forced fetch within the 3h TTL serves the fresh local cache with 0 Firestore reads.
+    setList('trending', <Object?>['B']);
+    final fresh = (await repository.fetch()).result;
+    expect(fresh.data!.map((wall) => wall.id), <String>['A']);
+    expect(client.querySpecs, hasLength(1));
+
+    // Explicit forceRefresh bypasses fresh cache and hits Firestore.
+    final forced = (await repository.fetch(forceRefresh: true)).result;
+    expect(forced.data!.map((wall) => wall.id), <String>['B']);
+    expect(client.querySpecs, hasLength(2));
+
+    // Once the 3h cache expires, a normal fetch refreshes from Firestore.
+    final FeedSnapshot saved = cache.snapshots['trending/week']!;
+    cache.snapshots['trending/week'] = FeedSnapshot(
+      payload: saved.payload,
+      cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 4)),
+      ttlHours: saved.ttlHours,
+    );
+    setList('trending', <Object?>['A', 'B']);
+    final afterExpiry = (await repository.fetch()).result;
+    expect(afterExpiry.data!.map((wall) => wall.id), <String>['A', 'B']);
+    expect(client.querySpecs, hasLength(3));
   });
 }

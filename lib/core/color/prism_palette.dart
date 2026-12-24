@@ -8,14 +8,21 @@ import 'package:Prism/l10n/l10n.dart';
 /// [id] is the value stored in `walls.colors`. [hex] is six digits without `#`, and is the Wallhaven `colors` value.
 /// [pexelsName] is the Pexels `color` value.
 class PrismPaletteColor {
-  const PrismPaletteColor({required this.id, required this.name, required this.hex, required this.pexelsName});
+  const PrismPaletteColor({
+    required this.id,
+    required this.name,
+    required this.hex,
+    required this.pexelsName,
+    Color? color,
+  }) : _color = color;
 
   final String id;
   final String name;
   final String hex;
   final String pexelsName;
+  final Color? _color;
 
-  Color get color => Color(0xFF000000 | int.parse(hex, radix: 16));
+  Color get color => _color ?? Color(0xFF000000 | int.parse(hex, radix: 16));
 
   @override
   bool operator ==(Object other) => other is PrismPaletteColor && other.id == id;
@@ -28,18 +35,18 @@ class PrismPaletteColor {
 }
 
 const List<PrismPaletteColor> prismPalette = <PrismPaletteColor>[
-  PrismPaletteColor(id: 'red', name: 'Red', hex: 'cc0000', pexelsName: 'red'),
-  PrismPaletteColor(id: 'orange', name: 'Orange', hex: 'ff6600', pexelsName: 'orange'),
-  PrismPaletteColor(id: 'yellow', name: 'Yellow', hex: 'ffcc33', pexelsName: 'yellow'),
-  PrismPaletteColor(id: 'green', name: 'Green', hex: '669900', pexelsName: 'green'),
-  PrismPaletteColor(id: 'teal', name: 'Teal', hex: '66cccc', pexelsName: 'turquoise'),
-  PrismPaletteColor(id: 'blue', name: 'Blue', hex: '0066cc', pexelsName: 'blue'),
-  PrismPaletteColor(id: 'purple', name: 'Purple', hex: '663399', pexelsName: 'violet'),
-  PrismPaletteColor(id: 'pink', name: 'Pink', hex: 'ea4c88', pexelsName: 'pink'),
-  PrismPaletteColor(id: 'brown', name: 'Brown', hex: '663300', pexelsName: 'brown'),
-  PrismPaletteColor(id: 'black', name: 'Black', hex: '000000', pexelsName: 'black'),
-  PrismPaletteColor(id: 'grey', name: 'Grey', hex: '999999', pexelsName: 'gray'),
-  PrismPaletteColor(id: 'white', name: 'White', hex: 'ffffff', pexelsName: 'white'),
+  PrismPaletteColor(id: 'red', name: 'Red', hex: 'cc0000', pexelsName: 'red', color: Color(0xFFCC0000)),
+  PrismPaletteColor(id: 'orange', name: 'Orange', hex: 'ff6600', pexelsName: 'orange', color: Color(0xFFFF6600)),
+  PrismPaletteColor(id: 'yellow', name: 'Yellow', hex: 'ffcc33', pexelsName: 'yellow', color: Color(0xFFFFCC33)),
+  PrismPaletteColor(id: 'green', name: 'Green', hex: '669900', pexelsName: 'green', color: Color(0xFF669900)),
+  PrismPaletteColor(id: 'teal', name: 'Teal', hex: '66cccc', pexelsName: 'turquoise', color: Color(0xFF66CCCC)),
+  PrismPaletteColor(id: 'blue', name: 'Blue', hex: '0066cc', pexelsName: 'blue', color: Color(0xFF0066CC)),
+  PrismPaletteColor(id: 'purple', name: 'Purple', hex: '663399', pexelsName: 'violet', color: Color(0xFF663399)),
+  PrismPaletteColor(id: 'pink', name: 'Pink', hex: 'ea4c88', pexelsName: 'pink', color: Color(0xFFEA4C88)),
+  PrismPaletteColor(id: 'brown', name: 'Brown', hex: '663300', pexelsName: 'brown', color: Color(0xFF663300)),
+  PrismPaletteColor(id: 'black', name: 'Black', hex: '000000', pexelsName: 'black', color: Color(0xFF000000)),
+  PrismPaletteColor(id: 'grey', name: 'Grey', hex: '999999', pexelsName: 'gray', color: Color(0xFF999999)),
+  PrismPaletteColor(id: 'white', name: 'White', hex: 'ffffff', pexelsName: 'white', color: Color(0xFFFFFFFF)),
 ];
 
 /// Localized display label for a palette entry. The [PrismPaletteColor.id] remains the stable search key.
@@ -59,34 +66,42 @@ String prismPaletteColorDisplayName(PrismPaletteColor color, AppLocalizations l1
   _ => color.name,
 };
 
+final Map<String, PrismPaletteColor> _paletteById = <String, PrismPaletteColor>{
+  for (final PrismPaletteColor entry in prismPalette) entry.id: entry,
+};
+
+final List<_Lab> _paletteLabs = List<_Lab>.unmodifiable(<_Lab>[
+  for (final PrismPaletteColor entry in prismPalette) _Lab.fromColor(entry.color),
+]);
+
+final Map<String, _Lab> _paletteLabById = <String, _Lab>{
+  for (int i = 0; i < prismPalette.length; i++) prismPalette[i].id: _paletteLabs[i],
+};
+
 /// The palette colour with [id], or `null` when there is none.
-PrismPaletteColor? paletteColorById(String? id) {
-  for (final PrismPaletteColor entry in prismPalette) {
-    if (entry.id == id) {
-      return entry;
-    }
-  }
-  return null;
-}
+PrismPaletteColor? paletteColorById(String? id) => id == null ? null : _paletteById[id];
 
 /// The palette colour closest to [color] by CIE76 distance in Lab space. Alpha is ignored.
 PrismPaletteColor nearestPaletteColor(Color color) {
   final _Lab target = _Lab.fromColor(color);
-  PrismPaletteColor best = prismPalette.first;
-  double bestDistance = double.infinity;
-  for (final PrismPaletteColor entry in prismPalette) {
-    final double distance = target.distanceTo(_Lab.fromColor(entry.color));
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = entry;
+  int bestIndex = 0;
+  double bestDistanceSq = double.infinity;
+  for (int i = 0; i < _paletteLabs.length; i++) {
+    final double distanceSq = target.distanceSquaredTo(_paletteLabs[i]);
+    if (distanceSq < bestDistanceSq) {
+      bestDistanceSq = distanceSq;
+      bestIndex = i;
     }
   }
-  return best;
+  return prismPalette[bestIndex];
 }
 
 /// CIE76 distance in Lab space between two palette colours. Black to white is 100.
-double paletteDistance(PrismPaletteColor a, PrismPaletteColor b) =>
-    _Lab.fromColor(a.color).distanceTo(_Lab.fromColor(b.color));
+double paletteDistance(PrismPaletteColor a, PrismPaletteColor b) {
+  final _Lab labA = _paletteLabById[a.id] ?? _Lab.fromColor(a.color);
+  final _Lab labB = _paletteLabById[b.id] ?? _Lab.fromColor(b.color);
+  return labA.distanceTo(labB);
+}
 
 class _Lab {
   const _Lab(this.l, this.a, this.b);
@@ -108,12 +123,14 @@ class _Lab {
   final double a;
   final double b;
 
-  double distanceTo(_Lab other) {
+  double distanceSquaredTo(_Lab other) {
     final double dl = l - other.l;
     final double da = a - other.a;
     final double db = b - other.b;
-    return math.sqrt(dl * dl + da * da + db * db);
+    return dl * dl + da * da + db * db;
   }
+
+  double distanceTo(_Lab other) => math.sqrt(distanceSquaredTo(other));
 
   static double _linear(double channel) =>
       channel <= 0.04045 ? channel / 12.92 : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();

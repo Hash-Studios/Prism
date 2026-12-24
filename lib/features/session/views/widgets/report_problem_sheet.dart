@@ -145,6 +145,7 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
     note: _note.text,
     screenshot: _screenshot,
     diagnostics: _includeDiagnostics ? _report : null,
+    diagnosticsScrubbed: _report != null,
   );
 
   Future<void> _send(ReportTopic topic) async {

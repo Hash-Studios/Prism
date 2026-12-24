@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -10,7 +14,17 @@ import 'package:flutter/material.dart';
 /// Shows the sheet for one new badge. [onSeeRewards] runs after the sheet closes with "See badges".
 Future<void> showBadgeCelebrateSheet(BuildContext context, EarnedBadge badge, {VoidCallback? onSeeRewards}) async {
   PrismHaptics.success();
-  final bool? seeRewards = await showPrismSheet<bool>(context, builder: (_) => BadgeCelebrateSheet(badge: badge));
+  unawaited(analytics.track(BadgeActionEvent(action: 'celebrate_shown', badgeId: badge.id)));
+  final bool? seeRewards = await showPrismSheet<bool>(
+    context,
+    routeName: 'badge_celebrate_sheet',
+    builder: (_) => BadgeCelebrateSheet(badge: badge),
+  );
+  unawaited(
+    analytics.track(
+      BadgeActionEvent(action: seeRewards == true ? 'celebrate_see_badges' : 'celebrate_dismissed', badgeId: badge.id),
+    ),
+  );
   if (seeRewards == true) onSeeRewards?.call();
 }
 

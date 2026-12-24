@@ -33,6 +33,7 @@ class ShareCardContent {
     this.unfoldedLabel,
     this.cta,
     this.computerLink,
+    this.computerLinkReady,
   });
 
   /// A display derivative or a local file. Never the original.
@@ -57,6 +58,9 @@ class ShareCardContent {
 
   /// The link the Open on computer target shows. Null hides the target.
   final Uri? computerLink;
+
+  /// Independently resolved desktop link so catalogue checks never stall share readiness.
+  final Future<Uri?>? computerLinkReady;
 }
 
 /// Fixed colours and sizes for the share card. The card is an image that leaves the app, so it does not follow the
@@ -79,24 +83,52 @@ abstract final class ShareCardStyle {
 /// the clean format, only a small mark in the corner.
 class ShareCard extends StatelessWidget {
   const ShareCard({
-    required this.wallpaper,
-    required this.logo,
+    required ui.Image this.wallpaper,
+    required ui.Image this.logo,
     required this.content,
     this.format = ShareCardFormat.story,
     super.key,
-  });
+  }) : _wallpaperWidget = null,
+       _logoWidget = null;
 
-  final ui.Image wallpaper;
-  final ui.Image logo;
+  /// Live widget preview of the share card rendered directly in the Flutter tree (e.g. inside a [FittedBox]),
+  /// avoiding offscreen PNG rasterization and disk I/O until the user explicitly exports.
+  const ShareCard.preview({
+    required Widget wallpaper,
+    required Widget logo,
+    required this.content,
+    this.format = ShareCardFormat.story,
+    super.key,
+  }) : wallpaper = null,
+       logo = null,
+       _wallpaperWidget = wallpaper,
+       _logoWidget = logo;
+
+  final ui.Image? wallpaper;
+  final ui.Image? logo;
+  final Widget? _wallpaperWidget;
+  final Widget? _logoWidget;
   final ShareCardContent content;
   final ShareCardFormat format;
+
+  Widget _buildLogo(double size) {
+    final Widget? custom = _logoWidget;
+    if (custom != null) return SizedBox.square(dimension: size, child: custom);
+    return RawImage(image: logo, width: size, height: size, filterQuality: FilterQuality.high);
+  }
 
   @override
   Widget build(BuildContext context) {
     if (format == ShareCardFormat.duoReveal) {
-      return _DuoCard(wallpaper: wallpaper, logo: logo, content: content);
+      return _DuoCard(
+        wallpaper: wallpaper,
+        wallpaperWidget: _wallpaperWidget,
+        logoWidget: _buildLogo(72),
+        content: content,
+      );
     }
     final bool clean = format == ShareCardFormat.clean;
+    final Widget wallpaperLayer = _wallpaperWidget ?? RawImage(image: wallpaper, fit: BoxFit.cover);
     return SizedBox.fromSize(
       size: format.size,
       child: DefaultTextStyle(
@@ -104,7 +136,7 @@ class ShareCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            RawImage(image: wallpaper, fit: BoxFit.cover),
+            wallpaperLayer,
             Positioned(
               left: 0,
               right: 0,
@@ -125,8 +157,8 @@ class ShareCard extends StatelessWidget {
               right: ShareCardStyle.padding,
               bottom: ShareCardStyle.padding,
               child: clean
-                  ? _CleanMark(logo: logo, creator: _trimmed(content.creator))
-                  : _Band(logo: logo, content: content),
+                  ? _CleanMark(logo: _buildLogo(ShareCardStyle.cleanLogoSize), creator: _trimmed(content.creator))
+                  : _Band(logo: _buildLogo(ShareCardStyle.logoSize), content: content),
             ),
           ],
         ),
@@ -136,10 +168,16 @@ class ShareCard extends StatelessWidget {
 }
 
 class _DuoCard extends StatelessWidget {
-  const _DuoCard({required this.wallpaper, required this.logo, required this.content});
+  const _DuoCard({
+    required this.wallpaper,
+    required this.wallpaperWidget,
+    required this.logoWidget,
+    required this.content,
+  });
 
-  final ui.Image wallpaper;
-  final ui.Image logo;
+  final ui.Image? wallpaper;
+  final Widget? wallpaperWidget;
+  final Widget logoWidget;
   final ShareCardContent content;
 
   @override
@@ -155,17 +193,27 @@ class _DuoCard extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 flex: 6,
-                child: _DuoPanel(image: wallpaper, unfolded: false, label: content.foldedLabel),
+                child: _DuoPanel(
+                  image: wallpaper,
+                  wallpaperWidget: wallpaperWidget,
+                  unfolded: false,
+                  label: content.foldedLabel,
+                ),
               ),
               const SizedBox(height: 32),
               Expanded(
                 flex: 5,
-                child: _DuoPanel(image: wallpaper, unfolded: true, label: content.unfoldedLabel),
+                child: _DuoPanel(
+                  image: wallpaper,
+                  wallpaperWidget: wallpaperWidget,
+                  unfolded: true,
+                  label: content.unfoldedLabel,
+                ),
               ),
               const SizedBox(height: 40),
               Row(
                 children: <Widget>[
-                  RawImage(image: logo, width: 72, height: 72),
+                  logoWidget,
                   const SizedBox(width: 24),
                   Expanded(
                     child: Text(
@@ -191,32 +239,43 @@ class _DuoCard extends StatelessWidget {
 }
 
 class _DuoPanel extends StatelessWidget {
-  const _DuoPanel({required this.image, required this.unfolded, required this.label});
+  const _DuoPanel({required this.image, required this.wallpaperWidget, required this.unfolded, required this.label});
 
-  final ui.Image image;
+  final ui.Image? image;
+  final Widget? wallpaperWidget;
   final bool unfolded;
   final String? label;
 
   @override
   Widget build(BuildContext context) {
-    final Rect source = DuoRevealGeometry.sourceRect(
-      Size(image.width.toDouble(), image.height.toDouble()),
-      unfolded: unfolded,
-    );
+    final ui.Image? decoded = image;
+    final double aspectRatio;
+    final Widget content;
+    if (decoded != null) {
+      final Rect source = DuoRevealGeometry.sourceRect(
+        Size(decoded.width.toDouble(), decoded.height.toDouble()),
+        unfolded: unfolded,
+      );
+      aspectRatio = source.width / source.height;
+      content = CustomPaint(
+        key: ValueKey<String>(unfolded ? 'duo-share-unfolded' : 'duo-share-folded'),
+        painter: _DuoImagePainter(decoded, source),
+      );
+    } else {
+      aspectRatio = unfolded ? 1.0 : 9 / 19.5;
+      content = SizedBox.expand(
+        key: ValueKey<String>(unfolded ? 'duo-share-unfolded' : 'duo-share-folded'),
+        child: wallpaperWidget ?? const SizedBox.expand(),
+      );
+    }
     return Column(
       children: <Widget>[
         if (label != null) ...<Widget>[Text(label!), const SizedBox(height: 20)],
         Expanded(
           child: Center(
             child: AspectRatio(
-              aspectRatio: source.width / source.height,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: CustomPaint(
-                  key: ValueKey<String>(unfolded ? 'duo-share-unfolded' : 'duo-share-folded'),
-                  painter: _DuoImagePainter(image, source),
-                ),
-              ),
+              aspectRatio: aspectRatio,
+              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: content),
             ),
           ),
         ),
@@ -246,7 +305,7 @@ String? _trimmed(String? value) {
 class _Band extends StatelessWidget {
   const _Band({required this.logo, required this.content});
 
-  final ui.Image logo;
+  final Widget logo;
   final ShareCardContent content;
 
   @override
@@ -261,12 +320,7 @@ class _Band extends StatelessWidget {
       children: <Widget>[
         Row(
           children: <Widget>[
-            RawImage(
-              image: logo,
-              width: ShareCardStyle.logoSize,
-              height: ShareCardStyle.logoSize,
-              filterQuality: FilterQuality.high,
-            ),
+            logo,
             const SizedBox(width: 24),
             Expanded(
               child: Text(
@@ -312,19 +366,14 @@ class _Band extends StatelessWidget {
 class _CleanMark extends StatelessWidget {
   const _CleanMark({required this.logo, required this.creator});
 
-  final ui.Image logo;
+  final Widget logo;
   final String? creator;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: <Widget>[
-        RawImage(
-          image: logo,
-          width: ShareCardStyle.cleanLogoSize,
-          height: ShareCardStyle.cleanLogoSize,
-          filterQuality: FilterQuality.high,
-        ),
+        logo,
         if (creator case final String handle) ...<Widget>[
           const SizedBox(width: 20),
           Flexible(

@@ -35,20 +35,30 @@ class UserSearch extends StatefulWidget {
 class _UserSearchState extends State<UserSearch> {
   final TextEditingController searchController = TextEditingController();
   final UserSearchBloc _bloc = getIt<UserSearchBloc>();
+  CreatorDirectoryCubit? _suggestedCreatorsCubit;
+  PublicProfileBloc? _suggestedFollowBloc;
   Timer? _debounce;
   String? _searchId;
+
+  CreatorDirectoryCubit _ensureSuggestedCreatorsCubit() =>
+      _suggestedCreatorsCubit ??= getIt<CreatorDirectoryCubit>()..loadRow();
+
+  PublicProfileBloc _ensureSuggestedFollowBloc() => _suggestedFollowBloc ??= getIt<PublicProfileBloc>();
 
   void _search(String text, {required String sourceContext}) {
     _debounce?.cancel();
     final String trimmed = text.trim();
     if (trimmed.isEmpty) {
+      _bloc.activeSearchId = null;
       _bloc.add(const UserSearchEvent.cleared());
       return;
     }
-    setState(() => _searchId = AnalyticsCorrelation.newId());
+    final String searchId = AnalyticsCorrelation.newId();
+    setState(() => _searchId = searchId);
+    _bloc.activeSearchId = searchId;
     unawaited(
       analytics.track(
-        UserSearchSubmittedEvent(queryLength: trimmed.length, sourceContext: sourceContext, searchId: _searchId),
+        UserSearchSubmittedEvent(queryLength: trimmed.length, sourceContext: sourceContext, searchId: searchId),
       ),
     );
     _bloc.add(UserSearchEvent.searchRequested(query: trimmed));
@@ -71,6 +81,8 @@ class _UserSearchState extends State<UserSearch> {
     _debounce?.cancel();
     searchController.dispose();
     unawaited(_bloc.close());
+    unawaited(_suggestedCreatorsCubit?.close());
+    unawaited(_suggestedFollowBloc?.close());
     super.dispose();
   }
 
@@ -93,8 +105,12 @@ class _UserSearchState extends State<UserSearch> {
             )
           : null,
       body: loggedIn
-          ? BlocProvider.value(
-              value: _bloc,
+          ? MultiBlocProvider(
+              providers: <BlocProvider<dynamic>>[
+                BlocProvider<UserSearchBloc>.value(value: _bloc),
+                BlocProvider<CreatorDirectoryCubit>.value(value: _ensureSuggestedCreatorsCubit()),
+                BlocProvider<PublicProfileBloc>.value(value: _ensureSuggestedFollowBloc()),
+              ],
               child: _UserSearchLoader(searchId: _searchId),
             )
           : SignInPrompt(feature: context.l10n.coreSignInCreatorSearchFeature),
@@ -122,7 +138,19 @@ class _UserSearchLoader extends StatelessWidget {
             title: context.l10n.accountCouldNotSearchCreators,
             body: context.l10n.accountCheckConnectionTryAgain,
             actionLabel: context.l10n.accountTryAgain,
-            onAction: () => context.read<UserSearchBloc>().add(UserSearchEvent.searchRequested(query: state.query)),
+            onAction: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                    cta: 'user_search_retry',
+                  ),
+                ),
+              );
+              final UserSearchBloc bloc = context.read<UserSearchBloc>();
+              bloc.activeSearchId = searchId;
+              bloc.add(UserSearchEvent.searchRequested(query: state.query));
+            },
           );
         }
         if (state.users.isEmpty) {
@@ -131,10 +159,25 @@ class _UserSearchLoader extends StatelessWidget {
             title: context.l10n.accountNoCreatorsFound,
             body: context.l10n.accountCreatorSearchEmptyBody,
             actionLabel: context.l10n.accountBrowseCreators,
-            onAction: () => _openCreators(context),
+            onAction: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                    cta: 'user_search_browse_creators',
+                  ),
+                ),
+              );
+              _openCreators(context);
+            },
           );
         }
-        return _CreatorList(users: state.users, queryLength: state.query.trim().length, searchId: searchId);
+        return _CreatorList(
+          key: ValueKey<String>('${state.query}:${searchId ?? ''}'),
+          users: state.users,
+          queryLength: state.query.trim().length,
+          searchId: searchId,
+        );
       },
     );
   }
@@ -153,48 +196,42 @@ class _SuggestedCreators extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: <BlocProvider<dynamic>>[
-        BlocProvider<CreatorDirectoryCubit>(create: (_) => getIt<CreatorDirectoryCubit>()..loadRow()),
-        BlocProvider<PublicProfileBloc>(create: (_) => getIt<PublicProfileBloc>()),
-      ],
-      child: BlocListener<PublicProfileBloc, PublicProfileState>(
-        listenWhen: (prev, curr) => curr.followOutcome != null && prev.followOutcome != curr.followOutcome,
-        listener: (context, state) => showFollowOutcomeToast(context, state.followOutcome!),
-        child: BlocBuilder<CreatorDirectoryCubit, CreatorDirectoryState>(
-          builder: (context, state) {
-            if (state.status == CreatorDirectoryStatus.loading) return PrismSkeleton.rows();
-            if (state.status == CreatorDirectoryStatus.failed || state.creators.isEmpty) return const _SearchHint();
-            final List<DirectoryCreator> creators = state.creators.take(_maxCards).toList(growable: false);
-            return ListView(
-              padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
-              children: <Widget>[
-                // Past 1.6x the title breaks inside "Creators" next to See all.
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.6,
-                  child: PrismSectionHeader(
-                    title: context.l10n.creatorsToFollow,
-                    actionLabel: context.l10n.creatorsSeeAll,
-                    onAction: () {
-                      analytics.track(const CreatorsSeeAllOpenedEvent(source: 'search'));
-                      _openCreators(context);
-                    },
-                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.sm),
+    return BlocListener<PublicProfileBloc, PublicProfileState>(
+      listenWhen: (prev, curr) => curr.followOutcome != null && prev.followOutcome != curr.followOutcome,
+      listener: (context, state) => showFollowOutcomeToast(context, state.followOutcome!),
+      child: BlocBuilder<CreatorDirectoryCubit, CreatorDirectoryState>(
+        builder: (context, state) {
+          if (state.status == CreatorDirectoryStatus.loading) return PrismSkeleton.rows();
+          if (state.status == CreatorDirectoryStatus.failed || state.creators.isEmpty) return const _SearchHint();
+          final List<DirectoryCreator> creators = state.creators.take(_maxCards).toList(growable: false);
+          return ListView(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
+            children: <Widget>[
+              // Past 1.6x the title breaks inside "Creators" next to See all.
+              MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.6,
+                child: PrismSectionHeader(
+                  title: context.l10n.creatorsToFollow,
+                  actionLabel: context.l10n.creatorsSeeAll,
+                  onAction: () {
+                    analytics.track(const CreatorsSeeAllOpenedEvent(source: 'search'));
+                    _openCreators(context);
+                  },
+                  padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.sm),
+                ),
+              ),
+              for (final DirectoryCreator creator in creators)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.sm),
+                  child: CreatorDirectoryCard(
+                    creator: creator,
+                    followed: state.followed.contains(creator.uid),
+                    source: 'search',
                   ),
                 ),
-                for (final DirectoryCreator creator in creators)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.sm),
-                    child: CreatorDirectoryCard(
-                      creator: creator,
-                      followed: state.followed.contains(creator.uid),
-                      source: 'search',
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -234,31 +271,58 @@ class _SearchHint extends StatelessWidget {
   }
 }
 
-class _CreatorList extends StatelessWidget {
-  const _CreatorList({required this.users, required this.queryLength, this.searchId});
+class _CreatorList extends StatefulWidget {
+  const _CreatorList({super.key, required this.users, required this.queryLength, this.searchId});
   final String? searchId;
 
   final List<UserSearchUser> users;
   final int queryLength;
 
   @override
+  State<_CreatorList> createState() => _CreatorListState();
+}
+
+class _CreatorListState extends State<_CreatorList> {
+  late DateTime _shownAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownAt = DateTime.now();
+  }
+
+  @override
+  void didUpdateWidget(_CreatorList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchId != widget.searchId || !identical(oldWidget.users, widget.users)) {
+      _shownAt = DateTime.now();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListView.builder(
       padding: EdgeInsets.only(top: PrismSpace.xxs, bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md),
-      itemCount: users.length,
-      itemBuilder: (context, index) =>
-          _CreatorRow(user: users[index], index: index, queryLength: queryLength, searchId: searchId),
+      itemCount: widget.users.length,
+      itemBuilder: (context, index) => _CreatorRow(
+        user: widget.users[index],
+        index: index,
+        queryLength: widget.queryLength,
+        searchId: widget.searchId,
+        shownAt: _shownAt,
+      ),
     );
   }
 }
 
 class _CreatorRow extends StatelessWidget {
-  const _CreatorRow({required this.user, required this.index, required this.queryLength, this.searchId});
+  const _CreatorRow({required this.user, required this.index, required this.queryLength, this.searchId, this.shownAt});
   final String? searchId;
 
   final UserSearchUser user;
   final int index;
   final int queryLength;
+  final DateTime? shownAt;
 
   @override
   Widget build(BuildContext context) {
@@ -270,12 +334,16 @@ class _CreatorRow extends StatelessWidget {
       subtitle: '@${user.username} · $followers',
       onTap: () {
         PrismHaptics.tap();
+        final int? timeToClickMs = shownAt == null
+            ? null
+            : DateTime.now().difference(shownAt!).inMilliseconds.clamp(0, 86400000);
         analytics.track(
           UserSearchResultOpenedEvent(
             resultUserId: user.id.trim().isNotEmpty ? user.id : 'unknown',
             index: index,
             queryLength: queryLength,
             searchId: searchId,
+            timeToClickMs: timeToClickMs,
           ),
         );
         context.router.push(ProfileRoute(profileIdentifier: user.id));

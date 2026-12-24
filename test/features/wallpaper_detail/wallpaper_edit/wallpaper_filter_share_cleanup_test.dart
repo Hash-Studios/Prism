@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_filter_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
@@ -67,13 +68,14 @@ void main() {
 
   late Directory temporaryDirectory;
   late Future<ShareResult> Function(ShareParams) originalShare;
-  late Future<Uint8List> Function(
+  late Future<EncodedImage> Function(
     String, {
     required List<WallpaperFilter> stack,
     required WallpaperAdjustments adjustments,
     CropSpec? crop,
     double? previewPixelShortSide,
     double deviceLongSidePx,
+    bool lossless,
   })
   originalRender;
 
@@ -142,7 +144,7 @@ void main() {
   testWidgets('late render after disposal does not write an export or call share', (tester) async {
     final Uint8List sourceBytes = (await tester.runAsync(_sourcePng))!;
     final File source = File('${temporaryDirectory.path}/source.png')..writeAsBytesSync(sourceBytes);
-    final Completer<Uint8List> lateRender = Completer<Uint8List>();
+    final Completer<EncodedImage> lateRender = Completer<EncodedImage>();
     final Completer<void> renderStarted = Completer<void>();
     int shareCalls = 0;
     WallpaperFilterScreen.share = (_) async {
@@ -150,7 +152,15 @@ void main() {
       return const ShareResult('', ShareResultStatus.success);
     };
     WallpaperFilterScreen.renderFile =
-        (path, {required stack, required adjustments, crop, previewPixelShortSide, deviceLongSidePx = 0}) {
+        (
+          path, {
+          required stack,
+          required adjustments,
+          crop,
+          previewPixelShortSide,
+          deviceLongSidePx = 0,
+          lossless = false,
+        }) {
           renderStarted.complete();
           return lateRender.future;
         };
@@ -161,7 +171,7 @@ void main() {
     await waitForRealIo(tester, () => renderStarted.isCompleted, reason: 'share render started');
     await tester.pumpWidget(const SizedBox.shrink());
 
-    lateRender.complete(sourceBytes);
+    lateRender.complete((bytes: sourceBytes, extension: 'png'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
     await tester.pump();
 

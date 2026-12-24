@@ -13,6 +13,9 @@ import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 
+/// Kinds that only analytics knows. The scoreboard function rejects them, and one rejected kind fails its whole batch.
+const Set<PushKindValue> _unscoredPushKinds = <PushKindValue>{PushKindValue.general, PushKindValue.feature};
+
 class NotificationRouteMapper {
   const NotificationRouteMapper();
 
@@ -62,8 +65,10 @@ class NotificationRouteMapper {
       'follower' => PushKindValue.follower,
       'wall' => isReport ? PushKindValue.moderation : PushKindValue.post,
       'wall_of_the_day' => PushKindValue.wotd,
-      'drops' => PushKindValue.drop,
+      'drops' || 'place' => PushKindValue.drop,
       'content_report' => PushKindValue.moderation,
+      'home' || 'ai' || 'rewards' || 'creator_stats' || 'wrapped' || 'challenge' => PushKindValue.feature,
+      'announcement' => PushKindValue.general,
       _ => null,
     };
   }
@@ -84,6 +89,7 @@ class NotificationRouteMapper {
     final PushKindValue? kind = pushKindFor(data);
     if (kind == null) return;
     unawaited(analytics.track(PushOpenedEvent(kind: kind)));
+    if (_unscoredPushKinds.contains(kind)) return;
     final Future<void> Function(String kindWire, {bool gallery})? onTap = onMeasuredTap;
     if (onTap != null) unawaited(onTap(kind.wireValue, gallery: data['gallery']?.toString() == '1'));
   }
@@ -217,6 +223,12 @@ class NotificationRouteMapper {
         return const PageLinkIntent(path: '/dashboard/rewards', rawUri: '/dashboard/rewards');
       case 'drops':
         return const ScreenLinkIntent(screen: DeepLinkScreen.drops, rawUri: '/drops');
+      case 'place':
+        return PageLinkIntent(
+          path: '/place',
+          rawUri: '/place',
+          source: sourceTag.startsWith('push') ? 'push' : 'inbox',
+        );
       case 'follower':
         if (profileIdentifier.isNotEmpty) {
           return UserLinkIntent(profileIdentifier: profileIdentifier, rawUri: route);
@@ -235,12 +247,22 @@ class NotificationRouteMapper {
     if (wallId.isEmpty) {
       return null;
     }
-    final Map<String, dynamic>? wall = await firestoreClient.getById<Map<String, dynamic>>(
+    Map<String, dynamic>? wall = await firestoreClient.getById<Map<String, dynamic>>(
       FirebaseCollections.walls,
       wallId,
       (Map<String, dynamic> data, String _) => data,
       sourceTag: sourceTag,
+      preferCacheFirst: true,
     );
+    // Re-read from server if cached copy is missing or unapproved (e.g. "wall approved" push after viewing pending).
+    if (wall == null || (wall['review'] != true && !app_state.isAdminUser())) {
+      wall = await firestoreClient.getById<Map<String, dynamic>>(
+        FirebaseCollections.walls,
+        wallId,
+        (Map<String, dynamic> data, String _) => data,
+        sourceTag: sourceTag,
+      );
+    }
     if (wall == null || (wall['review'] != true && !app_state.isAdminUser())) {
       return null;
     }

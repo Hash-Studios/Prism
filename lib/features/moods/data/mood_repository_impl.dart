@@ -47,9 +47,18 @@ class MoodRepositoryImpl implements MoodRepository {
   final DateTime Function() _now;
 
   static const int _whereInLimit = 30;
+  static const Duration _moodsCacheTtl = Duration(minutes: 5);
+
+  List<MoodList>? _cachedMoods;
+  DateTime? _cachedMoodsAt;
 
   @override
   Future<List<MoodList>> fetchMoods() async {
+    final List<MoodList>? cached = _cachedMoods;
+    final DateTime? cachedAt = _cachedMoodsAt;
+    if (cached != null && cachedAt != null && _now().difference(cachedAt) < _moodsCacheTtl) {
+      return cached;
+    }
     final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
       FirebaseCollections.moods,
       'current',
@@ -57,7 +66,11 @@ class MoodRepositoryImpl implements MoodRepository {
       sourceTag: 'moods.current',
     );
     final Object? rawMoods = doc?['moods'];
-    if (rawMoods is! List) return const <MoodList>[];
+    if (rawMoods is! List) {
+      _cachedMoods = const <MoodList>[];
+      _cachedMoodsAt = _now();
+      return const <MoodList>[];
+    }
     final List<MoodList> moods = <MoodList>[];
     for (final Object? entry in rawMoods) {
       if (entry is! Map) continue;
@@ -67,16 +80,10 @@ class MoodRepositoryImpl implements MoodRepository {
       if (ids.isEmpty || moods.any((list) => list.mood == mood)) continue;
       moods.add(MoodList(mood: mood, wallIds: ids));
     }
-    final MoodList? duo = moods.firstWhereOrNull((list) => list.mood == WallMood.duoReveal);
-    if (duo == null) return moods;
-    final List<PrismWallpaper> visible = await fetchMoodWalls(duo.wallIds, keepOrder: true);
-    return <MoodList>[
-      for (final MoodList list in moods)
-        if (list.mood != WallMood.duoReveal)
-          list
-        else if (visible.isNotEmpty)
-          MoodList(mood: list.mood, wallIds: visible.map((wall) => wall.id).toList(growable: false)),
-    ];
+    final List<MoodList> frozen = List<MoodList>.unmodifiable(moods);
+    _cachedMoods = frozen;
+    _cachedMoodsAt = _now();
+    return frozen;
   }
 
   @override

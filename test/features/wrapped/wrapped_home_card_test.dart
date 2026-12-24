@@ -79,6 +79,16 @@ void main() {
     expect(wrappedForHome(ready, 'u1', DateTime(2027, 1, 16)), isNull);
   });
 
+  test('without an override the window defaults to 1 December to 15 January, open in debug builds', () {
+    // flutter_test_config.dart closes the window before each test; read the defaults the app ships with.
+    WrappedConfig.override = null;
+
+    expect(WrappedConfig.isOpen(DateTime(2026, 11, 30, 23)), isFalse);
+    expect(WrappedConfig.isOpen(DateTime(2026, 12, 1, 0, 5)), isTrue);
+    expect(WrappedConfig.isOpen(DateTime(2027, 1, 15, 22)), isTrue);
+    expect(WrappedConfig.isOpen(DateTime(2027, 1, 16)), isFalse);
+  });
+
   test('hides the Home card when the flag is off, for another uid, or when not loaded', () {
     final WrappedState ready = WrappedState.ready('u1', fixtureWrappedYear());
     final DateTime inWindow = DateTime(2026, 12, 10);

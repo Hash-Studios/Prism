@@ -1,9 +1,14 @@
+import 'dart:io';
+
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../support/fake_connectivity_service.dart';
 
@@ -77,6 +82,40 @@ void main() {
   testWidgets('shows Offline at once when the first check finds no connection', (tester) async {
     await pumpChip(tester, FakeConnectivityService(online: false));
 
+    expect(find.text('Offline'), findsOneWidget);
+  });
+
+  testWidgets('deduplicates initial listen and hasConnection into a single probe with InternetConnectivityService', (
+    tester,
+  ) async {
+    int probeCount = 0;
+    bool online = true;
+    final InternetConnectivityService service = InternetConnectivityService.forTesting(
+      observeLifecycle: false,
+      httpClient: MockClient((http.Request _) async {
+        probeCount++;
+        if (online) return http.Response('', 200);
+        throw const SocketException('offline');
+      }),
+    );
+    addTearDown(service.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: OfflineChip(connectivity: service)),
+      ),
+    );
+    await tester.pump();
+
+    expect(probeCount, 1);
+    expect(find.text('Offline'), findsNothing);
+
+    online = false;
+    service.reportOffline();
+    await tester.pump();
+    await tester.pump();
     expect(find.text('Offline'), findsOneWidget);
   });
 }

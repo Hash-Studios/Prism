@@ -104,6 +104,7 @@ class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[]);
 }
 
@@ -116,6 +117,7 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.success(<PexelsWallpaper>[]);
 }
 

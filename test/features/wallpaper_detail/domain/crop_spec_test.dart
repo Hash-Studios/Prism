@@ -17,6 +17,14 @@ void main() {
     }
   });
 
+  test('a drag that cannot move the frame keeps the same output', () {
+    final CropSpec before = spec(1080, 1920).withPreset(CropPreset.square);
+    final CropSpec sideways = before.moved(40, 0);
+    expect(sideways == before, isFalse, reason: 'the frame counts as touched');
+    expect(sideways.hasSameOutput(before), isTrue);
+    expect(before.moved(0, 40).hasSameOutput(before), isFalse);
+  });
+
   group('presets on a portrait source', () {
     test('initial frame is the whole image with original preset', () {
       final CropSpec s = spec(1080, 1920);

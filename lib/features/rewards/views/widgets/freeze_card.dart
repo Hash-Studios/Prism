@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -8,6 +12,7 @@ import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -20,26 +25,86 @@ Future<void> buyStreakFreezeFlow(
   bool playTapHaptic = true,
 }) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
-  if (CoinsService.instance.streakNotifier.value.freezes >= CoinPolicy.maxStreakFreezes) {
+  final int freezesHeld = CoinsService.instance.streakNotifier.value.freezes;
+  final int balance = CoinsService.instance.balanceNotifier.value;
+  if (freezesHeld >= CoinPolicy.maxStreakFreezes) {
+    unawaited(
+      analytics.track(
+        StreakFreezeActionEvent(
+          action: 'at_cap',
+          freezesHeld: freezesHeld,
+          balance: balance,
+          cost: CoinPolicy.streakFreezeCost,
+        ),
+      ),
+    );
     toasts.error(l10n.economyFreezeAlreadyAtLimit(CoinPolicy.maxStreakFreezes));
     return;
   }
   if (playTapHaptic) PrismHaptics.tap();
+  unawaited(
+    analytics.track(
+      StreakFreezeActionEvent(
+        action: 'sheet_opened',
+        freezesHeld: freezesHeld,
+        balance: balance,
+        cost: CoinPolicy.streakFreezeCost,
+      ),
+    ),
+  );
   final _FreezeSheetResult? result = await showPrismSheet<_FreezeSheetResult>(
     context,
+    routeName: 'streak_freeze_sheet',
     builder: (_) => const _FreezeSheet(),
   );
-  if (result == null || !context.mounted) return;
+  if (result == null) {
+    unawaited(
+      analytics.track(
+        StreakFreezeActionEvent(
+          action: 'dismissed',
+          freezesHeld: CoinsService.instance.streakNotifier.value.freezes,
+          balance: CoinsService.instance.balanceNotifier.value,
+          cost: CoinPolicy.streakFreezeCost,
+        ),
+      ),
+    );
+    return;
+  }
+  if (!context.mounted) return;
   switch (result) {
     case _FreezeSheetResult.bought:
       showGlintToast(context);
       toasts.success(l10n.economyFreezeAdded);
+    case _FreezeSheetResult.buy:
+      unawaited(
+        analytics.track(
+          StreakFreezeActionEvent(
+            action: 'buy_coins',
+            freezesHeld: freezesHeld,
+            balance: CoinsService.instance.balanceNotifier.value,
+            cost: CoinPolicy.streakFreezeCost,
+          ),
+        ),
+      );
+      await showCoinPacksSheet(context, source: 'streak_freeze');
     case _FreezeSheetResult.earn:
+      unawaited(
+        analytics.track(
+          StreakFreezeActionEvent(
+            action: 'earn_coins',
+            freezesHeld: freezesHeld,
+            balance: CoinsService.instance.balanceNotifier.value,
+            cost: CoinPolicy.streakFreezeCost,
+          ),
+        ),
+      );
       onEarnCoins();
+    case _FreezeSheetResult.failed:
+      break;
   }
 }
 
-enum _FreezeSheetResult { bought, earn }
+enum _FreezeSheetResult { bought, buy, earn, failed }
 
 /// How many streak freezes you hold, and the way to buy one.
 class FreezeCard extends StatelessWidget {
@@ -170,9 +235,37 @@ class _FreezeSheetState extends State<_FreezeSheet> {
   }
 
   Future<void> _buy() async {
+    final int held = CoinsService.instance.streakNotifier.value.freezes;
+    unawaited(
+      analytics.track(
+        StreakFreezeActionEvent(
+          action: 'buy_attempt',
+          freezesHeld: held,
+          balance: CoinsService.instance.balanceNotifier.value,
+          cost: CoinPolicy.streakFreezeCost,
+        ),
+      ),
+    );
     setState(() => _busy = true);
     final StreakFreezePurchase purchase = await CoinsService.instance.buyStreakFreeze();
     if (!mounted) return;
+    final String outcomeAction = switch (purchase.outcome) {
+      StreakFreezeOutcome.success => 'bought',
+      StreakFreezeOutcome.insufficientBalance => 'insufficient',
+      StreakFreezeOutcome.atCap => 'at_cap',
+      StreakFreezeOutcome.unavailable => 'unavailable',
+      StreakFreezeOutcome.failed => 'failed',
+    };
+    unawaited(
+      analytics.track(
+        StreakFreezeActionEvent(
+          action: outcomeAction,
+          freezesHeld: CoinsService.instance.streakNotifier.value.freezes,
+          balance: CoinsService.instance.balanceNotifier.value,
+          cost: CoinPolicy.streakFreezeCost,
+        ),
+      ),
+    );
     switch (purchase.outcome) {
       case StreakFreezeOutcome.success:
         Navigator.of(context).pop(_FreezeSheetResult.bought);
@@ -191,7 +284,7 @@ class _FreezeSheetState extends State<_FreezeSheet> {
       case StreakFreezeOutcome.failed:
         toasts.error(AppLocalizations.of(context).economyFreezeBuyFailed);
     }
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(_FreezeSheetResult.failed);
   }
 
   @override
@@ -208,6 +301,13 @@ class _FreezeSheetState extends State<_FreezeSheet> {
               title: l10n.economyFreezeNeedCoins(cost),
               message: l10n.economyYouHaveCoins(balance),
               actions: <Widget>[
+                if (CoinPacksFlag.available)
+                  PrismButton(
+                    label: l10n.coinPacksBuyCoins,
+                    expand: true,
+                    variant: PrismButtonVariant.tonal,
+                    onPressed: () => Navigator.of(context).pop(_FreezeSheetResult.buy),
+                  ),
                 PrismButton(
                   label: l10n.economyEarnCoins,
                   expand: true,

@@ -129,9 +129,9 @@ class LocalNotification {
     await flutterLocalNotificationsPlugin.show(
       id: 0,
       title: l10n.notifDownloadingWallpaper,
-      body: "",
+      body: '',
       notificationDetails: platformChannelSpecifics,
-      payload: "downloadProgress",
+      payload: 'downloadProgress',
     );
   }
 

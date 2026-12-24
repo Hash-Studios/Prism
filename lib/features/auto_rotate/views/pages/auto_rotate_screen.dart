@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -17,6 +19,7 @@ import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.da
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_mode.dart';
 import 'package:Prism/features/auto_rotate/views/auto_rotate_entitlement.dart';
 import 'package:Prism/features/auto_rotate/views/widgets/auto_rotate_mode_confirm.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
@@ -181,6 +184,7 @@ class _AutoRotateScreenState extends State<AutoRotateScreen> {
         ),
       );
     } catch (_) {
+      unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'init_failed')));
       if (mounted) setState(() => _initializationFailed = true);
     }
   }
@@ -323,9 +327,30 @@ class _ProPrompt extends StatefulWidget {
 class _ProPromptState extends State<_ProPrompt> {
   bool _buying = false;
 
-  Future<void> _buyPass() async {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.gateShown, cost: CoinPolicy.autoRotatePass7d),
+      ),
+    );
+  }
+
+  Future<void> _buyPass({bool fromSignIn = false}) async {
+    if (!fromSignIn) {
+      unawaited(
+        analytics.track(
+          AutoRotatePassActionEvent(
+            action: AutoRotatePassActionKindValue.passTapped,
+            cost: CoinPolicy.autoRotatePass7d,
+          ),
+        ),
+      );
+    }
     if (!app_state.prismUser.loggedIn) {
-      googleSignInPopUp(context, () => unawaited(_buyPass()));
+      unawaited(analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.signInPrompted)));
+      googleSignInPopUp(context, () => unawaited(_buyPass(fromSignIn: true)));
       return;
     }
     if (_buying) return;
@@ -333,6 +358,19 @@ class _ProPromptState extends State<_ProPrompt> {
     final CoinMutationResult result = await CoinsService.instance.spend(
       CoinSpendAction.autoRotatePass7d,
       sourceTag: 'auto_rotate.pass',
+    );
+    // A purchase can close this prompt before the reply arrives, so record the result first.
+    unawaited(
+      analytics.track(
+        AutoRotatePassActionEvent(
+          action: result.success
+              ? AutoRotatePassActionKindValue.passPurchased
+              : result.insufficientBalance
+              ? AutoRotatePassActionKindValue.passShortfall
+              : AutoRotatePassActionKindValue.passFailed,
+          cost: CoinPolicy.autoRotatePass7d,
+        ),
+      ),
     );
     if (!mounted) return;
     setState(() => _buying = false);
@@ -346,7 +384,7 @@ class _ProPromptState extends State<_ProPrompt> {
       );
       toasts.success(context.l10n.wallpaperAutoRotatePassEnabled);
     } else if (result.insufficientBalance) {
-      toasts.error(context.l10n.wallpaperInsufficientCoins);
+      showCoinShortfall(context, message: context.l10n.wallpaperInsufficientCoins, source: 'auto_rotate');
     } else {
       toasts.error(context.l10n.wallpaperAutoRotateUnlockError);
     }
@@ -388,6 +426,9 @@ class _ProPromptState extends State<_ProPrompt> {
                 expand: true,
                 variant: PrismButtonVariant.ghost,
                 onPressed: () {
+                  unawaited(
+                    analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.proTapped)),
+                  );
                   if (!app_state.prismUser.loggedIn) {
                     googleSignInPopUp(context, () => _presentAutoRotatePaywall(context));
                   } else {
@@ -591,6 +632,7 @@ class _Controls extends StatelessWidget {
                   variant: PrismButtonVariant.tonal,
                   size: PrismButtonSize.compact,
                   onPressed: () {
+                    unawaited(analytics.track(const AutoRotateFrictionEvent(kind: 'battery_tip_copied')));
                     unawaited(Clipboard.setData(ClipboardData(text: context.l10n.wallpaperAutoRotateBatterySteps)));
                     toasts.info(context.l10n.wallpaperAutoRotateStepsCopied);
                   },
@@ -694,6 +736,7 @@ Future<void> _pickCategory(BuildContext context, String current) async {
   final AutoRotateBloc bloc = context.read<AutoRotateBloc>();
   final String? picked = await showPrismSheet<String>(
     context,
+    routeName: 'auto_rotate_category_sheet',
     builder: (sheetContext) => PrismSheetBody(
       title: context.l10n.wallpaperAutoRotatePickCategory,
       child: PrismGroup(
@@ -752,7 +795,6 @@ class _ProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.xs, PrismSpace.sm, PrismSpace.xs, 0),
       child: Column(
@@ -760,12 +802,7 @@ class _ProgressRow extends StatelessWidget {
         children: <Widget>[
           Text(label, style: PrismTextStyles.caption(context)),
           const SizedBox(height: PrismSpace.xs),
-          LinearProgressIndicator(
-            value: value,
-            color: cs.primary,
-            backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(PrismRadius.pill),
-          ),
+          PrismProgressBar(value: value, height: 4),
         ],
       ),
     );

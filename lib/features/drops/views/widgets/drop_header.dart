@@ -17,6 +17,7 @@ class DropHeader extends StatelessWidget {
     this.busy = false,
     this.onUnlockAll,
     this.onRename,
+    this.timeTag,
   });
 
   final DropEntity drop;
@@ -30,6 +31,9 @@ class DropHeader extends StatelessWidget {
 
   /// Admins only.
   final VoidCallback? onRename;
+
+  /// Optional custom time-remaining tag (e.g. scoped to a [BlocSelector] so countdown ticks only rebuild the tag).
+  final Widget? timeTag;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +69,10 @@ class DropHeader extends StatelessWidget {
             spacing: PrismSpace.xs,
             runSpacing: PrismSpace.xs,
             children: <Widget>[
-              if (live) DropTimeTag(drop: drop, now: now) else PrismTag(label: l10n.economyDropEndedHeadline),
+              if (live)
+                (timeTag ?? DropTimeTag(drop: drop, now: now))
+              else
+                PrismTag(label: l10n.economyDropEndedHeadline),
               if (live && remaining > 1 && unlockAll != null && saving > 0)
                 PrismTag(label: l10n.economyDropSave(saving), tone: PrismTone.success),
               if (owned > 0)

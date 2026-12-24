@@ -53,7 +53,7 @@ class ProfileDrawer extends StatelessWidget {
     final PublicProfileState profile = context.read<PublicProfileBloc>().state;
     final bool ownWalls = profile.status == LoadStatus.success && profile.profileId == app_state.prismUser.id;
     try {
-      await createUserDynamicLink(
+      final bool shared = await createUserDynamicLink(
         app_state.prismUser.name,
         app_state.prismUser.username,
         app_state.prismUser.email,
@@ -66,13 +66,28 @@ class ProfileDrawer extends StatelessWidget {
             : const <String>[],
         l10n: l10n,
       );
+      unawaited(
+        analytics.track(
+          SettingsMaintenanceResultEvent(
+            action: 'share_profile',
+            result: shared ? 'success' : 'blocked',
+            detail: 'drawer',
+          ),
+        ),
+      );
     } catch (_) {
+      unawaited(
+        analytics.track(
+          const SettingsMaintenanceResultEvent(action: 'share_profile', result: 'failure', detail: 'drawer'),
+        ),
+      );
       toasts.error(l10n.accountCouldNotCreateLink);
     }
   }
 
   Future<void> _openPro(BuildContext context) async {
     PrismHaptics.tap();
+    _trackDrawerAction(AnalyticsActionValue.buyPremiumTapped, sourceContext: 'profile_drawer_pro_card');
     await PaywallOrchestrator.instance.presentOrRequireSignIn(
       context,
       placement: PaywallPlacement.mainUpsell,
@@ -89,10 +104,32 @@ class ProfileDrawer extends StatelessWidget {
       message: l10n.accountLogoutConfirmation,
       confirmLabel: l10n.accountLogOut,
     );
-    if (!confirmed || !context.mounted) return;
+    if (!confirmed) {
+      unawaited(
+        analytics.track(
+          const SettingsAuthActionResultEvent(
+            action: AnalyticsActionValue.drawerLogoutTapped,
+            result: EventResultValue.cancelled,
+            reason: AnalyticsReasonValue.userCancelled,
+          ),
+        ),
+      );
+      return;
+    }
+    if (!context.mounted) return;
     // Finish signing out before the restart, or the restarted app still sees the old
     // session and stays on the splash screen. The restart closes this drawer.
-    if (!await globalGoogleAuth.signOutGoogle()) {
+    final bool signedOut = await globalGoogleAuth.signOutGoogle();
+    unawaited(
+      analytics.track(
+        SettingsAuthActionResultEvent(
+          action: AnalyticsActionValue.drawerLogoutTapped,
+          result: signedOut ? EventResultValue.success : EventResultValue.failure,
+          reason: signedOut ? null : AnalyticsReasonValue.error,
+        ),
+      ),
+    );
+    if (!signedOut) {
       toasts.error(l10n.accountLogoutFailed);
       return;
     }
@@ -184,10 +221,7 @@ class ProfileDrawer extends StatelessWidget {
                 icon: Icons.settings_rounded,
                 title: context.l10n.accountSettings,
                 onTap: () {
-                  _trackDrawerAction(
-                    AnalyticsActionValue.notificationSettingsOpened,
-                    sourceContext: 'profile_drawer_settings',
-                  );
+                  _trackDrawerAction(AnalyticsActionValue.settingsOpened, sourceContext: 'profile_drawer_settings');
                   _go(context, const SettingsRoute());
                 },
               ),

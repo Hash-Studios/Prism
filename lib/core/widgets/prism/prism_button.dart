@@ -1,5 +1,6 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -114,12 +115,7 @@ class PrismButton extends StatelessWidget {
           textStyle: large ? PrismTextStyles.button : PrismTextStyles.button.copyWith(fontSize: 14),
           splashFactory: NoSplash.splashFactory,
         ),
-        child: loading
-            ? SizedBox.square(
-                dimension: large ? 20 : 16,
-                child: CircularProgressIndicator(strokeWidth: 2.2, color: fg),
-              )
-            : content,
+        child: loading ? PrismSpinner(size: large ? 20 : 16, color: fg) : content,
       ),
     );
   }

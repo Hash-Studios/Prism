@@ -1,5 +1,6 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
@@ -253,6 +254,7 @@ class _Thumbnail extends StatelessWidget {
                   borderRadius: radius,
                   child: CachedNetworkImage(
                     imageUrl: wallpaper.wallpaperThumb,
+                    cacheManager: PrismImageCache.instance,
                     fit: BoxFit.cover,
                     memCacheWidth: (_width * dpr).round(),
                     placeholder: (_, _) => const PrismSkeleton(child: PrismBone(height: _width * 16 / 9, radius: 0)),

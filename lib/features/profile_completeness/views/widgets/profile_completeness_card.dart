@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/profile/profile_completeness_evaluator.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
@@ -23,8 +25,37 @@ class ProfileCompletenessCard extends StatefulWidget {
 class _ProfileCompletenessCardState extends State<ProfileCompletenessCard> {
   bool _isLoading = false;
 
+  String get _missingStepsWire => widget.status.missingSteps.map((step) => step.name).join(',');
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      analytics.track(
+        ProfileCompletenessNudgeViewedEvent(
+          sourceContext: 'profile_completeness_card',
+          progressPercent: widget.status.percent,
+          missingStepsCount: widget.status.missingSteps.length,
+          missingSteps: _missingStepsWire,
+          surface: 'profile_card',
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleComplete() async {
     if (_isLoading) return;
+    unawaited(
+      analytics.track(
+        ProfileCompletenessActionTappedEvent(
+          sourceContext: 'profile_completeness_card',
+          action: 'complete_now',
+          progressPercent: widget.status.percent,
+          missingSteps: _missingStepsWire,
+          surface: 'profile_card',
+        ),
+      ),
+    );
     setState(() => _isLoading = true);
     SemanticsService.sendAnnouncement(View.of(context), context.l10n.accountOpeningProfileEditor, TextDirection.ltr);
     try {
@@ -78,13 +109,7 @@ class _ProfileCompletenessCardState extends State<ProfileCompletenessCard> {
             tween: Tween<double>(end: status.progress),
             duration: context.motion(PrismDurations.slow),
             curve: PrismCurves.enter,
-            builder: (BuildContext context, double value, Widget? child) => LinearProgressIndicator(
-              value: value,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              color: cs.primary,
-              backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-            ),
+            builder: (BuildContext context, double value, Widget? child) => PrismProgressBar(value: value),
           ),
           const SizedBox(height: PrismSpace.xs),
           for (final ProfileCompletenessStep step in status.missingSteps)

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/account/username_service.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -15,9 +17,12 @@ import 'package:Prism/features/session/domain/repositories/session_repository.da
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
+import '../../../support/coins_test_backend.dart';
+import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/pending_image_picker.dart';
 import '../../../support/profile_user_fixture.dart';
@@ -61,7 +66,7 @@ void main() {
     app_state.prismUser = profileUser(id: '', loggedIn: false);
   });
 
-  Future<void> pumpPanel(WidgetTester tester) async {
+  Future<void> pumpPanel(WidgetTester tester, {TextDirection textDirection = TextDirection.ltr}) async {
     // A tall surface keeps every field on screen.
     tester.view.physicalSize = const Size(800, 1800);
     tester.view.devicePixelRatio = 1;
@@ -71,7 +76,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-
+        builder: (context, child) => Directionality(textDirection: textDirection, child: child!),
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () =>
@@ -238,6 +243,220 @@ void main() {
       expect(firestore.writes, isEmpty);
       expect(find.text('Edit profile'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('the save event names a field edited while the claim ran', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      // Drops events that earlier tests left in the buffer.
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      firestore.onQuery = (_) => const <FakeDocRow>[];
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump();
+      pending.complete(<String, Object?>{'username': 'claimed_name'});
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<ProfileSavedEvent>().single.fieldsChanged, 'bio,username');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that fails after an account switch is not tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'other', username: 'other_name');
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(analytics.events.whereType<ProfileSavedEvent>(), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that fails after the panel closed is still tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      pending.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.failure);
+      expect(event.fieldsChanged, 'username');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that lands after the panel closed is still tracked', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.success);
+      expect(event.fieldsChanged, 'bio,username');
+      expect(app_state.prismUser.bio, 'New bio');
+      expect(app_state.prismUser.username, 'claimed_name');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a save that lands late keeps a newer edit from a reopened panel', (tester) async {
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'First bio');
+      await tester.enterText(find.widgetWithText(TextField, 'Me Myself'), 'First Name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Newer bio');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      expect(held.writes.map((write) => write.data?['bio']), <String>['First bio', 'Newer bio']);
+      expect(app_state.prismUser.bio, 'Newer bio');
+      expect(app_state.prismUser.name, 'First Name');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    for (final String stage in <String>['compression', 'upload']) {
+      testWidgets('closing during the photo $stage still tracks the claimed username', (tester) async {
+        final FakeAppAnalytics analytics = FakeAppAnalytics();
+        AnalyticsRuntime.reset();
+        AnalyticsRuntime.instance = analytics;
+        addTearDown(AnalyticsRuntime.reset);
+        final PrismUsersV2 user = app_state.prismUser;
+        final CoinsTestBackend backend = CoinsTestBackend();
+        await backend.install();
+        app_state.prismUser = user;
+        final Completer<void> gate = Completer<void>();
+        final List<String> started = <String>[];
+        backend.onCall = (name, _) async {
+          started.add(name);
+          await gate.future;
+          return <String, dynamic>{
+            'content': <String, dynamic>{'path': 'p', 'sha': 's', 'download_url': 'https://example.test/p.webp'},
+          };
+        };
+        final FlutterImageCompressPlatform previousCompress = FlutterImageCompressPlatform.instance;
+        FlutterImageCompressPlatform.instance = _HeldCompress(() async {
+          started.add('compress');
+          if (stage == 'compression') await gate.future;
+        });
+        addTearDown(() => FlutterImageCompressPlatform.instance = previousCompress);
+        final ImagePickerPlatform previousPicker = ImagePickerPlatform.instance;
+        final PendingImagePicker picker = PendingImagePicker();
+        ImagePickerPlatform.instance = picker;
+        addTearDown(() => ImagePickerPlatform.instance = previousPicker);
+
+        await pumpPanel(tester);
+        await tester.tap(find.byKey(EditProfileHeader.changeCoverKey));
+        await tester.pump();
+        picker.finish(<String>['assets/images/prism.png']);
+        await tester.pump();
+        await tester.enterText(usernameField(), 'claimed_name');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        await tester.tap(find.text('Save'));
+        await tester.pump();
+        await tester.pump();
+        expect(started, <String>['compress', if (stage == 'upload') 'githubPutFile']);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(app_state.prismUser.username, 'claimed_name');
+        final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+        expect(event.result, BinaryResultValue.success);
+        expect(event.fieldsChanged, 'username');
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+
+    testWidgets('a slow save keeps a newer bio, also after a session refresh', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      addTearDown(AnalyticsRuntime.reset);
+      final _HeldUpdateFirestore held = _HeldUpdateFirestore()..onQuery = (_) => const <FakeDocRow>[];
+      getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(held);
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+      expect(held.started.isCompleted, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
+      // A session refresh replaces the user object, and a newer save changes the bio.
+      app_state.prismUser = profileUser(id: 'me', username: 'claimed_name', bio: 'Newer bio')..name = 'Me Myself';
+      held.gate.complete();
+      await tester.pumpAndSettle();
+      final ProfileSavedEvent event = analytics.events.whereType<ProfileSavedEvent>().single;
+      expect(event.result, BinaryResultValue.success);
+      expect(event.fieldsChanged, 'bio,username');
+      expect(app_state.prismUser.bio, 'Newer bio');
+      expect(app_state.prismUser.username, 'claimed_name');
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -414,6 +633,291 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect((firestore.writes.single.data!['links'] as Map)['custom link'], 'https://example.com/me');
     });
+
+    group('an invalid link of another kind (#896)', () {
+      Finder field() => find.byType(TextField).last;
+
+      Future<void> pickKind(WidgetTester tester, String from, String to) async {
+        await tester.ensureVisible(find.bySemanticsLabel('Link type, $from'));
+        await tester.tap(find.bySemanticsLabel('Link type, $from'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(to).last);
+        await tester.tap(find.text(to).last);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> typeInvalidTelegram(WidgetTester tester) async {
+        await pickKind(tester, 'Custom link', 'Telegram');
+        await tester.enterText(field(), 'https://example.com/me');
+        await tester.pump();
+        expect(find.text('Enter a valid Telegram link.'), findsOneWidget);
+        expect(saveEnabled(tester), isFalse);
+      }
+
+      testWidgets('switching kind keeps Save off and names the invalid kind', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+
+        await pickKind(tester, 'Telegram', 'GitHub');
+
+        expect(saveEnabled(tester), isFalse);
+        expect(find.text('Fix your Telegram link to save.'), findsOneWidget);
+        // Pinned under Save, outside the form that scrolls away under the keyboard.
+        final double hintTop = tester.getTopLeft(find.text('Fix your Telegram link to save.')).dy;
+        expect(hintTop, greaterThan(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy));
+        expect(hintTop, lessThan(tester.getTopLeft(find.byType(SingleChildScrollView)).dy));
+        expect(
+          tester.getTopRight(find.text('Fix your Telegram link to save.')).dx,
+          greaterThan(tester.getTopLeft(find.widgetWithText(FilledButton, 'Save')).dx),
+        );
+      });
+
+      for (final TextDirection direction in TextDirection.values) {
+        testWidgets('hidden link hint stays at the header end in $direction with the keyboard open', (tester) async {
+          await pumpPanel(tester, textDirection: direction);
+          await typeInvalidTelegram(tester);
+          expect(find.text('Fix your Telegram link to save.'), findsNothing);
+          await pickKind(tester, 'Telegram', 'GitHub');
+
+          tester.view.physicalSize = const Size(800, 900);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(field());
+          await tester.pumpAndSettle();
+
+          final Finder hint = find.text('Fix your Telegram link to save.');
+          final Rect hintRect = tester.getRect(hint);
+          final Rect saveRect = tester.getRect(find.widgetWithText(FilledButton, 'Save'));
+          final Finder divider = find.byType(Divider);
+          expect(hintRect.top, greaterThan(saveRect.bottom));
+          expect(hintRect.bottom, lessThanOrEqualTo(tester.getTopLeft(divider).dy));
+          expect(tester.getBottomLeft(find.byType(SingleChildScrollView)).dy, lessThanOrEqualTo(600));
+          expect(
+            direction == TextDirection.ltr ? hintRect.right : hintRect.left,
+            direction == TextDirection.ltr ? greaterThan(saveRect.left) : lessThan(saveRect.right),
+          );
+          final semantics = tester.ensureSemantics();
+          try {
+            expect(
+              tester.getSemantics(hint),
+              matchesSemantics(label: 'Fix your Telegram link to save.', isLiveRegion: true),
+            );
+          } finally {
+            semantics.dispose();
+          }
+
+          final ScrollableState scrollable = tester.state<ScrollableState>(
+            find.descendant(of: find.byType(SingleChildScrollView), matching: find.byType(Scrollable)).first,
+          );
+          expect(scrollable.position.pixels, greaterThan(2));
+          scrollable.position.jumpTo(scrollable.position.pixels - 20);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(hint), hintRect);
+          expect(
+            tester.widget<AnimatedOpacity>(find.ancestor(of: divider, matching: find.byType(AnimatedOpacity))).opacity,
+            1,
+          );
+
+          await pickKind(tester, 'GitHub', 'Telegram');
+          expect(hint, findsNothing);
+          expect(find.text('Enter a valid Telegram link.'), findsOneWidget);
+          expect(tester.getTopLeft(divider).dy, lessThan(hintRect.bottom));
+          expect(
+            tester.widget<AnimatedOpacity>(find.ancestor(of: divider, matching: find.byType(AnimatedOpacity))).opacity,
+            1,
+          );
+          await pickKind(tester, 'Telegram', 'GitHub');
+          expect(hint, findsOneWidget);
+          expect(tester.getBottomLeft(hint).dy, lessThanOrEqualTo(tester.getTopLeft(divider).dy));
+          expect(
+            tester.widget<AnimatedOpacity>(find.ancestor(of: divider, matching: find.byType(AnimatedOpacity))).opacity,
+            1,
+          );
+          scrollable.position.jumpTo(0);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<AnimatedOpacity>(find.ancestor(of: divider, matching: find.byType(AnimatedOpacity))).opacity,
+            0,
+          );
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('invalid text is shown in the link kind sheet subtitle', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+        await tester.tap(find.bySemanticsLabel('Link type, Telegram'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('GitHub').last);
+        await tester.tap(find.text('GitHub').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Link type, GitHub'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('https://example.com/me'), findsOneWidget);
+      });
+
+      testWidgets('invalid-only draft asks before leaving when the profile has no links', (tester) async {
+        app_state.prismUser.links = <String, String>{};
+        await pumpPanel(tester);
+        await pickKind(tester, 'Custom link', 'Telegram');
+        await tester.enterText(find.byType(TextField).last, 'https://example.com/me');
+        await tester.pump();
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Discard changes?'), findsOneWidget);
+      });
+
+      testWidgets('removing an invalid hidden kind clears its hint and Save blocker', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+        await pickKind(tester, 'Telegram', 'GitHub');
+        await pickKind(tester, 'GitHub', 'Telegram');
+        await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Changed bio');
+        await tester.pump();
+        await tester.tap(find.byTooltip('Remove link'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+
+        await pickKind(tester, 'Telegram', 'GitHub');
+        expect(find.text('Fix your Telegram link to save.'), findsNothing);
+        await pickKind(tester, 'GitHub', 'Telegram');
+        expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, isEmpty);
+        expect(saveEnabled(tester), isTrue);
+      });
+
+      testWidgets('removing an invalid draft restores the clean no-links Save state', (tester) async {
+        app_state.prismUser.links = <String, String>{};
+        await pumpPanel(tester);
+        await pickKind(tester, 'Custom link', 'Telegram');
+        await tester.enterText(find.byType(TextField).last, 'https://t.me/prism');
+        await tester.pump();
+        await tester.enterText(find.byType(TextField).last, 'https://example.com/me');
+        await tester.pump();
+
+        await tester.tap(find.byTooltip('Remove link'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+
+        expect(saveEnabled(tester), isFalse);
+        expect(find.text('Enter a valid Telegram link.'), findsNothing);
+      });
+
+      testWidgets('removing an invalid draft does not treat an unchanged saved link as an edit', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+
+        await tester.tap(find.byTooltip('Remove link'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+
+        expect(saveEnabled(tester), isFalse);
+      });
+
+      testWidgets('valid edits on multiple link kinds save together with profile fields', (tester) async {
+        await pumpPanel(tester);
+        await tester.enterText(find.widgetWithText(TextField, 'Me Myself'), 'New Name');
+        await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'New bio');
+        await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'creator_02');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        await pickKind(tester, 'Custom link', 'Telegram');
+        await tester.enterText(find.byType(TextField).last, 'https://t.me/prism');
+        await tester.pump();
+        await pickKind(tester, 'Telegram', 'GitHub');
+        await tester.enterText(find.byType(TextField).last, 'https://github.com/prism');
+        await tester.pump();
+
+        expect(saveEnabled(tester), isTrue);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+
+        final Map writes = firestore.writes.single.data!;
+        expect(writes['name'], 'New Name');
+        expect(writes['bio'], 'New bio');
+        expect(claims.single['username'], 'creator_02');
+        expect((writes['links'] as Map)['telegram'], 'https://t.me/prism');
+        expect((writes['links'] as Map)['github'], 'https://github.com/prism');
+      });
+
+      testWidgets('coming back shows the typed text and its error again', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+        await pickKind(tester, 'Telegram', 'GitHub');
+
+        await pickKind(tester, 'GitHub', 'Telegram');
+
+        expect(tester.widget<TextField>(field()).controller!.text, 'https://example.com/me');
+        expect(find.text('Enter a valid Telegram link.'), findsOneWidget);
+        expect(find.text('Fix your Telegram link to save.'), findsNothing);
+        expect(saveEnabled(tester), isFalse);
+      });
+
+      testWidgets('fixing the field turns Save on and saves the fixed link', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+        await pickKind(tester, 'Telegram', 'GitHub');
+        await pickKind(tester, 'GitHub', 'Telegram');
+
+        await tester.enterText(field(), 'https://t.me/prism');
+        await tester.pump();
+
+        expect(find.text('Enter a valid Telegram link.'), findsNothing);
+        expect(saveEnabled(tester), isTrue);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        expect((firestore.writes.single.data!['links'] as Map)['telegram'], 'https://t.me/prism');
+      });
+
+      testWidgets('emptying the field turns Save on and keeps the saved link, as an empty field does today', (
+        tester,
+      ) async {
+        app_state.prismUser.links = <String, String>{
+          'custom link': 'https://example.com',
+          'telegram': 'https://t.me/old',
+        };
+        await pumpPanel(tester);
+        await pickKind(tester, 'Custom link', 'Telegram');
+        await tester.enterText(field(), 'https://example.com/me');
+        await tester.pump();
+        await pickKind(tester, 'Telegram', 'GitHub');
+        expect(saveEnabled(tester), isFalse);
+        await pickKind(tester, 'GitHub', 'Telegram');
+
+        await tester.enterText(field(), '');
+        await tester.pump();
+
+        expect(find.text('Enter a valid Telegram link.'), findsNothing);
+        expect(saveEnabled(tester), isTrue);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        expect((firestore.writes.single.data!['links'] as Map)['telegram'], 'https://t.me/old');
+      });
+
+      testWidgets('with two invalid kinds, fixing one keeps Save off', (tester) async {
+        await pumpPanel(tester);
+        await typeInvalidTelegram(tester);
+        await pickKind(tester, 'Telegram', 'GitHub');
+        await tester.enterText(field(), 'https://example.com/me');
+        await tester.pump();
+        expect(find.text('Enter a valid GitHub link.'), findsOneWidget);
+
+        await tester.enterText(field(), 'https://github.com/prism');
+        await tester.pump();
+
+        expect(saveEnabled(tester), isFalse);
+        expect(find.text('Fix your Telegram link to save.'), findsOneWidget);
+      });
+    });
   });
 
   testWidgets('bio and link can be removed, and each asks first', (tester) async {
@@ -560,6 +1064,42 @@ class _FailingWriteFirestore extends FakeFirestoreClient {
   @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) =>
       Future<void>.error(StateError('offline'));
+}
+
+/// Holds the profile write until [gate] opens.
+class _HeldUpdateFirestore extends FakeFirestoreClient {
+  final Completer<void> started = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
+    if (!started.isCompleted) started.complete();
+    await gate.future;
+    await super.updateDoc(collection, id, data, sourceTag: sourceTag);
+  }
+}
+
+class _HeldCompress extends Fake implements FlutterImageCompressPlatform {
+  _HeldCompress(this.onCompress);
+
+  final Future<void> Function() onCompress;
+
+  @override
+  Future<Uint8List?> compressWithFile(
+    String path, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int inSampleSize = 1,
+    int quality = 95,
+    int rotate = 0,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+    int numberOfRetries = 5,
+  }) async {
+    await onCompress();
+    return Uint8List.fromList(<int>[0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+  }
 }
 
 class _DelayedSession extends Fake implements SessionRepository {

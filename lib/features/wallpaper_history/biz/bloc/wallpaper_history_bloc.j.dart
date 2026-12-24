@@ -69,6 +69,7 @@ class WallpaperHistoryBloc extends Bloc<WallpaperHistoryEvent, WallpaperHistoryS
     items: mergeHistoryRows(_store.items(), _synced.items()),
     viewed: _viewed.items(),
     viewingHistoryOn: _viewed.enabled,
+    loaded: true,
   );
 
   /// Restores [item], even when the history page's bloc has already been disposed.
@@ -108,7 +109,24 @@ class WallpaperHistoryBloc extends Bloc<WallpaperHistoryEvent, WallpaperHistoryS
     if (_synced.recordingSession != recordingSession) return false;
     _removedSynced.clear();
     _removedSessions.clear();
-    await _store.clear();
+    try {
+      await _store.clear();
+    } catch (error, stackTrace) {
+      logger.w('The sets on this device were not cleared.', error: error, stackTrace: stackTrace);
+      return false;
+    }
+    if (!isClosed) add(const WallpaperHistoryEvent.started());
+    return true;
+  }
+
+  /// Clears the walls viewed on this device. False when the write failed.
+  Future<bool> clearViewed() async {
+    try {
+      await _viewed.clear();
+    } catch (error, stackTrace) {
+      logger.w('The viewed walls were not cleared.', error: error, stackTrace: stackTrace);
+      return false;
+    }
     if (!isClosed) add(const WallpaperHistoryEvent.started());
     return true;
   }

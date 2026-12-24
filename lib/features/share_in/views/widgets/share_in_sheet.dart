@@ -107,17 +107,17 @@ class _ShareInSheetState extends State<ShareInSheet> {
         if (path != null) widget.onPathChanged?.call(path);
       }
       if (!mounted) return;
-      if (path == null) return _fail();
+      if (path == null) return _fail(item is SharedUrl ? 'no_link_image' : 'missing_item');
       final PhotoSource photo = await (widget.readPhoto ?? _readPhoto)(path);
       if (mounted) setState(() => _state = _Ready(path!, photo));
     } catch (_) {
-      _fail();
+      _fail('decode_or_fetch_failed');
     }
   }
 
-  void _fail() {
+  void _fail(String reason) {
     if (!mounted) return;
-    analytics.track(ShareActionEvent(action: ShareActionValue.failed, kind: _kind.analytics));
+    analytics.track(ShareActionEvent(action: ShareActionValue.failed, kind: _kind.analytics, failureReason: reason));
     setState(() => _state = const _Failed());
   }
 
@@ -155,7 +155,7 @@ class _ShareInSheetState extends State<ShareInSheet> {
         title: l10n.shareInLooking,
         child: const Padding(
           padding: EdgeInsets.symmetric(vertical: PrismSpace.xl),
-          child: Center(child: CircularProgressIndicator.adaptive()),
+          child: Center(child: PrismSpinner()),
         ),
       ),
       _Failed() => PrismSheetBody(

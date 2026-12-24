@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/content_reports/content_report_repository.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -18,6 +20,25 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 /// Reason keys must match Cloud Function [ALLOWED_REASONS].
 const List<String> kContentReportReasons = <String>['copyright', 'harassment', 'sexual', 'spam', 'other'];
+
+String? _cachedContentReportAppVersion;
+Future<String>? _pendingContentReportAppVersion;
+
+Future<String> _resolveContentReportAppVersion() {
+  final String? cached = _cachedContentReportAppVersion;
+  if (cached != null) return Future<String>.value(cached);
+  return _pendingContentReportAppVersion ??= PackageInfo.fromPlatform()
+      .then((PackageInfo info) {
+        final String version = '${info.version}+${info.buildNumber}';
+        _cachedContentReportAppVersion = version;
+        return version;
+      })
+      .catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not read app version for content report', error: error, stackTrace: stackTrace);
+        return '';
+      })
+      .whenComplete(() => _pendingContentReportAppVersion = null);
+}
 
 String _contentReportReasonLabel(String wire, AppLocalizations l10n) => switch (wire) {
   'copyright' => l10n.coreReportReasonCopyright,
@@ -60,13 +81,14 @@ Future<void> showContentReportSheet(
           initialDetails: initialDetails,
         ),
       );
-    });
+    }, triggerSource: 'content_report.$contentType');
     return;
   }
 
   PrismHaptics.tap();
   await showPrismSheet<void>(
     context,
+    routeName: 'content_report_sheet',
     dismissKeyboardOnDrag: true,
     builder: (BuildContext sheetContext) {
       return ContentReportSheetBody(
@@ -115,6 +137,8 @@ String _contentTypeLabel(String contentType, AppLocalizations l10n) {
       return l10n.coreContentReportUser;
     case 'comment':
       return l10n.coreContentReportComment;
+    case 'place':
+      return l10n.placeTitle;
     default:
       return l10n.coreContentReportWallpaper;
   }
@@ -124,15 +148,45 @@ String _contentTypeLabel(String contentType, AppLocalizations l10n) {
 class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
   late String? _selectedWire = kContentReportReasons.contains(widget.initialReason) ? widget.initialReason : null;
   late final TextEditingController _details = TextEditingController(text: widget.initialDetails);
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   bool _submitting = false;
+  bool _submitAttempted = false;
+
+  @visibleForTesting
+  static void resetAppVersionCache() {
+    _cachedContentReportAppVersion = null;
+    _pendingContentReportAppVersion = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(ContentReportOpenedEvent(contentType: widget.contentType)));
+  }
 
   @override
   void dispose() {
+    if (!_submitAttempted) {
+      unawaited(
+        analytics.track(
+          ContentReportDismissedEvent(
+            contentType: widget.contentType,
+            hadReason: _selectedWire != null,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     _details.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final AppLocalizations l10n = context.l10n;
     final String? reason = _selectedWire;
     if (reason == null || reason.isEmpty) {
@@ -140,70 +194,78 @@ class ContentReportSheetBodyState extends State<ContentReportSheetBody> {
       return;
     }
     setState(() => _submitting = true);
-    String appVersion = '';
-    try {
-      final PackageInfo info = await PackageInfo.fromPlatform();
-      appVersion = '${info.version}+${info.buildNumber}';
-    } catch (error, stackTrace) {
-      logger.w('Could not read app version for content report', error: error, stackTrace: stackTrace);
-    }
-
+    _submitAttempted = true;
+    final String contentType = widget.contentType;
+    final String targetFirestoreDocId = widget.targetFirestoreDocId;
+    final String details = _details.text;
+    final VoidCallback? onSubmitted = widget.onSubmitted;
     final ContentReportRepository repo = getIt<ContentReportRepository>();
+
+    final String appVersion = await _resolveContentReportAppVersion();
     final Result<void> result;
     try {
       result = await repo.submitReport(
-        contentType: widget.contentType,
-        targetFirestoreDocId: widget.targetFirestoreDocId,
+        contentType: contentType,
+        targetFirestoreDocId: targetFirestoreDocId,
         reason: reason,
-        details: _details.text,
+        details: details,
         appVersion: appVersion,
       );
     } catch (error, stackTrace) {
       logger.w('Content report submit threw', error: error, stackTrace: stackTrace);
-      if (!mounted) return;
-      setState(() => _submitting = false);
+      unawaited(
+        analytics.track(
+          ContentReportSubmitEvent(
+            contentType: contentType,
+            result: BinaryResultValue.failure,
+            reason: analyticsErrorCode(error),
+          ),
+        ),
+      );
+      if (mounted) setState(() => _submitting = false);
       toasts.error(l10n.coreReportCouldNotSubmit);
       return;
     }
 
-    if (!mounted) {
-      return;
-    }
+    // The user can close the sheet while the report is on its way.
+    result.fold(
+      onFailure: (f) => analytics.track(
+        ContentReportSubmitEvent(
+          contentType: contentType,
+          result: BinaryResultValue.failure,
+          reason: analyticsErrorCode(f),
+        ),
+      ),
+      onSuccess: (_) {
+        analytics.track(
+          ContentReportSubmitEvent(contentType: contentType, result: BinaryResultValue.success, reason: reason),
+        );
+        onSubmitted?.call();
+      },
+    );
+    if (!mounted) return;
     setState(() => _submitting = false);
 
     result.fold(
-      onFailure: (f) {
-        analytics.track(
-          ContentReportSubmitEvent(
-            contentType: widget.contentType,
-            result: BinaryResultValue.failure,
-            reason: f.message,
-          ),
-        );
-        toasts.error(l10n.coreReportCouldNotSubmit);
-      },
+      onFailure: (_) => toasts.error(l10n.coreReportCouldNotSubmit),
       onSuccess: (_) {
-        analytics.track(
-          ContentReportSubmitEvent(contentType: widget.contentType, result: BinaryResultValue.success, reason: reason),
-        );
         final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
-        widget.onSubmitted?.call();
         final VoidCallback? blockCreator = widget.onBlockCreator;
         Navigator.of(context).pop();
         if (messenger == null || blockCreator == null) {
           toasts.success(l10n.coreReportSent);
-          return;
+        } else {
+          // The snackbar plays no haptic, unlike toasts.success.
+          PrismHaptics.success();
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(l10n.coreReportSent),
+                action: SnackBarAction(label: l10n.coreBlockCreatorAfterReport, onPressed: blockCreator),
+              ),
+            );
         }
-        // The snackbar plays no haptic, unlike toasts.success.
-        PrismHaptics.success();
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(l10n.coreReportSent),
-              action: SnackBarAction(label: l10n.coreBlockCreatorAfterReport, onPressed: blockCreator),
-            ),
-          );
       },
     );
   }

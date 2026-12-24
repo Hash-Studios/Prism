@@ -28,22 +28,23 @@ class WallpaperStatsRow extends StatelessWidget {
   final bool favouriteSaved;
   final IconData? favouriteIcon;
 
+  static final Map<String, NumberFormat> _compactFormatters = <String, NumberFormat>{};
+
+  static NumberFormat _compactFormatter(String localeName) => _compactFormatters.putIfAbsent(
+    localeName,
+    () => NumberFormat.compact(locale: localeName)..maximumFractionDigits = 1,
+  );
+
   @override
   Widget build(BuildContext context) {
     final int? safeFavourites = favourites != null && favourites! >= 0 ? favourites : null;
     final int? safeViews = views != null && views! > 0 ? views : null;
     if (safeFavourites == null && safeViews == null && onFavouriteTap == null) return const SizedBox.shrink();
 
-    final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final TextStyle style = PrismTextStyles.caption(context).copyWith(fontSize: 13, fontWeight: FontWeight.w600);
-    final formatter = NumberFormat.compact(locale: l10n.localeName)..maximumFractionDigits = 1;
-    final favouriteLabel = safeFavourites == null ? null : l10n.wallpaperFavouriteCount(safeFavourites);
-    final viewLabel = safeViews == null ? null : l10n.wallpaperViewCount(safeViews);
-    final String? favouriteCount = safeFavourites == null || safeFavourites == 0
-        ? null
-        : formatter.format(safeFavourites);
     if (onFavouriteTap != null) {
+      final String? favouriteLabel = safeFavourites == null
+          ? null
+          : context.l10n.wallpaperFavouriteCount(safeFavourites);
       return Tooltip(
         message: favouriteActionLabel ?? '',
         child: Semantics(
@@ -78,6 +79,16 @@ class WallpaperStatsRow extends StatelessWidget {
         ),
       );
     }
+
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final TextStyle style = PrismTextStyles.caption(context).copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+    final NumberFormat formatter = _compactFormatter(l10n.localeName);
+    final favouriteLabel = safeFavourites == null ? null : l10n.wallpaperFavouriteCount(safeFavourites);
+    final viewLabel = safeViews == null ? null : l10n.wallpaperViewCount(safeViews);
+    final String? favouriteCount = safeFavourites == null || safeFavourites == 0
+        ? null
+        : formatter.format(safeFavourites);
     final Widget favourite = Semantics(
       container: true,
       label: favouriteLabel,

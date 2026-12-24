@@ -138,6 +138,23 @@ class _OneWallFirestore extends Fake implements FirestoreClient {
   }) async => failUserDoc ? throw StateError('offline') : null;
 }
 
+class _VariantWallFirestore extends _OneWallFirestore {
+  bool original = false;
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async =>
+      <T>[
+        map(<String, dynamic>{
+          ..._OneWallFirestore._wall,
+          'wallpaper_url': original ? 'https://example.com/original.jpg' : 'https://example.com/partner.jpg',
+          'variantGroupId': 'pair',
+        }, original ? 'original' : 'partner'),
+        map(<String, dynamic>{
+          ..._OneWallFirestore._wall,
+          'wallpaper_url': 'https://example.com/unrelated.jpg',
+        }, 'unrelated'),
+      ];
+}
+
 class _AnimeWallFirestore extends _OneWallFirestore {
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async =>
@@ -395,6 +412,7 @@ class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[]);
 }
 
@@ -411,6 +429,7 @@ class _HangingWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<WallhavenWallpaper>>>().future;
 }
 
@@ -433,6 +452,7 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.success(<PexelsWallpaper>[]);
 }
 
@@ -449,6 +469,7 @@ class _InterestWallhaven extends _EmptyWallhaven {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[
     WallhavenWallpaper(
       core: WallpaperCore(
@@ -478,6 +499,7 @@ class _ToggleWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async {
     queries.add(categoryName);
     return fail ? Result.error(const UnknownFailure('offline')) : Result.success(<WallhavenWallpaper>[]);
@@ -495,6 +517,7 @@ class _TogglePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => fail ? Result.error(const UnknownFailure('offline')) : Result.success(<PexelsWallpaper>[]);
 }
 
@@ -511,6 +534,7 @@ class _OfflineWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -523,6 +547,7 @@ class _OfflinePexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.error(const UnknownFailure('offline'));
 }
 
@@ -550,6 +575,7 @@ class _HangingPexels extends Fake implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) => Completer<Result<List<PexelsWallpaper>>>().future;
 }
 
@@ -627,6 +653,18 @@ class _PendingFavourites extends Fake implements FavouriteWallsRepository {
     calls++;
     return completer.future;
   }
+}
+
+class _FailingScrolledPastImpressions extends FeedImpressionStore {
+  _FailingScrolledPastImpressions(super.settingsLocal);
+
+  @override
+  Future<void> recordScrolledPast(
+    Iterable<String> keys,
+    DateTime now, {
+    required int expectedRevision,
+    bool Function()? isCurrent,
+  }) async => throw StateError('disk full');
 }
 
 class _PendingRecordTasteSignalStore extends TasteSignalStore {
@@ -766,6 +804,140 @@ void main() {
     expect(FeedImpressionStore(settings).recentShows(DateTime.now().toUtc()), <String, int>{
       'https://example.com/wall.jpg': 99,
     });
+  });
+
+  test('next page excludes variants of existing walls absent from its candidate pools', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final repository = _repository(
+      favourites: _CountingFavourites(),
+      firestore: _VariantWallFirestore(),
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+    );
+    const original = FeedItemEntity.prism(
+      id: 'original',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'original',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://example.com/original.jpg',
+          thumbnailUrl: 't',
+        ),
+        variantGroupId: 'pair',
+      ),
+    );
+    final result = await repository.fetch(
+      const FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: <String>['https://example.com/original.jpg'],
+        existingItems: <FeedItemEntity>[original],
+      ),
+    );
+    expect(result.isSuccess, isTrue);
+    expect(result.data!.items.map((item) => item.id), <String>['unrelated']);
+  });
+
+  test('variants stay excluded when the earlier wall was removed but its session key remains', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final firestore = _VariantWallFirestore()..original = true;
+    final repository = _repository(
+      favourites: _CountingFavourites(),
+      firestore: firestore,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+    );
+    final first = await repository.fetch(_firstPage);
+    expect(first.isSuccess, isTrue);
+    firestore.original = false;
+    final next = await repository.fetch(
+      FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: first.data!.usedKeys,
+        existingItems: const <FeedItemEntity>[],
+      ),
+    );
+    expect(next.isSuccess, isTrue);
+    expect(next.data!.items, isEmpty);
+  });
+
+  test('a failed scrolled-past marker write does not discard the first page', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final signals = TasteSignalStore(settings);
+    final impressions = _FailingScrolledPastImpressions(settings);
+    await impressions.recordShown(<String>['https://example.com/wall.jpg'], DateTime.now().toUtc());
+    final repository = _repository(
+      favourites: _CountingFavourites(),
+      firestore: _OneWallFirestore(),
+      settings: settings,
+      tasteSignals: signals,
+      impressions: impressions,
+    );
+    expect(await repository.primeFirstPage(), isNotNull);
+    expect(signals.signaledKeys(), contains('https://example.com/wall.jpg'));
+  });
+
+  test('scrolled-past learning does not invalidate its own first page or prime', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final signals = TasteSignalStore(settings);
+    final impressions = FeedImpressionStore(settings);
+    await impressions.recordShown(<String>['https://example.com/wall.jpg'], DateTime.now().toUtc());
+    final repository = _repository(
+      favourites: _CountingFavourites(),
+      firestore: _OneWallFirestore(),
+      settings: settings,
+      tasteSignals: signals,
+      impressions: impressions,
+    );
+    final primed = await repository.primeFirstPage();
+    expect(primed, isNotNull);
+    expect(primed!.items, isNotEmpty);
+    expect(signals.read().where((signal) => signal.action == TasteAction.scrolledPast), hasLength(1));
+    final result = await repository.fetch(_firstPage);
+    expect(result.isSuccess, isTrue);
+    expect(result.data!.usedKeys, primed.usedKeys);
+    expect(signals.read().where((signal) => signal.action == TasteAction.scrolledPast), hasLength(1));
+  });
+
+  test('evicting old scrolled-past signals does not learn the same retained impression twice', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final signals = TasteSignalStore(settings);
+    final impressions = FeedImpressionStore(settings);
+    final now = DateTime.now().toUtc();
+    await impressions.recordShown(<String>['https://example.com/wall.jpg'], now);
+    final repository = _repository(
+      favourites: _CountingFavourites(),
+      firestore: _OneWallFirestore(),
+      settings: settings,
+      tasteSignals: signals,
+      impressions: impressions,
+    );
+    expect((await repository.fetch(_firstPage)).isSuccess, isTrue);
+    expect(signals.signaledKeys(), contains('https://example.com/wall.jpg'));
+    await signals.recordAll(<TasteSignal>[
+      for (int i = 0; i < 60; i++)
+        TasteSignal(
+          action: TasteAction.scrolledPast,
+          at: now.add(Duration(minutes: i + 1)),
+          terms: const <String>['city'],
+          wallKey: 'newer-$i',
+        ),
+    ]);
+    expect(signals.signaledKeys(), isNot(contains('https://example.com/wall.jpg')));
+    expect(
+      (await repository.fetch(
+        const FetchPersonalizedFeedRequest(
+          page: 2,
+          refresh: false,
+          seenKeys: <String>[],
+          existingItems: <FeedItemEntity>[],
+        ),
+      )).isSuccess,
+      isTrue,
+    );
+    expect(signals.signaledKeys(), isNot(contains('https://example.com/wall.jpg')));
   });
 
   test('less-like-this does not hide a wall after sign-out clears its pending signal', () async {
@@ -1466,6 +1638,21 @@ void main() {
     final result = await repository.fetch(_firstPage).timeout(const Duration(seconds: 9));
 
     expect(_itemIds(result.data?.items ?? const <FeedItemEntity>[]), <String>['visible-doc', 'wall-doc']);
+  });
+
+  test('a whereIn(30) creator chunk keeps the recommendation budget of each 10 followed creators', () async {
+    app_state.prismUser = _signedInUser();
+    final _ManyFollowsFirestore firestore = _ManyFollowsFirestore(25);
+    final PersonalizedFeedRepository repository = _repository(
+      firestore: firestore,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+      favourites: _CountingFavourites(),
+    );
+
+    await repository.fetch(_firstPage);
+
+    // 25 creators were 3 slices of 10 with a limit of 10 each, so one whereIn(30) chunk asks for 30.
+    expect(firestore.creatorChunkLimits, <int?>[30]);
   });
 
   test('following feed does not use the session email graph', () async {
@@ -2307,6 +2494,44 @@ void main() {
       expect(cache.scopes, <String>['feed-test-user', 'guest']);
     });
 
+    test('cached paint and offline fallback dedupe variants within and across pages', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      FeedItemEntity variant(String id) => FeedItemEntity.prism(
+        id: id,
+        wallpaper: PrismWallpaper(
+          core: WallpaperCore(
+            id: id,
+            source: WallpaperSource.prism,
+            fullUrl: 'https://example.com/$id.jpg',
+            thumbnailUrl: 't',
+          ),
+          variantGroupId: 'pair',
+        ),
+      );
+      final original = variant('original');
+      final cache = _MemoryFeedCache()
+        ..snapshot = snapshot(<FeedItemEntity>[original, variant('partner'), _prismItem('unrelated')]);
+      final repository = _repository(
+        favourites: _CountingFavourites(),
+        firestore: _OneWallFirestore()..fail = true,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+      expect(_itemIds((await repository.readCached())!.items), <String>['original', 'unrelated']);
+      final next = await repository.fetch(
+        FetchPersonalizedFeedRequest(
+          page: 2,
+          refresh: false,
+          seenKeys: <String>[original.canonicalKey],
+          existingItems: <FeedItemEntity>[original],
+        ),
+      );
+      expect(next.isSuccess, isTrue);
+      expect(_itemIds(next.data!.items), <String>['unrelated']);
+    });
+
     test('a warm page cannot restore a wallpaper hidden since warming', () async {
       final settings = SettingsLocalDataSource(InMemoryLocalStore());
       final impressions = FeedImpressionStore(settings);
@@ -2745,7 +2970,7 @@ void main() {
 
     test('equal timestamps use document identity as a stable global tie breaker', () async {
       app_state.prismUser = _signedInUser(
-        following: List<String>.generate(11, (i) => 'c${i.toString().padLeft(2, '0')}'),
+        following: List<String>.generate(31, (i) => 'c${i.toString().padLeft(2, '0')}'),
       );
       final repository = _repository(
         firestore: _ChunkedFollowingFirestore(sameDate: true),
@@ -2761,7 +2986,7 @@ void main() {
       expect(ids, List<String>.generate(62, (i) => 'W${61 - i}'));
     });
     test('uneven creator chunks merge globally ordered bounded pages without losing buffered rows', () async {
-      final uids = List<String>.generate(11, (i) => 'c${i.toString().padLeft(2, '0')}');
+      final uids = List<String>.generate(31, (i) => 'c${i.toString().padLeft(2, '0')}');
       app_state.prismUser = _signedInUser(following: uids);
       final firestore = _ChunkedFollowingFirestore();
       final repository = _repository(
@@ -2783,6 +3008,11 @@ void main() {
       expect(wallSpecs.every((spec) => spec.limit == 12), isTrue);
       expect(wallSpecs.skip(2).every((spec) => spec.startAfterDocId != null), isTrue);
       expect(wallSpecs.every((spec) => spec.orderBy.last.field == firestoreDocumentIdField), isTrue);
+      final List<int> initialChunkSizes = wallSpecs
+          .take(2)
+          .map((spec) => (spec.filters.firstWhere((f) => f.field == 'creatorUid').value! as List<String>).length)
+          .toList();
+      expect(initialChunkSizes, <int>[30, 1]);
     });
 
     test('a late first Following page cannot replace refreshed chunk cursors', () async {
@@ -3218,8 +3448,8 @@ void main() {
       expect((await repository.fetchPopular()).data!.items.map((item) => item.id), <String>['AAA']);
     });
 
-    test('looks walls up ten ids at a time and upper-cases the ids', () async {
-      final List<String> ids = <String>[for (int i = 0; i < 25; i++) 'W${i.toString().padLeft(2, '0')}'];
+    test('looks walls up 30 ids at a time and upper-cases the ids', () async {
+      final List<String> ids = <String>[for (int i = 0; i < 35; i++) 'W${i.toString().padLeft(2, '0')}'];
       final _PopularFirestore firestore = _PopularFirestore(
         popularIds: ids.map((id) => id.toLowerCase()).toList(),
         walls: ids,
@@ -3232,8 +3462,8 @@ void main() {
 
       final result = await repository.fetchPopular();
 
-      expect(result.data!.items, hasLength(25));
-      expect(firestore.whereInSizes, <int>[10, 10, 5]);
+      expect(result.data!.items, hasLength(35));
+      expect(firestore.whereInSizes, <int>[30, 5]);
     });
 
     test('reports a failure when no source answers', () async {
@@ -3356,6 +3586,22 @@ class _BlocksLoadedLater extends _EmptyBlocks {
   Future<BlockedCreators> loadBlockedCreators() async => blockedCreators;
 }
 
+class _ManyFollowsFirestore extends _EmptyFirestore {
+  _ManyFollowsFirestore(this.followCount);
+
+  final int followCount;
+  final List<int?> creatorChunkLimits = <int?>[];
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.collection == 'profiles/feed-test-user/following') {
+      return <T>[for (int i = 0; i < followCount; i++) map(<String, dynamic>{}, 'creator-$i')];
+    }
+    if (spec.sourceTag.startsWith('personalized.creator_chunk_')) creatorChunkLimits.add(spec.limit);
+    return <T>[];
+  }
+}
+
 class _FollowingGraphFirestore extends _EmptyFirestore {
   String? followedUid = 'creator-uid';
   int followGraphReads = 0;
@@ -3444,12 +3690,12 @@ class _ChunkedFollowingFirestore extends _EmptyFirestore {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
     specs.add(spec);
     if (spec.collection == 'profiles/feed-test-user/following') {
-      return <T>[for (int i = 0; i < 11; i++) map(<String, dynamic>{}, 'c${i.toString().padLeft(2, '0')}')];
+      return <T>[for (int i = 0; i < 31; i++) map(<String, dynamic>{}, 'c${i.toString().padLeft(2, '0')}')];
     }
     final uids = spec.filters.firstWhere((filter) => filter.field == 'creatorUid').value! as List<String>;
     final all = <int>[
       for (int i = 0; i < 62; i++)
-        if (uids.contains(i % 13 == 0 ? 'c10' : 'c00')) i,
+        if (uids.contains(i % 13 == 0 ? 'c30' : 'c00')) i,
     ];
     if (sameDate) all.sort((a, b) => b.compareTo(a));
     final cursor = spec.startAfterDocId == null ? null : int.parse(spec.startAfterDocId!.substring(3));
@@ -3460,7 +3706,7 @@ class _ChunkedFollowingFirestore extends _EmptyFirestore {
           'id': 'W$i',
           'wallpaper_url': 'https://example.com/$i',
           'review': true,
-          'creatorUid': i % 13 == 0 ? 'c10' : 'c00',
+          'creatorUid': i % 13 == 0 ? 'c30' : 'c00',
           'createdAt': DateTime.utc(2026).subtract(Duration(minutes: sameDate ? 0 : i)).toIso8601String(),
         }, 'doc${i.toString().padLeft(3, '0')}'),
     ];

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:Prism/core/personalization/ranking_rules.dart';
 import 'package:Prism/core/personalization/taste_profile.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -27,12 +28,16 @@ class RankingCandidate {
   RankingCandidate({required this.item, required this.pool, List<String> extraTerms = const <String>[]})
     : key = item.canonicalKey,
       creator = tasteCreatorOf(item.wallpaperCore),
+      variantGroup = item.maybeWhen(prism: (_, wall) => wall.variantGroupId, orElse: () => null),
       terms = <String>{...termsOf(item), ...extraTerms.map((e) => e.toLowerCase())}.toList(growable: false);
 
   final FeedItemEntity item;
   final CandidatePool pool;
   final String key;
   final String? creator;
+
+  /// Light and dark versions of one wall share this.
+  final String? variantGroup;
   final List<String> terms;
 
   static List<String> termsOf(FeedItemEntity item) => item.when(
@@ -40,6 +45,70 @@ class RankingCandidate {
     wallhaven: (_, wall) => tasteTermsOf(wall.core, tags: wall.tags),
     pexels: (_, wall) => tasteTermsOf(wall.core),
   );
+}
+
+/// A weak "no" for each candidate that an earlier feed load showed and the user never acted on. [signaledKeys] holds
+/// every wall with a signal, so a wall teaches this once. [excludedKeys] are this session's walls, which the user can
+/// still tap.
+List<TasteSignal> scrolledPastSignals({
+  required List<RankingCandidate> candidates,
+  required Map<String, int> recentShows,
+  required Set<String> excludedKeys,
+  required Set<String> signaledKeys,
+  required DateTime now,
+}) {
+  final Set<String> done = <String>{...signaledKeys, ...excludedKeys};
+  return <TasteSignal>[
+    for (final RankingCandidate candidate in candidates)
+      if (recentShows[candidate.key] ?? 0 case final int shows
+          when shows > 0 && shows < FeedImpressionStore.hiddenShows && done.add(candidate.key))
+        TasteSignal(
+          action: TasteAction.scrolledPast,
+          at: now,
+          terms: candidate.terms,
+          creator: candidate.creator,
+          wallKey: candidate.key,
+        ),
+  ];
+}
+
+/// Orders one page of the walls under an open wallpaper ([current]). The score is mostly how many terms a wall shares
+/// with [current], then the user's taste and creator. The weights came from the replay harness
+/// (test/features/personalized_feed/replay/detail_replay.dart). Equal scores keep the page order. Hidden walls, and a wall whose
+/// light/dark group is in [usedGroups], drop out.
+List<FeedItemEntity> rankNextWalls({
+  required FeedItemEntity current,
+  required List<FeedItemEntity> items,
+  required TasteProfile profile,
+  required Set<String> hiddenKeys,
+  Set<String> usedGroups = const <String>{},
+}) {
+  final RankingCandidate open = RankingCandidate(item: current, pool: CandidatePool.taste);
+  final Set<String> openTerms = open.terms.toSet();
+  final Set<String> groups = <String>{...usedGroups, ?open.variantGroup};
+  final List<(double, int, RankingCandidate)> scored = <(double, int, RankingCandidate)>[];
+  for (int i = 0; i < items.length; i++) {
+    final RankingCandidate candidate = RankingCandidate(item: items[i], pool: CandidatePool.taste);
+    if (hiddenKeys.contains(candidate.key)) {
+      continue;
+    }
+    final double shared = openTerms.isEmpty ? 0 : candidate.terms.where(openTerms.contains).length / openTerms.length;
+    final double sameCreator = candidate.creator != null && candidate.creator == open.creator ? 0.25 : 0;
+    final double related = min(1, shared + sameCreator);
+    final double score = max(
+      0.05,
+      1 +
+          1.5 * related +
+          0.75 * profile.termAffinity(candidate.terms) +
+          1.0 * profile.creatorAffinity(candidate.creator),
+    );
+    scored.add((score, i, candidate));
+  }
+  scored.sort((a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : b.$1.compareTo(a.$1));
+  return <FeedItemEntity>[
+    for (final (_, _, RankingCandidate candidate) in scored)
+      if (candidate.variantGroup == null || groups.add(candidate.variantGroup!)) candidate.item,
+  ];
 }
 
 class PersonalizedRankingResult {
@@ -71,11 +140,22 @@ class PersonalizedRankingService {
     required Random random,
     required DateTime now,
     int limit = 24,
+    RankingRules rules = RankingRules.legacy,
+    Set<String> excludedVariantGroups = const <String>{},
   }) {
     final Map<String, _Scored> byKey = <String, _Scored>{};
+    final Set<String> usedGroups = <String>{
+      if (rules.dedupeVariants) ...excludedVariantGroups,
+      if (rules.dedupeVariants)
+        for (final RankingCandidate candidate in candidates)
+          if (candidate.variantGroup != null && excludedKeys.contains(candidate.key)) candidate.variantGroup!,
+    };
     for (final RankingCandidate candidate in candidates) {
       if (excludedKeys.contains(candidate.key) ||
           (recentShows[candidate.key] ?? 0) >= FeedImpressionStore.hiddenShows) {
+        continue;
+      }
+      if (usedGroups.contains(candidate.variantGroup)) {
         continue;
       }
       final _Scored scored = _score(candidate, profile, recentShows[candidate.key] ?? 0, random, now);
@@ -101,6 +181,10 @@ class PersonalizedRankingService {
         break;
       }
       pool.remove(pick);
+      final String? group = pick.candidate.variantGroup;
+      if (rules.dedupeVariants && group != null) {
+        pool.removeWhere((e) => e.candidate.variantGroup == group);
+      }
       selected.add(pick);
       if (pick.candidate.pool.isExternal) {
         external += 1;

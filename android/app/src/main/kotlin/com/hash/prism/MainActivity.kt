@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.FileProvider
+import com.google.android.gms.ads.identifier.AdvertisingIdClient
 import com.hash.prism.pigeon.PrismAppIconHostApi
 import com.hash.prism.pigeon.PrismShareHostApi
 import com.hash.prism.pigeon.PrismWidgetHostApi
@@ -50,11 +51,14 @@ internal fun updateLaunchNightMode(mode: Int, cache: File, legacyMode: Int?, app
     runCatching { cache.writeText(mode.toString()) }
 }
 
+private const val ZERO_AD_ID = "00000000-0000-0000-0000-000000000000"
+
 class MainActivity : FlutterFragmentActivity() {
     private var hapticsChannel: MethodChannel? = null
     private var quickSettingsChannel: MethodChannel? = null
     private var systemColorsChannel: MethodChannel? = null
     private var powerChannel: MethodChannel? = null
+    private var trackingChannel: MethodChannel? = null
     private var launchThemeChannel: MethodChannel? = null
     private var wallpaperCropChannel: MethodChannel? = null
     private var sharedInboxChannel: MethodChannel? = null
@@ -133,6 +137,22 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        trackingChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/tracking").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method != "adIdAllowed") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                // Play services reads the ad ID with blocking IPC, so read it off the main thread.
+                Thread {
+                    val allowed = runCatching {
+                        val info = AdvertisingIdClient.getAdvertisingIdInfo(applicationContext)
+                        !info.isLimitAdTrackingEnabled && !info.id.isNullOrBlank() && info.id != ZERO_AD_ID
+                    }.getOrDefault(false)
+                    runOnUiThread { result.success(allowed) }
+                }.start()
+            }
+        }
         launchThemeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/launch_theme").apply {
             setMethodCallHandler { call, result ->
                 if (call.method != "setNightMode") {
@@ -205,6 +225,8 @@ class MainActivity : FlutterFragmentActivity() {
         systemColorsChannel = null
         powerChannel?.setMethodCallHandler(null)
         powerChannel = null
+        trackingChannel?.setMethodCallHandler(null)
+        trackingChannel = null
         launchThemeChannel?.setMethodCallHandler(null)
         launchThemeChannel = null
         tiltStream?.onCancel(null)

@@ -14,13 +14,19 @@ class FavoritesLocalDataSource {
   FavoritesLocalDataSource(
     this._store, {
     @ignoreParam DurableJsonStore? durableStore,
+    @ignoreParam DurableJsonStore? opsStore,
     @ignoreParam Future<List<List<Map<String, Object?>>>> Function(List<Map<String, Object?>> docs)? snapshotChunker,
   }) : _durable = durableStore ?? DurableJsonStore('favourites'),
+       _opsDurable = opsStore ?? durableStore ?? DurableJsonStore('favourites_ops'),
        _snapshotChunker = snapshotChunker;
 
   final LocalStore _store;
   final DurableJsonStore _durable;
+  final DurableJsonStore _opsDurable;
   final Future<List<List<Map<String, Object?>>>> Function(List<Map<String, Object?>> docs)? _snapshotChunker;
+  final Map<String, Set<String>> _wallSetCache = <String, Set<String>>{};
+  final Set<String> _migratedOpsScopes = <String>{};
+  final Map<String, Future<void>> _opsMigrationInFlight = <String, Future<void>>{};
   final Map<String, Future<void>> _writeTails = <String, Future<void>>{};
   final Map<String, Future<void>> _sendTails = <String, Future<void>>{};
   static int _snapshotGeneration = 0;
@@ -28,34 +34,70 @@ class FavoritesLocalDataSource {
 
   static const String defaultUserScope = '__global';
 
-  String _scope(String userId) => userId.trim().isEmpty ? defaultUserScope : userId.trim();
-
-  Set<String> _wallSet(String scope) {
-    final raw = _store.get(PersistenceKeys.favoritesWallSet(scope));
-    try {
-      return Set<String>.from((raw! as Iterable<Object?>).whereType<String>());
-    } catch (_) {
-      return <String>{};
-    }
+  String _scope(String userId) {
+    if (userId.isEmpty) return defaultUserScope;
+    final String trimmed = userId.trim();
+    return trimmed.isEmpty ? defaultUserScope : trimmed;
   }
 
-  Future<void> _saveWallSet(String scope, Set<String> ids) {
-    return _store.set(PersistenceKeys.favoritesWallSet(scope), ids.toList(growable: false));
+  Set<String> _wallSet(String scope) {
+    final Set<String>? cached = _wallSetCache[scope];
+    if (cached != null) return cached;
+    final Object? raw = _store.get(PersistenceKeys.favoritesWallSet(scope));
+    Set<String> loaded;
+    try {
+      loaded = Set<String>.from((raw! as Iterable<Object?>).whereType<String>());
+    } catch (_) {
+      loaded = <String>{};
+    }
+    _wallSetCache[scope] = loaded;
+    return loaded;
+  }
+
+  Future<void> _saveWallSet(String scope, Set<String> ids) async {
+    final Set<String> previous = Set<String>.of(_wallSet(scope));
+    final Set<String> normalized = Set<String>.of(ids);
+    _wallSetCache[scope] = normalized;
+    try {
+      await _store.set(PersistenceKeys.favoritesWallSet(scope), normalized.toList(growable: false));
+    } catch (_) {
+      _wallSetCache[scope] = previous;
+      rethrow;
+    }
   }
 
   /// [key] is the favourite key, `favouriteKey(source, id)`. Operations below are keyed the same way.
   bool isWallFavourite(String userId, String key) {
-    return _wallSet(_scope(userId)).contains(key);
+    final String scope = _scope(userId);
+    final Set<String>? cached = _wallSetCache[scope];
+    if (cached != null) return cached.contains(key);
+    return _wallSet(scope).contains(key);
   }
 
   Future<void> setWallFavourite(String userId, String itemId, bool value) {
     final scope = _scope(userId);
     return _serialize(scope, () async {
-      final ids = _wallSet(scope);
+      final Set<String> ids = Set<String>.of(_wallSet(scope));
       if (value) {
         ids.add(itemId);
       } else {
         ids.remove(itemId);
+      }
+      await _saveWallSet(scope, ids);
+    });
+  }
+
+  Future<void> setWallFavourites(String userId, Map<String, bool> updates) {
+    if (updates.isEmpty) return Future<void>.value();
+    final scope = _scope(userId);
+    return _serialize(scope, () async {
+      final Set<String> ids = Set<String>.of(_wallSet(scope));
+      for (final MapEntry<String, bool> entry in updates.entries) {
+        if (entry.value) {
+          if (entry.key.isNotEmpty) ids.add(entry.key);
+        } else {
+          ids.remove(entry.key);
+        }
       }
       await _saveWallSet(scope, ids);
     });
@@ -78,12 +120,16 @@ class FavoritesLocalDataSource {
     final String? generation = record['generation'] as String?;
     final int shardCount = record['shardCount'] as int? ?? 0;
     final List<Object?> rawWalls = <Object?>[];
-    if (generation != null) {
-      for (int index = 0; index < shardCount; index++) {
-        final shard = await _durable.read('$scope::snapshot:$generation:$index');
+    if (generation != null && shardCount > 0) {
+      final List<Map<String, Object?>?> shards = await Future.wait<Map<String, Object?>?>(
+        <Future<Map<String, Object?>?>>[
+          for (int index = 0; index < shardCount; index++) _durable.read('$scope::snapshot:$generation:$index'),
+        ],
+      );
+      for (final Map<String, Object?>? shard in shards) {
         if (shard != null) rawWalls.addAll(shard['walls'] as List? ?? const <Object?>[]);
       }
-    } else {
+    } else if (generation == null) {
       rawWalls.addAll(record['walls'] as List? ?? const <Object?>[]);
     }
     for (final raw in rawWalls) {
@@ -173,15 +219,33 @@ class FavoritesLocalDataSource {
     }
     final chunks = await _chunkDocs(docs);
 
+    final Map<String, Object?>? previousRecord = await _durable.read('$scope::snapshot');
+    final String? previousGeneration = previousRecord?['generation'] as String?;
+    final int previousShardCount = previousRecord?['shardCount'] as int? ?? 0;
+
     final String generation = '${DateTime.now().microsecondsSinceEpoch}-${_snapshotGeneration++}';
-    for (int index = 0; index < chunks.length; index++) {
-      await _durable.write('$scope::snapshot:$generation:$index', <String, Object?>{'walls': chunks[index]});
+    int writtenShards = 0;
+    try {
+      for (int index = 0; index < chunks.length; index++) {
+        await _durable.write('$scope::snapshot:$generation:$index', <String, Object?>{'walls': chunks[index]});
+        writtenShards = index + 1;
+      }
+      await _durable.write('$scope::snapshot', <String, Object?>{
+        'generation': generation,
+        'shardCount': chunks.length,
+      });
+    } catch (_) {
+      for (int index = 0; index < writtenShards; index++) {
+        try {
+          await _durable.delete('$scope::snapshot:$generation:$index');
+        } catch (_) {}
+      }
+      rethrow;
     }
-    await _durable.write('$scope::snapshot', <String, Object?>{'generation': generation, 'shardCount': chunks.length});
-    final records = await _durable.readAll();
-    final String prefix = '$scope::snapshot:';
-    for (final key in records.keys.where((key) => key.startsWith(prefix) && !key.startsWith('$prefix$generation:'))) {
-      await _durable.delete(key);
+    if (previousGeneration != null && previousGeneration != generation) {
+      for (int index = 0; index < previousShardCount; index++) {
+        await _durable.delete('$scope::snapshot:$previousGeneration:$index');
+      }
     }
   }
 
@@ -214,12 +278,49 @@ class FavoritesLocalDataSource {
     return chunks;
   }
 
-  Future<Map<String, Object?>?> readFavouriteOperation(String userId, String wallId) =>
-      _durable.read('${_scope(userId)}::op:$wallId');
+  Future<void> _ensureLegacyOpsMigrated(String scope) {
+    if (identical(_opsDurable, _durable) || _migratedOpsScopes.contains(scope)) {
+      return Future<void>.value();
+    }
+    final Future<void>? inFlight = _opsMigrationInFlight[scope];
+    if (inFlight != null) return inFlight;
+    final Future<void> work = _migrateLegacyOpsOnce(scope).whenComplete(() {
+      _opsMigrationInFlight.remove(scope);
+    });
+    _opsMigrationInFlight[scope] = work;
+    return work;
+  }
+
+  Future<void> _migrateLegacyOpsOnce(String scope) async {
+    final String markerKey = '$scope::ops_migrated';
+    if (await _opsDurable.read(markerKey) != null) {
+      _migratedOpsScopes.add(scope);
+      return;
+    }
+    final Map<String, Map<String, Object?>> legacyRecords = await _durable.readAll();
+    final String prefix = '$scope::op:';
+    for (final MapEntry<String, Map<String, Object?>> entry in legacyRecords.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      if (await _opsDurable.read(entry.key) == null) {
+        await _opsDurable.write(entry.key, entry.value);
+      }
+      await _durable.delete(entry.key);
+    }
+    await _opsDurable.write(markerKey, const <String, Object?>{'migrated': true});
+    _migratedOpsScopes.add(scope);
+  }
+
+  Future<Map<String, Object?>?> readFavouriteOperation(String userId, String wallId) async {
+    final String scope = _scope(userId);
+    await _ensureLegacyOpsMigrated(scope);
+    return _opsDurable.read('$scope::op:$wallId');
+  }
 
   Future<Map<String, Map<String, Object?>>> readFavouriteOperations(String userId) async {
-    final records = await _durable.readAll();
-    final prefix = '${_scope(userId)}::op:';
+    final String scope = _scope(userId);
+    await _ensureLegacyOpsMigrated(scope);
+    final records = await _opsDurable.readAll();
+    final prefix = '$scope::op:';
     return Map<String, Map<String, Object?>>.fromEntries(
       records.entries
           .where((entry) => entry.key.startsWith(prefix))
@@ -235,8 +336,9 @@ class FavoritesLocalDataSource {
     final String scope = _scope(userId);
     return _serializeSend<bool>(scope, () async {
       final bool isCurrent = await _serialize(scope, () async {
+        await _ensureLegacyOpsMigrated(scope);
         for (final entry in operationIds.entries) {
-          final current = await _durable.read('$scope::op:${entry.key}');
+          final current = await _opsDurable.read('$scope::op:${entry.key}');
           if (current?['operationId'] != entry.value || current?['owner'] != scope) return false;
         }
         return true;
@@ -256,7 +358,8 @@ class FavoritesLocalDataSource {
     final scope = _scope(userId);
     late Map<String, Object?> operation;
     await _serialize(scope, () async {
-      final previous = await _durable.read('$scope::op:$wallId');
+      await _ensureLegacyOpsMigrated(scope);
+      final previous = await _opsDurable.read('$scope::op:$wallId');
       final revision = (previous?['revision'] as int? ?? 0) + 1;
       operation = <String, Object?>{
         'owner': scope,
@@ -267,7 +370,7 @@ class FavoritesLocalDataSource {
         'wall': _jsonDateValues(wall),
         'attempts': 0,
       };
-      await _durable.write('$scope::op:$wallId', operation);
+      await _opsDurable.write('$scope::op:$wallId', operation);
     });
     return operation;
   }
@@ -290,9 +393,10 @@ class FavoritesLocalDataSource {
     final scope = _scope(userId);
     var changed = false;
     await _serialize(scope, () async {
-      final current = await _durable.read('$scope::op:$wallId');
+      await _ensureLegacyOpsMigrated(scope);
+      final current = await _opsDurable.read('$scope::op:$wallId');
       if (current?['operationId'] != operationId) return;
-      await _durable.write('$scope::op:$wallId', <String, Object?>{
+      await _opsDurable.write('$scope::op:$wallId', <String, Object?>{
         ...current!,
         'status': status,
         if (status == 'pending') 'attempts': (current['attempts'] as int? ?? 0) + 1,
@@ -306,13 +410,25 @@ class FavoritesLocalDataSource {
   Future<void> clearUser(String userId) async {
     final scope = _scope(userId);
     await _serialize(scope, () async {
-      final records = await _durable.readAll();
-      for (final key in records.keys.where((key) => key == '$scope::snapshot' || key.startsWith('$scope::op:'))) {
-        await _durable.delete(key);
+      final Map<String, Object?>? snapshot = await _durable.read('$scope::snapshot');
+      if (snapshot != null) {
+        final String? generation = snapshot['generation'] as String?;
+        final int shardCount = snapshot['shardCount'] as int? ?? 0;
+        await _durable.delete('$scope::snapshot');
+        if (generation != null) {
+          for (int index = 0; index < shardCount; index++) {
+            await _durable.delete('$scope::snapshot:$generation:$index');
+          }
+        }
       }
-      for (final key in records.keys.where((key) => key.startsWith('$scope::snapshot:'))) {
-        await _durable.delete(key);
+      final Map<String, Map<String, Object?>> opRecords = await _opsDurable.readAll();
+      final String opPrefix = '$scope::op:';
+      for (final String key in opRecords.keys) {
+        if (key.startsWith(opPrefix) || key == '$scope::ops_migrated') {
+          await _opsDurable.delete(key);
+        }
       }
+      _migratedOpsScopes.remove(scope);
       await _saveWallSet(scope, <String>{});
     });
   }

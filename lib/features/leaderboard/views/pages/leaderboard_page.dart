@@ -38,7 +38,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     _trackViewed(LeaderboardTab.friends);
   }
 
-  void _trackViewed(LeaderboardTab tab) => unawaited(analytics.track(LeaderboardViewedEvent(tab: tab.name)));
+  void _trackViewed(LeaderboardTab tab) =>
+      unawaited(analytics.track(LeaderboardViewedEvent(tab: tab.name, weekKey: isoWeekKey(DateTime.now().toUtc()))));
 
   void _changeTab(BuildContext context, LeaderboardTab tab) {
     _trackViewed(tab);
@@ -63,7 +64,15 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
         PrismIconButton(
           icon: Icons.info_outline_rounded,
           tooltip: context.l10n.economyLeaderboardHowScoringWorks,
-          onPressed: () => showPrismSheet<void>(context, builder: (_) => const _ScoringSheet()),
+          onPressed: () {
+            final LeaderboardTab currentTab = context.read<LeaderboardBloc>().state.tab;
+            unawaited(analytics.track(LeaderboardActionEvent(action: 'scoring_opened', tab: currentTab.name)));
+            showPrismSheet<void>(
+              context,
+              routeName: 'leaderboard_scoring_sheet',
+              builder: (_) => const _ScoringSheet(),
+            );
+          },
         ),
       ],
       body: BlocBuilder<LeaderboardBloc, LeaderboardState>(
@@ -85,7 +94,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
               child: _Content(
                 state: state,
                 onRefresh: () => _refresh(context),
-                onSeeAllGlobal: () => _changeTab(context, LeaderboardTab.global),
+                onSeeAllGlobal: () {
+                  unawaited(analytics.track(const LeaderboardActionEvent(action: 'see_all_global', tab: 'friends')));
+                  _changeTab(context, LeaderboardTab.global);
+                },
               ),
             ),
           ],
@@ -186,7 +198,12 @@ class _Content extends StatelessWidget {
               : context.l10n.economyLeaderboardNoRankings,
           body: failed ? context.l10n.errorNetwork : null,
           actionLabel: failed ? context.l10n.actionRetry : null,
-          onAction: failed ? () => unawaited(onRefresh()) : null,
+          onAction: failed
+              ? () {
+                  unawaited(analytics.track(LeaderboardActionEvent(action: 'retry', tab: state.tab.name)));
+                  unawaited(onRefresh());
+                }
+              : null,
         ),
       );
     }
@@ -196,13 +213,19 @@ class _Content extends StatelessWidget {
         : const <LeaderboardEntry>[];
     // A short Following list keeps going: the follow tip, then this week's global top 5.
     final List<Widget> footer = <Widget>[
-      if (fewRows) _FollowTipCard(onFind: () => unawaited(context.router.push(CreatorsRoute(source: 'leaderboard')))),
+      if (fewRows)
+        _FollowTipCard(
+          onFind: () {
+            unawaited(analytics.track(const LeaderboardActionEvent(action: 'find_creators', tab: 'friends')));
+            unawaited(context.router.push(CreatorsRoute(source: 'leaderboard')));
+          },
+        ),
       if (top.isNotEmpty) ...<Widget>[
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: PrismSpace.page),
           child: PrismSectionHeader(title: context.l10n.economyLeaderboardTopThisWeek),
         ),
-        for (int i = 0; i < top.length; i++) _EntryRow(entry: top[i], position: i + 1),
+        for (int i = 0; i < top.length; i++) _EntryRow(entry: top[i], position: i + 1, tab: 'global_preview'),
         Padding(
           padding: const EdgeInsets.only(top: PrismSpace.xs),
           child: Center(
@@ -226,7 +249,7 @@ class _Content extends StatelessWidget {
           if (index == 0) return const _ScoreCaption();
           final int entryIndex = index - 1;
           if (entryIndex >= entries.length) return footer[entryIndex - entries.length];
-          return _EntryRow(entry: entries[entryIndex], position: entryIndex + 1);
+          return _EntryRow(entry: entries[entryIndex], position: entryIndex + 1, tab: state.tab.name);
         },
       ),
     );
@@ -258,10 +281,11 @@ class _FollowTipCard extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
-  const _EntryRow({required this.entry, required this.position});
+  const _EntryRow({required this.entry, required this.position, required this.tab});
 
   final LeaderboardEntry entry;
   final int position;
+  final String tab;
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +321,14 @@ class _EntryRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(PrismRadius.md),
             child: InkWell(
               borderRadius: BorderRadius.circular(PrismRadius.md),
-              onTap: tappable ? () => context.router.push(ProfileRoute(profileIdentifier: entry.username)) : null,
+              onTap: tappable
+                  ? () {
+                      unawaited(
+                        analytics.track(LeaderboardActionEvent(action: 'row_tapped', tab: tab, position: position)),
+                      );
+                      context.router.push(ProfileRoute(profileIdentifier: entry.username));
+                    }
+                  : null,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm, vertical: PrismSpace.sm),
                 child: Row(

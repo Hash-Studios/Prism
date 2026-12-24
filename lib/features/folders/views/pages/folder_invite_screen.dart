@@ -8,6 +8,7 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
 import 'package:Prism/features/folders/domain/entities/folder_invite.dart';
@@ -52,6 +53,23 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
     if (!mounted) return;
     if (result.data case FolderInviteRefused(:final refusal)) {
       unawaited(analytics.track(FolderJoinRefusedEvent(reason: refusal.wireValue)));
+    } else if (result.data case final FolderInviteOpen open) {
+      final bool isGuest = !app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty;
+      unawaited(
+        analytics.track(
+          FolderInviteViewedEvent(
+            state: isGuest
+                ? 'guest'
+                : open.isMember
+                ? 'already_member'
+                : 'open',
+            folderId: open.folderId,
+            memberCount: open.memberCount,
+          ),
+        ),
+      );
+    } else if (result.isFailure) {
+      unawaited(analytics.track(const FolderInviteViewedEvent(state: 'load_failed')));
     }
     setState(() => _preview = result);
   }
@@ -71,7 +89,15 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
     final String? folderId = result.data;
     if (folderId != null) {
       unawaited(analytics.track(const FolderJoinedEvent(source: 'invite_link')));
-      context.read<FoldersBloc?>()?.add(FoldersEvent.started(userId: app_state.prismUser.id));
+      final FoldersBloc? foldersBloc = context.read<FoldersBloc?>();
+      if (foldersBloc != null) {
+        final String uid = app_state.prismUser.id;
+        if (foldersBloc.state.userId == uid && foldersBloc.state.status == LoadStatus.success) {
+          foldersBloc.add(FoldersEvent.folderOpened(folderId: folderId, refreshFolders: true));
+        } else {
+          foldersBloc.add(FoldersEvent.started(userId: uid));
+        }
+      }
       toasts.success(context.l10n.foldersJoined(open.name));
       unawaited(context.router.replace(FolderRoute(folderId: folderId)));
       return;

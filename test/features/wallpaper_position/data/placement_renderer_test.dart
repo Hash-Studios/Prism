@@ -58,10 +58,12 @@ Future<_Decoded> _render(
   int width = 20,
   int height = 40,
   Color fill = _green,
-}) async => _decode(await renderPlacementPng(source, placement, width: width, height: height, fillColor: fill));
+}) async => _decode(
+  (await renderPlacement(source, placement, width: width, height: height, fillColor: fill, lossless: true)).bytes,
+);
 
 void main() {
-  testWidgets('the PNG has exactly the requested size', (tester) async {
+  testWidgets('the output has exactly the requested size', (tester) async {
     await tester.runAsync(() async {
       final ui.Image source = await _solid(40, 80, _red);
       final _Decoded out = await _render(source, const WallpaperPlacement(), width: 27, height: 53);
@@ -154,6 +156,17 @@ void main() {
       final Color color = await dominantColorOf(source);
       expect(color.b, greaterThan(0.9));
       expect(color.r, lessThan(0.1));
+    });
+  });
+
+  testWidgets('dominantColorOf uses its fallback for white and keeps the source alive', (tester) async {
+    await tester.runAsync(() async {
+      final ui.Image source = await _solid(16, 16, const Color(0xFFFFFFFF));
+      const Color fallback = Color(0xFF123456);
+
+      expect(await dominantColorOf(source, fallback: fallback), fallback);
+      expect(await source.toByteData(), isNotNull);
+      source.dispose();
     });
   });
 

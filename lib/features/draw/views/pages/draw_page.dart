@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
@@ -12,6 +14,7 @@ import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/home/refreshable_glint_state.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/draw/biz/bloc/draw_bloc.j.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -54,7 +57,10 @@ class DrawPage extends StatelessWidget implements AutoRouteWrapper {
                     title: context.l10n.economyDrawLoadFailed,
                     body: context.l10n.errorNetwork,
                     actionLabel: context.l10n.actionRetry,
-                    onAction: () => context.read<DrawBloc>().add(const DrawEvent.refreshed()),
+                    onAction: () {
+                      unawaited(analytics.track(const DrawActionEvent(action: 'retry')));
+                      context.read<DrawBloc>().add(const DrawEvent.refreshed());
+                    },
                     onRefresh: () => _refresh(context),
                   );
                 }
@@ -92,7 +98,12 @@ class DrawPage extends StatelessWidget implements AutoRouteWrapper {
       case DrawTicketOutcome.proNotEligible:
         toasts.error(l10n.economyDrawProNotEligible);
       case DrawTicketOutcome.insufficient:
-        toasts.error(l10n.economyDrawNotEnoughCoins);
+        showCoinShortfall(
+          context,
+          message: l10n.economyDrawNotEnoughCoins,
+          source: 'draw',
+          cost: CoinPolicy.drawTicket,
+        );
       case DrawTicketOutcome.failed:
         toasts.error(l10n.economyDrawPurchaseFailed);
     }
@@ -196,6 +207,7 @@ class _DrawBody extends StatelessWidget {
               title: context.l10n.economyDrawOfficialRules,
               onTap: () {
                 PrismHaptics.tap();
+                unawaited(analytics.track(DrawActionEvent(action: 'rules_opened', weekKey: draw.weekKey)));
                 unawaited(openPrismLink(context, drawRulesUrl));
               },
             ),

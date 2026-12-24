@@ -1,6 +1,6 @@
 abstract interface class FavouriteCountsRepository {
   /// Missing documents in a successful read are zero. Failed reads must throw.
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids);
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false});
 }
 
 final class PrismWallpaperStats {

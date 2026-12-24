@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/views/widgets/desktop_submission_card.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -58,5 +60,40 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.widgetWithText(PrismButton, 'Approve'), findsOneWidget);
+  });
+
+  testWidgets('keeps busy guard for a slow onApprove caller while allowing instant callbacks without stalling', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    addTearDown(tester.view.resetPhysicalSize);
+    int slowCalls = 0;
+    final Completer<void> gate = Completer<void>();
+    await tester.pumpWidget(
+      _app(
+        DesktopSubmissionCard(
+          submission: desktopSubmission(),
+          onApprove: () {
+            slowCalls++;
+            return gate.future;
+          },
+          onReject: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.tap(find.widgetWithText(PrismButton, 'Approve'));
+    await tester.pump();
+    await tester.tap(find.byType(PrismButton), warnIfMissed: false);
+    await tester.pump();
+
+    expect(slowCalls, 1);
+    expect(tester.widget<PrismButton>(find.byType(PrismButton)).loading, isTrue);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Approve')).loading, isFalse);
   });
 }

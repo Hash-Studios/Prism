@@ -4,6 +4,7 @@ import 'package:Prism/auth/google_auth.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_primary_button.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -328,7 +329,7 @@ void main() {
       OnboardingV2State.initial().copyWith(actionStatus: ActionStatus.inProgress),
     );
 
-    expect(find.byType(CircularProgressIndicator), findsWidgets);
+    expect(find.byType(PrismSpinner), findsWidgets);
   });
 
   testWidgets('a save refused for the session offers sign in again', (tester) async {
@@ -583,7 +584,7 @@ void main() {
     await tester.pump();
 
     expect(signOutCalls, 1);
-    expect(find.byType(CircularProgressIndicator), findsWidgets);
+    expect(find.byType(PrismSpinner), findsWidgets);
     verifyNever(() => bloc.add(const OnboardingV2Event.stepBack()));
 
     pendingSignOut.complete(false);
@@ -601,7 +602,7 @@ void main() {
       );
       final bloc = await pumpShell(tester, short, short);
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PrismSpinner), findsNothing);
       expect(find.text("Couldn't load creators. Check your connection and tap Reload."), findsOneWidget);
       await tester.tap(find.text('Reload'));
       await tester.pump();

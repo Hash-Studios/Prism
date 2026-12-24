@@ -53,7 +53,7 @@ class _CollectionScreenState extends State<CollectionScreen> with AutomaticKeepA
             if (snapshot.hasError) {
               Future<void> retry() async {
                 setState(() {
-                  _collectionsFuture = getCollections();
+                  _collectionsFuture = getCollections(forceRefresh: true);
                 });
                 await _collectionsFuture;
               }
@@ -72,7 +72,17 @@ class _CollectionScreenState extends State<CollectionScreen> with AutomaticKeepA
                         title: context.l10n.wallpaperServerUnavailable,
                         body: context.l10n.wallpaperCheckConnection,
                         actionLabel: context.l10n.wallpaperTryAgain,
-                        onAction: () => unawaited(retry()),
+                        onAction: () {
+                          unawaited(
+                            analytics.track(
+                              const FeedEmptyCtaTappedEvent(
+                                surface: AnalyticsSurfaceValue.homeCollectionsViewGrid,
+                                cta: 'retry',
+                              ),
+                            ),
+                          );
+                          unawaited(retry());
+                        },
                       ),
                     ),
                   ],

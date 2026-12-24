@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/authenticated_user.dart';
 import 'package:Prism/core/coins/coin_action.dart';
@@ -37,6 +38,7 @@ import 'package:Prism/core/wallpaper/parse_helpers.dart';
 import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/rewards/domain/creator_progress.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -417,6 +419,10 @@ class CoinsService with WidgetsBindingObserver {
   String _adsRemainingDay = '';
   String _adsRemainingOwner = '';
   final ValueNotifier<int> balanceNotifier = ValueNotifier<int>(app_state.prismUser.coins);
+
+  /// The user whose balance, streak and rank come from the server. Null until a bootstrap or a balance refresh reads
+  /// that user's document and takes all three from it, so readers can tell real values from startup placeholders.
+  final ValueNotifier<String?> economyReadyUserId = ValueNotifier<String?>(null);
   final ValueNotifier<int> deltaNotifier = ValueNotifier<int>(0);
   final ValueNotifier<StreakStatus> streakNotifier = ValueNotifier<StreakStatus>(StreakStatus.empty);
   final ValueNotifier<CoinEarnFlags> earnFlagsNotifier = ValueNotifier<CoinEarnFlags>(CoinEarnFlags.empty);
@@ -533,6 +539,7 @@ class CoinsService with WidgetsBindingObserver {
   /// Clears every per-user value at once. Sign-out calls it; the next sign-in loads the new user's state.
   void resetSession() {
     _economySessionGeneration++;
+    CreatorWallUnlocks.instance.resetSession();
     consumeLastClaim();
     balanceNotifier.value = app_state.prismUser.coins;
     streakNotifier.value = StreakStatus.empty;
@@ -686,8 +693,11 @@ class CoinsService with WidgetsBindingObserver {
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     }
     if (_pendingClaimUserId != userId) consumeLastClaim();
+    final bool hasAuthoritativePrivateState = privateData != null || privateRead.authoritativeMissing;
     if (data == null) {
-      await reconcileRankRewards();
+      if (_rankRewardsNeedSync || hasUnownedEligibleRankRewards()) {
+        await reconcileRankRewards();
+      }
       return;
     }
     if (_balanceMutationGeneration == balanceGeneration) {
@@ -698,10 +708,13 @@ class CoinsService with WidgetsBindingObserver {
       _syncStreakFromUserData(data, syncXp: syncXp);
       await _persistRootEconomySnapshot(userId, data, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
+      economyReadyUserId.value = userId;
     }
     await retryPendingRefunds();
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-    await reconcileRankRewards();
+    if (_rankRewardsNeedSync || !hasAuthoritativePrivateState || hasUnownedEligibleRankRewards()) {
+      await reconcileRankRewards();
+    }
   }
 
   Future<void> restoreLocalEconomyForCurrentUser() async {
@@ -868,6 +881,7 @@ class CoinsService with WidgetsBindingObserver {
       _syncStreakFromUserData(userData, syncXp: syncXp);
       await _persistRootEconomySnapshot(userId, userData, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
+      economyReadyUserId.value = userId;
     }
     if (_rankRewardsNeedSync) await reconcileRankRewards();
     return app_state.prismUser.coins;
@@ -914,7 +928,12 @@ class CoinsService with WidgetsBindingObserver {
       if (error.code != 'failed-precondition') {
         rethrow;
       }
-      logCoinError(sourceTag: 'coins.transactions.fetch.missing_index_fallback', error: error, stackTrace: stackTrace);
+      logCoinError(
+        sourceTag: 'coins.transactions.fetch.missing_index_fallback',
+        error: error,
+        stackTrace: stackTrace,
+        recovered: true,
+      );
       final fallbackRows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
           collection: _txCollection,
@@ -2485,6 +2504,7 @@ class CoinsService with WidgetsBindingObserver {
   }
 
   void _resetEconomy(String userId, {bool resetXp = true}) {
+    if (_economyUserId != userId) economyReadyUserId.value = null;
     _economyUserId = userId;
     if (resetXp) {
       _rankRewardsNeedSync = false;
@@ -2549,7 +2569,7 @@ class CoinsService with WidgetsBindingObserver {
       status: fromCache ? CreatorProgressStatus.cached : CreatorProgressStatus.loaded,
     );
     _spinDay = SpinDay.fromMap(data['spinWheel']);
-    questsNotifier.value = QuestState.fromMap(data['quests']);
+    _setQuests(QuestState.fromMap(data['quests']));
     final Object? rawOwned = toJsonMap(data['inventory'])['owned'];
     final Set<String> owned = rawOwned is List
         ? rawOwned.whereType<String>().toSet()
@@ -2638,6 +2658,29 @@ class CoinsService with WidgetsBindingObserver {
         status: CreatorProgressStatus.unavailable,
       );
     }
+  }
+
+  /// Rank-milestone reward items mirrored from `shopCatalog` / `functions/src/shopCatalog.ts`.
+  static const Map<String, String> _rankRewardItems = <String, String>{
+    'glow_aurora': 'silver',
+    'frame_gold': 'gold',
+    'glow_prism': 'prism',
+  };
+
+  /// True when the current XP qualifies for at least one rank reward not yet present in local inventory.
+  @visibleForTesting
+  bool hasUnownedEligibleRankRewards() {
+    final int xp = xpNotifier.value.xp;
+    final Set<String> owned = inventoryNotifier.value.owned;
+    final EconomyConfig config = EconomyConfig.current;
+    for (final MapEntry<String, String> entry in _rankRewardItems.entries) {
+      if (owned.contains(entry.key)) continue;
+      final RankDef? milestone = config.xp.ranks.where((RankDef r) => r.id == entry.value).firstOrNull;
+      if (milestone != null && xp >= milestone.min) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Repairs rank ownership on normal refresh and after XP awards. Concurrent requests for this session share a
@@ -2735,8 +2778,10 @@ class CoinsService with WidgetsBindingObserver {
     final QuestItem? bonus = quests?.bonus;
     if (quests == null || bonus == null || bonus.event != event || bonus.claimed) return;
     if (quests.dayKey != economyDayKey(DateTime.now())) return;
-    questsNotifier.value = quests.withBonus(
-      QuestItem(id: bonus.id, event: bonus.event, target: bonus.target, progress: bonus.target, claimed: true),
+    _setQuests(
+      quests.withBonus(
+        QuestItem(id: bonus.id, event: bonus.event, target: bonus.target, progress: bonus.target, claimed: true),
+      ),
     );
   }
 
@@ -2822,7 +2867,7 @@ class CoinsService with WidgetsBindingObserver {
         applyRoutineXpReply(data, userId: userId, session: generation);
       }
       final bool shopReplay = shopSuccess && data['reason'] == 'duplicate';
-      if (name != 'tipCreator' && !shopReplay && data['currentBalance'] is num) {
+      if (name != 'tipCreator' && name != 'unlockCreatorWall' && !shopReplay && data['currentBalance'] is num) {
         _applyLocalBalance(parseIntOr(data['currentBalance']), delta: parseIntOr(data['delta']));
       }
       if (!_isCurrentOwner(userId, generation)) return null;
@@ -2893,18 +2938,90 @@ class CoinsService with WidgetsBindingObserver {
     return reply;
   }
 
+  void _setQuests(QuestState? next) {
+    final QuestState? prev = questsNotifier.value;
+    questsNotifier.value = next;
+    _trackQuestProgressDiff(prev, next);
+  }
+
+  void _trackQuestProgressDiff(QuestState? prev, QuestState? next) {
+    if (prev == null || next == null) return;
+    if (prev.dayKey == next.dayKey) {
+      final Map<String, QuestItem> prevDaily = <String, QuestItem>{for (final QuestItem q in prev.items) q.id: q};
+      for (final QuestItem q in next.items) {
+        final QuestItem? before = prevDaily[q.id];
+        if (before != null && q.progress > before.progress) {
+          unawaited(
+            analytics.track(
+              QuestProgressedEvent(
+                questId: q.id,
+                event: q.event.wireValue,
+                scope: 'daily',
+                progress: q.progress,
+                target: q.target,
+              ),
+            ),
+          );
+        }
+      }
+      final QuestItem? prevBonus = prev.bonus;
+      final QuestItem? nextBonus = next.bonus;
+      if (prevBonus != null &&
+          nextBonus != null &&
+          prevBonus.id == nextBonus.id &&
+          nextBonus.progress > prevBonus.progress) {
+        unawaited(
+          analytics.track(
+            QuestProgressedEvent(
+              questId: nextBonus.id,
+              event: nextBonus.event.wireValue,
+              scope: 'bonus',
+              progress: nextBonus.progress,
+              target: nextBonus.target,
+            ),
+          ),
+        );
+      }
+    }
+    final bool sameWeek = prev.weekKey.isEmpty || next.weekKey.isEmpty || prev.weekKey == next.weekKey;
+    final QuestItem? prevWeekly = prev.weekly;
+    final QuestItem? nextWeekly = next.weekly;
+    if (sameWeek &&
+        prevWeekly != null &&
+        nextWeekly != null &&
+        prevWeekly.id == nextWeekly.id &&
+        nextWeekly.progress > prevWeekly.progress) {
+      unawaited(
+        analytics.track(
+          QuestProgressedEvent(
+            questId: nextWeekly.id,
+            event: nextWeekly.event.wireValue,
+            scope: 'weekly',
+            progress: nextWeekly.progress,
+            target: nextWeekly.target,
+          ),
+        ),
+      );
+    }
+  }
+
   void _applyQuestReply(Map<String, dynamic> data) {
     final int? rev = parseInt(data['rev']);
     if (rev != null && rev < _economyRev) return;
     if (rev != null) _economyRev = rev;
-    if (data.containsKey('quests')) questsNotifier.value = QuestState.fromMap(data['quests']);
+    if (data.containsKey('quests')) _setQuests(QuestState.fromMap(data['quests']));
   }
+
+  /// Syncs quests with the server and returns whether the server reply succeeded. Never throws.
+  Future<bool> refreshQuests() async => (await _progressQuest(null)).ok;
 
   /// Reports a quest [event] (null syncs only) and refreshes [questsNotifier]. Paid items land in
   /// [questAwardsNotifier]. Never throws. Only [QuestEvent.clientReported] events are sent; the server counts the rest.
-  Future<QuestState?> progressQuest(QuestEvent? event) async {
-    if (!_canMutateCoins()) return null;
-    if (event != null && !event.clientReported) return questsNotifier.value;
+  Future<QuestState?> progressQuest(QuestEvent? event) async => (await _progressQuest(event)).quests;
+
+  Future<({QuestState? quests, bool ok})> _progressQuest(QuestEvent? event) async {
+    if (!_canMutateCoins()) return (quests: null, ok: false);
+    if (event != null && !event.clientReported) return (quests: questsNotifier.value, ok: true);
     final String userId = app_state.prismUser.id;
     final int generation = _economySessionGeneration;
     _ensureEconomyUser(userId);
@@ -2915,8 +3032,8 @@ class CoinsService with WidgetsBindingObserver {
       sourceTag: 'coins.quests.progress',
       timeout: const Duration(seconds: 10),
     );
-    if (!_isCurrentOwner(userId, generation)) return null;
-    if (reply == null || reply.errorCode != null) return questsNotifier.value;
+    if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
+    if (reply == null || reply.errorCode != null) return (quests: questsNotifier.value, ok: false);
     bool stale = reply.stale || _staleEconomyReply(reply.data);
     if (!stale && event != null && reply.success) {
       final String? dayKey = toJsonMap(reply.data['quests'])['dayKey'] as String?;
@@ -2927,13 +3044,13 @@ class CoinsService with WidgetsBindingObserver {
           logCoinError(sourceTag: 'coins.quests.mark', error: error, stackTrace: stackTrace);
         }
       }
-      if (!_isCurrentOwner(userId, generation)) return null;
+      if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
     }
     if (!stale && reply.success && reply.data.containsKey('quests')) _economyMutationGeneration++;
     if (!stale) _applyQuestReply(reply.data);
     if (!stale && reply.data.containsKey('quests')) {
       await _persistEconomy(userId, <String, dynamic>{'rev': _economyRev, 'quests': reply.data['quests']});
-      if (!_isCurrentOwner(userId, generation)) return null;
+      if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
       stale = _staleEconomyReply(reply.data);
     }
     final Object? rawAwards = reply.data['awarded'];
@@ -2954,7 +3071,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       if (stale) unawaited(reconcileRankRewards());
     }
-    return questsNotifier.value;
+    return (quests: questsNotifier.value, ok: reply.success);
   }
 
   /// Fire-and-forget quest report for UI code. A no-op for guests and for events the server counts itself.
@@ -3024,7 +3141,7 @@ class CoinsService with WidgetsBindingObserver {
     if (!reply.success) {
       _adoptSpinWheelStatus(status);
       // The next recompute reads the price from the config, so reload it or the old price comes back.
-      if (reply.reason == 'spin_wheel_price_changed') unawaited(EconomyConfig.load());
+      if (reply.reason == 'spin_wheel_price_changed') unawaited(EconomyConfig.load(force: true));
       final SpinRefusal? refusal = switch (reply.reason) {
         'spin_wheel_insufficient_balance' => SpinRefusal.insufficientBalance,
         'spin_wheel_daily_limit' => SpinRefusal.dailyLimit,
@@ -3138,7 +3255,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       switch (reply.reason) {
         case 'daily_chest_price_changed':
-          unawaited(EconomyConfig.load());
+          unawaited(EconomyConfig.load(force: true));
           return ChestRefused(ChestRefusal.priceChanged, price: parseInt(toJsonMap(reply.data['status'])['price']));
         case 'daily_chest_already_opened':
           return const ChestRefused(ChestRefusal.alreadyOpened);
@@ -3453,6 +3570,62 @@ class CoinsService with WidgetsBindingObserver {
     );
   }
 
+  /// Unlocks creator wall [wallDocId] (the wall document ID) at [expectedPrice], the price the user saw. The server
+  /// refuses with `priceChanged` when the price moved, so the user never pays a price they did not see.
+  Future<CreatorWallUnlockResult> unlockCreatorWall({required String wallDocId, required int expectedPrice}) async {
+    if (!_canMutateCoins()) {
+      return const CreatorWallUnlockResult(CreatorWallUnlockOutcome.failed, reason: 'not_logged_in');
+    }
+    final String userId = app_state.prismUser.id;
+    _ensureEconomyUser(userId);
+    final int generation = _economySessionGeneration;
+    // The scope leaves out the price, so a retry after a lost reply replays the first unlock instead of a second one.
+    final _EconomyReply? reply = await _economyPurchase('unlockCreatorWall', wallDocId, <String, Object?>{
+      'wallId': wallDocId,
+      'expectedPrice': expectedPrice,
+    }, sourceTag: 'coins.creator_wall');
+    if (reply == null) return const CreatorWallUnlockResult(CreatorWallUnlockOutcome.failed, reason: 'session_changed');
+    // A replayed receipt carries the first balance, and refusals carry a placeholder, so read the real one.
+    try {
+      await refreshBalance();
+    } catch (error, stackTrace) {
+      logCoinError(sourceTag: 'coins.creator_wall.balance_refresh', error: error, stackTrace: stackTrace);
+    }
+    if (!_isCurrentOwner(userId, generation)) {
+      return const CreatorWallUnlockResult(CreatorWallUnlockOutcome.failed, reason: 'session_changed');
+    }
+    final String reason = reply.reason;
+    final int price = parseIntOr(reply.data['price']);
+    if (reply.success) {
+      if (reason == 'already_unlocked') {
+        return CreatorWallUnlockResult(CreatorWallUnlockOutcome.alreadyUnlocked, price: price, reason: reason);
+      }
+      if (reply.changed) {
+        _logSpend(action: CoinSpendAction.creatorWallUnlock, amount: price, sourceTag: 'coins.creator_wall');
+      }
+      return CreatorWallUnlockResult(CreatorWallUnlockOutcome.unlocked, price: price, reason: reason);
+    }
+    return CreatorWallUnlockResult(
+      reply.insufficient
+          ? CreatorWallUnlockOutcome.insufficient
+          : switch (reason) {
+              'creator_wall_price_changed' => CreatorWallUnlockOutcome.priceChanged,
+              'creator_wall_daily_limit' => CreatorWallUnlockOutcome.dailyLimit,
+              'creator_wall_pair_limit' => CreatorWallUnlockOutcome.pairLimit,
+              'creator_wall_creator_limit' => CreatorWallUnlockOutcome.creatorLimit,
+              'creator_wall_buyer_too_new' => CreatorWallUnlockOutcome.buyerTooNew,
+              'creator_wall_buyer_ineligible' => CreatorWallUnlockOutcome.buyerIneligible,
+              'creator_wall_unavailable' ||
+              'creator_wall_blocked' ||
+              'creator_wall_self' ||
+              'creator_wall_disabled' => CreatorWallUnlockOutcome.unavailable,
+              _ => CreatorWallUnlockOutcome.failed,
+            },
+      price: price,
+      reason: reason,
+    );
+  }
+
   /// Buys one ticket for this week's Prism Draw.
   Future<DrawTicketResult> buyDrawTicket() async {
     if (!_canMutateCoins()) return const DrawTicketResult(DrawTicketOutcome.failed, reason: 'not_logged_in');
@@ -3477,6 +3650,7 @@ class CoinsService with WidgetsBindingObserver {
         closesAt: closesAt,
         weekKey: weekKey,
         reason: reason,
+        cost: reply.changed ? -reply.delta : null,
       );
     }
     return DrawTicketResult(
@@ -3576,10 +3750,17 @@ class CoinsService with WidgetsBindingObserver {
           passUntil: _msToUtc(data['passUntil']),
         );
       } on FirebaseFunctionsException catch (error, stackTrace) {
-        logCoinError(sourceTag: '$sourceTag.callable', error: error, stackTrace: stackTrace);
         final bool retryable = error.code == 'deadline-exceeded' || error.code == 'unavailable';
+        final bool willRetry = retryable && attempt < attempts;
+        logCoinError(
+          sourceTag: '$sourceTag.callable',
+          error: error,
+          stackTrace: stackTrace,
+          recovered: willRetry,
+          attempt: attempt,
+        );
         mayHaveCommitted = mayHaveCommitted || retryable || error.code == 'internal';
-        if (retryable && attempt < attempts) continue;
+        if (willRetry) continue;
         return CoinMutationResult.noChange(
           balance: app_state.prismUser.coins,
           success: false,
@@ -3808,14 +3989,34 @@ class CoinsService with WidgetsBindingObserver {
     analytics.track(CoinWatchAndDownloadUsedEvent(isPremiumContent: isPremiumContent, sourceTag: sourceTag));
   }
 
-  void logCoinError({required String sourceTag, required Object error, StackTrace? stackTrace}) {
+  bool _trackingCoinError = false;
+
+  void logCoinError({
+    required String sourceTag,
+    required Object error,
+    StackTrace? stackTrace,
+    bool recovered = false,
+    int? attempt,
+  }) {
     logger.e(
       'Coin service error',
       tag: 'Coins',
       error: error,
       stackTrace: stackTrace,
-      fields: <String, Object?>{'sourceTag': sourceTag},
+      fields: <String, Object?>{'sourceTag': sourceTag, if (attempt != null) 'attempt': attempt},
     );
+    if (recovered || _trackingCoinError) return;
+    _trackingCoinError = true;
+    try {
+      final String errorCode = analyticsErrorCode(error);
+      unawaited(
+        analytics.track(CoinOperationFailedEvent(sourceTag: sourceTag, errorCode: errorCode)).catchError((Object _) {}),
+      );
+    } catch (_) {
+      // Telemetry failures must never disrupt or recurse inside coin error logging.
+    } finally {
+      _trackingCoinError = false;
+    }
   }
 }
 

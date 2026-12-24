@@ -1,6 +1,7 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -69,7 +70,7 @@ class WelcomePrimaryButton extends StatelessWidget {
                 height: 56,
                 child: Center(
                   child: loading
-                      ? SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: fg))
+                      ? PrismSpinner(size: 20, color: fg)
                       : ExcludeSemantics(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

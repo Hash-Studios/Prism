@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -48,8 +49,10 @@ class _FakePermissions extends NotificationPermissionGateway {
 
   int settingsOpened = 0;
 
+  Completer<bool>? pendingCheck;
+
   @override
-  Future<bool> isGranted() async => granted;
+  Future<bool> isGranted() async => pendingCheck?.future ?? granted;
 
   @override
   Future<bool> request() async {
@@ -59,6 +62,14 @@ class _FakePermissions extends NotificationPermissionGateway {
 
   @override
   Future<void> openSystemSettings() async => settingsOpened++;
+}
+
+class _FailingTopicStore extends InMemoryLocalStore {
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (key.contains('wotdBucketTopic')) throw StateError('disk full');
+    await super.set(key, value);
+  }
 }
 
 void main() {
@@ -304,4 +315,92 @@ void main() {
     expect(color, theme.colorScheme.onSurface);
     expect(color, isNot(const Color(0xFF2F2F2F)));
   });
+
+  testWidgets('toggling a switch flips at 0ms while persistence is slow and rolls back on permanent error', (
+    tester,
+  ) async {
+    final Completer<void> firstSave = Completer<void>();
+    final _ControlledLocalStore controlled = _ControlledLocalStore(
+      onSet: (String key, Object? value) async {
+        if (key == 'settings.dropsSubscriber' && value == false) {
+          await firstSave.future;
+          throw StateError('disk error');
+        }
+      },
+    );
+    settings = SettingsLocalDataSource(controlled);
+    await getIt.reset();
+    getIt
+      ..registerSingleton<SettingsLocalDataSource>(settings)
+      ..registerSingleton<FirestoreClient>(firestore);
+
+    await pumpSheet(tester, _FakePermissions(granted: true));
+    Switch dropsSwitch() => tester.widget<Switch>(
+      find.descendant(
+        of: find.ancestor(of: find.text('Weekly Drops'), matching: find.byType(PrismSwitchRow)),
+        matching: find.byType(Switch),
+      ),
+    );
+    expect(dropsSwitch().value, isTrue);
+
+    await tester.tap(find.text('Weekly Drops'));
+    await tester.pump();
+    // Flipped immediately at 0ms before persistence completed!
+    expect(dropsSwitch().value, isFalse);
+
+    firstSave.complete();
+    await tester.pumpAndSettle();
+    // Rolled back on permanent error + showed toast!
+    expect(dropsSwitch().value, isTrue);
+    expect(toasts, isNotEmpty);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a permission check that ends after the sheet closed shows no banner', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final permissions = _FakePermissions(granted: false)..pendingCheck = Completer<bool>();
+    await pumpSheet(tester, permissions);
+    await tester.pumpWidget(const SizedBox.shrink());
+    permissions.pendingCheck!.complete(false);
+    await tester.pump();
+
+    expect(analytics.events.map((e) => e.toWireParameters()['action']), isNot(contains('permission_banner_shown')));
+  });
+
+  for (final bool fails in <bool>[true, false]) {
+    testWidgets('a Wall of the Day change that ${fails ? 'fails' : 'works'} is tracked as that', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      if (fails) {
+        getIt.unregister<SettingsLocalDataSource>();
+        getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(_FailingTopicStore()));
+      }
+      await pumpSheet(tester, _FakePermissions(granted: true));
+      await tester.tap(find.text('Wall of the Day'));
+      await tester.pumpAndSettle();
+
+      expect(
+        analytics.events.where((e) => e.eventName == 'notification_preference_changed'),
+        fails ? isEmpty : hasLength(1),
+      );
+      expect(
+        analytics.events.map((e) => e.toWireParameters()['action']),
+        fails ? contains('toggle_failed') : isNot(contains('toggle_failed')),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+}
+
+class _ControlledLocalStore extends InMemoryLocalStore {
+  _ControlledLocalStore({required this.onSet});
+
+  final Future<void> Function(String key, Object? value) onSet;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    await onSet(key, value);
+    await super.set(key, value);
+  }
 }

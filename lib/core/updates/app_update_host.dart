@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/updates/ota_update_controller.dart';
 import 'package:Prism/core/updates/store_update_policy.dart';
 import 'package:Prism/core/utils/url_launcher_compat.dart';
@@ -101,15 +105,35 @@ class _AppUpdateHostState extends State<AppUpdateHost> with WidgetsBindingObserv
     _storeUpdateHandled = true;
     if (!StartupModalSlot.tryClaim()) return;
     _showing = true;
-    final bool update = await showStartupChoiceSheet(
-      context,
-      message: context.l10n.updatesStoreUpdateAvailable,
-      confirmLabel: context.l10n.wallpaperUpdatePrism,
-      dismissLabel: context.l10n.coreNotNow,
+    final LifecycleDwellSession dwell = LifecycleDwellSession()
+      ..attach()
+      ..start();
+    final bool update;
+    final int durationMs;
+    try {
+      unawaited(analytics.track(StoreUpdatePromptShownEvent(currentVersion: app_state.currentAppVersion)));
+      update = await showStartupChoiceSheet(
+        context,
+        routeName: 'store_update_sheet',
+        message: context.l10n.updatesStoreUpdateAvailable,
+        confirmLabel: context.l10n.wallpaperUpdatePrism,
+        dismissLabel: context.l10n.coreNotNow,
+      );
+      durationMs = dwell.finish();
+    } finally {
+      _showing = false;
+      dwell.dispose();
+    }
+    unawaited(
+      analytics.track(
+        StoreUpdatePromptActionEvent(
+          action: update ? StoreUpdatePromptActionValue.update : StoreUpdatePromptActionValue.dismissed,
+          durationMs: durationMs,
+        ),
+      ),
     );
-    _showing = false;
     if (update && mounted) {
-      unawaited(openPrismLink(context, defaultTargetPlatform == TargetPlatform.iOS ? appStoreUrl : playStoreUrl));
+      unawaited(openPrismLink(context, storeUrl));
     }
   }
 

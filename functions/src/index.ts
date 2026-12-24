@@ -33,6 +33,7 @@ export {projectUserProfile, setFollow} from "./profiles";
 export {buildCreatorDirectory, getFollowedBy} from "./creatorDirectory";
 export {onWallAuthoredContentWritten, onSetupAuthoredContentWritten} from "./authoredContentUid";
 export {githubPutFile, githubDeleteFile} from "./githubContent";
+export {requestOwnedUploadUrl, finalizeOwnedUpload} from "./ownedDirectUpload";
 export {onOwnedWallWritten, onR2TombstoneCleanup} from "./ownedAssetDelivery";
 export {awardCoins, spendCoins, processReferral, buyStreakFreeze, unlockPremiumPreview, restoreStreak, claimProSpin, spinWheel} from "./coinsCallables";
 export {progressQuest, openQuestChest, openDailyChest} from "./quests";
@@ -44,8 +45,10 @@ export {giftPremiumPass} from "./gifts";
 export {createPromoCode, listPromoCodes, redeemCode, setPromoCodeDisabled} from "./promoCodes";
 export {setEditorsChoice} from "./editorsChoice";
 export {tipCreator} from "./tips";
+export {onCreatorWallDeleted, setWallPrice, unlockCreatorWall} from "./creatorWalls";
 export {addComment, deleteComment, setCommentHidden} from "./comments";
 export {buyDrawTicket, settleDraw} from "./draw";
+export {findMyPlacePixels, placePixel, placeTick, rollbackPlaceArea} from "./place";
 export {snapshotLeaderboard} from "./leaderboard";
 export {checkBadges} from "./badges";
 export {deleteAccount} from "./deleteAccount";
@@ -63,6 +66,7 @@ export {
   createFolderInvite, getFolderInvite, joinFolder, leaveFolder, removeFolderMember, sendFolderActivityPushes,
 } from "./sharedFolders";
 export {syncSubscription, reconcileSubscriptions} from "./syncSubscription";
+export {verifyCoinPurchase, revenueCatWebhook} from "./coinPacks";
 export {resolveOriginalAccess} from "./originalAccess";
 
 export {recordWallpaperAction, onFavouriteWritten} from "./wallStats";
@@ -87,6 +91,8 @@ export {
 export {getCreatorStats, creatorStatsWeekly} from "./creatorStats";
 export {onCreatorStatsDailyWritten, processCreatorStatsDailyQueueScheduled} from "./creatorStatsDaily";
 export {onCreatorStatsFolderCreated} from "./creatorStatsHistory";
+export {settleCreatorFund} from "./creatorFund/settle";
+export {getCreatorFundStatus} from "./creatorFund/status";
 export {listWeeklyChallenges, getWeeklyChallenge, setChallengeVote, onChallengeWallWritten, onChallengeWallSubmitted} from "./weeklyChallenges";
 
 export {scheduleWeeklyChallenges} from "./challengeScheduler";

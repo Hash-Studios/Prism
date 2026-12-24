@@ -1,3 +1,5 @@
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
@@ -16,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_app_analytics.dart';
 import 'fake_quests_repository.dart';
 
 void main() {
@@ -666,6 +669,28 @@ void main() {
     );
     expect(find.bySemanticsLabel(l10n.economyOpen), findsOneWidget);
     handle.dispose();
+  });
+
+  testWidgets('the board counts as viewed only once the card is visible', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops what earlier tests buffered, or it would replay into this recorder.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    final FakeQuestsRepository repo = await pumpCard(tester, null);
+    final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Other'))));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    repo.quests.value = questState();
+    await tester.pump();
+    await tester.pump();
+    expect(analytics.events.whereType<QuestsBoardViewedEvent>(), isEmpty);
+
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(analytics.events.whereType<QuestsBoardViewedEvent>(), hasLength(1));
   });
 }
 

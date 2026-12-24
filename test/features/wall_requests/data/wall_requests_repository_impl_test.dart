@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -196,6 +198,94 @@ void main() {
         repo.list(WallRequestTab.top),
         throwsA(isA<WallRequestException>().having((e) => e.error, 'error', WallRequestError.unknown)),
       );
+    });
+  });
+
+  group('caching and invalidation', () {
+    test('caches list per tab within TTL, coalesces concurrent reads, and invalidates on writes', () async {
+      DateTime now = DateTime.utc(2026, 11, 1, 12);
+      final List<String> calls = <String>[];
+      final WallRequestsRepositoryImpl cachedRepo = WallRequestsRepositoryImpl.withCaller((
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        calls.add(name);
+        if (name == 'listWallRequests') {
+          return <Object?, Object?>{
+            'requests': <Object?>[_requestMap()],
+          };
+        }
+        if (name == 'setWallRequestVote') return <Object?, Object?>{'voted': true, 'voteCount': 8};
+        if (name == 'createWallRequest') return <Object?, Object?>{'status': 'created', 'request': _requestMap()};
+        return null;
+      }, clock: () => now);
+
+      await Future.wait(<Future<List<WallRequest>>>[
+        cachedRepo.list(WallRequestTab.top),
+        cachedRepo.list(WallRequestTab.top),
+      ]);
+      expect(calls, <String>['listWallRequests']);
+
+      // Within 2-min TTL: cache hit.
+      now = now.add(const Duration(minutes: 1));
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls, <String>['listWallRequests']);
+
+      // Voting invalidates cache.
+      await cachedRepo.setVote('r1', vote: true);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls, <String>['listWallRequests', 'setWallRequestVote', 'listWallRequests']);
+
+      // Creating invalidates cache.
+      await cachedRepo.create(text: 'New prompt', tags: const <String>[]);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(3));
+
+      // Hiding invalidates cache.
+      await cachedRepo.setHidden('r1', hidden: true);
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(4));
+
+      // After TTL expiry, list refreshes.
+      now = now.add(const Duration(minutes: 3));
+      await cachedRepo.list(WallRequestTab.top);
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(5));
+    });
+
+    test('a list read from before create can neither fill the cache nor be joined after it', () async {
+      final Completer<Object?> staleList = Completer<Object?>();
+      int lists = 0;
+      final WallRequestsRepositoryImpl repo = WallRequestsRepositoryImpl.withCaller((
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        if (name == 'createWallRequest') {
+          return <Object?, Object?>{'status': 'created', 'request': _requestMap(id: 'new')};
+        }
+        lists++;
+        if (lists == 1) return staleList.future;
+        return <Object?, Object?>{
+          'requests': <Object?>[_requestMap(id: 'new'), _requestMap()],
+        };
+      });
+
+      final Future<List<WallRequest>> before = repo.list(WallRequestTab.top);
+      await repo.create(text: 'New prompt', tags: const <String>[]);
+
+      // The read after create makes its own call instead of joining the stale one.
+      final List<WallRequest> after = await repo.list(WallRequestTab.top);
+      expect(lists, 2);
+      expect(after.map((WallRequest r) => r.id), <String>['new', 'r1']);
+
+      staleList.complete(<Object?, Object?>{
+        'requests': <Object?>[_requestMap()],
+      });
+      await before;
+
+      // The stale response did not overwrite the post-create cache.
+      final List<WallRequest> cached = await repo.list(WallRequestTab.top);
+      expect(lists, 2);
+      expect(cached.map((WallRequest r) => r.id), <String>['new', 'r1']);
     });
   });
 }

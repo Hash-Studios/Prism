@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -17,6 +19,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../qa_render/qa_harness.dart' show loadFonts;
+import '../../support/covered_dwell.dart';
+import '../../support/fake_app_analytics.dart';
 import '../quests/fake_quests_repository.dart';
 
 /// 18:48 UTC: the next chest is in 5h 12m.
@@ -1008,5 +1012,19 @@ void main() {
         });
       }
     }
+  });
+
+  testWidgets('time under a sheet is not chest dwell', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops what earlier tests buffered, or it would replay into this recorder.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    final Stopwatch total = Stopwatch()..start();
+    await pumpPage(tester);
+    final int covered = await coverWithSheet(tester, find.byType(DailyChestPage));
+    await tester.pumpWidget(const SizedBox.shrink());
+    final int dwell = analytics.events.whereType<DailyChestSessionEndEvent>().single.durationMs;
+    expectDwellExcludes(dwell, coveredMs: covered, total: total);
   });
 }

@@ -1,4 +1,5 @@
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +89,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(PrismSpinner), findsOneWidget);
     expect(find.byIcon(Icons.edit), findsOneWidget);
   });
 

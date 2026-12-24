@@ -14,6 +14,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get economyAd => 'Anzeige';
 
   @override
+  String get economyBadgePixelArtist => 'Pixelkünstler';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Setze ein Pixel auf Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -92,6 +98,160 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get favouritePinFailed =>
       'Anheften konnte nicht aktualisiert werden. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get hintPrismPlace => 'Tippe, um dein Pixel auf die gemeinsame Leinwand dieser Woche zu setzen.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place ist jetzt ein Hintergrundbild';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors Personen haben es ein Pixel nach dem anderen gezeichnet. Finde deine Pixel.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle =>
+      'Zeichne mit allen, ein Pixel nach dem anderen. Am Montag wird daraus ein Hintergrundbild.';
+
+  @override
+  String get placePlacePixel => 'Pixel setzen';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Nächstes Pixel in $time';
+  }
+
+  @override
+  String get placePickPixel => 'Tippe auf die Leinwand, um ein Pixel auszuwählen';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Farbe $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'Gemeinsame Pixel-Leinwand. Zum Zoomen zusammenziehen, zum Verschieben ziehen, zum Auswählen eines Pixels tippen.';
+
+  @override
+  String get placeSignInToDraw => 'Melde dich an, um Pixel zu setzen';
+
+  @override
+  String get placeRefusedCooldown => 'Warte, bis der Timer abgelaufen ist, und setze dann dein nächstes Pixel.';
+
+  @override
+  String get placeRefusedTooNew => 'Neue Konten können nach einem Tag Pixel setzen.';
+
+  @override
+  String get placeRefusedBanned => 'Du kannst auf Prism Place keine Pixel setzen.';
+
+  @override
+  String get placeRefusedClosed => 'Diese Leinwand ist geschlossen.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place ist gerade ausgeschaltet.';
+
+  @override
+  String get placeRefusedGuest => 'Melde dich mit einem bestätigten Konto an, um Pixel zu setzen.';
+
+  @override
+  String get placeFailed => 'Dein Pixel konnte nicht gesetzt werden. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get placeUnconfirmed => 'Dein Pixel konnte nicht bestätigt werden. Sieh auf der Leinwand nach.';
+
+  @override
+  String get placeLoadFailed => 'Prism Place konnte nicht geladen werden';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Endet in $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'Das Prism Place dieser Woche';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributorsString Personen haben $placementsString Pixel gesetzt',
+      one: '1 Person hat $placementsString Pixel gesetzt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Meine Pixel finden';
+
+  @override
+  String get placeShowAll => 'Alle Pixel zeigen';
+
+  @override
+  String get placeNoneOfMine => 'Keines deiner Pixel ist im endgültigen Hintergrundbild.';
+
+  @override
+  String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString deiner Pixel sind im Hintergrundbild',
+      one: '1 deiner Pixel ist im Hintergrundbild',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Diese Leinwand melden';
+
+  @override
+  String get placeRollbackTitle => 'Einen Bereich zurücksetzen';
+
+  @override
+  String get placeRollbackBody => 'Setzt die Pixel im gewählten Bereich auf ihren früheren Stand zurück.';
+
+  @override
+  String get placeRollbackSelect => 'Ziehe auf der Leinwand, um einen Bereich auszuwählen';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: 'Vor $hours Stunden', one: 'Vor 1 Stunde');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Zurücksetzen';
+
+  @override
+  String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Pixel zurückgesetzt',
+      one: '1 Pixel zurückgesetzt',
+      zero: 'Keine Pixel geändert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'Dieser Bereich konnte nicht zurückgesetzt werden. Versuche es erneut.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -2060,6 +2220,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'In die Zwischenablage kopiert. Füge den Text zum Analysieren an anderer Stelle ein.';
 
   @override
+  String get adminTelemetryDisabledRelease => 'Telemetrie in Release-Builds deaktiviert';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Die Aufzeichnung der Firestore-Telemetrie ist in Release-Builds ausgeschaltet. Verwende einen Debug- oder Profile-Build für Live-Protokolle.';
+
+  @override
   String get adminTelemetryReadError => 'Telemetriedaten konnten nicht gelesen werden';
 
   @override
@@ -2662,6 +2829,11 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String coreEditKindLinkInvalid(String kind) {
     return 'Gib einen gültigen $kind-Link ein.';
+  }
+
+  @override
+  String coreEditFixLink(String kind) {
+    return 'Korrigiere deinen $kind-Link, um zu speichern.';
   }
 
   @override
@@ -10900,10 +11072,23 @@ class AppLocalizationsDe extends AppLocalizations {
   String get foldersCreateFolder => 'Ordner erstellen';
 
   @override
-  String get foldersSuggested => 'Vorschlag';
+  String get foldersCreateNewFolder => 'Neuen Ordner erstellen';
 
   @override
-  String get foldersNewTag => 'Neu';
+  String get foldersCreateNewFolderSubtitle => 'Ordne deine Favoriten';
+
+  @override
+  String get foldersNewFolderHelp =>
+      'Erstelle einen Ordner für deine Hintergrundbilder. Du kannst ihn später bearbeiten.';
+
+  @override
+  String get foldersPickerEmpty => 'Du hast noch keine Ordner.';
+
+  @override
+  String get foldersCreateFailed => 'Der Ordner konnte nicht erstellt werden. Bitte versuche es erneut.';
+
+  @override
+  String get foldersClearName => 'Namen löschen';
 
   @override
   String foldersItemCount(int count) {
@@ -10998,12 +11183,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get foldersMoreOptions => 'Weitere Optionen';
-
-  @override
-  String get foldersSuggestionLockScreen => 'Sperrbildschirm';
-
-  @override
-  String get foldersSuggestionHomeScreen => 'Startbildschirm';
 
   @override
   String get moodDreamyTitle => 'Verträumt';
@@ -12773,14 +12952,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get statsUpload => 'Wallpaper hochladen';
 
   @override
-  String get statsWeekNote => 'Diese Woche bisher im Vergleich zur letzten Woche. Wochen beginnen montags, UTC.';
+  String get statsWeekNote =>
+      'Wochen beginnen montags, UTC. Diese Woche ist noch nicht vorbei, daher kann sie neben der letzten Woche niedrig wirken.';
 
   @override
   String get statsHistoryNote =>
-      'Acht Wochen, die älteste zuerst. Ein Strich bedeutet, dass Daten fehlen. Die Erfassung kann mitten in einer Woche beginnen; erfasste Wochen können daher unvollständig sein. Die aktuelle Woche ist noch nicht abgeschlossen.';
+      'Das Diagramm zeigt acht Wochen, die älteste zuerst. Ein kurzer grauer Strich bedeutet, dass kein Verlauf verfügbar ist. Die Erfassung kann mitten in einer Woche beginnen, daher können erfasste Wochen unvollständig sein.';
 
   @override
-  String get statsTopWalls => 'Top-Wallpaper dieser Woche';
+  String get statsTopWalls => 'Top-Wallpaper';
 
   @override
   String get statsUntitled => 'Wallpaper ohne Titel';
@@ -12801,23 +12981,8 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String statsWallValue(String metric, String value) {
-    return '$metric: $value diese Woche';
-  }
-
-  @override
-  String statsComparison(String current, String previous) {
-    return '$current diese Woche · $previous letzte Woche';
-  }
-
-  @override
   String statsTotal(String value) {
     return 'Gesamt: $value';
-  }
-
-  @override
-  String statsChange(String value) {
-    return '$value im Vergleich zur letzten Woche';
   }
 
   @override
@@ -12831,9 +12996,54 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String statsChartSummary(String metric, String summary) {
-    return '$metric, acht Wochen. $summary';
+  String get statsPeriodThisWeek => 'Diese Woche';
+
+  @override
+  String get statsPeriodLastWeek => 'Letzte Woche';
+
+  @override
+  String get statsPeriodFourWeeks => '4 Wochen';
+
+  @override
+  String statsVsLastWeek(String change) {
+    return '$change im Vergleich zur letzten Woche';
   }
+
+  @override
+  String statsVsWeekBefore(String change) {
+    return '$change gegenüber der Vorwoche';
+  }
+
+  @override
+  String statsVsFourWeeksBefore(String change) {
+    return '$change gegenüber den 4 Wochen davor';
+  }
+
+  @override
+  String get statsNoChange => 'Keine Änderung';
+
+  @override
+  String get statsNoComparison => 'Nicht genug Verlauf für einen Vergleich';
+
+  @override
+  String get statsChartHint => 'Tippe auf einen Balken, um seine Woche zu sehen.';
+
+  @override
+  String get statsChartEmpty => 'In diesen acht Wochen wurde noch nichts erfasst.';
+
+  @override
+  String get statsChartEmptyHint => 'Teile ein Wallpaper über seine Seite, damit es gesehen wird.';
+
+  @override
+  String statsShowAllWalls(String count) {
+    return 'Alle $count Wallpaper anzeigen';
+  }
+
+  @override
+  String get statsShowFewerWalls => 'Weniger anzeigen';
+
+  @override
+  String get statsAboutTitle => 'Über diese Zahlen';
 
   @override
   String get shortcutsGuideHeadline => 'Jeden Tag ein neues Hintergrundbild';
@@ -15809,6 +16019,75 @@ class AppLocalizationsDe extends AppLocalizations {
   String get readabilityApplyFailed => 'Korrektur konnte nicht angewendet werden. Versuch es erneut.';
 
   @override
+  String get homeFitTitle => 'Passt zu deinem Home-Bildschirm';
+
+  @override
+  String get homeFitIntro =>
+      'Wähle einen Screenshot deines Home-Bildschirms. Prism findet deine Symbole und Widgets und zeigt zuerst Hintergründe, deren belebte Stellen in die freien Flächen fallen.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Dein Screenshot bleibt auf diesem Telefon. Prism speichert nur ein kleines Raster mit der Position deiner Symbole und lädt es nie hoch.';
+
+  @override
+  String get homeFitPick => 'Screenshot auswählen';
+
+  @override
+  String get homeFitPickAgain => 'Anderen auswählen';
+
+  @override
+  String get homeFitFixHint => 'Tippe auf ein Feld, um es zu korrigieren: leer, Symbol oder Widget.';
+
+  @override
+  String get homeFitSave => 'Speichern';
+
+  @override
+  String get homeFitSaved => 'Home-Bildschirm gespeichert';
+
+  @override
+  String get homeFitForget => 'Meinen Home-Bildschirm vergessen';
+
+  @override
+  String get homeFitReadError => 'Dieses Bild konnte nicht gelesen werden. Probiere einen anderen Screenshot.';
+
+  @override
+  String get homeFitSort => 'Passt zu meinem Home-Bildschirm';
+
+  @override
+  String get homeFitSortSubtitle => 'Hintergründe, die zu deinen Symbolen passen, kommen zuerst';
+
+  @override
+  String get homeFitSetUp => 'Home-Bildschirm einrichten';
+
+  @override
+  String get homeFitChange => 'Home-Bildschirm ändern';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score % passend';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Wie gut dieser Hintergrund zu deinen Home-Bildschirm-Symbolen passt';
+
+  @override
+  String get homeFitMyIcons => 'Meine Symbole';
+
+  @override
+  String get homeFitCellEmpty => 'Leer';
+
+  @override
+  String get homeFitCellIcon => 'Symbol';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Zeile $row, Spalte $column: $kind';
+  }
+
+  @override
   String get settingsReadabilityTipsTitle => 'Lesbarkeitstipps';
 
   @override
@@ -16010,4 +16289,323 @@ class AppLocalizationsDe extends AppLocalizations {
   String coreCoinEventGeneric(String action, int multiplier) {
     return '$action · ${multiplier}x Aktion';
   }
+
+  @override
+  String get creatorFundTitle => 'Creator-Fonds';
+
+  @override
+  String get creatorFundAbout =>
+      'Jede Woche wird ein Pool aus Prism Coins unter Creatorn aufgeteilt. Dein Anteil hängt davon ab, wie viele Leute deine Wallpaper speichern, setzen, herunterladen, remixen oder in Ordner legen.';
+
+  @override
+  String creatorFundPaid(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      coins,
+      locale: localeName,
+      other: 'Du hast letzte Woche $coinsString Coins verdient',
+      one: 'Du hast letzte Woche 1 Coin verdient',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String creatorFundShare(String share) {
+    return 'Das sind $share des Fonds.';
+  }
+
+  @override
+  String get creatorFundOff => 'Der Creator-Fonds läuft gerade nicht.';
+
+  @override
+  String get creatorFundPending => 'Die Ergebnisse jeder Woche erscheinen am Montag.';
+
+  @override
+  String get creatorFundNoActivity => 'Letzte Woche hat niemand mit deinen Wallpapern interagiert.';
+
+  @override
+  String creatorFundFewUsers(int count, int min) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Letzte Woche haben $count Personen mit deinen Wallpapern interagiert. Du brauchst mindestens $min, um dich zu qualifizieren.',
+      one:
+          'Letzte Woche hat 1 Person mit deinen Wallpapern interagiert. Du brauchst mindestens $min, um dich zu qualifizieren.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String creatorFundSmallShare(int min) {
+    String _temp0 = intl.Intl.pluralLogic(
+      min,
+      locale: localeName,
+      other: 'Dein Anteil letzte Woche lag unter der Mindestauszahlung von $min Coins.',
+      one: 'Dein Anteil letzte Woche lag unter der Mindestauszahlung von 1 Coin.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get creatorFundModeration =>
+      'Letzte Woche zählt nicht, weil Meldungen eines deiner Wallpaper zur Prüfung zurückgehalten haben.';
+
+  @override
+  String get creatorFundTeam => 'Team-Konten von Prism sind nicht Teil des Creator-Fonds.';
+
+  @override
+  String get creatorFundError =>
+      'Der Creator-Fonds konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get coreCoinCreatorFund => 'Creator-Fonds';
+
+  @override
+  String notifPushCreatorFundPaidTitle(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      coins,
+      locale: localeName,
+      other: 'Du hast $coinsString Coins aus dem Creator-Fonds verdient',
+      one: 'Du hast 1 Coin aus dem Creator-Fonds verdient',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get notifPushCreatorFundPaidBody => 'Sieh deinen Anteil in deinen Creator-Statistiken.';
+
+  @override
+  String get creatorWallPriceTitle => 'Diesen Wall verkaufen';
+
+  @override
+  String get creatorWallPriceHelp =>
+      'Käufer zahlen einmal und behalten das Original in voller Qualität. Du bekommst 70 % der Coins.';
+
+  @override
+  String get creatorWallPriceFree => 'Kostenlos';
+
+  @override
+  String creatorWallPriceOption(int price) {
+    return '$price Coins';
+  }
+
+  @override
+  String get creatorWallPriceSaved => 'Preis gespeichert';
+
+  @override
+  String get creatorWallPriceRemoved => 'Dieser Wall ist jetzt kostenlos';
+
+  @override
+  String get creatorWallPriceFailed => 'Der Preis konnte nicht gespeichert werden. Versuch es noch einmal.';
+
+  @override
+  String get creatorWallPriceIneligible =>
+      'Du kannst Walls verkaufen, wenn deine E-Mail bestätigt ist, dein Konto 7 Tage alt ist und du einen genehmigten Wall hast.';
+
+  @override
+  String get creatorWallPriceNotOriginal => 'Nur deine eigenen Originale können verkauft werden.';
+
+  @override
+  String creatorWallChipSemantics(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price Coins', one: '1 Coin');
+    return 'Premium-Wall, $_temp0';
+  }
+
+  @override
+  String get creatorWallUnlockTitle => 'Diesen Wall freischalten';
+
+  @override
+  String creatorWallUnlockMessage(String creatorName) {
+    return 'Hol dir das Original in voller Qualität. Es gehört dir für immer, auf jedem Gerät. $creatorName bekommt 70 % der Coins.';
+  }
+
+  @override
+  String creatorWallUnlockButton(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price Coins', one: '1 Coin');
+    return 'Freischalten für $_temp0';
+  }
+
+  @override
+  String creatorWallBalance(int balance) {
+    String _temp0 = intl.Intl.pluralLogic(balance, locale: localeName, other: '$balance Coins', one: '1 Coin');
+    return 'Dein Guthaben: $_temp0';
+  }
+
+  @override
+  String creatorWallShortBy(int amount) {
+    String _temp0 = intl.Intl.pluralLogic(amount, locale: localeName, other: '$amount Coins', one: '1 Coin');
+    return 'Dir fehlen $_temp0.';
+  }
+
+  @override
+  String get creatorWallGetCoins => 'Coins holen';
+
+  @override
+  String get creatorWallUnlockedTitle => 'Freigeschaltet';
+
+  @override
+  String get creatorWallUnlockedMessage =>
+      'Das Original gehört dir. Du kannst es jederzeit herunterladen oder festlegen.';
+
+  @override
+  String get creatorWallUnlockedBadge => 'Freigeschaltet';
+
+  @override
+  String get creatorWallDone => 'Fertig';
+
+  @override
+  String creatorWallPriceChanged(int price) {
+    String _temp0 = intl.Intl.pluralLogic(price, locale: localeName, other: '$price Coins', one: '1 Coin');
+    return 'Der Preis wurde auf $_temp0 geändert. Prüfe ihn und versuch es noch einmal.';
+  }
+
+  @override
+  String get creatorWallDailyLimit =>
+      'Du hast dein Tageslimit für Freischaltungen erreicht. Versuch es morgen noch einmal.';
+
+  @override
+  String creatorWallPairLimit(String creatorName) {
+    return 'Du hast heute 3 Walls von $creatorName freigeschaltet. Versuch es morgen noch einmal.';
+  }
+
+  @override
+  String creatorWallCreatorLimit(String creatorName) {
+    return '$creatorName hat das heutige Verkaufslimit erreicht. Versuch es morgen noch einmal.';
+  }
+
+  @override
+  String get creatorWallBuyerTooNew => 'Dein Konto muss 7 Tage alt sein, um Walls freizuschalten.';
+
+  @override
+  String get creatorWallBuyerIneligible => 'Bestätige deine E-Mail, um Walls freizuschalten.';
+
+  @override
+  String get creatorWallUnavailable => 'Dieser Wall ist gerade nicht zum Verkauf.';
+
+  @override
+  String get creatorWallUnlockFailed => 'Der Wall konnte nicht freigeschaltet werden. Dir wurde nichts berechnet.';
+
+  @override
+  String get creatorWallNotEnoughCoins => 'Nicht genug Coins.';
+
+  @override
+  String get creatorStatsSalesTitle => 'Verkäufe';
+
+  @override
+  String get creatorStatsSalesUnlocks => 'Freischaltungen';
+
+  @override
+  String get creatorStatsSalesCoins => 'Verdiente Coins';
+
+  @override
+  String get creatorStatsSalesEmpty =>
+      'Noch keine Verkäufe. Setze einen Preis für einen deiner Walls, um ihn zu verkaufen.';
+
+  @override
+  String creatorStatsSalesWall(int count, int coins) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Freischaltungen',
+      one: '1 Freischaltung',
+    );
+    String _temp1 = intl.Intl.pluralLogic(coins, locale: localeName, other: '$coins Coins', one: '1 Coin');
+    return '$_temp0, $_temp1';
+  }
+
+  @override
+  String get coreCoinCreatorWallUnlock => 'Creator-Wall';
+
+  @override
+  String get coreCoinCreatorWallSale => 'Wall-Verkauf';
+
+  @override
+  String get coreCoinCreatorWallRefund => 'Erstattung für Creator-Wall';
+
+  @override
+  String get coreCoinCreatorWallSaleReversal => 'Wall-Verkauf rückgängig gemacht';
+
+  @override
+  String get coinPacksTitle => 'Münzen holen';
+
+  @override
+  String get coinPacksSubtitle => 'Gib Münzen für Downloads, KI-Hintergründe, Drops und Trinkgeld aus.';
+
+  @override
+  String coinPacksCoins(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return '$coinsString Münzen';
+  }
+
+  @override
+  String coinPacksBonus(int percent) {
+    final intl.NumberFormat percentNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String percentString = percentNumberFormat.format(percent);
+
+    return '+$percentString% Bonus';
+  }
+
+  @override
+  String coinPacksBuyLabel(int coins, String price) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return '$coinsString Münzen für $price kaufen';
+  }
+
+  @override
+  String get coinPacksLoadFailed =>
+      'Die Münzpakete wurden nicht geladen. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get coinPacksRetry => 'Erneut versuchen';
+
+  @override
+  String get coinPacksEmpty => 'Gerade gibt es keine Münzpakete.';
+
+  @override
+  String get coinPacksPurchasing => 'Warte auf den Store…';
+
+  @override
+  String get coinPacksVerifying => 'Deine Münzen werden gutgeschrieben…';
+
+  @override
+  String coinPacksSuccess(int coins, int balance) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+    final intl.NumberFormat balanceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String balanceString = balanceNumberFormat.format(balance);
+
+    return '$coinsString Münzen gutgeschrieben. Dein Guthaben: $balanceString.';
+  }
+
+  @override
+  String get coinPacksPending => 'Dein Kauf ist ausstehend. Deine Münzen kommen, sobald der Store ihn bestätigt.';
+
+  @override
+  String get coinPacksFailed =>
+      'Für diesen Kauf konnten wir keine Münzen gutschreiben. Wenn der Store dir etwas berechnet hat, wende dich in den Einstellungen an den Support.';
+
+  @override
+  String get coinPacksDone => 'Fertig';
+
+  @override
+  String get coinPacksBuyCoins => 'Münzen kaufen';
+
+  @override
+  String get coinPacksEarnInRewards => 'Verdiene Münzen kostenlos unter Belohnungen';
+
+  @override
+  String get coreCoinCoinPack => 'Münzpaket';
+
+  @override
+  String get coreCoinCoinPackRefund => 'Münzpaket erstattet';
 }

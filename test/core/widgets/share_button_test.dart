@@ -9,6 +9,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/share_button.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/pexels_feed/data/dtos/pexels_dtos.dart';
 import 'package:Prism/features/pexels_feed/data/mappers/pexels_dto_mapper.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
@@ -72,6 +73,33 @@ void main() {
   tearDown(() {
     AnalyticsRuntime.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
+  });
+
+  testWidgets('tapping share runs onShareTapped once', (tester) async {
+    int taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ShareButton(
+            webCatalogueCheck: (_) async => false,
+            id: 'wall-1',
+            source: WallpaperSource.prism,
+            url: 'https://img.test/full.jpg',
+            thumbUrl: 'https://img.test/thumb.jpg',
+            createLink: (id, source, url, thumbUrl) async => 'https://prismwalls.com/share?id=$id',
+            onShareTapped: () => taps++,
+            openSheet: _resolved((context, content, sourceContext) {}),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.bySemanticsLabel('Share'));
+    await tester.pumpAndSettle();
+
+    expect(taps, 1);
   });
 
   testWidgets('Prism shares pass the display derivative, never an original', (tester) async {
@@ -416,7 +444,7 @@ void main() {
     expect(checkedWallIds, <String>['wall-1']);
     expect(firstDuoReveal, <bool>[false]);
     expect(opened.single.contentId, 'wall-1');
-    expect(opened.single.computerLink, Uri.parse('https://prismwalls.com/wallpaper/wall-1?view=desktop'));
+    expect(await opened.single.computerLinkReady, Uri.parse('https://prismwalls.com/wallpaper/wall-1?view=desktop'));
     expect(firstShare, <String?>[
       'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fone.jpg-thumb',
       'https://prismwalls.com/share?id=wall-1',
@@ -644,7 +672,7 @@ void main() {
     );
 
     expect(opened, hasLength(1));
-    expect(opened.single.computerLink.toString(), 'https://prismwalls.com/l/Ab3dEf7h?d=1');
+    expect((await opened.single.computerLinkReady).toString(), 'https://prismwalls.com/l/Ab3dEf7h?d=1');
     expect(calls, <String>['wall-1']);
   });
 
@@ -712,7 +740,7 @@ void main() {
     );
 
     expect(opened, hasLength(1));
-    expect(opened.single.computerLink.toString(), 'https://prismwalls.com/wallpaper/wall-1?view=desktop');
+    expect((await opened.single.computerLinkReady).toString(), 'https://prismwalls.com/wallpaper/wall-1?view=desktop');
   });
 
   testWidgets('two taps while sign-in checks settle open only one sheet', (tester) async {
@@ -783,7 +811,7 @@ void main() {
     expect(draft, isNotNull, reason: 'the sheet must not wait for the short link');
     expect(draft!.link, startsWith('https://prismwalls.com/share?'));
     expect(draft!.palette, palette);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
 
     link.complete('https://prismwalls.com/l/short123');
     await tester.pump();

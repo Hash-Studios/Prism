@@ -1,6 +1,30 @@
 {
   "indexes": [
     {
+      "collectionGroup": "placeUsers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "weekKey", "order": "ASCENDING"},
+        {"fieldPath": "count", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "placeCanvases",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "endsAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "creatorFund",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "state", "order": "ASCENDING"},
+        {"fieldPath": "lease.until", "order": "ASCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "wallMetadataEdits",
       "queryScope": "COLLECTION",
       "fields": [
@@ -267,6 +291,24 @@
         {
           "fieldPath": "__name__",
           "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "walls",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "review",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "editorsChoiceAt",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
         }
       ]
     },
@@ -1865,6 +1907,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "ownedUploadStaging",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "creatorMemberRateDaily",
       "fieldPath": "expireAt",
       "ttl": true,
@@ -2087,6 +2135,34 @@
       "indexes": []
     },
     {
+      "collectionGroup": "creatorFundEvents",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "creatorFundEvents",
+      "fieldPath": "at",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "creatorFundEvents",
+      "fieldPath": "wallId",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "fundPairs",
+      "fieldPath": "uid",
+      "indexes": [
+        {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}
+      ]
+    },
+    {
+      "collectionGroup": "creatorFundEvents",
+      "fieldPath": "metric",
+      "indexes": []
+    },
+    {
       "collectionGroup": "creatorStatsHistory",
       "fieldPath": "weeks",
       "indexes": []
@@ -2252,6 +2328,14 @@
           "order": "ASCENDING",
           "queryScope": "COLLECTION_GROUP"
         }
+      ]
+    },
+    {
+      "collectionGroup": "creatorWallUnlocks",
+      "fieldPath": "pendingRefundKey",
+      "indexes": [
+        {"order": "ASCENDING", "queryScope": "COLLECTION"},
+        {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}
       ]
     }
   ]

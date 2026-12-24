@@ -18,9 +18,10 @@ class _CountsRepository implements FavouriteCountsRepository {
   final int comments;
 
   @override
-  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids) async => <String, PrismWallpaperStats>{
-    for (final String id in ids) id: PrismWallpaperStats(favourites: 0, comments: comments),
-  };
+  Future<Map<String, PrismWallpaperStats>> fetch(Set<String> ids, {bool forceRefresh = false}) async =>
+      <String, PrismWallpaperStats>{
+        for (final String id in ids) id: PrismWallpaperStats(favourites: 0, comments: comments),
+      };
 }
 
 late AppLocalizations l10n;

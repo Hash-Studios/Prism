@@ -1,4 +1,4 @@
-.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
+.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard ui-rules-guard docs-paths-check secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
 
 DART_FORMAT_LINE_LENGTH ?= 120
 DART_FORMAT_PATHS ?= lib test
@@ -46,7 +46,14 @@ FIREBASE_PROJECT ?= prism-wallpapers
 FIREBASE_ACCOUNT ?=
 FIREBASE_ARGS = --project $(FIREBASE_PROJECT) $(if $(FIREBASE_ACCOUNT),--account $(FIREBASE_ACCOUNT),)
 FUNCTIONS_DOPPLER_CONFIG ?= prd
-FUNCTIONS_SECRETS ?= GH_TOKEN REVENUECAT_SECRET_KEY STUDIO_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID FAL_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+FUNCTIONS_SECRETS ?= GH_TOKEN REVENUECAT_SECRET_KEY REVENUECAT_WEBHOOK_AUTH REVENUECAT_WEBHOOK_SIGNING_SECRET STUDIO_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID FAL_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+# Production keeps sandbox coin pack purchases off. The sandbox proof deploy passes COIN_PACKS_ALLOW_SANDBOX=true.
+ifeq ($(origin COIN_PACKS_ALLOW_SANDBOX),command line)
+override COIN_PACKS_ALLOW_SANDBOX := $(value COIN_PACKS_ALLOW_SANDBOX)
+else
+override COIN_PACKS_ALLOW_SANDBOX := false
+endif
+export COIN_PACKS_ALLOW_SANDBOX
 FUNCTIONS_ENV_KEYS ?= GH_USERNAME GH_REPO_WALLS GH_REPO_SETUPS R2_ACCOUNT_ID R2_PRIVATE_BUCKET R2_PREVIEW_BUCKET R2_PREVIEW_BASE_URL \
 	REWARDED_AD_ENABLED REWARDED_AD_ANDROID_UNIT_ID REWARDED_AD_IOS_UNIT_ID REWARDED_AD_GOOGLE_REWARD_TYPE REWARDED_AD_GOOGLE_REWARD_AMOUNT
 
@@ -76,7 +83,8 @@ ifeq ($(CI),true)
 else
   FLUTTER := fvm flutter
   DART := fvm dart
-  ANALYZE_FLAGS :=
+  # Same as hosted CI. Info-level findings do not fail the gate.
+  ANALYZE_FLAGS := --no-fatal-infos
 endif
 
 setup: ensure-fvm
@@ -100,6 +108,8 @@ setup-dev: ensure-fvm doppler-check
 
 get: ensure-fvm
 	@$(FLUTTER) pub get
+	@# A fresh checkout has no lib/firebase_options.dart (ignored by git). Tests and analysis need at least the stub.
+	@if [ -d lib ] && [ ! -f lib/firebase_options.dart ] && [ -x tool/write_firebase_options_stub.sh ]; then tool/write_firebase_options_stub.sh; fi
 
 doppler-check:
 	@DOPPLER_PROJECT=$(DOPPLER_PROJECT) DOPPLER_CONFIG=$(DOPPLER_CONFIG) DOPPLER_REQUIRED=$(DOPPLER_REQUIRED) ./tool/doppler_check.sh
@@ -107,8 +117,8 @@ doppler-check:
 doppler-login:
 	@DOPPLER_PROJECT=$(DOPPLER_PROJECT) DOPPLER_CONFIG=$(DOPPLER_CONFIG) ./tool/doppler_setup_local.sh
 
-secrets-print: doppler-check
-	@doppler secrets download --no-file --format env $(DOPPLER_ARGS) | sed -E 's/=.*/=***MASKED***/'
+secrets-print:
+	@doppler secrets --only-names $(DOPPLER_ARGS) 2>/dev/null || { echo "Could not list Doppler secret names"; exit 1; }
 
 format: ensure-fvm
 	@$(DART) format --line-length $(DART_FORMAT_LINE_LENGTH) $(DART_FORMAT_PATHS)
@@ -122,7 +132,7 @@ analyze: ensure-fvm env-guard
 	@$(FLUTTER) analyze --no-pub $(ANALYZE_FLAGS)
 
 .PHONY: l10n-gen l10n-check
-l10n-gen: ensure-fvm
+l10n-gen: get
 	@$(FLUTTER) gen-l10n
 
 l10n-check: ensure-fvm
@@ -163,7 +173,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test
+	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -175,6 +185,14 @@ env-guard: system-ui-guard
 
 system-ui-guard:
 	@bash ./tool/system_ui_guard.sh
+
+# UI rules of the design system (banned widgets, raw colours, IconButton tooltips), with a per-file baseline.
+ui-rules-guard:
+	@python3 tool/ui_rules_guard.py
+
+# Every repo path that an agent doc names must exist, so a doc cannot go stale in silence.
+docs-paths-check:
+	@python3 tool/docs_paths_check.py
 
 secrets-guard:
 	@./tool/doppler_guard.sh
@@ -318,18 +336,22 @@ patch-rollback: ensure-shorebird doppler-check
 
 # Cloud Functions config comes from Doppler ($(FUNCTIONS_DOPPLER_CONFIG)). Values are piped, never printed.
 functions-env:
-	@set -e; out=functions/.env; : > $$out; \
+	@case "$$COIN_PACKS_ALLOW_SANDBOX" in true|false) ;; *) echo "COIN_PACKS_ALLOW_SANDBOX must be true or false"; exit 1;; esac
+	@set -e; out=functions/.env; tmp="$$(mktemp "$$out.XXXXXX")"; trap 'rm -f "$$tmp"' EXIT; \
 	for k in $(FUNCTIONS_ENV_KEYS); do \
-		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG))"; \
+		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG) 2>/dev/null)" || { echo "Could not read $$k from Doppler"; exit 1; }; \
 		[ -n "$$v" ] || { echo "Doppler $(FUNCTIONS_DOPPLER_CONFIG) has no value for $$k"; exit 1; }; \
-		printf '%s=%s\n' "$$k" "$$v" >> $$out; \
-	done; echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS))"
+		printf '%s=%s\n' "$$k" "$$v" >> "$$tmp"; \
+	done; \
+	printf 'COIN_PACKS_ALLOW_SANDBOX=%s\n' "$$COIN_PACKS_ALLOW_SANDBOX" >> "$$tmp"; \
+	mv "$$tmp" "$$out"; \
+	echo "Wrote $$out ($(FUNCTIONS_ENV_KEYS) COIN_PACKS_ALLOW_SANDBOX=$$COIN_PACKS_ALLOW_SANDBOX)"
 
 functions-secrets-sync:
 	@set -e; for k in $(FUNCTIONS_SECRETS); do \
-		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG))"; \
+		v="$$(doppler secrets get $$k --plain --project $(DOPPLER_PROJECT) --config $(FUNCTIONS_DOPPLER_CONFIG) 2>/dev/null)" || { echo "Could not read $$k from Doppler"; exit 1; }; \
 		[ -n "$$v" ] || { echo "Doppler $(FUNCTIONS_DOPPLER_CONFIG) has no value for $$k"; exit 1; }; \
-		out="$$(printf '%s' "$$v" | firebase functions:secrets:set $$k --data-file=- $(FIREBASE_ARGS) 2>&1)" || { echo "$$out"; exit 1; }; \
+		printf '%s' "$$v" | firebase functions:secrets:set $$k --data-file=- $(FIREBASE_ARGS) >/dev/null 2>&1 || { echo "Could not sync $$k to Firebase"; exit 1; }; \
 		echo "Synced $$k from Doppler $(FUNCTIONS_DOPPLER_CONFIG)"; \
 	done
 
@@ -421,6 +443,11 @@ store-listings-check:
 	@python3 tool/check_store_listings.py
 	@python3 -m unittest tool.check_store_listings_test
 
+# Store screenshots + Play feature graphic. Needs web/node_modules (cd web && npm ci). See tool/store_art/README.md.
+.PHONY: store-art
+store-art:
+	@node tool/store_art/render.mjs --set $(or $(SET),all) --locale $(or $(LOCALE),all) --out build/store-art
+
 .PHONY: duo-check
 duo-check:
 	@node tool/generate_duo_reveal.mjs --check
@@ -428,7 +455,7 @@ duo-check:
 	@node --test tool/generate_duo_reveal.test.mjs tool/generate_duo_web_copy.test.mjs
 
 .PHONY: ci-static test-shard
-ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard find-unused-ci cloudflare-worker-check
+ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
 
 # Local CI remains complete. Hosted CI runs these three parts in separate jobs.
 # Keep secrets-guard explicit for doppler_guard.sh. Make runs it only once.

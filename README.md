@@ -12,13 +12,14 @@ Prism is an open-source wallpaper app for Android and iOS, built with Flutter an
 [![Platforms](https://img.shields.io/badge/platform-Android%20%7C%20iOS-555555)](#download)
 [![License](https://img.shields.io/github/license/Hash-Studios/Prism?color=blue)](LICENSE.txt)
 <br>
+[![App Store](https://img.shields.io/badge/App%20Store-iPhone-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/id6670200846)
 [![Google Play downloads](https://img.shields.io/badge/Google%20Play-100K%2B%20downloads-34A853?logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.hash.prism)
 [![Stars](https://img.shields.io/github/stars/Hash-Studios/Prism?style=flat&color=yellow)](https://github.com/Hash-Studios/Prism/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/Hash-Studios/Prism/master)](https://github.com/Hash-Studios/Prism/commits/master)
 [![Telegram](https://img.shields.io/badge/Telegram-PrismWallpapers-26A5E4?logo=telegram&logoColor=white)](https://t.me/PrismWallpapers)
 [![X](https://img.shields.io/badge/X-%40PrismWallpapers-000000?logo=x&logoColor=white)](https://x.com/PrismWallpapers)
 
-[Website](https://prismwalls.com) · [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism) · [Releases](https://github.com/Hash-Studios/Prism/releases) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Website](https://prismwalls.com) · [App Store](https://apps.apple.com/app/id6670200846) · [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism) · [Releases](https://github.com/Hash-Studios/Prism/releases) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -133,9 +134,10 @@ See [docs/features](docs/features/README.md) for a short page on each feature.
 
 ## Download
 
+<a href="https://apps.apple.com/app/id6670200846"><img alt="Download on the App Store" src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="54"></a>
 <a href="https://play.google.com/store/apps/details?id=com.hash.prism"><img alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="80"></a>
 
-Get Prism for Android on [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism).
+Get Prism for iPhone on the [App Store](https://apps.apple.com/app/id6670200846) or for Android on [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism).
 Release notes and build files for each version are on [GitHub Releases](https://github.com/Hash-Studios/Prism/releases). The [changelog](CHANGELOG.md) lists every change.
 
 ## Repository layout
@@ -272,7 +274,7 @@ Report bugs through the [issue templates](https://github.com/Hash-Studios/Prism/
 ## Support
 
 Contact Hash Studios at hash.studios.inc@gmail.com, join the [Telegram community](https://t.me/PrismWallpapers), or follow [Prism Wallpapers](https://twitter.com/PrismWallpapers).
-If you like Prism, rate it on [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism) and star this repository.
+If you like Prism, rate it on the [App Store](https://apps.apple.com/app/id6670200846) or [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism) and star this repository.
 You can support development through [Buy Me a Coffee](https://www.buymeacoffee.com/HashStudios):
 
 <a href="https://www.buymeacoffee.com/HashStudios"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" height="51" width="217"></a>

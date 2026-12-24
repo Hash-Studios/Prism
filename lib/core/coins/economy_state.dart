@@ -234,13 +234,16 @@ class ShopPurchaseResult {
 enum DropUnlockOutcome { unlocked, alreadyUnlocked, notLive, insufficient, failed }
 
 class DropUnlockResult {
-  const DropUnlockResult(this.outcome, {this.unlocked = const <DropUnlock>[], this.reason = ''});
+  const DropUnlockResult(this.outcome, {this.unlocked = const <DropUnlock>[], this.reason = '', this.price});
 
   final DropUnlockOutcome outcome;
 
   /// The walls this call unlocked.
   final List<DropUnlock> unlocked;
   final String reason;
+
+  /// Quoted coin price of the unlock attempt, when known.
+  final int? price;
 }
 
 enum BoostOutcome { boosted, active, notOwner, notApproved, slotsFull, insufficient, failed }
@@ -289,10 +292,44 @@ class TipResult {
   final String reason;
 }
 
+enum CreatorWallUnlockOutcome {
+  unlocked,
+  alreadyUnlocked,
+  insufficient,
+  priceChanged,
+  dailyLimit,
+  pairLimit,
+  creatorLimit,
+  buyerTooNew,
+  buyerIneligible,
+  unavailable,
+  failed,
+}
+
+class CreatorWallUnlockResult {
+  const CreatorWallUnlockResult(this.outcome, {this.price = 0, this.reason = ''});
+
+  final CreatorWallUnlockOutcome outcome;
+
+  /// The price the server charged, or the current price when it refused with [CreatorWallUnlockOutcome.priceChanged].
+  final int price;
+  final String reason;
+
+  bool get unlocked =>
+      outcome == CreatorWallUnlockOutcome.unlocked || outcome == CreatorWallUnlockOutcome.alreadyUnlocked;
+}
+
 enum DrawTicketOutcome { bought, limit, disabled, closed, proNotEligible, insufficient, failed }
 
 class DrawTicketResult {
-  const DrawTicketResult(this.outcome, {this.tickets = 0, this.closesAt, this.weekKey = '', this.reason = ''});
+  const DrawTicketResult(
+    this.outcome, {
+    this.tickets = 0,
+    this.closesAt,
+    this.weekKey = '',
+    this.reason = '',
+    this.cost,
+  });
 
   final DrawTicketOutcome outcome;
 
@@ -301,4 +338,7 @@ class DrawTicketResult {
   final DateTime? closesAt;
   final String weekKey;
   final String reason;
+
+  /// The coins the server charged, when it charged.
+  final int? cost;
 }

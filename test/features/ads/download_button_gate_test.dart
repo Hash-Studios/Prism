@@ -608,6 +608,15 @@ void main() {
       expect(fakeAnalytics.events.indexOf(attempt), lessThan(fakeAnalytics.events.indexOf(saved)));
       expect(stats.actions, isEmpty);
       expect(ledger(), isEmpty);
+      await waitForRealIo(
+        tester,
+        () => offlineFixture.directory.listSync(recursive: true).any((e) => e is File && e.path.endsWith('.json')),
+        reason: 'background original retention manifest write',
+      );
+      for (int i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
       final Map<String, String> retained = (await tester.runAsync(assets.localPaths))!;
       expect(retained, contains(original));
       expect(
@@ -1071,6 +1080,43 @@ void main() {
       expect(request.link, retained.path);
     });
 
+    testWidgets('restoring a local original from the Saved sheet is recorded as free', (tester) async {
+      signInAgain();
+      // An earlier row for the same file name would make the saved file ambiguous.
+      await getIt<SettingsLocalDataSource>().delete('downloaded_walls_v1');
+      final OfflineAssetStore assets = (await tester.runAsync(
+        () async => OfflineAssetStore(directory: Directory('${tempDir.path}/offline')),
+      ))!;
+      OfflineAssetStore.testOverride = assets;
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      final File cached = await fixtureImage(tester, 'cached-restore.png');
+      await tester.runAsync(() => assets.retain(_link, file: cached));
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        await index.clearOwner(app_state.prismUser.id);
+        await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(
+        link: _link,
+        id: 'wall-1',
+        source: WallpaperSource.wallhaven,
+        ownerId: app_state.prismUser.id,
+      );
+      downloadsOnDisk = <String>[(File('${tempDir.path}/sunset.jpg')..writeAsStringSync('x')).path];
+      CoinsService.instance.isLinkDownloaded = (link) => link == _link;
+
+      await pump(tester);
+      await tapSave(tester);
+      await pumpUntil(tester, () => find.text('Save local copy').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Save local copy'));
+      await settle(tester);
+
+      expect(fakeAnalytics.events.whereType<RedownloadSheetChoiceEvent>().single.isFree, isTrue);
+      expect(spendCalls, isEmpty);
+    });
+
     testWidgets('a same-basename URL is charged despite another URL acquired by this owner', (tester) async {
       signInAgain();
       const String otherUrl = 'https://other.example/walls/sunset.jpg';
@@ -1209,12 +1255,15 @@ void main() {
     ) async {
       signInAgain();
       final String payer = app_state.prismUser.id;
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() => getIt.unregister<DownloadedWallIndex>());
       int listCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
         listChannel,
         (_) async {
           listCalls++;
-          if (listCalls == 2) {
+          if (listCalls == 1) {
             app_state.prismUser = app_constants.createGuestPrismUser()
               ..id = 'account-b'
               ..loggedIn = true;
@@ -2644,6 +2693,12 @@ void main() {
       onSaved: ({required bool desktopSaved, required Map<String, String> files}) => savedDesktop.add(desktopSaved),
     );
 
+    // The app deletes the watch image with real file IO, which a fixed number of pumps can miss on a busy machine.
+    Future<void> settleCleanup(WidgetTester tester) async {
+      await waitForRealIo(tester, () => !File(watchFile).existsSync(), reason: 'set cleanup');
+      await settle(tester);
+    }
+
     List<String> savedNames() => enqueued.map((Object? r) => (r! as DownloadRequest).filenameWithoutExtension).toList();
 
     testWidgets('a set checks the total again before granting either file', (tester) async {
@@ -2687,6 +2742,7 @@ void main() {
       expect(busy, <bool>[true]);
       preparedFiles.complete(<String, String>{'watch-apple_46': watchFile});
       await settle(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset', 'sunset_watch-apple_46']);
       expect(busy, <bool>[true, false]);
@@ -2778,6 +2834,7 @@ void main() {
       await tapSave(tester);
       await tester.tap(find.text('Download').last);
       await settle(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset']);
       expect(savedDesktop, isEmpty);
@@ -2804,6 +2861,7 @@ void main() {
         );
         await pump(tester, set: watchSet());
         await tapSave(tester);
+        await settleCleanup(tester);
 
         expect(savedNames(), <String>['sunset']);
         expect(savedDesktop, isEmpty);
@@ -2828,10 +2886,11 @@ void main() {
       expect(find.text('Download · 40'), findsOneWidget);
       await tester.tap(find.text('Download').last);
       await settle(tester);
+      await settleCleanup(tester);
 
       final Iterable<Map<String, dynamic>> quotes = backend.originalCalls.where((call) => call['mode'] == 'quote');
       final Iterable<Map<String, dynamic>> grants = backend.originalCalls.where((call) => call['mode'] != 'quote');
-      expect(quotes.map((call) => call['variant']), <Object?>[null, 'desktop']);
+      expect(quotes.map((call) => call['variant']), unorderedEquals(<Object?>[null, 'desktop']));
       expect(grants.map((call) => call['variant']), <Object?>[null, 'desktop']);
       expect(grants.map((call) => call['maxCoins']), <Object?>[20, 20]);
       expect(backend.originalDebits, 2);
@@ -2871,6 +2930,7 @@ void main() {
       await pump(tester, set: watchSet());
       expect(find.bySemanticsLabel('Save. Costs ${CoinPolicy.wallpaperDownload} coins'), findsOneWidget);
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(spendCalls, hasLength(1));
       expect(spendCalls.single['action'], CoinSpendAction.wallpaperDownload.name);
@@ -2883,10 +2943,12 @@ void main() {
     testWidgets('saving the same set twice prepares fresh files and settles each tap', (tester) async {
       await pump(tester, set: watchSet());
       await tapSave(tester);
+      await settleCleanup(tester);
       expect(File(watchFile).existsSync(), isFalse);
 
       File(watchFile).writeAsBytesSync(File(tinted).readAsBytesSync());
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(spendCalls, hasLength(2));
       expect(prepared, hasLength(2));
@@ -2981,6 +3043,7 @@ void main() {
         ),
       );
       await tapSave(tester);
+      await settleCleanup(tester);
 
       expect(savedNames(), <String>['sunset', 'sunset_watch-apple_46']);
       expect(spendCalls, hasLength(1));

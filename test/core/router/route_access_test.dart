@@ -103,6 +103,7 @@ void main() {
     'WallRequestsRoute': RouteAccess.public,
     'WeeklyChallengeRoute': RouteAccess.public,
     'DropsRoute': RouteAccess.public,
+    'PlaceRoute': RouteAccess.public,
     'DropDetailRoute': RouteAccess.public,
     'DropPreviewRoute': RouteAccess.public,
     'UserSearchRoute': RouteAccess.public,

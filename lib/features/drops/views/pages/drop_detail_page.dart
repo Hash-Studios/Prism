@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -6,6 +10,7 @@ import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/views/pages/drop_preview_page.dart';
 import 'package:Prism/features/drops/views/widgets/drop_actions.dart';
+import 'package:Prism/features/drops/views/widgets/drop_chrome.dart';
 import 'package:Prism/features/drops/views/widgets/drop_header.dart';
 import 'package:Prism/features/drops/views/widgets/drop_wall_tiles.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -23,7 +28,9 @@ class DropDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<DropsBloc>(
-      create: (_) => getIt<DropsBloc>()..add(DropsEvent.started(weekKey: weekKey)),
+      create: (_) => getIt<DropsBloc>()
+        ..setSurface('drop_detail')
+        ..add(DropsEvent.started(weekKey: weekKey)),
       child: const _DropDetailView(),
     );
   }
@@ -43,6 +50,12 @@ class _DropDetailView extends StatelessWidget {
         child: BlocConsumer<DropsBloc, DropsState>(
           listenWhen: (previous, current) => current.lastResult != null && current.lastResult != previous.lastResult,
           listener: (context, state) => toastUnlockResult(context, state.lastResult!),
+          buildWhen: (previous, current) =>
+              previous.status != current.status ||
+              previous.drop != current.drop ||
+              previous.isLive != current.isLive ||
+              previous.unlocked != current.unlocked ||
+              previous.busyKey != current.busyKey,
           builder: (context, state) {
             if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
               return const LoadingCards();
@@ -54,7 +67,10 @@ class _DropDetailView extends StatelessWidget {
                 title: context.l10n.economyDropLoadFailed,
                 body: context.l10n.errorNetwork,
                 actionLabel: context.l10n.actionRetry,
-                onAction: () => context.read<DropsBloc>().add(const DropsEvent.refreshed()),
+                onAction: () {
+                  unawaited(analytics.track(DropActionEvent(action: 'retry', weekKey: state.drop?.weekKey)));
+                  context.read<DropsBloc>().add(const DropsEvent.refreshed());
+                },
               );
             }
             if (drop == null) {
@@ -71,6 +87,10 @@ class _DropDetailView extends StatelessWidget {
                     busy: state.busyKey == DropsBloc.packKey,
                     onUnlockAll: () => askToUnlock(context, state, null),
                     onRename: app_state.isAdminUser() ? () => askToRenameDrop(context, drop) : null,
+                    timeTag: BlocSelector<DropsBloc, DropsState, DateTime>(
+                      selector: (s) => s.now,
+                      builder: (context, now) => DropTimeTag(drop: drop, now: now),
+                    ),
                   ),
                 ),
                 DropWallGrid(

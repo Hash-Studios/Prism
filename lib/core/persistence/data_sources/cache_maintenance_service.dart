@@ -35,7 +35,9 @@ class CacheMaintenanceService {
 
   Future<void> clearRetainedAssets() => (_offlineAssetStore ?? OfflineAssetStore.instance).clearRetained();
 
-  Future<void> clearTransientCache() async {
+  /// Runs every step even when one fails. Returns whether all of them worked.
+  Future<bool> clearTransientCache() async {
+    bool cleared = true;
     final steps = <Future<void> Function()>[
       () => (_imageCache ?? DefaultCacheManager()).emptyCache(),
       () => (_thumbnailCache ?? PrismImageCache.instance).emptyCache(),
@@ -46,30 +48,41 @@ class CacheMaintenanceService {
       () async {
         final documents = await getApplicationDocumentsDirectory();
         if (await documents.exists()) {
+          final deletions = <Future<void>>[];
           await for (final entry in documents.list(followLinks: false)) {
-            try {
-              final name = path.basename(entry.path);
-              if ((entry is Directory && name == 'images') ||
-                  (entry is File &&
-                      name.startsWith('filtered_') &&
-                      name.endsWith('_pic.jpg') &&
-                      name.length >= 'filtered__pic.jpg'.length)) {
-                await entry.delete(recursive: entry is Directory);
-              }
-            } catch (error, stackTrace) {
-              logger.w('Could not delete editor scratch entry', tag: 'Cache', error: error, stackTrace: stackTrace);
+            final name = path.basename(entry.path);
+            if ((entry is Directory && name == 'images') ||
+                (entry is File &&
+                    name.startsWith('filtered_') &&
+                    name.endsWith('_pic.jpg') &&
+                    name.length >= 'filtered__pic.jpg'.length)) {
+              deletions.add(() async {
+                try {
+                  await entry.delete(recursive: entry is Directory);
+                } catch (error, stackTrace) {
+                  cleared = false;
+                  logger.w('Could not delete editor scratch entry', tag: 'Cache', error: error, stackTrace: stackTrace);
+                }
+              }());
             }
+          }
+          if (deletions.isNotEmpty) {
+            await Future.wait(deletions);
           }
         }
       },
     ];
 
-    for (final step in steps) {
-      try {
-        await step();
-      } catch (error, stackTrace) {
-        logger.w('A cache clear step failed', tag: 'Cache', error: error, stackTrace: stackTrace);
-      }
-    }
+    await Future.wait(
+      steps.map((Future<void> Function() step) async {
+        try {
+          await step();
+        } catch (error, stackTrace) {
+          cleared = false;
+          logger.w('A cache clear step failed', tag: 'Cache', error: error, stackTrace: stackTrace);
+        }
+      }),
+    );
+    return cleared;
   }
 }

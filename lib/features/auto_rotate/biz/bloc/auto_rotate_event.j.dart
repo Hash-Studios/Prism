@@ -11,7 +11,7 @@ abstract class AutoRotateEvent with _$AutoRotateEvent {
   const factory AutoRotateEvent.entitlementChanged({required bool isPro, required String userId, DateTime? passUntil}) =
       _EntitlementChanged;
   const factory AutoRotateEvent.favouritesChanged(List<String> favouriteUrls) = _FavouritesChanged;
-  const factory AutoRotateEvent.toggled(bool enabled) = _Toggled;
+  const factory AutoRotateEvent.toggled(bool enabled, {AutomationDisableReasonValue? disableReason}) = _Toggled;
   const factory AutoRotateEvent.intervalChanged(int minutes) = _IntervalChanged;
   const factory AutoRotateEvent.targetChanged(WallpaperTarget target) = _TargetChanged;
   const factory AutoRotateEvent.shuffleChanged(bool shuffle) = _ShuffleChanged;

@@ -146,6 +146,9 @@ void main() {
       analytics.events.where((event) => event.eventName == 'gift_sent').single.toWireParameters(),
       containsPair('recipient_uid', 'ana'),
     );
+    final outcome = analytics.events.map((e) => e.toWireParameters()).where((p) => p['action'] == 'outcome').single;
+    expect(outcome['outcome'], 'sent');
+    expect(outcome['duration_ms'], isA<int>());
     expect(messages.single, contains('Ana'));
     // One tap from the button and one success from the toast, never a second success.
     expect(haptics, <String>['tap', 'success']);

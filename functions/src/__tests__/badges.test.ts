@@ -5,15 +5,17 @@ import * as admin from "firebase-admin";
 import {db} from "../common";
 import {ECONOMY_CONFIG_DOC, resetEconomyCache, weekKey} from "../economy";
 import {installFakeDb} from "./fakeDb";
+import {placeIo} from "../place";
 import {AI_SPEND_SETTLE_MS, BADGES, badgeIo, checkBadges, evaluateBadges, isProfileComplete, settledCount, type BadgeFacts} from "../badges";
 
 beforeEach((t) => {
   if (!("mock" in t)) throw new Error("Badge test isolation requires a test context");
   t.mock.method(badgeIo, "accountCreatedMs", async () => Date.now());
+  t.mock.method(placeIo, "enabled", async () => true);
 });
 
 const NONE: BadgeFacts = {
-  streakBest: 0, approvedWalls: 0, aiSpends: 0, accountAgeDays: 0, favourites: 0, following: 0, profileComplete: false,
+  streakBest: 0, approvedWalls: 0, aiSpends: 0, accountAgeDays: 0, favourites: 0, following: 0, profileComplete: false, placePixels: 0,
 };
 const earns = (facts: Partial<BadgeFacts>) => evaluateBadges({...NONE, ...facts});
 
@@ -280,7 +282,7 @@ test("checkBadges: creator keeps its coins, grants no XP or new cosmetics, prese
 test("badge XP table is explicit and independent of coins", () => {
   assert.deepEqual(Object.fromEntries(BADGES.map((badge) => [badge.id, badge.xp])), {
     challenge_winner: 0, week_warrior: 25, streak_master: 100, creator: 0, ai_artist: 30, prism_veteran: 75,
-    collector: 0, art_curator: 0, social_butterfly: 0, profile_complete: 0,
+    collector: 0, art_curator: 0, social_butterfly: 0, profile_complete: 0, pixel_artist: 0,
   });
 });
 
@@ -515,18 +517,18 @@ test("checkBadges: a badge earned during cooldown is awarded after the next elig
 
   const first = await call();
   assert.deepEqual(first.newBadges, []);
-  assert.equal(countQueries.length, 2);
+  assert.equal(countQueries.length, 3);
 
   store.user.coinState = {streakBest: 7};
   now += 30_000;
   const cooling = await call();
   assert.deepEqual(cooling.newBadges, []);
-  assert.equal(countQueries.length, 2);
+  assert.equal(countQueries.length, 3);
 
   now += 31_000;
   const eligible = await call();
   assert.deepEqual(eligible.newBadges, [{id: "week_warrior", coins: 25}]);
-  assert.equal(countQueries.length, 4);
+  assert.equal(countQueries.length, 6);
   assert.equal(store.user.coins, 35);
 });
 
@@ -583,6 +585,7 @@ test("checkBadges: aggregate counts are capped at each badge threshold", async (
   await call();
 
   assert.deepEqual(limits.sort(([a], [b]) => a.localeCompare(b)), [
+    ["placeUsers", 1],
     ["usersv2/u1/images", 50],
     ["walls", 1],
   ]);
@@ -593,7 +596,7 @@ test("checkBadges: aggregate counts are capped at each badge threshold", async (
 test("checkBadges: already-owned badges skip their aggregate counts", async (t) => {
   const store = baseStore();
   store.user.badges = [
-    {id: "creator"}, {id: "ai_artist"}, {id: "collector"}, {id: "art_curator"},
+    {id: "creator"}, {id: "pixel_artist"}, {id: "ai_artist"}, {id: "collector"}, {id: "art_curator"},
   ];
   const now = 1_700_000_000_000;
   t.mock.method(Date, "now", () => now);
@@ -619,7 +622,7 @@ test("checkBadges: concurrent first checks reserve cooldown before aggregating",
   const results = await Promise.all([call(), call()]);
 
   assert.deepEqual(results.flatMap((result) => result.newBadges), [{id: "week_warrior", coins: 25}]);
-  assert.deepEqual(countQueries.sort(), ["usersv2/u1/images", "walls"]);
+  assert.deepEqual(countQueries.sort(), ["placeUsers", "usersv2/u1/images", "walls"]);
   assert.equal(store.user.coins, 35);
 });
 
@@ -666,9 +669,43 @@ test("checkBadges: ai_artist needs 10 settled AI spends, fresh ones do not count
     t.mock.restoreAll();
     t.mock.method(Date, "now", () => now);
     t.mock.method(badgeIo, "accountCreatedMs", async () => now);
+    t.mock.method(placeIo, "enabled", async () => true);
     fakeDb(t, store, counts);
     return (await call()).newBadges.map((b) => b.id);
   };
   assert.ok(!(await run({"coinTransactions:fresh": 10})).includes("ai_artist"));
   assert.ok((await run({"coinTransactions": 10})).includes("ai_artist"));
+});
+
+test("checkBadges: pixel_artist reads placeUsers only while Place is on", async (t) => {
+  const run = async (enabled: boolean) => {
+    const store = baseStore();
+    store.user.coinState = {streakBest: 0};
+    t.mock.restoreAll();
+    t.mock.method(Date, "now", () => 1_700_000_000_000);
+    t.mock.method(badgeIo, "accountCreatedMs", async () => 1_700_000_000_000);
+    t.mock.method(placeIo, "enabled", async () => enabled);
+    const queried: string[] = [];
+    fakeDb(t, store, {"placeUsers": 1}, undefined, (collection) => queried.push(collection));
+    return {ids: (await call()).newBadges.map((b) => b.id), queried};
+  };
+  const off = await run(false);
+  assert.ok(!off.queried.includes("placeUsers"));
+  assert.ok(!off.ids.includes("pixel_artist"));
+  const on = await run(true);
+  assert.ok(on.queried.includes("placeUsers"));
+  assert.ok(on.ids.includes("pixel_artist"));
+});
+
+test("checkBadges: the Place flag is not read when pixel_artist is already owned", async (t) => {
+  const store = baseStore();
+  store.user.badges = [{id: "pixel_artist"}];
+  let reads = 0;
+  t.mock.method(placeIo, "enabled", async () => {
+    reads += 1;
+    return true;
+  });
+  fakeDb(t, store, {});
+  await call();
+  assert.equal(reads, 0);
 });

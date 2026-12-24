@@ -98,12 +98,13 @@ void main() {
       final ({_Pixels preview, _Pixels export}) captured = (await tester.runAsync(() async {
         final ui.Image previewImage = await boundary.toImage();
         try {
-          final Uint8List exported = await renderEditedFile(
+          final Uint8List exported = (await renderEditedFile(
             file.path,
             stack: const <WallpaperFilter>[],
             adjustments: WallpaperAdjustments.none,
             crop: crop,
-          );
+            lossless: true,
+          )).bytes;
           final ui.Codec codec = await ui.instantiateImageCodec(exported);
           try {
             final ui.Image exportImage = (await codec.getNextFrame()).image;

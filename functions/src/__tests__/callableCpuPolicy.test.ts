@@ -12,7 +12,7 @@ interface Endpoint {
 
 // These handlers require admin authority on every authorized path. Creator/owner alternatives are user callables.
 const ADMIN_ONLY = new Set([
-  "createPromoCode", "getWallResubmissionContext", "listPromoCodes", "listWallMetadataEdits",
+  "createPromoCode", "getWallResubmissionContext", "rollbackPlaceArea", "listPromoCodes", "listWallMetadataEdits",
   "registerReviewLiveActivity", "rejectWallForReview", "revertWallMetadata", "reviewDesktopSubmission",
   "runStudioBatch", "setCommentHidden", "setDropTitle", "setEditorsChoice", "setFolderDiscoveryHidden",
   "setFolderHidden", "setPromoCodeDisabled", "setWallRequestHidden", "undoWallRejection",
@@ -67,7 +67,8 @@ test("true admin callables retain their measured one-instance peak after all sha
 });
 
 test("callables retain their configured regions, including US-only rewarded sessions", () => {
-  const usOnly = new Set(["beginRewardedSession", "getRewardedSession"]);
+  const usOnly = new Set(["beginRewardedSession", "getRewardedSession", "getCreatorFundStatus", "verifyCoinPurchase",
+    "placePixel", "findMyPlacePixels", "rollbackPlaceArea"]);
   for (const [name, endpoint] of Object.entries(callables)) {
     assert.deepEqual(endpoint.region, usOnly.has(name) ? ["us-central1"] : ["asia-south1", "us-central1"], name);
   }

@@ -65,8 +65,18 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
   @override
   void initState() {
     super.initState();
-    analytics.track(const CoinHistoryOpenedEvent());
     _owner = _currentOwner;
+    final List<CoinTransactionEntry>? cached = CoinHistoryRepository.cachedRecent(
+      user: app_state.prismUser,
+      balance: CoinsService.instance.balanceNotifier.value,
+    );
+    analytics.track(
+      CoinHistoryOpenedEvent(cachedCount: cached?.length ?? 0, balance: CoinsService.instance.balanceNotifier.value),
+    );
+    if (cached != null && cached.isNotEmpty) {
+      _items.addAll(cached);
+      _loading = false;
+    }
     CoinsService.instance.balanceNotifier.addListener(_refresh);
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionSubscription = getIt<SessionRepository>().watchCurrentUser().listen((_) {
@@ -146,6 +156,13 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
         pages++;
       } while (batch.hasMore && pages < _maxPagesPerPull && _visible(fetched).isEmpty);
       if (!isCurrent()) return;
+      if (first) {
+        CoinHistoryRepository.cacheRecent(
+          _visible(fetched),
+          user: app_state.prismUser,
+          balance: CoinsService.instance.balanceNotifier.value,
+        );
+      }
       setState(() {
         if (first) _items.clear();
         _items.addAll(fetched);
@@ -155,6 +172,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       });
     } catch (_) {
       if (!isCurrent()) return;
+      unawaited(analytics.track(CoinHistoryActionEvent(action: 'load_failed', filter: _filter?.name ?? 'all')));
       setState(() => _failed = true);
     } finally {
       if (isCurrent()) {
@@ -178,6 +196,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
     final _HistoryFilter? filter = _filter;
     final List<CoinTransactionEntry> shown = _visible(_items);
     void select(_HistoryFilter? next) {
+      unawaited(analytics.track(CoinHistoryActionEvent(action: 'filter_changed', filter: next?.name ?? 'all')));
       setState(() => _filter = next);
     }
 
@@ -213,7 +232,10 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                   title: l10n.economyCoinHistoryLoadFailed,
                   body: l10n.errorNetwork,
                   actionLabel: l10n.economyAiTryAgain,
-                  onAction: _load,
+                  onAction: () {
+                    unawaited(analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')));
+                    _load();
+                  },
                 ),
               ),
             )
@@ -252,7 +274,12 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                   child: _failed
                       ? PrismButton(
                           label: l10n.economyAiTryAgain,
-                          onPressed: _load,
+                          onPressed: () {
+                            unawaited(
+                              analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')),
+                            );
+                            _load();
+                          },
                           variant: PrismButtonVariant.ghost,
                           size: PrismButtonSize.compact,
                         )
@@ -261,7 +288,14 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                       : _hasMore
                       ? PrismButton(
                           label: l10n.economyShowMore,
-                          onPressed: _load,
+                          onPressed: () {
+                            unawaited(
+                              analytics.track(
+                                CoinHistoryActionEvent(action: 'load_more', filter: filter?.name ?? 'all'),
+                              ),
+                            );
+                            _load();
+                          },
                           variant: PrismButtonVariant.ghost,
                           size: PrismButtonSize.compact,
                         )
@@ -277,16 +311,31 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
   }
 }
 
+final RegExp _filterReasonPattern = RegExp(r'^filter_[A-Z0-9][A-Za-z0-9-]*(?:[ +][A-Z0-9][A-Za-z0-9-]*)*$');
+final RegExp _contentReasonPattern = RegExp(r'^content_[A-Za-z0-9_-]+$');
+
+const int _maxHistoryDateFormatCacheEntries = 32;
+final Map<String, DateFormat> _historyDateFormats = <String, DateFormat>{};
+
+DateFormat _historyDateFormat(String locale) {
+  final DateFormat? cached = _historyDateFormats[locale];
+  if (cached != null) return cached;
+  if (_historyDateFormats.length >= _maxHistoryDateFormatCacheEntries) {
+    _historyDateFormats.remove(_historyDateFormats.keys.first);
+  }
+  final DateFormat created = DateFormat.yMMMd(locale).add_jm();
+  _historyDateFormats[locale] = created;
+  return created;
+}
+
 String _historyDescription(CoinTransactionEntry entry) {
   final String description = entry.description.trim();
   final bool isInternalReason = switch (entry.action) {
     'aiGeneration' => description == 'ai_generation_reserved' || description == 'ai_generation',
     'premiumPreview24h' => description == 'premium_preview_unlock_24h',
-    'premiumFilter' =>
-      description == entry.action ||
-          RegExp(r'^filter_[A-Z0-9][A-Za-z0-9-]*(?:[ +][A-Z0-9][A-Za-z0-9-]*)*$').hasMatch(description),
-    'wallpaperDownload' || 'premiumWallpaperDownload' =>
-      description == entry.action || RegExp(r'^content_[A-Za-z0-9_-]+$').hasMatch(description),
+    'premiumFilter' => description == entry.action || _filterReasonPattern.hasMatch(description),
+    'wallpaperDownload' ||
+    'premiumWallpaperDownload' => description == entry.action || _contentReasonPattern.hasMatch(description),
     _ => false,
   };
   return isInternalReason ? '' : description;
@@ -305,9 +354,9 @@ class _HistoryRow extends StatelessWidget {
     final String formattedDelta = formatLocalizedNumber(entry.delta.abs(), l10n);
     final String amount = entry.delta > 0 ? '+$formattedDelta' : '-$formattedDelta';
     final String label = coinTransactionLabel(entry, l10n);
-    final String date = DateFormat.yMMMd(
+    final String date = _historyDateFormat(
       Localizations.localeOf(context).toLanguageTag(),
-    ).add_jm().format(entry.createdAt.toLocal());
+    ).format(entry.createdAt.toLocal());
     final String description = _historyDescription(entry);
     final String lowered = description.toLowerCase();
     final bool showDescription =

@@ -8,6 +8,7 @@ import * as publicFolders from "../publicFolders";
 import * as desktopSubmissions from "../desktopSubmissions";
 import * as photoWallpaper from "../photoWallpaper";
 import * as wallLive from "../wallLive";
+import * as place from "../place";
 import {installFakeDb} from "./fakeDb";
 
 type Options = {
@@ -87,6 +88,8 @@ function fake(t: TestContext, options: Options = {}) {
   };
   const query = (collection: string, filters: Array<[string, string, unknown]> = []) => {
     const q = {
+      select: () => q,
+      limit: () => q,
       where: (field: string | admin.firestore.FieldPath, op: string, value: unknown) => {
         const fieldPath = String(field);
         log.push(`query:${collection}.${fieldPath}${op}${value}`);
@@ -95,7 +98,8 @@ function fake(t: TestContext, options: Options = {}) {
       },
       get: async () => {
         if (options.slowQueries) await new Promise((resolve) => setTimeout(resolve, 20));
-        return {docs: docsFor(collection, filters)};
+        const docs = docsFor(collection, filters);
+        return {docs, size: docs.length};
       },
     };
     return q;
@@ -153,6 +157,9 @@ function fake(t: TestContext, options: Options = {}) {
       log.push("close");
     },
   }));
+  t.mock.method(place, "removePlaceOwnership", async (uid: string) => {
+    log.push(`placeOwnership:${uid}`);
+  });
   t.mock.method(publicFolders, "removeOwnerPublicFolders", async (uid: string) => {
     log.push(`publicFolders:${uid}`);
   });
@@ -184,13 +191,30 @@ const call = () => deleteAccount.run({
   auth: {uid: "u1", token: {auth_time: Math.floor(Date.now() / 1000)}}, data: {},
 } as unknown as Parameters<typeof deleteAccount.run>[0]);
 
+test("account deletion scrubs the uid from Place owners and snapshots before the profile is anonymized", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("placeOwnership:u1"));
+  assert.ok(log.indexOf("placeOwnership:u1") < log.indexOf("anonymize"));
+});
+
+test("a failed Place scrub keeps the account for a retry", async (t) => {
+  const log = fake(t);
+  t.mock.method(place, "removePlaceOwnership", async () => {
+    throw new Error("place busy");
+  });
+  await assert.rejects(() => call(), /place busy/);
+  assert.equal(log.includes("anonymize"), false);
+  assert.equal(log.includes("auth"), false);
+});
+
 test("deleting an account removes every per-user doc, anonymizes, then deletes the auth user", async (t) => {
   const log = fake(t);
   await call();
   for (const path of [
     "recursive:usersv2/u1/blockedUsers", "recursive:usersv2/u1/private", "recursive:usersv2/u1/history", "recursive:wrapped/u1",
     "delete:referralStats/u1", "delete:subscriptionSync/u1", "delete:githubUploadStats/u1",
-    "delete:badgeCheckRate/u1", "delete:coinAdRateDaily/d1", "delete:coinTransactions/d1",
+    "delete:badgeCheckRate/u1", "delete:placeBans/u1", "delete:coinAdRateDaily/d1", "delete:coinTransactions/d1",
     "delete:aiGenerations/d1", "delete:draftSetups/d1", "delete:photoJobDaily/u1", "delete:photoJobClosures/u1", "query:photoJobs.userId==u1",
   ]) {
     assert.ok(log.includes(path), path);
@@ -223,6 +247,14 @@ test("draw tickets and boosts are deleted, the boosted wall is cleared and the e
   assert.ok(log.indexOf("anonymize") > log.indexOf("update:walls/w9:boostedUntil"));
 });
 
+test("account deletion deletes Prism Place user records before anonymization", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("query:placeUsers.uid==u1"));
+  assert.ok(log.includes("delete:placeUsers/d1"));
+  assert.ok(log.indexOf("delete:placeUsers/d1") < log.indexOf("anonymize"));
+});
+
 test("account deletion removes the followed topics session and the topic digest marker", async (t) => {
   fake(t, {email: ""});
   const store = installFakeDb(t, {
@@ -230,7 +262,7 @@ test("account deletion removes the followed topics session and the topic digest 
     "usersv2/u1/private/session": {followedTopics: ["category:Pastel"], followedTopicsOffset: 330, topicAlerts: true},
     "usersv2/u1/private/topicDigest": {day: "2026-11-05", atMs: 1},
   });
-  const empty = {where: () => empty, get: async () => ({docs: []})};
+  const empty = {where: () => empty, limit: () => empty, startAfter: () => empty, get: async () => ({docs: [], size: 0})};
   t.mock.method(db, "collectionGroup", () => empty);
   t.mock.method(db, "bulkWriter", () => ({
     set: (ref: admin.firestore.DocumentReference, data: admin.firestore.DocumentData) => ref.set(data),
@@ -511,7 +543,7 @@ test("SV-S12 releases all deleted UID reservations, permits reuse and never remo
     "usernames/stalename": {uid: "u1"},
     "usernames/foreign": {uid: "u2"},
   });
-  const empty = {where: () => empty, get: async () => ({docs: []})};
+  const empty = {where: () => empty, limit: () => empty, startAfter: () => empty, get: async () => ({docs: [], size: 0})};
   t.mock.method(db, "collectionGroup", () => empty);
   await call();
   assert.equal(store.has("usernames/oldname"), false);
@@ -532,7 +564,7 @@ test("account deletion removes reward sessions and locks but retains minimal Goo
     "rewardedAdGoogleTransactions/google": {sessionId: "session"},
     "coinTransactions/ssv_session": {userId: "u1", delta: 20},
   });
-  const empty = {where: () => empty, get: async () => ({docs: []})};
+  const empty = {where: () => empty, limit: () => empty, startAfter: () => empty, get: async () => ({docs: [], size: 0})};
   t.mock.method(db, "collectionGroup", () => empty);
   t.mock.method(db, "bulkWriter", () => ({
     set: (ref: admin.firestore.DocumentReference, data: admin.firestore.DocumentData) => ref.set(data),
@@ -554,7 +586,7 @@ test("SV-S12 rechecks reservation ownership after the cleanup query", async (t) 
   const store = installFakeDb(t, {
     "usersv2/u1": {username: "OldName"}, "usernames/oldname": {uid: "u1"},
   });
-  const empty = {where: () => empty, get: async () => ({docs: []})};
+  const empty = {where: () => empty, limit: () => empty, startAfter: () => empty, get: async () => ({docs: [], size: 0})};
   t.mock.method(db, "collectionGroup", () => empty);
   const runTransaction = db.runTransaction.bind(db);
   t.mock.method(db, "runTransaction", (callback: (tx: admin.firestore.Transaction) => Promise<unknown>) => {
@@ -570,7 +602,7 @@ test("SV-S12 failed reservation cleanup preserves the profile and can be retried
   const store = installFakeDb(t, {
     "usersv2/u1": {username: "OldName"}, "usernames/oldname": {uid: "u1"},
   });
-  const empty = {where: () => empty, get: async () => ({docs: []})};
+  const empty = {where: () => empty, limit: () => empty, startAfter: () => empty, get: async () => ({docs: [], size: 0})};
   t.mock.method(db, "collectionGroup", () => empty);
   const runTransaction = db.runTransaction.bind(db);
   t.mock.method(db, "runTransaction", async () => {

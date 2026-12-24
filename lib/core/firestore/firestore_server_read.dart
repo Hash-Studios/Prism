@@ -8,7 +8,17 @@ extension FirestoreServerRead on FirestoreClient {
     FirestoreQuerySpec spec,
     T Function(Map<String, dynamic>, String) map, {
     Duration timeout = const Duration(seconds: 5),
-  }) => _confirmedServerRead<T>(this, spec, map, timeout);
+  }) {
+    if (this case final FirestoreUnaryServerReader reader) {
+      return reader
+          .queryUnaryServer<T>(spec, map)
+          .timeout(
+            timeout,
+            onTimeout: () => throw TimeoutException('No confirmed server snapshot for ${spec.sourceTag}.', timeout),
+          );
+    }
+    return _confirmedServerRead<T>(this, spec, map, timeout);
+  }
 
   Future<T?> getFromServer<T>(
     String collection,
@@ -17,6 +27,14 @@ extension FirestoreServerRead on FirestoreClient {
     required String sourceTag,
     Duration timeout = const Duration(seconds: 5),
   }) async {
+    if (this case final FirestoreUnaryServerReader reader) {
+      return reader
+          .getByIdUnaryServer<T>(collection, id, map, sourceTag: sourceTag)
+          .timeout(
+            timeout,
+            onTimeout: () => throw TimeoutException('No confirmed server snapshot for $sourceTag.', timeout),
+          );
+    }
     final List<T> items = await queryFromServer<T>(
       FirestoreQuerySpec(
         collection: collection,

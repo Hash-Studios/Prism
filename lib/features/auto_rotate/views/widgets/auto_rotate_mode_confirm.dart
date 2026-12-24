@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism_sheet/prism_sheet_body.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_mode.dart';
@@ -24,6 +28,14 @@ Future<bool> confirmAutoRotateMode(BuildContext context, AutoRotateMode mode) as
         ? l10n.dayNightTurnOffAutoRotateAction
         : l10n.dayNightTurnOffDayNightAction,
   );
+  unawaited(
+    analytics.track(
+      AutoRotateModeConflictEvent(
+        requestedMode: mode == AutoRotateMode.dayNight ? 'day_night' : 'playlist',
+        confirmed: confirmed,
+      ),
+    ),
+  );
   if (!confirmed || !context.mounted) return false;
   switch (mode) {
     case AutoRotateMode.dayNight:
@@ -32,7 +44,7 @@ Future<bool> confirmAutoRotateMode(BuildContext context, AutoRotateMode mode) as
       final Future<AutoRotateState> stopped = bloc.stream.firstWhere(
         (AutoRotateState state) => !state.config.enabled && !state.starting,
       );
-      bloc.add(const AutoRotateEvent.toggled(false));
+      bloc.add(const AutoRotateEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict));
       final AutoRotateState state = await stopped;
       if (state.status.isRunning) return false;
     case AutoRotateMode.playlist:
@@ -41,7 +53,7 @@ Future<bool> confirmAutoRotateMode(BuildContext context, AutoRotateMode mode) as
       final Future<DayNightState> stopped = bloc.stream.firstWhere(
         (DayNightState state) => !state.preparing && (!state.pair.enabled || state.issue != null),
       );
-      bloc.add(const DayNightEvent.toggled(false));
+      bloc.add(const DayNightEvent.toggled(false, disableReason: AutomationDisableReasonValue.modeConflict));
       final DayNightState state = await stopped;
       if (state.pair.enabled) return false;
   }

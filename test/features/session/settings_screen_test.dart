@@ -1052,6 +1052,30 @@ void main() {
       expect(find.text('Ad privacy choices'), findsNothing);
     });
 
+    testWidgets('Android shows Ad privacy choices when consent options are required', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      AdConsent.instance = AdConsent(privacyOptionsRequired: () async => true);
+
+      await pumpSettings(tester);
+      await tester.pump();
+
+      expect(find.text('Ad privacy choices'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('iOS shows Ad privacy choices when Settings opens after an ATT answer', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final consent = AdConsent(privacyOptionsRequired: () async => true, requestTracking: () async => false);
+      AdConsent.instance = consent;
+
+      expect(await consent.requestTracking(), isTrue);
+      await pumpSettings(tester);
+      await tester.pump();
+
+      expect(find.text('Ad privacy choices'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('Ad privacy choices shows when required and opens the privacy options form', (tester) async {
       var shown = 0;
       AdConsent.instance = AdConsent(privacyOptionsRequired: () async => true, showPrivacyOptions: () async => shown++);
@@ -1178,6 +1202,12 @@ void main() {
       await pumpSettings(tester);
 
       await tester.tap(find.text('Report a problem'));
+      await tester.pump();
+      await waitForRealIo(
+        tester,
+        () => find.text('Crash/freeze').evaluate().isNotEmpty,
+        reason: 'report problem sheet finishes building in isolate',
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -1354,8 +1384,11 @@ void main() {
       });
 
       await pumpSettings(tester);
-      // Storage stats request downloads only after the asynchronous cache scan finishes.
-      await waitForRealIo(tester, () => cacheScanned.isCompleted, reason: 'settings cache size scan');
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB of cached images').evaluate().isNotEmpty,
+        reason: 'settings cache size scan',
+      );
       await tester.pump();
 
       expect(find.text('2 KB of cached images'), findsOneWidget);
@@ -1363,7 +1396,7 @@ void main() {
 
     testWidgets('Clear cache asks first, with the size, and Cancel keeps the cache', (tester) async {
       final cache = getIt<CacheMaintenanceService>();
-      when(cache.clearTransientCache).thenAnswer((_) async {});
+      when(cache.clearTransientCache).thenAnswer((_) async => true);
       await pumpSettings(tester);
 
       await tester.tap(find.text('Clear cache'));
@@ -1376,23 +1409,31 @@ void main() {
       verifyNever(cache.clearTransientCache);
     });
 
-    testWidgets('confirming Clear cache clears it', (tester) async {
-      final cache = getIt<CacheMaintenanceService>();
-      when(cache.clearTransientCache).thenAnswer((_) async {});
-      await pumpSettings(tester);
+    for (final bool cleared in <bool>[true, false]) {
+      testWidgets('confirming Clear cache clears it and tracks ${cleared ? 'success' : 'failure'}', (tester) async {
+        final analytics = FakeAppAnalytics();
+        AnalyticsRuntime.instance = analytics;
+        final cache = getIt<CacheMaintenanceService>();
+        when(cache.clearTransientCache).thenAnswer((_) async => cleared);
+        await pumpSettings(tester);
 
-      await tester.tap(find.text('Clear cache'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(PrismButton, 'Clear cache'));
-      for (var i = 0; i < 3; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+        await tester.tap(find.text('Clear cache'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PrismButton, 'Clear cache'));
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
 
-      verify(cache.clearTransientCache).called(1);
-      expect(messages, <String>['Cache cleared.']);
-      await tester.pump(const Duration(seconds: 1));
-    });
+        verify(cache.clearTransientCache).called(1);
+        expect(messages, <String>['Cache cleared.']);
+        expect(
+          analytics.events.map((e) => e.toWireParameters()).where((p) => p['action'] == 'clear_cache').single['result'],
+          cleared ? 'success' : 'failure',
+        );
+        await tester.pump(const Duration(seconds: 1));
+      });
+    }
 
     testWidgets('Clear all downloads asks first and says it cannot be undone', (tester) async {
       await pumpSettings(tester);
@@ -1447,6 +1488,11 @@ void main() {
         return Future<void>.value();
       });
       await pumpSettings(tester);
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB used · 512 MiB limit').evaluate().isNotEmpty,
+        reason: 'initial saved offline storage label',
+      );
 
       await openSavedOfflineDialog(tester);
       await tester.tap(find.text('Remove saved offline'));
@@ -1463,6 +1509,11 @@ void main() {
       when(cache.retainedAssetBytes).thenAnswer((_) async => 2048);
       when(() => cache.clearRetainedAssets()).thenThrow(StateError('disk unavailable'));
       await pumpSettings(tester);
+      await waitForRealIo(
+        tester,
+        () => find.text('2 KB used · 512 MiB limit').evaluate().isNotEmpty,
+        reason: 'initial saved offline storage label',
+      );
 
       await openSavedOfflineDialog(tester);
       await tester.tap(find.text('Remove saved offline'));

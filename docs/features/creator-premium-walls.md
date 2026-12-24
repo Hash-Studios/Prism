@@ -1,0 +1,31 @@
+# Creator premium walls
+
+- A creator prices one of their own uploads. A buyer pays once for the full-quality original. The creator gets 70% rounded down. The rest leaves circulation. Roadmap row "Premium Creator Content" in `docs/REVENUE.md`.
+- Prices change only through `setWallPrice`. Clients cannot write `creatorPrice`, unlock markers, sales totals or caps.
+
+## Decisions
+
+- Pro, premium passes and grace downloads do not unlock a priced creator wall. Buyers pay the displayed price.
+- The price list max is 715. 715 pays a creator share of 500 = the daily creator cap. 716 pays 501 and could never sell.
+- The buyer sends `expectedPrice`. A mismatch returns `creator_wall_price_changed` and moves no coins, so a buyer never pays a price they did not see.
+- Buyer rule is the tips rule (verified, not anonymous, 7 days old). New accounts get free coins (profile, first upload). Without the age gate, a creator could farm those through fresh alts.
+- Caps: buyer 10 unlocks a UTC day, pair 3 a day, creator 500 coins of share a day. Caps reset at 00:00 UTC, so a burst across midnight can reach 2 times a cap.
+- A sale mints no coins and at least 30% is burned, so a ring of alts loses coins on every pass. `unlockCreatorWall` never calls `grantXp`.
+- A purchase is not a Creator fund event. A sale already pays the creator. Counting it again would pay twice and let alts buy walls to pull from the pool. A later download or set is a normal fund event.
+- The unlock is an entitlement, not a file. A failed download is never a reason to refund. `creatorWallUnlock` is not in `REFUNDABLE_ACTIONS`.
+- Wall deleted (for example by admin rejection): active buyers are refunded in full. Held for review: it cannot sell and new original requests are refused. Re-approval gives buyers access back. Price removed or changed: buyers keep unlocks.
+- A hold or removal cannot recall a signed URL already issued or erase a saved file.
+- Reusing a wall ID does not carry an unlock or refund to the replacement. The marker binds the wall document path and creation time.
+- Creator account deleted: walls stay as "Deleted Account", buyers keep access, new unlocks are refused.
+- The upload screen saves the wall first, then calls `setWallPrice`. If the price write fails, the wall exists unpriced. The creator retries in the metadata editor.
+
+## Rollout (both flags off)
+
+- Server switch `economyConfig/current.flags.creatorWallsEnabled`. App switch Remote Config `creator_premium_walls_enabled`.
+- The refund query needs the ascending collection-group index on `creatorWallUnlocks.pendingRefundKey`.
+
+1. Deploy rules and the index. Wait until the index is ready before enabling refunds or sales.
+2. Deploy the purchase, delivery, refund, eligibility, public catalog, preview, creator stats and account deletion functions together.
+3. Fix the Cloudflare Worker preview cache before enabling sales (Worker change, outside this feature). It can serve a cached phone rendition from when the wall was free. Make it enforce current eligibility and invalidate old renditions. The Firebase preview origin already refuses priced walls and sends `no-store`.
+4. Release the app and allow time for adoption. Older clients cannot show the unlock flow.
+5. Enable `flags.creatorWallsEnabled`, then `creator_premium_walls_enabled`.

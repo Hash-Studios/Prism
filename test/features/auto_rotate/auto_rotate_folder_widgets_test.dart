@@ -7,6 +7,7 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
 import 'package:Prism/features/auto_rotate/views/pages/auto_rotate_screen.dart';
@@ -188,6 +189,15 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('preparing keeps the four-pixel progress row', (tester) async {
+    when(() => autoRotateBloc.state).thenReturn(_proState().copyWith(starting: true));
+    await pumpScreen(tester);
+
+    expect(find.byType(PrismProgressBar), findsOneWidget);
+    expect(tester.getSize(find.byType(PrismProgressBar)).height, 4);
+    expect(tester.widget<PrismProgressBar>(find.byType(PrismProgressBar)).value, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('the Folder source opens a picker with each folder and its count, and sends the pick', (tester) async {
     await pumpScreen(tester);
     // The folder sheet lists folders only for a signed-in user, so sign in after the screen starts.
@@ -230,7 +240,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Sign in to use folders'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('the folder picker retries a failed load and then shows the empty state', (tester) async {
@@ -252,7 +262,7 @@ void main() {
 
     expect(repository.fetchCount, 2);
     expect(find.text('You have no folders yet. Save a wallpaper to a folder, then pick it here.'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('the rotate offer confirms the folder and enables it atomically', (tester) async {

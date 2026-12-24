@@ -52,6 +52,7 @@ class _Index extends DownloadedWallIndex {
 
 class _Http extends HttpOverrides {
   int requests = 0;
+  int aborts = 0;
   int status = HttpStatus.ok;
   Stream<List<int>> Function(int)? body;
   @override
@@ -77,6 +78,9 @@ class _Request extends Fake implements HttpClientRequest {
     final int request = ++http.requests;
     return _Response(http.body?.call(request) ?? Stream<List<int>>.value(<int>[1, 2, 3]), http.status);
   }
+
+  @override
+  void abort([Object? exception, StackTrace? stackTrace]) => http.aborts++;
 }
 
 class _Response extends Stream<List<int>> implements HttpClientResponse {
@@ -494,6 +498,8 @@ void main() {
 
     expect(result.status, FolderWallStatus.saved);
     expect(http.requests, 2);
+    // Only the failed attempt drops its socket; the shared client stays open.
+    expect(http.aborts, 1);
     expect(storedFiles.single, <int>[1, 2, 3]);
     expect(await Directory('${temporary.path}/folder_save').list().toList(), isEmpty);
     expect(sinks.map((sink) => sink.closed), everyElement(isTrue));

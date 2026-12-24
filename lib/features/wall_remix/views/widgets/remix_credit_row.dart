@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -30,6 +32,7 @@ class RemixCreditRow extends StatefulWidget {
 class _RemixCreditRowState extends State<RemixCreditRow> {
   late final RemixCreditCubit _cubit;
   late final bool _ownsCubit;
+  String? _shownOriginalId;
 
   @override
   void initState() {
@@ -62,7 +65,14 @@ class _RemixCreditRowState extends State<RemixCreditRow> {
       builder: (context, state) {
         switch (state) {
           case RemixCreditShown(:final original):
-            return _credit(context, original);
+            final String originalId = original.firestoreDocumentId?.trim().isNotEmpty == true
+                ? original.firestoreDocumentId!.trim()
+                : original.id;
+            if (_shownOriginalId != originalId) {
+              _shownOriginalId = originalId;
+              unawaited(analytics.track(RemixCreditShownEvent(originalWallId: originalId)));
+            }
+            return _credit(context, original, originalId);
           case RemixCreditLoading():
           case RemixCreditHidden():
             return const SizedBox.shrink();
@@ -71,7 +81,7 @@ class _RemixCreditRowState extends State<RemixCreditRow> {
     );
   }
 
-  Widget _credit(BuildContext context, PrismWallpaper original) {
+  Widget _credit(BuildContext context, PrismWallpaper original, String originalId) {
     final AppLocalizations l10n = context.l10n;
     final ColorScheme cs = Theme.of(context).colorScheme;
     final String? title = _nonBlank(original.title);
@@ -86,6 +96,7 @@ class _RemixCreditRowState extends State<RemixCreditRow> {
             borderRadius: BorderRadius.circular(PrismRadius.sm),
             onTap: () {
               PrismHaptics.tap();
+              unawaited(analytics.track(RemixCreditTappedEvent(originalWallId: originalId)));
               unawaited(
                 context.router.push(
                   WallpaperDetailRoute(

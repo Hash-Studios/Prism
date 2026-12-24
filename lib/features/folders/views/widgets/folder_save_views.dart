@@ -7,6 +7,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/folders/biz/folder_save/folder_save_bloc.j.dart';
 import 'package:Prism/features/folders/domain/entities/folder_save_plan.dart';
@@ -160,6 +161,17 @@ class FolderSavePlanSheet extends StatelessWidget {
             variant: affordable > 0 ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
             expand: true,
             onPressed: () => start(FolderSaveChoice.freeOnly),
+          ),
+        if (affordable < coins && CoinPacksFlag.available)
+          PrismButton(
+            maxLines: null,
+            label: l10n.coinPacksBuyCoins,
+            expand: true,
+            variant: PrismButtonVariant.tonal,
+            onPressed: () {
+              Navigator.of(context).pop();
+              showCoinPacksSheet(context, source: 'folder_save_all');
+            },
           ),
       ],
     ];
@@ -334,7 +346,6 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final ColorScheme cs = Theme.of(context).colorScheme;
     final double value = run.total == 0 ? 0 : run.done / run.total;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.page, 0, PrismSpace.page, PrismSpace.xs),
@@ -354,15 +365,7 @@ class _Progress extends StatelessWidget {
                     style: PrismTextStyles.rowTitle(context),
                   ),
                   const SizedBox(height: PrismSpace.xs),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(PrismRadius.pill),
-                    child: LinearProgressIndicator(
-                      value: value,
-                      minHeight: 4,
-                      color: cs.primary,
-                      backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-                    ),
-                  ),
+                  PrismProgressBar(value: value, height: 4),
                 ],
               ),
             ),

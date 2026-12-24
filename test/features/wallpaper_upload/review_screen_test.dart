@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -15,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 
 class _ReviewFirestoreClient extends FakeFirestoreClient {
@@ -52,6 +54,15 @@ class _ReviewFirestoreClient extends FakeFirestoreClient {
         : pendingRows;
     return Stream<List<T>>.value(documents.map((document) => map(document.data(), document.id)).toList());
   }
+}
+
+/// Both lists fail until [online], then never answer.
+class _OfflineFirestoreClient extends FakeFirestoreClient {
+  bool online = false;
+
+  @override
+  Stream<List<T>> watchQuery<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) =>
+      online ? StreamController<List<T>>().stream : Stream<List<T>>.error(StateError('offline'));
 }
 
 /// The thumbnail skeleton pulses forever while an image loads, so screen tests run with motion off.
@@ -347,5 +358,28 @@ void main() {
 
     expect(find.text("Couldn't load your uploads"), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets('Retry does not count the old error as a second failed load', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops what earlier tests tracked before a recorder was attached.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    getIt.unregister<FirestoreClient>();
+    final _OfflineFirestoreClient offline = _OfflineFirestoreClient();
+    getIt.registerSingleton<FirestoreClient>(offline);
+    await tester.pumpWidget(_screen());
+    await tester.pump();
+    await tester.pump();
+    offline.online = true;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      analytics.events.where((e) => e.eventName == 'review_screen_action').map((e) => e.toWireParameters()['action']),
+      <String>['load_failed', 'retry'],
+    );
   });
 }

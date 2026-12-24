@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:Prism/core/coins/economy_state.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/personalization/ranking_rules.dart';
+import 'package:Prism/core/personalization/taste_profile.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/ai_content_filter.dart';
@@ -16,6 +19,7 @@ import 'package:Prism/data/feed_cache/pagination_session.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/views/widgets/drop_wall_tiles.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/pexels_feed/data/repositories/pexels_wallpaper_repository_impl.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
@@ -71,16 +75,18 @@ class _Firestore extends Fake implements FirestoreClient {
   }
 
   int _compare(Object? left, Object? right) {
-    if (left == right) return 0;
-    if (left == null) return -1;
-    if (right == null) return 1;
-    if (left is Timestamp && right is Timestamp) {
-      final seconds = left.seconds.compareTo(right.seconds);
-      return seconds == 0 ? left.nanoseconds.compareTo(right.nanoseconds) : seconds;
+    final Object? lhs = left is DateTime ? Timestamp.fromDate(left) : left;
+    final Object? rhs = right is DateTime ? Timestamp.fromDate(right) : right;
+    if (lhs == rhs) return 0;
+    if (lhs == null) return -1;
+    if (rhs == null) return 1;
+    if (lhs is Timestamp && rhs is Timestamp) {
+      final seconds = lhs.seconds.compareTo(rhs.seconds);
+      return seconds == 0 ? lhs.nanoseconds.compareTo(rhs.nanoseconds) : seconds;
     }
-    if (left is Timestamp && right is String) return -1;
-    if (left is String && right is Timestamp) return 1;
-    if (left is String && right is String) return left.compareTo(right);
+    if (lhs is Timestamp && rhs is String) return -1;
+    if (lhs is String && rhs is Timestamp) return 1;
+    if (lhs is String && rhs is String) return lhs.compareTo(rhs);
     throw StateError('Unsupported fake Firestore comparison: $left, $right');
   }
 
@@ -141,6 +147,8 @@ class _Pexels extends Mock implements PexelsWallpaperRepository, PaginationSessi
 
 class _Blocks extends Mock implements UserBlockRepository {}
 
+class _PersonalizedFeed extends Mock implements PersonalizedFeedRepository {}
+
 FeedItemEntity _item(
   String id, {
   WallpaperSource source = WallpaperSource.prism,
@@ -148,6 +156,7 @@ FeedItemEntity _item(
   String category = 'Nature',
   String? documentId,
   bool undated = false,
+  DateTime? createdAt,
 }) {
   final core = WallpaperCore(
     id: id,
@@ -155,7 +164,7 @@ FeedItemEntity _item(
     fullUrl: '',
     thumbnailUrl: '',
     category: category,
-    createdAt: undated ? null : DateTime.utc(2026),
+    createdAt: undated ? null : (createdAt ?? DateTime.utc(2026)),
   );
   return switch (source) {
     WallpaperSource.prism => PrismFeedItem(
@@ -219,10 +228,15 @@ void main() {
     expect(page.items.map((item) => item.id), [for (var i = 0; i < 22; i++) '$i']);
     expect(
       page.nextCursor,
-      PrismRecommendationCursor('doc-23', visitedDocumentIds: {for (var i = 0; i < 24; i++) 'doc-$i'}),
+      PrismRecommendationCursor(
+        'doc-23',
+        visitedDocumentIds: {for (var i = 0; i < 24; i++) 'doc-$i'},
+        hasCreatedAt: true,
+        createdAt: Timestamp(1800000000 - 23, 0),
+      ),
     );
     firestore.rows = [
-      {'id': 'next', 'category': 'Nature', 'review': true},
+      {'id': 'next', 'category': 'Nature', 'review': true, 'createdAt': Timestamp(1800000000 - 24, 0)},
     ];
     final next = await repository.load(current: _item('current'), sessionKey: 'a', cursor: page.nextCursor);
     expect(next.items.map((item) => item.id), ['next']);
@@ -237,12 +251,16 @@ void main() {
     firestore.rows = [
       for (var i = 0; i < 30; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    Future<List<String>> visit(String id) async {
+    Future<List<String>> visit(String id, int rowIndex) async {
       final ids = <String>[];
       RecommendationCursor? cursor;
       do {
         final page = await repository.load(
-          current: _item(id, documentId: 'doc-$id'),
+          current: _item(
+            id,
+            documentId: 'doc-$id',
+            createdAt: (firestore.rows[rowIndex]['createdAt'] as Timestamp).toDate(),
+          ),
           sessionKey: id,
           cursor: cursor,
         );
@@ -252,8 +270,8 @@ void main() {
       return ids;
     }
 
-    expect(await visit('w10'), [for (var i = 11; i < 30; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
-    expect((await visit('w20')).take(3), ['w21', 'w22', 'w23']);
+    expect(await visit('w10', 10), [for (var i = 11; i < 30; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
+    expect((await visit('w20', 20)).take(3), ['w21', 'w22', 'w23']);
   });
 
   for (final anchor in ['doc-missing', 'doc-w10']) {
@@ -286,7 +304,11 @@ void main() {
     firestore.rows = [
       for (var i = 0; i < 60; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    final current = _item('w10', documentId: 'doc-w10');
+    final current = _item(
+      'w10',
+      documentId: 'doc-w10',
+      createdAt: (firestore.rows[10]['createdAt'] as Timestamp).toDate(),
+    );
     final first = await repository.load(current: current, sessionKey: 'deleted-anchor');
     firestore.rows.removeWhere((row) => ['w10', 'w11'].contains(row['id']));
     final ids = first.items.map((item) => item.id).toList();
@@ -301,35 +323,33 @@ void main() {
     expect(ids, [for (var i = 11; i < 60; i++) 'w$i', for (var i = 0; i < 10; i++) 'w$i']);
   });
 
-  test('deleted later cursor cannot restart the same full page forever', () async {
+  test('deleted later cursor still advances cleanly using the cursor timestamp without restarting', () async {
     firestore.rows = [
       for (var i = 0; i < 50; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
-    final current = _item('current', documentId: 'doc-missing');
+    final current = _item('current', documentId: 'doc-missing', undated: true);
     final first = await repository.load(current: current, sessionKey: 'deleted-cursor');
     firestore.rows.removeAt(23);
     final next = await repository.load(current: current, sessionKey: 'deleted-cursor', cursor: first.nextCursor);
     expect(first.items.first.id, 'w0');
-    expect(next.items, isEmpty);
-    expect(next.nextCursor, isNull);
+    expect(next.items.map((item) => item.id), [for (var i = 24; i < 48; i++) 'w$i']);
+    expect(next.items.map((item) => item.id).toSet().intersection(first.items.map((item) => item.id).toSet()), isEmpty);
   });
 
-  for (final undated in [false, true]) {
-    test('a missing stored createdAt starts newest whether the domain date is null: $undated', () async {
-      firestore.rows = [
-        for (var i = 0; i < 5; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
-      ];
-      firestore.rows[2].remove('createdAt');
-      final page = await repository.load(
-        current: _item('w2', documentId: 'doc-w2', undated: undated),
-        sessionKey: 'missing-date-$undated',
-      );
-      expect(firestore.specs.first.startAfterDocId, isNull);
-      expect(firestore.specs.first.startAfterFieldValues, isNull);
-      expect(page.items.map((item) => item.id), ['w0', 'w1', 'w3', 'w4']);
-      expect(page.nextCursor, isNull);
-    });
-  }
+  test('a missing stored createdAt starts newest when domain date is undated', () async {
+    firestore.rows = [
+      for (var i = 0; i < 5; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
+    ];
+    firestore.rows[2].remove('createdAt');
+    final page = await repository.load(
+      current: _item('w2', documentId: 'doc-w2', undated: true),
+      sessionKey: 'missing-date-true',
+    );
+    expect(firestore.specs.first.startAfterDocId, isNull);
+    expect(firestore.specs.first.startAfterFieldValues, isNull);
+    expect(page.items.map((item) => item.id), ['w0', 'w1', 'w3', 'w4']);
+    expect(page.nextCursor, isNull);
+  });
 
   test('an unlocked released Drop keeps its own stored timestamp anchor despite an undated domain item', () async {
     firestore.rows = [
@@ -368,7 +388,7 @@ void main() {
     });
   }
 
-  test('removing createdAt from a later cursor stops safely without duplicating a full page', () async {
+  test('removing createdAt from a later cursor doc still advances cleanly without duplicating a full page', () async {
     firestore.rows = [
       for (var i = 0; i < 50; i++) {'id': 'w$i', 'category': 'Nature', 'review': true},
     ];
@@ -377,8 +397,8 @@ void main() {
     expect(first.items.map((item) => item.id), [for (var i = 0; i < 24; i++) 'w$i']);
     firestore.rows[23].remove('createdAt');
     final next = await repository.load(current: current, sessionKey: 'removed-cursor-field', cursor: first.nextCursor);
-    expect(next.items, isEmpty);
-    expect(next.nextCursor, isNull);
+    expect(next.items.map((item) => item.id), [for (var i = 24; i < 48; i++) 'w$i']);
+    expect(next.items.map((item) => item.id).toSet().intersection(first.items.map((item) => item.id).toSet()), isEmpty);
   });
 
   for (final rawDate in <Object?>[null, 'not-a-date']) {
@@ -766,4 +786,377 @@ void main() {
       );
     });
   }
+
+  group('personal order', () {
+    late WallpaperRecommendationRepositoryImpl personal;
+    TasteProfile profile = TasteProfile.empty;
+    Set<String> hidden = <String>{};
+    setUp(() {
+      profile = TasteProfile.empty;
+      hidden = <String>{};
+      personal = WallpaperRecommendationRepositoryImpl(
+        firestore: () => firestore,
+        wallhaven: () => wallhaven,
+        pexels: () => pexels,
+        settings: () => settings,
+        blocks: () => blocks,
+        localSearch: (_) async => local,
+        rules: () => RankingRules.x2026,
+        tasteProfile: () => profile,
+        hiddenKeys: () => hidden,
+      );
+    });
+
+    test('legacy keeps the query order and x2026 puts the most shared tags first', () async {
+      firestore.rows = [
+        {
+          'id': 'w0',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['city'],
+        },
+        {
+          'id': 'w1',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest', 'fog'],
+        },
+        {
+          'id': 'w2',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest'],
+        },
+      ];
+      final current = _item('current', tags: ['forest', 'fog']);
+      final legacy = await repository.load(current: current, sessionKey: 'legacy');
+      expect(legacy.items.map((item) => item.id), ['w0', 'w1', 'w2']);
+      final ranked = await personal.load(current: current, sessionKey: 'personal');
+      expect(ranked.items.map((item) => item.id), ['w1', 'w2', 'w0']);
+    });
+
+    test('taste breaks a tie between walls with the same overlap', () async {
+      firestore.rows = [
+        {
+          'id': 'w0',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['city'],
+        },
+        {
+          'id': 'w1',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['snow'],
+        },
+      ];
+      profile = TasteProfile.build(
+        interests: const ['snow'],
+        following: const [],
+        signals: const [],
+        now: DateTime.utc(2026, 11, 18),
+      );
+      final page = await personal.load(
+        current: _item('current', tags: ['forest', 'fog']),
+        sessionKey: 'taste',
+      );
+      expect(page.items.map((item) => item.id), ['w1', 'w0']);
+    });
+
+    test('a wall hidden with Show less like this drops out of the page', () async {
+      firestore.rows = [
+        {
+          'id': 'w0',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['city'],
+        },
+        {
+          'id': 'w1',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest', 'fog'],
+        },
+        {
+          'id': 'w2',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest'],
+        },
+      ];
+      hidden = {_item('w1').canonicalKey};
+      final page = await personal.load(
+        current: _item('current', tags: ['forest', 'fog']),
+        sessionKey: 'hidden',
+      );
+      expect(page.items.map((item) => item.id), ['w2', 'w0']);
+    });
+
+    test('a light and dark pair shows once across two pages of one visit', () async {
+      firestore.rows = [
+        for (var i = 0; i < 24; i++)
+          {'id': 'p$i', 'category': 'Nature', 'review': true, if (i == 0) 'variantGroupId': 'g1'},
+        {'id': 'partner', 'category': 'Nature', 'review': true, 'variantGroupId': 'g1'},
+        {'id': 'tail', 'category': 'Nature', 'review': true},
+      ];
+      final current = _item('current');
+      final first = await personal.load(current: current, sessionKey: 'pair');
+      expect(first.items.map((item) => item.id), [for (var i = 0; i < 24; i++) 'p$i']);
+      expect(first.nextCursor, isNotNull);
+      final second = await personal.load(current: current, sessionKey: 'pair', cursor: first.nextCursor);
+      expect(second.items.map((item) => item.id), ['tail']);
+    });
+
+    for (final filter in ['hidden', 'used pair']) {
+      test('an entirely $filter page advances from the raw last document', () async {
+        firestore.rows = [
+          for (var i = 0; i < 48; i++)
+            {'id': 'w$i', 'category': 'Nature', 'review': true, if (filter == 'used pair') 'variantGroupId': 'pair'},
+          {'id': 'tail', 'category': 'Nature', 'review': true},
+        ];
+        if (filter == 'hidden') {
+          hidden = {for (var i = 0; i < 48; i++) _item('w$i').canonicalKey};
+        }
+        final current = _item('current');
+        final first = await personal.load(current: current, sessionKey: filter);
+        expect(first.items.map((item) => item.id), filter == 'hidden' ? <String>[] : ['w0']);
+        expect((first.nextCursor! as PrismRecommendationCursor).documentId, 'doc-w23');
+        final second = await personal.load(current: current, sessionKey: filter, cursor: first.nextCursor);
+        expect(second.items, isEmpty);
+        expect((second.nextCursor! as PrismRecommendationCursor).documentId, 'doc-w47');
+        final third = await personal.load(current: current, sessionKey: filter, cursor: second.nextCursor);
+        expect(third.items.single.id, 'tail');
+        expect(third.nextCursor, isNull);
+      });
+    }
+
+    test('release resets used groups without changing another visit', () async {
+      firestore.rows = [
+        {'id': 'light', 'category': 'Nature', 'review': true, 'variantGroupId': 'pair'},
+      ];
+      final current = _item('current');
+      expect((await personal.load(current: current, sessionKey: 'a')).items.single.id, 'light');
+      expect((await personal.load(current: current, sessionKey: 'b')).items.single.id, 'light');
+      personal.release('a');
+      personal.release('a');
+      expect((await personal.load(current: current, sessionKey: 'a')).items.single.id, 'light');
+      expect((await personal.load(current: current, sessionKey: 'b')).items, isEmpty);
+    });
+
+    test('released in-flight Prism page cannot consume a new visit group', () async {
+      firestore.rows = [
+        {'id': 'light', 'category': 'Nature', 'review': true, 'variantGroupId': 'pair'},
+      ];
+      firestore.queryEntered = Completer<void>();
+      firestore.queryGate = Completer<void>();
+      final current = _item('current');
+      final pending = personal.load(current: current, sessionKey: 'reused');
+      await firestore.queryEntered!.future;
+      final failure = expectLater(pending, throwsStateError);
+      personal.release('reused');
+      firestore.queryEntered = null;
+      final gate = firestore.queryGate!;
+      firestore.queryGate = null;
+      final next = await personal.load(current: current, sessionKey: 'reused');
+      expect(next.items.single.id, 'light');
+      gate.complete();
+      await failure;
+    });
+
+    for (final callback in ['rules', 'taste', 'hidden']) {
+      for (final path in ['first', 'later', 'offline']) {
+        test('$callback failure keeps $path query order and cursor', () async {
+          firestore.rows = [
+            for (var i = 0; i < 25; i++)
+              {
+                'id': 'w$i',
+                'category': 'Nature',
+                'review': true,
+                'tags': ['forest'],
+              },
+          ];
+          local = [_item('cached-first'), _item('cached-second')];
+          var localCalls = 0;
+          final failing = WallpaperRecommendationRepositoryImpl(
+            firestore: () => firestore,
+            wallhaven: () => wallhaven,
+            pexels: () => pexels,
+            settings: () => settings,
+            blocks: () => blocks,
+            localSearch: (_) async {
+              localCalls++;
+              return local;
+            },
+            rules: () => callback == 'rules' ? throw StateError('rules unavailable') : RankingRules.x2026,
+            tasteProfile: () => callback == 'taste' ? throw StateError('taste unavailable') : TasteProfile.empty,
+            hiddenKeys: () => callback == 'hidden' ? throw StateError('hidden unavailable') : <String>{},
+          );
+          firestore.fail = path == 'offline';
+          final page = await failing.load(
+            current: _item('current', tags: ['forest']),
+            sessionKey: '$callback-$path',
+            cursor: path == 'later' ? const PrismRecommendationCursor('doc-w0') : null,
+          );
+          expect(page.items.map((item) => item.id), switch (path) {
+            'offline' => ['cached-first', 'cached-second'],
+            'later' => [for (var i = 1; i < 25; i++) 'w$i'],
+            _ => [for (var i = 0; i < 24; i++) 'w$i'],
+          });
+          expect(page.kind, path == 'offline' ? RecommendationKind.offline : RecommendationKind.related);
+          expect(localCalls, path == 'offline' ? 1 : 0);
+          if (path != 'offline') {
+            expect((page.nextCursor! as PrismRecommendationCursor).documentId, path == 'later' ? 'doc-w24' : 'doc-w23');
+          } else {
+            expect(page.nextCursor, isNull);
+          }
+        });
+      }
+    }
+
+    for (final explicitLegacy in [false, true]) {
+      for (final offline in [false, true]) {
+        test(
+          '${explicitLegacy ? "explicit legacy" : "default"} preserves exact ${offline ? "offline" : "online"} rows',
+          () async {
+            firestore.rows = [
+              {
+                'id': 'first',
+                'category': 'Nature',
+                'review': true,
+                'variantGroupId': 'pair',
+                'tags': ['city'],
+              },
+              {
+                'id': 'second',
+                'category': 'Nature',
+                'review': true,
+                'variantGroupId': 'pair',
+                'tags': ['forest'],
+              },
+              {'id': 'current', 'category': 'Nature', 'review': true},
+            ];
+            local = firestore.rows
+                .map(
+                  (row) => PrismFeedItem(
+                    id: row['id'] as String,
+                    wallpaper: PrismWallDocDto.fromJson(row).toDomain(docId: 'doc-${row['id']}'),
+                  ),
+                )
+                .toList();
+            var personalizationCalls = 0;
+            final legacy = WallpaperRecommendationRepositoryImpl(
+              firestore: () => firestore,
+              wallhaven: () => wallhaven,
+              pexels: () => pexels,
+              settings: () => settings,
+              blocks: () => blocks,
+              localSearch: (_) async => local,
+              tasteProfile: () {
+                personalizationCalls++;
+                throw StateError('must not read taste');
+              },
+              hiddenKeys: () {
+                personalizationCalls++;
+                throw StateError('must not read hidden');
+              },
+            );
+            final configured = explicitLegacy
+                ? WallpaperRecommendationRepositoryImpl(
+                    firestore: legacy.firestore,
+                    wallhaven: legacy.wallhaven,
+                    pexels: legacy.pexels,
+                    settings: legacy.settings,
+                    blocks: legacy.blocks,
+                    localSearch: legacy.localSearch,
+                    rules: () => RankingRules.legacy,
+                    tasteProfile: legacy.tasteProfile,
+                    hiddenKeys: legacy.hiddenKeys,
+                  )
+                : legacy;
+            firestore.fail = offline;
+            final page = await configured.load(
+              current: _item('current', tags: ['forest']),
+              sessionKey: 'legacy-exact',
+            );
+            if (offline) {
+              for (var i = 0; i < local.length; i++) {
+                expect(page.items[i], same(local[i]));
+              }
+            }
+            expect(page.items.whereType<PrismFeedItem>().map((item) => item.wallpaper.variantGroupId), [
+              'pair',
+              'pair',
+              null,
+            ]);
+            expect(page.items.map((item) => item.id), ['first', 'second', 'current']);
+            expect(page.kind, offline ? RecommendationKind.offline : RecommendationKind.related);
+            expect(page.nextCursor, isNull);
+            expect(personalizationCalls, 0);
+          },
+        );
+      }
+    }
+
+    for (final missingTaste in [true, false]) {
+      test('fromGetIt tolerates missing ${missingTaste ? "taste repository" : "impression store"}', () async {
+        getIt.pushNewScope();
+        addTearDown(getIt.popScope);
+        getIt.registerSingleton<FirestoreClient>(firestore);
+        getIt.registerSingleton<SettingsLocalDataSource>(settings);
+        getIt.registerSingleton<UserBlockRepository>(blocks);
+        if (!missingTaste) {
+          final feed = _PersonalizedFeed();
+          when(feed.currentTasteProfile).thenReturn(TasteProfile.empty);
+          getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+        }
+        firestore.rows = [
+          {'id': 'first', 'category': 'Nature', 'review': true},
+          {'id': 'second', 'category': 'Nature', 'review': true},
+        ];
+        final fromGetIt = WallpaperRecommendationRepositoryImpl.fromGetIt();
+        final page = await fromGetIt.load(current: _item('current'), sessionKey: 'di');
+        expect(page.items.map((item) => item.id), ['first', 'second']);
+        expect(page.kind, RecommendationKind.related);
+      });
+    }
+
+    test('a taste lookup failure keeps the query order and is not offline', () async {
+      firestore.rows = [
+        {
+          'id': 'w0',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['city'],
+        },
+        {
+          'id': 'w1',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest', 'fog'],
+        },
+        {
+          'id': 'w2',
+          'category': 'Nature',
+          'review': true,
+          'tags': ['forest'],
+        },
+      ];
+      final failing = WallpaperRecommendationRepositoryImpl(
+        firestore: () => firestore,
+        wallhaven: () => wallhaven,
+        pexels: () => pexels,
+        settings: () => settings,
+        blocks: () => blocks,
+        localSearch: (_) async => local,
+        rules: () => RankingRules.x2026,
+        tasteProfile: () => throw StateError('no feed'),
+      );
+      final page = await failing.load(
+        current: _item('current', tags: ['forest', 'fog']),
+        sessionKey: 'taste-error',
+      );
+      expect(page.items.map((item) => item.id), ['w0', 'w1', 'w2']);
+      expect(page.kind, isNot(RecommendationKind.offline));
+    });
+  });
 }

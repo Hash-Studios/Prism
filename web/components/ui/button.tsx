@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +25,7 @@ export function Button({
   className,
 }: ButtonProps) {
   return (
-    <Link
+    <a
       href={href}
       className={cn(
         "inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold transition duration-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-base-900",
@@ -35,6 +34,6 @@ export function Button({
       )}
     >
       {children}
-    </Link>
+    </a>
   );
 }

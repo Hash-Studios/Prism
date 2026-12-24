@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/content_reports/content_report_repository.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
@@ -51,6 +54,7 @@ class _FakeAuth extends FirebaseAuthPlatform {
 class _Reports implements ContentReportRepository {
   final List<({String type, String id, String reason, String details})> sent = [];
   bool throws = false;
+  Completer<Result<void>>? pending;
 
   @override
   Future<Result<void>> submitReport({
@@ -62,7 +66,7 @@ class _Reports implements ContentReportRepository {
   }) async {
     if (throws) throw StateError('network down');
     sent.add((type: contentType, id: targetFirestoreDocId, reason: reason, details: details));
-    return Result.success(null);
+    return pending?.future ?? Result.success(null);
   }
 }
 
@@ -111,7 +115,12 @@ void main() {
     AnalyticsRuntime.reset();
   });
 
-  Future<void> open(WidgetTester tester, {VoidCallback? onBlockCreator, bool signedIn = true}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    VoidCallback? onBlockCreator,
+    VoidCallback? onSubmitted,
+    bool signedIn = true,
+  }) async {
     auth.signedIn = signedIn;
     // The redesigned sheet is taller than the default 800x600 test surface.
     tester.view.physicalSize = const Size(800, 1600);
@@ -131,6 +140,7 @@ void main() {
                 targetFirestoreDocId: 'wall-doc',
                 subtitle: 'ABC123',
                 onBlockCreator: onBlockCreator,
+                onSubmitted: onSubmitted,
               ),
               child: const Text('report'),
             ),
@@ -336,12 +346,13 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a repository that throws ends the spinner and shows the error', (tester) async {
+  testWidgets('a repository that throws keeps the sheet open and surfaces an error toast', (tester) async {
     reports.throws = true;
     await open(tester);
 
     await submit(tester);
 
+    expect(find.widgetWithText(PrismButton, 'Send report'), findsOneWidget);
     expect(
       toasts.any(
         (call) =>
@@ -350,8 +361,41 @@ void main() {
       ),
       isTrue,
     );
-    final PrismButton send = tester.widget(find.widgetWithText(PrismButton, 'Send report'));
-    expect(send.loading, isFalse);
     await tester.pump(const Duration(seconds: 5));
   });
+
+  for (final bool succeeds in <bool>[true, false]) {
+    testWidgets('a report that ${succeeds ? 'lands' : 'fails'} after its sheet closed is still tracked', (
+      tester,
+    ) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      reports.pending = Completer<Result<void>>();
+      int submitted = 0;
+      await open(tester, onSubmitted: () => submitted++);
+      await tester.tap(find.text('Spam or misleading'));
+      await tester.pump();
+      await tester.tap(find.text('Send report'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reports.sent, hasLength(1));
+      Navigator.of(tester.element(find.byType(ContentReportSheetBody))).pop();
+      // The sheet leaves in fixed frames; its button spinner never settles.
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(ContentReportSheetBody), findsNothing);
+
+      reports.pending!.complete(succeeds ? Result.success(null) : Result.error(const NetworkFailure('offline')));
+      await tester.pump();
+
+      expect(
+        analytics.events
+            .where((e) => e.eventName == 'content_report_submit')
+            .map((e) => e.toWireParameters()['result']),
+        <String>[if (succeeds) 'success' else 'failure'],
+      );
+      expect(submitted, succeeds ? 1 : 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

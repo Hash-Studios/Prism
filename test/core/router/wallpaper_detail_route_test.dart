@@ -227,11 +227,11 @@ Future<_TestRouter> _pumpRouter(
 void _expectPageOpacity(WidgetTester tester, _TestRouter router, {required bool reverse, required String reason}) {
   final Curve curve = reverse ? const FlippedCurve(_testZoomCurve) : _testZoomCurve;
   final double t = curve.transform(router.detailRoute!.animation!.value);
-  final Opacity page = tester.widget<Opacity>(
-    find.ancestor(of: find.byKey(_bodyKey), matching: find.byType(Opacity)).first,
+  final FadeTransition page = tester.widget<FadeTransition>(
+    find.ancestor(of: find.byKey(_bodyKey), matching: find.byType(FadeTransition)).first,
   );
-  expect(page.opacity, closeTo(const Interval(0.4, 1).transform(t), 0.001), reason: reason);
-  if (t <= 0.4) expect(page.opacity, 0, reason: '$reason: only the picture shows early on');
+  expect(page.opacity.value, closeTo(const Interval(0.4, 1).transform(t), 0.001), reason: reason);
+  if (t <= 0.4) expect(page.opacity.value, 0, reason: '$reason: only the picture shows early on');
 }
 
 void _expectScrimAlpha(WidgetTester tester, _TestRouter router, {required bool reverse}) {
@@ -370,7 +370,12 @@ void main() {
       expect(tester.getRect(find.byKey(_artKey)), const Rect.fromLTWH(0, 0, 800, 300));
       expect(tester.getRect(find.byKey(_bodyKey)), const Rect.fromLTWH(0, 300, 800, 100));
       expect(
-        tester.widget<Opacity>(find.ancestor(of: find.byKey(_bodyKey), matching: find.byType(Opacity)).first).opacity,
+        tester
+            .widget<FadeTransition>(
+              find.ancestor(of: find.byKey(_bodyKey), matching: find.byType(FadeTransition)).first,
+            )
+            .opacity
+            .value,
         1,
       );
       // The card flies on the curve measured from the reference closeup, set on the Hero itself.

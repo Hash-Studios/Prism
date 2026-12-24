@@ -19,6 +19,9 @@ class WallpaperHistoryStore {
   static WallpaperHistoryStore get instance => getIt<WallpaperHistoryStore>();
 
   List<AppliedWallpaper>? _cache;
+  int _revision = 0;
+
+  int get revision => _revision;
 
   List<AppliedWallpaper> items() => List<AppliedWallpaper>.unmodifiable(_load());
 
@@ -52,6 +55,7 @@ class WallpaperHistoryStore {
 
   Future<void> _save(List<AppliedWallpaper> next) async {
     _cache = next;
+    _revision++;
     await _settings.set(
       PersistenceKeys.wallpaperHistoryItems,
       jsonEncode(next.map((item) => item.toJson()).toList(growable: false)),

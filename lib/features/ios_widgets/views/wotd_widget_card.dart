@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -34,10 +35,16 @@ class _WotdWidgetCardState extends State<WotdWidgetCard> {
 
   Future<void> _checkSupport() async {
     final bool supported = await iosSupportsWidgets();
-    if (mounted && supported) setState(() => _supported = true);
+    if (mounted && supported) {
+      unawaited(analytics.track(const IosWidgetActionEvent(action: 'card_shown', source: 'wall_of_the_day')));
+      setState(() => _supported = true);
+    }
   }
 
-  void _dismiss() {
+  void _dismiss({bool trackDismiss = false}) {
+    if (trackDismiss) {
+      unawaited(analytics.track(const IosWidgetActionEvent(action: 'card_dismissed', source: 'wall_of_the_day')));
+    }
     unawaited(getIt<SettingsLocalDataSource>().set(PersistenceKeys.wotdWidgetCardDismissed, true));
     setState(() => _dismissed = true);
   }
@@ -102,7 +109,7 @@ class _WotdWidgetCardState extends State<WotdWidgetCard> {
               tooltip: l10n.widgetsCardDismiss,
               onPressed: () {
                 PrismHaptics.impact();
-                _dismiss();
+                _dismiss(trackDismiss: true);
               },
             ),
           ],

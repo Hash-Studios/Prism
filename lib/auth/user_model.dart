@@ -63,7 +63,7 @@ String _resolveTierValue({required bool premium, required Object? raw}) {
 }
 
 /// Usernames drop spaces and punctuation, the same rule edit profile enforces.
-String sanitizeUsername(String raw) => raw.replaceAll(RegExp(r"(?: |[^\w\s])+"), "");
+String sanitizeUsername(String raw) => raw.replaceAll(RegExp(r'(?: |[^\w\s])+'), '');
 
 @JsonSerializable(explicitToJson: true)
 class PrismUsersV2 {
@@ -116,29 +116,29 @@ class PrismUsersV2 {
   factory PrismUsersV2.fromJson(Map<String, dynamic> json) => _$PrismUsersV2FromJson(json);
   factory PrismUsersV2.fromMapWithUser(Map<String, dynamic> raw, User user) {
     final data = _mapData(raw);
-    final bool rawPremium = data["premium"] as bool? ?? false;
+    final bool rawPremium = data['premium'] as bool? ?? false;
     final String tierValue = _resolveTierValue(premium: rawPremium, raw: data['subscriptionTier']);
     final bool premium = SubscriptionTier.fromValue(tierValue).isPaid || rawPremium;
     return PrismUsersV2(
-      name: (data["name"] ?? user.displayName).toString(),
-      username: sanitizeUsername((data["username"] ?? user.displayName).toString()),
-      email: (data["email"] ?? user.email).toString(),
+      name: (data['name'] ?? user.displayName).toString(),
+      username: sanitizeUsername((data['username'] ?? user.displayName).toString()),
+      email: (data['email'] ?? user.email).toString(),
       // The doc is keyed by the auth uid; its own "id" field can be blank or missing.
       id: user.uid,
-      createdAt: data["createdAt"].toString(),
+      createdAt: data['createdAt'].toString(),
       premium: premium,
-      lastLoginAt: data["lastLoginAt"]?.toString() ?? DateTime.now().toUtc().toIso8601String(),
-      links: _toStringMap(data["links"]),
-      followers: _toStringList(data["followers"]),
-      following: _toStringList(data["following"]),
-      profilePhoto: (data["profilePhoto"] ?? user.photoURL).toString(),
-      bio: (data["bio"] ?? "").toString(),
+      lastLoginAt: data['lastLoginAt']?.toString() ?? DateTime.now().toUtc().toIso8601String(),
+      links: _toStringMap(data['links']),
+      followers: _toStringList(data['followers']),
+      following: _toStringList(data['following']),
+      profilePhoto: (data['profilePhoto'] ?? user.photoURL).toString(),
+      bio: (data['bio'] ?? '').toString(),
       loggedIn: true,
       badges: _toBadgeList(data['badges']),
       subPrisms: _toStringList(data['subPrisms']),
       coins: data['coins'] as int? ?? 0,
       transactions: _toTransactionList(data['transactions']),
-      coverPhoto: data["coverPhoto"]?.toString(),
+      coverPhoto: data['coverPhoto']?.toString(),
       subscriptionTier: tierValue,
       uploadsWeekStart: data['uploadsWeekStart']?.toString() ?? '',
       uploadsThisWeek: data['uploadsThisWeek'] as int? ?? 0,

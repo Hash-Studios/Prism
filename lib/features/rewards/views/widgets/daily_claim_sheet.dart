@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -10,6 +12,7 @@ import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/rewards/views/widgets/streak_cycle_strip.dart';
 import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -33,12 +36,17 @@ Future<void> showDailyClaimSheet(
   StartupModalSlot.markPromptShown();
   final _ClaimSheetExit? exit = await showPrismSheet<_ClaimSheetExit>(
     context,
+    routeName: 'daily_claim_sheet',
     builder: (_) => DailyClaimSheet(result: result, rescueService: rescueService),
   );
   switch (exit) {
     case _ClaimSheetExit.seeRewards:
       onSeeRewards?.call();
     case _ClaimSheetExit.earnCoins:
+      if (CoinPacksFlag.available && context.mounted) {
+        showCoinPacksSheet(context, source: 'streak_rescue_daily');
+        return;
+      }
       (onEarnCoins ?? onSeeRewards)?.call();
     case _ClaimSheetExit.dismissed:
     case null:
@@ -73,7 +81,18 @@ class _DailyClaimSheetState extends State<DailyClaimSheet> with SingleTickerProv
   void initState() {
     super.initState();
     final StreakRescueOffer? offer = _offer;
-    if (offer != null) analytics.track(StreakRescueOfferedEvent(streakCount: offer.count));
+    if (offer != null) {
+      final int balance = CoinsService.instance.balanceNotifier.value;
+      analytics.track(
+        StreakRescueOfferedEvent(
+          streakCount: offer.count,
+          surface: 'daily_claim_sheet',
+          cost: kStreakRescueCost,
+          balance: balance,
+          canAfford: balance >= kStreakRescueCost,
+        ),
+      );
+    }
   }
 
   @override
@@ -99,6 +118,15 @@ class _DailyClaimSheetState extends State<DailyClaimSheet> with SingleTickerProv
   Future<void> _restore() async {
     if (_restoring) return;
     if (CoinsService.instance.balanceNotifier.value < kStreakRescueCost) {
+      unawaited(
+        analytics.track(
+          StreakRescueUsedEvent(
+            result: 'insufficientBalance',
+            reason: 'client_short_balance',
+            streakCount: _offer?.count,
+          ),
+        ),
+      );
       Navigator.of(context).pop(_ClaimSheetExit.earnCoins);
       return;
     }
@@ -325,7 +353,11 @@ class _RescueCard extends StatelessWidget {
               ],
               const SizedBox(height: PrismSpace.sm),
               PrismButton(
-                label: short ? context.l10n.economyEarnCoins : context.l10n.economyRestore,
+                label: !short
+                    ? context.l10n.economyRestore
+                    : CoinPacksFlag.available
+                    ? context.l10n.coinPacksBuyCoins
+                    : context.l10n.economyEarnCoins,
                 expand: true,
                 loading: busy,
                 size: PrismButtonSize.compact,

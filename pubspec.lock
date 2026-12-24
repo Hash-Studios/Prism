@@ -69,10 +69,10 @@ packages:
     dependency: "direct main"
     description:
       name: async_wallpaper
-      sha256: "1d2e9956e7df4e2b94ce52cafb9868e9ca1c4e2ca26c6bd2fe2e016cad73187c"
+      sha256: "8106ab9398f1637f4408980018102aeae0c616304d3291944e1ecb17bc3fbeac"
       url: "https://pub.dev"
     source: hosted
-    version: "3.7.0"
+    version: "3.8.1"
   audioplayers:
     dependency: "direct main"
     description:
@@ -472,6 +472,20 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.8"
+  expressive_loading_indicator:
+    dependency: "direct main"
+    description:
+      path: "packages/expressive_loading_indicator"
+      relative: true
+    source: path
+    version: "1.0.0"
+  expressive_shapes:
+    dependency: transitive
+    description:
+      path: "packages/expressive_shapes"
+      relative: true
+    source: path
+    version: "1.0.0"
   extended_image:
     dependency: "direct main"
     description:
@@ -488,6 +502,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.0.1"
+  facebook_app_events:
+    dependency: "direct main"
+    description:
+      name: facebook_app_events
+      sha256: ab65c5d5accaa5a2016169be26e8a25ce5e8730a4380cd51d8b5232730c617ba
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.35.0"
   fake_async:
     dependency: transitive
     description:
@@ -1308,7 +1330,7 @@ packages:
     source: hosted
     version: "0.12.20"
   material_color_utilities:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: material_color_utilities
       sha256: "9c337007e82b1889149c82ed242ed1cb24a66044e30979c44912381e9be4c48b"
@@ -1323,6 +1345,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.2.0"
+  material_wavy_progress_indicator:
+    dependency: "direct main"
+    description:
+      path: "packages/material_wavy_progress_indicator"
+      relative: true
+    source: path
+    version: "1.0.0"
   meta:
     dependency: transitive
     description:
@@ -1443,14 +1472,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.0"
-  palette_generator:
-    dependency: "direct main"
-    description:
-      name: palette_generator
-      sha256: "4420f7ccc3f0a4a906144e73f8b6267cd940b64f57a7262e95cb8cec3a8ae0ed"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.3.3+7"
   path:
     dependency: "direct main"
     description:

@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
@@ -29,6 +34,13 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
   final PagedFeedCache _cache;
   final FeedCacheLocalDataSource _local;
   final Map<String, PagedFeedCache> _feedCaches = <String, PagedFeedCache>{};
+  final Map<String, Future<Result<List<WallhavenWallpaper>>>> _inFlightFeeds =
+      <String, Future<Result<List<WallhavenWallpaper>>>>{};
+  final Map<String, Future<Result<List<WallhavenWallpaper>>>> _inFlightToplist =
+      <String, Future<Result<List<WallhavenWallpaper>>>>{};
+  final LinkedHashMap<String, _CachedWallhavenWall> _byIdCache = LinkedHashMap<String, _CachedWallhavenWall>();
+  final Map<String, Future<Result<WallhavenWallpaper?>>> _inFlightById =
+      <String, Future<Result<WallhavenWallpaper?>>>{};
 
   @visibleForTesting
   int get activePaginationSessions => _feedCaches.length;
@@ -49,6 +61,9 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
   /// The scope builds before the one month toplist cached under. Read only as an offline fallback.
   static const String _legacyToplistScope = 'toplist.3d.portrait';
   static const Duration _requestTimeout = Duration(seconds: 10);
+  static const Duration freshCacheWindow = Duration(minutes: 20);
+  static const Duration _byIdCacheTtl = Duration(minutes: 30);
+  static const int _maxByIdCacheEntries = 128;
 
   @override
   bool hasMoreForCategory(String categoryName, {String? paginationKey}) =>
@@ -66,10 +81,9 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
     String? minResolution,
     String? sorting,
     String? colors,
-  }) async {
+    bool preferFreshCache = false,
+  }) {
     final String pageKey = paginationKey ?? categoryName;
-    final PagedFeedCache cache = _cacheFor(pageKey, refresh: refresh);
-
     final String scope = _scope(
       categoryName: categoryName,
       categories: categories,
@@ -80,7 +94,7 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       sorting: sorting,
       colors: colors,
     );
-    final int page = refresh ? startPage : cache.pageFor(pageKey);
+    final int page = refresh ? startPage : (_feedCaches[pageKey]?.pageFor(pageKey) ?? 1);
     final Uri uri = Uri.https(_host, _searchPath, <String, String>{
       if (categoryName.isNotEmpty) 'q': categoryName,
       'page': page.toString(),
@@ -94,11 +108,69 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       if (sorting == 'toplist') 'topRange': '1y',
     });
 
+    final String inFlightKey = '$pageKey|$refresh|$uri';
+    final Future<Result<List<WallhavenWallpaper>>>? existing = _inFlightFeeds[inFlightKey];
+    if (existing != null) return existing;
+
+    late final Future<Result<List<WallhavenWallpaper>>> request;
+    request =
+        _executeFetchFeed(
+          categoryName: categoryName,
+          pageKey: pageKey,
+          scope: scope,
+          page: page,
+          uri: uri,
+          refresh: refresh,
+          startPage: startPage,
+          preferFreshCache: preferFreshCache,
+        ).whenComplete(() {
+          if (identical(_inFlightFeeds[inFlightKey], request)) {
+            _inFlightFeeds.remove(inFlightKey);
+          }
+        });
+    _inFlightFeeds[inFlightKey] = request;
+    return request;
+  }
+
+  Future<Result<List<WallhavenWallpaper>>> _executeFetchFeed({
+    required String categoryName,
+    required String pageKey,
+    required String scope,
+    required int page,
+    required Uri uri,
+    required bool refresh,
+    required int startPage,
+    required bool preferFreshCache,
+  }) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
+    final PagedFeedCache cache = _cacheFor(pageKey, refresh: refresh);
+
+    if (preferFreshCache && refresh && startPage == 1) {
+      final List<WallhavenWallpaper>? fresh = await _readCached(
+        pageKey: pageKey,
+        scope: scope,
+        cache: cache,
+        maxAge: freshCacheWindow,
+      );
+      if (fresh != null && fresh.isNotEmpty) {
+        _trackProviderFetch(
+          endpoint: 'search',
+          result: EventResultValue.success,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          itemCount: fresh.length,
+          page: page,
+          fromCache: true,
+          isStale: false,
+        );
+        return Result.success(fresh, fromCache: true, isStale: false);
+      }
+    }
+
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'wallhaven.search',
-        () => http.get(uri).timeout(_requestTimeout),
+        () => PrismHttpClient.instance.get(uri).timeout(_requestTimeout),
       );
       if (response.statusCode != 200) {
         return await _cachedOrFailure(
@@ -106,6 +178,11 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
           pageKey: pageKey,
           cache: cache,
           scope: scope,
+          endpoint: 'search',
+          page: page,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          httpStatus: response.statusCode,
+          errorCode: 'http_${response.statusCode}',
           failure: ServerFailure(
             'WallHaven feed request failed (${response.statusCode}): ${response.reasonPhrase ?? 'unknown'}',
           ),
@@ -139,29 +216,97 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
         }
       }
 
+      _trackProviderFetch(
+        endpoint: 'search',
+        result: walls.isEmpty ? EventResultValue.empty : EventResultValue.success,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        itemCount: walls.length,
+        page: currentPage,
+        fromCache: false,
+        isStale: false,
+        httpStatus: 200,
+      );
       logger.i(
         '[WallhavenWallpaperRepository] fetchFeed success',
         fields: <String, Object?>{'category': categoryName, 'count': walls.length},
       );
       return Result.success(walls);
     } catch (error, stackTrace) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
+      final String? errorCode = _lookupFailure(error).code;
       final cached = refresh ? await _readCached(pageKey: pageKey, scope: scope, cache: cache) : null;
       if (cached != null) {
+        _trackProviderFetch(
+          endpoint: 'search',
+          result: EventResultValue.success,
+          durationMs: durationMs,
+          itemCount: cached.length,
+          page: page,
+          fromCache: true,
+          isStale: true,
+          errorCode: errorCode,
+        );
         logger.w(
           '[WallhavenWallpaperRepository] remote fetch failed; returning cached snapshot',
           error: error,
           stackTrace: stackTrace,
           fields: <String, Object?>{'category': categoryName},
         );
-        return Result.success(cached);
+        return Result.success(cached, fromCache: true, isStale: true);
       }
+      _trackProviderFetch(
+        endpoint: 'search',
+        result: EventResultValue.failure,
+        durationMs: durationMs,
+        page: page,
+        fromCache: false,
+        errorCode: errorCode,
+      );
       logger.e('[WallhavenWallpaperRepository] fetchFeed failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch WallHaven feed: $error'));
     }
   }
 
   @override
-  Future<Result<List<WallhavenWallpaper>>> fetchToplist({int page = 1}) async {
+  Future<Result<List<WallhavenWallpaper>>> fetchToplist({int page = 1, bool forceRefresh = false}) {
+    final String inFlightKey = '$page|$forceRefresh';
+    final Future<Result<List<WallhavenWallpaper>>>? existing =
+        _inFlightToplist[inFlightKey] ?? (!forceRefresh ? _inFlightToplist['$page|true'] : null);
+    if (existing != null) return existing;
+
+    late final Future<Result<List<WallhavenWallpaper>>> request;
+    request = _executeFetchToplist(page: page, forceRefresh: forceRefresh).whenComplete(() {
+      if (identical(_inFlightToplist[inFlightKey], request)) {
+        _inFlightToplist.remove(inFlightKey);
+      }
+    });
+    _inFlightToplist[inFlightKey] = request;
+    return request;
+  }
+
+  Future<Result<List<WallhavenWallpaper>>> _executeFetchToplist({required int page, required bool forceRefresh}) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
+    if (!forceRefresh && page == 1) {
+      final List<WallhavenWallpaper>? fresh = await _cache.read(
+        _toplistKey,
+        scope: _toplistScope,
+        decode: _decodeWalls,
+        maxAge: freshCacheWindow,
+      );
+      if (fresh != null && fresh.isNotEmpty) {
+        _trackProviderFetch(
+          endpoint: 'toplist',
+          result: EventResultValue.success,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          itemCount: fresh.length,
+          page: page,
+          fromCache: true,
+          isStale: false,
+        );
+        return Result.success(fresh, fromCache: true, isStale: false);
+      }
+    }
+
     final Uri uri = Uri.https(_host, _searchPath, <String, String>{
       'sorting': 'toplist',
       'topRange': '1M',
@@ -175,11 +320,14 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'wallhaven.toplist',
-        () => http.get(uri).timeout(_requestTimeout),
+        () => PrismHttpClient.instance.get(uri).timeout(_requestTimeout),
       );
       if (response.statusCode != 200) {
         return await _cachedToplistOrFailure(
           page: page,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          httpStatus: response.statusCode,
+          errorCode: 'http_${response.statusCode}',
           failure: ServerFailure(
             'WallHaven toplist request failed (${response.statusCode}): ${response.reasonPhrase ?? 'unknown'}',
           ),
@@ -205,18 +353,48 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
         _cache.advance(_toplistKey, nextPage: page + 1, hasMore: walls.isNotEmpty);
       }
 
+      _trackProviderFetch(
+        endpoint: 'toplist',
+        result: walls.isEmpty ? EventResultValue.empty : EventResultValue.success,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        itemCount: walls.length,
+        page: page,
+        fromCache: false,
+        isStale: false,
+        httpStatus: 200,
+      );
       logger.i('[WallhavenWallpaperRepository] fetchToplist success', fields: <String, Object?>{'count': walls.length});
       return Result.success(walls);
     } catch (error, stackTrace) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
+      final String? errorCode = _lookupFailure(error).code;
       final cached = page == 1 ? await _readCachedToplist() : null;
       if (cached != null) {
+        _trackProviderFetch(
+          endpoint: 'toplist',
+          result: EventResultValue.success,
+          durationMs: durationMs,
+          itemCount: cached.length,
+          page: page,
+          fromCache: true,
+          isStale: true,
+          errorCode: errorCode,
+        );
         logger.w(
           '[WallhavenWallpaperRepository] toplist fetch failed; returning cached snapshot',
           error: error,
           stackTrace: stackTrace,
         );
-        return Result.success(cached);
+        return Result.success(cached, fromCache: true, isStale: true);
       }
+      _trackProviderFetch(
+        endpoint: 'toplist',
+        result: EventResultValue.failure,
+        durationMs: durationMs,
+        page: page,
+        fromCache: false,
+        errorCode: errorCode,
+      );
       logger.e('[WallhavenWallpaperRepository] fetchToplist failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch WallHaven toplist: $error'));
     }
@@ -224,12 +402,35 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
 
   Future<Result<List<WallhavenWallpaper>>> _cachedToplistOrFailure({
     required int page,
+    required int durationMs,
+    required int httpStatus,
+    required String errorCode,
     required Failure failure,
   }) async {
     final cached = page == 1 ? await _readCachedToplist() : null;
     if (cached != null) {
-      return Result.success(cached);
+      _trackProviderFetch(
+        endpoint: 'toplist',
+        result: EventResultValue.success,
+        durationMs: durationMs,
+        itemCount: cached.length,
+        page: page,
+        fromCache: true,
+        isStale: true,
+        httpStatus: httpStatus,
+        errorCode: errorCode,
+      );
+      return Result.success(cached, fromCache: true, isStale: true);
     }
+    _trackProviderFetch(
+      endpoint: 'toplist',
+      result: EventResultValue.failure,
+      durationMs: durationMs,
+      page: page,
+      fromCache: false,
+      httpStatus: httpStatus,
+      errorCode: errorCode,
+    );
     return Result.error(failure);
   }
 
@@ -238,18 +439,75 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       await _cache.read(_toplistKey, scope: _legacyToplistScope, decode: _decodeWalls);
 
   @override
-  Future<Result<WallhavenWallpaper?>> fetchById(String id) async {
-    final Uri uri = Uri.https(_host, '/api/v1/w/${id.toLowerCase()}');
+  Future<Result<WallhavenWallpaper?>> fetchById(String id) {
+    final String key = id.trim().toLowerCase();
+    final _CachedWallhavenWall? cached = _readMemoizedById(key);
+    if (cached != null) {
+      return Future<Result<WallhavenWallpaper?>>.value(Result.success(cached.wallpaper));
+    }
+    final Future<Result<WallhavenWallpaper?>>? existing = _inFlightById[key];
+    if (existing != null) return existing;
+
+    late final Future<Result<WallhavenWallpaper?>> request;
+    request = _executeFetchById(key).whenComplete(() {
+      if (identical(_inFlightById[key], request)) {
+        _inFlightById.remove(key);
+      }
+    });
+    _inFlightById[key] = request;
+    return request;
+  }
+
+  _CachedWallhavenWall? _readMemoizedById(String key) {
+    final _CachedWallhavenWall? entry = _byIdCache[key];
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.cachedAt) > _byIdCacheTtl) {
+      _byIdCache.remove(key);
+      return null;
+    }
+    // Refresh LRU order.
+    _byIdCache.remove(key);
+    _byIdCache[key] = entry;
+    return entry;
+  }
+
+  void _memoizeById(String key, WallhavenWallpaper wallpaper) {
+    _byIdCache.remove(key);
+    if (_byIdCache.length >= _maxByIdCacheEntries) {
+      _byIdCache.remove(_byIdCache.keys.first);
+    }
+    _byIdCache[key] = _CachedWallhavenWall(wallpaper: wallpaper, cachedAt: DateTime.now());
+  }
+
+  Future<Result<WallhavenWallpaper?>> _executeFetchById(String normalizedId) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
+    final Uri uri = Uri.https(_host, '/api/v1/w/$normalizedId');
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'wallhaven.by_id',
-        () => http.get(uri).timeout(_requestTimeout),
+        () => PrismHttpClient.instance.get(uri).timeout(_requestTimeout),
       );
       if (response.statusCode == 404) {
+        _trackProviderFetch(
+          endpoint: 'by_id',
+          result: EventResultValue.empty,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          itemCount: 0,
+          fromCache: false,
+          httpStatus: 404,
+        );
         return Result.success(null);
       }
       if (response.statusCode != 200) {
+        _trackProviderFetch(
+          endpoint: 'by_id',
+          result: EventResultValue.failure,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          fromCache: false,
+          httpStatus: response.statusCode,
+          errorCode: 'http_${response.statusCode}',
+        );
         logger.e(
           '[WallhavenWallpaperRepository] fetchById failed',
           fields: <String, Object?>{'status': response.statusCode, 'reason': response.reasonPhrase},
@@ -260,11 +518,31 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       final Map<String, dynamic> decoded = decodeJsonMap(response.body);
       final WallhavenSingleResponseDto payload = WallhavenSingleResponseDto.fromJson(decoded);
       final WallhavenWallpaper? wallpaper = payload.data?.toDomain();
-      if (wallpaper != null) _remember(<WallhavenWallpaper>[wallpaper]);
+      if (wallpaper != null) {
+        _memoizeById(normalizedId, wallpaper);
+        _remember(<WallhavenWallpaper>[wallpaper]);
+      }
+      _trackProviderFetch(
+        endpoint: 'by_id',
+        result: wallpaper == null ? EventResultValue.empty : EventResultValue.success,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        itemCount: wallpaper == null ? 0 : 1,
+        fromCache: false,
+        isStale: false,
+        httpStatus: 200,
+      );
       return Result.success(wallpaper);
     } catch (error, stackTrace) {
+      final Failure failure = _lookupFailure(error);
+      _trackProviderFetch(
+        endpoint: 'by_id',
+        result: EventResultValue.failure,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        fromCache: false,
+        errorCode: failure.code,
+      );
       logger.e('[WallhavenWallpaperRepository] fetchById failed', error: error, stackTrace: stackTrace);
-      return Result.error(_lookupFailure(error));
+      return Result.error(failure);
     }
   }
 
@@ -273,7 +551,7 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
     HandshakeException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'tls_error'),
     TimeoutException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'timeout'),
     http.ClientException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'http_client_error'),
-    _ => ServerFailure(wallpaperLoadFailureMessage, code: error.runtimeType.toString()),
+    _ => ServerFailure(wallpaperLoadFailureMessage, code: analyticsErrorCode(error)),
   };
 
   Future<Result<List<WallhavenWallpaper>>> _cachedOrFailure({
@@ -281,24 +559,79 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
     required bool refresh,
     required String pageKey,
     required String scope,
+    required String endpoint,
+    required int page,
+    required int durationMs,
+    required int httpStatus,
+    required String errorCode,
     required Failure failure,
   }) async {
     final cached = refresh ? await _readCached(pageKey: pageKey, scope: scope, cache: cache) : null;
     if (cached != null) {
+      _trackProviderFetch(
+        endpoint: endpoint,
+        result: EventResultValue.success,
+        durationMs: durationMs,
+        itemCount: cached.length,
+        page: page,
+        fromCache: true,
+        isStale: true,
+        httpStatus: httpStatus,
+        errorCode: errorCode,
+      );
       logger.w(
         '[WallhavenWallpaperRepository] remote status failed; returning cached snapshot',
         fields: <String, Object?>{'scope': scope},
       );
-      return Result.success(cached);
+      return Result.success(cached, fromCache: true, isStale: true);
     }
+    _trackProviderFetch(
+      endpoint: endpoint,
+      result: EventResultValue.failure,
+      durationMs: durationMs,
+      page: page,
+      fromCache: false,
+      httpStatus: httpStatus,
+      errorCode: errorCode,
+    );
     return Result.error(failure);
+  }
+
+  void _trackProviderFetch({
+    required String endpoint,
+    required EventResultValue result,
+    required int durationMs,
+    int? itemCount,
+    int? page,
+    bool? fromCache,
+    bool? isStale,
+    int? httpStatus,
+    String? errorCode,
+  }) {
+    unawaited(
+      analytics.track(
+        ProviderFeedFetchedEvent(
+          provider: 'wallhaven',
+          endpoint: endpoint,
+          result: result,
+          durationMs: durationMs,
+          itemCount: itemCount,
+          page: page,
+          fromCache: fromCache,
+          isStale: isStale,
+          httpStatus: httpStatus,
+          errorCode: errorCode,
+        ),
+      ),
+    );
   }
 
   Future<List<WallhavenWallpaper>?> _readCached({
     required String pageKey,
     required String scope,
     required PagedFeedCache cache,
-  }) => cache.read(pageKey, scope: scope, decode: _decodeWalls);
+    Duration? maxAge,
+  }) => cache.read(pageKey, scope: scope, decode: _decodeWalls, maxAge: maxAge);
 
   List<WallhavenWallpaper> _decodeWalls(Map<String, dynamic> payload) =>
       WallhavenSearchResponseDto.fromJson(payload).data.map((item) => item.toDomain()).toList(growable: false);
@@ -340,4 +673,11 @@ class WallhavenWallpaperRepositoryImpl implements WallhavenWallpaperRepository, 
       logger.w('[WallhavenWallpaperRepository] local catalog write failed: $error');
     }
   }
+}
+
+class _CachedWallhavenWall {
+  const _CachedWallhavenWall({required this.wallpaper, required this.cachedAt});
+
+  final WallhavenWallpaper wallpaper;
+  final DateTime cachedAt;
 }

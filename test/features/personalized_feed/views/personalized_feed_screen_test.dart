@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show SocketException;
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
@@ -125,7 +126,13 @@ class _MockWotdBloc extends MockBloc<WotdEvent, WotdState> implements WotdBloc {
 
 class _MockFavouriteBloc extends MockBloc<FavouriteWallsEvent, FavouriteWallsState> implements FavouriteWallsBloc {}
 
-class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {}
+class _MockPagedFeedBloc extends MockBloc<PagedFeedEvent, PagedFeedState> implements PagedFeedBloc {
+  @override
+  AnalyticsSurfaceValue get surface => AnalyticsSurfaceValue.homeLatestGrid;
+
+  @override
+  String get sourceContext => 'home_latest_grid';
+}
 
 class _MockNotificationsBloc extends MockBloc<InAppNotificationsEvent, InAppNotificationsState>
     implements InAppNotificationsBloc {}
@@ -252,7 +259,9 @@ void main() {
       () => fetchUseCase(any()),
     ).thenAnswer((_) async => Result.success(_page(<String>['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], hasMore: true)));
     fetchTrending = _MockFetchTrending();
-    when(() => fetchTrending(any())).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
+    when(
+      () => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[]));
     app_state.prismUser = _user(loggedIn: true);
     getIt.registerFactory<WeeklyChallengesCubit>(() => WeeklyChallengesCubit(const EmptyWeeklyChallengesRepository()));
     getIt
@@ -547,7 +556,7 @@ void main() {
         _wall('latest-metadata', aiMetadata: const <String, Object?>{'model': 'legacy'}),
       ]);
     });
-    when(() => fetchTrending(any())).thenAnswer((_) async {
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return TrendingFetch.error(const NetworkFailure('offline'));
       }
@@ -1003,7 +1012,7 @@ void main() {
 
   testWidgets('a failed Trending load offers Try again and loads again', (tester) async {
     int calls = 0;
-    when(() => fetchTrending(any())).thenAnswer(
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
       (_) async => ++calls == 1
           ? TrendingFetch.error(const NetworkFailure('offline'))
           : TrendingFetch.success(<PrismWallpaper>[_wall('hot1')]),
@@ -1026,7 +1035,7 @@ void main() {
     await _settle(tester);
     verify(() => fetchTrending(any())).called(1);
     final Completer<TrendingFetch> pending = Completer<TrendingFetch>();
-    when(() => fetchTrending(any())).thenAnswer((_) => pending.future);
+    when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) => pending.future);
 
     bool refreshed = false;
     final Future<void> refresh = tester
@@ -1035,7 +1044,7 @@ void main() {
         .then((_) => refreshed = true);
     await tester.pump();
 
-    verify(() => fetchTrending(any())).called(1);
+    verify(() => fetchTrending(any(), forceRefresh: true)).called(1);
     expect(refreshed, isFalse, reason: 'the spinner lasts as long as the load');
 
     pending.complete(TrendingFetch.success(<PrismWallpaper>[_wall('hot1')]));
@@ -1061,7 +1070,7 @@ void main() {
     }
 
     verify(() => prismRepository.fetchFeed(refresh: true)).called(1);
-    verifyNever(() => fetchTrending(any()));
+    verifyNever(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')));
   });
 
   testWidgets('pull to refresh on For you reloads the feed and the trending list that feeds the carousel', (
@@ -1432,7 +1441,7 @@ void main() {
 
     expect(find.byType(LoadingCards), findsOneWidget);
     expect(find.byType(PrismSkeleton), findsOneWidget, reason: 'a card-shaped block holds the carousel place');
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   });
 
   testWidgets('a feed with no items explains how to shape it and opens the tune sheet', (tester) async {
@@ -1482,7 +1491,7 @@ void main() {
     await tester.scrollUntilVisible(find.byType(FeedLoadingMore), 300, scrollable: find.byType(Scrollable).first);
 
     expect(find.byType(FeedLoadingMore), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
   });
 
   testWidgets('For you load-more retry emits one tap haptic and requests another page', (tester) async {
@@ -1649,10 +1658,7 @@ void main() {
       await pumpScreen(tester, disableAnimations: true, wotdEntity: wotd);
 
       expect(find.text('Wall of the day'), findsOneWidget);
-      expect(
-        find.descendant(of: find.byType(CarouselSlider), matching: find.byType(WallpaperImpression)),
-        findsNothing,
-      );
+      expect(shownWallId(tester), 'wotd-1');
       expect(find.text('Boosted'), findsNothing);
 
       await nextPage(tester);

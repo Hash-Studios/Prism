@@ -10,6 +10,8 @@ import 'package:Prism/features/theme_mode/data/repositories/theme_repository_imp
 import 'package:Prism/features/theme_mode/domain/entities/theme_preferences.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
+// ignore: depend_on_referenced_packages
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -268,7 +270,7 @@ void main() {
     app_state.prismUser = profileUser();
 
     await repository.update(lightThemeId: 'kLCoffee', darkThemeId: 'kDOlive', mode: ThemeMode.light);
-    await pumpEventQueue();
+    await repository.flushPendingPush();
 
     expect(firestore.writes.single.op, 'update');
     expect(firestore.writes.single.collection, FirebaseCollections.usersV2);
@@ -470,7 +472,7 @@ void main() {
     await repository.syncWithAccount('u1');
 
     await repository.update(darkThemeId: 'kDAMOLED');
-    await pumpEventQueue();
+    await repository.flushPendingPush();
 
     expect(firestore.writes.single.op, 'update');
     final Map<String, Object?> pushed = firestore.writes.single.data!['themePrefs'] as Map<String, Object?>;
@@ -905,7 +907,7 @@ void main() {
       app_state.prismUser = profileUser();
 
       final ThemePreferences updated = (await repository.update(lightThemeId: prismWinterLightThemeId)).data!;
-      await pumpEventQueue();
+      await repository.flushPendingPush();
 
       expect(updated.light.themeId, prismWinterLightThemeId);
       expect(updated.dark.themeId, 'kDSky');
@@ -964,4 +966,73 @@ void main() {
       expect(preferences.dark.themeId, prismWinterDarkThemeId);
     });
   });
+
+  group('debounced push', () {
+    test('coalesces rapid swatch taps into a single latest-only Firestore write after 350ms', () {
+      fakeAsync((FakeAsync async) {
+        app_state.prismUser = profileUser();
+        final ThemeRepositoryImpl debounced = ThemeRepositoryImpl(SettingsLocalDataSource(store), firestore);
+        for (int i = 0; i < 10; i++) {
+          unawaited(debounced.update(lightAccentColorValue: 0xFF100000 + i));
+          async.elapse(const Duration(milliseconds: 50));
+        }
+        async.flushMicrotasks();
+        expect(firestore.writes, isEmpty, reason: 'must not push while user is still browsing swatches');
+
+        async.elapse(const Duration(milliseconds: 350));
+        async.flushMicrotasks();
+        expect(firestore.writes, hasLength(1));
+        final Map<String, Object?> pushed = firestore.writes.single.data!['themePrefs'] as Map<String, Object?>;
+        expect(pushed['lightAccent'], 0xFF100009);
+      });
+    });
+
+    test('serializes in-flight push and sends only the latest queued update without out-of-order races', () async {
+      app_state.prismUser = profileUser();
+      final Completer<void> firstStarted = Completer<void>();
+      final Completer<void> releaseFirst = Completer<void>();
+      final _HoldingUpdateFirestore holding = _HoldingUpdateFirestore(
+        firstStarted: firstStarted,
+        releaseFirst: releaseFirst,
+      );
+      final ThemeRepositoryImpl repo = ThemeRepositoryImpl(
+        SettingsLocalDataSource(store),
+        holding,
+        pushDebounce: Duration.zero,
+      );
+
+      await repo.update(lightAccentColorValue: 0xFF111111);
+      await firstStarted.future;
+
+      await repo.update(lightAccentColorValue: 0xFF222222);
+      await repo.update(lightAccentColorValue: 0xFF333333);
+      await repo.update(lightAccentColorValue: 0xFF444444);
+
+      expect(holding.writes, hasLength(1), reason: 'must stay single-flight while first write is active');
+      releaseFirst.complete();
+      await repo.flushPendingPush();
+
+      expect(holding.writes, hasLength(2), reason: 'intermediate writes must collapse to 1 latest follow-up');
+      expect((holding.writes[0].data!['themePrefs'] as Map<String, Object?>)['lightAccent'], 0xFF111111);
+      expect((holding.writes[1].data!['themePrefs'] as Map<String, Object?>)['lightAccent'], 0xFF444444);
+    });
+  });
+}
+
+class _HoldingUpdateFirestore extends FakeFirestoreClient {
+  _HoldingUpdateFirestore({required this.firstStarted, required this.releaseFirst});
+
+  final Completer<void> firstStarted;
+  final Completer<void> releaseFirst;
+  bool _held = false;
+
+  @override
+  Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) async {
+    await super.updateDoc(collection, id, data, sourceTag: sourceTag);
+    if (!_held) {
+      _held = true;
+      firstStarted.complete();
+      await releaseFirst.future;
+    }
+  }
 }

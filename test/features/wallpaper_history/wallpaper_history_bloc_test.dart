@@ -96,6 +96,13 @@ HistoryWall _synced(WallpaperSource source, String id, DateTime at, {HistoryActi
       at: at,
     )!;
 
+class _FailingClearViewedStore extends RecentlyViewedStore {
+  _FailingClearViewedStore(super.settings);
+
+  @override
+  Future<void> clear() async => throw StateError('disk full');
+}
+
 void main() {
   late SettingsLocalDataSource settings;
   late WallpaperHistoryStore store;
@@ -122,6 +129,16 @@ void main() {
 
     expect(store.items().map((item) => item.id), <String>['p1']);
     expect(online.items().map((wall) => wall.key), <String>['wallhaven_w1']);
+  });
+
+  test('a failed viewed clear reports the failure and keeps the list', () async {
+    final RecentlyViewedStore failing = _FailingClearViewedStore(settings);
+    await failing.record(_synced(WallpaperSource.prism, 'v1', DateTime(2026, 1, 1, 9), action: HistoryAction.view));
+    final WallpaperHistoryBloc bloc = WallpaperHistoryBloc(store, synced, failing);
+    addTearDown(bloc.close);
+
+    expect(await bloc.clearViewed(), isFalse);
+    expect(failing.items(), hasLength(1));
   });
 
   test('a failed clear preserves the undo receipt when Undo starts during its query', () async {

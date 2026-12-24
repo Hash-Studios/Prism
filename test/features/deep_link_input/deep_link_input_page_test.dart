@@ -7,6 +7,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/deep_link_input/domain/deep_link_input_workflow.dart';
 import 'package:Prism/features/deep_link_input/views/pages/deep_link_input_page.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
@@ -178,10 +179,10 @@ void main() {
     await showChooser(tester, DeepLinkInputWorkflow.liveWallpaper);
     await tester.tap(find.text('Choose image'));
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(PrismSpinner), findsOneWidget);
     pending.complete(null);
     await settle(tester);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
     expect(find.text('Choose image'), findsOneWidget);
   });
 
@@ -236,7 +237,7 @@ void main() {
     await tester.tap(find.text('Choose image'));
     await tester.pump();
     expect(picker.calls, 1);
-    await tester.tap(find.byType(CircularProgressIndicator));
+    await tester.tap(find.byType(PrismSpinner));
     await tester.pump();
     expect(picker.calls, 1);
 

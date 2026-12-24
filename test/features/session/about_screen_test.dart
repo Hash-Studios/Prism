@@ -1,4 +1,5 @@
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
@@ -452,5 +453,33 @@ void main() {
       expect(analytics.events.where((event) => event.eventName == 'apk_link_shown'), isEmpty);
       expect(find.text(_en.accountRateApp), findsOneWidget);
     });
+
+    testWidgets('tapping Rate opens the Play Store on Android', (tester) async {
+      contributorsLoader = () async => <Contributor>[];
+      await pumpAbout(tester);
+
+      await tester.tap(find.text(_en.accountRateApp));
+      await tester.pump();
+      await tester.pump();
+
+      expect(_launchedUrls, <String>[playStoreUrl]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('tapping Rate opens the App Store and hides the APK row on iOS', (tester) async {
+      contributorsLoader = () async => <Contributor>[];
+      final analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      _mockInstaller(null);
+      await pumpAbout(tester);
+
+      expect(find.text(_en.accountDownloadApk), findsNothing);
+      expect(analytics.events.where((event) => event.eventName == 'apk_link_shown'), isEmpty);
+
+      await tester.tap(find.text(_en.accountRateApp));
+      await tester.pump();
+      await tester.pump();
+
+      expect(_launchedUrls, <String>[appStoreUrl]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 }

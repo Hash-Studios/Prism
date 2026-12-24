@@ -8,6 +8,7 @@ import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,11 @@ int _int(Object? raw, int fallback, {int min = 0, int max = _maxPrice}) {
   if (raw is! num || !raw.isFinite) return fallback;
   final int value = raw.truncate();
   return value < min || value > max ? fallback : value;
+}
+
+int _coinPackInt(Object? raw, int max) {
+  if (raw is! num || !raw.isFinite || raw != raw.truncateToDouble() || raw < 0 || raw > max) return 0;
+  return raw.toInt();
 }
 
 int _photoPrice(Object? raw, int fallback) {
@@ -35,6 +41,34 @@ String _string(Object? raw, String fallback) => raw is String ? raw : fallback;
 
 List<String> _strings(Object? raw, List<String> fallback) =>
     raw is List && raw.every((Object? e) => e is String) ? List<String>.unmodifiable(raw.cast<String>()) : fallback;
+
+/// One coin pack: the store product id and the coins the server grants for it. Mirrors `CoinPackDef` in
+/// functions/src/economy.ts. The server decides the grant; the app only shows these numbers.
+@immutable
+class CoinPackDef {
+  const CoinPackDef({required this.productId, required this.coins, this.bonusPercent = 0});
+
+  final String productId;
+  final int coins;
+  final int bonusPercent;
+
+  static final RegExp _productId = RegExp(r'^[a-z0-9_.]{1,100}$');
+
+  static List<CoinPackDef> listFrom(Object? raw, List<CoinPackDef> fallback) {
+    if (raw is! List) return fallback;
+    final Set<String> seen = <String>{};
+    final List<CoinPackDef> packs = <CoinPackDef>[];
+    for (final Object? entry in raw) {
+      if (entry is! Map) continue;
+      final Object? id = entry['productId'];
+      final int coins = _coinPackInt(entry['coins'], 100000);
+      final int bonusPercent = _coinPackInt(entry['bonusPercent'], 1000);
+      if (id is! String || !_productId.hasMatch(id) || coins < 1 || !seen.add(id)) continue;
+      packs.add(CoinPackDef(productId: id, coins: coins, bonusPercent: bonusPercent));
+    }
+    return List<CoinPackDef>.unmodifiable(packs);
+  }
+}
 
 /// UTC calendar day, `YYYY-MM-DD`. Mirrors `dayKey` in functions/src/economy.ts.
 String economyDayKey(DateTime time) => time.toUtc().toIso8601String().substring(0, 10);
@@ -334,6 +368,7 @@ class EconomyFlags {
     this.dropsEnabled = true,
     this.foundersUntil = '2026-11-30T00:00:00Z',
     this.legacyPricingUntil = '2027-01-31T00:00:00Z',
+    this.creatorWallsEnabled = false,
   });
 
   factory EconomyFlags.fromMap(Map<String, dynamic> m) {
@@ -343,6 +378,7 @@ class EconomyFlags {
       dropsEnabled: _bool(m['dropsEnabled'], d.dropsEnabled),
       foundersUntil: _string(m['foundersUntil'], d.foundersUntil),
       legacyPricingUntil: _string(m['legacyPricingUntil'], d.legacyPricingUntil),
+      creatorWallsEnabled: _bool(m['creatorWallsEnabled'], d.creatorWallsEnabled),
     );
   }
 
@@ -354,6 +390,10 @@ class EconomyFlags {
 
   /// ISO 8601 end of legacy prices for clients that send no `pricingVersion`.
   final String legacyPricingUntil;
+
+  /// Server switch for creator premium walls. While it is off, `setWallPrice` refuses a new price and
+  /// `unlockCreatorWall` refuses a new purchase. Removing a price (price 0) and replaying an existing receipt still work.
+  final bool creatorWallsEnabled;
 
   DateTime? get foundersUntilAt => DateTime.tryParse(foundersUntil)?.toUtc();
 }
@@ -387,6 +427,13 @@ class EconomyConfig {
     this.flags = const EconomyFlags(),
     this.shopPrices = const <String, int>{},
     this.coinEvents = CoinEventSchedule.none,
+    this.creatorWallPrices = defaultCreatorWallPrices,
+    this.coinPacks = const <CoinPackDef>[
+      CoinPackDef(productId: 'prism_coins_100', coins: 100),
+      CoinPackDef(productId: 'prism_coins_300', coins: 330, bonusPercent: 10),
+      CoinPackDef(productId: 'prism_coins_700', coins: 840, bonusPercent: 20),
+      CoinPackDef(productId: 'prism_coins_1600', coins: 2080, bonusPercent: 30),
+    ],
   });
 
   /// Reads a raw `economyConfig/current` doc. Each missing or malformed field falls back to its default.
@@ -412,18 +459,41 @@ class EconomyConfig {
             })
           : defaults.shopPrices,
       coinEvents: CoinEventSchedule.fromConfig(raw),
+      creatorWallPrices: raw['creatorWalls'] is Map
+          ? _creatorWallPrices(toJsonMap(raw['creatorWalls'])['prices'])
+          : defaults.creatorWallPrices,
+      coinPacks: CoinPackDef.listFrom(raw['coinPacks'], defaults.coinPacks),
     );
+  }
+
+  static const List<int> defaultCreatorWallPrices = <int>[20, 40, 75];
+
+  /// 1 to 6 distinct whole prices from 10 to 715, sorted. Anything else is the default list, as on the server.
+  static List<int> _creatorWallPrices(Object? raw) {
+    if (raw is! List || raw.isEmpty || raw.length > 6) return defaultCreatorWallPrices;
+    final List<int> prices = <int>[];
+    for (final Object? value in raw) {
+      if (value is! int || value < 10 || value > 715 || prices.contains(value)) return defaultCreatorWallPrices;
+      prices.add(value);
+    }
+    return List<int>.unmodifiable(prices..sort());
   }
 
   static const EconomyConfig defaults = EconomyConfig();
   static const Set<String> _neverBypassed = <String>{'aiGeneration', 'dropWall', 'dropPack'};
   static const Duration loadBudget = Duration(seconds: 3);
+  static const Duration defaultCacheTtl = Duration(hours: 6);
+  static const String _diskCacheKey = 'current';
 
   /// The loaded config. Defaults until [load] succeeds.
   static EconomyConfig get current => notifier.value;
   static set current(EconomyConfig value) => notifier.value = value;
   static final ValueNotifier<EconomyConfig> notifier = ValueNotifier<EconomyConfig>(defaults);
   static DateTime? _loadedAt;
+  static DurableJsonStore? _diskStore;
+  static DateTime Function() _now = DateTime.now;
+
+  static DurableJsonStore get _store => _diskStore ??= DurableJsonStore('economy_config');
 
   final int version;
   final EconomySpend spend;
@@ -436,6 +506,12 @@ class EconomyConfig {
 
   /// Coin doubler events, from the doc's `events` and `weeklyEvent`.
   final CoinEventSchedule coinEvents;
+
+  /// The prices a creator may put on a wall, from `creatorWalls.prices`.
+  final List<int> creatorWallPrices;
+
+  /// Coin packs for sale. See docs/features/coin-packs.md.
+  final List<CoinPackDef> coinPacks;
 
   Rank rankFor(int xpTotal) {
     RankDef rank = xp.ranks.first;
@@ -450,26 +526,51 @@ class EconomyConfig {
     return Rank(id: rank.id, min: rank.min, next: next, progress: progress);
   }
 
-  /// Applies the cached `economyConfig/current` at once, then the server copy. Each read has [loadBudget]. Any failure
-  /// keeps the config already loaded. [_loadedAt] only moves on a server read.
-  static Future<void> load() async {
-    try {
-      final Map<String, dynamic>? cached = await PerformanceProbe.measure(
-        'startup',
-        'economy_config.load',
-        () => firestoreClient
-            .getById<Map<String, dynamic>>(
-              FirebaseCollections.economyConfig,
-              'current',
-              (data, _) => data,
-              sourceTag: 'economy.config.load',
-              preferCacheFirst: true,
-            )
-            .timeout(loadBudget),
-      );
-      if (cached != null) current = EconomyConfig.fromMap(cached);
-    } catch (error) {
-      logger.w('Economy config cache load failed; trying the server.', tag: 'Economy', error: error);
+  /// Applies the cached `economyConfig/current` at once, then refreshes from the server when stale or forced.
+  /// Persists the server copy and `loadedAtUtc` on disk so cold starts within [cacheTtl] skip the server read.
+  /// Each Firestore read has [loadBudget]. Any failure keeps the config already loaded. [_loadedAt] only moves
+  /// on a confirmed server read (or when restored from a disk cache written by a prior server read).
+  static Future<void> load({bool force = false, Duration cacheTtl = defaultCacheTtl}) async {
+    final DateTime nowUtc = _now().toUtc();
+    bool appliedDiskCache = false;
+    if (!force) {
+      final DateTime? inMemoryAt = _loadedAt;
+      if (inMemoryAt != null && nowUtc.difference(inMemoryAt.toUtc()) < cacheTtl) return;
+      try {
+        final Map<String, Object?>? saved = await _store.read(_diskCacheKey);
+        if (saved != null && saved['config'] is Map) {
+          current = EconomyConfig.fromMap(toJsonMap(saved['config']));
+          appliedDiskCache = true;
+          final Object? rawLoadedAt = saved['loadedAtUtc'];
+          final DateTime? persistedAt = rawLoadedAt is String ? DateTime.tryParse(rawLoadedAt)?.toUtc() : null;
+          if (persistedAt != null && !persistedAt.isAfter(nowUtc) && nowUtc.difference(persistedAt) < cacheTtl) {
+            _loadedAt = persistedAt;
+            return;
+          }
+        }
+      } catch (error) {
+        logger.w('Economy config disk cache read failed; falling back to Firestore.', tag: 'Economy', error: error);
+      }
+    }
+    if (!appliedDiskCache) {
+      try {
+        final Map<String, dynamic>? cached = await PerformanceProbe.measure(
+          'startup',
+          'economy_config.load',
+          () => firestoreClient
+              .getById<Map<String, dynamic>>(
+                FirebaseCollections.economyConfig,
+                'current',
+                (data, _) => data,
+                sourceTag: 'economy.config.load',
+                preferCacheFirst: true,
+              )
+              .timeout(loadBudget),
+        );
+        if (cached != null) current = EconomyConfig.fromMap(cached);
+      } catch (error) {
+        logger.w('Economy config cache load failed; trying the server.', tag: 'Economy', error: error);
+      }
     }
     try {
       final Map<String, dynamic>? confirmed = await PerformanceProbe.measure(
@@ -486,7 +587,16 @@ class EconomyConfig {
       );
       if (confirmed == null) return;
       current = EconomyConfig.fromMap(confirmed);
-      _loadedAt = DateTime.now();
+      final DateTime confirmedAt = _now().toUtc();
+      _loadedAt = confirmedAt;
+      try {
+        await _store.write(_diskCacheKey, <String, Object?>{
+          'loadedAtUtc': confirmedAt.toIso8601String(),
+          'config': toJsonSafe(confirmed),
+        });
+      } catch (error) {
+        logger.w('Economy config disk cache write failed.', tag: 'Economy', error: error);
+      }
     } catch (error) {
       logger.w('Economy config load failed; keeping the current values.', tag: 'Economy', error: error);
     }
@@ -495,13 +605,25 @@ class EconomyConfig {
   /// Loads again when the copy is older than [maxAge] or was never loaded. The Rewards tab calls this on open.
   static Future<void> refreshIfStale({Duration maxAge = const Duration(hours: 1)}) async {
     final DateTime? at = _loadedAt;
-    if (at != null && DateTime.now().difference(at) < maxAge) return;
-    await load();
+    if (at != null && _now().toUtc().difference(at.toUtc()) < maxAge) return;
+    await load(force: true);
+  }
+
+  @visibleForTesting
+  static void setStoreForTest(DurableJsonStore? store) {
+    _diskStore = store;
+  }
+
+  @visibleForTesting
+  static void setClockForTest(DateTime Function()? clock) {
+    _now = clock ?? DateTime.now;
   }
 
   @visibleForTesting
   static void resetForTest() {
     current = defaults;
     _loadedAt = null;
+    _diskStore = null;
+    _now = DateTime.now;
   }
 }

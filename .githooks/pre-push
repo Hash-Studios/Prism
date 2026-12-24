@@ -28,7 +28,7 @@ changed="$(git diff --name-only "$base" HEAD)"
 if grep -qE '^(lib|test|tool)/.*\.dart$|^pubspec\.(yaml|lock)$|^analysis_options\.yaml$' <<<"$changed"; then
   echo "pre-push: Dart changed, running the static gates"
   if [ ! -f lib/firebase_options.dart ]; then
-    echo "pre-push: lib/firebase_options.dart is missing; copy it from the main checkout or stub it (see AGENTS.md)."
+    echo "pre-push: lib/firebase_options.dart is missing; copy it from the main checkout, or run 'make get' to write the stub."
     exit 1
   fi
   make format-check
@@ -50,8 +50,11 @@ if grep -qE '^functions/(src/|package(-lock)?\.json$|tsconfig)' <<<"$changed"; t
   out="$(mktemp -d)"
   trap 'rm -rf "$out"' EXIT
   (cd functions && npx tsc --outDir "$out/functions/lib" && npm run lint)
-  # Preserve the repo layout for tests that read Dart sources beside functions/.
-  ln -s "$REPO_ROOT/lib" "$out/lib"
+  # Preserve the repo layout for tests that read files beside functions/ (lib/, test/fixtures/, assets/,
+  # firestore.rules, firestore.indexes.json) relative to their own directory.
+  for entry in "$REPO_ROOT"/* "$REPO_ROOT"/.[!.]*; do
+    case "$(basename "$entry")" in functions|.git|'.[!.]*') ;; *) ln -s "$entry" "$out/" ;; esac
+  done
   # Native dynamic imports do not use NODE_PATH.
   ln -s "$REPO_ROOT/functions/node_modules" "$out/functions/node_modules"
   (cd functions && PRISM_REPO_ROOT="$REPO_ROOT" NODE_PATH="$REPO_ROOT/functions/node_modules" node --test "$out"/functions/lib/__tests__/*.test.js)

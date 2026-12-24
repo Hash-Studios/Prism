@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
 import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
@@ -13,36 +15,53 @@ import 'package:injectable/injectable.dart';
 class MoodsCubit extends Cubit<List<MoodList>> {
   MoodsCubit(this._repository, {@ignoreParam Future<int?> Function()? iosMajor})
     : _iosMajor = iosMajor ?? deviceIosMajor,
-      super(const <MoodList>[]) {
-    _visibility = _repository.watchVisibilityChanges().listen((_) => unawaited(load()));
-  }
-
-  late final StreamSubscription<void> _visibility;
-
-  @override
-  Future<void> close() async {
-    await _visibility.cancel();
-    return super.close();
-  }
+      super(const <MoodList>[]);
 
   final MoodRepository _repository;
   final Future<int?> Function() _iosMajor;
   int _loadVersion = 0;
 
   /// A failed read keeps the moods that are on screen.
-  Future<void> load() async {
+  Future<void> load({
+    AnalyticsSurfaceValue surface = AnalyticsSurfaceValue.homeWallpaperGrid,
+    String sourceContext = 'home_moods_list_load',
+  }) async {
     final int loadVersion = ++_loadVersion;
+    final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final List<MoodList> moods = await _repository.fetchMoods();
       final int? iosMajor = await _iosMajor();
       if (isClosed || loadVersion != _loadVersion) return;
-      emit(<MoodList>[
+      final List<MoodList> visible = <MoodList>[
         for (final MoodList list in moods)
           if (list.wallIds.isNotEmpty && list.mood.shownOn(iosMajor: iosMajor)) list,
-      ]);
+      ];
+      emit(visible);
+      unawaited(
+        analytics.track(
+          SurfaceContentLoadedEvent(
+            surface: surface,
+            result: visible.isEmpty ? EventResultValue.empty : EventResultValue.success,
+            loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+            sourceContext: sourceContext,
+            itemCount: visible.length,
+          ),
+        ),
+      );
     } catch (error, stackTrace) {
       if (loadVersion != _loadVersion) return;
       logger.w('[MoodsCubit] load failed', error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(
+          SurfaceContentLoadedEvent(
+            surface: surface,
+            result: EventResultValue.failure,
+            loadTimeMs: (stopwatch..stop()).elapsedMilliseconds,
+            sourceContext: sourceContext,
+            reason: AnalyticsReasonValue.error,
+          ),
+        ),
+      );
     }
   }
 }

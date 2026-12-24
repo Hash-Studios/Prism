@@ -91,7 +91,7 @@ Future<PageRouteInfo?> routeForPageLink(
     DeepLinkPageTarget.favourites => const FavouriteWallpaperRoute(),
     DeepLinkPageTarget.downloads => const DownloadRoute(),
     DeepLinkPageTarget.library => LibraryRoute(initialTab: _libraryTab(query['tab'])),
-    DeepLinkPageTarget.folder => FolderRoute(folderId: path['folderId']!),
+    DeepLinkPageTarget.folder => FolderRoute(folderId: path['folderId']!, source: 'link'),
     DeepLinkPageTarget.folderInvite => FolderInviteRoute(code: path['code']!),
     DeepLinkPageTarget.mood => MoodRoute(moodId: path['moodId']!),
     DeepLinkPageTarget.editorsChoice => EditorsChoiceRoute(),
@@ -101,6 +101,7 @@ Future<PageRouteInfo?> routeForPageLink(
     DeepLinkPageTarget.creators => CreatorsRoute(source: 'link'),
     DeepLinkPageTarget.foldersDiscover => FoldersDiscoverRoute(source: 'link'),
     DeepLinkPageTarget.wrapped => PrismWrappedRoute(source: wrappedSourceFrom(intent.source)),
+    DeepLinkPageTarget.place => PlaceRoute(source: intent.source),
     DeepLinkPageTarget.uploadInput => _inputRoute(DeepLinkInputWorkflow.uploadWall),
     DeepLinkPageTarget.editWallInput => _inputRoute(DeepLinkInputWorkflow.editWall),
     DeepLinkPageTarget.review => ReviewRoute(),
@@ -312,7 +313,7 @@ Future<PageRouteInfo?> _relationRoute(
 }
 
 Future<PublicProfileEntity?> _lookupProfile(String identifier) =>
-    getIt<PublicProfileRepository>().watchProfile(identifier).first.timeout(const Duration(seconds: 15));
+    getIt<PublicProfileRepository>().fetchProfile(identifier).timeout(const Duration(seconds: 15));
 
 Future<FeedItemEntity?> _lookupWallpaper({required String wallId, required WallpaperSource source}) async {
   try {

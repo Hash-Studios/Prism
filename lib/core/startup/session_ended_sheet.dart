@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -7,11 +12,31 @@ import 'package:flutter/widgets.dart';
 Future<void> showSessionEndedSheet(BuildContext context, {required VoidCallback onSignedIn}) async {
   StartupModalSlot.shown.value = true;
   StartupModalSlot.markPromptShown();
-  final bool signIn = await showStartupChoiceSheet(
-    context,
-    message: context.l10n.wallpaperSessionEnded,
-    confirmLabel: context.l10n.wallpaperSignIn,
-    dismissLabel: context.l10n.coreNotNow,
-  );
-  if (signIn && context.mounted) googleSignInPopUp(context, onSignedIn);
+  final LifecycleDwellSession dwell = LifecycleDwellSession()
+    ..attach()
+    ..start();
+  unawaited(analytics.track(const SessionEndedShownEvent(guestAllowed: true)));
+  bool? rawChoice;
+  final bool signIn;
+  final int durationMs;
+  try {
+    signIn = await showStartupChoiceSheet(
+      context,
+      routeName: 'session_ended_sheet',
+      message: context.l10n.wallpaperSessionEnded,
+      confirmLabel: context.l10n.wallpaperSignIn,
+      dismissLabel: context.l10n.coreNotNow,
+      onResult: (bool? result) => rawChoice = result,
+    );
+    durationMs = dwell.finish();
+  } finally {
+    dwell.dispose();
+  }
+  final SessionEndedActionValue action = switch (rawChoice) {
+    true => SessionEndedActionValue.reSignIn,
+    false => SessionEndedActionValue.continueGuest,
+    null => SessionEndedActionValue.dismissed,
+  };
+  unawaited(analytics.track(SessionEndedActionEvent(action: action, durationMs: durationMs)));
+  if (signIn && context.mounted) googleSignInPopUp(context, onSignedIn, triggerSource: 'session_ended');
 }

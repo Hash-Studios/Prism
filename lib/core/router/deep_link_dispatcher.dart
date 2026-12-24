@@ -6,6 +6,8 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/auth_navigation_continuation.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
+import 'package:Prism/core/router/deep_link_parser.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
@@ -190,7 +192,11 @@ class DeepLinkDispatcher {
       );
     }
     // Save a referral before sign-in can claim it, even if another target is waiting on onboarding.
-    final Future<DeepLinkRouteResolution>? referral = action is ReferLinkIntent
+    // Warm the HTTP short-link cache in parallel with startup readiness without executing target side effects early.
+    if (action is ShortCodeIntent && loadAction == null) {
+      navigation.prefetchShortCode(action.code);
+    }
+    final Future<DeepLinkRouteResolution>? preResolved = action is ReferLinkIntent
         ? _saveReferral(action, cancellation)
         : null;
     final Future<DeepLinkDispatchResult> result = _tail
@@ -199,7 +205,7 @@ class DeepLinkDispatcher {
             action,
             source: source,
             isRetry: isRetry,
-            resolved: referral,
+            resolved: preResolved,
             cancellation: cancellation,
             loadAction: loadAction,
             receivedTargetType: targetType,
@@ -278,6 +284,7 @@ class DeepLinkDispatcher {
               _ => EventResultValue.failure,
             },
             reason: reason,
+            isRetry: isRetry ? true : null,
           ),
         );
       }
@@ -320,6 +327,7 @@ class DeepLinkDispatcher {
       );
       if (route == null && resolution.isNetwork && action is ShortCodeIntent && !isRetry && onRetryNeeded != null) {
         _deferred.add((action, source));
+        _record(DeepLinkDeferredEvent(targetType: targetType, source: source));
         onRetryNeeded!(action, source);
         final l10n = await loadDeviceAppLocalizations();
         toasts.info(l10n.appLinkRetryWhenOnline);
@@ -329,6 +337,11 @@ class DeepLinkDispatcher {
         if (source == DeepLinkSourceValue.push && action.rawUri.trim().isNotEmpty) {
           final l10n = await loadDeviceAppLocalizations();
           toasts.error(l10n.coreContentNotAvailable);
+        }
+        if (source != DeepLinkSourceValue.push) {
+          // NotFoundPage reports the last recorded path. Record this link, so it cannot report an earlier one.
+          final Uri? failed = Uri.tryParse(action.rawUri);
+          NotFoundPage.recordIncomingPath(failed == null ? null : const DeepLinkParser().transform(failed).path);
         }
         await _navigate(
           source == DeepLinkSourceValue.push ? const NotificationRoute() : const NotFoundRoute(),

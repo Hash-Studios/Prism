@@ -140,7 +140,7 @@ return followChangeRequested(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String identifier)?  started,TResult Function()?  refreshRequested,TResult Function()?  fetchMoreWallsRequested,TResult Function( UserRelationKind kind,  String profileUid)?  relationPageRequested,TResult Function( UserRelationKind kind,  String profileUid)?  relationRefreshRequested,TResult Function( UserRelationKind kind,  String query,  String profileUid)?  relationSearchRequested,TResult Function( UserRelationKind kind)?  relationSearchCleared,TResult Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName)?  followChangeRequested,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String identifier)?  started,TResult Function()?  refreshRequested,TResult Function()?  fetchMoreWallsRequested,TResult Function( UserRelationKind kind,  String profileUid)?  relationPageRequested,TResult Function( UserRelationKind kind,  String profileUid)?  relationRefreshRequested,TResult Function( UserRelationKind kind,  String query,  String profileUid)?  relationSearchRequested,TResult Function( UserRelationKind kind)?  relationSearchCleared,TResult Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName,  String source)?  followChangeRequested,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.identifier);case _RefreshRequested() when refreshRequested != null:
@@ -150,7 +150,7 @@ return relationPageRequested(_that.kind,_that.profileUid);case _RelationRefreshR
 return relationRefreshRequested(_that.kind,_that.profileUid);case _RelationSearchRequested() when relationSearchRequested != null:
 return relationSearchRequested(_that.kind,_that.query,_that.profileUid);case _RelationSearchCleared() when relationSearchCleared != null:
 return relationSearchCleared(_that.kind);case _FollowChangeRequested() when followChangeRequested != null:
-return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName);case _:
+return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName,_that.source);case _:
   return orElse();
 
 }
@@ -168,7 +168,7 @@ return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserE
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String identifier)  started,required TResult Function()  refreshRequested,required TResult Function()  fetchMoreWallsRequested,required TResult Function( UserRelationKind kind,  String profileUid)  relationPageRequested,required TResult Function( UserRelationKind kind,  String profileUid)  relationRefreshRequested,required TResult Function( UserRelationKind kind,  String query,  String profileUid)  relationSearchRequested,required TResult Function( UserRelationKind kind)  relationSearchCleared,required TResult Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName)  followChangeRequested,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String identifier)  started,required TResult Function()  refreshRequested,required TResult Function()  fetchMoreWallsRequested,required TResult Function( UserRelationKind kind,  String profileUid)  relationPageRequested,required TResult Function( UserRelationKind kind,  String profileUid)  relationRefreshRequested,required TResult Function( UserRelationKind kind,  String query,  String profileUid)  relationSearchRequested,required TResult Function( UserRelationKind kind)  relationSearchCleared,required TResult Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName,  String source)  followChangeRequested,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started(_that.identifier);case _RefreshRequested():
@@ -178,7 +178,7 @@ return relationPageRequested(_that.kind,_that.profileUid);case _RelationRefreshR
 return relationRefreshRequested(_that.kind,_that.profileUid);case _RelationSearchRequested():
 return relationSearchRequested(_that.kind,_that.query,_that.profileUid);case _RelationSearchCleared():
 return relationSearchCleared(_that.kind);case _FollowChangeRequested():
-return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName);case _:
+return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName,_that.source);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -195,7 +195,7 @@ return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserE
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String identifier)?  started,TResult? Function()?  refreshRequested,TResult? Function()?  fetchMoreWallsRequested,TResult? Function( UserRelationKind kind,  String profileUid)?  relationPageRequested,TResult? Function( UserRelationKind kind,  String profileUid)?  relationRefreshRequested,TResult? Function( UserRelationKind kind,  String query,  String profileUid)?  relationSearchRequested,TResult? Function( UserRelationKind kind)?  relationSearchCleared,TResult? Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName)?  followChangeRequested,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String identifier)?  started,TResult? Function()?  refreshRequested,TResult? Function()?  fetchMoreWallsRequested,TResult? Function( UserRelationKind kind,  String profileUid)?  relationPageRequested,TResult? Function( UserRelationKind kind,  String profileUid)?  relationRefreshRequested,TResult? Function( UserRelationKind kind,  String query,  String profileUid)?  relationSearchRequested,TResult? Function( UserRelationKind kind)?  relationSearchCleared,TResult? Function( bool follow,  String currentUserId,  String currentUserEmail,  String targetUserId,  String targetUserEmail,  String targetName,  String source)?  followChangeRequested,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.identifier);case _RefreshRequested() when refreshRequested != null:
@@ -205,7 +205,7 @@ return relationPageRequested(_that.kind,_that.profileUid);case _RelationRefreshR
 return relationRefreshRequested(_that.kind,_that.profileUid);case _RelationSearchRequested() when relationSearchRequested != null:
 return relationSearchRequested(_that.kind,_that.query,_that.profileUid);case _RelationSearchCleared() when relationSearchCleared != null:
 return relationSearchCleared(_that.kind);case _FollowChangeRequested() when followChangeRequested != null:
-return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName);case _:
+return followChangeRequested(_that.follow,_that.currentUserId,_that.currentUserEmail,_that.targetUserId,_that.targetUserEmail,_that.targetName,_that.source);case _:
   return null;
 
 }
@@ -619,7 +619,7 @@ as UserRelationKind,
 
 
 class _FollowChangeRequested implements PublicProfileEvent {
-  const _FollowChangeRequested({required this.follow, required this.currentUserId, required this.currentUserEmail, required this.targetUserId, required this.targetUserEmail, this.targetName = ''});
+  const _FollowChangeRequested({required this.follow, required this.currentUserId, required this.currentUserEmail, required this.targetUserId, required this.targetUserEmail, this.targetName = '', this.source = 'public_profile'});
   
 
  final  bool follow;
@@ -628,6 +628,7 @@ class _FollowChangeRequested implements PublicProfileEvent {
  final  String targetUserId;
  final  String targetUserEmail;
 @JsonKey() final  String targetName;
+@JsonKey() final  String source;
 
 /// Create a copy of PublicProfileEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -639,16 +640,16 @@ _$FollowChangeRequestedCopyWith<_FollowChangeRequested> get copyWith => __$Follo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FollowChangeRequested&&(identical(other.follow, follow) || other.follow == follow)&&(identical(other.currentUserId, currentUserId) || other.currentUserId == currentUserId)&&(identical(other.currentUserEmail, currentUserEmail) || other.currentUserEmail == currentUserEmail)&&(identical(other.targetUserId, targetUserId) || other.targetUserId == targetUserId)&&(identical(other.targetUserEmail, targetUserEmail) || other.targetUserEmail == targetUserEmail)&&(identical(other.targetName, targetName) || other.targetName == targetName));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FollowChangeRequested&&(identical(other.follow, follow) || other.follow == follow)&&(identical(other.currentUserId, currentUserId) || other.currentUserId == currentUserId)&&(identical(other.currentUserEmail, currentUserEmail) || other.currentUserEmail == currentUserEmail)&&(identical(other.targetUserId, targetUserId) || other.targetUserId == targetUserId)&&(identical(other.targetUserEmail, targetUserEmail) || other.targetUserEmail == targetUserEmail)&&(identical(other.targetName, targetName) || other.targetName == targetName)&&(identical(other.source, source) || other.source == source));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,follow,currentUserId,currentUserEmail,targetUserId,targetUserEmail,targetName);
+int get hashCode => Object.hash(runtimeType,follow,currentUserId,currentUserEmail,targetUserId,targetUserEmail,targetName,source);
 
 @override
 String toString() {
-  return 'PublicProfileEvent.followChangeRequested(follow: $follow, currentUserId: $currentUserId, currentUserEmail: $currentUserEmail, targetUserId: $targetUserId, targetUserEmail: $targetUserEmail, targetName: $targetName)';
+  return 'PublicProfileEvent.followChangeRequested(follow: $follow, currentUserId: $currentUserId, currentUserEmail: $currentUserEmail, targetUserId: $targetUserId, targetUserEmail: $targetUserEmail, targetName: $targetName, source: $source)';
 }
 
 
@@ -659,7 +660,7 @@ abstract mixin class _$FollowChangeRequestedCopyWith<$Res> implements $PublicPro
   factory _$FollowChangeRequestedCopyWith(_FollowChangeRequested value, $Res Function(_FollowChangeRequested) _then) = __$FollowChangeRequestedCopyWithImpl;
 @useResult
 $Res call({
- bool follow, String currentUserId, String currentUserEmail, String targetUserId, String targetUserEmail, String targetName
+ bool follow, String currentUserId, String currentUserEmail, String targetUserId, String targetUserEmail, String targetName, String source
 });
 
 
@@ -676,7 +677,7 @@ class __$FollowChangeRequestedCopyWithImpl<$Res>
 
 /// Create a copy of PublicProfileEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? follow = null,Object? currentUserId = null,Object? currentUserEmail = null,Object? targetUserId = null,Object? targetUserEmail = null,Object? targetName = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? follow = null,Object? currentUserId = null,Object? currentUserEmail = null,Object? targetUserId = null,Object? targetUserEmail = null,Object? targetName = null,Object? source = null,}) {
   return _then(_FollowChangeRequested(
 follow: null == follow ? _self.follow : follow // ignore: cast_nullable_to_non_nullable
 as bool,currentUserId: null == currentUserId ? _self.currentUserId : currentUserId // ignore: cast_nullable_to_non_nullable
@@ -684,6 +685,7 @@ as String,currentUserEmail: null == currentUserEmail ? _self.currentUserEmail : 
 as String,targetUserId: null == targetUserId ? _self.targetUserId : targetUserId // ignore: cast_nullable_to_non_nullable
 as String,targetUserEmail: null == targetUserEmail ? _self.targetUserEmail : targetUserEmail // ignore: cast_nullable_to_non_nullable
 as String,targetName: null == targetName ? _self.targetName : targetName // ignore: cast_nullable_to_non_nullable
+as String,source: null == source ? _self.source : source // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

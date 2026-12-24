@@ -79,7 +79,7 @@ class CircularMenuButton extends StatelessWidget {
                 ? Padding(
                     key: const ValueKey<bool>(true),
                     padding: const EdgeInsets.all(PrismSpace.xxs),
-                    child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                    child: PrismSpinner(color: fg),
                   )
                 : const SizedBox.shrink(key: ValueKey<bool>(false)),
           ),
@@ -137,7 +137,7 @@ class CircularMenuButton extends StatelessWidget {
           child: AnimatedSwitcher(
             duration: context.motion(PrismDurations.fast),
             child: isLoading
-                ? const CircularProgressIndicator(key: ValueKey<bool>(true), strokeWidth: 2)
+                ? const PrismSpinner(key: ValueKey<bool>(true))
                 : const SizedBox.shrink(key: ValueKey<bool>(false)),
           ),
         ),

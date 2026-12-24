@@ -83,15 +83,7 @@ class XpProgressCard extends StatelessWidget {
                     rankTitle(next.id, context.l10n),
                   ),
             excludeSemantics: true,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              child: LinearProgressIndicator(
-                value: progress.rank.progress,
-                minHeight: 6,
-                color: cs.primary,
-                backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-              ),
-            ),
+            child: PrismProgressBar(value: progress.rank.progress),
           ),
           const SizedBox(height: PrismSpace.sm),
           Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
@@ -208,6 +200,7 @@ class RankInfoChip extends StatelessWidget {
 Future<void> showXpExplanation(BuildContext context, {RankProgress? progress, VoidCallback? onOpenShop}) =>
     showPrismSheet<void>(
       context,
+      routeName: 'xp_explanation_sheet',
       builder: (context) => XpExplanationSheet(progress: progress, onOpenShop: onOpenShop),
     );
 

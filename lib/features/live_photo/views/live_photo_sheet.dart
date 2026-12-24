@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/live_photo/biz/bloc/live_photo_bloc.j.dart';
@@ -35,6 +37,7 @@ Future<void> showLivePhotoSheet(
   Color? tint,
   LivePhotoRepository? repository,
   bool Function()? canExport,
+  RatePromptService? ratePrompt,
 }) async {
   final String owner = app_state.prismUser.id;
   bool allowed(MotionStyle style) =>
@@ -49,6 +52,7 @@ Future<void> showLivePhotoSheet(
       );
   final bool? saved = await showPrismSheet<bool>(
     context,
+    routeName: 'live_photo_sheet',
     builder: (_) => BlocProvider<LivePhotoBloc>(
       create: (_) => LivePhotoBloc(
         repository ?? getIt<LivePhotoRepository>(),
@@ -61,11 +65,19 @@ Future<void> showLivePhotoSheet(
       ),
       child: _LivePhotoAccessWatch(
         canExport: allowed,
-        child: LivePhotoSheet(preview: preview, tint: tint),
+        child: LivePhotoSheet(preview: preview, tint: tint, ratePrompt: ratePrompt),
       ),
     ),
   );
-  if (saved == true && context.mounted) await showLivePhotoGuide(context);
+  if (saved != true || !context.mounted) return;
+  await showLivePhotoGuide(context);
+  if (!context.mounted ||
+      !(ModalRoute.of(context)?.isCurrent ?? true) ||
+      !app_state.prismUser.loggedIn ||
+      app_state.prismUser.id != owner) {
+    return;
+  }
+  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved));
 }
 
 class _LivePhotoAccessWatch extends StatefulWidget {
@@ -120,7 +132,7 @@ class _LivePhotoAccessWatchState extends State<_LivePhotoAccessWatch> with Widge
 
 Future<void> showLivePhotoGuide(BuildContext context) async {
   unawaited(analytics.track(const LivePhotoGuideOpenedEvent()));
-  await showPrismSheet<void>(context, builder: (_) => const LivePhotoGuideSheet());
+  await showPrismSheet<void>(context, routeName: 'live_photo_guide_sheet', builder: (_) => const LivePhotoGuideSheet());
 }
 
 Future<void> _launch(String url) async {
@@ -131,11 +143,55 @@ Future<void> _launch(String url) async {
   }
 }
 
-class LivePhotoSheet extends StatelessWidget {
-  const LivePhotoSheet({super.key, this.preview, this.tint});
+class LivePhotoSheet extends StatefulWidget {
+  const LivePhotoSheet({super.key, this.preview, this.tint, this.ratePrompt});
 
   final ImageProvider? preview;
   final Color? tint;
+  final RatePromptService? ratePrompt;
+
+  @override
+  State<LivePhotoSheet> createState() => _LivePhotoSheetState();
+}
+
+class _LivePhotoSheetState extends State<LivePhotoSheet> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  LivePhotoBloc? _bloc;
+  bool _exported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bloc = context.read<LivePhotoBloc>();
+  }
+
+  @override
+  void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    final LivePhotoBloc? bloc = _bloc;
+    if (bloc != null) {
+      unawaited(
+        analytics.track(
+          LivePhotoSheetSessionEvent(
+            wallId: bloc.wallId,
+            durationMs: durationMs,
+            exported: _exported,
+            style: LivePhotoBloc.styleValue(bloc.state.style),
+            abandoned: !_exported,
+          ),
+        ),
+      );
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,17 +200,21 @@ class LivePhotoSheet extends StatelessWidget {
       listener: (context, state) {
         switch (state.phase) {
           case LivePhotoPhase.saved:
+            _exported = true;
             PrismHaptics.success();
             Navigator.of(context).pop(true);
-          case LivePhotoPhase.refused || LivePhotoPhase.failed:
+          case LivePhotoPhase.refused:
             PrismHaptics.error();
+          case LivePhotoPhase.failed:
+            PrismHaptics.error();
+            unawaited((widget.ratePrompt ?? RatePromptService.instance).recordFailure());
           case LivePhotoPhase.picking || LivePhotoPhase.exporting:
             break;
         }
       },
       builder: (context, state) {
         final AppLocalizations l10n = context.l10n;
-        final Color glow = tint ?? Theme.of(context).colorScheme.primary;
+        final Color glow = widget.tint ?? Theme.of(context).colorScheme.primary;
         return switch (state.phase) {
           LivePhotoPhase.refused => _RefusedBody(
             restricted: (state.outcome as LiveExportRefused?)?.restricted ?? false,
@@ -192,7 +252,7 @@ class LivePhotoSheet extends StatelessWidget {
                   child: Semantics(
                     image: true,
                     label: l10n.livePhotoPreview(liveMotionStyleLabel(l10n, state.style)),
-                    child: LivePhotoPreview(image: preview, style: state.style, tint: glow),
+                    child: LivePhotoPreview(image: widget.preview, style: state.style, tint: glow),
                   ),
                 ),
                 const SizedBox(height: PrismSpace.md),
@@ -274,7 +334,6 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     final String percent = NumberFormat.percentPattern(l10n.localeName).format(state.progress);
     final String status = state.cancelling
         ? l10n.livePhotoCancelling
@@ -292,15 +351,7 @@ class _Progress extends StatelessWidget {
           children: <Widget>[
             Text(status, textAlign: TextAlign.center, style: PrismTextStyles.rowTitle(context)),
             const SizedBox(height: PrismSpace.xs),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              child: LinearProgressIndicator(
-                minHeight: 6,
-                value: state.progress >= 1 || state.cancelling ? null : state.progress,
-                color: scheme.primary,
-                backgroundColor: scheme.onSurface.withValues(alpha: 0.08),
-              ),
-            ),
+            PrismProgressBar(value: state.progress >= 1 || state.cancelling ? null : state.progress),
             const SizedBox(height: PrismSpace.xxs),
             Text(
               l10n.livePhotoProgress(percent),

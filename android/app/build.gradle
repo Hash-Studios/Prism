@@ -23,6 +23,7 @@ android {
 
     buildFeatures {
         buildConfig true
+        resValues true
     }
 
     lint {
@@ -36,6 +37,9 @@ android {
         testInstrumentationRunner 'com.hash.prism.PrismNativeInstrumentation'
         versionCode flutter.versionCode
         versionName flutter.versionName
+        // Meta App Events config comes from Doppler through tool/flutter_with_doppler.py. Empty keeps the SDK unconfigured.
+        resValue 'string', 'facebook_app_id', System.getenv('PRISM_META_APP_ID') ?: ''
+        resValue 'string', 'facebook_client_token', System.getenv('PRISM_META_CLIENT_TOKEN') ?: ''
 
         def targetPlatforms = project.findProperty('target-platform')?.toString()
         def splitPerAbi = project.findProperty('split-per-abi')?.toString()?.toBoolean() ?: false

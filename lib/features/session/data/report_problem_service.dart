@@ -20,6 +20,63 @@ const String supportEmail = 'hash.studios.inc@gmail.com';
 const int reportLogLimit = 300;
 const int _maxLineLength = 400;
 const int _maxStackLines = 6;
+const int _isolateBuildThreshold = 20;
+
+typedef _LogRecordSnapshot = ({
+  int timestampMicros,
+  String levelLabel,
+  String? tag,
+  String message,
+  String? errorText,
+  String? stackText,
+});
+
+typedef _ReportBuildPayload = ({
+  String appVersion,
+  String device,
+  String os,
+  String theme,
+  bool signedIn,
+  int nowMicros,
+  List<_LogRecordSnapshot> records,
+});
+
+String _formatLogSnapshot(_LogRecordSnapshot record) {
+  final StringBuffer out = StringBuffer()
+    ..write(_formatTime(DateTime.fromMicrosecondsSinceEpoch(record.timestampMicros, isUtc: true)))
+    ..write(' ')
+    ..write(record.levelLabel)
+    ..write(record.tag == null ? ' ' : ' [${record.tag}] ')
+    ..write(record.message);
+  if (record.errorText != null) out.write('\n  error: ${record.errorText}');
+  if (record.stackText != null) {
+    final List<String> frames = record.stackText!.split('\n').where((String l) => l.trim().isNotEmpty).toList();
+    for (final String frame in frames.take(_maxStackLines)) {
+      out.write('\n  $frame');
+    }
+  }
+  return out.toString().split('\n').map((String line) => _clip(scrubSensitive(line))).join('\n');
+}
+
+String _buildProblemReportFromPayload(_ReportBuildPayload payload) {
+  final StringBuffer out = StringBuffer()
+    ..writeln('Prism problem report')
+    ..writeln('Created: ${_formatTime(DateTime.fromMicrosecondsSinceEpoch(payload.nowMicros, isUtc: true))}')
+    ..writeln('App: ${payload.appVersion}')
+    ..writeln('Device: ${payload.device}')
+    ..writeln('OS: ${payload.os}')
+    ..writeln('Theme: ${payload.theme}')
+    ..writeln('Signed in: ${payload.signedIn ? 'yes' : 'no'}')
+    ..writeln()
+    ..writeln('Recent logs (${payload.records.length})');
+  if (payload.records.isEmpty) {
+    out.writeln('No logs yet in this session.');
+  }
+  for (final _LogRecordSnapshot record in payload.records) {
+    out.writeln(_formatLogSnapshot(record));
+  }
+  return out.toString();
+}
 
 final RegExp _emailPattern = RegExp(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+');
 final RegExp _bearerPattern = RegExp(r'\b(Bearer|Basic)\s+[A-Za-z0-9._~+/\-]+=*', caseSensitive: false);
@@ -141,6 +198,7 @@ class ProblemReportDraft {
     this.note = '',
     this.screenshot,
     this.diagnostics,
+    this.diagnosticsScrubbed = false,
   });
 
   final ReportTopic topic;
@@ -148,6 +206,9 @@ class ProblemReportDraft {
   final String note;
   final Uint8List? screenshot;
   final String? diagnostics;
+
+  /// True when [diagnostics] was already scrubbed (e.g. produced by [ReportProblemService.buildReport]).
+  final bool diagnosticsScrubbed;
 }
 
 /// The report did not reach Sentry: no connection, monitoring is off in this build, or Sentry dropped it.
@@ -203,7 +264,23 @@ SentryClient _createFeedbackClient(
   return SentryClient(options);
 }
 
-Future<String> _platformDeviceLabel() async {
+String? _cachedPlatformDeviceLabelValue;
+Future<String>? _pendingPlatformDeviceLabel;
+String? _cachedPlatformAppVersionValue;
+Future<String>? _pendingPlatformAppVersion;
+
+Future<String> _platformDeviceLabel() {
+  final String? cached = _cachedPlatformDeviceLabelValue;
+  if (cached != null) return Future<String>.value(cached);
+  return _pendingPlatformDeviceLabel ??= _readPlatformDeviceLabel()
+      .then((String label) {
+        _cachedPlatformDeviceLabelValue = label;
+        return label;
+      })
+      .whenComplete(() => _pendingPlatformDeviceLabel = null);
+}
+
+Future<String> _readPlatformDeviceLabel() async {
   try {
     final DeviceInfoPlugin plugin = DeviceInfoPlugin();
     if (Platform.isAndroid) {
@@ -220,7 +297,18 @@ Future<String> _platformDeviceLabel() async {
   return 'unknown';
 }
 
-Future<String> _platformAppVersion() async {
+Future<String> _platformAppVersion() {
+  final String? cached = _cachedPlatformAppVersionValue;
+  if (cached != null) return Future<String>.value(cached);
+  return _pendingPlatformAppVersion ??= _readPlatformAppVersion()
+      .then((String version) {
+        _cachedPlatformAppVersionValue = version;
+        return version;
+      })
+      .whenComplete(() => _pendingPlatformAppVersion = null);
+}
+
+Future<String> _readPlatformAppVersion() async {
   try {
     final PackageInfo info = await PackageInfo.fromPlatform();
     return '${info.version}+${info.buildNumber}';
@@ -281,25 +369,82 @@ class ReportProblemService {
   final Random _random;
   final Transport? _feedbackTransport;
   final http.Client? _feedbackHttpClient;
+  String? _deviceLabelValue;
+  Future<String>? _deviceLabelPending;
+  String? _lastBuiltReport;
+
+  Future<String> _getDeviceLabel() {
+    final String? cached = _deviceLabelValue;
+    if (cached != null) return Future<String>.value(cached);
+    final Future<String>? pending = _deviceLabelPending;
+    if (pending != null) return pending;
+    final Future<String> next = _readDevice()
+        .then((String label) {
+          _deviceLabelValue = label;
+          return label;
+        })
+        .whenComplete(() => _deviceLabelPending = null);
+    _deviceLabelPending = next;
+    return next;
+  }
 
   /// The report text, with [theme] set to what the user sees, such as `dark`.
   Future<String> buildReport({required String theme}) async {
-    final List<String> parts = await Future.wait(<Future<String>>[_readDevice(), _readAppVersion()]);
-    return buildProblemReport(
-      environment: ReportEnvironment(
+    final List<String> parts = await Future.wait<String>(<Future<String>>[_getDeviceLabel(), _readAppVersion()]);
+    final List<AppLogRecord> allRecords = _readRecords();
+    final List<AppLogRecord> recent = allRecords.length > reportLogLimit
+        ? allRecords.sublist(allRecords.length - reportLogLimit)
+        : allRecords;
+    final DateTime now = _clock();
+    final String report;
+    if (recent.length >= _isolateBuildThreshold) {
+      final _ReportBuildPayload payload = (
         appVersion: parts[1],
         device: parts[0],
         os: _readOs(),
         theme: theme,
         signedIn: app_state.prismUser.loggedIn,
-      ),
-      records: _readRecords(),
-      now: _clock(),
-    );
+        nowMicros: now.toUtc().microsecondsSinceEpoch,
+        records: recent
+            .map(
+              (AppLogRecord r) => (
+                timestampMicros: r.timestamp.toUtc().microsecondsSinceEpoch,
+                levelLabel: r.level.shortLabel,
+                tag: r.tag,
+                message: r.message,
+                errorText: r.error?.toString(),
+                stackText: r.stackTrace?.toString(),
+              ),
+            )
+            .toList(growable: false),
+      );
+      report = await compute(_buildProblemReportFromPayload, payload);
+    } else {
+      report = buildProblemReport(
+        environment: ReportEnvironment(
+          appVersion: parts[1],
+          device: parts[0],
+          os: _readOs(),
+          theme: theme,
+          signedIn: app_state.prismUser.loggedIn,
+        ),
+        records: recent,
+        now: now,
+      );
+    }
+    _lastBuiltReport = report;
+    return report;
   }
 
-  Future<void> share(String report, {required String subject, required String shareText}) {
-    final String safeReport = scrubSensitive(report);
+  Future<void> share(
+    String report, {
+    required String subject,
+    required String shareText,
+    bool alreadyScrubbed = false,
+  }) {
+    final String safeReport = (alreadyScrubbed || identical(report, _lastBuiltReport))
+        ? report
+        : scrubSensitive(report);
     return _shareFile?.call(safeReport) ?? _shareReportFile(safeReport, subject: subject, shareText: shareText);
   }
 
@@ -331,12 +476,14 @@ class ReportProblemService {
       'reference': reference,
     };
     if (draft.diagnostics != null) {
-      tags['device'] = _tagValue(await _readDevice());
+      tags['device'] = _tagValue(await _getDeviceLabel());
       tags['os'] = _tagValue(_readOs());
     }
     final SentryClient client = _createFeedbackClient(config, tags, _feedbackTransport, _feedbackHttpClient);
     final Hint hint = Hint();
-    _addDraftAttachments(hint, draft);
+    final bool diagnosticsAlreadyScrubbed =
+        draft.diagnosticsScrubbed || (draft.diagnostics != null && identical(draft.diagnostics, _lastBuiltReport));
+    _addDraftAttachments(hint, draft, diagnosticsAlreadyScrubbed: diagnosticsAlreadyScrubbed);
     final SentryId id;
     try {
       // No scope: feedback must not inherit the app's native identity, contexts, breadcrumbs, or replay state.
@@ -351,19 +498,16 @@ class ReportProblemService {
   }
 }
 
-void _addDraftAttachments(Hint hint, ProblemReportDraft draft) {
+void _addDraftAttachments(Hint hint, ProblemReportDraft draft, {bool diagnosticsAlreadyScrubbed = false}) {
   final Uint8List? screenshot = draft.screenshot;
   if (screenshot != null) {
     hint.attachments.add(SentryAttachment.fromUint8List(screenshot, 'screenshot.png', contentType: 'image/png'));
   }
   final String? diagnostics = draft.diagnostics;
   if (diagnostics != null) {
+    final String safeDiagnostics = diagnosticsAlreadyScrubbed ? diagnostics : scrubSensitive(diagnostics);
     hint.attachments.add(
-      SentryAttachment.fromIntList(
-        utf8.encode(scrubSensitive(diagnostics)),
-        'prism-problem-report.txt',
-        contentType: 'text/plain',
-      ),
+      SentryAttachment.fromIntList(utf8.encode(safeDiagnostics), 'prism-problem-report.txt', contentType: 'text/plain'),
     );
   }
 }

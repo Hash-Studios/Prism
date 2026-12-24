@@ -202,4 +202,25 @@ void main() {
     expect(signInPrompts, 1);
     expect(copies, 0);
   });
+
+  testWidgets('copying the link reports the same source for the tap and the result', (tester) async {
+    signIn();
+    SharePrismScreen.createLinkForTesting = (_) async => 'https://prismwalls.com/s/abc';
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await pumpPage(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byTooltip('Copy link'));
+    await tester.pump();
+
+    expect(
+      analytics.events
+          .where((e) => e.eventName.startsWith('invite_share'))
+          .map((e) => e.toWireParameters()['source_context']),
+      <String>['share_prism_copy', 'share_prism_copy'],
+    );
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

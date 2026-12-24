@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/usecase/usecase.dart';
@@ -28,7 +30,7 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
     @ignoreParam SessionRepository? sessionRepository,
   }) : super(TrendingState.initial()) {
     on<_Started>(_onStarted);
-    on<_RefreshRequested>((event, emit) => _load(emit));
+    on<_RefreshRequested>((event, emit) => _load(emit, forceRefresh: true, sourceContext: 'trending_refresh'));
     on<_StartupRetryRequested>((event, emit) async {
       if (event.requestId != _latestRequestId ||
           event.generation != _startupGeneration ||
@@ -37,7 +39,7 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
         return;
       }
       _startupRetryAttempted = true;
-      await _load(emit);
+      await _load(emit, sourceContext: 'trending_startup_retry');
     });
     on<_BlockedCreatorsChanged>(_onBlockedCreatorsChanged);
     _blocked = _userBlockRepository.blockedCreators;
@@ -122,7 +124,7 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
         return;
       }
       _blockRecoveryDuringLoad = false;
-      if (state.status != LoadStatus.initial) await _load(emit);
+      if (state.status != LoadStatus.initial) await _load(emit, sourceContext: 'trending_block_list_reload');
       return;
     }
     if (known.uids.isEmpty) return;
@@ -144,6 +146,7 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
 
   /// Paints the saved walls at once when none are on screen, then loads the fresh list behind them.
   Future<void> _onStarted(_Started event, Emitter<TrendingState> emit) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
     final request = _beginRequest();
     final Future<TrendingFetch> fresh = _fetchTrendingUseCase(const NoParams())..ignore();
     if (state.walls.isEmpty) {
@@ -157,22 +160,64 @@ class TrendingBloc extends Bloc<TrendingEvent, TrendingState> {
       }
     }
     if (emit.isDone || !_ownsRequest(request)) return;
-    return _load(emit, pending: fresh, request: request);
+    return _load(emit, pending: fresh, request: request, stopwatch: stopwatch, sourceContext: 'trending_initial');
   }
 
   /// Keeps the walls on screen while a refresh runs, and when it fails. [pending] is a fetch already under way.
-  Future<void> _load(Emitter<TrendingState> emit, {Future<TrendingFetch>? pending, _TrendingRequest? request}) async {
+  Future<void> _load(
+    Emitter<TrendingState> emit, {
+    Future<TrendingFetch>? pending,
+    _TrendingRequest? request,
+    bool forceRefresh = false,
+    Stopwatch? stopwatch,
+    String? sourceContext,
+  }) async {
+    final Stopwatch activeWatch = stopwatch ?? (Stopwatch()..start());
     final active = request ?? _beginRequest();
     emit(state.copyWith(status: LoadStatus.loading, failure: null));
-    final result = await (pending ?? _fetchTrendingUseCase(const NoParams()));
+    final result = await (pending ?? _fetchTrendingUseCase(const NoParams(), forceRefresh: forceRefresh));
+    final int loadMs = (activeWatch..stop()).elapsedMilliseconds;
     if (emit.isDone || !_ownsRequest(active)) return;
+    final String resolvedSourceContext = sourceContext ?? (forceRefresh ? 'trending_refresh' : 'trending_initial');
     result.result.fold(
-      onSuccess: (walls) => emit(state.copyWith(status: LoadStatus.success, walls: _withoutBlocked(walls))),
-      onFailure: (failure) => emit(state.copyWith(status: LoadStatus.failure, failure: failure)),
+      onSuccess: (walls) {
+        final List<PrismWallpaper> visible = _withoutBlocked(walls);
+        emit(state.copyWith(status: LoadStatus.success, walls: visible));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.homeTrendingGrid,
+              result: visible.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: resolvedSourceContext,
+              itemCount: visible.length,
+              fromCache: result.fromCache,
+              isStale: result.isStale,
+              provider: 'prism',
+            ),
+          ),
+        );
+      },
+      onFailure: (failure) {
+        emit(state.copyWith(status: LoadStatus.failure, failure: failure));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: AnalyticsSurfaceValue.homeTrendingGrid,
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: resolvedSourceContext,
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+              provider: 'prism',
+            ),
+          ),
+        );
+      },
     );
     if (_blockRecoveryDuringLoad) {
       _blockRecoveryDuringLoad = false;
-      await _load(emit);
+      await _load(emit, sourceContext: 'trending_block_list_reload');
     }
     final ready = result.retryAfterInitialization;
     if (ready == null || _startupRetryAttempted) return;

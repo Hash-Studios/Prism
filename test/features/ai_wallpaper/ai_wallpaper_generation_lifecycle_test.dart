@@ -1286,11 +1286,20 @@ void main() {
   }
 
   testWidgets('a variation of an unlinked history wall does not credit the remix seed', (tester) async {
+    final analytics = _RecordingAnalytics();
+    AnalyticsRuntime.instance = analytics;
     expect(await refineWithSeed(tester, _record()), <String?>[null]);
+    final started = analytics.events.whereType<AiGenerateStartedEvent>().single;
+    expect(started.isRemix, isFalse);
+    // The form still has its own style. The variation uses its parent's.
+    expect(started.style, AiStylePreset.nature.apiValue);
   });
 
   testWidgets('a variation of a result linked to the seed keeps the credit', (tester) async {
+    final analytics = _RecordingAnalytics();
+    AnalyticsRuntime.instance = analytics;
     expect(await refineWithSeed(tester, _record().copyWith(remixOf: 'orig_1')), <String?>['orig_1']);
+    expect(analytics.events.whereType<AiGenerateStartedEvent>().single.isRemix, isTrue);
   });
 
   testWidgets('successful variation completing after disposal is not rolled back', (tester) async {
@@ -1576,6 +1585,8 @@ void main() {
   });
 
   testWidgets('a session change during activity startup cancels activity without starting generation', (tester) async {
+    final analytics = _RecordingAnalytics();
+    AnalyticsRuntime.instance = analytics;
     final PrismLiveActivityHostApi originalApi = LiveActivityChannel.api;
     final bool Function() originalPlatformCheck = LiveActivityChannel.isSupportedPlatform;
     addTearDown(() {
@@ -1604,10 +1615,47 @@ void main() {
     expect(repository.requests, isEmpty);
     expect(api.calls, <String>['cancel:delayed-activity']);
     expect(refunds, 0);
+    expect(analytics.events.whereType<AiGenerateFailedEvent>(), isEmpty);
     expect(tester.takeException(), isNull);
   });
 
+  for (final stage in <String>['connectivity', 'reserve']) {
+    testWidgets('an account change during $stage sends no abort event to the new account', (tester) async {
+      final analytics = _RecordingAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      final online = Completer<bool>();
+      final charge = Completer<dynamic>();
+      int checks = 0;
+      final repository = _FakeAiGenerationRepository(_record(), generation: () async => _record());
+      await setUpPage(
+        tester,
+        (name, parameters) => charge.future,
+        repository: repository,
+        connectivity: _FakeConnectivityService(
+          check: () => stage == 'connectivity' && ++checks > 1 ? online.future : Future<bool>.value(true),
+        ),
+      );
+      await tester.ensureVisible(find.text('Generate'));
+      await tester.tap(find.text('Generate'));
+      await tester.pump();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      online.complete(true);
+      charge.complete(coinReply('spendCoins'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1400));
+
+      expect(repository.requests, isEmpty);
+      expect(analytics.events.whereType<AiGenerateFailedEvent>(), isEmpty);
+
+      await getIt<SettingsLocalDataSource>().delete('pendingAiRefunds');
+      await tester.pump(const Duration(seconds: 31));
+    });
+  }
+
   testWidgets('disposal during activity startup cancels activity and rolls back reservation', (tester) async {
+    final analytics = _RecordingAnalytics();
+    AnalyticsRuntime.instance = analytics;
     final PrismLiveActivityHostApi originalApi = LiveActivityChannel.api;
     final bool Function() originalPlatformCheck = LiveActivityChannel.isSupportedPlatform;
     addTearDown(() {
@@ -1636,6 +1684,7 @@ void main() {
     expect(repository.requests, isEmpty);
     expect(api.calls, <String>['cancel:delayed-activity']);
     expect(refunds, 1);
+    expect(analytics.events.whereType<AiGenerateFailedEvent>().single.stage, 'pre_generate');
     expect(tester.takeException(), isNull);
   });
 

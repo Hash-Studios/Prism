@@ -25,6 +25,7 @@ class ModerationCard extends StatefulWidget {
     required this.onReject,
     this.onToggleReserve,
     this.reserved = false,
+    this.approved,
     this.moderation,
     this.details,
     this.liveData,
@@ -48,6 +49,10 @@ class ModerationCard extends StatefulWidget {
   final Future<void> Function()? onToggleReserve;
   final bool reserved;
 
+  /// Optional externally controlled approved state (for optimistic scheduled-release patches).
+  /// When null, the card manages its own [_isApproved] state after [onApprove] completes.
+  final bool? approved;
+
   /// The server check. Null when the wall was not checked yet.
   final WallModeration? moderation;
   final Widget? details;
@@ -62,6 +67,8 @@ class _ModerationCardState extends State<ModerationCard> {
   String? _approvalError;
   Future<void> Function()? _approvalAction;
   bool _isReserving = false;
+
+  bool get _effectiveApproved => widget.approved ?? _isApproved;
 
   bool get _liveApprovalBlocked {
     final Map<String, dynamic>? data = widget.liveData;
@@ -88,7 +95,7 @@ class _ModerationCardState extends State<ModerationCard> {
   Future<void> _approveAndPick() => _runApproval(widget.onApproveAndPick!);
 
   Future<void> _runApproval(Future<void> Function() action) async {
-    if (_isApproving || _isApproved || _liveApprovalBlocked) return;
+    if (_isApproving || _effectiveApproved || _liveApprovalBlocked) return;
     _approvalAction = action;
     setState(() {
       _isApproving = true;
@@ -96,7 +103,7 @@ class _ModerationCardState extends State<ModerationCard> {
     });
     try {
       await action();
-      if (mounted) setState(() => _isApproved = true);
+      if (mounted && widget.approved == null) setState(() => _isApproved = true);
     } catch (error, stackTrace) {
       logger.e('Admin approval failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
       if (mounted) {
@@ -115,7 +122,8 @@ class _ModerationCardState extends State<ModerationCard> {
     final VoidCallback? openFull = widget.fullUrl.isEmpty
         ? null
         : () => FullScreenImageView.show(context, widget.fullUrl);
-    final bool locked = _isApproving || _isApproved;
+    final bool approved = _effectiveApproved;
+    final bool locked = _isApproving || approved;
     final Map<String, dynamic>? liveData = widget.liveData;
     final LiveReviewState? live = liveData == null ? null : liveReviewStateOf(liveData);
     final WallLive? wallLive = live == LiveReviewState.ready
@@ -251,7 +259,7 @@ class _ModerationCardState extends State<ModerationCard> {
                         onPressed: locked || _liveApprovalBlocked ? null : _approveAndPick,
                       ),
                     PrismButton(
-                      label: _isApproved ? context.l10n.adminApproved : context.l10n.adminApprove,
+                      label: approved ? context.l10n.adminApproved : context.l10n.adminApprove,
                       size: PrismButtonSize.compact,
                       loading: _isApproving,
                       onPressed: locked || _liveApprovalBlocked ? null : _approve,

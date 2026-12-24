@@ -70,7 +70,7 @@ export const topicPages: Record<TopicPage["slug"], TopicPage> = {
     navLabel: "Open-source app",
     title: `Open-Source Wallpaper App for Android | ${APP_NAME}`,
     description:
-      "Prism is a wallpaper app for Android with its code on GitHub under the BSD 3-Clause licence. Free on Google Play, with an optional Pro subscription.",
+      "Prism is a wallpaper app for Android with its code on GitHub under the BSD 3-Clause licence. Free on Google Play and the App Store, with optional Pro.",
   },
 };
 

@@ -231,6 +231,8 @@ function setup(t, { firestoreStatus = null } = {}) {
     reads: [],
     otherFetches: [],
     previewCalls: [],
+    previewAccepts: [],
+    previewWebp: false,
     previewStatus: 200,
     pending: [],
     firestoreStatus,
@@ -239,20 +241,32 @@ function setup(t, { firestoreStatus = null } = {}) {
   };
   const cache = new FakeCache();
 
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith(FIRESTORE_PREFIX)) {
       state.reads.push(url);
       if (state.firestoreGate) await state.firestoreGate;
       if (state.firestoreStatus) return new Response('', { status: state.firestoreStatus });
       if (state.invalidFirestoreJson) return new Response('{', { status: 200 });
-      const path = url.slice(FIRESTORE_PREFIX.length).split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      const parsed = new URL(url);
+      const rawPath = `${parsed.origin}${parsed.pathname}`.slice(FIRESTORE_PREFIX.length);
+      const path = rawPath.split('/').map((segment) => decodeURIComponent(segment)).join('/');
       if (!Object.hasOwn(state.docs, path)) return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      return Response.json({ fields: encodeFields(state.docs[path]) });
+      const mask = parsed.searchParams.getAll('mask.fieldPaths');
+      const doc = state.docs[path];
+      const filtered = mask.length > 0
+        ? Object.fromEntries(Object.entries(doc).filter(([key]) => mask.includes(key)))
+        : doc;
+      return Response.json({ fields: encodeFields(filtered) });
     }
     if (url.startsWith(PREVIEW_PREFIX)) {
+      const accept = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('accept');
       state.previewCalls.push(url);
+      state.previewAccepts.push(accept);
       if (state.previewStatus !== 200) return new Response('Not found', { status: state.previewStatus });
+      if (state.previewWebp && accept?.includes('image/webp')) {
+        return new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46]), { status: 200, headers: { 'content-type': 'image/webp' } });
+      }
       return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
     }
     state.otherFetches.push(url);
@@ -1477,4 +1491,199 @@ test('catalog OG falls back ephemerally when the screenshot returns null', async
   assert.equal(shot.count(), 1);
   await h.flush();
   assert.equal(h.cache.entries.size, 0);
+});
+
+test('catalog HTML links external immutable content-hashed CSS with ETag and 304 support', async (t) => {
+  const h = setup(t);
+  const page = await h.get('/wallpaper/W1');
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(html, /<style>/);
+  const match = html.match(/<link rel="stylesheet" href="(\/api\/catalog\/style\.[a-f0-9]{16}\.css)">/);
+  assert.ok(match, 'catalog HTML should link external hashed stylesheet');
+
+  const cssPath = match[1];
+  const css = await h.get(cssPath);
+  const cssBody = await css.text();
+  assert.equal(css.status, 200);
+  assert.equal(css.headers.get('content-type'), 'text/css; charset=utf-8');
+  assert.equal(css.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.equal(css.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(Number(css.headers.get('content-length')), Buffer.byteLength(cssBody));
+  const etag = css.headers.get('etag');
+  assert.match(etag ?? '', /^W\/"[a-f0-9]{16}"$/);
+  assert.ok(cssBody.includes('.wall-layout'));
+
+  const notModified = await h.get(cssPath, DESKTOP_UA, { 'if-none-match': etag });
+  assert.equal(notModified.status, 304);
+  assert.equal(await notModified.text(), '');
+  assert.equal(notModified.headers.get('etag'), etag);
+  assert.equal(notModified.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+
+  const head = await worker.fetch(new Request(`https://prismwalls.com${cssPath}`, { method: 'HEAD' }), h.env, { waitUntil() {} });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal(head.headers.get('etag'), etag);
+
+  // Older rollover hash still serves CSS without immutable caching so cached HTML never renders unstyled.
+  const rollover = await h.get('/api/catalog/style.0000000000000000.css');
+  assert.equal(rollover.status, 200);
+  assert.equal(rollover.headers.get('cache-control'), 'public, max-age=300');
+  assert.equal(await rollover.text(), cssBody);
+});
+
+test('catalog cached HTML, sitemaps, previews and OG cards emit weak ETags and answer 304 on revalidation', async (t) => {
+  const clock = stubClock(t);
+  const h = setup(t);
+  enableCatalogOg(h);
+  const shot = mockCatalogScreenshot({ delay: 0 });
+  t.after(shot.restore);
+
+  for (const path of ['/wallpaper/W1', '/sitemaps/walls-1.xml', '/api/catalog/preview/W1.jpg', '/og/wall/W1.jpg']) {
+    const first = await h.get(path);
+    assert.equal(first.status, 200, path);
+    const body = new Uint8Array(await first.arrayBuffer());
+    await h.flush();
+    const etag = first.headers.get('etag');
+    assert.match(etag ?? '', /^W\/"[a-f0-9]{24}"$/, path);
+    assert.equal(Number(first.headers.get('content-length')), body.byteLength, path);
+
+    const readsBefore = h.state.reads.length;
+    const revalidated = await h.get(path, DESKTOP_UA, { 'if-none-match': etag });
+    assert.equal(revalidated.status, 304, path);
+    assert.equal((await revalidated.arrayBuffer()).byteLength, 0, path);
+    assert.equal(revalidated.headers.get('etag'), etag, path);
+    assert.match(revalidated.headers.get('cache-control') ?? '', /^public, max-age=/, path);
+    assert.equal(h.state.reads.length, readsBefore, `${path} 304 should come from edge cache`);
+
+    // Strong-quoted match per RFC 9110 weak comparison and multi-tag list.
+    const strongTag = etag.slice(2);
+    const multiMatch = await h.get(path, DESKTOP_UA, { 'if-none-match': `"other", ${strongTag}` });
+    assert.equal(multiMatch.status, 304, `${path} multi-tag`);
+
+    const mismatch = await h.get(path, DESKTOP_UA, { 'if-none-match': 'W/"000000000000000000000000"' });
+    assert.equal(mismatch.status, 200, `${path} mismatch`);
+    await mismatch.arrayBuffer();
+  }
+
+  // Stale-while-revalidate 304 still kicks off background refresh.
+  const wallEtag = (await h.get('/wallpaper/W1')).headers.get('etag');
+  clock.advance(700);
+  const readsBeforeStale = h.state.reads.length;
+  const stale304 = await h.get('/wallpaper/W1', DESKTOP_UA, { 'if-none-match': wallEtag });
+  assert.equal(stale304.status, 304);
+  await h.flush();
+  assert.ok(h.state.reads.length > readsBeforeStale, 'stale 304 should still trigger background refresh');
+});
+
+test('catalog preview negotiates Accept: image/webp safely with Vary and isolated cache keys', async (t) => {
+  const h = setup(t);
+  h.state.previewWebp = true;
+
+  const webp = await h.get('/api/catalog/preview/W1.jpg', DESKTOP_UA, { accept: 'image/webp,image/*,*/*;q=0.8' });
+  assert.equal(webp.status, 200);
+  assert.equal(webp.headers.get('content-type'), 'image/webp');
+  assert.equal(webp.headers.get('vary'), 'Accept');
+  assert.deepEqual([...new Uint8Array(await webp.arrayBuffer())], [0x52, 0x49, 0x46, 0x46]);
+  await h.flush();
+  assert.equal(h.state.previewAccepts[0], 'image/webp, image/jpeg');
+
+  // A JPEG-only client must NOT get the cached WebP variant.
+  const jpeg = await h.get('/api/catalog/preview/W1.jpg', DESKTOP_UA, { accept: 'image/jpeg,*/*' });
+  assert.equal(jpeg.status, 200);
+  assert.equal(jpeg.headers.get('content-type'), 'image/jpeg');
+  assert.equal(jpeg.headers.get('vary'), 'Accept');
+  assert.deepEqual([...new Uint8Array(await jpeg.arrayBuffer())], [1, 2, 3]);
+  await h.flush();
+  assert.equal(h.state.previewCalls.length, 2);
+
+  // Subsequent hits for each variant come from their isolated cache keys.
+  const webpHit = await h.get('/api/catalog/preview/W1.jpg', DESKTOP_UA, { accept: 'image/webp' });
+  const jpegHit = await h.get('/api/catalog/preview/W1.jpg', DESKTOP_UA, { accept: 'image/jpeg' });
+  assert.equal(webpHit.headers.get('content-type'), 'image/webp');
+  assert.equal(jpegHit.headers.get('content-type'), 'image/jpeg');
+  assert.equal(h.state.previewCalls.length, 2);
+
+  // 304 on preview preserves Vary: Accept.
+  const webp304 = await h.get('/api/catalog/preview/W1.jpg', DESKTOP_UA, {
+    accept: 'image/webp',
+    'if-none-match': webpHit.headers.get('etag'),
+  });
+  assert.equal(webp304.status, 304);
+  assert.equal(webp304.headers.get('vary'), 'Accept');
+});
+
+test('agent endpoints cache in edge cache, emit ETags/304, and send Firestore mask.fieldPaths excluding blur', async (t) => {
+  const h = setup(t);
+  h.state.docs['webWalls/W1'].blur = 'data:image/jpeg;base64,' + 'A'.repeat(2048);
+
+  // Static metadata endpoints: 1h cache + 24h SWR + ETag + 304.
+  for (const path of ['/openapi.json', '/api/v1/pricing', '/.well-known/agent-card.json', '/.well-known/api-catalog']) {
+    const first = await h.get(path);
+    assert.equal(first.status, 200, path);
+    assert.equal(first.headers.get('cache-control'), 'public, max-age=3600, stale-while-revalidate=86400', path);
+    const etag = first.headers.get('etag');
+    assert.match(etag ?? '', /^W\/"[a-f0-9]{16}"$/, path);
+    await first.text();
+
+    const revalidated = await h.get(path, DESKTOP_UA, { 'if-none-match': etag });
+    assert.equal(revalidated.status, 304, path);
+    assert.equal(await revalidated.text(), '', path);
+    assert.equal(revalidated.headers.get('etag'), etag, path);
+  }
+
+  // Dynamic catalog endpoints: mask.fieldPaths excludes blur, edge-cached with ETag/304.
+  const list = await h.get('/api/v1/wallpapers');
+  assert.equal(list.status, 200);
+  assert.equal(list.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=3600');
+  const listEtag = list.headers.get('etag');
+  assert.match(listEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
+  const listBody = await list.json();
+  assert.equal(listBody.data[0].id, 'W1');
+  await h.flush();
+
+  const wallListRead = h.state.reads.find((u) => new URL(u).pathname.endsWith('/webWalls/W1'));
+  assert.ok(wallListRead, 'expected webWalls/W1 read');
+  const wallListMask = new URL(wallListRead).searchParams.getAll('mask.fieldPaths');
+  assert.ok(wallListMask.includes('state') && wallListMask.includes('title'));
+  assert.ok(!wallListMask.includes('blur'), 'mask.fieldPaths must exclude blur');
+  assert.ok(!wallListMask.includes('desktop'), 'list read mask.fieldPaths should exclude detail-only desktop field');
+
+  const readsAfterList = h.state.reads.length;
+  const listCached = await h.get('/api/v1/wallpapers?utm_source=ignored');
+  assert.equal(listCached.status, 200);
+  assert.equal(h.state.reads.length, readsAfterList, 'second list read should hit caches.default');
+  await listCached.text();
+
+  const list304 = await h.get('/api/v1/wallpapers', DESKTOP_UA, { 'if-none-match': listEtag });
+  assert.equal(list304.status, 304);
+  assert.equal(await list304.text(), '');
+  assert.equal(h.state.reads.length, readsAfterList);
+
+  const detail = await h.get('/api/v1/wallpapers/W1');
+  assert.equal(detail.status, 200);
+  const detailEtag = detail.headers.get('etag');
+  await detail.json();
+  await h.flush();
+  const wallDetailReads = h.state.reads.filter((u) => new URL(u).pathname.endsWith('/webWalls/W1'));
+  const detailMask = new URL(wallDetailReads.at(-1)).searchParams.getAll('mask.fieldPaths');
+  assert.ok(detailMask.includes('description') && detailMask.includes('desktop'));
+  assert.ok(!detailMask.includes('blur'));
+
+  const readsAfterDetail = h.state.reads.length;
+  const detail304 = await h.get('/api/v1/wallpapers/W1', DESKTOP_UA, { 'if-none-match': detailEtag });
+  assert.equal(detail304.status, 304);
+  assert.equal(h.state.reads.length, readsAfterDetail);
+
+  const cats = await h.get('/api/v1/categories');
+  assert.equal(cats.status, 200);
+  const catsEtag = cats.headers.get('etag');
+  assert.deepEqual((await cats.json()).data, [{ slug: 'nature', name: 'Nature', count: 30 }]);
+  await h.flush();
+  const catsRead = h.state.reads.at(-1);
+  assert.deepEqual(new URL(catsRead).searchParams.getAll('mask.fieldPaths'), ['categories']);
+  const readsAfterCats = h.state.reads.length;
+  const cats304 = await h.get('/api/v1/categories', DESKTOP_UA, { 'if-none-match': catsEtag });
+  assert.equal(cats304.status, 304);
+  assert.equal(h.state.reads.length, readsAfterCats);
 });

@@ -1,4 +1,6 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/interest_category_tile.dart';
@@ -6,6 +8,7 @@ import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_fade_m
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_frame.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_load_failure.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_skip_button.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -21,12 +24,16 @@ class F1InterestsPage extends StatelessWidget {
     return BlocConsumer<OnboardingV2Bloc, OnboardingV2State>(
       listenWhen: (prev, curr) => prev.starterPackData.creators.isEmpty && curr.starterPackData.creators.isNotEmpty,
       listener: (context, state) {
+        if (LowDataMode.enabled.value) return;
         for (final creator in state.starterPackData.creators) {
           if (creator.photoUrl.isNotEmpty) {
-            precacheImage(CachedNetworkImageProvider(creator.photoUrl), context);
+            precacheImage(
+              CachedNetworkImageProvider(creator.photoUrl, cacheManager: PrismImageCache.instance),
+              context,
+            );
           }
           for (final url in creator.previewUrls) {
-            precacheImage(CachedNetworkImageProvider(url), context);
+            precacheImage(CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance), context);
           }
         }
       },
@@ -47,12 +54,7 @@ class F1InterestsPage extends StatelessWidget {
                   height: OnboardingLayout.tilesHeight * sy,
                   child: available.isEmpty
                       ? (state.loadStatus == LoadStatus.loading || state.loadStatus == LoadStatus.initial)
-                            ? const Center(
-                                child: SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                ),
-                              )
+                            ? const Center(child: PrismSpinner(size: 18, color: Colors.white))
                             : OnboardingLoadFailure(
                                 message: context.l10n.onboardingLoadCategoriesFailed,
                                 onRetry: () =>

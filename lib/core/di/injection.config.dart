@@ -60,6 +60,11 @@ import '../../features/creator_directory/data/creator_directory_repository_impl.
     as _i1049;
 import '../../features/creator_directory/domain/creator_directory_repository.dart'
     as _i612;
+import '../../features/creator_fund/biz/bloc/creator_fund_bloc.j.dart' as _i424;
+import '../../features/creator_fund/data/creator_fund_repository_impl.dart'
+    as _i707;
+import '../../features/creator_fund/domain/creator_fund_repository.dart'
+    as _i916;
 import '../../features/creator_stats/biz/bloc/creator_stats_bloc.j.dart'
     as _i1061;
 import '../../features/creator_stats/data/creator_stats_repository_impl.dart'
@@ -195,6 +200,7 @@ import '../../features/pexels_feed/data/repositories/pexels_wallpaper_repository
     as _i914;
 import '../../features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart'
     as _i312;
+import '../../features/place/data/place_repository.dart' as _i452;
 import '../../features/prism_feed/biz/bloc/latest_feed_bloc.j.dart' as _i462;
 import '../../features/prism_feed/data/prism_wall_search.dart' as _i289;
 import '../../features/prism_feed/data/repositories/prism_wallpaper_repository_impl.dart'
@@ -394,6 +400,11 @@ _i174.GetIt initGetIt(
   gh.lazySingleton<_i721.StartupRepository>(
     () => _i152.StartupRepositoryImpl(),
   );
+  gh.lazySingleton<_i491.ConnectivityService>(
+    () => _i491.InternetConnectivityService(
+      gh<_i973.InternetConnectionChecker>(),
+    ),
+  );
   gh.lazySingleton<_i640.FavoritesLocalDataSource>(
     () => _i640.FavoritesLocalDataSource(gh<_i496.LocalStore>()),
   );
@@ -416,6 +427,9 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i652.PaletteRepository>(
     () => _i446.PaletteRepositoryImpl(),
+  );
+  gh.lazySingleton<_i916.CreatorFundRepository>(
+    () => _i707.CreatorFundRepositoryImpl(),
   );
   gh.lazySingleton<_i366.NotificationsRepository>(
     () => _i1017.NotificationsRepositoryImpl(
@@ -501,6 +515,9 @@ _i174.GetIt initGetIt(
       gh<_i349.FirestoreClient>(),
     ),
   );
+  gh.factory<_i424.CreatorFundBloc>(
+    () => _i424.CreatorFundBloc(gh<_i916.CreatorFundRepository>()),
+  );
   gh.factory<_i638.WallpaperPositionBloc>(
     () => _i638.WallpaperPositionBloc(gh<_i307.WallpaperPositionRepository>()),
   );
@@ -548,11 +565,6 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i121.WallpaperHistoryStore>(
     () => _i121.WallpaperHistoryStore(gh<_i1073.SettingsLocalDataSource>()),
-  );
-  gh.lazySingleton<_i491.ConnectivityService>(
-    () => _i491.InternetConnectivityService(
-      gh<_i973.InternetConnectionChecker>(),
-    ),
   );
   gh.lazySingleton<_i731.TasteSignalStore>(
     () => _i731.TasteSignalStore(gh<_i1073.SettingsLocalDataSource>()),
@@ -618,6 +630,9 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i520.DesktopSubmissionRepository>(
     () => _i520.DesktopSubmissionRepository(gh<_i349.FirestoreClient>()),
+  );
+  gh.lazySingleton<_i452.PlaceRepository>(
+    () => _i452.PlaceRepository(gh<_i349.FirestoreClient>()),
   );
   gh.lazySingleton<_i375.WallCommentsRepository>(
     () => _i375.WallCommentsRepository(gh<_i349.FirestoreClient>()),
@@ -962,6 +977,11 @@ _i174.GetIt initGetIt(
   gh.lazySingleton<_i406.SetFavouritePinUseCase>(
     () => _i406.SetFavouritePinUseCase(gh<_i643.FavouriteWallsRepository>()),
   );
+  gh.lazySingleton<_i406.RestoreFavouriteWallsUseCase>(
+    () => _i406.RestoreFavouriteWallsUseCase(
+      gh<_i643.FavouriteWallsRepository>(),
+    ),
+  );
   gh.lazySingleton<_i563.AutoRotateRepository>(
     () => _i948.AutoRotateRepositoryImpl(
       gh<_i1073.SettingsLocalDataSource>(),
@@ -1019,20 +1039,21 @@ _i174.GetIt initGetIt(
       gh<_i489.WallOfTheDayRepository>(),
     ),
   );
-  gh.lazySingleton<_i386.MoodRepository>(
-    () => _i544.MoodRepositoryImpl(
-      gh<_i349.FirestoreClient>(),
-      gh<_i112.UserBlockRepository>(),
-      gh<_i1073.SettingsLocalDataSource>(),
-      gh<_i567.PersonalizedFeedRepository>(),
-    ),
-  );
   gh.factory<_i782.FavouriteWallsBloc>(
     () => _i782.FavouriteWallsBloc(
       gh<_i406.FetchFavouriteWallsUseCase>(),
       gh<_i406.ToggleFavouriteWallUseCase>(),
       gh<_i406.ClearFavouriteWallsUseCase>(),
       gh<_i406.SetFavouritePinUseCase>(),
+      restoreFavouriteWallsUseCase: gh<_i406.RestoreFavouriteWallsUseCase>(),
+    ),
+  );
+  gh.lazySingleton<_i386.MoodRepository>(
+    () => _i544.MoodRepositoryImpl(
+      gh<_i349.FirestoreClient>(),
+      gh<_i112.UserBlockRepository>(),
+      gh<_i1073.SettingsLocalDataSource>(),
+      gh<_i567.PersonalizedFeedRepository>(),
     ),
   );
   gh.factory<_i408.AutoRotateBloc>(

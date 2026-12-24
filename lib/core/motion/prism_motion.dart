@@ -1,3 +1,4 @@
+import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 /// Shared animation durations. Pick the shortest one that still reads.
@@ -45,6 +46,17 @@ abstract final class PrismCurves {
 
   /// A small overshoot for playful pops (badges, success ticks). Use sparingly.
   static const Curve pop = Cubic(.34, 1.56, .64, 1);
+}
+
+/// Material 3 Expressive springs. Run them with [SpringSimulation]; they have no duration.
+// ignore: avoid_classes_with_only_static_members
+abstract final class PrismSprings {
+  /// Small things that spring back to rest with a slight overshoot: press release.
+  static final SpringDescription expressiveSpatialFast = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 800,
+    ratio: 0.6,
+  );
 }
 
 /// Eases [animation] with [PrismCurves.enter] going in and [PrismCurves.exitReverse] coming out. It owns the

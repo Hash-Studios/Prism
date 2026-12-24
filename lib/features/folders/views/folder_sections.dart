@@ -235,15 +235,32 @@ class _ReorderSheet extends StatefulWidget {
 }
 
 class _ReorderSheetState extends State<_ReorderSheet> {
-  late List<FolderSection> _sections = widget.folder.sections;
+  late final FoldersBloc _bloc = widget.host.read<FoldersBloc>();
+  late List<FolderSection> _sections = _bloc.state.folder(widget.folder.id)?.sections ?? widget.folder.sections;
+  int _pendingReorders = 0;
 
-  void _onReorder(int oldIndex, int target) {
+  Future<void> _onReorder(int oldIndex, int target) async {
     if (target == oldIndex) return;
     PrismHaptics.selection();
     final FolderSection moved = _sections[oldIndex];
+    final AppLocalizations l10n = context.l10n;
     setState(() => _sections = moveEntry(_sections, oldIndex, target));
-    if (widget.host.mounted) {
-      unawaited(organizeFolder(widget.host, widget.folder.id, SectionMoved(id: moved.id, toIndex: target)));
+    _pendingReorders++;
+    final bool ok = await _bloc.run(
+      (id) => FoldersEvent.organizeRequested(
+        folderId: widget.folder.id,
+        edit: SectionMoved(id: moved.id, toIndex: target),
+        operationId: id,
+      ),
+    );
+    _pendingReorders--;
+    if (!ok) toasts.error(l10n.foldersUpdateFailed);
+    if (!mounted) return;
+    if (!ok || _pendingReorders == 0) {
+      final List<FolderSection>? authoritative = _bloc.state.folder(widget.folder.id)?.sections;
+      if (authoritative != null) {
+        setState(() => _sections = authoritative);
+      }
     }
   }
 
@@ -251,10 +268,8 @@ class _ReorderSheetState extends State<_ReorderSheet> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
     final ColorScheme cs = Theme.of(context).colorScheme;
-    final List<FavouriteWallEntity> walls =
-        widget.host.read<FoldersBloc>().state.items[widget.folder.id] ?? const <FavouriteWallEntity>[];
-    final Map<String, String> sectionOf =
-        widget.host.read<FoldersBloc>().state.itemSections[widget.folder.id] ?? const <String, String>{};
+    final List<FavouriteWallEntity> walls = _bloc.state.items[widget.folder.id] ?? const <FavouriteWallEntity>[];
+    final Map<String, String> sectionOf = _bloc.state.itemSections[widget.folder.id] ?? const <String, String>{};
     final Map<String, FolderGroup> groups = <String, FolderGroup>{
       for (final FolderGroup group in folderGroups(_sections, walls, sectionOf)) group.key: group,
     };
@@ -266,7 +281,7 @@ class _ReorderSheetState extends State<_ReorderSheet> {
         buildDefaultDragHandles: false,
         padding: const EdgeInsets.symmetric(horizontal: PrismSpace.md),
         itemCount: _sections.length,
-        onReorderItem: _onReorder,
+        onReorderItem: (oldIndex, target) => unawaited(_onReorder(oldIndex, target)),
         itemBuilder: (context, index) {
           final FolderSection section = _sections[index];
           final FolderGroup? group = groups[section.id];

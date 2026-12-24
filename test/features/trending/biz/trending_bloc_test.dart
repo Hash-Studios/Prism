@@ -105,7 +105,9 @@ void main() {
     expect(bloc.state.status, LoadStatus.failure);
     expect(bloc.state.failure, isA<ServerFailure>());
 
-    when(() => fetch(any())).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[_wall('a')]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[_wall('a')]));
     bloc.add(const TrendingEvent.refreshRequested());
     await settle();
 
@@ -119,7 +121,7 @@ void main() {
     await settle();
 
     final Completer<TrendingFetch> pending = Completer<TrendingFetch>();
-    when(() => fetch(any())).thenAnswer((_) => pending.future);
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) => pending.future);
     bloc.add(const TrendingEvent.refreshRequested());
     await settle();
 
@@ -139,7 +141,9 @@ void main() {
     bloc.add(const TrendingEvent.started());
     await settle();
 
-    when(() => fetch(any())).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[_wall('new')]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => TrendingFetch.success(<PrismWallpaper>[_wall('new')]));
     bloc.add(const TrendingEvent.refreshRequested());
     await settle();
     first.complete(TrendingFetch.success(<PrismWallpaper>[_wall('old')]));

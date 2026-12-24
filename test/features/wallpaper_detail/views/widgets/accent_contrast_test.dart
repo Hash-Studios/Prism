@@ -1,4 +1,5 @@
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
+import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/accent_contrast.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
@@ -32,13 +33,13 @@ void main() {
     expect(tester.widget<Text>(find.text('Save')).style?.color, onColor(midGrey));
 
     await pumpPill(tester, loading: true);
-    expect(tester.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).color, onColor(midGrey));
+    expect(tester.widget<PrismSpinner>(find.byType(PrismSpinner)).color, onColor(midGrey));
   });
 
   testWidgets('PrimaryActionPill keeps its width while the spinner replaces the label', (tester) async {
     await pumpPill(tester, loading: false);
     final Size idle = tester.getSize(find.byType(PrimaryActionPill));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(PrismSpinner), findsNothing);
 
     await pumpPill(tester, loading: true);
     expect(tester.getSize(find.byType(PrimaryActionPill)), idle);

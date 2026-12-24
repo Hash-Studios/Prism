@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ConfigFirestore extends Fake implements FirestoreClient {
@@ -95,5 +98,43 @@ void main() {
 
     expect(EconomyConfig.current.version, 4);
     expect(firestore.serverReads, 2);
+  });
+
+  test('cold start skips server read when persisted disk cache is within TTL, and bypasses on force: true', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('economy_config_ttl_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    DateTime now = DateTime.utc(2026, 12, 11, 10);
+    DurableJsonStore newStore() => DurableJsonStore('economy_config', directory: dir);
+
+    EconomyConfig.setStoreForTest(newStore());
+    EconomyConfig.setClockForTest(() => now);
+    await EconomyConfig.load();
+    expect(EconomyConfig.current.version, 4);
+    expect(firestore.serverReads, 1);
+
+    // Simulate cold start 2 hours later (within 6h TTL).
+    EconomyConfig.resetForTest();
+    now = now.add(const Duration(hours: 2));
+    EconomyConfig.setStoreForTest(newStore());
+    EconomyConfig.setClockForTest(() => now);
+
+    await EconomyConfig.load();
+    expect(EconomyConfig.current.version, 4);
+    expect(firestore.serverReads, 1, reason: 'fresh disk cache should skip server read on cold start');
+    expect(firestore.cacheReads, 1, reason: 'fresh disk cache should also skip Firestore cache read');
+
+    // Explicit force: true bypasses the fresh disk cache and hits the server.
+    await EconomyConfig.load(force: true);
+    expect(firestore.serverReads, 2);
+
+    // Simulate cold start 7 hours later (past 6h TTL).
+    EconomyConfig.resetForTest();
+    now = now.add(const Duration(hours: 7));
+    EconomyConfig.setStoreForTest(newStore());
+    EconomyConfig.setClockForTest(() => now);
+
+    await EconomyConfig.load();
+    expect(EconomyConfig.current.version, 4);
+    expect(firestore.serverReads, 3, reason: 'expired disk cache should refresh from server');
   });
 }

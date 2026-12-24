@@ -16,6 +16,7 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/covered_dwell.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/profile_user_fixture.dart';
 import 'wrapped_fixture.dart';
@@ -249,5 +250,20 @@ void main() {
     expect(find.byType(PrismWrappedPage), findsNothing);
     expect(analytics.events.whereType<WrappedNotEligibleEvent>(), hasLength(1));
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('time under a sheet counts for neither the story nor its slide', (tester) async {
+    app_state.prismUser = profileUser(id: 'heavy');
+    final Stopwatch total = Stopwatch()..start();
+    await open(tester, <String, WrappedYear?>{'heavy': fixtureWrappedYear()});
+    final int covered = await coverWithSheet(tester, find.byType(WrappedStory));
+    await tester.pumpWidget(const SizedBox());
+    final int slide = analytics.events.whereType<WrappedSlideDwellEvent>().single.durationMs;
+    expectDwellExcludes(slide, coveredMs: covered, total: total);
+    final int? story = analytics.events
+        .whereType<WrappedActionEvent>()
+        .singleWhere((e) => e.action == 'abandoned')
+        .durationMs;
+    expectDwellExcludes(story, coveredMs: covered, total: total);
   });
 }
