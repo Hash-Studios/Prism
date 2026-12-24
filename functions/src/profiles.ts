@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
-import {db, CALLABLE_REGIONS, REGION} from "./common";
+import {db, CALLABLE_REGIONS, US_REGION} from "./common";
 import {removeAllFolderFollows, removeOwnerPublicFolders} from "./publicFolders";
 import {CREATOR_DIRECTORY} from "./creatorDirectory";
 
@@ -106,7 +106,7 @@ export async function syncPublicProfile(uid: string): Promise<boolean> {
 }
 
 export const projectUserProfile = onDocumentWritten(
-  {document: "usersv2/{uid}", region: REGION, retry: true, maxInstances: 2},
+  {document: "usersv2/{uid}", region: US_REGION, retry: true, maxInstances: 2},
   async (event) => {
     const shouldCleanFolders = await syncPublicProfile(event.params.uid);
     if (shouldCleanFolders) {

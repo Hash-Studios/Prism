@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
-import {db, REGION, str} from "./common";
+import {db, REGION, str, US_REGION} from "./common";
 import {isPreviewUrl} from "./pushGallery";
 import {isSectionId, publicFolderName, publicFolderSections, type PublicSection} from "./publicFolders";
 import {DISCOVER_WEB_PAGE, FOLDER_TRENDING, FOLDER_TRENDING_DOC} from "./folderSignals";
@@ -679,7 +679,7 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
 }
 
 export const buildWebCatalog = onSchedule(
-  {schedule: "20 */2 * * *", timeZone: "UTC", region: REGION, retryCount: 1, memory: "1GiB", timeoutSeconds: 1800,
+  {schedule: "20 */2 * * *", timeZone: "UTC", region: US_REGION, retryCount: 1, memory: "1GiB", timeoutSeconds: 1800,
     secrets: r2Secrets},
   async () => {
     await rebuildWebCatalog();

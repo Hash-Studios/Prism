@@ -182,7 +182,9 @@ A new index can take minutes to build. Check `firebase firestore:indexes` shows 
 query it take traffic. `make functions-deploy` does not deploy `firestore:rules`, on purpose (step 6).
 
 Always `--non-interactive` on a hand-run `firebase deploy`, and never `--force`, so a deploy cannot delete a
-function or an index. After: `firebase functions:list` shows every export, `firebase functions:log --lines 60`
+function or an index. One exception: a function that changed region. `make deploy-drift` shows the old copy as `live only`
+with the reason `master runs it in <region>`, also when the new copy is already live (a half-done move). Follow "Move a function to another region" in
+`docs/features/backend-deploy.md` until that row is gone, before `make functions-deploy`. After: `firebase functions:list` shows every export, `firebase functions:log --lines 60`
 shows no new errors.
 
 ### 5. Data migrations (dry run, then human-approved apply)

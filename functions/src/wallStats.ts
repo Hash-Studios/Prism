@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from "node:util";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
-import {db, REGION, CALLABLE_REGIONS, utcDateString} from "./common";
+import {db, US_REGION, CALLABLE_REGIONS, utcDateString} from "./common";
 import {
   bumpDaily,
   normalizeId,
@@ -158,7 +158,7 @@ export function isPrismFavourite(pathId: string, data: admin.firestore.DocumentD
 export const onFavouriteWritten = onDocumentWritten(
   {
     document: "usersv2/{uid}/images/{wallId}",
-    region: REGION,
+    region: US_REGION,
     retry: true,
   },
   async (event) => {

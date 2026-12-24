@@ -4,7 +4,7 @@ import {randomUUID} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
-import {db, REGION, str} from "./common";
+import {db, str, US_REGION} from "./common";
 import {activeOwner, addHistory, atOrAfter, canonicalWall, count, hash, History, incarnation, METRICS,
   readWallIdentities, IdentityCapacityError} from "./creatorStatsHistory";
 import {normalizeId} from "./viewStats";
@@ -368,10 +368,10 @@ export async function processCreatorStatsDailyQueue(now?: number, clock: () => n
 }
 
 export const processCreatorStatsDailyQueueScheduled = onSchedule({schedule: "every 1 minutes", timeZone: "UTC",
-  region: REGION, timeoutSeconds: 540, retryCount: 0}, async () => processCreatorStatsDailyQueue());
+  region: US_REGION, timeoutSeconds: 540, retryCount: 0}, async () => processCreatorStatsDailyQueue());
 
 export const onCreatorStatsDailyWritten = onDocumentWritten(
-  {document: "wallpaper_stats_daily/{dayId}", region: REGION, retry: true},
+  {document: "wallpaper_stats_daily/{dayId}", region: US_REGION, retry: true},
   async (event) => {
     if (event.data?.after.exists) await enqueueCreatorStatsDaily(event.data.after);
   },
