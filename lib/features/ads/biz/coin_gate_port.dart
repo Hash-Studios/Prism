@@ -188,18 +188,15 @@ class AppCoinGatePort implements CoinGatePort {
       }
       if (watched != null && (watched.changed || watched.unknownOutcomeTransactionId.isEmpty)) return watched;
     }
-    if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
     for (Duration waited = Duration.zero; waited < _pendingRewardWait; waited += _pendingRewardPoll) {
       // A slow check must not stretch the round. It goes on in the background and the next round joins it.
       final Future<void> round = Future<void>.delayed(_pendingRewardPoll);
-      final Future<bool> check = CoinsService.instance.reconcileRewardedSession();
+      bool checked = false;
+      final Future<void> check = CoinsService.instance.reconcileRewardedSession().then((_) => checked = true);
       await Future.any(<Future<void>>[check, round]);
-      // The check stores the settled session just before it adds the coins. Do not go on with the old balance.
-      if (CoinsService.instance.rewardSessionSettled(sessionId)) {
-        await check.timeout(const Duration(seconds: 1), onTimeout: () => false);
-      }
       if (!stillWaiting()) return pending;
-      if (CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
+      // The check stores the settled session before it adds the coins, so only a finished check counts.
+      if (checked && CoinsService.instance.rewardSessionSettled(sessionId)) return _confirmedReward(sessionId);
       await round;
       if (!stillWaiting()) return pending;
     }

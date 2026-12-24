@@ -627,6 +627,9 @@ void main() {
   test('a price that rose while the ad was confirmed asks again before it charges', () async {
     port.balance = 0;
     port.awardAmount = 20;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
     int price = 10;
     final List<CoinGatePrompt> seen = <CoinGatePrompt>[];
     final List<int> agreedPrices = <int>[];
@@ -662,6 +665,7 @@ void main() {
     );
     expect(seen.map((prompt) => prompt.cost), <int>[10, 15]);
     expect(agreedPrices, <int>[15]);
+    expect(port.log, contains('await:session-1'));
     expect(result, CoinGateResult.performed);
   });
 

@@ -882,11 +882,19 @@ void main() {
     port.awaitPendingReward(pending, isActive: () => true).then((value) => result = value);
     await tester.pump(const Duration(seconds: 1));
     expect(CoinsService.instance.rewardSessionSettled('session-late'), isTrue);
-    await tester.pump(const Duration(seconds: 2));
+    // Already settled when this wait starts: it must not trust the marker either.
+    CoinMutationResult? second;
+    port.awaitPendingReward(pending, isActive: () => true).then((value) => second = value);
+    for (int i = 0; i < 9; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
     expect(result, isNull, reason: 'the coins are not in the balance yet');
+    expect(second, isNull, reason: 'the coins are not in the balance yet');
+    expect(CoinsService.instance.balanceNotifier.value, isNot(120));
     settings.release.complete();
     await tester.pump();
     await tester.pump();
+    expect(second?.currentBalance, 120);
     expect(result?.changed, isTrue);
     expect(result?.currentBalance, 120);
     await tester.pump(const Duration(seconds: 3));
