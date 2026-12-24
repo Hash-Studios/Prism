@@ -28,6 +28,6 @@
 2. Deploy the purchase, delivery, refund, eligibility, public catalog, preview, creator stats and account deletion functions together.
 3. Deploy the Cloudflare Worker before enabling sales. The phone preview route reads `webWalls/{id}` before it serves a cached image. A priced wall is not `live` there, so the route returns 404 with `no-store` and deletes the cached copy.
 4. Release the app and allow time for adoption. Older clients cannot show the unlock flow.
-5. Enable `flags.creatorWallsEnabled`, then `creator_premium_walls_enabled`. Both are necessary. With the server switch off, `setWallPrice` and new purchases return `creator_wall_disabled`.
+5. Enable `flags.creatorWallsEnabled`, then `creator_premium_walls_enabled`. Both are necessary. With the server switch off, a new price and a new purchase return `creator_wall_disabled`. An owner can still remove a price.
 
 Builds before 3.36.0 do not know `creator_locked`. They show a priced wall as a normal wall, and download, set and edit fail with a generic error. No coins move. Check the share of users on 3.36.0 or later before step 5.
