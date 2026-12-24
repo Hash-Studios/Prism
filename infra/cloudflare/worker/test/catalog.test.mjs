@@ -9,6 +9,7 @@ const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
 const IPADOS_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
 const FIRESTORE_PREFIX = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
+const BATCH_GET_URL = FIRESTORE_PREFIX.replace(/\/$/, ':batchGet');
 const PREVIEW_PREFIX = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview';
 const THUMB = 'https://img.prismwalls.com/previews/aaa.img';
 
@@ -229,6 +230,7 @@ function setup(t, { firestoreStatus = null } = {}) {
   const state = {
     docs: seedDocs(),
     reads: [],
+    batchMasks: [],
     otherFetches: [],
     previewCalls: [],
     previewAccepts: [],
@@ -240,9 +242,21 @@ function setup(t, { firestoreStatus = null } = {}) {
     invalidFirestoreJson: false,
   };
   const cache = new FakeCache();
+  const maskedFields = (path, mask) => encodeFields(mask.length > 0
+    ? Object.fromEntries(Object.entries(state.docs[path]).filter(([key]) => mask.includes(key)))
+    : state.docs[path]);
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url === BATCH_GET_URL && init?.method === 'POST') {
+      state.reads.push(url);
+      const { documents, mask } = JSON.parse(init.body);
+      state.batchMasks.push(mask.fieldPaths);
+      return Response.json(documents.map((name) => {
+        const path = name.split('/documents/')[1];
+        return Object.hasOwn(state.docs, path) ? { found: { name, fields: maskedFields(path, mask.fieldPaths) } } : { missing: name };
+      }));
+    }
     if (url.startsWith(FIRESTORE_PREFIX)) {
       state.reads.push(url);
       if (state.firestoreGate) await state.firestoreGate;
@@ -252,12 +266,7 @@ function setup(t, { firestoreStatus = null } = {}) {
       const rawPath = `${parsed.origin}${parsed.pathname}`.slice(FIRESTORE_PREFIX.length);
       const path = rawPath.split('/').map((segment) => decodeURIComponent(segment)).join('/');
       if (!Object.hasOwn(state.docs, path)) return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      const mask = parsed.searchParams.getAll('mask.fieldPaths');
-      const doc = state.docs[path];
-      const filtered = mask.length > 0
-        ? Object.fromEntries(Object.entries(doc).filter(([key]) => mask.includes(key)))
-        : doc;
-      return Response.json({ fields: encodeFields(filtered) });
+      return Response.json({ fields: maskedFields(path, parsed.searchParams.getAll('mask.fieldPaths')) });
     }
     if (url.startsWith(PREVIEW_PREFIX)) {
       const accept = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('accept');
@@ -1635,16 +1644,15 @@ test('agent endpoints cache in edge cache, emit ETags/304, and send Firestore ma
   // Dynamic catalog endpoints: mask.fieldPaths excludes blur, edge-cached with ETag/304.
   const list = await h.get('/api/v1/wallpapers');
   assert.equal(list.status, 200);
-  assert.equal(list.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=3600');
+  assert.equal(list.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=240');
   const listEtag = list.headers.get('etag');
   assert.match(listEtag ?? '', /^W\/"[a-f0-9]{24}"$/);
   const listBody = await list.json();
   assert.equal(listBody.data[0].id, 'W1');
   await h.flush();
 
-  const wallListRead = h.state.reads.find((u) => new URL(u).pathname.endsWith('/webWalls/W1'));
-  assert.ok(wallListRead, 'expected webWalls/W1 read');
-  const wallListMask = new URL(wallListRead).searchParams.getAll('mask.fieldPaths');
+  assert.equal(h.state.batchMasks.length, 1, 'expected one webWalls batch read');
+  const [wallListMask] = h.state.batchMasks;
   assert.ok(wallListMask.includes('state') && wallListMask.includes('title'));
   assert.ok(!wallListMask.includes('blur'), 'mask.fieldPaths must exclude blur');
   assert.ok(!wallListMask.includes('desktop'), 'list read mask.fieldPaths should exclude detail-only desktop field');

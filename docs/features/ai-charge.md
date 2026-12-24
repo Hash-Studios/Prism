@@ -29,5 +29,5 @@
 
 ## Test trick
 
-- `sh tool/cloudflare-worker-check.sh` runs the worker, catalog and desktop tests.
+- `sh tool/cloudflare-worker-check.sh` runs the worker, catalog, desktop and agent tests.
 - Smoke after deploy: `curl -s https://prismwalls.com/api/ai/charges/spend_test_00000001` returns `{"status":"not_started"}`.

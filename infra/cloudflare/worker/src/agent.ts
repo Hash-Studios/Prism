@@ -61,11 +61,13 @@ const PRICING = {
 };
 
 const MAX_BATCH = 10;
+// The projection's share id shape, minus the __name__ ids Firestore reserves.
+const LIST_WALL_ID = /^(?!__.*__$)[A-Za-z0-9_-]{1,200}$/;
 const STATIC_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
-const CATALOG_FRESH_SECONDS = 300;
-const CATALOG_STALE_SECONDS = 3600;
-const CATALOG_CACHE_CONTROL = `public, max-age=${CATALOG_FRESH_SECONDS}, stale-while-revalidate=${CATALOG_STALE_SECONDS}`;
-const AGENT_STORED_AT = 'x-agent-stored-at';
+// Fresh plus stale is the longest a reply can be used after its Firestore read started: 5 minutes.
+const CATALOG_FRESH_SECONDS = 60;
+const CATALOG_STALE_SECONDS = 240;
+const AGENT_READ_AT = 'x-agent-read-at';
 const WALL_LIST_FIELDS = ['state', 'title', 'category', 'categorySlug', 'tags', 'width', 'height', 'creator', 'thumb'] as const;
 const WALL_DETAIL_FIELDS = [
   'state', 'title', 'description', 'category', 'categorySlug', 'tags', 'colors',
@@ -178,11 +180,14 @@ async function listWallpapers(url: URL, env: AgentEnv) {
 async function listWallpapersParsed({ pageNumber, query, key }: ParsedListQuery, env: AgentEnv) {
   const page = await readDoc<PageDoc>(env, `webPages/${key}`, LIST_PAGE_FIELDS);
   if (!page) return { data: [], page: pageNumber, pages: 0, total: 0 };
-  const rows = await Promise.all((page.items ?? []).map(async (item) => {
-    const wall = await readDoc<Wall>(env, `webWalls/${item.id}`, WALL_LIST_FIELDS);
+  // Firestore refuses the whole batch for one invalid document name, so an unusable id is dropped here.
+  const pageItems = (page.items ?? []).filter((item) => LIST_WALL_ID.test(item?.id ?? ''));
+  const walls = await readListWalls(env, pageItems.map((item) => item.id));
+  const rows = pageItems.map((item) => {
+    const wall = walls.get(item.id) ?? null;
     if (!isPublicWall(wall)) return null;
     return { ...publicWall(item.id, wall, false), thumb: wall.state === 'gated' ? undefined : wall.thumb ?? item.thumb, url: `${SITE}/wallpaper/${encodeURIComponent(item.id)}` };
-  }));
+  });
   let items = rows.filter((item): item is NonNullable<typeof item> => item != null);
   if (query) {
     items = items.filter((item) => `${item.title} ${(item.tags ?? []).join(' ')} ${item.category ?? ''}`.toLowerCase().includes(query));
@@ -250,6 +255,44 @@ async function readDoc<T>(env: AgentEnv, path: string, fieldPaths?: readonly str
   } catch (error) {
     throw new AgentReadError(`Invalid Firestore document: ${error}`);
   }
+}
+
+interface BatchGetEntry {
+  found?: { name: string; fields?: Record<string, FirestoreValue> };
+  missing?: string;
+}
+
+// One request for the whole page: a Worker request gets 6 connections, so a fetch per wall queues past its own timeout.
+async function readListWalls(env: AgentEnv, ids: string[]): Promise<Map<string, Wall>> {
+  const walls = new Map<string, Wall>();
+  if (ids.length === 0) return walls;
+  if (!env.FIREBASE_PROJECT_ID) throw new AgentReadError('FIREBASE_PROJECT_ID is not configured');
+  const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const prefix = `${root}/webWalls/`;
+  const documents = ids.map((id) => `${prefix}${id}`);
+  let entries: BatchGetEntry[];
+  try {
+    const response = await fetch(`${origin}/v1/${root}:batchGet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ documents, mask: { fieldPaths: WALL_LIST_FIELDS } }),
+      signal: AbortSignal.timeout(4000),
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`Firestore returned ${response.status}`);
+    entries = await response.json() as BatchGetEntry[];
+  } catch (error) {
+    throw new AgentReadError(`${error}`);
+  }
+  const unanswered = new Set(documents);
+  for (const { found, missing } of entries) {
+    unanswered.delete(found?.name ?? missing ?? '');
+    if (found) walls.set(found.name.slice(prefix.length), decodeFields(found.fields ?? {}) as Wall);
+  }
+  // A 200 batch can stop early or end in an error entry. That is an outage, not missing walls.
+  if (unanswered.size > 0) throw new AgentReadError(`Firestore left out ${unanswered.size} of ${documents.length} walls`);
+  return walls;
 }
 
 type FirestoreValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null; timestampValue?: string; arrayValue?: { values?: FirestoreValue[] }; mapValue?: { fields?: Record<string, FirestoreValue> } };
@@ -436,28 +479,31 @@ function staticJson(request: Request, body: object, extraHeaders: Record<string,
   return new Response(cached.text, { status: 200, headers });
 }
 
-async function prepareAgentResponse(response: Response): Promise<Response> {
+async function readAgentResponse(produce: () => Promise<Response>): Promise<Response> {
+  // Taken before the read: a wall withdrawn while the read runs must not get extra time.
+  const readAt = Date.now();
+  const response = await produce();
   if (response.status !== 200) return response;
   const bytes = new Uint8Array(await response.arrayBuffer());
   const headers = new Headers(response.headers);
   headers.set('etag', await computeWeakEtag(bytes));
   headers.set('content-length', `${bytes.byteLength}`);
-  headers.set('cache-control', CATALOG_CACHE_CONTROL);
+  headers.set(AGENT_READ_AT, `${readAt}`);
   return new Response(bytes, { status: 200, headers });
 }
 
 function agentStorable(response: Response): Response {
   const headers = new Headers(response.headers);
-  headers.set(AGENT_STORED_AT, `${Date.now()}`);
   headers.set('cache-control', `public, max-age=${CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS}`);
   return new Response(response.body, { status: response.status, headers });
 }
 
 function agentForClient(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
-  const storedAt = Number(headers.get(AGENT_STORED_AT));
-  const age = Number.isFinite(storedAt) && storedAt > 0 ? Math.max(0, Math.floor((Date.now() - storedAt) / 1000)) : 0;
-  headers.delete(AGENT_STORED_AT);
+  const age = Math.max(0, Math.floor((Date.now() - Number(headers.get(AGENT_READ_AT))) / 1000));
+  headers.delete(AGENT_READ_AT);
+  // The edge cache adds Age. The countdown below already subtracts it, so clients would count it twice.
+  headers.delete('age');
   const fresh = Math.max(0, CATALOG_FRESH_SECONDS - age);
   const stale = Math.max(0, CATALOG_FRESH_SECONDS + CATALOG_STALE_SECONDS - age - fresh);
   headers.set('cache-control', `public, max-age=${fresh}, stale-while-revalidate=${stale}`);
@@ -474,7 +520,7 @@ async function cachedAgentJson(
   const cache = edgeCache();
   const cacheKey = new Request(`${SITE}/__agent/v1/${key}`);
   const hit = cache ? await cache.match(cacheKey) : undefined;
-  const age = hit ? (Date.now() - Number(hit.headers.get(AGENT_STORED_AT) ?? 0)) / 1000 : -1;
+  const age = hit ? (Date.now() - Number(hit.headers.get(AGENT_READ_AT) ?? 0)) / 1000 : -1;
   const store = async (response: Response) => {
     if (!cache) return;
     if (response.status === 200) {
@@ -494,7 +540,7 @@ async function cachedAgentJson(
         }
         let refresh = inFlight.get(key);
         if (!refresh) {
-          refresh = produce().then(prepareAgentResponse).then(store)
+          refresh = readAgentResponse(produce).then(store)
             .catch((error) => console.warn('[agent] revalidate_failed', `${error}`))
             .finally(() => inFlight?.delete(key));
           inFlight.set(key, refresh);
@@ -504,9 +550,8 @@ async function cachedAgentJson(
       return agentForClient(hit, request);
     }
   }
-  const produced = await produce();
-  if (produced.status !== 200) return produced;
-  const prepared = await prepareAgentResponse(produced);
+  const prepared = await readAgentResponse(produce);
+  if (prepared.status !== 200) return prepared;
   if (cache) {
     const putPromise = store(prepared.clone()).catch((error) => console.warn('[agent] cache_put_failed', `${error}`));
     ctx?.waitUntil(putPromise);
