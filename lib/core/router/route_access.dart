@@ -60,7 +60,7 @@ const Map<String, RouteAccess> routeAccess = <String, RouteAccess>{
   FoldersDiscoverRoute.name: RouteAccess.public,
   // A guest sees a public folder only. A private folder stays owner or member only (rules and page check it).
   FolderRoute.name: RouteAccess.public,
-  // A guest sees the favourites, downloads and history on this device. The Folders tab shows its own sign-in prompt.
+  // A guest sees the favourites and history on this device. The Folders and Downloads tabs show a sign-in prompt.
   LibraryRoute.name: RouteAccess.public,
 
   // profiles/*/followers and profiles/*/following need sign-in.

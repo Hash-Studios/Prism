@@ -5,7 +5,9 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/fav_grid.dart';
 import 'package:Prism/features/folders/folders.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
@@ -193,7 +195,11 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   Widget _body(LibraryTab tab) => switch (tab) {
     LibraryTab.favourites => const FavouriteGrid(),
     LibraryTab.folders => const FoldersGrid(),
-    LibraryTab.downloads => const DownloadsBody(),
+    // Sign-out leaves the files on the device, so a guest must not see what the last account downloaded.
+    LibraryTab.downloads =>
+      app_state.prismUser.loggedIn
+          ? const DownloadsBody()
+          : Center(child: SignInPrompt(feature: context.l10n.wallpaperDownloadsTitle)),
     // Defer creating & starting WallpaperHistoryBloc until TabBarView actually mounts the History page.
     LibraryTab.history => Builder(builder: (_) => _buildHistoryTab()),
   };
