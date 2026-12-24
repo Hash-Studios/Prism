@@ -1,11 +1,14 @@
 import { AiQuotaCoordinator, type AiEnvBindings, bumpRateLimit, handleAiApiRequest } from './ai';
 import { maybeHandleAssociationRequest } from './association_files';
-import { handleCatalogRequest } from './catalog';
+import { handleCatalogRequest, readDoc, USERNAME } from './catalog';
 import { handleAgentRequest } from './agent';
 import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize, utf8ByteLength } from './http_cache';
 import { handleLegacyThumbRequest } from './legacy_thumbs';
 import { formatCount, type OgCard, type OgChip, type OgStat, renderOgCardHtml } from './og_card';
-import { buildAndroidIntentUrl, detectPlatform, escapeAttribute, escapeHtml, iosUniversalLinkUrl, screenshotCard } from './page_kit';
+import {
+  buildAndroidIntentUrl, detectPlatform, escapeAttribute, escapeHtml, FOLDER_INVITE_CODE, iosUniversalLinkUrl, NOT_OPENED_SCRIPT,
+  type Platform, playStoreLink, screenshotCard,
+} from './page_kit';
 
 export interface Env extends AiEnvBindings {
   LINKS_KV: KVNamespace;
@@ -144,7 +147,6 @@ const PAGE_QUERY_KEYS = new Map<string, Set<string>>([
   ['/redeem', new Set(['code'])],
 ]);
 const PAGE_UTM_KEYS = new Set(['utm_source', 'utm_medium', 'utm_campaign']);
-const FOLDER_INVITE_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{10}$/;
 const PREVIEW_IMAGE_HOSTS = new Set([
   'raw.githubusercontent.com',
   'images.pexels.com',
@@ -220,7 +222,7 @@ export default {
       return fetch(request);
     }
 
-    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, () => renderDirectLanding(url, request, env),
+    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, (target = url) => renderDirectLanding(target, request, env),
       (ip) => limitDownloads(ip, env), (ip) => limitOgRenders(ip, env));
     if (catalogResponse != null) {
       return catalogResponse;
@@ -450,7 +452,7 @@ async function resolveShortLink(pathname: string, request: Request, env: Env): P
   }
 
   if (isCrawlerRequest(request)) {
-    const markup = renderCrawlerPreviewHtml(code, record, env);
+    const markup = renderCrawlerPreviewHtml(code, await withReferralReward(record, env), env);
     const etag = await computeWeakEtag(markup);
     const headers = new Headers({
       'content-type': 'text/html; charset=utf-8',
@@ -473,7 +475,50 @@ async function resolveShortLink(pathname: string, request: Request, env: Env): P
     }
   }
 
-  return html(renderHumanLandingHtml(`https://${DOMAIN}/l/${code}`, record, request, env));
+  return renderLanding(`https://${DOMAIN}/l/${code}`, record, request, env);
+}
+
+/** A person who opens a link: the public web page that shows it, or the card that opens the app. */
+async function renderLanding(shortUrl: string, record: LinkRecord, request: Request, env: Env): Promise<Response> {
+  const location = isCrawlerRequest(request) ? null : await publicWebPath(record, request, env);
+  if (location != null) {
+    return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
+  }
+  return html(renderHumanLandingHtml(shortUrl, await withReferralReward(record, env), request, env));
+}
+
+/** A computer gets the wall page with its downloads, and everyone gets the creator page, when that page exists. */
+async function publicWebPath(record: LinkRecord, request: Request, env: Env): Promise<string | null> {
+  if (record.type === 'share' && detectPlatform(request) === 'other') {
+    const path = desktopWallPath(record);
+    const id = new URL(record.canonical_url).searchParams.get('id');
+    return path != null && (await readPublicDoc(`webWalls/${id}`, env))?.state === 'live' ? path : null;
+  }
+  if (record.type === 'user') {
+    const username = decodeCanonicalSegment(new URL(record.canonical_url).pathname.split('/')[2]).toLowerCase();
+    if (!USERNAME.test(username)) return null;
+    return (await readPublicDoc(`webPages/creator~${username}~1`, env))?.creator != null ? `/creator/${username}` : null;
+  }
+  return null;
+}
+
+/** Says what the friend gets, with the amount the app and the server use now. Without it, the old text stays. */
+async function withReferralReward(record: LinkRecord, env: Env): Promise<LinkRecord> {
+  if (record.type !== 'refer') return record;
+  const award = (await readPublicDoc('economyConfig/current', env))?.award as { referral?: unknown } | undefined;
+  const coins = countInput(award?.referral);
+  if (!coins) return record;
+  const description = `New to Prism? Join from this invite and you both get ${coins} coins.`;
+  return { ...record, preview: { ...record.preview, description } };
+}
+
+async function readPublicDoc(path: string, env: Env): Promise<Record<string, unknown> | null> {
+  try {
+    return await readDoc<Record<string, unknown>>(env, path);
+  } catch (error) {
+    console.warn('[links] firestore_unavailable', `${error}`);
+    return null;
+  }
 }
 
 /** The desktop-mode wall page for a Prism wall share, or null for any other link. */
@@ -583,7 +628,7 @@ function fallbackToStore(request: Request, env: Env): Response {
   return Response.redirect(selectStoreUrl(request, env), 302);
 }
 
-function renderDirectLanding(url: URL, request: Request, env: Env): Response {
+async function renderDirectLanding(url: URL, request: Request, env: Env): Promise<Response> {
   const parsed = parseCanonicalUrl(`https://${DOMAIN}${url.pathname}${url.search}`, env);
   if (parsed == null) {
     return fallbackToStore(request, env);
@@ -596,7 +641,7 @@ function renderDirectLanding(url: URL, request: Request, env: Env): Response {
     preview: normalizePreview(parsed.type, parsed.canonical, undefined, env),
     version: DEFAULT_OG_VERSION,
   };
-  return html(renderHumanLandingHtml(record.canonical_url, record, request, env));
+  return renderLanding(record.canonical_url, record, request, env);
 }
 
 /** Web downloads: their own counters, apart from the link API's. */
@@ -904,7 +949,7 @@ function isAllowedAppPage(segments: string[], url: URL): boolean {
   if (PAGE_IDENTIFIER_ROOTS.has(segments[0]) && segments.length === 1 && url.searchParams.size > 0) return true;
   if (PAGE_PARAMETER_ROOTS.has(segments[0]) && segments.length === 2 && isSafePathSegment(segments[1])) return true;
   if (segments.length === 3 && segments[0] === 'folder' && segments[1] === 'invite'
-      && FOLDER_INVITE_CODE_REGEX.test(segments[2])) return true;
+      && FOLDER_INVITE_CODE.test(segments[2])) return true;
   if (segments.length === 2 && ['collection', 'category', 'wallpaper'].includes(segments[0]) && isSafePathSegment(segments[1])) {
     return true;
   }
@@ -942,7 +987,7 @@ function hasAllowedPageQuery(segments: string[], url: URL): boolean {
     if (!allowed.has(key) && !PAGE_UTM_KEYS.has(key)) return false;
   }
   if (isFolderRoute && url.searchParams.has('invite')
-      && !FOLDER_INVITE_CODE_REGEX.test(url.searchParams.get('invite') ?? '')) return false;
+      && !FOLDER_INVITE_CODE.test(url.searchParams.get('invite') ?? '')) return false;
   const queryValue = (...keys: string[]) => keys.map((key) => url.searchParams.get(key)).find(isNonEmptyString) ?? '';
   if (queryRoute === '/library' && url.searchParams.has('tab')
       && !['favourites', 'downloads', 'history'].includes(url.searchParams.get('tab')?.toLowerCase() ?? '')) return false;
@@ -1238,7 +1283,7 @@ function isFolderShareImageUrl(value: URL, env: Env): boolean {
 
 function isFolderInvitePath(canonical: URL): boolean {
   const match = /^\/folder\/invite\/([^/]+)$/.exec(canonical.pathname);
-  return match != null && FOLDER_INVITE_CODE_REGEX.test(match[1]);
+  return match != null && FOLDER_INVITE_CODE.test(match[1]);
 }
 
 function isFolderPage(canonical: URL): boolean {
@@ -1613,6 +1658,9 @@ const LANDING_STYLE = `  <style>
     .card { max-width: 420px; width: 100%; background: #1b1c33; border: 1px solid #2f315f; border-radius: 16px; padding: 20px; box-sizing: border-box; }
     .brand { margin: 0 0 12px; font-size: 14px; font-weight: 700; letter-spacing: .4px; color: #b9b6ff; }
     .hero { display: block; width: 100%; max-height: 60vh; object-fit: cover; border-radius: 12px; background: #111; }
+    .hero.avatar { width: 112px; height: 112px; margin: 0 auto; border-radius: 50%; }
+    .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .gallery .hero { aspect-ratio: 1 / 2; }
     .hero.icon { width: 96px; height: 96px; margin: 0 auto; object-fit: contain; }
     h1 { margin: 16px 0 4px; font-size: 22px; overflow-wrap: anywhere; }
     .creator { margin: 0 0 8px; color: #b9b6ff; font-weight: 600; }
@@ -1621,6 +1669,8 @@ const LANDING_STYLE = `  <style>
     .btn { display: block; text-align: center; padding: 14px 16px; border-radius: 12px; border: 1px solid #4a4d8f; color: #f7f7ff; text-decoration: none; font-weight: 700; }
     .btn.primary { background: #7f6cf9; border-color: #7f6cf9; }
     .hint { margin: 12px 0 0; font-size: 14px; }
+    .open-note { margin: 0; font-weight: 600; }
+    .open-note:empty { display: none; }
   </style>`;
 
 function renderHumanLandingHtml(shortUrl: string, record: LinkRecord, request: Request, env: Env): string {
@@ -1629,27 +1679,22 @@ function renderHumanLandingHtml(shortUrl: string, record: LinkRecord, request: R
   const description = record.preview.description || 'Discover wallpapers on Prism.';
   const creator = record.preview.username ? `by @${record.preview.username}` : '';
   const ogImage = escapeAttribute(getOgImageUrl(record, env));
-  const hasImage = isNonEmptyString(record.preview.image_source_url);
-  const heroImage = escapeAttribute(hasImage ? record.preview.image_source_url : PRISM_APP_ICON_URL);
   const platform = detectPlatform(request);
-  const playUrl = escapeAttribute(env.PLAY_STORE_URL);
-  const appStoreUrl = escapeAttribute(env.APP_STORE_URL);
+  const playUrl = playStoreLink(canonicalUrl, env.PLAY_STORE_URL);
   const openUrl = escapeAttribute(
-    platform === 'android' ? buildAndroidIntentUrl(canonicalUrl, env.PLAY_STORE_URL)
+    platform === 'android' ? buildAndroidIntentUrl(canonicalUrl, playUrl)
       : platform === 'ios' ? iosUniversalLinkUrl(canonicalUrl, new URL(request.url).host) : canonicalUrl,
   );
 
   const buttons: string[] = [];
   if (platform !== 'other') {
-    buttons.push(`<a class="btn primary" href="${openUrl}">Open in Prism</a>`);
+    buttons.push('<p class="open-note" data-open-note role="status"></p>',
+      `<a class="btn primary" data-open referrerpolicy="origin" href="${openUrl}">Open in Prism</a>`);
   }
-  if (platform !== 'ios') {
-    buttons.push(`<a class="btn" href="${playUrl}">Get it on Google Play</a>`);
-  }
-  if (platform !== 'android') {
-    buttons.push(`<a class="btn" href="${appStoreUrl}">Download on the App Store</a>`);
-  }
-  const hint = platform === 'other' ? '<p class="hint">Open this link on your phone to see it in Prism.</p>' : '';
+  buttons.push(...landingStoreButtons(platform, playUrl, env));
+  const hint = platform === 'other' ? 'Open this link on your phone to see it in Prism.'
+    : platform === 'ios' ? `After you install Prism, come back here and tap Open in Prism${record.type === 'refer' ? ', so your invite counts' : ''}.`
+      : '';
 
   return `<!doctype html>
 <html lang="en">
@@ -1678,22 +1723,38 @@ ${LANDING_STYLE}
   <main>
     <div class="card">
       <p class="brand">PRISM</p>
-      <img class="hero${hasImage ? '' : ' icon'}" src="${heroImage}" alt="${hasImage ? escapeAttribute(title) : 'Prism'}" referrerpolicy="no-referrer" />
+      ${landingHeroHtml(record, title)}
       <h1>${escapeHtml(title)}</h1>
       ${creator ? `<p class="creator">${escapeHtml(creator)}</p>` : ''}
       <p>${escapeHtml(description)}</p>
       <div class="actions">
         ${buttons.join('\n        ')}
       </div>
-      ${hint}
+      ${hint ? `<p class="hint">${hint}</p>` : ''}
     </div>
   </main>
+  <script>${NOT_OPENED_SCRIPT}</script>
 </body>
 </html>`;
 }
 
+function landingStoreButtons(platform: Platform, playUrl: string, env: Env): string[] {
+  return [
+    platform === 'ios' ? '' : `<a class="btn" data-store="android" href="${escapeAttribute(playUrl)}">Get it on Google Play</a>`,
+    platform === 'android' ? '' : `<a class="btn" data-store="ios" href="${escapeAttribute(env.APP_STORE_URL)}">Download on the App Store</a>`,
+  ].filter(Boolean);
+}
+
+function landingHeroHtml(record: LinkRecord, title: string): string {
+  const image = record.preview.image_source_url;
+  const img = (src: string, className: string, alt: string) =>
+    `<img class="${className}" src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}" referrerpolicy="no-referrer" />`;
+  if (image) return img(image, record.type === 'user' || record.type === 'refer' ? 'hero avatar' : 'hero', title);
+  if (record.type === 'refer') return `<div class="gallery">${INVITE_GALLERY.map((src) => img(src, 'hero', '')).join('')}</div>`;
+  return img(PRISM_APP_ICON_URL, 'hero icon', 'Prism');
+}
+
 function renderUnavailableHtml(request: Request, env: Env): string {
-  const storeUrl = escapeAttribute(selectStoreUrl(request, env));
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1711,7 +1772,8 @@ ${LANDING_STYLE}
       <h1>This link is no longer available</h1>
       <p>The wallpaper or page you wanted has moved or been removed.</p>
       <div class="actions">
-        <a class="btn primary" href="${storeUrl}">Open Prism</a>
+        <a class="btn primary" href="/wallpapers">Browse wallpapers</a>
+        ${landingStoreButtons(detectPlatform(request), env.PLAY_STORE_URL, env).join('\n        ')}
       </div>
     </div>
   </main>
