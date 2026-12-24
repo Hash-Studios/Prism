@@ -816,6 +816,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// iOS only: builds Save to Photos for the phone preview.
   Widget Function(String label, List<ReadabilityFix> fixes)? _saveAction;
 
+  /// A priced creator wall the user has not unlocked. It has no Save or Set, so the header has none to show.
+  bool _creatorLocked(WallpaperDetailLoaded state) {
+    final FeedItemEntity entity = state.entity;
+    return entity is PrismFeedItem &&
+        _localFileFor(state) == null &&
+        CreatorWallUnlocks.instance.accessFor(entity.wallpaper).locked;
+  }
+
   /// iOS only: builds the compact Save for the solid header.
   Widget Function()? _headerSave;
   static const double _sheetHPad = PrismSpace.md;
@@ -1362,6 +1370,12 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     _dwellSession.attach();
     _scroll.addListener(_onDiscoveryScroll);
     _watchBlockedCreators();
+    CreatorWallUnlocks.instance.changes.addListener(_onUnlocksChanged);
+  }
+
+  /// The header and the phone preview pick their action outside the [CreatorWallGate]s.
+  void _onUnlocksChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Keeps the view in step with the live block set.
@@ -1459,6 +1473,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   @override
   void dispose() {
+    CreatorWallUnlocks.instance.changes.removeListener(_onUnlocksChanged);
     _flushDwell();
     _dwellSession.dispose();
     unawaited(_picks?.close());
@@ -2399,7 +2414,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                     _cardShown,
                     header: _headerOver(),
                     headerThumb: _headerThumb(state),
-                    headerAction: canonicalLoading
+                    headerAction: canonicalLoading || _creatorLocked(state)
                         ? null
                         : _headerSave?.call() ??
                               PrismButton(
@@ -3419,7 +3434,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
     // A priced creator wall the user has not unlocked shows the unlock button in place of Save, Set and Download.
     final bool pendingCanonical = state.canonicalRefreshing && entity.source == WallpaperSource.prism;
-    final bool creatorLocked = creatorWall != null && CreatorWallUnlocks.instance.accessFor(creatorWall).locked;
+    final bool creatorLocked = _creatorLocked(state);
     _saveAction = hideSetWallpaperUi && !creatorLocked && !pendingCanonical
         ? (label, fixes) => downloadButton(label: label, expand: true, fixes: fixes)
         : null;

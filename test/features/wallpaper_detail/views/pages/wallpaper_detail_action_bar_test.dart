@@ -194,6 +194,21 @@ FeedItemEntity _prism({
   ),
 );
 
+const FeedItemEntity _pricedWall = FeedItemEntity.prism(
+  id: 'prism-1',
+  wallpaper: PrismWallpaper(
+    core: WallpaperCore(
+      id: 'prism-1',
+      source: WallpaperSource.prism,
+      fullUrl: '',
+      thumbnailUrl: 'https://img.test/thumb.jpg',
+      authorUid: 'seller',
+    ),
+    firestoreDocumentId: 'doc-1',
+    creatorPrice: 40,
+  ),
+);
+
 Future<List<double>> _hues(Uint8List png) async {
   final ui.Codec codec = await ui.instantiateImageCodec(png);
   final ui.Image image = (await codec.getNextFrame()).image;
@@ -734,22 +749,11 @@ void main() {
       CreatorWallUnlocks.instance.resetSession();
       app_state.prismUser = app_constants.createGuestPrismUser();
     });
-    const PrismWallpaper wall = PrismWallpaper(
-      core: WallpaperCore(
-        id: 'prism-1',
-        source: WallpaperSource.prism,
-        fullUrl: '',
-        thumbnailUrl: 'https://img.test/thumb.jpg',
-        authorUid: 'seller',
-      ),
-      firestoreDocumentId: 'doc-1',
-      creatorPrice: 40,
-    );
     await pumpDetail(
       tester,
       const WallpaperDetailLoaded(
         recommendations: RecommendationState.exhausted(),
-        entity: FeedItemEntity.prism(id: 'prism-1', wallpaper: wall),
+        entity: _pricedWall,
         paletteLoading: false,
       ),
     );
