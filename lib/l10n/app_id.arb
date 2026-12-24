@@ -11489,7 +11489,7 @@
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
   },
-  "searchEnglishHint": "Kata bahasa Inggris menemukan lebih banyak. Coba satu, misalnya forest.",
+  "searchEnglishHint": "Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.",
   "@searchEnglishHint": {
     "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },

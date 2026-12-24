@@ -12047,7 +12047,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get searchRequestPrompt => 'Tidak menemukannya?';
 
   @override
-  String get searchEnglishHint => 'Kata bahasa Inggris menemukan lebih banyak. Coba satu, misalnya forest.';
+  String get searchEnglishHint => 'Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.';
 
   @override
   String get searchRequestAction => 'Minta';
