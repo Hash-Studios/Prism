@@ -293,8 +293,11 @@ Future<String?> resolveOriginalWithConsent(
         maxCoins: quote.requiredCoins,
         desktop: desktop,
         desktopVersion: desktopVersion,
+        isActive: () => context.mounted && active(),
       );
       return context.mounted && active() ? resolved : null;
+    } on OriginalAccessCancelled {
+      return null;
     } on OriginalAccessInsufficientBalance {
       continue;
     }

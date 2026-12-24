@@ -117,8 +117,8 @@ class LivePhotoBloc extends Bloc<LivePhotoEvent, LivePhotoState> {
     // Losing access also requests a cancel, so check access first.
     final bool hasAccess = !state.isLocked(style) && (canExport?.call(style) ?? true);
     if (source == null || state.cancelling || !hasAccess) {
-      // A cancelled consent flow returns no source, so only a null without a cancel is a declined consent.
-      final bool declined = source == null && !state.cancelling;
+      // A cancelled consent flow returns no source, so a declined consent is a null with no cancel and with access.
+      final bool declined = source == null && !state.cancelling && hasAccess;
       _clearExportTracking();
       analytics.track(
         LivePhotoExportCancelledEvent(
