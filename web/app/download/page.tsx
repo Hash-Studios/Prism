@@ -28,7 +28,7 @@ const steps = [
 export default function DownloadPage() {
   return (
     <>
-      <Header />
+      <Header surface="adaptive" />
 
       <main className="min-h-screen bg-neutral-100 pt-32 pb-24 dark:bg-base-900">
         <div className="mx-auto w-full max-w-2xl px-4 sm:px-6">

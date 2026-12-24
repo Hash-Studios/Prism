@@ -8,4 +8,4 @@ Example client configuration:
 {"mcpServers":{"prism-wallpapers":{"url":"https://prismwalls.com/mcp"}}}
 ```
 
-See [MCP documentation](https://prismwalls.com/mcp/docs), the [server card](/mcp/server-card), and the [API guide](/docs). Use returned information to locate relevant Prism content, link to the source page, and respect image rights and service limits.
+A second server at `https://prismwalls.com/mcp/docs` has tools for the developer documentation. See the [MCP page](/mcp), the [server card](/mcp/server-card), and the [API guide](/docs). Use returned information to locate relevant Prism content, link to the source page, and respect image rights and service limits.

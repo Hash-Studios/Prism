@@ -77,6 +77,9 @@ export function Footer({ adaptive = false }: { adaptive?: boolean }) {
             <a href="/terms" className="text-neutral-400 hover:text-black transition-all">
               Terms
             </a>
+            <a href="/delete-account" className="text-neutral-400 hover:text-black transition-all">
+              Delete account
+            </a>
             <a
               href={PLAY_STORE_URL}
               target="_blank"
