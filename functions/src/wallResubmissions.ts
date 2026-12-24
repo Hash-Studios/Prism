@@ -26,7 +26,7 @@ const identityFields = ["id", "creatorUid", "email", "wallpaper_url", "wallpaper
   "thumb_path", "thumb_sha", "wallpaper_source_kind", "thumb_source_kind", "resubmitOf", "originalProtected", "originalObjectId"];
 const identityOf = (data: admin.firestore.DocumentData): admin.firestore.DocumentData =>
   Object.fromEntries(identityFields.filter((key) => key in data).map((key) => [key, data[key]]));
-const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
+export const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
 
 async function matchesIdentity(tx: admin.firestore.Transaction, data: admin.firestore.DocumentData,
   identity: admin.firestore.DocumentData, canonicalPath: string, incarnation: admin.firestore.Timestamp): Promise<boolean> {
