@@ -2220,9 +2220,11 @@ void main() {
         build: defaultBloc,
         act: (bloc) async {
           final save = Completer<Result<void>>();
+          final stuckRecommend = Completer<OnboardingWallpaperVm?>();
           when(() => saveInterestsUseCase(any())).thenAnswer((_) => save.future);
           await confirmInterests(bloc);
           await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+          when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) => stuckRecommend.future);
           bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
           await pumpEventQueue();
           verifyNever(() => completeOnboardingUseCase(any()));
@@ -2234,7 +2236,217 @@ void main() {
           verify(() => completeOnboardingUseCase(any())).called(1);
         },
       );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link arriving while the starter wallpaper loads ends onboarding instead of opening F4',
+        build: defaultBloc,
+        act: (bloc) async {
+          final starterLoad = Completer<OnboardingWallpaperVm?>();
+          when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) => starterLoad.future);
+          await openInterests(bloc);
+          bloc.add(const OnboardingV2Event.interestsSkipped());
+          await pumpEventQueue();
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await bloc.stream.firstWhere((s) => s.navRequest == OnboardingV2NavRequest.completeOnboarding);
+          starterLoad.complete(starter);
+          await pumpEventQueue();
+        },
+        verify: (bloc) {
+          expect(bloc.state.step, OnboardingV2Step.interests);
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+        },
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link arriving while setting the first wallpaper ends onboarding when setting fails',
+        setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+        build: defaultBloc,
+        act: (bloc) async {
+          final action = Completer<FirstWallpaperResult>();
+          when(
+            () => firstWallpaperService.performAction(
+              any(),
+              wallpaperId: any(named: 'wallpaperId'),
+              wallpaperSource: any(named: 'wallpaperSource'),
+            ),
+          ).thenAnswer((_) => action.future);
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+          bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+          await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.loading);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+          verifyNever(() => completeOnboardingUseCase(any()));
+          action.complete(
+            const FirstWallpaperResult(success: false, errorCode: FirstWallpaperService.originalUnavailable),
+          );
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+        },
+        verify: (bloc) {
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+          verify(() => completeOnboardingUseCase(any())).called(1);
+        },
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'double-tapping guest entry with a waiting link completes onboarding once',
+        setUp: () {
+          debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+          app_state.prismUser = _user(id: '', loggedIn: false);
+        },
+        tearDown: () => debugDefaultTargetPlatformOverride = null,
+        build: defaultBloc,
+        act: (bloc) async {
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          bloc.add(const OnboardingV2Event.guestBrowseStarted());
+          bloc.add(const OnboardingV2Event.guestBrowseStarted());
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+          await pumpEventQueue();
+        },
+        verify: (_) {
+          expect(analytics.events.where((e) => e.eventName == 'onboarding_v2_completed'), hasLength(1));
+        },
+      );
     });
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'initial load finishing during auth completion does not dispatch a duplicate auth check',
+      setUp: () => app_state.prismUser = _user(id: '', loggedIn: false),
+      build: defaultBloc,
+      act: (bloc) async {
+        final loadWall = Completer<OnboardingWallpaperVm?>();
+        final authStatus = Completer<Result<OnboardingUserStatus>>();
+        when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) => loadWall.future);
+        when(
+          () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+        ).thenAnswer((_) => authStatus.future);
+        bloc.add(const OnboardingV2Event.started());
+        await pumpEventQueue();
+        app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+        bloc.add(const OnboardingV2Event.authCompleted());
+        await bloc.stream.firstWhere((s) => s.isAuthLoading);
+        loadWall.complete(suggested);
+        await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
+        authStatus.complete(Result.success(const OnboardingUserStatus(hasInterests: false, hasFollows: false)));
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.interests);
+      },
+      verify: (_) {
+        verify(() => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user')).called(1);
+      },
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'double-tapping first wallpaper action runs performAction once',
+      setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+      build: defaultBloc,
+      act: (bloc) async {
+        final action = Completer<FirstWallpaperResult>();
+        when(
+          () => firstWallpaperService.performAction(
+            any(),
+            wallpaperId: any(named: 'wallpaperId'),
+            wallpaperSource: any(named: 'wallpaperSource'),
+          ),
+        ).thenAnswer((_) => action.future);
+        await confirmInterests(bloc);
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+        bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+        await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.loading);
+        action.complete(const FirstWallpaperResult(success: true, target: WallpaperTarget.both));
+        await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.success);
+      },
+      verify: (_) {
+        verify(
+          () => firstWallpaperService.performAction(
+            any(),
+            wallpaperId: any(named: 'wallpaperId'),
+            wallpaperSource: any(named: 'wallpaperSource'),
+          ),
+        ).called(1);
+      },
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'backing out while first wallpaper action is in flight resets status and ignores the late result',
+      setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+      build: defaultBloc,
+      act: (bloc) async {
+        final action = Completer<FirstWallpaperResult>();
+        when(
+          () => firstWallpaperService.performAction(
+            any(),
+            wallpaperId: any(named: 'wallpaperId'),
+            wallpaperSource: any(named: 'wallpaperSource'),
+          ),
+        ).thenAnswer((_) => action.future);
+        await confirmInterests(bloc);
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+        await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.loading);
+        bloc.add(const OnboardingV2Event.stepBack());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.interests);
+        action.complete(const FirstWallpaperResult(success: true, target: WallpaperTarget.both));
+        await pumpEventQueue();
+      },
+      verify: (bloc) {
+        expect(bloc.state.step, OnboardingV2Step.interests);
+        expect(bloc.state.wallpaperData.status, FirstWallpaperStatus.idle);
+      },
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'local flag write failure during completion does not trap the user in progress',
+      setUp: () {
+        when(() => settingsLocalDataSource.set('onboarded_v2_new', true)).thenThrow(StateError('disk full'));
+      },
+      build: defaultBloc,
+      act: (bloc) async {
+        await openInterests(bloc);
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+        await bloc.stream.firstWhere((s) => s.navRequest != null);
+      },
+      verify: (bloc) {
+        expect(bloc.state.actionStatus, ActionStatus.success);
+        expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+      },
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'a late AI generation completing after skipping to first wallpaper does not replace the displayed wall',
+      build: buildBloc,
+      act: (bloc) async {
+        final pendingAi = Completer<AiGenerationRecord>();
+        when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested);
+        when(
+          () => aiRepository.generate(
+            prompt: any(named: 'prompt'),
+            stylePreset: any(named: 'stylePreset'),
+            qualityTier: any(named: 'qualityTier'),
+            targetSize: any(named: 'targetSize'),
+            chargeMode: any(named: 'chargeMode'),
+            coinsSpent: any(named: 'coinsSpent'),
+          ),
+        ).thenAnswer((_) => pendingAi.future);
+        await openInterests(bloc);
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.starterPack);
+        bloc.add(const OnboardingV2Event.starterPackSkipped());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.aiGenerate);
+        bloc.add(const OnboardingV2Event.aiGenerationRequested(targetSize: '1080x1920'));
+        await bloc.stream.firstWhere((s) => s.aiData.status == AiGenerateStatus.loading);
+        bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        pendingAi.complete(_aiRecord());
+        await bloc.stream.firstWhere((s) => s.aiData.status == AiGenerateStatus.success);
+      },
+      verify: (bloc) {
+        expect(bloc.state.step, OnboardingV2Step.firstWallpaper);
+        expect(bloc.state.wallpaperData.wallpaper, suggested);
+      },
+    );
   });
 
   group('analytics funnel', () {
