@@ -104,7 +104,7 @@ The counts only include accounts that still exist at the freeze. A deleted accou
 
 ## Guests
 
-Guests can view the canvas. Guests cannot place pixels. Android has no guests.
+Guests can view the canvas. Guests cannot place pixels.
 
 ## Cost
 

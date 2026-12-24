@@ -8,7 +8,7 @@
 - Pinned favourites: max 12 (`maxPinnedFavourites`). Pins are an optional `pinnedAt` timestamp on `usersv2/{uid}/images/{id}`. Removing a favourite loses its pin. Undo brings the wall back unpinned. Folder items never store `pinnedAt`.
 - **Clear all favourites** reads the server list first and clears what the server holds, not the device list. If that read fails, nothing is removed.
 - An offline save writes the local heart first, waits at most 8 seconds for Firestore, then reports success and lets the SDK queue the write.
-- Guest favourites: no sign-in prompt on tap. The toast nudge shows after the 3rd save. The merge at sign-in keeps the server doc when the account already has the wall.
+- Guest favourites: adding one needs an account. A guest can still see, share, export and remove the favourites an older version kept on this device. The merge at sign-in keeps the server doc when the account already has the wall.
 
 ## Deploy order
 

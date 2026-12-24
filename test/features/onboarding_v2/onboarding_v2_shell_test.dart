@@ -14,6 +14,7 @@ import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +28,8 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
+
+class _MockStackRouter extends Mock implements StackRouter {}
 
 class _FakeUrlLauncher extends UrlLauncherPlatform {
   final List<String> launched = <String>[];
@@ -181,17 +184,55 @@ void main() {
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets('Android does not offer or dispatch the guest path after accepting terms', (tester) async {
+    testWidgets('Android starts the guest path after the terms are accepted', (tester) async {
       await pumpShell(tester, OnboardingV2State.initial());
-
-      expect(find.text('Browse without an account'), findsNothing);
-      verifyNever(() => bloc.add(const OnboardingV2Event.guestBrowseStarted()));
       await tickTerms(tester);
-      expect(find.text('Browse without an account'), findsNothing);
-      expect(analytics.events.map((e) => e.eventName), isNot(contains('browse_as_guest_tapped')));
-      verifyNever(() => bloc.add(const OnboardingV2Event.guestBrowseStarted()));
+
+      await tester.tap(find.text('Browse without an account'));
+      await tester.pump();
+
+      verify(() => bloc.add(const OnboardingV2Event.guestBrowseStarted())).called(1);
+      expect(analytics.events.map((e) => e.eventName), contains('browse_as_guest_tapped'));
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
+
+  for (final bool pushed in <bool>[true, false]) {
+    testWidgets(
+      'Back on the welcome page ${pushed ? 'returns to the page under it' : 'leaves the app when it is first'}',
+      (tester) async {
+        final List<String> platformCalls = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          platformCalls.add(call.method);
+          return null;
+        });
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final _MockStackRouter router = _MockStackRouter();
+        when(router.canPop).thenReturn(pushed);
+        final OnboardingV2State initial = OnboardingV2State.initial();
+        whenListen(bloc, states.stream, initialState: initial);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: StackRouterScope(controller: router, stateHash: 0, child: const OnboardingV2Shell()),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+
+        await emit(tester, initial.copyWith(navRequest: OnboardingV2NavRequest.exitApp));
+
+        if (pushed) {
+        verify(() => router.pop()).called(1);
+      } else {
+        verifyNever(() => router.pop());
+      }
+        expect(platformCalls.contains('SystemNavigator.pop'), !pushed);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 
   group('AI step copy', () {
     testWidgets('no longer tells the user to tap a button that does not exist', (tester) async {

@@ -4,7 +4,7 @@
 
 - `lib/core/router/deep_link_route_catalog.dart` owns paths and query validation. A new route needs a row in `routeAccess` (`lib/core/router/route_access.dart`), matching native association declarations and Worker routing.
 - Choose the strictest access rule that the Firestore rules let the page read. A Public route needs `firestore.rules` to let a signed-out user read what the page shows. A guest can read `profiles/{uid}`, `usernames/{name}`, `publicFolders/{id}` and its `items`, `folderTrending` and `creatorDirectory`. These hold only public projections. Follower lists, private `folders` and every write need sign-in.
-- Android has no guests. A signed-out Android user goes to sign-in even on a Public route.
+- Guests follow the same rules on Android and iOS. A Public route opens without an account. Any other route goes to sign-in, and Back returns to the page under it.
 - Short links with `type: "page"` accept only catalogued app paths. A short link can end in `?d=1`. Only Prism wall shares add it. The website uses it for desktop mode. The app ignores it.
 - Admin links never grant admin access. The guard rejects unauthorized users.
 - Android restart trap: Android can stop Prism in the background and keep its task in Recents. A later widget, tile or link tap then re-creates the old Activity from its first intent, and sends the new link with `onNewIntent` before the router listens. `LaunchLinkBuffer` keeps these links, and a kept link replaces the old first intent.

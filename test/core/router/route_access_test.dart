@@ -133,6 +133,7 @@ void main() {
     'DrawRoute': RouteAccess.account,
 
     'FolderRoute': RouteAccess.public,
+    'LibraryRoute': RouteAccess.public,
     'RewardsTabRoute': RouteAccess.owner,
     'RewardsRoute': RouteAccess.owner,
     'CoinHistoryRoute': RouteAccess.owner,
@@ -141,7 +142,6 @@ void main() {
     'BlockedAccountsRoute': RouteAccess.owner,
     'FavouriteWallpaperRoute': RouteAccess.owner,
     'DownloadRoute': RouteAccess.owner,
-    'LibraryRoute': RouteAccess.owner,
     'EditWallRoute': RouteAccess.owner,
     'CreatorStatsRoute': RouteAccess.owner,
     'ReviewRoute': RouteAccess.owner,
@@ -196,21 +196,7 @@ void main() {
     expect(continuation.pendingNavigation, isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('Android signed-out users cannot mount the tabs dashboard', (tester) async {
-    final appRouter = _StubPagesRouter(useTabs: true);
-    final continuation = AuthNavigationContinuation.of(appRouter);
-    addTearDown(continuation.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter.config()));
-    await tester.pumpAndSettle();
-
-    unawaited(appRouter.pushPath('/dashboard'));
-    await tester.pumpAndSettle();
-
-    expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-    expect(find.text(DashboardRoute.name), findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-  testWidgets('iOS global access leaves the rewards tab to its page-level sign-in prompt', (tester) async {
+  testWidgets('global access leaves the rewards tab to its page-level sign-in prompt', (tester) async {
     final appRouter = _StubPagesRouter(useTabs: true);
     final continuation = AuthNavigationContinuation.of(appRouter);
     addTearDown(continuation.dispose);
@@ -226,7 +212,7 @@ void main() {
     expect(find.text(RewardsTabRoute.name), findsOneWidget);
     expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
     expect(continuation.pendingNavigation, isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
   test('admin rows keep their AdminGuard, and no route has its own sign-in guard', () {
     for (final _Route route in routes) {
@@ -252,31 +238,31 @@ void main() {
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final _Route route in routes) {
       final RouteAccess access = expectedAccess[route.name]!;
-      final bool guestCanView =
-          access == RouteAccess.open || (access == RouteAccess.public && platform == TargetPlatform.iOS);
-      final String who = platform == TargetPlatform.iOS ? 'iOS guest' : 'signed-out Android user';
+      final bool guestCanView = access == RouteAccess.open || access == RouteAccess.public;
 
-      testWidgets('$who ${guestCanView ? 'opens' : 'is sent to sign-in for'} ${route.path} (${access.name})', (
-        tester,
-      ) async {
-        final appRouter = _StubPagesRouter();
-        final continuation = AuthNavigationContinuation.of(appRouter);
-        addTearDown(continuation.dispose);
-        await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter.config()));
-        await tester.pumpAndSettle();
+      testWidgets(
+        'a guest on ${platform.name} ${guestCanView ? 'opens' : 'is sent to sign-in for'} ${route.path} (${access.name})',
+        (tester) async {
+          final appRouter = _StubPagesRouter();
+          final continuation = AuthNavigationContinuation.of(appRouter);
+          addTearDown(continuation.dispose);
+          await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter.config()));
+          await tester.pumpAndSettle();
 
-        unawaited(appRouter.pushPath(route.path));
-        await tester.pumpAndSettle();
+          unawaited(appRouter.pushPath(route.path));
+          await tester.pumpAndSettle();
 
-        if (guestCanView) {
-          expect(appRouter.currentUrl, route.path);
-          expect(continuation.pendingNavigation, isNull);
-        } else {
-          expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-          expect(continuation.pendingNavigation, isNotNull);
-          expect(find.text(route.name), findsNothing);
-        }
-      }, variant: TargetPlatformVariant.only(platform));
+          if (guestCanView) {
+            expect(appRouter.currentUrl, route.path);
+            expect(continuation.pendingNavigation, isNull);
+          } else {
+            expect(appRouter.current.name, OnboardingV2ShellRoute.name);
+            expect(continuation.pendingNavigation, isNotNull);
+            expect(find.text(route.name), findsNothing);
+          }
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
     }
   }
 }
