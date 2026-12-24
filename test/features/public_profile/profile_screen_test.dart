@@ -828,6 +828,18 @@ void main() {
     expect(tester.getRect(slot).width, 28);
   });
 
+  testWidgets('an account with no username yet shows no lone @', (tester) async {
+    app_state.prismUser = profileUser(id: 'me', bio: 'Hi')..name = 'Mira';
+    await pumpScreen(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Mira'), findsWidgets);
+    expect(find.text('Hi', findRichText: true), findsOneWidget);
+    expect(find.text('@'), findsNothing);
+    final Rect name = tester.getRect(find.text('Mira').last);
+    final Rect bio = tester.getRect(find.text('Hi', findRichText: true));
+    expect(bio.top - name.bottom, lessThan(PrismSpace.md), reason: 'no empty line where the username goes');
+  });
+
   testWidgets('one follower reads as a singular label', (tester) async {
     await pumpScreen(tester);
     repository.profiles.add(

@@ -1060,27 +1060,29 @@ class _ProfileChildState extends State<_ProfileChild> {
                         style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 22),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    SizedBox(
-                      width: headerWidth * 0.7,
-                      child: bioOnHandleLine
-                          ? Row(
-                              key: const ValueKey<String>('profile-handle-bio-line'),
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: <Widget>[
-                                Text(handle, maxLines: 1, style: handleStyle),
-                                Text(' \u00B7 ', style: handleStyle),
-                                Flexible(child: bioText),
-                              ],
-                            )
-                          : Text(
-                              handle,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: handleStyle,
-                            ),
-                    ),
+                    if (handle.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 3),
+                      SizedBox(
+                        width: headerWidth * 0.7,
+                        child: bioOnHandleLine
+                            ? Row(
+                                key: const ValueKey<String>('profile-handle-bio-line'),
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Text(handle, maxLines: 1, style: handleStyle),
+                                  Text(' \u00B7 ', style: handleStyle),
+                                  Flexible(child: bioText),
+                                ],
+                              )
+                            : Text(
+                                handle,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: handleStyle,
+                              ),
+                      ),
+                    ],
                     if (_profile.bio.isNotEmpty && !bioOnHandleLine) ...<Widget>[
                       const SizedBox(height: PrismSpace.xs),
                       SizedBox(width: headerWidth * 0.72, child: bioText),
