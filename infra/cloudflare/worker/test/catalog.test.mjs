@@ -814,7 +814,7 @@ test('wall and desktop cache entries expire after the stale window when Firestor
 
   clock.advance(2);
   for (const [path, oldTitle, expectedStatus] of [
-    ['/wallpaper/W1', 'Sunset Ridge', 200], ['/wallpaper/DW1?view=desktop', 'Desk Dawn', 302],
+    ['/wallpaper/W1', 'Sunset Ridge', 200], ['/wallpaper/DW1?view=desktop', 'Desk Dawn', 200],
   ]) {
     const expired = await h.get(path);
     const body = await expired.text();
@@ -1775,6 +1775,8 @@ test('Google Play links carry the page to open after the install', async (t) => 
     ['/l/WaLLhaven', '/wallpaper/abc123?source=wallhaven'],
     ['/l/InviteAA', '/refer/uid-1'],
     ['/user/nopage', '/user/nopage'],
+    ['/user/nopage?fbclid=x1', '/user/nopage'],
+    [`/refer/uid-1?fbclid=${'x'.repeat(500)}`, '/refer/uid-1'],
     [`/folder/F1?invite=${INVITE}`, `/folder/F1?invite=${INVITE}`],
     ['/wallpaper/W1', '/wallpaper/W1'],
     ['/folder/F1', '/folder/F1'],
@@ -1828,6 +1830,35 @@ test('a computer that opens a wall share gets the wall page, and only when that 
   assert.ok((await outage.text()).includes('Get it on Google Play'));
 });
 
+test('a link never leads to a public page that cannot show the wall or the creator', async (t) => {
+  const h = setup(t);
+  h.state.docs['webWalls/BAD'] = { state: 'live' };
+  h.state.docs['webWalls/NOTHUMB'] = { state: 'live', updatedAt: 'x', title: 'No thumb' };
+  h.state.docs['webPages/creator~bad~1'] = { creator: { username: 'bad' } };
+  for (const path of ['/share?id=BAD', '/share?id=NOTHUMB', '/user/bad']) {
+    assert.equal((await h.get(path, DESKTOP_UA)).status, 200, path);
+  }
+});
+
+test('a Firestore outage shows the card for a page link with extra query keys, not the store', async (t) => {
+  const h = setup(t, { firestoreStatus: 503 });
+  for (const path of ['/wallpaper/W1?view=desktop', '/wallpaper/W1?fbclid=x1', '/folder/F1?fbclid=x1', '/folders?fbclid=x1']) {
+    const response = await h.get(path, ANDROID_UA);
+    assert.equal(response.status, 200, path);
+    assert.ok((await response.text()).includes(`href="intent://prismwalls.com${path.split('?')[0]}#Intent`), path);
+  }
+});
+
+test('a link gives up on a slow Firestore after two seconds and shows the card', async (t) => {
+  const h = setup(t);
+  const waits = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => { waits.push(ms); return new AbortController().signal; });
+  for (const [path, ua] of [['/share?id=W1', DESKTOP_UA], ['/user/nopage', ANDROID_UA], ['/refer/uid-1', 'WhatsApp/2.23']]) {
+    await h.get(path, ua);
+  }
+  assert.deepEqual(waits, [2000, 2000, 2000]);
+});
+
 test('a shared profile leads to the creator page, or to a card with a round photo', async (t) => {
   const h = setup(t);
   const photo = 'https://lh3.googleusercontent.com/a/photo';
@@ -1851,7 +1882,7 @@ test('the invite page and preview state the reward from the economy config, and 
   const h = setup(t);
   await storeLink(h, 'InviteAA', 'refer', '/refer/uid-1', { title: 'Maya invited you to Prism', description: 'Old text.' });
   const read = async (ua) => (await h.get('/l/InviteAA', ua)).text();
-  for (const award of [undefined, {}, { referral: 0 }, { referral: 'many' }]) {
+  for (const award of [undefined, {}, { referral: 0 }, { referral: 'many' }, { referral: 1001 }]) {
     h.state.docs['economyConfig/current'] = award ? { award } : {};
     const body = await read(ANDROID_UA);
     assert.ok(body.includes('Old text.'), JSON.stringify(award));
@@ -1870,6 +1901,7 @@ test('the invite page and preview state the reward from the economy config, and 
 /** Runs the emitted script against the few DOM calls it makes. */
 function runNotOpened({ userAgent, host = 'prismwalls.com', referrer = '' }) {
   const listeners = {};
+  const windowListeners = {};
   const timers = [];
   const order = ['open', 'store'];
   let primary = 'open';
@@ -1880,9 +1912,10 @@ function runNotOpened({ userAgent, host = 'prismwalls.com', referrer = '' }) {
   const document = { referrer, visibilityState: 'visible',
     querySelector: (selector) => selector === '[data-open]' ? open : selector === '[data-open-note]' ? note : store,
     addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener() {} };
-  vm.runInNewContext(NOT_OPENED_SCRIPT, { URL, document, navigator: { userAgent, platform: '', maxTouchPoints: 5 },
+  const window = { addEventListener: (name, run) => { windowListeners[name] = run; }, removeEventListener() {} };
+  vm.runInNewContext(NOT_OPENED_SCRIPT, { URL, document, window, navigator: { userAgent, platform: '', maxTouchPoints: 5 },
     location: { host }, setTimeout: (run) => timers.push(run) });
-  return { listeners, timers, document, result: () => ({ note: note.textContent, first: order[0], primary }) };
+  return { listeners, windowListeners, timers, document, result: () => ({ note: note.textContent, first: order[0], primary }) };
 }
 
 test('iPhone: the App Store leads only when the tap came back from the other Prism host', () => {
@@ -1915,6 +1948,12 @@ test('Android: Google Play leads only when the page is still on screen after the
   opened.document.visibilityState = 'visible';
   opened.timers[0]();
   assert.equal(opened.result().note, '', 'the app opened and the person came back');
+
+  const asked = runNotOpened({ userAgent: ANDROID_UA });
+  asked.listeners.click();
+  asked.windowListeners.blur();
+  asked.timers[0]();
+  assert.equal(asked.result().note, '', 'the browser still asks whether to open the app');
 });
 
 test('the open link sends the referrer that the iPhone check reads, and no marker', async (t) => {
@@ -1925,6 +1964,14 @@ test('the open link sends the referrer that the iPhone check reads, and no marke
     assert.ok(body.includes(`<script>${NOT_OPENED_SCRIPT}</script>`), path);
     assert.ok(!body.includes('opened=1'), path);
   }
+});
+
+test('the "did not open" note stays in the accessibility tree while it is empty, so a screen reader announces it', async (t) => {
+  const h = setup(t);
+  const landing = await (await h.get('/refer/uid-1', ANDROID_UA)).text();
+  const page = await (await h.get('/wallpapers', ANDROID_UA)).text();
+  const css = await (await h.get(page.match(/href="(\/api\/catalog\/style\.[^"]+)"/)[1])).text();
+  for (const style of [landing, css]) assert.doesNotMatch(style, /\.open-note:empty\s*\{[^}]*display/);
 });
 
 test('Get the app goes to /download from the header and the footer, on phones too', async (t) => {

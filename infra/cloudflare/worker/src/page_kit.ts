@@ -47,13 +47,17 @@ export function playStoreLink(appUrl: string, playStoreUrl: string): string {
   return store.toString();
 }
 
-/** A share link carries a long thumbnail URL, so it becomes the short wallpaper path. */
+/**
+ * A share link carries a long thumbnail URL, so it becomes the short wallpaper path. A profile, invite or setup is
+ * named by its path: other keys, such as fbclid, make the app refuse a profile or push an invite over the limit.
+ */
 function installPath(target: URL): string {
   const id = target.searchParams.get('id') ?? '';
   const source = (target.searchParams.get('source') || target.searchParams.get('provider') || 'prism').toLowerCase();
   if (target.pathname === '/share' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && ['prism', 'wallhaven', 'pexels'].includes(source)) {
     return `/wallpaper/${id}${source === 'prism' ? '' : `?source=${source}`}`;
   }
+  if (/^\/(user|refer|setup)\/[^/]+$/.test(target.pathname)) return target.pathname;
   return `${target.pathname}${target.search}`;
 }
 
@@ -78,7 +82,7 @@ export function iosUniversalLinkUrl(canonicalUrl: string, pageHost: string): str
  * Tells the visitor when "Open in Prism" did nothing, and puts the store button first.
  * iPhone: without the app, the tap loads this page again from the other Prism host, so that host is the referrer. The
  * link itself gets no marker, because installed apps refuse unknown query keys. Android: some in-app browsers ignore
- * intent links, so the page is still on screen after the tap.
+ * intent links, so the page is still on screen after the tap. A browser that asks first takes the focus: that is no failure.
  */
 export const NOT_OPENED_SCRIPT = `(function(){var d=document,n=navigator,h=['prismwalls.com','www.prismwalls.com'],`
   + `ios=/iphone|ipad|ipod/i.test(n.userAgent)||n.maxTouchPoints>1&&/mac/i.test(n.platform);`
@@ -90,9 +94,9 @@ export const NOT_OPENED_SCRIPT = `(function(){var d=document,n=navigator,h=['pri
   + `open.classList.remove('primary');store.classList.add('primary');open.parentNode.insertBefore(store.closest('.stores')||store,open)}`
   + `if(ios){var from=d.referrer?new URL(d.referrer).host:'';`
   + `if(from!==location.host&&h.indexOf(from)>=0&&h.indexOf(location.host)>=0){show();note.scrollIntoView({block:'center'})}return}`
-  + `open.addEventListener('click',function(){var left=false;function leave(){if(d.visibilityState==='hidden')left=true}`
-  + `d.addEventListener('visibilitychange',leave);`
-  + `setTimeout(function(){d.removeEventListener('visibilitychange',leave);if(!left)show()},2000)})})()`;
+  + `open.addEventListener('click',function(){var left=false;function away(){left=true}function leave(){if(d.visibilityState==='hidden')left=true}`
+  + `d.addEventListener('visibilitychange',leave);window.addEventListener('blur',away);`
+  + `setTimeout(function(){d.removeEventListener('visibilitychange',leave);window.removeEventListener('blur',away);if(!left)show()},2000)})})()`;
 
 /** A 1200x630 JPEG of a card page, or null when Browser Rendering is not configured or fails. */
 export async function screenshotCard(htmlTemplate: string, env: ScreenshotEnv): Promise<Uint8Array | null> {

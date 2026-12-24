@@ -1,6 +1,6 @@
 import { AiQuotaCoordinator, type AiEnvBindings, bumpRateLimit, handleAiApiRequest } from './ai';
 import { maybeHandleAssociationRequest } from './association_files';
-import { handleCatalogRequest, readDoc, USERNAME } from './catalog';
+import { creatorPagePath, handleCatalogRequest, hasLiveWallPage, referralCoins } from './catalog';
 import { handleAgentRequest } from './agent';
 import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize, utf8ByteLength } from './http_cache';
 import { handleLegacyThumbRequest } from './legacy_thumbs';
@@ -222,7 +222,7 @@ export default {
       return fetch(request);
     }
 
-    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, (target = url) => renderDirectLanding(target, request, env),
+    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, (target) => renderDirectLanding(target, request, env),
       (ip) => limitDownloads(ip, env), (ip) => limitOgRenders(ip, env));
     if (catalogResponse != null) {
       return catalogResponse;
@@ -491,13 +491,11 @@ async function renderLanding(shortUrl: string, record: LinkRecord, request: Requ
 async function publicWebPath(record: LinkRecord, request: Request, env: Env): Promise<string | null> {
   if (record.type === 'share' && detectPlatform(request) === 'other') {
     const path = desktopWallPath(record);
-    const id = new URL(record.canonical_url).searchParams.get('id');
-    return path != null && (await readPublicDoc(`webWalls/${id}`, env))?.state === 'live' ? path : null;
+    const id = new URL(record.canonical_url).searchParams.get('id') ?? '';
+    return path != null && await orNull(hasLiveWallPage(id, env)) ? path : null;
   }
   if (record.type === 'user') {
-    const username = decodeCanonicalSegment(new URL(record.canonical_url).pathname.split('/')[2]).toLowerCase();
-    if (!USERNAME.test(username)) return null;
-    return (await readPublicDoc(`webPages/creator~${username}~1`, env))?.creator != null ? `/creator/${username}` : null;
+    return orNull(creatorPagePath(decodeCanonicalSegment(new URL(record.canonical_url).pathname.split('/')[2] ?? ''), env));
   }
   return null;
 }
@@ -505,16 +503,16 @@ async function publicWebPath(record: LinkRecord, request: Request, env: Env): Pr
 /** Says what the friend gets, with the amount the app and the server use now. Without it, the old text stays. */
 async function withReferralReward(record: LinkRecord, env: Env): Promise<LinkRecord> {
   if (record.type !== 'refer') return record;
-  const award = (await readPublicDoc('economyConfig/current', env))?.award as { referral?: unknown } | undefined;
-  const coins = countInput(award?.referral);
-  if (!coins) return record;
+  const coins = await orNull(referralCoins(env));
+  if (coins == null) return record;
   const description = `New to Prism? Join from this invite and you both get ${coins} coins.`;
   return { ...record, preview: { ...record.preview, description } };
 }
 
-async function readPublicDoc(path: string, env: Env): Promise<Record<string, unknown> | null> {
+/** A link must work without Firestore, so a failed read counts as "not there". */
+async function orNull<T>(read: Promise<T>): Promise<T | null> {
   try {
-    return await readDoc<Record<string, unknown>>(env, path);
+    return await read;
   } catch (error) {
     console.warn('[links] firestore_unavailable', `${error}`);
     return null;
@@ -1670,7 +1668,7 @@ const LANDING_STYLE = `  <style>
     .btn.primary { background: #7f6cf9; border-color: #7f6cf9; }
     .hint { margin: 12px 0 0; font-size: 14px; }
     .open-note { margin: 0; font-weight: 600; }
-    .open-note:empty { display: none; }
+    .open-note:empty { margin-bottom: -10px; }
   </style>`;
 
 function renderHumanLandingHtml(shortUrl: string, record: LinkRecord, request: Request, env: Env): string {

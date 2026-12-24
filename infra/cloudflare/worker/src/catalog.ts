@@ -87,11 +87,15 @@ const DOMAIN = 'prismwalls.com';
 const SITE = `https://${DOMAIN}`;
 const SHARE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const FOLDER_ID = /^[A-Za-z0-9_-]{1,128}$/;
-export const USERNAME = /^[A-Za-z0-9._-]{1,40}$/;
+const USERNAME = /^[A-Za-z0-9._-]{1,40}$/;
 const SLUG = /^[a-z0-9-]{1,40}$/;
 const PAGE_PARAM = /^[1-9]\d{0,3}$/;
 const RELATED_COUNT = 12;
+// parseEconomy in functions/src/economy.ts ignores a larger award and pays its default.
+const MAX_AWARD = 1000;
 const FIRESTORE_TIMEOUT_MS = 4000;
+// A shared link has a card to show without Firestore, so it waits less than a page that has nothing else.
+const LINK_TIMEOUT_MS = 2000;
 const PREVIEW_TIMEOUT_MS = 15000;
 // A page stays fresh for 10 minutes, then serves stale for up to a day while one request refreshes it in the
 // background. A takedown therefore reaches each edge location within about 10 minutes plus one request.
@@ -147,7 +151,7 @@ const activeOgRenders = new Map<string, Promise<Response>>();
  * A folder invite always uses it, because the folder page cannot join anyone and a private folder has no page.
  */
 export async function handleCatalogRequest(
-  request: Request, url: URL, env: CatalogEnv, ctx: ExecutionContext, landing: (target?: URL) => Promise<Response>,
+  request: Request, url: URL, env: CatalogEnv, ctx: ExecutionContext, landing: (target: URL) => Promise<Response>,
   limitDownload: DownloadLimiter = async () => false,
   limitOgRender: DownloadLimiter = async () => false,
 ): Promise<Response | null> {
@@ -166,6 +170,8 @@ export async function handleCatalogRequest(
   // Downloads never touch the page cache: every one checks the Referer, the rate limit and the wall's current state.
   if (route.kind === 'download') return withMethod(request, await handleDownload(request, url, route, env, ctx, limitDownload));
   const acceptWebp = route.kind === 'preview' && wantsWebpPreview(request);
+  // The path alone: the landing sends a page with a query it does not know, such as view or fbclid, to the store.
+  const pathLanding = () => landing(new URL(`${SITE}${url.pathname}`));
   const key = cacheKeyOf(route, acceptWebp);
   try {
     if (route.kind === 'desktop-image') return await renderDesktopImage(route.id, route.version, env);
@@ -188,10 +194,12 @@ export async function handleCatalogRequest(
       : render(route, request, env, limitOgRender, acceptWebp));
     return withMethod(request, response);
   } catch (error) {
-    if (error instanceof NoDiscoverList) return withMethod(request, await landing());
+    if (error instanceof NoDiscoverList) return withMethod(request, await pathLanding());
     if (!(error instanceof FirestoreUnavailable)) throw error;
     console.warn('[catalog] firestore_unavailable', { route: route.kind, error: `${error.message}` });
-    if (route.kind === 'wall' || route.kind === 'folder' || route.kind === 'folders') return withMethod(request, await landing());
+    if (route.kind === 'wall' || route.kind === 'folder' || route.kind === 'folders') {
+      return withMethod(request, await pathLanding());
+    }
     return withMethod(request, unavailable());
   }
 }
@@ -426,16 +434,36 @@ async function render(
   }
 }
 
-// Firestore REST, read with no credentials: the rules make only the two catalogue collections public.
+/** True when /wallpaper/<id> shows the wall with its downloads. Throws when Firestore or the document is bad. */
+export async function hasLiveWallPage(id: string, env: CatalogEnv): Promise<boolean> {
+  const stored = await readDoc<unknown>(env, `webWalls/${id}`, LINK_TIMEOUT_MS);
+  return stored != null && parseWall(stored, env).state === 'live';
+}
 
-export async function readDoc<T>(env: CatalogEnv, path: string): Promise<T | null> {
+/** The creator page of a username, or null without one. Throws when Firestore or the document is bad. */
+export async function creatorPagePath(username: string, env: CatalogEnv): Promise<string | null> {
+  if (!USERNAME.test(username)) return null;
+  const stored = await readDoc<unknown>(env, `webPages/creator~${username.toLowerCase()}~1`, LINK_TIMEOUT_MS);
+  return stored != null && parseListPage(stored, env).creator != null ? `/creator/${username.toLowerCase()}` : null;
+}
+
+/** The coins an invite pays each person, or null when the config does not name an amount the server would pay. */
+export async function referralCoins(env: CatalogEnv): Promise<number | null> {
+  const config = await readDoc<{ award?: { referral?: unknown } }>(env, 'economyConfig/current', LINK_TIMEOUT_MS);
+  const coins = config?.award?.referral;
+  return Number.isInteger(coins) && (coins as number) > 0 && (coins as number) <= MAX_AWARD ? coins as number : null;
+}
+
+// Firestore REST, read with no credentials: the rules let anyone read webWalls, webPages and economyConfig.
+
+async function readDoc<T>(env: CatalogEnv, path: string, timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new FirestoreUnavailable('no project id');
   const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
   const url = `${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
     + path.split('/').map(encodeURIComponent).join('/');
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(FIRESTORE_TIMEOUT_MS) });
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
     throw new FirestoreUnavailable(`${error}`);
   }
@@ -1576,7 +1604,7 @@ h2{font-size:1.25rem;font-weight:700}
 .actions .btn:not(.primary):not(.store){background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .actions{display:flex;flex-direction:column;gap:12px;margin-top:24px}
 .actions .btn.primary{align-self:stretch}
-.open-note{margin:0;font-weight:600}.open-note:empty{display:none}
+.open-note{margin:0;font-weight:600}.open-note:empty{margin-bottom:-12px}
 .stores{display:flex;flex-wrap:wrap;gap:12px}
 .stores .btn{flex:1 1 150px}
 @media (min-width:600px){.actions .btn.primary{align-self:flex-start;min-width:220px}.stores .btn{flex:0 0 auto}}
