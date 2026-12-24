@@ -14,6 +14,8 @@ class FakeCoinGatePort implements CoinGatePort {
   @override
   bool isPremium;
   @override
+  bool isPageOnTop = true;
+  @override
   String userId = 'user-1';
 
   final List<String> log = <String>[];

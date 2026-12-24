@@ -240,6 +240,18 @@ class CoinGateSpec {
   final bool trackPromptAnalytics;
 }
 
+/// True when no other page, sheet or tab covers the page of [context], in its navigator and in the outer ones.
+bool _isPageOnTop(BuildContext context) {
+  if (!context.mounted || !TickerMode.getValuesNotifier(context).value.enabled) return false;
+  ModalRoute<Object?>? route = ModalRoute.of(context);
+  while (route != null) {
+    if (!route.isCurrent) return false;
+    final BuildContext? navigator = route.navigator?.context;
+    route = navigator == null ? null : ModalRoute.of(navigator);
+  }
+  return true;
+}
+
 /// One place for the premium bypass, spend, low-balance sheet, rewarded ad, credit, retry, refund sequence.
 class CoinGate {
   CoinGate(this._port, {AppLocalizations? l10n}) : _l10n = l10n ?? AppLocalizationsEn();
@@ -248,6 +260,7 @@ class CoinGate {
     AppCoinGatePort(
       () => context.read<AdsBloc>(),
       isPresentationCurrent: () => context.mounted,
+      isPageOnTop: () => _isPageOnTop(context),
       confirmRewardQuote: (rewardCoins) async {
         if (!context.mounted) return false;
         final int estimated = CoinsService.instance.adsRewardNow;
@@ -509,7 +522,9 @@ class CoinGate {
       return false;
     }
     final String owner = _port.userId;
-    bool isStillActive() => isMounted() && _port.userId == owner;
+    // Some flows start below their own overlay. Only a page that was on top can be left by opening another one.
+    final bool startedOnTop = finishesAction && _port.isPageOnTop;
+    bool isStillActive() => isMounted() && _port.userId == owner && (!startedOnTop || _port.isPageOnTop);
     CoinMutationResult credit;
     bool waitedPending = false;
     try {
@@ -551,6 +566,8 @@ class CoinGate {
         _port.logCoinError(sourceTag: sourceTag, error: error, stackTrace: stackTrace);
       }
     }
+    // The coins landed, but the user opened another page, so the paid action must not run behind it.
+    if (startedOnTop && !_port.isPageOnTop) return false;
     return true;
   }
 

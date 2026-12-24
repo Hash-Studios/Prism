@@ -568,6 +568,24 @@ void main() {
     expect(port.log.where((entry) => entry.startsWith('spend:')), isEmpty);
   });
 
+  test('opening another page during the ad wait charges nothing, unless the flow started below an overlay', () async {
+    for (final (bool startsOnTop, CoinGateResult expected) in <(bool, CoinGateResult)>[
+      (true, CoinGateResult.cancelled),
+      (false, CoinGateResult.performed),
+    ]) {
+      port.balance = 1;
+      port.log.clear();
+      port.isPageOnTop = startsOnTop;
+      port.awardChanges = false;
+      port.awardUnknownOutcome = 'session-1';
+      port.pendingRewardArrives = true;
+      port.duringPendingWait = () async => port.isPageOnTop = false;
+      choice = CoinGateChoice.watchAd;
+      expect(await CoinGate(port).run(spec()), expected);
+      expect(port.log.where((entry) => entry == 'spend:x.retry.spend'), hasLength(startsOnTop ? 0 : 1));
+    }
+  });
+
   test('switching accounts during late ad confirmation charges nothing', () async {
     port.balance = 1;
     choice = CoinGateChoice.watchAd;

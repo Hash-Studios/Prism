@@ -178,6 +178,27 @@ void main() {
       await steps(tester, 3);
     });
 
+    testWidgets('opening another page while the ad is confirmed stops the paid action', (tester) async {
+      final List<OriginalAccessQuote?> results = await start(tester);
+      await tester.tap(find.textContaining('Watch a video'));
+      await steps(tester, 14);
+      expect(results, isEmpty);
+
+      // A see-through page, as the wallpaper page is. The first page stays mounted.
+      unawaited(
+        Navigator.of(
+          tester.element(find.text('open')),
+        ).push<void>(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const Text('next page'))),
+      );
+      await tester.pump();
+      adSettled = true;
+      await steps(tester, 6);
+      expect(find.text('open'), findsOneWidget);
+      expect(results, <OriginalAccessQuote?>[null]);
+      await steps(tester, 3);
+      await stopRetryWatch(tester);
+    });
+
     testWidgets('a price that rose while the ad was confirmed asks again', (tester) async {
       final List<OriginalAccessQuote?> results = await start(tester, priceAfterAd: 15);
       await tester.tap(find.textContaining('Watch a video'));
