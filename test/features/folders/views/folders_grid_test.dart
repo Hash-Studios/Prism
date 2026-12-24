@@ -264,6 +264,21 @@ void main() {
     expect(repo.calls.where((call) => call.startsWith('fetchFolders:')), isEmpty);
   });
 
+  testWidgets('a guest who signs in on this tab gets their folders', (tester) async {
+    final _FakeFoldersRepository repo = _FakeFoldersRepository(folders: <FolderEntity>[_folder('work', 'Work')]);
+    final FoldersBloc bloc = await pumpGrid(tester, repo, signedIn: false);
+
+    app_state.prismUser = app_constants.createGuestPrismUser()..id = 'u1';
+    tester.element(find.byType(FoldersGrid)).markNeedsBuild();
+    await settle(tester);
+    expect(find.text('Work'), findsOneWidget);
+
+    // The app clears the bloc a moment after the session changes.
+    bloc.add(const FoldersEvent.cleared());
+    await settle(tester);
+    expect(find.text('Work'), findsOneWidget);
+  });
+
   testWidgets('followed folders are cleared and reloaded when the signed-in account changes', (tester) async {
     final _FakeFoldersRepository folders = _FakeFoldersRepository();
     final _NoPublicFolders publicFolders = _NoPublicFolders()
