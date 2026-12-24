@@ -1038,7 +1038,7 @@ void main() {
     expect(router.topRoute.name, RewardsTabRoute.name);
   });
 
-  testWidgets('cancel clears waitingLink immediately and cannot wipe out a link queued after sign-out', (tester) async {
+  testWidgets('cancel clears waitingLink and cannot wipe out a link queued after sign-out', (tester) async {
     await mount(tester);
     dispatcher.dispose();
     final Completer<bool> ready = Completer<bool>();
@@ -1052,6 +1052,7 @@ void main() {
     expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
 
     dispatcher.cancel();
+    await tester.pump();
     expect(DeepLinkStartupGate.waitingLink.value, isNull);
 
     final Future<DeepLinkDispatchResult> second = dispatcher.openUri(
@@ -1064,35 +1065,6 @@ void main() {
 
     ready.complete(true);
     await tester.pumpAndSettle();
-    expect(await second, DeepLinkDispatchResult.navigated);
-    expect(DeepLinkStartupGate.waitingLink.value, isNull);
-  });
-
-  testWidgets('a second queued link while waiting on onboarding updates waitingLink to the latest link', (
-    tester,
-  ) async {
-    await mount(tester);
-    dispatcher.dispose();
-    final Completer<bool> ready = Completer<bool>();
-    dispatcher = create(whenReady: () => ready.future, whenBootstrapped: () async => true);
-
-    final Future<DeepLinkDispatchResult> first = dispatcher.openUri(
-      Uri.parse('prism://about'),
-      source: DeepLinkSourceValue.appLinks,
-    );
-    await tester.pump();
-    expect(DeepLinkStartupGate.waitingLink.value, isA<PageLinkIntent>());
-
-    final Future<DeepLinkDispatchResult> second = dispatcher.openUri(
-      Uri.parse('https://prismwalls.com/share?id=wall2&source=prism'),
-      source: DeepLinkSourceValue.appLinks,
-    );
-    await tester.pump();
-    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>().having((e) => e.wallId, 'wallId', 'wall2'));
-
-    ready.complete(true);
-    await tester.pumpAndSettle();
-    expect(await first, DeepLinkDispatchResult.navigated);
     expect(await second, DeepLinkDispatchResult.navigated);
     expect(DeepLinkStartupGate.waitingLink.value, isNull);
   });

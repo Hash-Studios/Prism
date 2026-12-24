@@ -2415,37 +2415,43 @@ void main() {
     );
 
     blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'a late AI generation completing after skipping to first wallpaper does not replace the displayed wall',
-      build: buildBloc,
-      act: (bloc) async {
-        final pendingAi = Completer<AiGenerationRecord>();
+      'the wallpaper can be set again after a failed finish, Back and Skip',
+      setUp: () {
         when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested);
         when(
-          () => aiRepository.generate(
-            prompt: any(named: 'prompt'),
-            stylePreset: any(named: 'stylePreset'),
-            qualityTier: any(named: 'qualityTier'),
-            targetSize: any(named: 'targetSize'),
-            chargeMode: any(named: 'chargeMode'),
-            coinsSpent: any(named: 'coinsSpent'),
+          () => firstWallpaperService.performAction(
+            any(),
+            wallpaperId: any(named: 'wallpaperId'),
+            wallpaperSource: any(named: 'wallpaperSource'),
           ),
-        ).thenAnswer((_) => pendingAi.future);
+        ).thenAnswer((_) async => const FirstWallpaperResult(success: true, target: WallpaperTarget.both));
+        when(
+          () => completeOnboardingUseCase(any()),
+        ).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+      },
+      build: defaultBloc,
+      act: (bloc) async {
         await openInterests(bloc);
         bloc.add(const OnboardingV2Event.interestsSkipped());
-        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.starterPack);
-        bloc.add(const OnboardingV2Event.starterPackSkipped());
-        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.aiGenerate);
-        bloc.add(const OnboardingV2Event.aiGenerationRequested(targetSize: '1080x1920'));
-        await bloc.stream.firstWhere((s) => s.aiData.status == AiGenerateStatus.loading);
-        bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
-        pendingAi.complete(_aiRecord());
-        await bloc.stream.firstWhere((s) => s.aiData.status == AiGenerateStatus.success);
+        bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+        await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.success);
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+        await bloc.stream.firstWhere((s) => s.completionFailed);
+        bloc.add(const OnboardingV2Event.stepBack());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.interests);
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+        await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.success);
       },
-      verify: (bloc) {
-        expect(bloc.state.step, OnboardingV2Step.firstWallpaper);
-        expect(bloc.state.wallpaperData.wallpaper, suggested);
-      },
+      verify: (_) => verify(
+        () => firstWallpaperService.performAction(
+          any(),
+          wallpaperId: any(named: 'wallpaperId'),
+          wallpaperSource: any(named: 'wallpaperSource'),
+        ),
+      ).called(2),
     );
   });
 

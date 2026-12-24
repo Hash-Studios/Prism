@@ -380,15 +380,20 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       FirstWallpaperStatus.idle,
       FirstWallpaperStatus.failure,
     };
-    if (!event.waiting ||
-        state.step == OnboardingV2Step.auth ||
+    if (state.step == OnboardingV2Step.auth ||
         state.actionStatus == ActionStatus.inProgress ||
-        !settled.contains(state.wallpaperData.status) ||
-        _completionTracked) {
+        !settled.contains(state.wallpaperData.status)) {
       return;
     }
+    await _leaveForWaitingLink(emit);
+  }
+
+  /// Ends onboarding from the current step when a link waits. False when there is none, or onboarding already ends.
+  Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit) async {
+    if (!state.linkWaiting || _completionInFlight || _completionTracked) return false;
     _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.skip);
     await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit));
+    return true;
   }
 
   /// The server already has `onboardingV2.completed`: restore the local flag and open Home.
@@ -632,9 +637,13 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         step: nextStep,
         aiData: aiData,
         tasteQuizPlan: null,
-        wallpaperData: starter == null || state.wallpaperData.wallpaper != null
-            ? state.wallpaperData
-            : OnboardingWallpaperData(wallpaper: starter, status: FirstWallpaperStatus.idle),
+        // The step starts clean, so a set that finished before the person went back does not block the button.
+        wallpaperData: nextStep == OnboardingV2Step.firstWallpaper
+            ? OnboardingWallpaperData(
+                wallpaper: state.wallpaperData.wallpaper ?? starter,
+                status: FirstWallpaperStatus.idle,
+              )
+            : state.wallpaperData,
         navRequest: null,
       ),
     );
@@ -729,14 +738,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
       emit(state.copyWith(actionStatus: ActionStatus.idle, starterPackData: starterPackData));
-      if (state.linkWaiting && !_completionInFlight && !_completionTracked) {
-        _trackStepExited(
-          _stepStarterPack,
-          stepEnum: OnboardingV2Step.starterPack,
-          action: OnboardingStepActionValue.skip,
-        );
-        await _finishOnboarding(emit);
-      }
+      await _leaveForWaitingLink(emit);
     } on TimeoutException catch (error) {
       logger.w('Starter pack reload timed out; keeping the current creators.', tag: 'OnboardingV2Bloc', error: error);
       if (attemptId != _saveAttemptId) return;
@@ -749,14 +751,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
       emit(state.copyWith(actionStatus: ActionStatus.idle));
-      if (state.linkWaiting && !_completionInFlight && !_completionTracked) {
-        _trackStepExited(
-          _stepStarterPack,
-          stepEnum: OnboardingV2Step.starterPack,
-          action: OnboardingStepActionValue.skip,
-        );
-        await _finishOnboarding(emit);
-      }
+      await _leaveForWaitingLink(emit);
     }
   }
 
@@ -848,20 +843,14 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
           ),
         ),
       );
-      if (state.linkWaiting && !_completionInFlight && !_completionTracked) {
+      if (state.linkWaiting) {
         emit(
           state.copyWith(
             wallpaperData: state.wallpaperData.copyWith(status: FirstWallpaperStatus.idle, errorCode: null),
           ),
         );
-        _trackStepExited(
-          _stepFirstWallpaper,
-          stepEnum: OnboardingV2Step.firstWallpaper,
-          action: OnboardingStepActionValue.skip,
-        );
-        await _finishOnboarding(emit);
-        return;
       }
+      if (await _leaveForWaitingLink(emit)) return;
     }
     // The server refused this wall or could not be reached, so a retry fails the same way. Show one that ships with the
     // app instead.
@@ -1078,10 +1067,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     );
 
     if (succeeded) {
-      if (state.step == OnboardingV2Step.firstWallpaper) {
-        emit(state.copyWith(aiData: updatedAiData));
-        return;
-      }
       // Pre-populate wallpaperData with the generated image so F4 displays it.
       final generatedVm = OnboardingWallpaperVm(
         fullUrl: event.imageUrl!,

@@ -52,6 +52,7 @@ class WaitingLinkBanner extends StatelessWidget {
             textScaler: media.textScaler,
           )..layout(maxWidth: textMaxWidth);
           final double naturalHeight = math.max(_iconSize, painter.height) + PrismSpace.sm * 2;
+          painter.dispose();
           final double maxExtraTop = math.max(
             0.0,
             constraints.maxHeight - media.padding.top - media.padding.bottom - 120,
