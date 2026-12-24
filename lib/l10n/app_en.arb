@@ -6887,6 +6887,7 @@
   "onboardingFirstWallpaperSetHome": "Wallpaper set on your home screen.",
   "onboardingFirstWallpaperSetHomeLock": "Wallpaper set on your home and lock screens.",
   "onboardingFirstWallpaperSetLock": "Wallpaper set on your lock screen.",
+  "onboardingFirstWallpaperSwapped": "That wallpaper isn't available. Here is one you can use.",
   "onboardingFollow": "follow",
   "onboardingFollowCreatorMinimum": "we are suggesting you follow these {count} creators",
   "@onboardingFollowCreatorMinimum": {
@@ -6916,8 +6917,6 @@
   "onboardingHeadlineInterests": "Pick your vibe",
   "onboardingLoadCategoriesFailed": "We could not load categories.",
   "onboardingLoadCreatorsFailed": "We could not load creators.",
-  "onboardingPro": "Pro",
-  "onboardingProFree": "  →  free for you",
   "onboardingRecoveryCreatorsFailed": "Couldn't load creators. Check your connection and tap Reload.",
   "onboardingRecoveryFollowFailed": "Couldn't follow these creators. Try again.",
   "onboardingRecoveryFollowFailedHelper": "couldn't follow these creators. check your connection and try again",
@@ -6947,6 +6946,9 @@
   "onboardingSkipLower": "Skip",
   "onboardingTermsRequired": "Please agree to the Terms and Privacy policy first.",
   "onboardingTryAgainLower": "Try again",
+  "onboardingWaitingFolder": "We kept your link. The folder opens after you sign in.",
+  "onboardingWaitingProfile": "We kept your link. The profile opens after you sign in.",
+  "onboardingWaitingWallpaper": "Your shared wallpaper is ready. Sign in to set it.",
   "onboardingWallpaperForInterest": "we picked this wallpaper based on your interest in {category}",
   "@onboardingWallpaperForInterest": {
     "placeholders": {

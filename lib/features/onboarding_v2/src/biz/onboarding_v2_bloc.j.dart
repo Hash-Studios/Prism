@@ -63,13 +63,15 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     @ignoreParam AiGenerationRepositoryImpl? aiRepository,
     @ignoreParam Future<String> Function(String)? acquireGeneratedImage,
     @ignoreParam Future<AppLocalizations> Function()? loadLocalizations,
+    @ignoreParam List<OnboardingV2Step> steps = onboardingSteps,
   }) : _aiRepositoryOverride = aiRepository,
        _acquireGeneratedImage = acquireGeneratedImage ?? _acquireGeneratedFile,
        _remoteConfigOverride = remoteConfig,
        _loadLocalizations = loadLocalizations ?? loadDeviceAppLocalizations,
-       super(OnboardingV2State.initial()) {
+       super(OnboardingV2State.initial().copyWith(steps: steps)) {
     on<_Started>(_onStarted);
     on<_LoadRetried>(_onLoadRetried);
+    on<_LinkWaitingChanged>(_onLinkWaitingChanged);
     on<_AuthCompleted>(_onAuthCompleted);
     on<_GuestBrowseStarted>(_onGuestBrowseStarted);
     on<_AuthLoadingChanged>(_onAuthLoadingChanged);
@@ -84,7 +86,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     on<_FirstWallpaperActionRequested>(_onFirstWallpaperActionRequested);
     on<_FirstWallpaperActionCompleted>(_onFirstWallpaperActionCompleted);
     on<_FirstWallpaperStepContinued>(_onFirstWallpaperStepContinued);
-    on<_PaywallResultReceived>(_onPaywallResultReceived);
     on<_StepBack>(_onStepBack);
     on<_CompletionRetried>(_onCompletionRetried);
     on<_AiGenerationRequested>(_onAiGenerationRequested);
@@ -129,11 +130,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   bool _appActive = true;
   bool _completionInFlight = false;
   bool _completionTracked = false;
-  bool? _pendingCompletionDidPurchase;
   int _saveAttemptId = 0;
   int _completionAttemptId = 0;
   int _aiStyleSelectionAttemptId = 0;
-  bool _paywallHandled = false;
 
   /// The quiz runs at most once per onboarding, so going back and forward never records the picks twice.
   bool _tasteQuizOffered = false;
@@ -301,32 +300,35 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       return;
     }
 
-    final isPremium = app_state.prismUser.premium;
-
-    if (skipInterests && skipStarterPack) {
-      // All steps already done — set skip flags then go to paywall (or complete if premium).
-      emit(state.copyWith(isAuthLoading: false, skipInterests: true, skipStarterPack: true, navRequest: null));
-      if (isPremium) {
-        await _finishOnboarding(emit, didPurchase: false);
-      } else {
-        emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
-      }
-    } else if (skipInterests) {
-      final starterPackData = await _fetchStarterPack().timeout(
-        _onboardingEnrichmentBudget,
-        onTimeout: OnboardingStarterPackData.initial,
-      );
+    // An account with interests and follows has nothing left to set up, and a waiting link goes before the other steps.
+    if (state.linkWaiting || (skipInterests && skipStarterPack)) {
       emit(
         state.copyWith(
           isAuthLoading: false,
-          step: OnboardingV2Step.starterPack,
-          starterPackData: starterPackData,
-          skipInterests: true,
-          skipStarterPack: false,
+          skipInterests: skipInterests,
+          skipStarterPack: skipStarterPack,
           navRequest: null,
         ),
       );
-      _enterStep(OnboardingV2Step.starterPack);
+      await _finishOnboarding(emit);
+      return;
+    }
+
+    final bool showsStarterPack = !skipStarterPack && state.steps.contains(OnboardingV2Step.starterPack);
+    if (skipInterests) {
+      final starterPackData = showsStarterPack
+          ? await _fetchStarterPack().timeout(_onboardingEnrichmentBudget, onTimeout: OnboardingStarterPackData.initial)
+          : state.starterPackData;
+      emit(
+        state.copyWith(
+          isAuthLoading: false,
+          starterPackData: starterPackData,
+          skipInterests: true,
+          skipStarterPack: skipStarterPack,
+          navRequest: null,
+        ),
+      );
+      await _goToStepAfter(OnboardingV2Step.interests, emit, ++_saveAttemptId);
     } else {
       emit(
         state.copyWith(
@@ -338,13 +340,32 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       );
       _enterStep(OnboardingV2Step.interests);
-      if (skipStarterPack) return;
+      if (!showsStarterPack) return;
       final starterPackData = await _fetchStarterPack();
       if (state.starterPackData.creators.isEmpty) emit(state.copyWith(starterPackData: starterPackData));
     }
   }
 
-  /// The server already has `onboardingV2.completed`: restore the local flag and skip the paywall too.
+  /// A link can also arrive while a signed-in person is on a later step. It opens at once unless a save is running: the
+  /// save then ends onboarding itself.
+  Future<void> _onLinkWaitingChanged(_LinkWaitingChanged event, Emitter<OnboardingV2State> emit) async {
+    emit(state.copyWith(linkWaiting: event.waiting, navRequest: null));
+    const Set<FirstWallpaperStatus> settled = <FirstWallpaperStatus>{
+      FirstWallpaperStatus.idle,
+      FirstWallpaperStatus.failure,
+    };
+    if (!event.waiting ||
+        state.step == OnboardingV2Step.auth ||
+        state.actionStatus == ActionStatus.inProgress ||
+        !settled.contains(state.wallpaperData.status) ||
+        _completionTracked) {
+      return;
+    }
+    _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.skip);
+    await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit));
+  }
+
+  /// The server already has `onboardingV2.completed`: restore the local flag and open Home.
   Future<void> _skipForReturningUser(Emitter<OnboardingV2State> emit) async {
     _completionTracked = true;
     _finishStepDwell();
@@ -381,10 +402,15 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     emit(state.copyWith(interestsData: state.interestsData.copyWith(selected: updated), navRequest: null));
   }
 
-  void _onGuestBrowseStarted(_GuestBrowseStarted event, Emitter<OnboardingV2State> emit) {
+  Future<void> _onGuestBrowseStarted(_GuestBrowseStarted event, Emitter<OnboardingV2State> emit) async {
     if (!guestBrowsingAllowed) return;
     if (state.step == OnboardingV2Step.auth && _trackedStep == OnboardingV2Step.auth) {
       _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+    }
+    if (state.linkWaiting) {
+      emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
+      await _finishGuest(emit);
+      return;
     }
     emit(
       state.copyWith(
@@ -465,7 +491,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
     final selectedInterests = state.interestsData.selected;
     // Loads while the interests save, so the quiz rarely adds a wait. It gives up within its own budget.
-    final Future<TasteQuizPlan?> quizPlan = _tasteQuizOffered
+    final Future<TasteQuizPlan?> quizPlan = _tasteQuizOffered || !state.steps.contains(OnboardingV2Step.tasteQuiz)
         ? Future<TasteQuizPlan?>.value()
         : _tasteQuizRepository.loadPlan(selectedInterests);
     final result = await _saveInterestsUseCase(SaveInterestsParams(interests: selectedInterests));
@@ -495,7 +521,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       status: FirstWallpaperStatus.idle,
     );
 
-    if (plan != null) {
+    if (plan != null && !state.linkWaiting) {
       _tasteQuizOffered = true;
       emit(
         state.copyWith(
@@ -508,7 +534,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       _enterStep(OnboardingV2Step.tasteQuiz);
       return;
     }
-    await _continueAfterInterests(emit, attemptId, wallpaperData: wallpaperData);
+    emit(state.copyWith(wallpaperData: wallpaperData, navRequest: null));
+    await _goToStepAfter(OnboardingV2Step.interests, emit, attemptId);
   }
 
   Future<void> _onTasteQuizFinished(_TasteQuizFinished event, Emitter<OnboardingV2State> emit) async {
@@ -518,19 +545,30 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     } else {
       _trackStepExited(_stepTasteQuiz, stepEnum: OnboardingV2Step.tasteQuiz, action: OnboardingStepActionValue.skip);
     }
-    await _continueAfterInterests(emit, ++_saveAttemptId);
+    await _goToStepAfter(OnboardingV2Step.interests, emit, ++_saveAttemptId);
   }
 
-  /// The starter pack comes after interests and the quiz, or the AI step when the user already follows creators.
-  Future<void> _continueAfterInterests(
-    Emitter<OnboardingV2State> emit,
-    int attemptId, {
-    OnboardingWallpaperData? wallpaperData,
-  }) async {
-    final nextStep = state.skipStarterPack ? OnboardingV2Step.aiGenerate : OnboardingV2Step.starterPack;
+  /// Steps this account does not see: the quiz opens by itself after interests, and saved interests or follows need no
+  /// second pick.
+  bool _isPassedOver(OnboardingV2Step step) =>
+      step == OnboardingV2Step.tasteQuiz ||
+      (step == OnboardingV2Step.interests && state.skipInterests) ||
+      (step == OnboardingV2Step.starterPack && state.skipStarterPack);
+
+  /// Moves on from [step], or ends onboarding when a link waits. The first wallpaper is always the last step.
+  Future<void> _goToStepAfter(OnboardingV2Step step, Emitter<OnboardingV2State> emit, int attemptId) async {
+    if (state.linkWaiting) {
+      await _finishOnboarding(emit);
+      return;
+    }
+    final nextStep = state.steps.skip(state.steps.indexOf(step) + 1).firstWhere((next) => !_isPassedOver(next));
     final aiData = nextStep == OnboardingV2Step.aiGenerate
         ? await _promptForInterests(state.interestsData.selected)
         : state.aiData;
+    // Nothing loaded: offer a wall that ships with the app, so the button always has something to set.
+    final starter = nextStep == OnboardingV2Step.firstWallpaper && state.wallpaperData.wallpaper == null
+        ? await _firstWallpaperService.starterWallpaper()
+        : null;
     if (attemptId != _saveAttemptId || isClosed) return;
     emit(
       state.copyWith(
@@ -538,9 +576,15 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         step: nextStep,
         aiData: aiData,
         tasteQuizPlan: null,
-        wallpaperData: wallpaperData ?? state.wallpaperData,
+        wallpaperData: starter == null || state.wallpaperData.wallpaper != null
+            ? state.wallpaperData
+            : OnboardingWallpaperData(wallpaper: starter, status: FirstWallpaperStatus.idle),
+        navRequest: null,
       ),
     );
+    if (nextStep == OnboardingV2Step.firstWallpaper && state.wallpaperData.wallpaper != null) {
+      unawaited(analytics.track(const OnboardingV2FirstWallpaperShownEvent()));
+    }
     _enterStep(nextStep);
   }
 
@@ -554,12 +598,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       return;
     }
     _trackStepExited(_stepInterests, stepEnum: OnboardingV2Step.interests, action: OnboardingStepActionValue.skip);
-    final nextStep = state.skipStarterPack ? OnboardingV2Step.aiGenerate : OnboardingV2Step.starterPack;
-    final attemptId = ++_saveAttemptId;
-    final aiData = nextStep == OnboardingV2Step.aiGenerate ? await _promptForInterests(const <String>[]) : state.aiData;
-    if (attemptId != _saveAttemptId || isClosed) return;
-    emit(state.copyWith(step: nextStep, actionStatus: ActionStatus.idle, aiData: aiData, navRequest: null));
-    _enterStep(nextStep);
+    await _goToStepAfter(OnboardingV2Step.interests, emit, ++_saveAttemptId);
   }
 
   void _onCreatorFollowToggled(_CreatorFollowToggled event, Emitter<OnboardingV2State> emit) {
@@ -594,31 +633,13 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     unawaited(analytics.track(OnboardingV2StarterPackCompletedEvent(followedCount: selectedCreators.length)));
     _trackStepCompleted(_stepStarterPack, stepEnum: OnboardingV2Step.starterPack);
 
-    await _leaveStarterPack(emit);
+    await _goToStepAfter(OnboardingV2Step.starterPack, emit, ++_saveAttemptId);
   }
 
   Future<void> _onStarterPackSkipped(_StarterPackSkipped event, Emitter<OnboardingV2State> emit) async {
     if (state.step != OnboardingV2Step.starterPack) return;
     _trackStepExited(_stepStarterPack, stepEnum: OnboardingV2Step.starterPack, action: OnboardingStepActionValue.skip);
-    await _leaveStarterPack(emit);
-  }
-
-  Future<void> _leaveStarterPack(Emitter<OnboardingV2State> emit) async {
-    if (state.skipInterests) {
-      // Interests was skipped, so the wallpaper step is skipped too: go straight to the paywall.
-      emit(state.copyWith(actionStatus: ActionStatus.success, navRequest: null));
-      if (app_state.prismUser.premium) {
-        await _finishOnboarding(emit, didPurchase: false);
-      } else {
-        emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
-      }
-    } else {
-      final attemptId = ++_saveAttemptId;
-      final aiData = await _promptForInterests(state.interestsData.selected);
-      if (attemptId != _saveAttemptId || isClosed) return;
-      emit(state.copyWith(actionStatus: ActionStatus.success, step: OnboardingV2Step.aiGenerate, aiData: aiData));
-      _enterStep(OnboardingV2Step.aiGenerate);
-    }
+    await _goToStepAfter(OnboardingV2Step.starterPack, emit, ++_saveAttemptId);
   }
 
   /// Loads the starter pack sorted by rank, with the top creators preselected. Call it only after sign-in: the
@@ -715,7 +736,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     }
   }
 
-  void _onFirstWallpaperActionCompleted(_FirstWallpaperActionCompleted event, Emitter<OnboardingV2State> emit) {
+  Future<void> _onFirstWallpaperActionCompleted(
+    _FirstWallpaperActionCompleted event,
+    Emitter<OnboardingV2State> emit,
+  ) async {
     unawaited(
       analytics.track(
         OnboardingV2FirstWallpaperActionEvent(
@@ -745,9 +769,16 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       );
     }
+    // The server refused this wall or could not be reached, so a retry fails the same way. Show one that ships with the
+    // app instead.
+    final starter = event.errorCode == FirstWallpaperService.originalUnavailable
+        ? await _firstWallpaperService.starterWallpaper()
+        : null;
+    if (isClosed) return;
     emit(
       state.copyWith(
         wallpaperData: state.wallpaperData.copyWith(
+          wallpaper: starter ?? state.wallpaperData.wallpaper,
           status: event.success ? FirstWallpaperStatus.success : FirstWallpaperStatus.failure,
           errorCode: event.success ? null : event.errorCode,
           target: event.success ? event.target : null,
@@ -767,28 +798,17 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         action: OnboardingStepActionValue.skip,
       );
     }
-    if (app_state.prismUser.premium || _paywallHandled) {
-      await _finishOnboarding(emit, didPurchase: false);
-    } else {
-      emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
-    }
-  }
-
-  Future<void> _onPaywallResultReceived(_PaywallResultReceived event, Emitter<OnboardingV2State> emit) async {
-    _paywallHandled = true;
-    await _finishOnboarding(emit, didPurchase: event.didPurchase);
+    await _finishOnboarding(emit);
   }
 
   Future<void> _onCompletionRetried(_CompletionRetried event, Emitter<OnboardingV2State> emit) async {
-    final didPurchase = _pendingCompletionDidPurchase;
-    if (didPurchase == null || !state.completionFailed || state.actionStatus != ActionStatus.failure) return;
-    await _finishOnboarding(emit, didPurchase: didPurchase);
+    if (!state.completionFailed || state.actionStatus != ActionStatus.failure) return;
+    await _finishOnboarding(emit);
   }
 
-  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit, {required bool didPurchase}) async {
+  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit) async {
     if (_completionInFlight || _completionTracked) return;
     _completionInFlight = true;
-    _pendingCompletionDidPurchase ??= didPurchase;
     final attemptId = ++_completionAttemptId;
     emit(
       state.copyWith(
@@ -806,8 +826,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       if (attemptId != _completionAttemptId) return;
       result.fold(
         onSuccess: (_) {
-          _pendingCompletionDidPurchase = null;
-          _trackCompleted(didPurchase: didPurchase, totalMs: totalMs);
+          _trackCompleted(totalMs: totalMs);
           emit(
             state.copyWith(
               actionStatus: ActionStatus.success,
@@ -816,10 +835,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
             ),
           );
         },
-        onFailure: (failure) {
-          _pendingCompletionDidPurchase = didPurchase;
-          _emitSaveFailure(emit, failure, completionFailed: true);
-        },
+        onFailure: (failure) => _emitSaveFailure(emit, failure, completionFailed: true),
       );
     } finally {
       if (attemptId == _completionAttemptId) _completionInFlight = false;
@@ -848,23 +864,18 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     );
   }
 
-  void _trackCompleted({required bool didPurchase, required int totalMs}) {
+  void _trackCompleted({required int totalMs}) {
     _completionTracked = true;
     _finishStepDwell();
-    unawaited(analytics.track(OnboardingV2CompletedEvent(didPurchase: didPurchase, totalElapsedMs: totalMs)));
+    unawaited(analytics.track(OnboardingV2CompletedEvent(didPurchase: false, totalElapsedMs: totalMs)));
   }
 
   void _onStepBack(_StepBack event, Emitter<OnboardingV2State> emit) {
-    final OnboardingV2Step? prevStep = switch (state.step) {
-      OnboardingV2Step.auth => null,
-      // A signed-in user never goes back to the sign-in step.
-      // A guest came from the sign-in step, so back returns there.
-      OnboardingV2Step.interests => state.isGuest ? OnboardingV2Step.auth : null,
-      OnboardingV2Step.tasteQuiz => OnboardingV2Step.interests,
-      OnboardingV2Step.starterPack => state.skipInterests ? null : OnboardingV2Step.interests,
-      OnboardingV2Step.aiGenerate => state.skipStarterPack ? OnboardingV2Step.interests : OnboardingV2Step.starterPack,
-      OnboardingV2Step.firstWallpaper => OnboardingV2Step.aiGenerate,
-    };
+    // A signed-in user never goes back to the sign-in step. A guest came from it, so back returns there.
+    final OnboardingV2Step? prevStep = state.steps
+        .take(state.steps.indexOf(state.step))
+        .where((step) => step == OnboardingV2Step.auth ? state.isGuest : !_isPassedOver(step))
+        .lastOrNull;
 
     if (prevStep != null) {
       _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.back);
@@ -872,7 +883,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       final actionStatus = state.actionStatus == ActionStatus.failure || state.actionStatus == ActionStatus.inProgress
           ? ActionStatus.idle
           : state.actionStatus;
-      _pendingCompletionDidPurchase = null;
       _saveAttemptId++;
       _completionAttemptId++;
       _completionInFlight = false;
@@ -978,12 +988,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     } else if (state.step == OnboardingV2Step.aiGenerate) {
       _trackStepExited(_stepAiGenerate, stepEnum: OnboardingV2Step.aiGenerate, action: OnboardingStepActionValue.skip);
     }
-    final wallpaper = state.wallpaperData.wallpaper;
-    if (wallpaper != null && wallpaper.thumbnailUrl.trim().isNotEmpty) {
-      unawaited(analytics.track(const OnboardingV2FirstWallpaperShownEvent()));
-    }
-    emit(state.copyWith(step: OnboardingV2Step.firstWallpaper, navRequest: null));
-    _enterStep(OnboardingV2Step.firstWallpaper);
+    await _goToStepAfter(OnboardingV2Step.aiGenerate, emit, ++_saveAttemptId);
   }
 
   /// A new style takes a prompt written for it. The trial runs once, so the style is fixed from the request on.

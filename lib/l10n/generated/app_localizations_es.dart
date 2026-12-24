@@ -7935,6 +7935,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Fondo de pantalla aplicado a la pantalla de bloqueo.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'Ese fondo no está disponible. Aquí tienes uno que puedes usar.';
+
+  @override
   String get onboardingFollow => 'seguir';
 
   @override
@@ -7988,12 +7991,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'No pudimos cargar los creadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  gratis para ti';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8066,6 +8063,15 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Intentar de nuevo';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos tu enlace. La carpeta se abrirá cuando inicies sesión.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos tu enlace. El perfil se abrirá cuando inicies sesión.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'El fondo que te compartieron está listo. Inicia sesión para ponerlo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

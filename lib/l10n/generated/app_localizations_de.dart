@@ -7936,6 +7936,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Hintergrundbild für den Sperrbildschirm festgelegt.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Dieses Hintergrundbild ist nicht verfügbar. Hier ist eins, das du nutzen kannst.';
+
+  @override
   String get onboardingFollow => 'Folgen';
 
   @override
@@ -7990,12 +7994,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Künstler konnten nicht geladen werden.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '   →  kostenlos für dich';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8070,6 +8068,16 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Erneut versuchen';
+
+  @override
+  String get onboardingWaitingFolder => 'Wir haben deinen Link gemerkt. Der Ordner öffnet sich nach der Anmeldung.';
+
+  @override
+  String get onboardingWaitingProfile => 'Wir haben deinen Link gemerkt. Das Profil öffnet sich nach der Anmeldung.';
+
+  @override
+  String get onboardingWaitingWallpaper =>
+      'Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

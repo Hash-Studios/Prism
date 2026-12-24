@@ -7976,6 +7976,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'लॉक स्क्रीन पर वॉलपेपर सेट हो गया।';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'वह वॉलपेपर उपलब्ध नहीं है। यह रहा एक जिसे आप इस्तेमाल कर सकते हैं।';
+
+  @override
   String get onboardingFollow => 'फ़ॉलो करें';
 
   @override
@@ -8029,12 +8032,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'क्रिएटर लोड नहीं हो सके।';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  आपके लिए मुफ़्त';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8107,6 +8104,15 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'फिर कोशिश करें';
+
+  @override
+  String get onboardingWaitingFolder => 'आपका लिंक सुरक्षित है। साइन इन करने के बाद फ़ोल्डर खुलेगा।';
+
+  @override
+  String get onboardingWaitingProfile => 'आपका लिंक सुरक्षित है। साइन इन करने के बाद प्रोफ़ाइल खुलेगी।';
+
+  @override
+  String get onboardingWaitingWallpaper => 'आपके साथ शेयर किया गया वॉलपेपर तैयार है। इसे लगाने के लिए साइन इन करें।';
 
   @override
   String onboardingWallpaperForInterest(String category) {

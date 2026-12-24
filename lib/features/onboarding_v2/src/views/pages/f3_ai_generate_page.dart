@@ -91,7 +91,7 @@ class _PromptChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
+        color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
@@ -109,7 +109,7 @@ class _PromptChip extends StatelessWidget {
                 fontFamily: OnboardingTypography.sans,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: Colors.black,
+                color: OnboardingColors.textOnDark,
               ),
             ),
           ),
@@ -119,11 +119,7 @@ class _PromptChip extends StatelessWidget {
               prompt,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 13,
-                color: Colors.black.withValues(alpha: 0.75),
-              ),
+              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 13, color: OnboardingColors.textOnDark),
             ),
           ),
         ],
@@ -166,16 +162,12 @@ class _IdlePlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.auto_awesome_rounded, color: Colors.black.withValues(alpha: 0.35), size: 40),
+            Icon(Icons.auto_awesome_rounded, color: OnboardingColors.textOnDark, size: 40),
             const SizedBox(height: 12),
             Text(
               context.l10n.onboardingAiGeneratePrompt,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: Colors.black.withValues(alpha: 0.45),
-              ),
+              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
             ),
           ],
         ),
@@ -198,11 +190,7 @@ class _LoadingView extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               context.l10n.onboardingAiGenerating,
-              style: TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: Colors.black.withValues(alpha: 0.6),
-              ),
+              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
             ),
           ],
         ),
@@ -248,11 +236,7 @@ class _FailureView extends StatelessWidget {
             Text(
               context.l10n.onboardingAiGenerateError,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: Colors.black.withValues(alpha: 0.45),
-              ),
+              style: TextStyle(fontFamily: OnboardingTypography.sans, fontSize: 14, color: OnboardingColors.textOnDark),
             ),
           ],
         ),
@@ -270,7 +254,7 @@ class _AiPreviewShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
+        color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
       ),

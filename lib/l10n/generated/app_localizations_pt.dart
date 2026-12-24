@@ -8109,6 +8109,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Papel de parede definido na tela de bloqueio.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Esse papel de parede não está disponível. Aqui está um que você pode usar.';
+
+  @override
   String get onboardingFollow => 'Seguir';
 
   @override
@@ -8163,12 +8167,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Não foi possível carregar os criadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '→ grátis para você';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8241,6 +8239,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Tente novamente';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {
@@ -24835,6 +24842,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get onboardingFirstWallpaperSetLock => 'Papel de parede definido na tela de bloqueio.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Esse papel de parede não está disponível. Aqui está um que você pode usar.';
+
+  @override
   String get onboardingFollow => 'Seguir';
 
   @override
@@ -24889,12 +24900,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Não foi possível carregar os criadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '→ grátis para você';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -24967,6 +24972,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get onboardingTryAgainLower => 'Tente novamente';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

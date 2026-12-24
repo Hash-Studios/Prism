@@ -180,7 +180,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Try again'));
-      verify(() => bloc.add(const OnboardingV2Event.loadRetried())).called(1);
+      verify(() => bloc.add(const OnboardingV2Event.starterPackReloadRequested())).called(1);
       await tester.tap(find.text('Skip'));
       verify(() => bloc.add(const OnboardingV2Event.starterPackSkipped())).called(1);
     });

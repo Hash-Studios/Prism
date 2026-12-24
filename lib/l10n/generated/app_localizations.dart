@@ -12187,6 +12187,12 @@ abstract class AppLocalizations {
   /// **'Wallpaper set on your lock screen.'**
   String get onboardingFirstWallpaperSetLock;
 
+  /// No description provided for @onboardingFirstWallpaperSwapped.
+  ///
+  /// In en, this message translates to:
+  /// **'That wallpaper isn\'t available. Here is one you can use.'**
+  String get onboardingFirstWallpaperSwapped;
+
   /// No description provided for @onboardingFollow.
   ///
   /// In en, this message translates to:
@@ -12264,18 +12270,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'We could not load creators.'**
   String get onboardingLoadCreatorsFailed;
-
-  /// No description provided for @onboardingPro.
-  ///
-  /// In en, this message translates to:
-  /// **'Pro'**
-  String get onboardingPro;
-
-  /// No description provided for @onboardingProFree.
-  ///
-  /// In en, this message translates to:
-  /// **'  →  free for you'**
-  String get onboardingProFree;
 
   /// No description provided for @onboardingRecoveryCreatorsFailed.
   ///
@@ -12402,6 +12396,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try again'**
   String get onboardingTryAgainLower;
+
+  /// No description provided for @onboardingWaitingFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'We kept your link. The folder opens after you sign in.'**
+  String get onboardingWaitingFolder;
+
+  /// No description provided for @onboardingWaitingProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'We kept your link. The profile opens after you sign in.'**
+  String get onboardingWaitingProfile;
+
+  /// No description provided for @onboardingWaitingWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Your shared wallpaper is ready. Sign in to set it.'**
+  String get onboardingWaitingWallpaper;
 
   /// No description provided for @onboardingWallpaperForInterest.
   ///

@@ -2,11 +2,17 @@
 
 ## Decisions
 
+- A new account sees sign-in, interests, the first wallpaper, then Home. `onboardingSteps` holds the order. The quiz, the creators and the AI step are built and tested but not in it: add one there to put it back.
+- Those three stay reachable in the app: the quiz from the "Tune your feed" sheet, creators from Search, AI from the AI page. The free AI trial has no other entry.
+- Onboarding shows no paywall and no notification question. Both come later, from an action that needs them.
+- A wallpaper, profile or folder link that waits is named on the welcome page. Sign-in or guest entry then ends onboarding, and the dispatcher opens the link. An invite is named too, but it does not end onboarding.
+- An image in a link can come from anyone. Only the hosts that serve Prism's walls may fill the welcome page.
+- The first wallpaper is always free to set. When nothing loads or the server refuses, a wall from `BundledWallpapers` takes its place, and the person taps again to set it.
 - All step copy is lowercase. This is part of the onboarding design.
 - Android requires sign-in. The Android guest path is off on purpose. Do not turn it on without the owner.
 - iOS keeps "Browse without an account" under the sign-in buttons. Guests may browse the catalog, search, view wallpaper and creator details, and preview drops. Downloads, saves, favourites, shares, wallpaper tools, AI generation, rewards, purchases and restoring purchases require sign-in. Cancelling sign-in leaves the action unstarted. Browse preferences and passive history stay local.
 - Why: [Apple App Review Guideline 5.1.1(v)](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage) requires apps without significant account-based features to allow use without a login, and limits required personal information to what is directly relevant. Whether Prism meets that condition is Apple's decision. The owner chose this browse-only guest policy with the review risk understood. It is not a guarantee of Apple approval.
-- The guest path has no AI step, no starter pack and no first wallpaper. These need an account.
+- The guest path has no first wallpaper. It needs an account.
 - Guest picks save on the device only (`onboarding_v2_interests`). `syncLocalInterests` moves them to the account at sign-in: if the account has 3 or more interests the account wins, else the device picks go up.
 - iOS cannot set the wallpaper from the app. The user finishes in Photos.
 

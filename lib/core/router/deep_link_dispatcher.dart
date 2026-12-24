@@ -7,6 +7,7 @@ import 'package:Prism/core/router/auth_navigation_continuation.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
+import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
@@ -306,10 +307,12 @@ class DeepLinkDispatcher {
         if (loaded != null) targetType = DeepLinkNavigation.targetType(action);
       }
       final bool opensOnboarding = action is PageLinkIntent && Uri.parse(action.path).path == '/onboarding/v2';
+      if (!opensOnboarding) DeepLinkStartupGate.waitingLink.value = action;
       final bool? ready = await _untilDisposed(
         opensOnboarding ? _whenOnboardingOrReady(cancellation) : _whenReady(),
         cancelled: cancellation,
       );
+      DeepLinkStartupGate.waitingLink.value = null;
       if (ready != true) return finish(DeepLinkDispatchResult.cancelled);
       final DeepLinkRouteResolution? resolution = await _untilDisposed(
         resolved ?? navigation.resolveAction(action),

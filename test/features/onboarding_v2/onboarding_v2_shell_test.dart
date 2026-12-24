@@ -8,11 +8,16 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart';
+import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
+import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
@@ -80,8 +85,6 @@ void main() {
       return true;
     });
     settings = SettingsLocalDataSource(InMemoryLocalStore());
-    // The notification prompt returns early when it was asked before.
-    settings.set('notificationPermissionPromptedV2', true);
     bloc = _MockOnboardingBloc();
     states = StreamController<OnboardingV2State>.broadcast();
     when(() => bloc.close()).thenAnswer((_) async {});
@@ -91,6 +94,7 @@ void main() {
 
   tearDown(() async {
     UrlLauncherPlatform.instance = originalUrlLauncher;
+    DeepLinkStartupGate.waitingLink.value = null;
     AnalyticsRuntime.reset();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_hapticsChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_toastChannel, null);
@@ -118,9 +122,16 @@ void main() {
     FirstWallpaperStatus status = FirstWallpaperStatus.loading,
     String? errorCode,
     WallpaperTarget? target,
+    OnboardingWallpaperVm? wallpaper = const OnboardingWallpaperVm(
+      fullUrl: '/tmp/starter-sunset.jpg',
+      thumbnailUrl: '',
+      sourceCategory: '',
+      wallpaperId: 'starter-sunset',
+      wallpaperSource: WallpaperSource.prism,
+    ),
   }) => OnboardingV2State.initial().copyWith(
     step: OnboardingV2Step.firstWallpaper,
-    wallpaperData: OnboardingWallpaperData(status: status, errorCode: errorCode, target: target),
+    wallpaperData: OnboardingWallpaperData(wallpaper: wallpaper, status: status, errorCode: errorCode, target: target),
   );
 
   Future<void> emit(WidgetTester tester, OnboardingV2State state) async {
@@ -207,6 +218,7 @@ void main() {
 
       expect(find.text('looking good! opening your wallpaper'), findsOneWidget);
       expect(find.textContaining('use this wallpaper'), findsNothing);
+      await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
@@ -333,7 +345,36 @@ void main() {
       expect(find.text('Allow Prism to add photos in Settings to save wallpapers.'), findsOneWidget);
       expect(find.text('Open settings'), findsOneWidget);
       expect(find.text('Try again'), findsNothing);
+
+      expect(find.text('Save to photos'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Open settings'), findsNothing);
+      await tester.tap(find.text('Continue'));
+      verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a refused wallpaper says that another one took its place', (tester) async {
+      await pumpShell(tester, wallpaperStep());
+
+      await emit(
+        tester,
+        wallpaperStep(status: FirstWallpaperStatus.failure, errorCode: FirstWallpaperService.originalUnavailable),
+      );
+
+      expect(toasts, <String>["That wallpaper isn't available. Here is one you can use."]);
+      expect(find.text('Try again'), findsNothing);
+      await tester.tap(find.text('Set as wallpaper'));
+      verify(() => bloc.add(const OnboardingV2Event.firstWallpaperActionRequested())).called(1);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('with no wallpaper at all the button says Continue, not Set', (tester) async {
+      await pumpShell(tester, wallpaperStep(status: FirstWallpaperStatus.idle, wallpaper: null));
+
+      expect(find.text('Set as wallpaper'), findsNothing);
+      expect(find.text('Continue'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('a failure on another step shows nothing', (tester) async {
       await pumpShell(tester, OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate));
@@ -398,5 +439,63 @@ void main() {
       verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  testWidgets('a finished AI wallpaper stays on screen for a moment before the next step', (tester) async {
+    final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
+    when(() => bloc.state).thenReturn(aiStep);
+    await pumpShell(tester, aiStep);
+    await emit(tester, aiStep.copyWith(aiData: aiStep.aiData.copyWith(status: AiGenerateStatus.success)));
+
+    verifyNever(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued()));
+    await tester.pump(const Duration(seconds: 1));
+    verify(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued())).called(1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  group('a link that waits', () {
+    const wall = ShareLinkIntent(
+      wallId: 'wall1',
+      source: WallpaperSource.prism,
+      wallpaperUrl: '',
+      thumbnailUrl: 'https://evil.example/fake-sign-in.jpg',
+      rawUri: 'https://prismwalls.com/share?id=wall1',
+    );
+    const profile = UserLinkIntent(profileIdentifier: 'ana', rawUri: 'https://prismwalls.com/user/ana');
+    const folder = PageLinkIntent(path: '/folder/abc123', rawUri: 'https://prismwalls.com/folder/abc123');
+    const invite = ReferLinkIntent(inviterId: 'u1', rawUri: 'https://prismwalls.com/refer/u1');
+    const settingsPage = PageLinkIntent(path: '/settings', rawUri: 'prism://settings');
+
+    for (final (action, message, skips) in <(DeepLinkActionEntity, String?, bool)>[
+      (wall, 'Your shared wallpaper is ready. Sign in to set it.', true),
+      (profile, 'We kept your link. The profile opens after you sign in.', true),
+      (folder, 'We kept your link. The folder opens after you sign in.', true),
+      (invite, 'Referral saved. Sign in to claim +100 coins.', false),
+      (settingsPage, null, false),
+    ]) {
+      testWidgets('${action.rawUri} shows ${message ?? 'nothing'}', (tester) async {
+        DeepLinkStartupGate.waitingLink.value = action;
+        await pumpShell(tester, OnboardingV2State.initial());
+
+        expect(find.byIcon(Icons.wallpaper_rounded), action == wall ? findsOneWidget : findsNothing);
+        if (message != null) expect(find.text(message), findsOneWidget);
+        void told() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+        skips ? verify(told).called(1) : verifyNever(told);
+        // The image in a link is not trusted unless Prism's own hosts serve it.
+        expect(tester.widget<WelcomeBackground>(find.byType(WelcomeBackground)).wallpaperUrl, isEmpty);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+
+    testWidgets('a link that arrives on the welcome page shows, and goes when it opened', (tester) async {
+      await pumpShell(tester, OnboardingV2State.initial());
+      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+
+      DeepLinkStartupGate.waitingLink.value = wall;
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.wallpaper_rounded), findsOneWidget);
+
+      DeepLinkStartupGate.waitingLink.value = null;
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 }

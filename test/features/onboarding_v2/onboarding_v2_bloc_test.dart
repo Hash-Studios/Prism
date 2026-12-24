@@ -175,6 +175,7 @@ void main() {
       () => fetchStarterPackUseCase(const NoParams()),
     ).thenAnswer((_) async => Result.success(<OnboardingStarterCreatorEntity>[]));
     when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => null);
+    when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) async => null);
     when(() => settingsLocalDataSource.set(any(), any())).thenAnswer((_) async {});
     when(
       () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
@@ -190,6 +191,8 @@ void main() {
     bool includeRemoteConfig = true,
     Future<AppLocalizationsEn> Function()? loadLocalizations,
     Future<String> Function(String)? acquireGeneratedImage,
+    // Every step, so the steps outside the default flow keep their tests.
+    List<OnboardingV2Step> steps = OnboardingV2Step.values,
   }) => OnboardingV2Bloc(
     fetchStarterPackUseCase,
     saveInterestsUseCase,
@@ -204,6 +207,7 @@ void main() {
     aiRepository: aiRepository,
     acquireGeneratedImage: acquireGeneratedImage ?? (_) async => '/tmp/generated-wallpaper.jpg',
     loadLocalizations: loadLocalizations ?? () async => AppLocalizationsEn(),
+    steps: steps,
   );
 
   Iterable<String> trackedNames() => analytics.events.map((event) => event.eventName);
@@ -584,7 +588,7 @@ void main() {
         bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
         app_state.prismUser = _user(id: '', loggedIn: true);
-        bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: true));
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
       },
       verify: (bloc) {
         expect(bloc.state.step, OnboardingV2Step.firstWallpaper);
@@ -681,12 +685,11 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         verify(() => followStarterPackUseCase(any())).called(1);
         pendingStarterPackResult.complete(Result.success(null));
-        await bloc.stream.firstWhere((s) => s.navRequest == OnboardingV2NavRequest.openPaywall);
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.aiGenerate);
       },
       verify: (bloc) {
-        expect(bloc.state.step, OnboardingV2Step.starterPack);
-        expect(bloc.state.actionStatus, ActionStatus.success);
-        expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+        expect(bloc.state.step, OnboardingV2Step.aiGenerate);
+        expect(bloc.state.navRequest, isNull);
       },
     );
 
@@ -774,48 +777,7 @@ void main() {
     );
 
     blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'retries completion after a successful skipped-interests follow without following twice',
-      setUp: () {
-        app_state.prismUser = _user(id: 'resume-user', loggedIn: true, premium: true);
-        when(
-          () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
-        ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false)));
-        when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer(
-          (_) async =>
-              Result.success(List<OnboardingStarterCreatorEntity>.generate(OnboardingV2Config.minFollows, _creator)),
-        );
-        when(() => followStarterPackUseCase(any())).thenAnswer((_) async => Result.success(null));
-        when(
-          () => completeOnboardingUseCase(any()),
-        ).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
-      },
-      build: buildBloc,
-      act: (bloc) async {
-        bloc.add(const OnboardingV2Event.started());
-        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.starterPack);
-        bloc.add(const OnboardingV2Event.starterPackConfirmed());
-        final failed = await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.failure);
-        expect(failed.completionFailed, isTrue);
-        final persistedSelection = Set<String>.of(failed.starterPackData.selectedEmails);
-        bloc.add(OnboardingV2Event.creatorFollowToggled(persistedSelection.first));
-        await Future<void>.delayed(Duration.zero);
-        expect(bloc.state.starterPackData.selectedEmails, persistedSelection);
-        when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.success(null));
-        bloc.add(const OnboardingV2Event.completionRetried());
-        await bloc.stream.firstWhere((s) => s.navRequest == OnboardingV2NavRequest.completeOnboarding);
-      },
-      verify: (bloc) {
-        final followVerification = verify(() => followStarterPackUseCase(captureAny()));
-        followVerification.called(1);
-        final followed = followVerification.captured.single as FollowStarterPackParams;
-        expect(followed.creators.map((creator) => creator.userId).toSet(), bloc.state.starterPackData.selectedEmails);
-        verify(() => completeOnboardingUseCase(any())).called(2);
-        expect(bloc.state.completionFailed, isFalse);
-      },
-    );
-
-    blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'a completion retry preserves the purchase result for analytics',
+      'a completion that failed can be retried, and is recorded once',
       setUp: () {
         app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
         when(
@@ -824,7 +786,7 @@ void main() {
       },
       build: buildBloc,
       act: (bloc) async {
-        bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: true));
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
         final failed = await bloc.stream.firstWhere((s) => s.completionFailed);
         expect(failed.actionStatus, ActionStatus.failure);
         expect(failed.sessionInvalid, isFalse);
@@ -837,7 +799,7 @@ void main() {
       verify: (_) {
         expect(
           analytics.events.singleWhere((event) => event.eventName == 'onboarding_v2_completed').toWireParameters(),
-          containsPair('did_purchase', 1),
+          containsPair('did_purchase', 0),
         );
       },
     );
@@ -870,19 +832,19 @@ void main() {
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.aiGenerate);
         bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
-        bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: true));
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
         await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
         bloc.add(const OnboardingV2Event.stepBack());
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.aiGenerate);
         bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
         await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
-        bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: false));
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
         await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
         oldCompletion.complete(Result.error(const ServerFailure('old request failed')));
         await Future<void>.delayed(Duration.zero);
         expect(completionCalls, 2);
         expect(bloc.state.actionStatus, ActionStatus.inProgress);
-        bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: false));
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
         await Future<void>.delayed(Duration.zero);
         expect(completionCalls, 2);
         newCompletion.complete(Result.success(null));
@@ -1927,52 +1889,36 @@ void main() {
     },
     build: buildBloc,
     act: (bloc) {
-      bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: true));
-      bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: true));
+      bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+      bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
     },
     verify: (_) {
       final completion = analytics.events.where((e) => e.eventName == 'onboarding_v2_completed').toList();
       expect(completion, hasLength(1));
-      expect(completion.single.toWireParameters()['did_purchase'], 1);
+      expect(completion.single.toWireParameters()['did_purchase'], 0);
       expect(completion.single.toWireParameters()['total_elapsed_ms'], isA<int>());
       verify(() => completeOnboardingUseCase(any())).called(1);
     },
   );
 
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
-    'existing premium completes onboarding without claiming a new purchase',
+    'an account with interests and follows goes Home with no more steps',
     setUp: () {
-      app_state.prismUser = _user(id: 'premium-user', loggedIn: true, premium: true);
+      app_state.prismUser = _user(id: 'settled-user', loggedIn: true);
       when(
-        () => onboardingRepository.fetchUserCompletionStatus(userId: 'premium-user'),
+        () => onboardingRepository.fetchUserCompletionStatus(userId: 'settled-user'),
       ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true)));
       when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.success(null));
     },
     build: buildBloc,
     act: (bloc) => bloc.add(const OnboardingV2Event.started()),
-    verify: (_) {
+    verify: (bloc) {
+      expect(bloc.state.step, OnboardingV2Step.auth);
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
       final event = analytics.events.singleWhere((e) => e.eventName == 'onboarding_v2_completed');
       expect(event.toWireParameters()['did_purchase'], 0);
     },
   );
-
-  group('completion failure', () {
-    test('after the paywall was handled a later continue does not open it again', () async {
-      when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.error(const ServerFailure('x')));
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-
-      bloc.add(const OnboardingV2Event.paywallResultReceived(didPurchase: false));
-      await bloc.stream.firstWhere((s) => s.completionFailed);
-      final nextRequests = <OnboardingV2NavRequest?>[];
-      final sub = bloc.stream.listen((s) => nextRequests.add(s.navRequest));
-      bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      await sub.cancel();
-
-      expect(nextRequests, isNot(contains(OnboardingV2NavRequest.openPaywall)));
-    });
-  });
 
   group('returning user', () {
     setUp(() {
@@ -1984,7 +1930,7 @@ void main() {
     });
 
     blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'a user the server marks completed skips every step and the paywall',
+      'a user the server marks completed skips every step',
       build: buildBloc,
       act: (bloc) async {
         bloc.add(const OnboardingV2Event.started());
@@ -1997,16 +1943,6 @@ void main() {
         verifyNever(() => completeOnboardingUseCase(any()));
         expect(trackedNames(), isNot(contains('onboarding_v2_completed')));
       },
-    );
-
-    blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'a non-premium returning user is never sent to the paywall',
-      build: buildBloc,
-      act: (bloc) async {
-        bloc.add(const OnboardingV2Event.authCompleted());
-        await bloc.stream.firstWhere((s) => s.navRequest != null);
-      },
-      verify: (bloc) => expect(bloc.state.navRequest, isNot(OnboardingV2NavRequest.openPaywall)),
     );
   });
 
@@ -2114,6 +2050,191 @@ void main() {
       },
       verify: (bloc) => expect(bloc.state.step, OnboardingV2Step.interests),
     );
+  });
+
+  group('default steps', () {
+    const starter = OnboardingWallpaperVm(
+      fullUrl: '/tmp/starter-sunset.jpg',
+      thumbnailUrl: '',
+      sourceCategory: '',
+      wallpaperId: 'starter-sunset',
+      wallpaperSource: WallpaperSource.prism,
+    );
+    const suggested = OnboardingWallpaperVm(
+      fullUrl: 'https://example.com/wall.jpg',
+      thumbnailUrl: 'https://example.com/thumb.jpg',
+      sourceCategory: 'Nature',
+    );
+
+    OnboardingV2Bloc defaultBloc() => buildBloc(steps: onboardingSteps);
+
+    setUp(() {
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+      when(() => saveInterestsUseCase(any())).thenAnswer((_) async => Result.success(null));
+      when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.success(null));
+      when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) async => starter);
+    });
+
+    Future<void> openInterests(OnboardingV2Bloc bloc) async {
+      bloc.add(const OnboardingV2Event.started());
+      await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.interests);
+    }
+
+    Future<void> confirmInterests(OnboardingV2Bloc bloc) async {
+      await openInterests(bloc);
+      for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+        bloc.add(OnboardingV2Event.interestToggled(interest));
+      }
+      bloc.add(const OnboardingV2Event.interestsConfirmed());
+    }
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'interests lead straight to the first wallpaper, then Home',
+      setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+      build: defaultBloc,
+      act: (bloc) async {
+        await confirmInterests(bloc);
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        expect(bloc.state.wallpaperData.wallpaper, suggested);
+        bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+        await bloc.stream.firstWhere((s) => s.navRequest != null);
+      },
+      verify: (bloc) {
+        expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+        verifyNever(() => tasteQuizRepository.loadPlan(any()));
+        verifyNever(() => fetchStarterPackUseCase(const NoParams()));
+      },
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'a starter wallpaper stands in when nothing loaded',
+      build: defaultBloc,
+      act: (bloc) async {
+        await openInterests(bloc);
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+      },
+      verify: (bloc) => expect(bloc.state.wallpaperData.wallpaper, starter),
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'back from the first wallpaper returns to interests',
+      build: defaultBloc,
+      act: (bloc) async {
+        await confirmInterests(bloc);
+        await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+        bloc.add(const OnboardingV2Event.stepBack());
+      },
+      verify: (bloc) => expect(bloc.state.step, OnboardingV2Step.interests),
+    );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'saved interests without follows resume at the first wallpaper',
+      setUp: () => when(
+        () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+      ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false))),
+      build: defaultBloc,
+      act: (bloc) => bloc.add(const OnboardingV2Event.started()),
+      verify: (bloc) => expect(bloc.state.step, OnboardingV2Step.firstWallpaper),
+    );
+
+    for (final (errorCode, expected) in <(String, OnboardingWallpaperVm)>[
+      (FirstWallpaperService.originalUnavailable, starter),
+      ('load_failed', suggested),
+    ]) {
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'after $errorCode the step offers ${expected == starter ? 'the starter wallpaper' : 'the same wallpaper'}',
+        setUp: () {
+          when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested);
+          when(
+            () => firstWallpaperService.performAction(
+              any(),
+              wallpaperId: any(named: 'wallpaperId'),
+              wallpaperSource: any(named: 'wallpaperSource'),
+            ),
+          ).thenAnswer((_) async => FirstWallpaperResult(success: false, errorCode: errorCode));
+        },
+        build: defaultBloc,
+        act: (bloc) async {
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+          bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+          await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.failure);
+        },
+        verify: (bloc) {
+          expect(bloc.state.wallpaperData.wallpaper, expected);
+          expect(bloc.state.wallpaperData.errorCode, errorCode);
+        },
+      );
+    }
+
+    group('with a link waiting', () {
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'sign-in goes Home with no other step, so the link opens',
+        setUp: () => app_state.prismUser = _user(id: '', loggedIn: false),
+        build: defaultBloc,
+        act: (bloc) async {
+          bloc.add(const OnboardingV2Event.started());
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
+          expect(bloc.state.navRequest, isNull);
+          app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+          bloc.add(const OnboardingV2Event.authCompleted());
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+        },
+        verify: (bloc) {
+          expect(bloc.state.step, OnboardingV2Step.auth);
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+        },
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'guest entry opens the dashboard with no other step',
+        setUp: () {
+          debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+          app_state.prismUser = _user(id: '', loggedIn: false);
+        },
+        tearDown: () => debugDefaultTargetPlatformOverride = null,
+        build: defaultBloc,
+        act: (bloc) async {
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          bloc.add(const OnboardingV2Event.guestBrowseStarted());
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+        },
+        verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.openDashboardAsGuest),
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link tapped during a later step ends onboarding at once',
+        build: defaultBloc,
+        act: (bloc) async {
+          await openInterests(bloc);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+        },
+        verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link tapped while the interests save ends onboarding after the save',
+        build: defaultBloc,
+        act: (bloc) async {
+          final save = Completer<Result<void>>();
+          when(() => saveInterestsUseCase(any())).thenAnswer((_) => save.future);
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+          verifyNever(() => completeOnboardingUseCase(any()));
+          save.complete(Result.success(null));
+          await bloc.stream.firstWhere((s) => s.navRequest != null);
+        },
+        verify: (bloc) {
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+          verify(() => completeOnboardingUseCase(any())).called(1);
+        },
+      );
+    });
   });
 
   group('analytics funnel', () {

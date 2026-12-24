@@ -74,7 +74,7 @@ class NotificationPermissionPromptService {
     final NotificationSettings current = await messaging.getNotificationSettings();
     if (current.authorizationStatus == AuthorizationStatus.authorized) {
       await _settings.set(_promptedPrefKey, true);
-      // The caller (onboarding, a download) never waits for FCM; the result event follows the topic calls.
+      // The caller (a download or a set) never waits for FCM; the result event follows the topic calls.
       unawaited(
         _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.already_granted').then(
           (bool subscribedToWotd) => analytics.track(

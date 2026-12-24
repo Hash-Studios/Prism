@@ -14,6 +14,7 @@ import 'package:Prism/features/onboarding_v2/src/views/pages/f1_interests_page.d
 import 'package:Prism/features/onboarding_v2/src/views/pages/f2_starter_pack_page.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f3_ai_generate_page.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f4_first_wallpaper_page.dart';
+import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_primary_button.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_progress_indicator.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
@@ -75,7 +76,16 @@ void main() {
   }
 
   OnboardingV2State onStep(OnboardingV2Step step, {ActionStatus action = ActionStatus.idle}) =>
-      OnboardingV2State.initial().copyWith(step: step, loadStatus: LoadStatus.loading, actionStatus: action);
+      OnboardingV2State.initial().copyWith(
+        step: step,
+        steps: OnboardingV2Step.values,
+        wallpaperData: const OnboardingWallpaperData(
+          wallpaper: OnboardingWallpaperVm(fullUrl: '/tmp/wall.jpg', thumbnailUrl: '', sourceCategory: ''),
+          status: FirstWallpaperStatus.idle,
+        ),
+        loadStatus: LoadStatus.loading,
+        actionStatus: action,
+      );
 
   Future<void> goTo(WidgetTester tester, OnboardingV2State state) async {
     states.add(state);
@@ -94,6 +104,16 @@ void main() {
     expect(find.byType(F0AuthPage), findsOneWidget);
     expect(find.byType(OnboardingProgressIndicator), findsNothing);
     expect(find.byType(OnboardingPrimaryButton), findsNothing);
+  });
+
+  testWidgets('the default flow shows two dots: interests and the first wallpaper', (tester) async {
+    await pumpShell(tester);
+    OnboardingProgressIndicator dots() => tester.widget(find.byType(OnboardingProgressIndicator));
+
+    await goTo(tester, onStep(OnboardingV2Step.interests).copyWith(steps: onboardingSteps));
+    expect((dots().step, dots().totalSteps), (1, 2));
+    await goTo(tester, onStep(OnboardingV2Step.firstWallpaper).copyWith(steps: onboardingSteps));
+    expect((dots().step, dots().totalSteps), (2, 2));
   });
 
   testWidgets('steps 1 to 4 use the current layout: headline, progress dots, button and helper text', (tester) async {
@@ -414,11 +434,7 @@ void main() {
             ),
             'Generate my wallpaper',
           ),
-          (
-            OnboardingV2Step.firstWallpaper,
-            OnboardingV2State.initial().copyWith(step: OnboardingV2Step.firstWallpaper),
-            'Set as wallpaper',
-          ),
+          (OnboardingV2Step.firstWallpaper, onStep(OnboardingV2Step.firstWallpaper), 'Set as wallpaper'),
         ];
 
         for (final (step, state, label) in steps) {

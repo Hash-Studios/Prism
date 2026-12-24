@@ -457,12 +457,14 @@ void main() {
     unawaited(router.replaceAll(<PageRouteInfo>[OnboardingV2ShellRoute()]));
     await tester.pumpAndSettle();
     expect(results(), isEmpty);
+    expect(DeepLinkStartupGate.waitingLink.value, isA<PageLinkIntent>());
     unawaited(router.replaceAll(const <PageRouteInfo>[SplashWidgetRoute()]));
     await tester.pumpAndSettle();
     expect(results(), isEmpty);
     unawaited(router.replaceAll(const <PageRouteInfo>[DashboardRoute()]));
     await tester.pumpAndSettle();
     expect(router.topRoute.name, AboutRoute.name);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
     expect(results().single.result, EventResultValue.navigated);
   });
 

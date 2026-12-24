@@ -9,6 +9,7 @@ import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_catalog_resolver.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_route_catalog.dart';
+import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -42,9 +43,15 @@ Future<void> acceptReferralLink(String inviterId) async {
           ),
     );
   } else {
-    final l10n = await loadDeviceAppLocalizations();
-    toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
+    unawaited(_confirmReferralSaved());
   }
+}
+
+/// The welcome page already shows a saved invite. A toast over it would be gone before the person reaches Home.
+Future<void> _confirmReferralSaved() async {
+  if (!await DeepLinkStartupGate.whenStartupEnds() || app_state.prismUser.loggedIn) return;
+  final l10n = await loadDeviceAppLocalizations();
+  toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
 }
 
 class DeepLinkNavigation {
