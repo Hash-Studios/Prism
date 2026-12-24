@@ -131,11 +131,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   // motion. Rebuilt when that setting changes.
   TabController? _tabsOrNull;
   TabController get _tabs => _tabsOrNull!;
-  final ScrollController _scrollController = ScrollController();
+  final _FeedScrollController _scrollController = _FeedScrollController();
 
   /// Where the user left each tab. A tab without an entry opens at the top.
   final Map<HomeFeedChip, double> _tabOffsets = <HomeFeedChip, double>{};
   final GlobalKey _headerKey = GlobalKey();
+  int _restoreGeneration = 0;
+  bool _notifyingRestore = false;
+  int? _lastCrossAxisCount;
+  String _lastUserId = app_state.prismUser.id;
   LatestFeedBloc? _latest;
   FollowingFeedBloc? _following;
   PopularFeedBloc? _popular;
@@ -432,15 +436,24 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     });
   }
 
+  void _syncUserOffsets() {
+    final String userId = app_state.prismUser.id;
+    if (userId == _lastUserId) return;
+    _lastUserId = userId;
+    _tabOffsets.clear();
+  }
+
   void _showChip(HomeFeedChip chip) {
+    _syncUserOffsets();
+    if (_showsSignIn(chip)) _tabOffsets.remove(chip);
     if (_scrollController.hasClients && _scrollController.position.hasContentDimensions) {
       final ScrollPosition position = _scrollController.position;
-      _tabOffsets[_shownChip] = position.pixels.clamp(position.minScrollExtent, position.maxScrollExtent);
-      final double offset = _tabOffsets[chip] ?? 0;
-      if (offset > 0) {
+      if (!_showsSignIn(_shownChip)) {
+        _tabOffsets[_shownChip] = position.pixels.clamp(position.minScrollExtent, position.maxScrollExtent);
+      }
+      final double offset = _showsSignIn(chip) ? 0 : (_tabOffsets[chip] ?? 0);
+      if (offset > 0 || position.pixels != 0 || position.isScrollingNotifier.value) {
         _restoreOffset(position, offset);
-      } else if (position.pixels > 0) {
-        position.jumpTo(0);
       }
     }
     setState(() => _shownChip = chip);
@@ -448,13 +461,24 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   /// Moves to [offset] in the content that the next layout shows. A jump would measure it against the old tab.
   void _restoreOffset(ScrollPosition position, double offset) {
-    position
-      ..jumpTo(position.pixels)
-      ..correctPixels(offset);
+    if (position is _FeedScrollPosition) {
+      position.restoreTo(offset);
+    } else {
+      position
+        ..jumpTo(position.pixels)
+        ..correctPixels(offset);
+    }
     final RenderObject? header = _headerKey.currentContext?.findRenderObject();
     if (header is _RenderSliverHeaderReveal) header.revealOnNextLayout();
+    final int generation = ++_restoreGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) _scrollController.position.didUpdateScrollPositionBy(0);
+      if (!mounted || generation != _restoreGeneration || !_scrollController.hasClients) return;
+      _notifyingRestore = true;
+      try {
+        _scrollController.position.didUpdateScrollPositionBy(0);
+      } finally {
+        _notifyingRestore = false;
+      }
     });
   }
 
@@ -464,7 +488,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     if (metrics.maxScrollExtent <= 0 || !isNearFeedEnd(metrics)) {
       return;
     }
-    final HomeFeedChip chip = _bloc.state.chip;
+    final HomeFeedChip chip = _shownChip;
     if (chip == HomeFeedChip.forYou) {
       final state = _bloc.state;
       if (!state.isFetchingMore &&
@@ -607,7 +631,14 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   }
 
   Widget _buildFeed(BuildContext context) {
+    _syncUserOffsets();
     final int crossAxisCount = PrismWallGrid.columns(context);
+    if (_lastCrossAxisCount != null && _lastCrossAxisCount != crossAxisCount) {
+      final double ratio = _lastCrossAxisCount! / crossAxisCount;
+      final double factor = ratio * ratio;
+      _tabOffsets.updateAll((_, double offset) => offset * factor);
+    }
+    _lastCrossAxisCount = crossAxisCount;
     final int tileMemCacheHeight = gridTileDecodeHeight(context, crossAxisCount: crossAxisCount);
     final ColorScheme cs = Theme.of(context).colorScheme;
     return BlocProvider.value(
@@ -619,6 +650,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             listenWhen: (prev, curr) =>
                 prev.isRefreshing && !curr.isRefreshing && prev.items.firstOrNull?.id != curr.items.firstOrNull?.id,
             listener: (context, state) {
+              _scrollMilestones[HomeFeedChip.forYou]!.reset();
               if (_shownChip != HomeFeedChip.forYou) {
                 _tabOffsets.remove(HomeFeedChip.forYou);
               } else if (_scrollController.hasClients && _scrollController.offset > 0) {
@@ -684,22 +716,24 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (notification) {
                               if (notification.depth == 0) {
-                                final HomeFeedChip activeChip = _bloc.state.chip;
-                                _scrollMilestones[activeChip]!.onScroll(
-                                  metrics: notification.metrics,
-                                  itemCount: _visibleItemCountForChip(activeChip),
-                                  onMilestoneReached: (depth, {required int itemCount}) async {
-                                    await analytics.track(
-                                      ScrollMilestoneReachedEvent(
-                                        surface: _surfaceForChip(activeChip),
-                                        listName: _listNameForChip(activeChip),
-                                        depth: depth,
-                                        sourceContext: 'home_chip_${activeChip.name}_scroll',
-                                        itemCount: itemCount,
-                                      ),
-                                    );
-                                  },
-                                );
+                                final HomeFeedChip activeChip = _shownChip;
+                                if (!_notifyingRestore) {
+                                  _scrollMilestones[activeChip]!.onScroll(
+                                    metrics: notification.metrics,
+                                    itemCount: _visibleItemCountForChip(activeChip),
+                                    onMilestoneReached: (depth, {required int itemCount}) async {
+                                      await analytics.track(
+                                        ScrollMilestoneReachedEvent(
+                                          surface: _surfaceForChip(activeChip),
+                                          listName: _listNameForChip(activeChip),
+                                          depth: depth,
+                                          sourceContext: 'home_chip_${activeChip.name}_scroll',
+                                          itemCount: itemCount,
+                                        ),
+                                      );
+                                    },
+                                  );
+                                }
                                 _maybeFetchMore(notification.metrics);
                               }
                               return false;
@@ -1344,6 +1378,62 @@ class _RenderSliverShift extends RenderProxySliver {
   }) => super.hitTestChildren(result, mainAxisPosition: mainAxisPosition, crossAxisPosition: crossAxisPosition - _dx);
 }
 
+class _FeedScrollController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _FeedScrollPosition(
+        physics: physics,
+        context: context,
+        initialPixels: initialScrollOffset,
+        keepScrollOffset: keepScrollOffset,
+        oldPosition: oldPosition,
+        debugLabel: debugLabel,
+      );
+}
+
+class _FeedScrollPosition extends ScrollPositionWithSingleContext {
+  _FeedScrollPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+  });
+
+  bool _clampNextDimensions = false;
+
+  /// Stops any active scroll and moves to [offset] on the next layout, clamped to the new tab's bounds before paint.
+  void restoreTo(double offset) {
+    if (!hasPixels) return;
+    goIdle();
+    _clampNextDimensions = true;
+    // Flag the position as corrected so applyContentDimensions runs even when the new tab has the same scroll extent,
+    // then write [offset] directly to avoid float drift from `pixels + (offset - pixels)`.
+    correctBy(0);
+    correctPixels(offset);
+  }
+
+  @override
+  bool correctForNewDimensions(ScrollMetrics oldPosition, ScrollMetrics newPosition) {
+    if (_clampNextDimensions) {
+      final double clamped = pixels.clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent);
+      if (clamped != pixels) {
+        correctPixels(clamped);
+        return false;
+      }
+      return true;
+    }
+    return super.correctForNewDimensions(oldPosition, newPosition);
+  }
+
+  @override
+  void applyNewDimensions() {
+    _clampNextDimensions = false;
+    super.applyNewDimensions();
+  }
+}
+
 /// Keeps a floating header on screen when a tab change moves the list down. The header takes the new offset for a
 /// scroll down and would hide, together with the tab the user just tapped.
 class _SliverHeaderReveal extends SingleChildRenderObjectWidget {
@@ -1361,16 +1451,30 @@ class _RenderSliverHeaderReveal extends RenderProxySliver {
     markNeedsLayout();
   }
 
+  static void _stopSnap(RenderObject node) {
+    if (node is RenderSliverFloatingPersistentHeader) {
+      node.maybeStopSnapAnimation(ScrollDirection.forward);
+      return;
+    }
+    node.visitChildren(_stopSnap);
+  }
+
   @override
   void performLayout() {
     if (_reveal) {
       _reveal = false;
-      // A floating header shows again only on a scroll towards the top, so lay it out as one: from its own height
-      // further down to here.
-      final double height = child!.geometry!.scrollExtent;
-      child!
-        ..layout(constraints.copyWith(scrollOffset: constraints.scrollOffset + height), parentUsesSize: true)
-        ..layout(constraints.copyWith(userScrollDirection: ScrollDirection.forward), parentUsesSize: true);
+      final RenderSliver? header = child;
+      if (header != null) {
+        _stopSnap(header);
+        // A floating header shows again only on a scroll towards the top, so lay it out as one: from its own height
+        // further down to here.
+        final double? height = header.geometry?.scrollExtent;
+        if (height != null && height > 0) {
+          header
+            ..layout(constraints.copyWith(scrollOffset: constraints.scrollOffset + height), parentUsesSize: true)
+            ..layout(constraints.copyWith(userScrollDirection: ScrollDirection.forward), parentUsesSize: true);
+        }
+      }
     }
     super.performLayout();
   }

@@ -2085,6 +2085,170 @@ void main() {
       expect(position.pixels, 0);
     });
 
+    testWidgets('returning to a shorter tab clamps the offset without bouncing past the end', (tester) async {
+      int popularCalls = 0;
+      when(() => feedRepository.fetchPopular()).thenAnswer((_) async {
+        popularCalls++;
+        final int count = popularCalls == 1 ? 60 : 2;
+        return Result.success(_page(List<String>.generate(count, (i) => 'pop$i')));
+      });
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: true);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+      await scroll(tester, -700);
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+      expect(position.pixels, greaterThan(1000));
+
+      // Leave Popular while its saved offset is > 1000, then shrink Popular's content while offscreen.
+      final PagedFeedBloc popularBloc = tester.widget<PagedChipSliver>(find.byType(PagedChipSliver)).bloc;
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      popularBloc.add(const PagedFeedEvent.refreshRequested());
+      await _settle(tester);
+
+      await tester.tap(tab('Popular'));
+      await tester.pump();
+      expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+      expect(position.pixels, 0);
+      expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+    });
+
+    testWidgets('switching from a scrolled tab does not fire scroll milestones on the destination tab', (tester) async {
+      final FakeAppAnalytics tracked = FakeAppAnalytics();
+      AnalyticsRuntime.instance = tracked;
+      when(
+        () => feedRepository.fetchPopular(),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+
+      await scroll(tester, -700);
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+      tracked.events.clear();
+
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+
+      final List<ScrollMilestoneReachedEvent> popularMilestones = tracked.events
+          .whereType<ScrollMilestoneReachedEvent>()
+          .where((e) => e.surface == AnalyticsSurfaceValue.homePopularGrid)
+          .toList();
+      expect(popularMilestones, isEmpty);
+    });
+
+    testWidgets('restoring a tab near the bottom still triggers auto-paging for that tab', (tester) async {
+      int latestCalls = 0;
+      final Completer<Result<List<PrismWallpaper>>> page2 = Completer<Result<List<PrismWallpaper>>>();
+      when(() => prismRepository.hasMore).thenReturn(true);
+      when(() => prismRepository.fetchFeed(refresh: any(named: 'refresh'))).thenAnswer((_) {
+        latestCalls++;
+        if (latestCalls == 1) {
+          return Future<Result<List<PrismWallpaper>>>.value(
+            Result.success(List<PrismWallpaper>.generate(24, (i) => _wall('late1_$i'))),
+          );
+        }
+        if (latestCalls == 2) return page2.future;
+        return Future<Result<List<PrismWallpaper>>>.value(
+          Result.success(List<PrismWallpaper>.generate(24, (i) => _wall('late3_$i'))),
+        );
+      });
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: true);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+      expect(latestCalls, 1);
+
+      position.jumpTo(position.maxScrollExtent - 100);
+      await _settle(tester);
+      expect(latestCalls, 2);
+      await scroll(tester, 80);
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      page2.complete(Result.success(<PrismWallpaper>[_wall('late2_0')]));
+      await _settle(tester);
+      expect(latestCalls, 2);
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+      expect(latestCalls, 3);
+    });
+
+    testWidgets('a programmatic tab change while scrolling stops the snap and reveals the header', (tester) async {
+      when(
+        () => feedRepository.fetchPopular(),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      await tester.tap(tab('Popular'));
+      await _settle(tester);
+      await scroll(tester, -600);
+      await scroll(tester, 80);
+      final double popular = position.pixels;
+      expect(popular, greaterThan(400));
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      // Fling For you so it is actively moving with the header hidden, then switch via the bloc (push/link).
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, -1200), 1800);
+      await tester.pump(const Duration(milliseconds: 50));
+      feedBloc(tester).add(const PersonalizedFeedEvent.chipSelected(HomeFeedChip.popular));
+      await _settle(tester);
+
+      expect(position.pixels, popular);
+      expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+      expect(tester.getRect(find.byType(HomeFeedTabBar)).bottom, 96);
+    });
+
+    testWidgets('signing out drops saved Following scroll offset before showing sign-in prompt', (tester) async {
+      when(
+        () => feedRepository.fetchFollowing(page: any(named: 'page')),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'fol$i'))));
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: true);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      await tapTab(tester, 'Following');
+      await _settle(tester);
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+      expect(position.pixels, greaterThan(400));
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      app_state.prismUser = app_constants.createGuestPrismUser();
+
+      await tapTab(tester, 'Following');
+      await _settle(tester);
+
+      expect(position.pixels, 0);
+      expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+    });
+
     testWidgets('a tab opened for the first time starts at the top', (tester) async {
       await pumpScreen(tester, viewSize: const Size(600, 800));
       await scroll(tester, -700);
