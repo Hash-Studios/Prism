@@ -308,6 +308,41 @@ void main() {
     expect(RecentSearchesStore(getIt<SettingsLocalDataSource>()).read(), <String>['bosque']);
   });
 
+  testWidgets('changing app language while results are on screen keeps SearchGrid paging on the same query', (
+    tester,
+  ) async {
+    when(
+      () => service.search(any(), filters: any(named: 'filters')),
+    ).thenAnswer((_) async => _page(<FeedItemEntity>[_wallpaper('wall-1')]));
+    final ValueNotifier<Locale> locale = ValueNotifier<Locale>(const Locale('es'));
+    addTearDown(locale.dispose);
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (context, value, _) => MaterialApp(
+          locale: value,
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SearchScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await enterQuery(tester, 'bosque');
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<SearchGrid>(find.byType(SearchGrid)).query, 'Forest');
+
+    locale.value = const Locale('en');
+    await tester.pump();
+    expect(tester.widget<SearchGrid>(find.byType(SearchGrid)).query, 'Forest');
+  });
+
   testWidgets('in another language Discover and an empty search say English words find more', (tester) async {
     final AppLocalizationsEs es = AppLocalizationsEs();
     when(() => service.search(any(), filters: any(named: 'filters'))).thenAnswer((_) async => _page(const []));
@@ -1057,6 +1092,15 @@ void main() {
     for (final (String how, Future<void> Function(WidgetTester) leave)
         in <(String, Future<void> Function(WidgetTester))>[
           ('clearing the text', (tester) => tester.tap(find.byTooltip('Clear search'))),
+          (
+            'cancelling',
+            (tester) async {
+              await tester.tap(find.byType(TextField));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 250));
+              await tester.tap(find.text('Cancel'));
+            },
+          ),
           ('going back', (tester) => tester.binding.handlePopRoute()),
         ]) {
       testWidgets('$how after a text search drops its filters before the next search', (tester) async {
@@ -1075,6 +1119,22 @@ void main() {
         verify(() => service.search('Nature')).called(1);
       });
     }
+
+    testWidgets('filters set on Discover before a search stay for that search', (tester) async {
+      await pumpWithScale(tester);
+      await tester.tap(find.byTooltip('Filters'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.ensureVisible(find.text('Latest'));
+      await tester.tap(find.text('Latest'));
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(find.widgetWithText(PrismChip, 'Nature'));
+      await tester.pump();
+      verify(() => service.search('Nature', filters: const SearchFilters(sort: SearchSort.latest))).called(1);
+    });
 
     testWidgets('the filter button says Filters, 1 on and shows a badge of 1 while one kind is on', (tester) async {
       await pumpWithScale(tester);

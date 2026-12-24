@@ -371,14 +371,17 @@ class _SearchScreenState extends State<SearchScreen> {
     _photoResultGeneration++;
     _photoPickGeneration++;
     _photoPending = false;
+    final bool hadQuery = _submittedQuery.isNotEmpty;
     setState(() {
       isSubmitted = false;
+      _submittedQuery = '';
+      _providerQuery = '';
       _searchId = null;
       _search = null;
       _photo = null;
       if (searchEnded) {
         _filters = const SearchFilters();
-      } else if (_submittedQuery.isEmpty) {
+      } else if (!hadQuery) {
         _filters = _filters.copyWith(
           clearColor: true,
           depthOnly: false,
@@ -1171,7 +1174,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                                     PrismSpace.page,
                                                     PrismSpace.sm,
                                                   ),
-                                                  child: PhotoSearchChip(photo: _photo!, onClear: _backToDiscover),
+                                                  child: PhotoSearchChip(
+                                                    photo: _photo!,
+                                                    onClear: () => _backToDiscover(searchEnded: true),
+                                                  ),
                                                 ),
                                         ),
                                         _ActiveFilters(
