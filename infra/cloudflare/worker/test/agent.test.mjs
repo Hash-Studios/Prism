@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import worker from '../src/index.ts';
 
 const FIRESTORE_PREFIX = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
+const BATCH_GET_URL = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents:batchGet';
+const DOCUMENT_ROOT = 'projects/prism-test/databases/(default)/documents/';
 
 function encode(value) {
   if (value === null) return { nullValue: null };
@@ -30,20 +32,34 @@ function setup(t) {
     },
   };
   const reads = [];
-  globalThis.fetch = async (input) => {
+  const batches = [];
+  const masked = (path, mask) => {
+    const source = mask.length > 0
+      ? Object.fromEntries(Object.entries(docs[path]).filter(([key]) => mask.includes(key)))
+      : docs[path];
+    return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, encode(value)]));
+  };
+  globalThis.fetch = async (input, init) => {
     const target = typeof input === 'string' ? input : input.url;
+    if (target === BATCH_GET_URL && init?.method === 'POST') {
+      reads.push(target);
+      const { documents, mask } = JSON.parse(init.body);
+      batches.push({ documents, mask: mask?.fieldPaths ?? [], cache: init.cache });
+      // Firestore sends one entry per distinct document, in any order.
+      return Response.json([...new Set(documents)].reverse().map((name) => {
+        const path = name.slice(DOCUMENT_ROOT.length);
+        return Object.hasOwn(docs, path)
+          ? { found: { name, fields: masked(path, mask?.fieldPaths ?? []) }, readTime: '2026-12-24T00:00:00Z' }
+          : { missing: name, readTime: '2026-12-24T00:00:00Z' };
+      }));
+    }
     if (!target.startsWith(FIRESTORE_PREFIX)) return new Response('', { status: 404 });
     reads.push(target);
     const parsed = new URL(target);
     const rawPath = `${parsed.origin}${parsed.pathname}`.slice(FIRESTORE_PREFIX.length);
     const path = rawPath.split('/').map(decodeURIComponent).join('/');
     if (!Object.hasOwn(docs, path)) return new Response('{}', { status: 404 });
-    const mask = parsed.searchParams.getAll('mask.fieldPaths');
-    const source = mask.length > 0
-      ? Object.fromEntries(Object.entries(docs[path]).filter(([key]) => mask.includes(key)))
-      : docs[path];
-    const fields = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, encode(value)]));
-    return Response.json({ fields });
+    return Response.json({ fields: masked(path, parsed.searchParams.getAll('mask.fieldPaths')) });
   };
   t.after(() => { globalThis.fetch = originalFetch; });
   const env = { LINKS_KV: { get: async () => null }, AI_STATE_KV: { get: async () => null }, FIREBASE_PROJECT_ID: 'prism-test', PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.hash.prism', APP_STORE_URL: 'https://apps.apple.com/app/id1499765773' };
@@ -52,6 +68,7 @@ function setup(t) {
   return {
     docs,
     reads,
+    batches,
     async flush() { while (pending.length > 0) await Promise.all(pending.splice(0)); },
     async get(path, headers = {}) { return worker.fetch(new Request(`https://prismwalls.com${path}`, { headers }), env, ctx); },
     async post(path, payload, headers = {}) {
@@ -386,14 +403,14 @@ test('mock edge cache refreshes visibility per wallpaper document', async (t) =>
   assert.equal(first.data[0].thumb, 'https://img.prismwalls.com/sunset.jpg');
   assert.deepEqual(first.data.map((wall) => wall.id), ['W1', 'W2']);
   assert.ok(reads.find(({ url }) => new URL(url).pathname.endsWith('/webPages/latest~1')));
-  assert.ok(reads.find(({ url }) => new URL(url).pathname.endsWith('/webWalls/W1')));
+  assert.equal(reads.filter(({ url }) => url === BATCH_GET_URL).length, 1);
 
   h.docs['webWalls/W1'].state = 'gated';
   const gated = await (await h.get('/api/v1/wallpapers')).json();
   assert.equal(Object.hasOwn(gated.data.find((wall) => wall.id === 'W1'), 'thumb'), false);
   assert.equal(gated.data.find((wall) => wall.id === 'W2').thumb, 'https://img.prismwalls.com/moon.jpg');
-  assert.equal(reads.filter(({ url }) => new URL(url).pathname.endsWith('/webWalls/W1')).length, 2);
-  assert.equal(reads.filter(({ url }) => new URL(url).pathname.endsWith('/webWalls/W2')).length, 2);
+  assert.equal(reads.filter(({ url }) => url === BATCH_GET_URL).length, 2);
+  assert.ok(h.batches.every(({ cache }) => cache === 'no-store'));
 
   h.docs['webWalls/W1'].state = 'hidden';
   assert.deepEqual((await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id), ['W2']);
@@ -445,9 +462,87 @@ test('static agent metadata and catalog endpoints send Cache-Control, ETag/304, 
   const listEtag = list.headers.get('etag');
   await list.json();
   await h.flush();
-  const wallRead = h.reads.find((u) => new URL(u).pathname.endsWith('/webWalls/W1'));
-  assert.ok(wallRead && !new URL(wallRead).searchParams.getAll('mask.fieldPaths').includes('blur'));
+  assert.deepEqual(h.batches[0].mask, ['state', 'title', 'category', 'categorySlug', 'tags', 'width', 'height', 'creator', 'thumb']);
   const readCount = h.reads.length;
   assert.equal((await h.get('/api/v1/wallpapers', { 'if-none-match': listEtag })).status, 304);
   assert.equal(h.reads.length, readCount);
+});
+
+function fillLatestPage(h, count) {
+  const ids = Array.from({ length: count }, (_, i) => `W${i + 1}`);
+  h.docs['webPages/latest~1'].items = ids.map((id) => ({ id, thumb: `https://img.prismwalls.com/page-${id}.jpg` }));
+  for (const id of ids) {
+    h.docs[`webWalls/${id}`] = { state: 'live', title: `Wall ${id}`, category: 'Nature', categorySlug: 'nature', tags: [], thumb: `https://img.prismwalls.com/${id}.jpg` };
+  }
+  return ids;
+}
+
+const searchCall = (id) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'search_wallpapers', arguments: {} } });
+
+test('a page of 24 walls costs one page read and one wall read, in page order', async (t) => {
+  const h = setup(t);
+  const ids = fillLatestPage(h, 24);
+  const requests = {
+    list: async () => (await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id),
+    ask: async () => (await (await h.post('/ask', { query: 'wall' })).json()).results.map((wall) => wall.url.split('/').pop()),
+    mcp: async () => JSON.parse((await (await h.post('/mcp', searchCall(1))).json()).result.content[0].text).data.map((wall) => wall.id),
+  };
+  for (const [name, request] of Object.entries(requests)) {
+    h.reads.length = 0;
+    assert.deepEqual(await request(), name === 'ask' ? ids.slice(0, 5) : ids, name);
+    assert.equal(h.reads.length, 2, name);
+  }
+});
+
+test('missing, withdrawn and gated walls are handled per wall in one batch', async (t) => {
+  const h = setup(t);
+  fillLatestPage(h, 6);
+  delete h.docs['webWalls/W2'];
+  h.docs['webWalls/W3'].state = 'hidden';
+  h.docs['webWalls/W4'].state = 'gated';
+  delete h.docs['webWalls/W5'].state;
+  delete h.docs['webWalls/W6'].thumb;
+  const response = await h.get('/api/v1/wallpapers');
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.deepEqual(data.map((wall) => wall.id), ['W1', 'W4', 'W6']);
+  assert.equal(Object.hasOwn(data[1], 'thumb'), false);
+  assert.equal(data[2].thumb, 'https://img.prismwalls.com/page-W6.jpg');
+});
+
+test('a wall listed twice on a page is returned twice', async (t) => {
+  const h = setup(t);
+  fillLatestPage(h, 2);
+  h.docs['webPages/latest~1'].items.push({ id: 'W1' });
+  assert.deepEqual((await (await h.get('/api/v1/wallpapers')).json()).data.map((wall) => wall.id), ['W1', 'W2', 'W1']);
+});
+
+test('an empty page makes no wall read', async (t) => {
+  const h = setup(t);
+  fillLatestPage(h, 0);
+  assert.deepEqual((await (await h.get('/api/v1/wallpapers')).json()).data, []);
+  assert.equal(h.reads.length, 1);
+});
+
+test('a failed, broken or incomplete wall batch is unavailable, never a partial list', async (t) => {
+  const h = setup(t);
+  fillLatestPage(h, 3);
+  const stub = globalThis.fetch;
+  const entries = async (...args) => (await stub(...args)).json();
+  const failures = {
+    status: async () => new Response(null, { status: 503 }),
+    network: async () => { throw new TypeError('connection reset'); },
+    timeout: async () => { throw new DOMException('timed out', 'TimeoutError'); },
+    invalidJson: async () => new Response('[{'),
+    truncated: async (...args) => Response.json((await entries(...args)).slice(1)),
+    errorEntry: async (...args) => Response.json([...(await entries(...args)).slice(1), { error: { code: 14, status: 'UNAVAILABLE' } }]),
+  };
+  for (const [name, fail] of Object.entries(failures)) {
+    globalThis.fetch = (input, init) => (input === BATCH_GET_URL ? fail : stub)(input, init);
+    const list = await h.get('/api/v1/wallpapers');
+    assert.equal(list.status, 503, name);
+    assert.equal((await list.json()).error.code, 'catalog_unavailable', name);
+    assert.equal((await h.post('/ask', { query: 'wall' })).status, 503, name);
+    assert.deepEqual(await (await h.post('/mcp', searchCall(1))).json(), { jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'Internal error.' } }, name);
+  }
 });

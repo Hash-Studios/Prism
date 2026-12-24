@@ -178,11 +178,13 @@ async function listWallpapers(url: URL, env: AgentEnv) {
 async function listWallpapersParsed({ pageNumber, query, key }: ParsedListQuery, env: AgentEnv) {
   const page = await readDoc<PageDoc>(env, `webPages/${key}`, LIST_PAGE_FIELDS);
   if (!page) return { data: [], page: pageNumber, pages: 0, total: 0 };
-  const rows = await Promise.all((page.items ?? []).map(async (item) => {
-    const wall = await readDoc<Wall>(env, `webWalls/${item.id}`, WALL_LIST_FIELDS);
+  const pageItems = page.items ?? [];
+  const walls = await readListWalls(env, pageItems.map((item) => item.id));
+  const rows = pageItems.map((item) => {
+    const wall = walls.get(item.id) ?? null;
     if (!isPublicWall(wall)) return null;
     return { ...publicWall(item.id, wall, false), thumb: wall.state === 'gated' ? undefined : wall.thumb ?? item.thumb, url: `${SITE}/wallpaper/${encodeURIComponent(item.id)}` };
-  }));
+  });
   let items = rows.filter((item): item is NonNullable<typeof item> => item != null);
   if (query) {
     items = items.filter((item) => `${item.title} ${(item.tags ?? []).join(' ')} ${item.category ?? ''}`.toLowerCase().includes(query));
@@ -250,6 +252,44 @@ async function readDoc<T>(env: AgentEnv, path: string, fieldPaths?: readonly str
   } catch (error) {
     throw new AgentReadError(`Invalid Firestore document: ${error}`);
   }
+}
+
+interface BatchGetEntry {
+  found?: { name: string; fields?: Record<string, FirestoreValue> };
+  missing?: string;
+}
+
+// One request for the whole page: a Worker request gets 6 connections, so a fetch per wall queues past its own timeout.
+async function readListWalls(env: AgentEnv, ids: string[]): Promise<Map<string, Wall>> {
+  const walls = new Map<string, Wall>();
+  if (ids.length === 0) return walls;
+  if (!env.FIREBASE_PROJECT_ID) throw new AgentReadError('FIREBASE_PROJECT_ID is not configured');
+  const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const prefix = `${root}/webWalls/`;
+  const documents = ids.map((id) => `${prefix}${id}`);
+  let entries: BatchGetEntry[];
+  try {
+    const response = await fetch(`${origin}/v1/${root}:batchGet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ documents, mask: { fieldPaths: WALL_LIST_FIELDS } }),
+      signal: AbortSignal.timeout(4000),
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`Firestore returned ${response.status}`);
+    entries = await response.json() as BatchGetEntry[];
+  } catch (error) {
+    throw new AgentReadError(`${error}`);
+  }
+  const unanswered = new Set(documents);
+  for (const { found, missing } of entries) {
+    unanswered.delete(found?.name ?? missing ?? '');
+    if (found) walls.set(found.name.slice(prefix.length), decodeFields(found.fields ?? {}) as Wall);
+  }
+  // A 200 batch can stop early or end in an error entry. That is an outage, not missing walls.
+  if (unanswered.size > 0) throw new AgentReadError(`Firestore left out ${unanswered.size} of ${documents.length} walls`);
+  return walls;
 }
 
 type FirestoreValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null; timestampValue?: string; arrayValue?: { values?: FirestoreValue[] }; mapValue?: { fields?: Record<string, FirestoreValue> } };
