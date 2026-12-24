@@ -301,6 +301,55 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Get coins after a UTC rollover loads the new chest first', (tester) async {
+    final repository = FakeDailyMomentRepository()
+      ..clock = DateTime.utc(2026, 12, 24, 23, 59)
+      ..balance = 4;
+    await pumpMoment(tester, DailyMomentContent(repository: repository, requestedStep: DailyMomentStep.chest));
+    repository
+      ..clock = DateTime.utc(2026, 12, 25)
+      ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 20);
+    await tester.tap(find.text('Get coins'));
+    await tester.pump();
+    await tester.pump();
+    expect(repository.calls, <String>['refresh', 'refresh']);
+    expect(find.text('Open free chest'), findsOneWidget);
+    expect(find.text('Get coins'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the countdowns follow the clock while the last page stays open', (tester) async {
+    final repository = FakeDailyMomentRepository()
+      ..clock = DateTime.utc(2026, 12, 24, 20)
+      ..pendingReceipt = null
+      ..chest = const DailyChestStatus(opened: true, questsLeft: 2, price: 20)
+      ..freeSpinAvailable = false;
+    await pumpMoment(tester, DailyMomentContent(repository: repository));
+    await tester.pump();
+    expect(find.text('Next daily chest in 4h 0m'), findsOneWidget);
+    repository.clock = DateTime.utc(2026, 12, 24, 20, 10);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('Next daily chest in 3h 50m'), findsOneWidget);
+    repository.clock = DateTime.utc(2026, 12, 24, 21);
+    for (final state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(find.text('Next daily chest in 3h 0m'), findsOneWidget);
+    repository.clock = DateTime.utc(2026, 12, 25, 0, 1);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.textContaining('Next daily chest in'), findsNothing);
+    expect(find.text('Next Wall of the Day in 3h 29m'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the last page says what comes next', (tester) async {
     final repository = FakeDailyMomentRepository()
       ..clock = DateTime.utc(2026, 12, 24, 20)

@@ -109,7 +109,7 @@ void main() {
     active: true,
     claimedToday: true,
     reminderEnabled: false,
-    timezoneOffsetMinutes: day.difference(DateTime.now().toUtc()).inMinutes,
+    timezoneOffsetMinutes: (day.difference(DateTime.now().toUtc()).inSeconds / 60).round(),
     lastClaimDate: day.toIso8601String().substring(0, 10),
   );
 

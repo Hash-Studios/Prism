@@ -70,6 +70,9 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   }
 
   String? _loadedUtcDay;
+
+  /// A new UTC day brings a new chest, so the price and quests on screen are old.
+  bool get dayChanged => _loadedUtcDay != _utcDay;
   String get _utcDay => repository.now().toUtc().toIso8601String().substring(0, 10);
 
   Future<void> _load(DailyMomentStep step, {bool forceRefresh = false}) async {
@@ -127,7 +130,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   }
 
   Future<void> primary() async {
-    if (!_active || state.busy || state.done || state.unavailable || state.needsCoins) return;
+    if (!_active || state.busy || state.done || state.unavailable) return;
     final DailyMomentStep? step = state.step;
     if (step == null) return;
     if (state.hasReceipt) {
@@ -142,10 +145,11 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       await _load(step, forceRefresh: true);
       return;
     }
-    if (_loadedUtcDay != _utcDay) {
+    if (dayChanged) {
       await _load(step);
       return;
     }
+    if (state.needsCoins) return;
     final int maxCost = state.chestCost;
     final int questsLeft = state.questsLeft;
     emit(

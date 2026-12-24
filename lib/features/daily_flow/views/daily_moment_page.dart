@@ -164,7 +164,12 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
     unawaited(root.push(RewardsRoute(scrollToEarn: true)));
   }
 
-  void _getCoins(DailyMomentState state) {
+  Future<void> _getCoins() async {
+    if (_cubit.dayChanged) {
+      await _cubit.primary();
+      if (!mounted || !_cubit.state.needsCoins) return;
+    }
+    final DailyMomentState state = _cubit.state;
     unawaited(
       analytics.track(const DailyMomentActionEvent(action: 'get_coins_tapped', step: DailyMomentStepValue.chest)),
     );
@@ -428,7 +433,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                   : finish
                   ? () => Navigator.of(context).pop()
                   : state.needsCoins
-                  ? () => _getCoins(state)
+                  ? () => unawaited(_getCoins())
                   : () {
                       final DailyMomentStep? currentStep = state.step;
                       unawaited(
