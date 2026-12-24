@@ -51,6 +51,7 @@ Future<void> acceptReferralLink(String inviterId) async {
 Future<void> _confirmReferralSaved() async {
   if (!await DeepLinkStartupGate.whenStartupEnds() || app_state.prismUser.loggedIn) return;
   final l10n = await loadDeviceAppLocalizations();
+  if (app_state.prismUser.loggedIn) return;
   toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
 }
 

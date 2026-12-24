@@ -4,9 +4,11 @@ import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -151,5 +153,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(await gate.whenBootstrapped(), isFalse);
     expect(await gate.whenReady(), isFalse);
+  });
+
+  testWidgets('creating a replacement gate before disposing the old one clears stale waitingLink and isolates state', (
+    tester,
+  ) async {
+    await pumpRouter(tester);
+    final oldGate = gate;
+    const oldLink = UserLinkIntent(profileIdentifier: 'old', rawUri: 'https://prismwalls.com/user/old');
+    const newLink = UserLinkIntent(profileIdentifier: 'new', rawUri: 'https://prismwalls.com/user/new');
+    DeepLinkStartupGate.waitingLink.value = oldLink;
+    oldGate.markBootstrapCompleted();
+    unawaited(router.replaceAll([const DashboardRoute()]));
+    await tester.pumpAndSettle();
+    expect(DailyMomentPresentationGate.instance.bootstrapReady, isTrue);
+
+    // Simulate RestartWidget.restartApp: new gate mounts before old gate disposes.
+    final nextRouter = StubAppRouter();
+    final nextGate = DeepLinkStartupGate(router: nextRouter);
+    gate = nextGate;
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+    DeepLinkStartupGate.waitingLink.value = newLink;
+    DailyMomentPresentationGate.instance.bootstrapReady = false;
+
+    // Schedule a router change microtask on the old gate, then dispose the old gate.
+    unawaited(router.replaceAll([const DashboardRoute()]));
+    oldGate.dispose();
+    await tester.pump();
+
+    expect(DeepLinkStartupGate.waitingLink.value, same(newLink));
+    expect(DailyMomentPresentationGate.instance.bootstrapReady, isFalse);
+
+    // Disposing the active gate clears waitingLink.
+    nextGate.dispose();
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+    gate = DeepLinkStartupGate(router: router);
   });
 }

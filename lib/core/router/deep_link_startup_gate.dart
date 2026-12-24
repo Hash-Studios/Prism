@@ -15,6 +15,7 @@ class DeepLinkStartupGate {
   DeepLinkStartupGate({required StackRouter router}) : _router = router {
     _router.addListener(_onRouterChanged);
     _current = this;
+    waitingLink.value = null;
   }
 
   static DeepLinkStartupGate? _current;
@@ -59,7 +60,10 @@ class DeepLinkStartupGate {
   void dispose() {
     _disposed = true;
     _router.removeListener(_onRouterChanged);
-    if (identical(_current, this)) _current = null;
+    if (identical(_current, this)) {
+      _current = null;
+      waitingLink.value = null;
+    }
     for (final Completer<bool> waiter in <Completer<bool>>[..._waiters, ..._bootstrapWaiters]) {
       waiter.complete(false);
     }
@@ -70,8 +74,11 @@ class DeepLinkStartupGate {
   void _onRouterChanged() => scheduleMicrotask(_flush);
 
   void _flush() {
-    DailyMomentPresentationGate.instance.bootstrapReady = isReady;
-    if (_disposed || !_bootstrapCompleted) return;
+    if (_disposed) return;
+    if (identical(_current, this)) {
+      DailyMomentPresentationGate.instance.bootstrapReady = isReady;
+    }
+    if (!_bootstrapCompleted) return;
     for (final Completer<bool> waiter in _bootstrapWaiters) {
       waiter.complete(true);
     }

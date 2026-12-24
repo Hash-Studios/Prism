@@ -50,6 +50,9 @@ class DeepLinkDispatcher {
   final Completer<void> _disposed = Completer<void>();
   Completer<void> _cancelled = Completer<void>();
   final List<(ShortCodeIntent, DeepLinkSourceValue)> _deferred = <(ShortCodeIntent, DeepLinkSourceValue)>[];
+  final List<(DeepLinkActionEntity, Completer<void>)> _queuedWaiting = <(DeepLinkActionEntity, Completer<void>)>[];
+  DeepLinkActionEntity? _publishedWaitingAction;
+  bool _waitingForReady = false;
   Future<void> _tail = Future<void>.value();
   int _pendingDispatches = 0;
   PageRouteInfo? _dailyMomentTarget;
@@ -179,6 +182,10 @@ class DeepLinkDispatcher {
     _pendingDispatches++;
     _updateDailyMomentGate();
     final Completer<void> cancellation = _cancelled;
+    if (loadAction == null && !_opensOnboarding(action)) {
+      _queuedWaiting.add((action, cancellation));
+      if (_waitingForReady) _publishWaitingLink(action);
+    }
     if (isRetry) {
       final int index = _deferred.indexWhere((request) => identical(request.$1, action) && request.$2 == source);
       if (index >= 0) _deferred.removeAt(index);
@@ -233,6 +240,9 @@ class DeepLinkDispatcher {
 
   void cancel() {
     _pendingSharedTexts.clear();
+    _queuedWaiting.clear();
+    _waitingForReady = false;
+    _clearWaitingLink();
     for (final request in _deferred) {
       _record(
         DeepLinkNavigationResultEvent(
@@ -306,13 +316,25 @@ class DeepLinkDispatcher {
         if (loaded != null) action = loaded;
         if (loaded != null) targetType = DeepLinkNavigation.targetType(action);
       }
-      final bool opensOnboarding = action is PageLinkIntent && Uri.parse(action.path).path == '/onboarding/v2';
-      if (!opensOnboarding) DeepLinkStartupGate.waitingLink.value = action;
-      final bool? ready = await _untilDisposed(
-        opensOnboarding ? _whenOnboardingOrReady(cancellation) : _whenReady(),
-        cancelled: cancellation,
-      );
-      DeepLinkStartupGate.waitingLink.value = null;
+      final bool opensOnboarding = _opensOnboarding(action);
+      bool? ready;
+      if (opensOnboarding) {
+        ready = await _untilDisposed(_whenOnboardingOrReady(cancellation), cancelled: cancellation);
+      } else {
+        _queuedWaiting.removeWhere((entry) => entry.$2.isCompleted);
+        final DeepLinkActionEntity waiting = _queuedWaiting.isNotEmpty ? _queuedWaiting.last.$1 : action;
+        _waitingForReady = true;
+        _publishWaitingLink(waiting);
+        try {
+          ready = await _untilDisposed(_whenReady(), cancelled: cancellation);
+        } finally {
+          if (!cancellation.isCompleted && !_disposed.isCompleted) {
+            _waitingForReady = false;
+            _queuedWaiting.removeWhere((entry) => identical(entry.$1, action) && identical(entry.$2, cancellation));
+            _clearWaitingLink();
+          }
+        }
+      }
       if (ready != true) return finish(DeepLinkDispatchResult.cancelled);
       final DeepLinkRouteResolution? resolution = await _untilDisposed(
         resolved ?? navigation.resolveAction(action),
@@ -448,6 +470,22 @@ class DeepLinkDispatcher {
     _disposed.future.then<T?>((_) => null),
     if (cancelled != null) cancelled.future.then<T?>((_) => null),
   ]);
+
+  static bool _opensOnboarding(DeepLinkActionEntity action) =>
+      action is PageLinkIntent && Uri.tryParse(action.path)?.path == '/onboarding/v2';
+
+  void _publishWaitingLink(DeepLinkActionEntity action) {
+    _publishedWaitingAction = action;
+    DeepLinkStartupGate.waitingLink.value = action;
+  }
+
+  void _clearWaitingLink() {
+    final DeepLinkActionEntity? published = _publishedWaitingAction;
+    _publishedWaitingAction = null;
+    if (published != null && identical(DeepLinkStartupGate.waitingLink.value, published)) {
+      DeepLinkStartupGate.waitingLink.value = null;
+    }
+  }
 
   void _record(AnalyticsEvent event) => unawaited(_track(event).catchError((Object _) {}));
 
