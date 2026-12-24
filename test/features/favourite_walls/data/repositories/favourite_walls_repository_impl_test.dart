@@ -905,6 +905,76 @@ void main() {
       expect(fetched.data!.map((wall) => wall.id), unorderedEquals(<String>['g1', 'g2']));
       expect((await store.readAll()).keys, unorderedEquals(<String>['g1', 'g2']));
     });
+
+    test('restoring guest favourites keeps two sources with the same raw ID separate', () async {
+      final local = _local();
+      final store = tempGuestStore();
+      final repository = FavouriteWallsRepositoryImpl(
+        _MetadataFirestore(),
+        local,
+        store,
+        EmptyCanonicalWallpaperRepository(),
+      );
+      final FavouriteWallEntity prismWall = prismFav('123', createdAt: DateTime.utc(2026, 2, 2));
+      final FavouriteWallEntity pexelsWall = pexelsFav('123', createdAt: DateTime.utc(2026, 2));
+
+      final Result<bool> restored = await repository.restoreMany(
+        userId: '',
+        walls: <FavouriteWallEntity>[prismWall, pexelsWall],
+      );
+
+      expect(restored.isSuccess, isTrue);
+      final List<FavouriteWallEntity> fetched = (await repository.fetchFavourites(userId: '')).data!;
+      expect(fetched.map((wall) => wall.key), unorderedEquals(<String>['123', 'pexels_123']));
+      expect(local.isWallFavourite('', '123'), isTrue);
+      expect(local.isWallFavourite('', 'pexels_123'), isTrue);
+
+      // Removing only the Pexels wall leaves the Prism wall with the same raw ID intact.
+      expect((await repository.clearAll(userId: '', wallIds: <String>['pexels_123'])).isSuccess, isTrue);
+      final List<FavouriteWallEntity> afterRemove = (await repository.fetchFavourites(userId: '')).data!;
+      expect(afterRemove.map((wall) => wall.key), <String>['123']);
+    });
+
+    test('restoring guest favourites writes oldest first so capacity eviction keeps the newest', () async {
+      final local = _local();
+      final store = tempGuestStore();
+      final repository = FavouriteWallsRepositoryImpl(
+        _MetadataFirestore(),
+        local,
+        store,
+        EmptyCanonicalWallpaperRepository(),
+      );
+      // Ordered newest first, matching FavouriteWallsBloc state.items.
+      final List<FavouriteWallEntity> walls = <FavouriteWallEntity>[
+        for (int i = 205; i >= 1; i--) prismFav('w$i', createdAt: DateTime.utc(2026).add(Duration(minutes: i))),
+      ];
+
+      final Result<bool> restored = await repository.restoreMany(userId: '', walls: walls);
+
+      expect(restored.isSuccess, isTrue);
+      final List<FavouriteWallEntity> fetched = (await repository.fetchFavourites(userId: '')).data!;
+      expect(fetched, hasLength(200));
+      expect(fetched.first.id, 'w205');
+      expect(fetched.last.id, 'w6');
+    });
+
+    test('a guest can remove and restore a bundled starter wall without writing to Firestore', () async {
+      final firestore = _MetadataFirestore();
+      final local = _local();
+      final store = tempGuestStore();
+      final repository = FavouriteWallsRepositoryImpl(firestore, local, store, EmptyCanonicalWallpaperRepository());
+      final FavouriteWallEntity starter = prismFav('starter-sunset');
+      await store.put(starter.id, favouriteWallToDoc(starter));
+
+      expect((await repository.clearAll(userId: '', wallIds: <String>[starter.key])).isSuccess, isTrue);
+      expect((await repository.fetchFavourites(userId: '')).data, isEmpty);
+      expect(local.isWallFavourite('', starter.key), isFalse);
+
+      expect((await repository.restoreMany(userId: '', walls: <FavouriteWallEntity>[starter])).isSuccess, isTrue);
+      expect((await repository.fetchFavourites(userId: '')).data!.map((wall) => wall.key), <String>['starter-sunset']);
+      expect(local.isWallFavourite('', starter.key), isTrue);
+      expect(firestore.writes, isEmpty);
+    });
   });
 
   test('signed-in bundled starter favourites are stored locally without outbox or Firestore writes', () async {

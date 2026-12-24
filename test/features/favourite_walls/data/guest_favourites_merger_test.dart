@@ -121,4 +121,24 @@ void main() {
     expect((await store.readAll()).keys, <String>['starter-sunset']);
     expect(local.isWallFavourite('', 'starter-sunset'), isTrue);
   });
+
+  test('merges two sources with the same raw ID stored under favourite keys while keeping starters local', () async {
+    await store.put('123', <String, dynamic>{'id': '123', 'provider': 'Prism'});
+    await store.put('pexels_123', <String, dynamic>{'id': '123', 'provider': 'Pexels'});
+    await store.put('starter-sunset', <String, dynamic>{'id': 'starter-sunset', 'provider': 'Prism'});
+    await local.setWallFavourites('', <String, bool>{'123': true, 'pexels_123': true, 'starter-sunset': true});
+    final firestore = MergeFirestore();
+
+    final int merged = await GuestFavouritesMerger(firestore, store, local).mergeInto('uid');
+
+    expect(merged, 2);
+    expect(
+      firestore.batches.single.sets.map((set) => '${set.collection}/${set.id}'),
+      unorderedEquals(<String>['usersv2/uid/images/123', 'usersv2/uid/images/pexels_123']),
+    );
+    expect((await store.readAll()).keys, <String>['starter-sunset']);
+    expect(local.isWallFavourite('', 'starter-sunset'), isTrue);
+    expect(local.isWallFavourite('', '123'), isFalse);
+    expect(local.isWallFavourite('', 'pexels_123'), isFalse);
+  });
 }
