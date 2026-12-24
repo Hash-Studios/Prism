@@ -3,7 +3,7 @@ import {logger} from "firebase-functions/v2";
 import {onRequest} from "firebase-functions/v2/https";
 import {CALLABLE_REGIONS, db} from "./common";
 import {creatorPriceOf} from "./creatorWalls";
-import {getOwnedWallDelivery, verifyStoredUpload} from "./ownedAssetDelivery";
+import {getOwnedWallDelivery, verifyStoredUploadObject, verifyStoredUploadRegistry} from "./ownedAssetDelivery";
 import {R2Storage, r2Secrets} from "./r2Storage";
 import {readyDesktopCompanion} from "./studio/desktop";
 import {isWotdEligible} from "./wallEligibility";
@@ -111,6 +111,14 @@ type PreviewResolution =
   | {notModified: true; etag: string; contentType: string}
   | {notModified: false; bytes: Buffer; etag: string; contentType: string};
 
+/** Throws unless the wall is approved, free and unreserved now, and the caller knows its current thumbnail. */
+function requirePreviewable(wall: FirebaseFirestore.DocumentData, thumbnail: string): void {
+  if (wall.review !== true || wall.wallpaper_thumb !== thumbnail || wall.is_streak_exclusive === true ||
+      wall.dropReserved === true || wall.dropWeek || creatorPriceOf(wall) > 0) {
+    throw new Error("Preview unavailable");
+  }
+}
+
 async function resolveWallpaperPreview(
   id: string,
   thumbnail: string,
@@ -122,28 +130,32 @@ async function resolveWallpaperPreview(
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(id) || !thumbnail || thumbnail.length > 2048) {
     throw new Error("Invalid preview identity");
   }
-  const rows = await db.collection("walls").where("id", "==", id).limit(2).get();
-  const wall = rows.docs[0]?.data();
-  if (rows.size !== 1 || wall?.review !== true || wall.wallpaper_thumb !== thumbnail ||
-      wall.is_streak_exclusive === true || wall.dropReserved === true || wall.dropWeek || creatorPriceOf(wall) > 0) {
-    throw new Error("Preview unavailable");
-  }
   const format = options.format ?? "jpeg";
-  if (variant !== "phone") return resolveDesktopWebRendition(id, wall, variant, version, format, ifNoneMatch);
-  const {original, thumb} = await getOwnedWallDelivery(id);
+  if (variant !== "phone") {
+    const rows = await db.collection("walls").where("id", "==", id).limit(2).get();
+    if (rows.size !== 1) throw new Error("Preview unavailable");
+    const wall = rows.docs[0].data();
+    requirePreviewable(wall, thumbnail);
+    return resolveDesktopWebRendition(id, wall, variant, version, format, ifNoneMatch);
+  }
+  const {wall, original, thumb} = await getOwnedWallDelivery(id);
+  requirePreviewable(wall, thumbnail);
   if (original.previewObjectId || !thumb.previewObjectId || original.objectId === thumb.objectId) {
     throw new Error("Invalid preview source");
   }
-  await verifyStoredUpload(original);
   const cacheObject = previewCacheObject(id, original.sha256, options);
   const etag = previewEtag(cacheObject);
   const contentType = formatContentType(format);
-  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
-    return {notModified: true, etag, contentType};
-  }
+  const notModified = ifNoneMatchMatches(ifNoneMatch, etag);
   const storage = new R2Storage();
-  const cached = await storedPreview(storage, cacheObject);
-  if (cached) return {notModified: false, bytes: cached, etag, contentType};
+  // The stored preview is read while the original is verified. A failed check rejects here, so its bytes are dropped.
+  const [cached] = await Promise.all([
+    notModified ? null : storedPreview(storage, cacheObject),
+    verifyStoredUploadRegistry(original),
+    verifyStoredUploadObject(original),
+  ]);
+  if (notModified) return {notModified, etag, contentType};
+  if (cached) return {notModified, bytes: cached, etag, contentType};
   const bytes = await storage.get("private", original.object);
   if (digest(bytes) !== original.sha256) {
     throw new Error("Preview source mismatch");
