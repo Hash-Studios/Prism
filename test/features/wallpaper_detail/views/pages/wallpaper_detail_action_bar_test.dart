@@ -29,6 +29,7 @@ import 'package:Prism/core/widgets/menu_button/share_button.dart';
 import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -47,6 +48,7 @@ import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_scr
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
+import 'package:Prism/features/watch_set/views/watch_set_row.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -189,6 +191,21 @@ FeedItemEntity _prism({
     collections: collections,
     tags: const <String>['space', 'stars'],
     colors: colors,
+  ),
+);
+
+const FeedItemEntity _pricedWall = FeedItemEntity.prism(
+  id: 'prism-1',
+  wallpaper: PrismWallpaper(
+    core: WallpaperCore(
+      id: 'prism-1',
+      source: WallpaperSource.prism,
+      fullUrl: '',
+      thumbnailUrl: 'https://img.test/thumb.jpg',
+      authorUid: 'seller',
+    ),
+    firestoreDocumentId: 'doc-1',
+    creatorPrice: 40,
   ),
 );
 
@@ -719,6 +736,34 @@ void main() {
     final ShareButton share = tester.widget<ShareButton>(find.byType(ShareButton));
     expect(share.palette, const <Color>[Color(0xFF0066CC), Color(0xFFEA4C88)]);
     expect(share.creator, 'Akshay');
+  });
+
+  testWidgets('an unlocked creator wall saves as owned, also when the marker lands after the page opens', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'buyer'
+      ..loggedIn = true;
+    CreatorWallUnlocks.instance.resetSession();
+    addTearDown(() {
+      CreatorWallUnlocks.instance.resetSession();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: _pricedWall,
+        paletteLoading: false,
+      ),
+    );
+    expect(find.byType(DownloadButton), findsNothing);
+    expect(find.byType(WatchSetRow, skipOffstage: false), findsNothing);
+
+    CreatorWallUnlocks.instance.markUnlocked('doc-1', wallId: 'prism-1');
+    await tester.pump();
+    expect(tester.widget<DownloadButton>(find.byType(DownloadButton)).owned, isTrue);
+    expect(find.byType(WatchSetRow, skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('a wall in a premium collection is a premium download', (tester) async {

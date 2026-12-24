@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -11,6 +13,7 @@ import 'package:Prism/core/widgets/animated/shake_once.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
@@ -21,6 +24,7 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_b
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -227,6 +231,51 @@ void main() {
       expect(headerAction, findsNothing);
     }, variant: TargetPlatformVariant.only(platform));
   }
+
+  testWidgets('the solid header has no action on a locked creator wall, and gets it when the unlock lands', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'buyer'
+      ..loggedIn = true;
+    CreatorWallUnlocks.instance.resetSession();
+    addTearDown(() {
+      CreatorWallUnlocks.instance.resetSession();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    const PrismWallpaper wall = PrismWallpaper(
+      core: WallpaperCore(
+        id: 'wall',
+        source: WallpaperSource.prism,
+        fullUrl: '',
+        thumbnailUrl: '',
+        authorUid: 'seller',
+        width: 1080,
+        height: 1920,
+      ),
+      firestoreDocumentId: 'doc-1',
+      creatorPrice: 40,
+    );
+    await pump(
+      tester,
+      state: _loaded('wall').copyWith(
+        entity: const FeedItemEntity.prism(id: 'wall', wallpaper: wall),
+      ),
+    );
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+    final Finder headerAction = find.byKey(const ValueKey<String>('detail-header-action'));
+    scroll.jumpTo(tester.getRect(find.byType(ShakeOnce)).height);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.widget<AnimatedOpacity>(find.byKey(const ValueKey<String>('detail-header'))).opacity, 1);
+    expect(headerAction, findsNothing);
+
+    CreatorWallUnlocks.instance.markUnlocked('doc-1', wallId: 'wall');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final String label = defaultTargetPlatform == TargetPlatform.iOS ? 'Save' : 'Set';
+    expect(find.descendant(of: headerAction, matching: find.textContaining(label)).hitTestable(), findsOneWidget);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('Back and the clock sit on the theme scrim with the light on-scrim ink', (tester) async {
     const Color scrim = Color(0xFF102030);

@@ -8,6 +8,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/spatial_tag.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/biz/wallpaper_detail_rules.dart';
 import 'package:Prism/features/watch_set/views/watch_set_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -23,12 +24,18 @@ WatchSetWall watchSetWallOf(FeedItemEntity entity) {
     PrismFeedItem(:final wallpaper) => wallpaper.desktop,
     _ => null,
   };
+  // The server charges nothing for a creator wall the user bought or made, so the sheet must not show a price.
+  final CreatorWallAccess? access = switch (entity) {
+    PrismFeedItem(:final wallpaper) => CreatorWallUnlocks.instance.accessFor(wallpaper),
+    _ => null,
+  };
   return WatchSetWall(
     id: entity.id,
     source: entity.source,
     link: entity.fullUrl,
     previewUrl: display.full.isNotEmpty ? display.full : display.thumbnail,
     isPremium: isPremiumFeedItem(entity, app_state.premiumCollections),
+    owned: access == CreatorWallAccess.owner || access == CreatorWallAccess.unlocked,
     pixelSize: wallpaperPixelSize(entity.wallpaperCore),
     desktop: desktop,
     depthMapUrl: spatialOf(entity)?.mapUrl,

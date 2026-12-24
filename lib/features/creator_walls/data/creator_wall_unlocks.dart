@@ -137,7 +137,8 @@ class CreatorWallUnlocks {
     bool? unlocked;
     bool failed = false;
     try {
-      final Map<String, dynamic>? marker = await _read(uid, wallDocId);
+      // [accessFor] runs in build. Future.sync turns a synchronous throw into a later error, so [changes] never fires there.
+      final Map<String, dynamic>? marker = await Future<Map<String, dynamic>?>.sync(() => _read(uid, wallDocId));
       unlocked =
           marker != null &&
           marker['wallDocId'] == wallDocId &&

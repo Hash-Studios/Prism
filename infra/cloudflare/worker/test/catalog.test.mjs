@@ -1213,6 +1213,51 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
 });
 
+test('preview stops serving a cached image once the wall is no longer live', async (t) => {
+  const h = setup(t);
+
+  const cachedPreview = await h.get('/api/catalog/preview/W1.jpg');
+  await cachedPreview.arrayBuffer();
+  assert.equal(cachedPreview.status, 200);
+  assert.equal(h.state.previewCalls.length, 1);
+
+  h.state.docs['webWalls/W1'].state = h.state.docs['webWalls/G1'].state;
+  const priced = await h.get('/api/catalog/preview/W1.jpg');
+  await priced.text();
+  assert.equal(priced.status, 404);
+  assert.equal(priced.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image is not served from the edge');
+});
+
+test('preview fails closed during a Firestore outage and recovers when the wall is live again', async (t) => {
+  const h = setup(t);
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  assert.equal(h.state.previewCalls.length, 1);
+
+  h.state.firestoreStatus = 503;
+  const down = await h.get('/api/catalog/preview/W1.jpg');
+  await down.text();
+  assert.equal(down.status, 503);
+  assert.equal(down.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image is not served without the live check');
+
+  h.state.firestoreStatus = null;
+  const back = await h.get('/api/catalog/preview/W1.jpg');
+  await back.arrayBuffer();
+  assert.equal(back.status, 200);
+  assert.equal(h.state.previewCalls.length, 1, 'the cached image survives an outage and is served again');
+});
+
+test('preview of a deleted wall answers no-store 404 and drops its cached image', async (t) => {
+  const h = setup(t);
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  delete h.state.docs['webWalls/W1'];
+  const gone = await h.get('/api/catalog/preview/W1.jpg');
+  await gone.text();
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get('cache-control'), 'no-store');
+});
+
 test('preview falls back to a redirect to the thumb when the function returns 404', async (t) => {
   const h = setup(t);
   h.state.previewStatus = 404;
@@ -1558,12 +1603,16 @@ test('catalog cached HTML, sitemaps, previews and OG cards emit weak ETags and a
     assert.equal(Number(first.headers.get('content-length')), body.byteLength, path);
 
     const readsBefore = h.state.reads.length;
+    const imagesBefore = h.state.previewCalls.length;
     const revalidated = await h.get(path, DESKTOP_UA, { 'if-none-match': etag });
     assert.equal(revalidated.status, 304, path);
     assert.equal((await revalidated.arrayBuffer()).byteLength, 0, path);
     assert.equal(revalidated.headers.get('etag'), etag, path);
     assert.match(revalidated.headers.get('cache-control') ?? '', /^public, max-age=/, path);
-    assert.equal(h.state.reads.length, readsBefore, `${path} 304 should come from edge cache`);
+    // A preview reads the wall once, so a wall that got a price stops serving. The image still comes from the cache.
+    const gateReads = path.startsWith('/api/catalog/preview/') ? 1 : 0;
+    assert.equal(h.state.reads.length, readsBefore + gateReads, `${path} 304 should come from edge cache`);
+    assert.equal(h.state.previewCalls.length, imagesBefore, `${path} 304 should not fetch the image`);
 
     // Strong-quoted match per RFC 9110 weak comparison and multi-tag list.
     const strongTag = etag.slice(2);

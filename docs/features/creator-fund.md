@@ -39,6 +39,12 @@ GOOGLE_APPLICATION_CREDENTIALS=<read credential> GCLOUD_PROJECT=prism-wallpapers
 
 The pool stays 0 until step 5, so steps 1 to 4 pay nothing.
 
+## Pool size
+
+- The fund mints new coins. Each paid coin adds to supply. Unpaid coins are not minted.
+- Users were credited 2,225 coins in 2026-W48 and 1,726 in 2026-W49. A pool of 500 adds about 25% to that. A pool of 2,000 doubles it.
+- A lone qualifier gets `min(pool, perCreatorCap)`. With the default cap of 1,000, one creator with five trusted users takes a full pool of 1,000 or less. Set `perCreatorCap` below the pool to limit this.
+
 ## Known limits
 
 - The first full week of events starts on the Monday after the functions deploy.

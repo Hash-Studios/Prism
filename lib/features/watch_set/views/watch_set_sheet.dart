@@ -44,6 +44,7 @@ class WatchSetWall {
     required this.link,
     required this.previewUrl,
     required this.isPremium,
+    this.owned = false,
     this.pixelSize,
     this.desktop,
     this.depthMapUrl,
@@ -60,6 +61,9 @@ class WatchSetWall {
   /// A picture the user may already see: the display copy or the thumbnail. The crop is made on it.
   final String previewUrl;
   final bool isPremium;
+
+  /// The user bought this creator wall or made it. The save is free.
+  final bool owned;
   final Size? pixelSize;
   final WallDesktopVariant? desktop;
 
@@ -383,6 +387,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
             contentId: wall.id,
             wallpaperSource: wall.source,
             isPremiumContent: wall.isPremium,
+            owned: wall.owned,
             wallpaperTitle: wall.title,
             creatorName: wall.creatorName,
             sourceContext: 'watch_set',
