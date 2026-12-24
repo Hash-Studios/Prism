@@ -97,14 +97,19 @@ Future<T?> showPrismSheet<T>(
   bool swipeDismissible = true,
   bool dismissKeyboardOnDrag = false,
   bool useRootNavigator = false,
+  String? routeName,
 }) {
   assert(detents.isNotEmpty, 'detents must contain at least one entry');
   final bool hasFit = detents.contains(PrismSheetDetent.fit);
   final bool fitOnly = detents.length == 1 && hasFit;
   final SheetController controller = SheetController();
+  final String? normalizedRouteName = routeName?.trim();
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
     _PrismSheetRoute<T>(
       sheetController: controller,
+      settings: RouteSettings(
+        name: normalizedRouteName == null || normalizedRouteName.isEmpty ? 'unnamed_sheet' : normalizedRouteName,
+      ),
       barrierColor: PrismBottomSheet.barrier,
       barrierDismissible: barrierDismissible,
       swipeDismissible: swipeDismissible,
@@ -139,6 +144,7 @@ class _PrismSheetRoute<T> extends ModalSheetRoute<T> {
   _PrismSheetRoute({
     required this.sheetController,
     required super.builder,
+    super.settings,
     super.viewportBuilder,
     super.barrierColor,
     super.barrierDismissible,

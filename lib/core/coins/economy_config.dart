@@ -8,6 +8,7 @@ import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -481,12 +482,18 @@ class EconomyConfig {
   static const EconomyConfig defaults = EconomyConfig();
   static const Set<String> _neverBypassed = <String>{'aiGeneration', 'dropWall', 'dropPack'};
   static const Duration loadBudget = Duration(seconds: 3);
+  static const Duration defaultCacheTtl = Duration(hours: 6);
+  static const String _diskCacheKey = 'current';
 
   /// The loaded config. Defaults until [load] succeeds.
   static EconomyConfig get current => notifier.value;
   static set current(EconomyConfig value) => notifier.value = value;
   static final ValueNotifier<EconomyConfig> notifier = ValueNotifier<EconomyConfig>(defaults);
   static DateTime? _loadedAt;
+  static DurableJsonStore? _diskStore;
+  static DateTime Function() _now = DateTime.now;
+
+  static DurableJsonStore get _store => _diskStore ??= DurableJsonStore('economy_config');
 
   final int version;
   final EconomySpend spend;
@@ -519,26 +526,51 @@ class EconomyConfig {
     return Rank(id: rank.id, min: rank.min, next: next, progress: progress);
   }
 
-  /// Applies the cached `economyConfig/current` at once, then the server copy. Each read has [loadBudget]. Any failure
-  /// keeps the config already loaded. [_loadedAt] only moves on a server read.
-  static Future<void> load() async {
-    try {
-      final Map<String, dynamic>? cached = await PerformanceProbe.measure(
-        'startup',
-        'economy_config.load',
-        () => firestoreClient
-            .getById<Map<String, dynamic>>(
-              FirebaseCollections.economyConfig,
-              'current',
-              (data, _) => data,
-              sourceTag: 'economy.config.load',
-              preferCacheFirst: true,
-            )
-            .timeout(loadBudget),
-      );
-      if (cached != null) current = EconomyConfig.fromMap(cached);
-    } catch (error) {
-      logger.w('Economy config cache load failed; trying the server.', tag: 'Economy', error: error);
+  /// Applies the cached `economyConfig/current` at once, then refreshes from the server when stale or forced.
+  /// Persists the server copy and `loadedAtUtc` on disk so cold starts within [cacheTtl] skip the server read.
+  /// Each Firestore read has [loadBudget]. Any failure keeps the config already loaded. [_loadedAt] only moves
+  /// on a confirmed server read (or when restored from a disk cache written by a prior server read).
+  static Future<void> load({bool force = false, Duration cacheTtl = defaultCacheTtl}) async {
+    final DateTime nowUtc = _now().toUtc();
+    bool appliedDiskCache = false;
+    if (!force) {
+      final DateTime? inMemoryAt = _loadedAt;
+      if (inMemoryAt != null && nowUtc.difference(inMemoryAt.toUtc()) < cacheTtl) return;
+      try {
+        final Map<String, Object?>? saved = await _store.read(_diskCacheKey);
+        if (saved != null && saved['config'] is Map) {
+          current = EconomyConfig.fromMap(toJsonMap(saved['config']));
+          appliedDiskCache = true;
+          final Object? rawLoadedAt = saved['loadedAtUtc'];
+          final DateTime? persistedAt = rawLoadedAt is String ? DateTime.tryParse(rawLoadedAt)?.toUtc() : null;
+          if (persistedAt != null && !persistedAt.isAfter(nowUtc) && nowUtc.difference(persistedAt) < cacheTtl) {
+            _loadedAt = persistedAt;
+            return;
+          }
+        }
+      } catch (error) {
+        logger.w('Economy config disk cache read failed; falling back to Firestore.', tag: 'Economy', error: error);
+      }
+    }
+    if (!appliedDiskCache) {
+      try {
+        final Map<String, dynamic>? cached = await PerformanceProbe.measure(
+          'startup',
+          'economy_config.load',
+          () => firestoreClient
+              .getById<Map<String, dynamic>>(
+                FirebaseCollections.economyConfig,
+                'current',
+                (data, _) => data,
+                sourceTag: 'economy.config.load',
+                preferCacheFirst: true,
+              )
+              .timeout(loadBudget),
+        );
+        if (cached != null) current = EconomyConfig.fromMap(cached);
+      } catch (error) {
+        logger.w('Economy config cache load failed; trying the server.', tag: 'Economy', error: error);
+      }
     }
     try {
       final Map<String, dynamic>? confirmed = await PerformanceProbe.measure(
@@ -555,7 +587,16 @@ class EconomyConfig {
       );
       if (confirmed == null) return;
       current = EconomyConfig.fromMap(confirmed);
-      _loadedAt = DateTime.now();
+      final DateTime confirmedAt = _now().toUtc();
+      _loadedAt = confirmedAt;
+      try {
+        await _store.write(_diskCacheKey, <String, Object?>{
+          'loadedAtUtc': confirmedAt.toIso8601String(),
+          'config': toJsonSafe(confirmed),
+        });
+      } catch (error) {
+        logger.w('Economy config disk cache write failed.', tag: 'Economy', error: error);
+      }
     } catch (error) {
       logger.w('Economy config load failed; keeping the current values.', tag: 'Economy', error: error);
     }
@@ -564,13 +605,25 @@ class EconomyConfig {
   /// Loads again when the copy is older than [maxAge] or was never loaded. The Rewards tab calls this on open.
   static Future<void> refreshIfStale({Duration maxAge = const Duration(hours: 1)}) async {
     final DateTime? at = _loadedAt;
-    if (at != null && DateTime.now().difference(at) < maxAge) return;
-    await load();
+    if (at != null && _now().toUtc().difference(at.toUtc()) < maxAge) return;
+    await load(force: true);
+  }
+
+  @visibleForTesting
+  static void setStoreForTest(DurableJsonStore? store) {
+    _diskStore = store;
+  }
+
+  @visibleForTesting
+  static void setClockForTest(DateTime Function()? clock) {
+    _now = clock ?? DateTime.now;
   }
 
   @visibleForTesting
   static void resetForTest() {
     current = defaults;
     _loadedAt = null;
+    _diskStore = null;
+    _now = DateTime.now;
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -57,7 +58,13 @@ PixelRect? subjectBoxFromDepth(
 }
 
 /// [subjectBoxFromDepth] for the depth map at [mapUrl]. Null when the map does not load in time or is flat.
-Future<PixelRect?> loadDepthSubjectBox(String mapUrl, {required int sourceWidth, required int sourceHeight}) async {
+Future<PixelRect?> loadDepthSubjectBox(
+  String mapUrl, {
+  required int sourceWidth,
+  required int sourceHeight,
+  void Function({required bool timedOut, required int durationMs, required bool found})? onComplete,
+}) async {
+  final Stopwatch stopwatch = Stopwatch()..start();
   try {
     final file = await WallpaperService.resolveToLocalFile(mapUrl).timeout(const Duration(seconds: 8));
     final ui.Codec codec = await ui.instantiateImageCodec(await file.readAsBytes(), targetWidth: _decodeWidth);
@@ -65,21 +72,35 @@ Future<PixelRect?> loadDepthSubjectBox(String mapUrl, {required int sourceWidth,
       final ui.Image image = (await codec.getNextFrame()).image;
       try {
         final ByteData? data = await image.toByteData();
-        if (data == null) return null;
-        return subjectBoxFromDepth(
+        if (data == null) {
+          stopwatch.stop();
+          onComplete?.call(timedOut: false, durationMs: stopwatch.elapsedMilliseconds, found: false);
+          return null;
+        }
+        final PixelRect? box = subjectBoxFromDepth(
           data.buffer.asUint8List(),
           image.width,
           image.height,
           sourceWidth: sourceWidth,
           sourceHeight: sourceHeight,
         );
+        stopwatch.stop();
+        onComplete?.call(timedOut: false, durationMs: stopwatch.elapsedMilliseconds, found: box != null);
+        return box;
       } finally {
         image.dispose();
       }
     } finally {
       codec.dispose();
     }
+  } on TimeoutException catch (error, stackTrace) {
+    stopwatch.stop();
+    onComplete?.call(timedOut: true, durationMs: stopwatch.elapsedMilliseconds, found: false);
+    logger.w('Depth map timed out for the watch crop', error: error, stackTrace: stackTrace);
+    return null;
   } catch (error, stackTrace) {
+    stopwatch.stop();
+    onComplete?.call(timedOut: false, durationMs: stopwatch.elapsedMilliseconds, found: false);
     logger.w('Could not read the depth map for the watch crop', error: error, stackTrace: stackTrace);
     return null;
   }

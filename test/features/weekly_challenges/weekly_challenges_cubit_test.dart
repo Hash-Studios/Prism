@@ -176,6 +176,20 @@ void main() {
     expect(cubit.state.detail, isNull);
     expect(cubit.state.failed, isTrue);
   });
+  test('a vote is recorded under the sort it was made in', () async {
+    final analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    await cubit.load('2026-10-26', sort: ChallengeSort.top);
+    final pending = Completer<({bool voted, int voteCount})>();
+    repo.pendingVote = pending.future;
+    final vote = cubit.toggleVote(entry());
+    await cubit.load('2026-10-26', sort: ChallengeSort.newest);
+    expect(cubit.state.sort, ChallengeSort.newest);
+    pending.complete((voted: true, voteCount: 5));
+    await vote;
+    final event = analytics.events.singleWhere((e) => e.eventName == 'challenge_voted');
+    expect(event.toWireParameters()['sort_mode'], ChallengeSort.top.name);
+  });
   test('UTC bounds exclude a stale open flag and include the opening instant', () {
     final c = challenge();
     expect(c.isOpenAt(c.opensAt), isTrue);

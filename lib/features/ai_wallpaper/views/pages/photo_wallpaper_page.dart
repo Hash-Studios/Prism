@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -79,6 +80,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
   bool _initialApplied = false;
   bool _checkingPending = true;
   bool _pendingStorageReady = false;
+  bool _placementAdjustedTracked = false;
   int _sessionRevision = 0;
   int? _activeRecoveryRevision;
   late String _owner;
@@ -101,6 +103,11 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
   void initState() {
     super.initState();
     _owner = _userId;
+    unawaited(
+      analytics.track(
+        PhotoWallActionEvent(action: 'page_opened', detail: widget.initialSource != null ? 'shared' : 'blank'),
+      ),
+    );
     if (getIt.isRegistered<SessionRepository>()) {
       _session = getIt<SessionRepository>().watchCurrentUser().listen((user) {
         final String owner = user.loggedIn ? user.id : '';
@@ -253,6 +260,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
 
   void _replan() {
     final PhotoSource? source = _source;
+    _placementAdjustedTracked = false;
     _placement = source != null && _mode == PhotoJobMode.extend
         ? PhotoPlacement.fit(canvas: _canvas, photo: source.size)
         : null;
@@ -269,6 +277,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     try {
       final PhotoSource? source = await widget.repository.pick();
       if (!_isCurrent(revision) || source == null) return;
+      unawaited(analytics.track(const PhotoWallActionEvent(action: 'photo_picked')));
       setState(() {
         _source = source;
         _recoveredMode = null;
@@ -278,6 +287,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       });
     } catch (error) {
       logger.w('[PhotoWallpaper] pick failed (${error.runtimeType})');
+      unawaited(analytics.track(PhotoWallActionEvent(action: 'photo_pick_failed', reason: analyticsErrorCode(error))));
       if (mounted && _isCurrent(revision)) toasts.error(context.l10n.photoWallErrorUnreadable);
     } finally {
       if (_isCurrent(revision)) setState(() => _picking = false);
@@ -286,6 +296,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
 
   void _setTool(PhotoTool tool) {
     if (_running || _checkingPending || _pendingRequestId != null || tool == _tool) return;
+    unawaited(analytics.track(PhotoWallActionEvent(action: 'tool_switched', detail: tool.name)));
     setState(() {
       _tool = tool;
       _recoveredMode = null;
@@ -296,6 +307,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
 
   void _setTarget(PhotoJobTarget target) {
     if (_running || _checkingPending || _pendingRequestId != null || target == _target) return;
+    unawaited(analytics.track(PhotoWallActionEvent(action: 'target_switched', detail: target.name)));
     setState(() {
       _target = target;
       _recoveredMode = null;
@@ -315,6 +327,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     final PhotoJobMode? mode = _mode;
     if (source == null || mode == null || _owner.isEmpty) return;
     if (mode == PhotoJobMode.extend && !(_placement?.validForServer ?? false)) {
+      unawaited(analytics.track(const PhotoWallActionEvent(action: 'placement_invalid', reason: 'invalid_for_server')));
       setState(() {
         _state = const PhotoJobFailed(reason: PhotoJobFailure.unreadable, charged: false, refunded: false);
         _pendingRequestId = null;
@@ -329,6 +342,8 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     final AppLocalizations l10n = context.l10n;
     final PhotoSize canvas = _canvas;
     final PhotoPlacement? placement = _placement;
+    final bool placementAdjusted = placement != null && !placement.isFit;
+    final bool isPro = _isPro;
     setState(() {
       _pendingRequestId = requestId;
       _recoveredMode = mode;
@@ -340,6 +355,9 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       );
     } catch (error) {
       logger.w('[PhotoWallpaper] pending job save failed (${error.runtimeType})');
+      unawaited(
+        analytics.track(PhotoWallActionEvent(action: 'save_pending_failed', reason: analyticsErrorCode(error))),
+      );
       if (_isCurrent(revision)) {
         setState(() {
           _pendingRequestId = null;
@@ -373,12 +391,14 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       await activity?.cancel();
       return;
     }
+    final Stopwatch jobTimer = Stopwatch()..start();
     final PhotoJobState result = await widget.repository.run(
       job,
       requestId: requestId,
       targetSize: canvas,
       placement: placement,
     );
+    final int durationMs = jobTimer.elapsedMilliseconds;
     if (!_isCurrent(revision)) {
       await activity?.cancel();
       return;
@@ -388,7 +408,17 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         PrismHaptics.success();
         await activity?.finish(imageUrl);
         if (!_isCurrent(revision)) return;
-        analytics.track(PhotoJobDoneEvent(mode: mode.analytics, target: job.target.analytics, cost: job.cost));
+        analytics.track(
+          PhotoJobDoneEvent(
+            mode: mode.analytics,
+            target: job.target.analytics,
+            cost: job.cost,
+            durationMs: durationMs,
+            styleId: style?.apiValue,
+            isPro: isPro,
+            placementAdjusted: placementAdjusted,
+          ),
+        );
         if (style != null) _trackRestyleOutcome(userId, requestId, result);
       case PhotoJobFailed(:final PhotoJobFailure reason, :final bool refunded):
         await activity?.fail(_errorText(l10n, result));
@@ -399,6 +429,10 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
             target: job.target.analytics,
             reason: reason.wire,
             refunded: refunded,
+            durationMs: durationMs,
+            styleId: style?.apiValue,
+            isPro: isPro,
+            placementAdjusted: placementAdjusted,
           ),
         );
         if (style != null && _isFinal(result)) _trackRestyleOutcome(userId, requestId, result);
@@ -441,6 +475,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       return await aiDownloadToTempFile(done.imageUrl);
     } catch (error) {
       logger.w('[PhotoWallpaper] result download failed (${error.runtimeType})');
+      unawaited(analytics.track(const PhotoWallActionEvent(action: 'save_failed', reason: 'result_download_failed')));
       if (_isCurrent(revision)) toasts.error(aiDownloadFailureMessage(context.l10n, error));
       return null;
     }
@@ -491,12 +526,15 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         toasts.success(l10n.photoWallSaved);
         if (guide) await showIosSetWallpaperGuide(context);
       } else if (isPhotosPermissionDenied(result.errorCode)) {
+        unawaited(analytics.track(const PhotoWallActionEvent(action: 'save_failed', reason: 'permission_denied')));
         showPhotosPermissionDenied(context);
       } else {
+        unawaited(analytics.track(const PhotoWallActionEvent(action: 'save_failed', reason: 'download_failed')));
         toasts.error(l10n.economyAiDownloadFailed);
       }
     } catch (error) {
       logger.w('[PhotoWallpaper] save failed (${error.runtimeType})');
+      unawaited(analytics.track(PhotoWallActionEvent(action: 'save_failed', reason: analyticsErrorCode(error))));
       if (_isCurrent(revision)) toasts.error(aiDownloadFailureMessage(l10n, error));
     }
   }
@@ -526,6 +564,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
   }
 
   void _startOver() {
+    unawaited(analytics.track(const PhotoWallActionEvent(action: 'start_over')));
     if (_pendingRequestId != null) {
       unawaited(_recoverPending());
       return;
@@ -675,7 +714,13 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
           source: source,
           placement: placement,
           onChanged: (PhotoPlacement next) {
-            if (canEdit()) setState(() => _placement = next);
+            if (canEdit()) {
+              if (!_placementAdjustedTracked && !next.isFit) {
+                _placementAdjustedTracked = true;
+                unawaited(analytics.track(const PhotoWallActionEvent(action: 'placement_adjusted')));
+              }
+              setState(() => _placement = next);
+            }
           },
         ),
         const SizedBox(height: PrismSpace.xs),
@@ -837,9 +882,14 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
                 onPressed: _picking || _checkingPending
                     ? null
                     : short
-                    ? () => CoinPacksFlag.available
-                          ? showCoinPacksSheet(context, source: 'photo_wallpaper')
-                          : context.router.push(RewardsRoute(scrollToEarn: true))
+                    ? () {
+                        unawaited(analytics.track(const PhotoWallActionEvent(action: 'get_coins')));
+                        if (CoinPacksFlag.available) {
+                          showCoinPacksSheet(context, source: 'photo_wallpaper');
+                        } else {
+                          context.router.push(RewardsRoute(scrollToEarn: true));
+                        }
+                      }
                     : _run,
               ),
             PrismButton(

@@ -2,6 +2,7 @@ import { stylePromptSuffix } from './ai_style_prompt';
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions, type DuoPromptFields} from './ai_duo_prompt';
 import {DUO_REVEAL_SPEC as duo, hasBannedDuoPhrase} from './duo_reveal_spec';
 import { verifyFirebaseIdTokenFromRequest } from './firebase_auth';
+import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize } from './http_cache';
 
 export interface AiEnvBindings {
   AI_STATE_KV: KVNamespace;
@@ -895,6 +896,7 @@ export async function handleAiApiRequest(
   request: Request,
   url: URL,
   env: AiEnvBindings,
+  ctx?: ExecutionContext,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith('/api/ai')) {
     return null;
@@ -919,7 +921,7 @@ export async function handleAiApiRequest(
   }
 
   if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname.startsWith('/api/ai/assets/')) {
-    return handleAssetRead(url.pathname, request.method, env);
+    return handleAssetRead(request, url.pathname, env, ctx);
   }
 
   if (request.method === 'POST' && url.pathname === '/api/ai/generations') {
@@ -938,7 +940,19 @@ export async function handleAiApiRequest(
   return aiError('invalid_request', 404, 'Unsupported AI endpoint');
 }
 
-async function handleAssetRead(pathname: string, method: string, env: AiEnvBindings): Promise<Response> {
+function aiAssetCacheKey(objectKey: string): Request {
+  return new Request(`https://prismwalls.com/__ai-assets/v1/${objectKey}`);
+}
+
+function cancelStreamBody(body: unknown): void {
+  if (body != null && typeof (body as ReadableStream).cancel === 'function') {
+    (body as ReadableStream).cancel().catch(() => undefined);
+  }
+}
+
+async function handleAssetRead(
+  request: Request, pathname: string, env: AiEnvBindings, ctx?: ExecutionContext,
+): Promise<Response> {
   const objectKey = pathname.replace('/api/ai/assets/', '').trim();
   if (!isNonEmptyString(objectKey)) {
     return aiError('invalid_request', 400, 'Invalid asset key');
@@ -954,6 +968,22 @@ async function handleAssetRead(pathname: string, method: string, env: AiEnvBindi
     return aiError('generation_not_found', 404, 'Asset not found');
   }
 
+  const method = request.method;
+  const cache = edgeCache();
+  const cacheKey = aiAssetCacheKey(objectKey);
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) {
+    if (etagMatches(request.headers.get('if-none-match'), hit.headers.get('etag'))) {
+      await hit.body?.cancel();
+      return notModifiedResponse(hit.headers);
+    }
+    if (method === 'HEAD') {
+      await hit.body?.cancel();
+      return new Response(null, { status: 200, headers: hit.headers });
+    }
+    return new Response(hit.body, { status: 200, headers: hit.headers });
+  }
+
   if (env.AI_IMAGES != null) {
     let object = await env.AI_IMAGES.get(objectKey);
     if (object == null && (await ensureDeferredWatermark(objectKey, env))) {
@@ -962,14 +992,30 @@ async function handleAssetRead(pathname: string, method: string, env: AiEnvBindi
     if (object == null) {
       return assetNotFound(objectKey, env);
     }
-    const headers = {
+    const headers = new Headers({
       'content-type': object.httpMetadata?.contentType ?? 'image/png',
       'cache-control': object.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
-    };
+    });
+    const etag = r2ObjectEtag(object)
+      ?? (object.body instanceof Uint8Array ? await computeWeakEtag(object.body) : null);
+    if (etag) headers.set('etag', etag);
+    const size = r2ObjectSize(object);
+    if (size != null) headers.set('content-length', `${size}`);
+    if (etagMatches(request.headers.get('if-none-match'), etag)) {
+      cancelStreamBody(object.body);
+      return notModifiedResponse(headers);
+    }
     if (method === 'HEAD') {
+      cancelStreamBody(object.body);
       return new Response(null, { status: 200, headers });
     }
-    return new Response(object.body, { status: 200, headers });
+    const response = new Response(object.body, { status: 200, headers });
+    if (cache) {
+      const putPromise = cache.put(cacheKey, response.clone())
+        .catch((error) => console.warn('[ai] asset_cache_put_failed', `${error}`));
+      if (ctx) ctx.waitUntil(putPromise);
+    }
+    return response;
   }
 
   let encoded = await env.AI_STATE_KV.get(`ai:asset:${objectKey}`);
@@ -980,10 +1026,21 @@ async function handleAssetRead(pathname: string, method: string, env: AiEnvBindi
     return assetNotFound(objectKey, env);
   }
   const bytes = fromBase64(encoded);
-  const headers = {
+  const etag = await computeWeakEtag(bytes);
+  const headers = new Headers({
     'content-type': 'image/png',
     'cache-control': 'public, max-age=2592000',
-  };
+    etag,
+    'content-length': `${bytes.byteLength}`,
+  });
+  if (cache) {
+    const putPromise = cache.put(cacheKey, new Response(bytes, { status: 200, headers }))
+      .catch((error) => console.warn('[ai] asset_cache_put_failed', `${error}`));
+    if (ctx) ctx.waitUntil(putPromise);
+  }
+  if (etagMatches(request.headers.get('if-none-match'), etag)) {
+    return notModifiedResponse(headers);
+  }
   if (method === 'HEAD') {
     return new Response(null, { status: 200, headers });
   }
@@ -2746,6 +2803,7 @@ async function handleStudioAssetDelete(key: string, env: AiEnvBindings): Promise
     return aiError('invalid_request', 400, 'Invalid studio asset key');
   }
   await env.AI_IMAGES?.delete(key);
+  await edgeCache()?.delete(aiAssetCacheKey(key)).catch(() => undefined);
   return aiJson({ deleted: true });
 }
 

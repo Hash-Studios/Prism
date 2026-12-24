@@ -20,7 +20,7 @@ test("QR disclosure supports keyboard, touch, dismissal and reveal-only analytic
   expect(events.filter((event) => event === "web_qr_viewed")).toHaveLength(0);
   await button.press("Enter");
   await expect(button).toHaveAttribute("aria-expanded", "true");
-  const panel = page.getByRole("region", { name: "Scan to download Prism for Android" });
+  const panel = page.getByRole("region", { name: "Scan to download Prism" });
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("id", (await button.getAttribute("aria-controls")) ?? "");
   await expect(panel.locator("svg")).toHaveCount(1);
@@ -48,7 +48,7 @@ test.describe("mouse interaction", () => {
   test("hover opens the QR panel and keeps it open across the gap", async ({ page }, testInfo) => {
     await page.goto("/");
     const button = page.getByRole("button", { name: "Scan QR Code" });
-    const panel = page.getByRole("region", { name: "Scan to download Prism for Android" });
+    const panel = page.getByRole("region", { name: "Scan to download Prism" });
     await expect(panel).toBeHidden();
     await button.hover();
     await expect(button).toHaveAttribute("aria-expanded", "true");
@@ -68,7 +68,7 @@ test.describe("mouse interaction", () => {
   test("click still toggles the QR panel after hovering", async ({ page }) => {
     await page.goto("/");
     const button = page.getByRole("button", { name: "Scan QR Code" });
-    const panel = page.getByRole("region", { name: "Scan to download Prism for Android" });
+    const panel = page.getByRole("region", { name: "Scan to download Prism" });
     await button.hover();
     await expect(panel).toBeVisible();
     await button.click();
@@ -84,7 +84,7 @@ test.describe("mouse interaction", () => {
       await page.goto("/");
       await page.addStyleTag({ content: "html { font-size: 24px; }" });
       const button = page.getByRole("button", { name: "Scan QR Code" });
-      const panel = page.getByRole("region", { name: "Scan to download Prism for Android" });
+      const panel = page.getByRole("region", { name: "Scan to download Prism" });
       await page.evaluate(() => document.fonts.ready);
       await button.hover();
       const bounds = await button.boundingBox();

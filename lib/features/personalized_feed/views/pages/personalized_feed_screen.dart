@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
@@ -98,10 +102,13 @@ List<(int start, int end, MoodList? rowAfter)> forYouChunks(int itemCount, int c
 }
 
 class PersonalizedFeedScreen extends StatefulWidget {
-  const PersonalizedFeedScreen({super.key, this.onTuneTap, this.sessionStartedAt});
+  const PersonalizedFeedScreen({super.key, this.onTuneTap, this.sessionStartedAt, this.dwellClock});
 
   final VoidCallback? onTuneTap;
   final DateTime? sessionStartedAt;
+
+  /// Optional clock override for deterministic `feed_chip_dwell` tests.
+  final DateTime Function()? dwellClock;
 
   /// Height of the status bar strip, the top bar and the tabs together, for things that sit under the header.
   static double headerHeight(BuildContext context) =>
@@ -118,8 +125,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   late final PersonalizedFeedBloc _bloc;
   final LayoutPrefsStore? _layout = getIt.isRegistered<LayoutPrefsStore>() ? getIt<LayoutPrefsStore>() : null;
   late final DateTime _sessionStart = widget.sessionStartedAt ?? DateTime.now();
-  RecentlyViewedStore? _viewedHistory;
-  SyncedHistoryStore? _syncedHistory;
+  Listenable? _historyListenable;
   late final TrendingBloc _trending;
   // Built in didChangeDependencies, so a tab tap (TabBar animates with the controller's own duration) follows reduce
   // motion. Rebuilt when that setting changes.
@@ -132,11 +138,29 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   late final MoodsCubit _moods;
   final Set<String> _knownItemIds = <String>{};
   WallpaperImpressionSession _impressions = WallpaperImpressionSession();
+  late final LifecycleDwellSession _chipDwell = LifecycleDwellSession(
+    clock: widget.dwellClock,
+    onLifecycle: _onChipDwellLifecycle,
+  );
+  final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
+  int _chipItemsOpened = 0;
+  int? _chipTtfoMs;
+  bool _isChipVisible = false;
   int _refreshVersion = 0;
   int _moodRowsRevision = 0;
   final WeeklyChallengesCubit _challenge = getIt<WeeklyChallengesCubit>();
   int _moodLoadVersion = 0;
   bool _moodsReady = false;
+
+  // Memoized For-You feed slices: recomputed only when source lists, AI filter, or boost expiry changes.
+  List<FeedItemEntity>? _memoRawItems;
+  List<PrismWallpaper>? _memoWeekWalls;
+  bool? _memoShowAi;
+  DateTime? _memoNextBoostExpiry;
+  List<FeedItemEntity> _memoFilteredItems = const <FeedItemEntity>[];
+  List<PrismWallpaper> _memoBoostedWalls = const <PrismWallpaper>[];
+  List<PrismFeedItem> _memoPreviewWalls = const <PrismFeedItem>[];
+  List<FeedItemEntity> _memoVisibleItems = const <FeedItemEntity>[];
 
   /// The chip whose content shows.
   late HomeFeedChip _shownChip = _bloc.state.chip;
@@ -181,18 +205,50 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
     personalizedFeedSettingsRevision.addListener(_onFeedSettingsChanged);
-    if (getIt.isRegistered<RecentlyViewedStore>()) {
-      _viewedHistory = getIt<RecentlyViewedStore>()..addListener(_onHistoryChanged);
-    }
-    if (getIt.isRegistered<SyncedHistoryStore>()) {
-      _syncedHistory = getIt<SyncedHistoryStore>()..addListener(_onHistoryChanged);
-    }
+    final List<Listenable> historyListenables = <Listenable>[
+      if (getIt.isRegistered<RecentlyViewedStore>()) getIt<RecentlyViewedStore>(),
+      if (getIt.isRegistered<SyncedHistoryStore>()) getIt<SyncedHistoryStore>(),
+    ];
+    _historyListenable = historyListenables.isEmpty ? null : Listenable.merge(historyListenables);
+    _chipDwell.attach();
     _bloc.add(const PersonalizedFeedEvent.started());
+  }
+
+  void _onChipDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (!_isChipVisible) return;
+        if (_chipDwell.tracker.isActive) {
+          _chipDwell.resume();
+        } else {
+          _chipItemsOpened = 0;
+          _chipTtfoMs = null;
+          _chipDwell.start();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _flushChipDwell(_shownChip);
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        _chipDwell.pause();
+    }
+  }
+
+  void _syncChipDwellVisibility(BuildContext context) {
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _isChipVisible = visible;
+    _chipDwell.setVisible(visible);
+    if (visible && _chipDwell.isResumed && !_chipDwell.tracker.isActive) {
+      _chipItemsOpened = 0;
+      _chipTtfoMs = null;
+      _chipDwell.start();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncChipDwellVisibility(context);
     final Duration duration = context.motion(PrismDurations.fast);
     final TabController? old = _tabsOrNull;
     if (old != null && context.reduceMotion && _tabSwitch.isAnimating) {
@@ -209,10 +265,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     );
     // The TabBar still listens to the old controller until this frame rebuilds it.
     if (old != null) WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-  }
-
-  void _onHistoryChanged() {
-    if (mounted) setState(() {});
   }
 
   void _onFeedSettingsChanged() {
@@ -237,7 +289,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   Future<bool> _loadHomeMoods() async {
     final int request = ++_moodLoadVersion;
-    await _moods.load();
+    await _moods.load(surface: AnalyticsSurfaceValue.homeWallpaperGrid, sourceContext: 'home_moods_list_load');
     if (!mounted || request != _moodLoadVersion) return false;
     setState(() => _moodsReady = true);
     return true;
@@ -245,9 +297,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   @override
   void dispose() {
+    _flushChipDwell(_shownChip);
+    _chipDwell.dispose();
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
-    _viewedHistory?.removeListener(_onHistoryChanged);
-    _syncedHistory?.removeListener(_onHistoryChanged);
     _scrollController.dispose();
     _outgoing?.image.dispose();
     _tabSwitchCurve.dispose();
@@ -273,9 +325,58 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     HomeFeedChip.popular => _popular ??= getIt<PopularFeedBloc>()..add(const PagedFeedEvent.started()),
   };
 
+  AnalyticsSurfaceValue _surfaceForChip(HomeFeedChip chip) => switch (chip) {
+    HomeFeedChip.forYou => AnalyticsSurfaceValue.homeWallpaperGrid,
+    HomeFeedChip.following => AnalyticsSurfaceValue.homeFollowingGrid,
+    HomeFeedChip.trending => AnalyticsSurfaceValue.homeTrendingGrid,
+    HomeFeedChip.latest => AnalyticsSurfaceValue.homeLatestGrid,
+    HomeFeedChip.popular => AnalyticsSurfaceValue.homePopularGrid,
+  };
+
+  ScrollListNameValue _listNameForChip(HomeFeedChip chip) =>
+      chip == HomeFeedChip.trending ? ScrollListNameValue.trendingGrid : ScrollListNameValue.homeFeedGrid;
+
+  int _visibleItemCountForChip(HomeFeedChip chip) => switch (chip) {
+    HomeFeedChip.forYou => _memoVisibleItems.length,
+    HomeFeedChip.trending => TrendingChipSliver.visibleWalls(_trending.state, showAi: _showAi).length,
+    HomeFeedChip.latest => _visiblePagedCount(_latest),
+    HomeFeedChip.following => _visiblePagedCount(_following),
+    HomeFeedChip.popular => _visiblePagedCount(_popular),
+  };
+
+  int _visiblePagedCount(PagedFeedBloc? bloc) =>
+      bloc == null ? 0 : AiContentFilter.filterFeedItems(bloc.state.items, showAi: _showAi).length;
+
+  void _recordFeedItemOpened() {
+    _chipTtfoMs ??= _chipDwell.elapsedMs;
+    _chipItemsOpened++;
+  }
+
+  void _flushChipDwell(HomeFeedChip chip) {
+    if (!_chipDwell.tracker.isActive) return;
+    final int durationMs = _chipDwell.finish();
+    final int itemsOpened = _chipItemsOpened;
+    final int? ttfoMs = _chipTtfoMs;
+    _chipItemsOpened = 0;
+    _chipTtfoMs = null;
+    if (durationMs <= 0 && itemsOpened == 0) return;
+    unawaited(
+      analytics.track(
+        FeedChipDwellEvent(chip: chip, durationMs: durationMs, itemsOpened: itemsOpened, timeToFirstOpenMs: ttfoMs),
+      ),
+    );
+  }
+
   /// Shows the new tab from the top at once. With motion on, a picture of the old content slides away from the new
   /// tab and fades out over the new content, which slides in from the new tab's side and fades in.
   void _switchTab(HomeFeedChip to) {
+    if (to != _shownChip) {
+      _flushChipDwell(_shownChip);
+      _scrollMilestoneTracker.reset();
+      if (_isChipVisible && _chipDwell.isResumed) {
+        _chipDwell.start();
+      }
+    }
     final double direction = to.index >= _shownChip.index ? 1 : -1;
     _outgoing?.image.dispose();
     _outgoing = null;
@@ -364,10 +465,22 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   /// Reloads the shown list and completes when the new items arrive, so the pull-to-refresh spinner lasts as long as
   /// the load.
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool fromPull = false}) async {
     final int refreshVersion = ++_refreshVersion;
     final WallpaperImpressionSession impressions = _impressions;
     final HomeFeedChip chip = _bloc.state.chip;
+    _scrollMilestoneTracker.reset();
+    if (fromPull) {
+      unawaited(
+        analytics.track(
+          FeedPullRefreshEvent(
+            surface: _surfaceForChip(chip),
+            chip: chip,
+            sourceContext: 'home_chip_${chip.name}_refresh',
+          ),
+        ),
+      );
+    }
     if (chip == HomeFeedChip.trending) {
       final Future<TrendingState> settled = _trending.stream.firstWhere((s) => s.status != LoadStatus.loading);
       _trending.add(const TrendingEvent.refreshRequested());
@@ -540,10 +653,26 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                       children: <Widget>[
                         PrismRefresh(
                           edgeOffset: PrismTopAppBar.height + HomeFeedTabBar.height,
-                          onRefresh: _refresh,
+                          onRefresh: () => _refresh(fromPull: true),
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (notification) {
                               if (notification.depth == 0) {
+                                final HomeFeedChip activeChip = _bloc.state.chip;
+                                _scrollMilestoneTracker.onScroll(
+                                  metrics: notification.metrics,
+                                  itemCount: _visibleItemCountForChip(activeChip),
+                                  onMilestoneReached: (depth, {required int itemCount}) async {
+                                    await analytics.track(
+                                      ScrollMilestoneReachedEvent(
+                                        surface: _surfaceForChip(activeChip),
+                                        listName: _listNameForChip(activeChip),
+                                        depth: depth,
+                                        sourceContext: 'home_chip_${activeChip.name}_scroll',
+                                        itemCount: itemCount,
+                                      ),
+                                    );
+                                  },
+                                );
                                 _maybeFetchMore(notification.metrics);
                               }
                               return false;
@@ -697,11 +826,28 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             emptyBody: context.l10n.wallpaperFeedPullToRefresh,
             crossAxisCount: crossAxisCount,
             tileMemCacheHeight: tileMemCacheHeight,
+            onTileOpened: _recordFeedItemOpened,
+            chip: HomeFeedChip.latest,
           ),
         ];
       case HomeFeedChip.following:
         if (_showsSignIn(HomeFeedChip.following)) {
-          return <Widget>[SliverToBoxAdapter(child: SignInPrompt(feature: context.l10n.accountFollowing))];
+          return <Widget>[
+            SliverToBoxAdapter(
+              child: SignInPrompt(
+                feature: context.l10n.accountFollowing,
+                onSignInTapped: () => unawaited(
+                  analytics.track(
+                    const FeedEmptyCtaTappedEvent(
+                      surface: AnalyticsSurfaceValue.homeFollowingGrid,
+                      cta: 'guest_sign_in',
+                      chip: HomeFeedChip.following,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ];
         }
         return <Widget>[
           PagedChipSliver(
@@ -710,9 +856,22 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             failureTitle: context.l10n.wallpaperFeedFollowingLoadError,
             emptyTitle: context.l10n.wallpaperFeedFollowingEmptyTitle,
             emptyActionLabel: context.l10n.accountFindCreators,
-            onEmptyAction: () => unawaited(context.router.push(const UserSearchRoute())),
+            onEmptyAction: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.homeFollowingGrid,
+                    cta: 'find_creators',
+                    chip: HomeFeedChip.following,
+                  ),
+                ),
+              );
+              unawaited(context.router.push(const UserSearchRoute()));
+            },
             crossAxisCount: crossAxisCount,
             tileMemCacheHeight: tileMemCacheHeight,
+            onTileOpened: _recordFeedItemOpened,
+            chip: HomeFeedChip.following,
           ),
         ];
       case HomeFeedChip.trending:
@@ -722,6 +881,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             crossAxisCount: crossAxisCount,
             tileMemCacheHeight: tileMemCacheHeight,
             showAi: _showAi,
+            onTileOpened: _recordFeedItemOpened,
           ),
         ];
       case HomeFeedChip.popular:
@@ -734,9 +894,51 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             emptyBody: context.l10n.wallpaperFeedPullToRefresh,
             crossAxisCount: crossAxisCount,
             tileMemCacheHeight: tileMemCacheHeight,
+            onTileOpened: _recordFeedItemOpened,
+            chip: HomeFeedChip.popular,
           ),
         ];
     }
+  }
+
+  void _updateForYouSlices(List<FeedItemEntity> rawItems, List<PrismWallpaper> weekWalls, bool showAi, DateTime now) {
+    final bool sameInputs =
+        identical(rawItems, _memoRawItems) &&
+        identical(weekWalls, _memoWeekWalls) &&
+        showAi == _memoShowAi &&
+        (_memoNextBoostExpiry == null || now.isBefore(_memoNextBoostExpiry!));
+    if (sameInputs) return;
+
+    final List<FeedItemEntity> filteredItems = AiContentFilter.filterFeedItems(rawItems, showAi: showAi);
+    DateTime? nextExpiry;
+    final List<PrismWallpaper> boostedWalls = <PrismWallpaper>[];
+    for (final PrismWallpaper wall in weekWalls) {
+      final DateTime? until = wall.boostedUntil;
+      if (until != null && until.isAfter(now)) {
+        if (nextExpiry == null || until.isBefore(nextExpiry)) nextExpiry = until;
+        if (showAi || !AiContentFilter.isAi(wall)) boostedWalls.add(wall);
+      }
+    }
+    final List<PrismWallpaper> frozenBoosted = List<PrismWallpaper>.unmodifiable(boostedWalls);
+    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in frozenBoosted) wall.id};
+    final List<PrismFeedItem> previewWalls = filteredItems
+        .whereType<PrismFeedItem>()
+        .where((item) => !boostedIds.contains(item.id))
+        .take(_carouselPreviewCount)
+        .toList(growable: false);
+    final Set<String> shownInCarousel = <String>{...boostedIds, for (final PrismFeedItem item in previewWalls) item.id};
+    final List<FeedItemEntity> visibleItems = filteredItems
+        .where((item) => item is! PrismFeedItem || !shownInCarousel.contains(item.id))
+        .toList(growable: false);
+
+    _memoRawItems = rawItems;
+    _memoWeekWalls = weekWalls;
+    _memoShowAi = showAi;
+    _memoNextBoostExpiry = nextExpiry;
+    _memoFilteredItems = filteredItems;
+    _memoBoostedWalls = frozenBoosted;
+    _memoPreviewWalls = previewWalls;
+    _memoVisibleItems = visibleItems;
   }
 
   /// The For you tab: the carousel, then the grid. Active boosted walls follow the Wall of the Day in the carousel and
@@ -749,22 +951,13 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     int crossAxisCount,
     int tileMemCacheHeight,
   ) {
-    final List<FeedItemEntity> filteredItems = AiContentFilter.filterFeedItems(state.items, showAi: _showAi);
-    final PersonalizedFeedState visibleState = state.copyWith(items: filteredItems);
-    final DateTime now = DateTime.now();
-    final List<PrismWallpaper> boostedWalls = weekWalls
-        .where((wall) => wall.isBoostedAt(now) && (_showAi || !AiContentFilter.isAi(wall)))
-        .toList(growable: false);
-    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in boostedWalls) wall.id};
-    final List<PrismFeedItem> previewWalls = visibleState.items
-        .whereType<PrismFeedItem>()
-        .where((item) => !boostedIds.contains(item.id))
-        .take(_carouselPreviewCount)
-        .toList(growable: false);
-    final Set<String> shownInCarousel = <String>{...boostedIds, for (final PrismFeedItem item in previewWalls) item.id};
-    final List<FeedItemEntity> visibleItems = visibleState.items
-        .where((item) => item is! PrismFeedItem || !shownInCarousel.contains(item.id))
-        .toList(growable: false);
+    _updateForYouSlices(state.items, weekWalls, _showAi, DateTime.now());
+    final PersonalizedFeedState visibleState = identical(_memoFilteredItems, state.items)
+        ? state
+        : state.copyWith(items: _memoFilteredItems);
+    final List<PrismWallpaper> boostedWalls = _memoBoostedWalls;
+    final List<PrismFeedItem> previewWalls = _memoPreviewWalls;
+    final List<FeedItemEntity> visibleItems = _memoVisibleItems;
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
@@ -785,6 +978,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                       liveDrop: state.liveDrop,
                       previewWalls: previewWalls,
                       onWallShown: (wall) => _bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[wall.canonicalKey])),
+                      onItemOpened: _recordFeedItemOpened,
                     ),
                   ),
           ),
@@ -828,7 +1022,18 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
               title: context.l10n.wallpaperFeedLoadError,
               body: context.l10n.wallpaperCheckConnection,
               actionLabel: context.l10n.wallpaperTryAgain,
-              onAction: () => unawaited(_refresh()),
+              onAction: () {
+                unawaited(
+                  analytics.track(
+                    const FeedEmptyCtaTappedEvent(
+                      surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+                      cta: 'retry',
+                      chip: HomeFeedChip.forYou,
+                    ),
+                  ),
+                );
+                unawaited(_refresh());
+              },
             ),
           ),
         ];
@@ -862,6 +1067,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                 memCacheHeight: tileMemCacheHeight,
                 onShowLessLikeThis: () => _lessLikeThis(item),
                 onVisible: () => _bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[item.canonicalKey])),
+                onOpened: _recordFeedItemOpened,
                 feed: visibleItems,
                 gridItems: gridItems,
               ),
@@ -872,8 +1078,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     }
 
     // The pick-up row sits after the second grid row, so the feed still starts on the first screen.
-    final List<HistoryWall> pickUp = pickUpWallsForSession(now: _sessionStart);
-    final int? pickUpAt = pickUp.isEmpty || visibleItems.isEmpty
+    // Driven by its own ListenableBuilder so tapping a wallpaper never rebuilds the entire Home feed.
+    final Listenable? historyListenable = _historyListenable;
+    final int? pickUpAt = historyListenable == null || visibleItems.isEmpty
         ? null
         : math.min(_pickUpGridRows * crossAxisCount, chunks.first.$2);
     // Leave two wallpaper rows after the second mood row and content after the ad.
@@ -895,11 +1102,27 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
         : math.min(_editorsChoiceGridRows * crossAxisCount, visibleItems.length);
     // Rows inside the grid, in tile order. A row at the end of a chunk sits before that chunk's mood row.
     final List<(int at, Widget row)> gridRows = <(int at, Widget row)>[
-      if (pickUpAt != null) (pickUpAt, SliverToBoxAdapter(child: PickUpRow(walls: pickUp))),
+      if (pickUpAt != null)
+        (
+          pickUpAt,
+          SliverToBoxAdapter(
+            child: _PickUpRowSlot(
+              sessionStart: _sessionStart,
+              hasTilesAfter: pickUpAt < chunks.first.$2,
+              listenable: historyListenable!,
+              onItemOpened: _recordFeedItemOpened,
+            ),
+          ),
+        ),
       if (editorsChoiceAt != null)
         (
           editorsChoiceAt,
-          SliverToBoxAdapter(child: EditorsChoiceRow(key: ValueKey<String>('editors-choice-$_moodRowsRevision'))),
+          SliverToBoxAdapter(
+            child: EditorsChoiceRow(
+              key: ValueKey<String>('editors-choice-$_moodRowsRevision'),
+              onItemOpened: _recordFeedItemOpened,
+            ),
+          ),
         ),
       (
         creatorsAt,
@@ -930,6 +1153,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
               key: ValueKey<String>('mood-row-${rowAfter.mood.id}-$_moodRowsRevision'),
               list: rowAfter,
               slot: i,
+              onItemOpened: _recordFeedItemOpened,
             ),
           ),
       ],
@@ -944,7 +1168,20 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
         title: context.l10n.wallpaperFeedEmptyTitle,
         body: context.l10n.wallpaperFeedEmptyBody,
         actionLabel: widget.onTuneTap == null ? null : context.l10n.wallpaperFeedTuneTitle,
-        onAction: widget.onTuneTap,
+        onAction: widget.onTuneTap == null
+            ? null
+            : () {
+                unawaited(
+                  analytics.track(
+                    const FeedEmptyCtaTappedEvent(
+                      surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+                      cta: 'tune_feed',
+                      chip: HomeFeedChip.forYou,
+                    ),
+                  ),
+                );
+                widget.onTuneTap!.call();
+              },
       );
     }
 
@@ -957,6 +1194,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             variant: PrismButtonVariant.ghost,
             size: PrismButtonSize.compact,
             onPressed: () {
+              unawaited(
+                analytics.track(
+                  const FeedEmptyCtaTappedEvent(
+                    surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+                    cta: 'load_more_retry',
+                    chip: HomeFeedChip.forYou,
+                  ),
+                ),
+              );
               context.read<PersonalizedFeedBloc>().add(const PersonalizedFeedEvent.fetchMoreRequested());
             },
           ),
@@ -978,6 +1224,35 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       title: context.l10n.wallpaperFeedCaughtUpTitle,
       body: context.l10n.wallpaperFeedCaughtUpBody,
       padding: EdgeInsets.fromLTRB(PrismSpace.xl, PrismSpace.xl, PrismSpace.xl, 0),
+    );
+  }
+}
+
+/// Isolates "Pick up where you left off" from the outer feed so history updates never rebuild the Home grid.
+class _PickUpRowSlot extends StatelessWidget {
+  const _PickUpRowSlot({
+    required this.sessionStart,
+    required this.hasTilesAfter,
+    required this.listenable,
+    this.onItemOpened,
+  });
+
+  final DateTime sessionStart;
+  final bool hasTilesAfter;
+  final Listenable listenable;
+  final VoidCallback? onItemOpened;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final List<HistoryWall> pickUp = pickUpWallsForSession(now: sessionStart);
+        if (pickUp.isEmpty) {
+          return hasTilesAfter ? const SizedBox(height: PrismFeedLayout.gridSpacing) : const SizedBox.shrink();
+        }
+        return PickUpRow(walls: pickUp, onItemOpened: onItemOpened);
+      },
     );
   }
 }

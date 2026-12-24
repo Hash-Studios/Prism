@@ -51,8 +51,8 @@ class PrismList extends StatelessWidget {
   const PrismList({super.key});
 
   String _shareText(AppLocalizations l10n) => defaultTargetPlatform == TargetPlatform.iOS
-      ? l10n.accountIosSharePitch(appStoreUrl)
-      : l10n.accountAndroidSharePitch(playStoreUrl);
+      ? l10n.accountIosSharePitch(storeUrl)
+      : l10n.accountAndroidSharePitch(storeUrl);
 
   void _trackAction(AnalyticsActionValue action, {required String sourceContext}) {
     unawaited(

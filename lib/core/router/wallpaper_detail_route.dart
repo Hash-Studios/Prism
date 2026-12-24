@@ -383,47 +383,47 @@ class _DetailTransition extends AnimatedWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Animation<double> routeAnimation = listenable as Animation<double>;
     final _Zoom? zoom = this.zoom;
-    final double t = zoom == null ? 1 : curve.transform((listenable as Animation<double>).value);
-    final bool blockBackground = zoom != null || (listenable as Animation<double>).status.isAnimating;
-    final Color scrim = Theme.of(context).colorScheme.scrim;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final Rect screen = Offset.zero & box.biggest;
-        final Rect card = zoom == null ? screen : Rect.lerp(zoom.source, zoom.target, t)!;
-        final double scale = zoom == null ? 1 : card.width / zoom.target.width;
-        final Rect window = zoom == null ? screen : Rect.lerp(zoom.source, screen, t)!;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Keep taps off the page behind for both the zoom and its fade fallback, including while the route pops.
-            IgnorePointer(
-              ignoring: !blockBackground,
-              child: ColoredBox(color: scrim.withValues(alpha: zoom == null ? 0 : _zoomDim * t)),
-            ),
-            ClipRRect(
-              clipper: _WindowClipper(
-                RRect.fromRectAndRadius(window, Radius.circular(zoom == null ? 0 : lerpDouble(PrismRadius.sm, 0, t)!)),
-              ),
-              clipBehavior: zoom == null ? Clip.none : Clip.antiAlias,
-              child: Transform.translate(
-                offset: zoom == null ? Offset.zero : card.topLeft - zoom.target.topLeft * scale,
-                child: Transform.scale(
-                  scale: scale,
-                  alignment: Alignment.topLeft,
-                  child: Opacity(
-                    opacity: zoom == null ? 1 : _zoomPageFade.transform(t),
-                    child: PrismEased(
-                      animation: fade,
-                      builder: (eased) => FadeTransition(opacity: eased, child: child),
-                    ),
-                  ),
+    final bool settled = zoom == null && !routeAnimation.status.isAnimating;
+    final double t = zoom == null ? 1 : curve.transform(routeAnimation.value);
+    final bool blockBackground = !settled;
+    final Color scrimColor = zoom == null
+        ? Colors.transparent
+        : Theme.of(context).colorScheme.scrim.withValues(alpha: _zoomDim * t);
+    final Rect? screen = zoom == null ? null : Offset.zero & MediaQuery.sizeOf(context);
+    final Rect? card = zoom == null ? null : Rect.lerp(zoom.source, zoom.target, t)!;
+    final double scale = zoom == null ? 1 : card!.width / zoom.target.width;
+    final Rect? window = zoom == null ? null : Rect.lerp(zoom.source, screen, t)!;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Keep taps off the page behind for both the zoom and its fade fallback, including while the route pops.
+        IgnorePointer(
+          ignoring: !blockBackground,
+          child: ColoredBox(color: scrimColor),
+        ),
+        ClipRRect(
+          clipper: zoom == null
+              ? null
+              : _WindowClipper(RRect.fromRectAndRadius(window!, Radius.circular(lerpDouble(PrismRadius.sm, 0, t)!))),
+          clipBehavior: zoom == null ? Clip.none : Clip.antiAlias,
+          child: Transform.translate(
+            offset: zoom == null ? Offset.zero : card!.topLeft - zoom.target.topLeft * scale,
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.topLeft,
+              child: PrismEased(
+                animation: fade,
+                builder: (eased) => FadeTransition(
+                  opacity: zoom == null ? eased : AlwaysStoppedAnimation<double>(_zoomPageFade.transform(t)),
+                  child: child,
                 ),
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

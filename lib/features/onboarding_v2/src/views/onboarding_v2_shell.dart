@@ -83,7 +83,7 @@ class OnboardingV2Shell extends StatefulWidget {
   State<OnboardingV2Shell> createState() => _OnboardingV2ShellState();
 }
 
-class _OnboardingV2ShellState extends State<OnboardingV2Shell> {
+class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindingObserver {
   late final OnboardingV2Bloc _bloc;
   late final TapGestureRecognizer _legalTap;
   late final TapGestureRecognizer _privacyTap;
@@ -113,6 +113,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _bloc = getIt<OnboardingV2Bloc>();
     _bloc.add(const OnboardingV2Event.started());
     AppSoundManager.instance.playOnboardingSwoosh();
@@ -142,7 +143,13 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _bloc.onLifecycleStateChanged(state);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _legalTap.dispose();
     _privacyTap.dispose();
     _bloc.close();

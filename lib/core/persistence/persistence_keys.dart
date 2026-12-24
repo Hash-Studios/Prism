@@ -29,6 +29,7 @@ class PersistenceKeys {
 
   // Notification preferences
   static const String notifWotd = 'notif.wotd';
+  static const String notifChannelsKey = 'notif.channels_key';
 
   static const String wotdWidgetCardDismissed = 'ios_widgets.wotd_card_dismissed';
 

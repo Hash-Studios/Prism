@@ -34,6 +34,7 @@ final class WallpaperDetailLoaded extends WallpaperDetailState {
     this.tipperCount = 0,
     this.viewsLoading = false,
     this.paletteLoading = true,
+    this.canonicalRefreshing = false,
     this.colors,
     this.accent,
     this.colorChanged = false,
@@ -54,6 +55,9 @@ final class WallpaperDetailLoaded extends WallpaperDetailState {
   final int tipperCount;
   final bool viewsLoading;
   final bool paletteLoading;
+
+  /// True while background canonical metadata revalidation is in flight for a Prism feed entity.
+  final bool canonicalRefreshing;
   final List<Color>? colors;
   final Color? accent;
   final bool colorChanged;
@@ -81,6 +85,7 @@ final class WallpaperDetailLoaded extends WallpaperDetailState {
     int? tipperCount,
     bool? viewsLoading,
     bool? paletteLoading,
+    bool? canonicalRefreshing,
     List<Color>? colors,
     Color? accent,
     bool? colorChanged,
@@ -97,6 +102,7 @@ final class WallpaperDetailLoaded extends WallpaperDetailState {
       tipperCount: tipperCount ?? this.tipperCount,
       viewsLoading: viewsLoading ?? this.viewsLoading,
       paletteLoading: paletteLoading ?? this.paletteLoading,
+      canonicalRefreshing: canonicalRefreshing ?? this.canonicalRefreshing,
       colors: colors ?? this.colors,
       accent: accent ?? this.accent,
       colorChanged: colorChanged ?? this.colorChanged,
@@ -116,6 +122,7 @@ final class WallpaperDetailLoaded extends WallpaperDetailState {
     tipperCount,
     viewsLoading,
     paletteLoading,
+    canonicalRefreshing,
     colors,
     accent,
     colorChanged,

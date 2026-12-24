@@ -14,6 +14,12 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAd => 'विज्ञापन';
 
   @override
+  String get economyBadgePixelArtist => 'पिक्सल आर्टिस्ट';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Prism Place पर एक पिक्सल लगाएँ';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -89,6 +95,159 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'पिन अपडेट नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।';
+
+  @override
+  String get hintPrismPlace => 'इस हफ़्ते के साझा कैनवास पर अपना पिक्सल जोड़ने के लिए टैप करें।';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place अब एक वॉलपेपर है';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors लोगों ने इसे एक-एक पिक्सल करके बनाया। अपने पिक्सल खोजें।';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'सबके साथ मिलकर एक-एक पिक्सल से बनाएँ। सोमवार को यह एक वॉलपेपर बन जाता है।';
+
+  @override
+  String get placePlacePixel => 'पिक्सल लगाएँ';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'अगला पिक्सल $time में';
+  }
+
+  @override
+  String get placePickPixel => 'पिक्सल चुनने के लिए कैनवास पर टैप करें';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'रंग $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'साझा पिक्सल कैनवास। ज़ूम करने के लिए पिंच करें, हिलाने के लिए खींचें, पिक्सल चुनने के लिए टैप करें।';
+
+  @override
+  String get placeSignInToDraw => 'पिक्सल लगाने के लिए साइन इन करें';
+
+  @override
+  String get placeRefusedCooldown => 'टाइमर खत्म होने तक रुकें, फिर अगला पिक्सल लगाएँ।';
+
+  @override
+  String get placeRefusedTooNew => 'नए खाते एक दिन बाद पिक्सल लगा सकते हैं।';
+
+  @override
+  String get placeRefusedBanned => 'आप Prism Place पर पिक्सल नहीं लगा सकते।';
+
+  @override
+  String get placeRefusedClosed => 'यह कैनवास बंद है।';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place अभी बंद है।';
+
+  @override
+  String get placeRefusedGuest => 'पिक्सल लगाने के लिए सत्यापित खाते से साइन इन करें।';
+
+  @override
+  String get placeFailed => 'आपका पिक्सल नहीं लगा। अपना कनेक्शन जाँचें और फिर से कोशिश करें।';
+
+  @override
+  String get placeUnconfirmed => 'आपका पिक्सल पक्का नहीं हो सका। कैनवास देखें।';
+
+  @override
+  String get placeLoadFailed => 'Prism Place लोड नहीं हो सका';
+
+  @override
+  String placeEndsIn(String time) {
+    return '$time में खत्म होगा';
+  }
+
+  @override
+  String get placeFinalTitle => 'इस हफ़्ते का Prism Place';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributorsString लोगों ने $placementsString पिक्सल लगाए',
+      one: '1 व्यक्ति ने $placementsString पिक्सल लगाए',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'मेरे पिक्सल खोजें';
+
+  @override
+  String get placeShowAll => 'सभी पिक्सल दिखाएँ';
+
+  @override
+  String get placeNoneOfMine => 'आपका कोई भी पिक्सल अंतिम वॉलपेपर में नहीं है।';
+
+  @override
+  String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'आपके $countString पिक्सल वॉलपेपर में हैं',
+      one: 'आपका 1 पिक्सल वॉलपेपर में है',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'इस कैनवास की शिकायत करें';
+
+  @override
+  String get placeRollbackTitle => 'एक क्षेत्र वापस लाएँ';
+
+  @override
+  String get placeRollbackBody => 'चुने गए क्षेत्र के पिक्सल को पहले जैसा कर देता है।';
+
+  @override
+  String get placeRollbackSelect => 'क्षेत्र चुनने के लिए कैनवास पर खींचें';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours घंटे पहले', one: '1 घंटा पहले');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'वापस लाएँ';
+
+  @override
+  String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString पिक्सल वापस लाए गए',
+      one: '1 पिक्सल वापस लाया गया',
+      zero: 'कोई पिक्सल नहीं बदला',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'यह क्षेत्र वापस नहीं लाया जा सका। फिर से कोशिश करें।';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -2033,6 +2192,13 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get adminTelemetryCopied => 'क्लिपबोर्ड पर कॉपी किया गया। विश्लेषण के लिए कहीं और पेस्ट करें।';
+
+  @override
+  String get adminTelemetryDisabledRelease => 'रिलीज़ बिल्ड में टेलीमेट्री बंद है';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'रिलीज़ बिल्ड में Firestore टेलीमेट्री रिकॉर्डिंग बंद रहती है। लाइव लॉग देखने के लिए डीबग या प्रोफ़ाइल बिल्ड का उपयोग करें।';
 
   @override
   String get adminTelemetryReadError => 'टेलीमेट्री पढ़ी नहीं जा सकी';
@@ -15750,6 +15916,75 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get readabilityApplyFailed => 'सुधार लागू नहीं हो सका। फिर से कोशिश करें।';
+
+  @override
+  String get homeFitTitle => 'आपकी होम स्क्रीन के अनुकूल';
+
+  @override
+  String get homeFitIntro =>
+      'अपनी होम स्क्रीन का एक स्क्रीनशॉट चुनें। Prism आपके आइकन और विजेट खोजता है, फिर ऐसे वॉलपेपर दिखाता है जिनके भरे हिस्से खाली जगहों पर आते हैं।';
+
+  @override
+  String get homeFitPrivacy =>
+      'आपका स्क्रीनशॉट इसी फ़ोन पर रहता है। Prism सिर्फ़ एक छोटा ग्रिड रखता है, जिसमें आपके आइकन की जगह दर्ज होती है। Prism इसे कभी अपलोड नहीं करता।';
+
+  @override
+  String get homeFitPick => 'स्क्रीनशॉट चुनें';
+
+  @override
+  String get homeFitPickAgain => 'दूसरा चुनें';
+
+  @override
+  String get homeFitFixHint => 'ठीक करने के लिए किसी खाने पर टैप करें: खाली, आइकन या विजेट।';
+
+  @override
+  String get homeFitSave => 'सेव करें';
+
+  @override
+  String get homeFitSaved => 'होम स्क्रीन सेव हो गई';
+
+  @override
+  String get homeFitForget => 'मेरी होम स्क्रीन भूल जाएँ';
+
+  @override
+  String get homeFitReadError => 'वह इमेज नहीं पढ़ी जा सकी। कोई और स्क्रीनशॉट आज़माएँ।';
+
+  @override
+  String get homeFitSort => 'मेरी होम स्क्रीन के अनुकूल';
+
+  @override
+  String get homeFitSortSubtitle => 'आपके आइकन से मेल खाने वाले वॉलपेपर पहले आते हैं';
+
+  @override
+  String get homeFitSetUp => 'अपनी होम स्क्रीन सेट करें';
+
+  @override
+  String get homeFitChange => 'अपनी होम स्क्रीन बदलें';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% अनुकूल';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'यह वॉलपेपर आपकी होम स्क्रीन के आइकन से कितना मेल खाता है';
+
+  @override
+  String get homeFitMyIcons => 'मेरे आइकन';
+
+  @override
+  String get homeFitCellEmpty => 'खाली';
+
+  @override
+  String get homeFitCellIcon => 'आइकन';
+
+  @override
+  String get homeFitCellWidget => 'विजेट';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'पंक्ति $row, कॉलम $column: $kind';
+  }
 
   @override
   String get settingsReadabilityTipsTitle => 'पठनीयता सुझाव';

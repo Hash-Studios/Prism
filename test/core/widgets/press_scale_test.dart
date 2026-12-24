@@ -33,10 +33,11 @@ void main() {
     ),
   );
 
-  double scaleOf(WidgetTester tester) => tester
-      .widget<Transform>(find.descendant(of: find.byType(PressScale), matching: find.byType(Transform)))
-      .transform
-      .storage[0];
+  double scaleOf(WidgetTester tester) {
+    final Finder transform = find.descendant(of: find.byType(PressScale), matching: find.byType(Transform));
+    if (transform.evaluate().isEmpty) return 1;
+    return tester.widget<Transform>(transform).transform.storage[0];
+  }
 
   testWidgets('disabling before the first press frame cancels the shrink', (tester) async {
     await tester.pumpWidget(host());
@@ -236,10 +237,7 @@ void main() {
         ),
       ),
     );
-    double scale() => tester
-        .widget<Transform>(find.descendant(of: find.byType(PressScale), matching: find.byType(Transform)))
-        .transform
-        .storage[0];
+    double scale() => scaleOf(tester);
 
     expect(scale(), 1);
     final TestGesture g = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
@@ -258,10 +256,7 @@ void main() {
         home: Center(child: PressScale(child: SizedBox(width: 100, height: 100))),
       ),
     );
-    double scale() => tester
-        .widget<Transform>(find.descendant(of: find.byType(PressScale), matching: find.byType(Transform)))
-        .transform
-        .storage[0];
+    double scale() => scaleOf(tester);
 
     final TestGesture held = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
     await tester.pump();
@@ -347,10 +342,12 @@ void main() {
     final Finder transform = find.descendant(of: find.byType(PressScale), matching: find.byType(Transform));
     final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<Transform>(transform).transform.storage[0], 1);
+    expect(transform, findsNothing);
+    expect(scaleOf(tester), 1);
     await finger.up();
     await tester.pumpAndSettle();
-    expect(tester.widget<Transform>(transform).transform.storage[0], 1);
+    expect(transform, findsNothing);
+    expect(scaleOf(tester), 1);
   });
 
   testWidgets('a glass pill inside keeps its blurred backdrop while it is pressed', (tester) async {
@@ -409,4 +406,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaleOf(tester), 1);
   });
+
+  testWidgets(
+    'idle PressScale allocates zero Transform or AnimatedBuilder widgets and preserves child state on press',
+    (tester) async {
+      int childInitCount = 0;
+      int taps = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: PressScale(
+              child: _InitCounter(
+                onInit: () => childInitCount++,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => taps++,
+                  child: const SizedBox(width: 100, height: 100),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(childInitCount, 1);
+      expect(find.descendant(of: find.byType(PressScale), matching: find.byType(AnimatedBuilder)), findsNothing);
+      expect(find.descendant(of: find.byType(PressScale), matching: find.byType(Transform)), findsNothing);
+
+      final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(childInitCount, 1, reason: 'lazy controller creation must reparent child without remounting it');
+      expect(scaleOf(tester), lessThan(1));
+
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+      expect(scaleOf(tester), 1);
+    },
+  );
+}
+
+class _InitCounter extends StatefulWidget {
+  const _InitCounter({required this.onInit, required this.child});
+  final VoidCallback onInit;
+  final Widget child;
+
+  @override
+  State<_InitCounter> createState() => _InitCounterState();
+}
+
+class _InitCounterState extends State<_InitCounter> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

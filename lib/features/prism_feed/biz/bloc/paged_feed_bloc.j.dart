@@ -18,10 +18,16 @@ part 'paged_feed_state.j.dart';
 part 'paged_feed_bloc.j.freezed.dart';
 
 class _VisiblePageLoad {
-  const _VisiblePageLoad({required this.result, required this.page, this.partialPage});
+  const _VisiblePageLoad({required this.result, required this.page, this.partialPage, int? requestedPage})
+    : requestedPage = requestedPage ?? page;
 
   final Result<PersonalizedFeedPage> result;
+
+  /// The last page that loaded, so a retry asks for the one after it.
   final int page;
+
+  /// The last page asked for. After a failure this is the page that failed.
+  final int requestedPage;
   final PersonalizedFeedPage? partialPage;
 }
 
@@ -60,6 +66,12 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   List<FeedItemEntity> _uniqueItems(Iterable<FeedItemEntity> items) =>
       <String, FeedItemEntity>{for (final FeedItemEntity item in items) item.id: item}.values.toList(growable: false);
 
+  /// The distinct walls of [items] that the user can see and that [except] does not already hold.
+  int _visibleCount(List<FeedItemEntity> items, {List<FeedItemEntity> except = const <FeedItemEntity>[]}) {
+    final Set<String> known = except.map((FeedItemEntity item) => item.id).toSet();
+    return items.where((FeedItemEntity item) => !_hides(item) && known.add(item.id)).length;
+  }
+
   /// Hidden AI walls can thin out or empty whole pages. While they leave fewer than [_minVisibleItems] visible walls,
   /// the request fetches the next page too, up to [_maxHiddenPages] pages. A later page that fails keeps what loaded.
   Future<_VisiblePageLoad> _loadVisiblePage(int first, int loadVersion) async {
@@ -70,6 +82,8 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     PersonalizedFeedPage merged = PersonalizedFeedPage(
       items: _uniqueItems(firstPage.items),
       hasMore: firstPage.hasMore,
+      isStale: firstPage.isStale,
+      fromCache: firstPage.fromCache,
     );
     int page = first;
     for (int fetched = 1; fetched < _maxHiddenPages; fetched++) {
@@ -78,12 +92,14 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
       final Result<PersonalizedFeedPage> nextResult = await loadPage(page + 1);
       final PersonalizedFeedPage? next = nextResult.data;
       if (next == null) {
-        return _VisiblePageLoad(result: nextResult, page: page, partialPage: merged);
+        return _VisiblePageLoad(result: nextResult, page: page, partialPage: merged, requestedPage: page + 1);
       }
       page += 1;
       merged = PersonalizedFeedPage(
         items: _uniqueItems(<FeedItemEntity>[...merged.items, ...next.items]),
         hasMore: next.hasMore,
+        isStale: merged.isStale || next.isStale,
+        fromCache: merged.fromCache || next.fromCache,
       );
     }
     return _VisiblePageLoad(result: Result.success<PersonalizedFeedPage>(merged), page: page, partialPage: merged);
@@ -114,6 +130,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {
+        final int shown = _visibleCount(page.items);
         emit(
           state.copyWith(
             status: LoadStatus.success,
@@ -124,7 +141,14 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: null,
           ),
         );
-        _trackLoad(page.items.isEmpty ? EventResultValue.empty : EventResultValue.success, loadMs, page.items.length);
+        _trackLoad(
+          shown == 0 ? EventResultValue.empty : EventResultValue.success,
+          loadMs,
+          shown,
+          page: visiblePage.page,
+          fromCache: page.fromCache,
+          isStale: page.isStale,
+        );
       },
       onFailure: (failure) {
         final PersonalizedFeedPage? partialPage = visiblePage.partialPage;
@@ -138,7 +162,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: failure,
           ),
         );
-        _trackLoad(EventResultValue.failure, loadMs, null);
+        _trackLoad(EventResultValue.failure, loadMs, null, page: visiblePage.requestedPage);
       },
     );
   }
@@ -155,6 +179,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {
+        final int shown = _visibleCount(page.items, except: state.items);
         final List<FeedItemEntity> merged = <String, FeedItemEntity>{
           for (final FeedItemEntity item in <FeedItemEntity>[...state.items, ...page.items]) item.id: item,
         }.values.toList(growable: false);
@@ -168,6 +193,15 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             hasMore: page.hasMore,
             failure: null,
           ),
+        );
+        _trackLoad(
+          shown == 0 ? EventResultValue.empty : EventResultValue.success,
+          loadMs,
+          shown,
+          sourceContextOverride: '${sourceContext}_more',
+          page: visiblePage.page,
+          fromCache: page.fromCache,
+          isStale: page.isStale,
         );
       },
       onFailure: (failure) {
@@ -186,21 +220,38 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
             failure: failure,
           ),
         );
-        _trackLoad(EventResultValue.failure, loadMs, null);
+        _trackLoad(
+          EventResultValue.failure,
+          loadMs,
+          null,
+          sourceContextOverride: '${sourceContext}_more',
+          page: visiblePage.requestedPage,
+        );
       },
     );
   }
 
-  void _trackLoad(EventResultValue result, int loadMs, int? itemCount) {
+  void _trackLoad(
+    EventResultValue result,
+    int loadMs,
+    int? itemCount, {
+    String? sourceContextOverride,
+    int? page,
+    bool? fromCache,
+    bool? isStale,
+  }) {
     unawaited(
       analytics.track(
         SurfaceContentLoadedEvent(
           surface: surface,
           result: result,
           loadTimeMs: loadMs,
-          sourceContext: sourceContext,
+          sourceContext: sourceContextOverride ?? sourceContext,
           itemCount: itemCount,
           reason: result == EventResultValue.failure ? AnalyticsReasonValue.error : null,
+          fromCache: fromCache,
+          isStale: isStale,
+          page: page,
         ),
       ),
     );

@@ -71,13 +71,14 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> markAsRead({required String id}) async {
+  Future<Result<List<InAppNotificationEntity>>> markAsRead({required String id, bool reload = true}) async {
     final session = _captureSession();
     try {
       if (id.trim().isEmpty) {
         return Result.error(const ValidationFailure('Invalid notification id'));
       }
       await _notificationsLocal.markAsRead(id);
+      if (!reload) return _successIfCurrent(session, const <InAppNotificationEntity>[]);
       return await _afterWrite(session);
     } catch (error) {
       return Result.error(CacheFailure('Unable to mark notification as read: $error'));
@@ -85,7 +86,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> deleteById({required String id}) async {
+  Future<Result<List<InAppNotificationEntity>>> deleteById({required String id, bool reload = true}) async {
     final session = _captureSession();
     try {
       if (id.trim().isEmpty) {
@@ -94,6 +95,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
       await _tombstones.addDeleted(<String>[id]);
       if (!_isCurrent(session)) return _sessionChanged();
       await _notificationsLocal.deleteById(id);
+      if (!reload) return _successIfCurrent(session, const <InAppNotificationEntity>[]);
       return await _afterWrite(session);
     } catch (error) {
       return Result.error(CacheFailure('Unable to delete notification: $error'));
@@ -101,7 +103,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> deleteByIds({required List<String> ids}) async {
+  Future<Result<List<InAppNotificationEntity>>> deleteByIds({required List<String> ids, bool reload = true}) async {
     final session = _captureSession();
     try {
       final unique = ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList(growable: false);
@@ -111,6 +113,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
       await _tombstones.addDeleted(unique);
       if (!_isCurrent(session)) return _sessionChanged();
       await _notificationsLocal.deleteByIds(unique);
+      if (!reload) return _successIfCurrent(session, const <InAppNotificationEntity>[]);
       return await _afterWrite(session);
     } catch (error) {
       return Result.error(CacheFailure('Unable to delete notifications: $error'));
@@ -136,7 +139,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> markAllAsRead() async {
+  Future<Result<List<InAppNotificationEntity>>> markAllAsRead({bool reload = true}) async {
     final session = _captureSession();
     try {
       final List<InAppNotificationEntity> current = await _notificationsLocal.readAll();
@@ -147,6 +150,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
         );
         if (!_isCurrent(session)) return _sessionChanged();
       }
+      if (!reload) return _successIfCurrent(session, const <InAppNotificationEntity>[]);
       return await _afterWrite(session);
     } catch (error) {
       return Result.error(CacheFailure('Unable to mark notifications as read: $error'));
@@ -154,7 +158,10 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> restore({required List<InAppNotificationEntity> items}) async {
+  Future<Result<List<InAppNotificationEntity>>> restore({
+    required List<InAppNotificationEntity> items,
+    bool reload = true,
+  }) async {
     final session = _captureSession();
     try {
       if (items.isEmpty) {
@@ -163,6 +170,7 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
       await _tombstones.restore(items);
       if (!_isCurrent(session)) return _sessionChanged();
       await _notificationsLocal.upsertAll(items);
+      if (!reload) return _successIfCurrent(session, const <InAppNotificationEntity>[]);
       return await _afterWrite(session);
     } catch (error) {
       return Result.error(CacheFailure('Unable to restore notifications: $error'));

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -70,21 +71,37 @@ class _ShareInPageState extends State<ShareInPage> {
 
   Future<void> _show() async {
     if (!mounted) return;
-    final ShareInChoice? choice = await showPrismSheet<ShareInChoice>(
-      context,
-      builder: (BuildContext sheetContext) {
-        _sheetRoute = ModalRoute.of<ShareInChoice>(sheetContext);
-        return ShareInSheet(
-          item: widget.item,
-          kind: widget.kind,
-          findLinkImage: ShareLinkImageRepository(inbox: _inbox).imageFor,
-          onPathChanged: _trackPath,
-          discardPath: _inbox.discard,
-        );
-      },
-    );
+    final LifecycleDwellSession dwell = LifecycleDwellSession()
+      ..attach()
+      ..start();
+    final ShareInChoice? choice;
+    final int durationMs;
+    try {
+      choice = await showPrismSheet<ShareInChoice>(
+        context,
+        routeName: 'share_in_sheet',
+        builder: (BuildContext sheetContext) {
+          _sheetRoute = ModalRoute.of<ShareInChoice>(sheetContext);
+          return ShareInSheet(
+            item: widget.item,
+            kind: widget.kind,
+            findLinkImage: ShareLinkImageRepository(inbox: _inbox).imageFor,
+            onPathChanged: _trackPath,
+            discardPath: _inbox.discard,
+          );
+        },
+      );
+      durationMs = dwell.finish();
+    } finally {
+      dwell.dispose();
+    }
     if (!mounted) return;
     if (choice == null) {
+      unawaited(
+        analytics.track(
+          ShareActionEvent(action: ShareActionValue.dismissed, kind: widget.kind.analytics, durationMs: durationMs),
+        ),
+      );
       _discardAll();
       await context.router.maybePop();
       return;
@@ -97,12 +114,22 @@ class _ShareInPageState extends State<ShareInPage> {
           ShareInAction.upload => ShareActionValue.upload,
         },
         kind: widget.kind.analytics,
+        durationMs: durationMs,
       ),
     );
     try {
       await _open(choice);
     } catch (error) {
       logger.w('[ShareIn] could not open the picked flow (${error.runtimeType})');
+      unawaited(
+        analytics.track(
+          ShareActionEvent(
+            action: ShareActionValue.failed,
+            kind: widget.kind.analytics,
+            failureReason: 'handoff_failed',
+          ),
+        ),
+      );
       if (mounted) await context.router.maybePop();
     }
   }

@@ -13,16 +13,13 @@ class PrismImageCache {
 
   static BaseCacheManager? _shared;
 
+  static LegacyThumbnailFileService createFileService() => LegacyThumbnailFileService();
+
   /// Created on first use, so nothing touches the file system before an image loads.
   static BaseCacheManager get instance =>
       testOverride ??
       (_shared ??= CacheManager(
-        Config(
-          key,
-          stalePeriod: stalePeriod,
-          maxNrOfCacheObjects: maxObjects,
-          fileService: LegacyThumbnailFileService(),
-        ),
+        Config(key, stalePeriod: stalePeriod, maxNrOfCacheObjects: maxObjects, fileService: createFileService()),
       ));
 
   /// Replaces the cache manager in tests. Set it back to `null` to restore the shared one.

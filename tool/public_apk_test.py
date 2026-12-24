@@ -364,10 +364,12 @@ class SecretHandlingTest(unittest.TestCase):
 
         def refuse(request, *args, **kwargs):
             captured.append(request.data.decode())
-            raise urllib.error.HTTPError(
+            error = urllib.error.HTTPError(
                 request.full_url, 400, 'Bad Request', hdrs=None,
                 fp=io.BytesIO(json.dumps({'error': 'invalid_grant',
                                           'error_description': 'Invalid JWT Signature.'}).encode()))
+            self.addCleanup(error.close)
+            raise error
 
         with mock.patch('public_apk.urllib.request.urlopen', side_effect=refuse):
             with self.assertRaises(public_apk.ReleaseError) as context:
@@ -413,6 +415,7 @@ class ReleaseSafetyRegressionTest(unittest.TestCase):
             with self.subTest(body=body):
                 error = urllib.error.HTTPError('https://example.test', 403, 'Forbidden', None,
                                                io.BytesIO(json.dumps(body).encode()))
+                self.addCleanup(error.close)
                 rendered = public_apk.google_error(error)
                 self.assertIn('HTTP 403', rendered)
                 self.assertNotIn(self.token, rendered)

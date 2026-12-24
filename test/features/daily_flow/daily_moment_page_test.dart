@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -10,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/covered_dwell.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_daily_moment_repository.dart';
 
@@ -177,5 +179,27 @@ void main() {
     expect(find.byType(CoverMosaic), findsOneWidget);
     expect(find.byType(GlintHalo), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('time under a sheet counts for neither the daily moment nor its step', (tester) async {
+    final analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final Stopwatch total = Stopwatch()..start();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: DailyMomentContent(repository: FakeDailyMomentRepository(), requestedStep: DailyMomentStep.chest),
+        ),
+      ),
+    );
+    await tester.pump();
+    final int covered = await coverWithSheet(tester, find.byType(DailyMomentContent));
+    await tester.pumpWidget(const SizedBox.shrink());
+    final int step = analytics.events.whereType<DailyMomentStepDwellEvent>().last.durationMs;
+    expectDwellExcludes(step, coveredMs: covered, total: total);
+    final int? session = analytics.events.whereType<DailyMomentStoppedEarlyEvent>().single.durationMs;
+    expectDwellExcludes(session, coveredMs: covered, total: total);
   });
 }

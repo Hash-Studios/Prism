@@ -79,7 +79,7 @@ void main() {
 
   test('a corrupt cached photo does not turn a successful empty search into an exception', () async {
     final cache = FakeFeedCacheLocalDataSource();
-    cache.snapshots['pexels/no_results.portrait'] = FeedSnapshot(
+    cache.snapshots['pexels/no_results.portrait.pp24'] = FeedSnapshot(
       payload: <String, Object?>{
         'pages': <Object?>[
           <String, Object?>{
@@ -138,7 +138,7 @@ void main() {
     test('an empty random start preserves the snapshot when the first-page retry returns $status', () async {
       final cache = FakeFeedCacheLocalDataSource();
       final repository = PexelsWallpaperRepositoryImpl(cache);
-      const key = 'personalized:Nature';
+      const key = 'custom:Nature';
       final pages = <int>[];
       await http.runWithClient(
         () async {
@@ -167,6 +167,18 @@ void main() {
     });
   }
 
+  test('personalized pagination keys stay ephemeral and skip durable cache writes', () async {
+    final cache = FakeFeedCacheLocalDataSource();
+    final repository = PexelsWallpaperRepositoryImpl(cache);
+    const key = 'personalized:Nature';
+    await http.runWithClient(() async {
+      final first = await repository.fetchFeed(categoryName: 'Nature', refresh: true, paginationKey: key);
+      expect(first.data!.single.id, '7');
+    }, () => MockClient((_) async => _curatedPage(<int>[7])));
+    expect(cache.snapshots, isEmpty);
+    expect(cache.scopes, isEmpty);
+  });
+
   for (final hasMore in <bool>[true, false]) {
     test('empty refresh restores cached cursor and hasMore=$hasMore without writing', () async {
       final cache = FakeFeedCacheLocalDataSource();
@@ -181,7 +193,7 @@ void main() {
         cachedAtUtc: DateTime.now().toUtc(),
         ttlHours: 6,
       );
-      cache.snapshots['pexels/curated.portrait'] = snapshot;
+      cache.snapshots['pexels/curated.portrait.pp24'] = snapshot;
       final repository = PexelsWallpaperRepositoryImpl(cache);
       final pages = <int>[];
       await http.runWithClient(
@@ -190,7 +202,7 @@ void main() {
           expect(result.data!.single.id, '7');
           expect(repository.hasMoreForCategory('Curated'), hasMore);
           expect(cache.scopes, isEmpty);
-          expect(cache.snapshots['pexels/curated.portrait'], same(snapshot));
+          expect(cache.snapshots['pexels/curated.portrait.pp24'], same(snapshot));
           await repository.fetchFeed(categoryName: 'Curated', refresh: false);
         },
         () => MockClient((request) async {
@@ -204,7 +216,7 @@ void main() {
 
   test('empty detail refresh never returns an old durable snapshot', () async {
     final cache = FakeFeedCacheLocalDataSource();
-    cache.snapshots['pexels/curated_detail_7_pexels.portrait'] = FeedSnapshot(
+    cache.snapshots['pexels/curated_detail_7_pexels.portrait.pp24'] = FeedSnapshot(
       payload: <String, Object?>{
         'pages': <Object?>[
           jsonDecode(_curatedPage(<int>[7]).body),

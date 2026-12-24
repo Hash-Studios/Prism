@@ -110,7 +110,12 @@ class _CopyPositionRepository implements WallpaperPositionRepository {
   }
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, ui.Size outputSize) async {
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    ui.Size outputSize, {
+    bool lossless = false,
+  }) async {
     final ByteData data = (await source.image.toByteData(format: ui.ImageByteFormat.png))!;
     final Directory renderDirectory = Directory(path.join(output.path, 'render-${renders++}'))
       ..createSync(recursive: true);

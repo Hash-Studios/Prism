@@ -108,8 +108,11 @@ class StreakRescueService {
   }
 
   Future<StreakRescueResult> restore() async {
+    final Stopwatch timer = Stopwatch()..start();
     final user = app_state.prismUser;
-    if (!user.loggedIn || user.id.trim().isEmpty) return _finish(const StreakRescueResult(StreakRescueOutcome.failed));
+    if (!user.loggedIn || user.id.trim().isEmpty) {
+      return _finish(const StreakRescueResult(StreakRescueOutcome.failed), durationMs: timer.elapsedMilliseconds);
+    }
     final SettingsLocalDataSource store = _store;
     final String pendingKey = 'pendingStreakRescueRequest.${user.id}';
     final String persisted = store.isOpen ? store.get<String>(pendingKey, defaultValue: '') : '';
@@ -135,28 +138,50 @@ class StreakRescueService {
             stackTrace: stackTrace,
           );
         }
-        return _finish(StreakRescueResult(StreakRescueOutcome.restored, streakCount: parseIntOr(data['streakCount'])));
+        return _finish(
+          StreakRescueResult(StreakRescueOutcome.restored, streakCount: parseIntOr(data['streakCount'])),
+          durationMs: timer.elapsedMilliseconds,
+        );
       }
       await clearPending();
       if (data['insufficientBalance'] == true || reason == 'streak_rescue_insufficient_balance') {
-        return _finish(StreakRescueResult(StreakRescueOutcome.insufficientBalance, reason: reason));
+        return _finish(
+          StreakRescueResult(StreakRescueOutcome.insufficientBalance, reason: reason),
+          durationMs: timer.elapsedMilliseconds,
+        );
       }
-      return _finish(StreakRescueResult(StreakRescueOutcome.unavailable, reason: reason));
+      return _finish(
+        StreakRescueResult(StreakRescueOutcome.unavailable, reason: reason),
+        durationMs: timer.elapsedMilliseconds,
+      );
     } on FirebaseFunctionsException catch (error, stackTrace) {
       logger.w('restoreStreak failed', tag: 'streak_rescue', error: error, stackTrace: stackTrace);
       if (error.code == 'not-found' || error.code == 'unimplemented') {
         await clearPending();
-        return _finish(StreakRescueResult(StreakRescueOutcome.unavailable, reason: error.code));
+        return _finish(
+          StreakRescueResult(StreakRescueOutcome.unavailable, reason: error.code),
+          durationMs: timer.elapsedMilliseconds,
+        );
       }
-      return _finish(StreakRescueResult(StreakRescueOutcome.failed, reason: error.code));
+      return _finish(
+        StreakRescueResult(StreakRescueOutcome.failed, reason: error.code),
+        durationMs: timer.elapsedMilliseconds,
+      );
     } catch (error, stackTrace) {
       logger.w('restoreStreak failed', tag: 'streak_rescue', error: error, stackTrace: stackTrace);
-      return _finish(const StreakRescueResult(StreakRescueOutcome.failed));
+      return _finish(const StreakRescueResult(StreakRescueOutcome.failed), durationMs: timer.elapsedMilliseconds);
     }
   }
 
-  StreakRescueResult _finish(StreakRescueResult result) {
-    analytics.track(StreakRescueUsedEvent(result: result.outcome.name));
+  StreakRescueResult _finish(StreakRescueResult result, {int? durationMs}) {
+    analytics.track(
+      StreakRescueUsedEvent(
+        result: result.outcome.name,
+        reason: result.reason.isEmpty ? null : result.reason,
+        streakCount: result.streakCount > 0 ? result.streakCount : null,
+        durationMs: durationMs,
+      ),
+    );
     return result;
   }
 }

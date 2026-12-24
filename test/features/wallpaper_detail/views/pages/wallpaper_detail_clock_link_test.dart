@@ -58,7 +58,12 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
   }
 
   @override
-  Future<File> render(PlacementSource source, WallpaperPlacement placement, Size outputSize) async {
+  Future<File> render(
+    PlacementSource source,
+    WallpaperPlacement placement,
+    Size outputSize, {
+    bool lossless = false,
+  }) async {
     final folder = Directory('${directory.path}/fixed-${renders++}')..createSync();
     return File('assets/images/prism.webp').copySync('${folder.path}/fixed.webp');
   }

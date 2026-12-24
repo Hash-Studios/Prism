@@ -4,11 +4,13 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/desktop_submission/biz/desktop_upload_cubit.dart';
 import 'package:Prism/features/desktop_submission/data/desktop_submission_repository.dart';
+import 'package:Prism/features/desktop_submission/data/desktop_upload_preparer.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_image_check.dart';
 import 'package:Prism/features/desktop_submission/domain/desktop_submit_failure.dart';
 import 'package:Prism/features/desktop_submission/views/widgets/desktop_side_preview.dart';
@@ -24,9 +26,10 @@ const int _maxUploadBytes = 15 * 1024 * 1024;
 Future<Uint8List?> _pickFromGallery() async {
   final XFile? picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    maxWidth: 3840,
-    maxHeight: 3840,
-    imageQuality: 92,
+    maxWidth: desktopUploadMaxEdge.toDouble(),
+    maxHeight: desktopUploadMaxEdge.toDouble(),
+    imageQuality: desktopUploadJpegQuality,
+    requestFullMetadata: false,
   );
   if (picked == null) return null;
   return picked.readAsBytes();
@@ -92,15 +95,35 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
   DesktopImageOk? _ok;
 
   bool _choosing = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
     _upload = DesktopUploadCubit(widget.repository ?? getIt<DesktopSubmissionRepository>());
+    unawaited(
+      analytics.track(DesktopUploadActionEvent(action: 'opened', wallId: widget.wallId, replace: widget.replace)),
+    );
   }
 
   @override
   void dispose() {
+    if (!_upload.state.sent) {
+      unawaited(
+        analytics.track(
+          DesktopUploadActionEvent(
+            action: 'exited',
+            wallId: widget.wallId,
+            replace: widget.replace,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     unawaited(_upload.close());
     super.dispose();
   }
@@ -111,15 +134,26 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
     final l10n = context.l10n;
     Uint8List? bytes;
     Size? size;
+    bool failed = false;
     try {
       bytes = await (widget.pickImage ?? _pickFromGallery)();
       if (bytes != null) size = await (widget.measure ?? _measureImage)(bytes);
     } catch (error, stackTrace) {
+      failed = true;
       logger.w('Desktop image could not be picked', error: error, stackTrace: stackTrace);
       if (mounted) toasts.error(l10n.coreSomethingWentWrong);
     }
     if (!mounted) return;
     if (bytes == null) {
+      unawaited(
+        analytics.track(
+          DesktopUploadActionEvent(
+            action: failed ? 'pick_failed' : 'pick_cancelled',
+            wallId: widget.wallId,
+            replace: widget.replace,
+          ),
+        ),
+      );
       setState(() => _choosing = false);
       return;
     }
@@ -143,6 +177,18 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
             };
       if (_pickFailure == null && check is DesktopImageOk) _ok = check;
     });
+    if (_pickFailure != null) {
+      unawaited(
+        analytics.track(
+          DesktopUploadActionEvent(
+            action: 'pick_failed',
+            wallId: widget.wallId,
+            replace: widget.replace,
+            reason: _pickFailure!.name,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _submit() async {
@@ -152,12 +198,29 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
     await _upload.submit(wallDocId: widget.wallDocId, bytes: bytes);
     if (!mounted) return;
     if (!_upload.state.sent) {
-      if (_upload.state.failure != null) PrismHaptics.error();
+      if (_upload.state.failure != null) {
+        PrismHaptics.error();
+        unawaited(
+          analytics.track(
+            DesktopUploadActionEvent(
+              action: 'submit_failed',
+              wallId: widget.wallId,
+              replace: widget.replace,
+              reason: _upload.state.failure!.name,
+            ),
+          ),
+        );
+      }
       return;
     }
     unawaited(
       analytics.track(
-        DesktopUploadSubmittedEvent(wallId: widget.wallId, aspect: ok.aspect.label, replace: widget.replace),
+        DesktopUploadSubmittedEvent(
+          wallId: widget.wallId,
+          aspect: ok.aspect.label,
+          replace: widget.replace,
+          durationMs: _dwell.finish(),
+        ),
       ),
     );
     toasts.success(context.l10n.desktopUploadSubmitted);

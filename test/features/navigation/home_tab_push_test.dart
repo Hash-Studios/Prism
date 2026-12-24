@@ -478,12 +478,13 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, variant: _ios);
 
-  testWidgets('a guest does not start the favourites sync', (tester) async {
+  testWidgets('a guest does not start the favourites sync or eagerly preload rewarded ads', (tester) async {
     app_state.prismUser = profileUser(loggedIn: false, profilePhoto: '');
 
     await mount(tester);
 
     expect(sync.started, isEmpty);
+    verifyNever(() => ads.add(const AdsEvent.started()));
     await tester.pumpWidget(const SizedBox());
   }, variant: _ios);
 

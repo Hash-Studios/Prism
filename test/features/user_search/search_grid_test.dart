@@ -139,7 +139,7 @@ void main() {
     expect(find.bySemanticsLabel('Wallpaper by Author 0'), findsOneWidget);
   });
 
-  testWidgets('prefetches the thumbnails below the first screen, up to 24', (tester) async {
+  testWidgets('prefetches the thumbnails below the first screen, up to 10', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -193,9 +193,11 @@ void main() {
       await tester.pump();
     }
 
-    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen, so the prefetch ends at tile 9 + 24 - 1.
-    expect(fetched, contains('https://example.com/w32-thumb.jpg'));
-    expect(fetched, isNot(contains('https://example.com/w33-thumb.jpg')));
+    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen and SliverGrid's 1.5-viewport cache extent
+    // mounts through tile 26; with kPrefetchTileCount == 10 (through tile 18), nothing past the cache extent is fetched.
+    expect(fetched, contains('https://example.com/w18-thumb.jpg'));
+    expect(fetched, isNot(contains('https://example.com/w27-thumb.jpg')));
+    expect(fetched, isNot(contains('https://example.com/w32-thumb.jpg')));
   });
 
   testWidgets('does not show See more for an empty first page', (tester) async {
@@ -342,10 +344,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     final FakeAppAnalytics recorder = AnalyticsRuntime.changes.value as FakeAppAnalytics;
     expect(recorder.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     final List<WallpaperImpressionEvent> impressions = recorder.events.whereType<WallpaperImpressionEvent>().toList();
     expect(impressions, hasLength(1));
     expect(impressions.single.requestId, 'same-search');
@@ -862,6 +866,61 @@ void main() {
     await tester.pump(const Duration(milliseconds: 180));
     await tester.pump();
     expect(find.bySemanticsLabel('Share link'), findsNothing);
+  });
+
+  testWidgets('delayed first click reports positive time_to_click_ms and resets after refresh', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.instance = analytics;
+    final _MockStackRouter router = _MockStackRouter();
+    when(() => router.push(any())).thenAnswer((_) async => null);
+    when(
+      () => search.fetchPage(SearchProviderValue.pexels, 'landscape', refresh: true, filters: any(named: 'filters')),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(2)]);
+
+    DateTime now = DateTime.utc(2026, 12, 22, 12);
+    await tester.pumpWidget(
+      _compactGrid(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: StackRouterScope(
+            controller: router,
+            stateHash: 0,
+            child: Scaffold(
+              body: SearchGrid(
+                query: 'landscape',
+                provider: SearchProviderValue.pexels,
+                initialResults: <FeedItemEntity>[_wallpaper(1)],
+                searchId: 'search-ttc',
+                clock: () => now,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    now = now.add(const Duration(milliseconds: 350));
+    await tester.tap(find.byKey(const ValueKey<String>('wallpaper-1')));
+    await tester.pump();
+
+    final SearchResultOpenedEvent firstClick = analytics.events.whereType<SearchResultOpenedEvent>().single;
+    expect(firstClick.timeToClickMs, 350);
+    expect(firstClick.timeToClickMs, greaterThan(0));
+
+    now = now.add(const Duration(seconds: 5));
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pump();
+
+    now = now.add(const Duration(milliseconds: 120));
+    await tester.tap(find.byKey(const ValueKey<String>('wallpaper-2')));
+    await tester.pump();
+
+    final List<SearchResultOpenedEvent> opens = analytics.events.whereType<SearchResultOpenedEvent>().toList();
+    expect(opens, hasLength(2));
+    expect(opens.last.timeToClickMs, 120);
   });
 }
 

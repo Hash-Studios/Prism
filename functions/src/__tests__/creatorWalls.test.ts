@@ -536,6 +536,7 @@ test("the price list keeps 715 and refuses any price whose share is over the dai
   assert.deepEqual(parseEconomy({creatorWalls: {prices: [715, 20]}}).creatorWalls.prices, [20, 715]);
   assert.deepEqual(parseEconomy({creatorWalls: {prices: [20, 716]}}).creatorWalls.prices, [20, 40, 75]);
   assert.equal(creatorShareOf(715), CREATOR_SALE_COINS_PER_DAY);
+  assert.ok(creatorShareOf(716) > CREATOR_SALE_COINS_PER_DAY);
 });
 
 test("a seller younger than 7 days cannot set a price", async (t) => {

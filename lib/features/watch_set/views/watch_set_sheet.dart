@@ -4,17 +4,22 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
+import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
+import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/watch_set/data/depth_subject_box.dart';
 import 'package:Prism/features/watch_set/data/watch_image_renderer.dart';
 import 'package:Prism/features/watch_set/data/watch_type_store.dart';
@@ -67,8 +72,11 @@ class WatchSetWall {
 /// Max side the preview decodes at. The crop is scaled to the full file on save.
 const int _previewDecodeSide = 1600;
 
-Future<void> showWatchSetSheet(BuildContext context, WatchSetWall wall) =>
-    showPrismSheet<void>(context, builder: (_) => WatchSetSheet(wall: wall));
+Future<void> showWatchSetSheet(BuildContext context, WatchSetWall wall) => showPrismSheet<void>(
+  context,
+  routeName: 'watch_set_sheet',
+  builder: (_) => WatchSetSheet(wall: wall),
+);
 
 enum _Step { pick, set, guide }
 
@@ -82,11 +90,17 @@ class WatchSetSheet extends StatefulWidget {
 }
 
 class _WatchSetSheetState extends State<WatchSetSheet> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  /// The dwell at close. A save can finish after the sheet is gone.
+  int? _closedDwellMs;
   late _Step _step;
   WatchFormat? _format;
   ui.Image? _image;
   bool _imageFailed = false;
   bool _saving = false;
+  bool _saved = false;
+  bool _cropAdjusted = false;
   PixelRect? _subject;
   bool _subjectLoaded = false;
   MatchingSet? _set;
@@ -95,16 +109,44 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
 
+  static WatchSetStepValue _stepValue(_Step step) => switch (step) {
+    _Step.pick => WatchSetStepValue.pick,
+    _Step.set => WatchSetStepValue.set,
+    _Step.guide => WatchSetStepValue.guide,
+  };
+
   @override
   void initState() {
     super.initState();
+    _dwell.attach();
+    _dwell.start();
     _format = rememberedWatchFormat();
     _step = _format == null ? _Step.pick : _Step.set;
+    unawaited(
+      analytics.track(
+        WatchSetOpenedEvent(
+          itemId: widget.wall.id,
+          initialStep: _stepValue(_step),
+          hasDesktop: widget.wall.desktop != null,
+          hasDepthMap: widget.wall.depthMapUrl != null,
+          isPremium: widget.wall.isPremium,
+        ),
+      ),
+    );
     _loadImage();
   }
 
   @override
   void dispose() {
+    final int durationMs = _closedDwellMs = _dwell.finish();
+    _dwell.dispose();
+    if (!_saved) {
+      unawaited(
+        analytics.track(
+          WatchSetDismissedEvent(itemId: widget.wall.id, step: _stepValue(_step), durationMs: durationMs, saved: false),
+        ),
+      );
+    }
     _stopListening();
     _image?.dispose();
     final String? copy = _shareCopy;
@@ -115,7 +157,10 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   ImageProvider get _provider {
     final String url = widget.wall.previewUrl;
     final ImageProvider base = isValidNetworkUrl(url)
-        ? CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance)
+        ? CachedNetworkImageProvider(
+            url,
+            cacheManager: isPrismWallpaperPreviewUrl(url) ? PrismFullImageCache.instance : PrismImageCache.instance,
+          )
         : FileImage(File(url));
     return ResizeImage(base, width: _previewDecodeSide, height: _previewDecodeSide, policy: ResizeImagePolicy.fit);
   }
@@ -165,7 +210,23 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
     final String? map = widget.wall.depthMapUrl;
     if (image == null) return;
     if (map != null && !_subjectLoaded) {
-      _subject = await loadDepthSubjectBox(map, sourceWidth: image.width, sourceHeight: image.height);
+      _subject = await loadDepthSubjectBox(
+        map,
+        sourceWidth: image.width,
+        sourceHeight: image.height,
+        onComplete: ({required bool timedOut, required int durationMs, required bool found}) {
+          unawaited(
+            analytics.track(
+              WatchDepthDetectionResultEvent(
+                itemId: widget.wall.id,
+                found: found,
+                durationMs: durationMs,
+                timedOut: timedOut,
+              ),
+            ),
+          );
+        },
+      );
     }
     _subjectLoaded = true;
     if (mounted) setState(_resetCrop);
@@ -182,12 +243,15 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
       subject: _subject,
     );
     _smart = smart;
+    _cropAdjusted = false;
     _set = MatchingSet(watch: format, watchCrop: smart, desktop: widget.wall.desktop);
   }
 
   void _pick(WatchFormat format) {
+    final bool isFirstPick = _format == null;
     PrismHaptics.selection();
     unawaited(rememberWatchFormat(format));
+    unawaited(analytics.track(WatchFormatChangedEvent(watchType: format, isFirstPick: isFirstPick)));
     setState(() {
       _format = format;
       _step = _Step.set;
@@ -202,11 +266,15 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
     if (set == null || image == null || smart == null) return;
     final CropSpec? kept = await Navigator.of(context).push<CropSpec>(
       MaterialPageRoute<CropSpec>(
+        settings: const RouteSettings(name: 'watch_crop_page'),
         builder: (_) => WatchCropPage(image: image, initial: set.watchCrop, smart: smart, format: set.watch),
       ),
     );
     if (kept == null || !mounted || _set?.watch != set.watch) return;
-    if (kept != smart) analytics.track(WatchCropAdjustedEvent(watchType: set.watch));
+    _cropAdjusted = !kept.hasSameOutput(smart);
+    if (_cropAdjusted) {
+      analytics.track(WatchCropAdjustedEvent(watchType: set.watch));
+    }
     setState(() => _set = set.copyWith(watchCrop: kept));
   }
 
@@ -225,7 +293,19 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   }) {
     final String? watchFile = files[set.watchKey];
     if (watchFile == null) return;
-    analytics.track(WatchSetSavedEvent(watchType: set.watch, withDesktop: desktopSaved));
+    _saved = true;
+    analytics.track(
+      WatchSetSavedEvent(
+        watchType: set.watch,
+        withDesktop: desktopSaved,
+        desktopRequested: set.withDesktop,
+        desktopFailed: set.withDesktop && !desktopSaved,
+        usedSmartDepthCrop: _subject != null,
+        cropAdjusted: _cropAdjusted,
+        durationMs: _closedDwellMs ?? _dwell.elapsedMs,
+        itemId: widget.wall.id,
+      ),
+    );
     if (set.withDesktop && !desktopSaved) {
       toasts.error(l10n.watchSetDesktopNotSaved);
     } else {
@@ -248,10 +328,19 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   Future<void> _share() async {
     final String? copy = _shareCopy;
     if (copy == null) return;
+    bool ok = false;
     try {
-      await ShareService.shareFile(file: File(copy), text: '', context: context);
+      // Ask here: a refused sign-in and a dismissed share sheet give the same share result.
+      if (await requireSignedInAction(context) && mounted) {
+        await ShareService.shareFile(file: File(copy), text: '', context: context);
+        ok = true;
+      }
     } catch (error, stackTrace) {
       logger.w('Could not share the watch image', error: error, stackTrace: stackTrace);
+    }
+    final WatchFormat? format = _format;
+    if (format != null) {
+      unawaited(analytics.track(WatchGuideCtaTappedEvent(watchType: format, action: 'share', opened: ok)));
     }
   }
 
@@ -303,14 +392,58 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
               onBusyChanged: (bool saving) {
                 if (mounted) setState(() => _saving = saving);
               },
-              prepare: (String phoneSource) async => <String, String>{
-                set.watchKey: await renderWatchImage(
-                  source: phoneSource,
-                  crop: set.watchCrop,
-                  format: set.watch,
-                  wallpaperId: wall.id,
-                  wallpaperSource: wall.source,
-                ),
+              prepare: (String phoneSource) async {
+                final Stopwatch renderTimer = Stopwatch()..start();
+                try {
+                  final String outputPath = await renderWatchImage(
+                    source: phoneSource,
+                    crop: set.watchCrop,
+                    format: set.watch,
+                    wallpaperId: wall.id,
+                    wallpaperSource: wall.source,
+                  );
+                  renderTimer.stop();
+                  unawaited(
+                    analytics.track(
+                      WatchRenderResultEvent(
+                        itemId: wall.id,
+                        watchType: set.watch,
+                        result: BinaryResultValue.success,
+                        durationMs: renderTimer.elapsedMilliseconds,
+                        timedOut: false,
+                      ),
+                    ),
+                  );
+                  return <String, String>{set.watchKey: outputPath};
+                } on EditExportTimedOut {
+                  renderTimer.stop();
+                  unawaited(
+                    analytics.track(
+                      WatchRenderResultEvent(
+                        itemId: wall.id,
+                        watchType: set.watch,
+                        result: BinaryResultValue.failure,
+                        durationMs: renderTimer.elapsedMilliseconds,
+                        timedOut: true,
+                      ),
+                    ),
+                  );
+                  rethrow;
+                } catch (_) {
+                  renderTimer.stop();
+                  unawaited(
+                    analytics.track(
+                      WatchRenderResultEvent(
+                        itemId: wall.id,
+                        watchType: set.watch,
+                        result: BinaryResultValue.failure,
+                        durationMs: renderTimer.elapsedMilliseconds,
+                        timedOut: false,
+                      ),
+                    ),
+                  );
+                  rethrow;
+                }
               },
               onSaved: ({required bool desktopSaved, required Map<String, String> files}) =>
                   _onSaved(set, l10n, desktopSaved: desktopSaved, files: files),

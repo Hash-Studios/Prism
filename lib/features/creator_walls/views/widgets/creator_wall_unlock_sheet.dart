@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -23,6 +24,7 @@ Future<bool> showCreatorWallUnlockSheet(
   PrismHaptics.tap();
   final bool? unlocked = await showPrismSheet<bool>(
     context,
+    routeName: 'creator_wall_unlock_sheet',
     builder: (BuildContext sheetContext) => CreatorWallUnlockSheet(wall: wall, unlocks: unlocks),
   );
   return unlocked ?? false;
@@ -59,14 +61,55 @@ class CreatorWallUnlockSheet extends StatefulWidget {
 class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
   _Stage _stage = _Stage.choose;
   late int _currentPrice = widget.wall.creatorPrice;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _exitedViaAction = false;
 
   int get _price => _currentPrice;
   String get _wallDocId => widget.wall.firestoreDocumentId ?? '';
+  String? get _creatorId {
+    final String? uid = widget.wall.core.authorId?.trim();
+    return uid == null || uid.isEmpty ? null : uid;
+  }
 
   @override
   void initState() {
     super.initState();
-    unawaited(analytics.track(CreatorWallUnlockViewedEvent(price: _price)));
+    _dwell
+      ..attach()
+      ..start();
+    final int coins = (widget.balance ?? CoinsService.instance.balanceNotifier).value;
+    final int shortBy = coins < _price ? _price - coins : 0;
+    unawaited(
+      analytics.track(
+        CreatorWallUnlockViewedEvent(
+          price: _price,
+          wallId: widget.wall.id,
+          creatorId: _creatorId,
+          balance: coins,
+          shortBy: shortBy,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_stage != _Stage.unlocked && !_exitedViaAction) {
+      final int coins = (widget.balance ?? CoinsService.instance.balanceNotifier).value;
+      unawaited(
+        analytics.track(
+          CreatorWallUnlockActionEvent(
+            action: 'dismissed',
+            wallId: widget.wall.id,
+            price: _price,
+            isShort: coins < _price,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
+    super.dispose();
   }
 
   String _creatorName(AppLocalizations l10n) {
@@ -87,13 +130,34 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
         expectedPrice: _price,
       );
     } catch (_) {
+      unawaited(
+        analytics.track(
+          CreatorWallUnlockedEvent(
+            price: _price,
+            outcome: 'exception',
+            wallId: widget.wall.id,
+            creatorId: _creatorId,
+            durationMs: _dwell.elapsedMs,
+          ),
+        ),
+      );
       if (!mounted) return;
       setState(() => _stage = _Stage.choose);
       toasts.error(l10n.creatorWallUnlockFailed);
       return;
     }
     if (!mounted) return;
-    unawaited(analytics.track(CreatorWallUnlockedEvent(price: _price, outcome: result.outcome.name)));
+    unawaited(
+      analytics.track(
+        CreatorWallUnlockedEvent(
+          price: _price,
+          outcome: result.outcome.name,
+          wallId: widget.wall.id,
+          creatorId: _creatorId,
+          durationMs: result.unlocked ? _dwell.finish() : _dwell.elapsedMs,
+        ),
+      ),
+    );
     if (result.unlocked) {
       unlocks.markUnlocked(_wallDocId, wallId: widget.wall.id, ownerUid: ownerUid);
       PrismHaptics.success();
@@ -107,6 +171,11 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
         return;
       case CreatorWallUnlockOutcome.priceChanged:
         if (result.price >= 10 && result.price <= 1000) {
+          unawaited(
+            analytics.track(
+              CreatorWallUnlockActionEvent(action: 'price_changed_retry', wallId: widget.wall.id, price: result.price),
+            ),
+          );
           setState(() {
             _currentPrice = result.price;
             _stage = _Stage.choose;
@@ -115,6 +184,7 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
           return;
         }
         toasts.info(l10n.creatorWallUnlockFailed);
+        _exitedViaAction = true;
         Navigator.of(context).pop(false);
         return;
       case CreatorWallUnlockOutcome.dailyLimit:
@@ -134,10 +204,24 @@ class _CreatorWallUnlockSheetState extends State<CreatorWallUnlockSheet> {
           CreatorWallUnlockOutcome.failed:
         toasts.error(l10n.creatorWallUnlockFailed);
     }
+    // The refusal closes the sheet, not the user.
+    _exitedViaAction = true;
     Navigator.of(context).pop(false);
   }
 
   void _earnCoins() {
+    _exitedViaAction = true;
+    unawaited(
+      analytics.track(
+        CreatorWallUnlockActionEvent(
+          action: 'earn_coins',
+          wallId: widget.wall.id,
+          price: _price,
+          isShort: true,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
     final StackRouter router = context.router;
     Navigator.of(context).pop(false);
     router.pushPath('/rewards');

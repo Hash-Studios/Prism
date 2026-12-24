@@ -84,7 +84,7 @@ export function MarketingAnalytics() {
     const qr = (event: Event) => {
       if (!(event.target instanceof Element)) return;
       if (!event.target.closest("[data-analytics-qr]")) return;
-      track("web_qr_viewed", { store: "google_play" });
+      track("web_qr_viewed", { store: "download_page" });
     };
     document.addEventListener("click", click);
     document.addEventListener("prism:qr-revealed", qr);

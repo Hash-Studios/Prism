@@ -5,6 +5,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
@@ -101,6 +102,7 @@ void main() {
 
   tearDown(() async {
     aw.AsyncWallpaper.debugResetClient();
+    WallpaperService.resetCapabilitiesCache();
     await getIt.reset();
     AnalyticsRuntime.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();

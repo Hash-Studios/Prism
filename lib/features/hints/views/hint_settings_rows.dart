@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/hints/data/feature_hints.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -19,6 +21,7 @@ class _ShowTipsRowState extends State<ShowTipsRow> {
 
   void _set(bool value) {
     setState(() => _on = value);
+    unawaited(analytics.track(SettingsToggleChangedEvent(setting: SettingValue.showTips, value: value)));
     unawaited(FeatureHints.instance.setEnabled(value));
   }
 
@@ -44,6 +47,7 @@ class ResetTipsRow extends StatelessWidget {
     onTap: () async {
       final String done = context.l10n.settingsResetTipsDone;
       await FeatureHints.instance.reset();
+      unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'tips_reset', result: 'success')));
       toasts.success(done);
     },
   );

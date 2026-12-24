@@ -261,7 +261,7 @@ export async function renderWallpaper(bytes: Buffer, duoReveal = false): Promise
     .toBuffer({resolveWithObject: true});
   const size = thumbSize(info.width, info.height);
   const thumb = await sharp(original).resize(size.width, size.height, {fit: "fill"})
-    .jpeg({quality: STUDIO_THUMB_QUALITY}).toBuffer();
+    .jpeg({quality: STUDIO_THUMB_QUALITY, mozjpeg: true}).toBuffer();
   return {wall, thumb, width: info.width, height: info.height};
 }
 

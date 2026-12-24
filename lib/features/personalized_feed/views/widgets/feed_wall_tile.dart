@@ -1,3 +1,4 @@
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -24,6 +25,10 @@ class FeedWallTile extends StatelessWidget {
     this.onVisible,
     this.feed,
     this.gridItems,
+    this.surface,
+    this.sourceContext,
+    this.onOpened,
+    this.isBoosted,
   });
 
   final FeedItemEntity item;
@@ -39,6 +44,18 @@ class FeedWallTile extends StatelessWidget {
   /// Offers the personalized feed's real dismiss and undo flow.
   final VoidCallback? onShowLessLikeThis;
 
+  /// Optional analytics surface override (e.g. mood, gallery, editors choice).
+  final AnalyticsSurfaceValue? surface;
+
+  /// Optional analytics source context override.
+  final String? sourceContext;
+
+  /// Called when the tile is tapped to open detail.
+  final VoidCallback? onOpened;
+
+  /// Whether this wallpaper currently has an active boost.
+  final bool? isBoosted;
+
   @override
   Widget build(BuildContext context) {
     final Widget tile = WallpaperTile(
@@ -50,6 +67,10 @@ class FeedWallTile extends StatelessWidget {
       onVisible: onVisible,
       feed: feed,
       gridItems: gridItems,
+      surface: surface,
+      sourceContext: sourceContext,
+      onOpened: onOpened,
+      isBoosted: isBoosted,
     );
     if (!isPremiumFeedItem(item)) return tile;
     return Stack(

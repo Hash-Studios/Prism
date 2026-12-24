@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/crop_frame_view.dart';
@@ -29,7 +33,35 @@ class WatchCropPage extends StatefulWidget {
 }
 
 class _WatchCropPageState extends State<WatchCropPage> {
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
   late CropSpec _crop = widget.initial;
+  int _resetCount = 0;
+  bool _confirmed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell.attach();
+    _dwell.start();
+  }
+
+  @override
+  void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    final String result = !_confirmed ? 'cancelled' : (_crop.hasSameOutput(widget.initial) ? 'unchanged' : 'adjusted');
+    unawaited(
+      analytics.track(
+        WatchCropSessionEvent(
+          watchType: widget.format,
+          durationMs: durationMs,
+          result: result,
+          resetCount: _resetCount,
+        ),
+      ),
+    );
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +75,12 @@ class _WatchCropPageState extends State<WatchCropPage> {
           label: l10n.watchCropReset,
           variant: PrismButtonVariant.ghost,
           size: PrismButtonSize.compact,
-          onPressed: _crop == widget.smart ? null : () => setState(() => _crop = widget.smart),
+          onPressed: _crop == widget.smart
+              ? null
+              : () {
+                  _resetCount++;
+                  setState(() => _crop = widget.smart);
+                },
         ),
       ],
       bottomBar: Padding(
@@ -52,7 +89,10 @@ class _WatchCropPageState extends State<WatchCropPage> {
           key: const ValueKey<String>('watch-crop-done'),
           label: l10n.watchCropDone,
           expand: true,
-          onPressed: () => Navigator.of(context).pop(_crop),
+          onPressed: () {
+            _confirmed = true;
+            Navigator.of(context).pop(_crop);
+          },
         ),
       ),
       body: Column(

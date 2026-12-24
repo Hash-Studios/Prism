@@ -6,6 +6,7 @@ class PersonalizedFeedPage {
     required this.hasMore,
     this.usedKeys = const <String>[],
     this.isStale = false,
+    this.fromCache = false,
   });
 
   final List<FeedItemEntity> items;
@@ -14,4 +15,7 @@ class PersonalizedFeedPage {
 
   /// For a cached page: it is older than the cache lifetime.
   final bool isStale;
+
+  /// True when served from local cache or bundled starter pack rather than live network.
+  final bool fromCache;
 }

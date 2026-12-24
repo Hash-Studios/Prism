@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_catalog_resolver.dart';
@@ -8,17 +11,36 @@ import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_route_catalog.dart';
 import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/original_access_service.dart';
+import 'package:Prism/features/place/data/place_repository.dart';
+import 'package:Prism/features/place/domain/place_canvas.dart';
+import 'package:Prism/features/place/place_config.dart';
+import 'package:Prism/features/place/views/place_wall.dart';
 import 'package:Prism/features/share_in/biz/share_in_resolver.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:http/http.dart' as http;
 
-/// Keeps the inviter of a referral link and claims the reward when the user is signed in.
+/// Keeps the inviter of a referral link and claims the reward in the background when the user is signed in so
+/// navigation to Rewards is never stalled on a Cloud Function RTT.
 Future<void> acceptReferralLink(String inviterId) async {
   await CoinsService.instance.setPendingReferralInviterId(inviterId);
   if (app_state.prismUser.loggedIn) {
-    await CoinsService.instance.processPendingReferralIfEligible(inviterUserId: inviterId);
+    unawaited(
+      CoinsService.instance
+          .processPendingReferralIfEligible(inviterUserId: inviterId)
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stackTrace) {
+              CoinsService.instance.logCoinError(
+                sourceTag: 'coins.deep_link.referral',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            },
+          ),
+    );
   } else {
     final l10n = await loadDeviceAppLocalizations();
     toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
@@ -31,12 +53,32 @@ class DeepLinkNavigation {
     this.httpClient,
     this.onReferral = acceptReferralLink,
     this.onShareIn = resolveShareIn,
+    this.onPlaceCanvas = _loadPlaceCanvas,
   });
 
   final DeepLinkParser parser;
   final http.Client? httpClient;
   final Future<void> Function(String inviterId) onReferral;
   final Future<DeepLinkRouteResolution> Function(ShareInIntent action, DeepLinkNavigation navigation) onShareIn;
+
+  /// Reads one Prism Place canvas by week key, for a shared link to a final wall.
+  final Future<PlaceCanvas?> Function(String weekKey) onPlaceCanvas;
+
+  static Future<PlaceCanvas?> _loadPlaceCanvas(String weekKey) => getIt<PlaceRepository>().canvasForWeek(weekKey);
+
+  static final RegExp _weekKey = RegExp(r'^\d{4}-W\d{2}$');
+
+  /// A Place final wall is not a `walls` doc. Open its frozen canvas as a wall, or the Place page when the week is
+  /// missing, still open, or Place is off.
+  Future<PageRouteInfo> _placeWallRoute(String wallId) async {
+    final String weekKey = wallId.substring(OriginalAccessService.placeWallIdPrefix.length);
+    final PageRouteInfo page = PlaceRoute(source: 'link');
+    if (!PlaceConfig.enabled || !_weekKey.hasMatch(weekKey)) return page;
+    final PlaceCanvas? canvas = await onPlaceCanvas(weekKey).then<PlaceCanvas?>((c) => c, onError: (Object _) => null);
+    if (canvas == null || canvas.status != PlaceStatus.frozen || canvas.wallUrl.isEmpty) return page;
+    final l10n = await loadDeviceAppLocalizations();
+    return WallpaperDetailRoute(entity: placeWallFeedItem(canvas, title: l10n.placeFinalTitle));
+  }
 
   static TargetTypeValue targetType(DeepLinkActionEntity action) => switch (action) {
     ShareLinkIntent() => TargetTypeValue.share,
@@ -67,9 +109,28 @@ class DeepLinkNavigation {
     return scheme == 'prism';
   }
 
+  static final ShortLinkResolver _defaultShortLinkResolver = ShortLinkResolver();
+  static final Expando<ShortLinkResolver> _clientShortLinkResolvers = Expando<ShortLinkResolver>();
+
+  ShortLinkResolver _shortLinkResolver() {
+    final http.Client? client = httpClient;
+    if (client == null && parser == const DeepLinkParser()) return _defaultShortLinkResolver;
+    if (client != null && parser == const DeepLinkParser()) {
+      return _clientShortLinkResolvers[client] ??= ShortLinkResolver(client: client, parser: parser);
+    }
+    return ShortLinkResolver(client: client, parser: parser);
+  }
+
+  /// Warms only the HTTP short-link lookup cache without triggering target side effects (e.g. referrals or toasts).
+  void prefetchShortCode(String code) {
+    unawaited(
+      _shortLinkResolver().resolve(code).catchError((Object _) => const ShortLinkFailed(AnalyticsReasonValue.error)),
+    );
+  }
+
   Future<DeepLinkRouteResolution> resolveAction(DeepLinkActionEntity action) async {
     if (action is ShortCodeIntent) {
-      final result = await ShortLinkResolver(client: httpClient, parser: parser).resolve(action.code);
+      final result = await _shortLinkResolver().resolve(action.code);
       return switch (result) {
         ShortLinkResolved(:final action) => resolveAction(action),
         ShortLinkFailed(:final reason, :final isNetwork) => DeepLinkRouteResolution.failure(
@@ -88,6 +149,7 @@ class DeepLinkNavigation {
   Future<PageRouteInfo?> mapActionToRoute(DeepLinkActionEntity action) async {
     switch (action) {
       case ShareLinkIntent():
+        if (action.wallId.startsWith(OriginalAccessService.placeWallIdPrefix)) return _placeWallRoute(action.wallId);
         return WallpaperDetailRoute(
           wallId: action.wallId,
           source: action.source,

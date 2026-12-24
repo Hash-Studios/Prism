@@ -1,6 +1,14 @@
 {
   "economyAd": "Anúncio",
   "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "economyBadgePixelArtist": "Artista de Pixel",
+  "@economyBadgePixelArtist": {
+    "description": "Name of the Pixel Artist badge."
+  },
+  "economyBadgePixelArtistDescription": "Coloque um pixel no Prism Place",
+  "@economyBadgePixelArtistDescription": {
+    "description": "Description of the Pixel Artist badge."
+  },
   "economyWatchAdForCoins": "Assistir a anúncio por {reward} moedas",
   "@economyWatchAdForCoins": {"description": "Currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "Faltam {count} moedas.",
@@ -24,6 +32,193 @@
   "favouritePinnedBadge": "Fixado",
   "favouritePinLimit": "{count, plural, other{Você pode fixar até {count} favoritos. Desafixe um para fixar este papel de parede.}}",
   "favouritePinFailed": "Não foi possível atualizar o fixado. Verifique sua conexão e tente novamente.",
+  "hintPrismPlace": "Toque para adicionar seu pixel à tela compartilhada desta semana.",
+  "@hintPrismPlace": {
+    "description": "One-line feature hint, shown once next to the control it names."
+  },
+  "notifPushPlaceWallReadyTitle": "O Prism Place agora é um papel de parede",
+  "@notifPushPlaceWallReadyTitle": {
+    "description": "Push notification title when the Prism Place wall is ready."
+  },
+  "notifPushPlaceWallReadyBody": "{contributors} pessoas desenharam um pixel de cada vez. Encontre seus pixels.",
+  "@notifPushPlaceWallReadyBody": {
+    "description": "Push notification body when the Prism Place wall is ready.",
+    "placeholders": {
+      "contributors": {
+        "type": "int"
+      }
+    }
+  },
+  "placeTitle": "Prism Place",
+  "@placeTitle": {
+    "description": "Title of the Prism Place feature."
+  },
+  "placeHomeSubtitle": "Desenhe com todo mundo, um pixel de cada vez. Na segunda-feira, vira um papel de parede.",
+  "@placeHomeSubtitle": {
+    "description": "Subtitle on the Prism Place card on Home."
+  },
+  "placePlacePixel": "Colocar pixel",
+  "@placePlacePixel": {
+    "description": "Button that places the picked pixel."
+  },
+  "placeNextPixelIn": "Próximo pixel em {time}",
+  "@placeNextPixelIn": {
+    "description": "Cooldown label showing when the next pixel can be placed.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placePickPixel": "Toque na tela para escolher um pixel",
+  "@placePickPixel": {
+    "description": "Hint shown on the canvas until the user picks a pixel."
+  },
+  "placeColourSemantics": "Cor {index}",
+  "@placeColourSemantics": {
+    "description": "Screen reader label for one colour in the palette.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "placeCanvasSemantics": "Tela de pixels compartilhada. Dê pinça para ampliar, arraste para mover e toque para escolher um pixel.",
+  "@placeCanvasSemantics": {
+    "description": "Screen reader label for the shared pixel canvas."
+  },
+  "placeSignInToDraw": "Entre na sua conta para colocar pixels",
+  "@placeSignInToDraw": {
+    "description": "Button label for signed out users on Prism Place."
+  },
+  "placeRefusedCooldown": "Espere o temporizador acabar e depois coloque seu próximo pixel.",
+  "@placeRefusedCooldown": {
+    "description": "Message when a pixel is refused because the timer has not ended."
+  },
+  "placeRefusedTooNew": "Contas novas podem colocar pixels depois de um dia.",
+  "@placeRefusedTooNew": {
+    "description": "Message when a new account is refused a pixel."
+  },
+  "placeRefusedBanned": "Você não pode colocar pixels no Prism Place.",
+  "@placeRefusedBanned": {
+    "description": "Message when a banned user is refused a pixel."
+  },
+  "placeRefusedClosed": "Esta tela está fechada.",
+  "@placeRefusedClosed": {
+    "description": "Message when the canvas is closed."
+  },
+  "placeRefusedDisabled": "O Prism Place está desativado no momento.",
+  "@placeRefusedDisabled": {
+    "description": "Message when Prism Place is switched off remotely."
+  },
+  "placeRefusedGuest": "Entre com uma conta verificada para colocar pixels.",
+  "@placeRefusedGuest": {
+    "description": "Message when a guest is refused a pixel."
+  },
+  "placeFailed": "Não foi possível colocar seu pixel. Verifique sua conexão e tente de novo.",
+  "@placeFailed": {
+    "description": "Message when placing a pixel fails for a network or server reason."
+  },
+  "placeUnconfirmed": "Não foi possível confirmar seu pixel. Confira a tela.",
+  "@placeUnconfirmed": {
+    "description": "Message when a placement got no answer, so it is unknown whether the pixel was placed."
+  },
+  "placeLoadFailed": "Não foi possível carregar o Prism Place",
+  "@placeLoadFailed": {
+    "description": "Message when the Prism Place canvas fails to load."
+  },
+  "placeEndsIn": "Termina em {time}",
+  "@placeEndsIn": {
+    "description": "Label showing how long until the canvas ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFinalTitle": "O Prism Place desta semana",
+  "@placeFinalTitle": {
+    "description": "Title of the finished weekly canvas."
+  },
+  "placeCredits": "{contributors, plural, =1{1 pessoa colocou {placements} pixels} other{{contributors} pessoas colocaram {placements} pixels}}",
+  "@placeCredits": {
+    "description": "Credit line under the finished canvas: how many people placed how many pixels.",
+    "placeholders": {
+      "contributors": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "placements": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeFindMine": "Encontrar meus pixels",
+  "@placeFindMine": {
+    "description": "Button that highlights the user pixels in the final wall."
+  },
+  "placeShowAll": "Mostrar todos os pixels",
+  "@placeShowAll": {
+    "description": "Button that clears the highlight of the user pixels."
+  },
+  "placeNoneOfMine": "Nenhum dos seus pixels está no papel de parede final.",
+  "@placeNoneOfMine": {
+    "description": "Message when none of the user pixels are in the final wall."
+  },
+  "placeMineCount": "{count, plural, =1{1 dos seus pixels está no papel de parede} other{{count} dos seus pixels estão no papel de parede}}",
+  "@placeMineCount": {
+    "description": "Count of the user pixels that are in the final wall.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeReport": "Denunciar esta tela",
+  "@placeReport": {
+    "description": "Menu item that reports the canvas."
+  },
+  "placeRollbackTitle": "Reverter uma área",
+  "@placeRollbackTitle": {
+    "description": "Title of the moderator roll back sheet."
+  },
+  "placeRollbackBody": "Devolve os pixels da área selecionada ao estado anterior.",
+  "@placeRollbackBody": {
+    "description": "Explains what rolling back an area does."
+  },
+  "placeRollbackSelect": "Arraste na tela para selecionar uma área",
+  "@placeRollbackSelect": {
+    "description": "Hint to select an area on the canvas for roll back."
+  },
+  "placeRollbackHoursAgo": "{hours, plural, =1{Há 1 hora} other{Há {hours} horas}}",
+  "@placeRollbackHoursAgo": {
+    "description": "Time option in the roll back sheet, in hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "placeRollbackAction": "Reverter",
+  "@placeRollbackAction": {
+    "description": "Button that starts the roll back."
+  },
+  "placeRollbackDone": "{count, plural, =0{Nenhum pixel alterado} =1{1 pixel revertido} other{{count} pixels revertidos}}",
+  "@placeRollbackDone": {
+    "description": "Message after a roll back, with the number of pixels changed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "placeRollbackFailed": "Não foi possível reverter esta área. Tente de novo.",
+  "@placeRollbackFailed": {
+    "description": "Message when a roll back fails."
+  },
   "wallpaperFavouriteSearchCountHint": "{count, plural, =1{Pesquisar em 1 favorito} other{Pesquisar em {count} favoritos}}",
   "wallpaperFavouriteSortAndFilter": "Organizar e filtrar",
   "wallpaperFavouriteSortBy": "Organizar por",
@@ -589,6 +784,8 @@
   "adminSwipeReview": "Revisão por gesto",
   "adminTarget": "Destino",
   "adminTelemetryCopied": "Copiado para a área de transferência. Cole em outro lugar para analisar.",
+  "adminTelemetryDisabledRelease": "Telemetria desativada em compilações de produção",
+  "adminTelemetryDisabledReleaseBody": "O registro de telemetria do Firestore está desativado em compilações de produção. Use uma compilação de depuração ou perfil para ver registros ao vivo.",
   "adminTelemetryReadError": "Não foi possível ler a telemetria",
   "adminTitle": "Moderação administrativa",
   "adminTitleLabel": "Título",
@@ -4340,6 +4537,98 @@
   "readabilityApplyFailed": "Não foi possível aplicar a correção. Tente novamente.",
   "@readabilityApplyFailed": {
     "description": "Error toast when the fix could not be rendered."
+  },
+  "homeFitTitle": "Combina com sua tela inicial",
+  "@homeFitTitle": {
+    "description": "Title of the sheet where the user picks a screenshot of their Home Screen so Prism can rank walls that suit their icons."
+  },
+  "homeFitIntro": "Escolha um print da sua tela inicial. A Prism encontra seus ícones e widgets e mostra primeiro os wallpapers cujas partes mais movimentadas caem nos espaços vazios.",
+  "@homeFitIntro": {
+    "description": "Intro text on the Home Screen fit sheet."
+  },
+  "homeFitPrivacy": "Seu print fica neste celular. A Prism guarda só uma grade pequena com a posição dos seus ícones e nunca a envia.",
+  "@homeFitPrivacy": {
+    "description": "Privacy note on the Home Screen fit sheet."
+  },
+  "homeFitPick": "Escolher print",
+  "@homeFitPick": {
+    "description": "Button that opens the photo picker to choose a Home Screen screenshot."
+  },
+  "homeFitPickAgain": "Escolher outro",
+  "@homeFitPickAgain": {
+    "description": "Button to choose a different Home Screen screenshot."
+  },
+  "homeFitFixHint": "Toque em um quadrado para ajustar: vazio, ícone ou widget.",
+  "@homeFitFixHint": {
+    "description": "Help text under the detected grid. Each tap cycles the square through empty, icon and widget."
+  },
+  "homeFitSave": "Salvar",
+  "@homeFitSave": {
+    "description": "Button that saves the Home Screen grid."
+  },
+  "homeFitSaved": "Tela inicial salva",
+  "@homeFitSaved": {
+    "description": "Short toast after the grid is saved."
+  },
+  "homeFitForget": "Esquecer minha tela inicial",
+  "@homeFitForget": {
+    "description": "Button that deletes the saved grid from this phone."
+  },
+  "homeFitReadError": "Não foi possível ler essa imagem. Tente outro print.",
+  "@homeFitReadError": {
+    "description": "Error when the picked image cannot be decoded."
+  },
+  "homeFitSort": "Combina com minha tela inicial",
+  "@homeFitSort": {
+    "description": "Sort option in the feed settings and search filters: puts walls that suit the user's icons first."
+  },
+  "homeFitSortSubtitle": "Wallpapers que combinam com seus ícones aparecem primeiro",
+  "@homeFitSortSubtitle": {
+    "description": "Subtitle under the feed sort switch."
+  },
+  "homeFitSetUp": "Configure sua tela inicial",
+  "@homeFitSetUp": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when no grid is saved."
+  },
+  "homeFitChange": "Mude sua tela inicial",
+  "@homeFitChange": {
+    "description": "Row in the feed settings that opens the Home Screen fit sheet when a grid is saved."
+  },
+  "homeFitBadge": "{score}% compatível",
+  "@homeFitBadge": {
+    "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
+    "placeholders": {
+      "score": {"type": "int"}
+    }
+  },
+  "homeFitBadgeTooltip": "Quão bem este wallpaper combina com os ícones da sua tela inicial",
+  "@homeFitBadgeTooltip": {
+    "description": "Tooltip and screen reader label for the fit badge."
+  },
+  "homeFitMyIcons": "Meus ícones",
+  "@homeFitMyIcons": {
+    "description": "Chip in the wallpaper preview that draws the user's own Home Screen icons over the wall."
+  },
+  "homeFitCellEmpty": "Vazio",
+  "@homeFitCellEmpty": {
+    "description": "Screen reader name of an empty square in the Home Screen grid."
+  },
+  "homeFitCellIcon": "Ícone",
+  "@homeFitCellIcon": {
+    "description": "Screen reader name of a square with an app icon."
+  },
+  "homeFitCellWidget": "Widget",
+  "@homeFitCellWidget": {
+    "description": "Screen reader name of a square covered by a widget."
+  },
+  "homeFitCellLabel": "Linha {row}, coluna {column}: {kind}",
+  "@homeFitCellLabel": {
+    "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
+    "placeholders": {
+      "row": {"type": "int"},
+      "column": {"type": "int"},
+      "kind": {"type": "String"}
+    }
   },
   "settingsReadabilityTipsTitle": "Dicas de legibilidade",
   "@settingsReadabilityTipsTitle": {

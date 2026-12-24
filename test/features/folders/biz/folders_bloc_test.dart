@@ -300,20 +300,23 @@ void main() {
     expect(bloc.state.items['a'], hasLength(1));
   });
 
-  test('sign-out between completed Save steps does not start the next write', () async {
+  test('sign-out during a parallel Save prevents queued saves and resets state', () async {
     final repo = _FakeFoldersRepository()..folders = <FolderEntity>[folder('a'), folder('b')];
     final bloc = _blocFor(repo);
     await _started(bloc);
     repo.afterAdd = () => scheduleMicrotask(() => bloc.add(const FoldersEvent.cleared()));
 
-    expect(
-      await bloc.run(
-        (id) => FoldersEvent.saveRequested(wall: wall('w1'), folderIds: <String>{'a', 'b'}, operationId: id),
-      ),
-      isFalse,
+    final Future<bool> first = bloc.run(
+      (id) => FoldersEvent.saveRequested(wall: wall('w1'), folderIds: <String>{'a', 'b'}, operationId: id),
     );
+    final Future<bool> queued = bloc.run(
+      (id) => FoldersEvent.saveRequested(wall: wall('w2'), folderIds: <String>{'a'}, operationId: id),
+    );
+
+    expect(await first, isFalse);
+    expect(await queued, isFalse);
     await pumpEventQueue();
-    expect(repo.calls, <String>['addItem:a:1:${thumb('w1')}']);
+    expect(repo.calls, unorderedEquals(<String>['addItem:a:1:${thumb('w1')}', 'addItem:b:1:${thumb('w1')}']));
     expect(bloc.state, FoldersState.initial());
   });
 
@@ -445,7 +448,7 @@ void main() {
     expect(bloc.state.folders, isEmpty);
   });
 
-  test('clear drops queued saves and stops the remaining writes of an active save', () async {
+  test('clear drops queued saves and ignores late completions of an active parallel save', () async {
     final gate = Completer<Result<void>>();
     final repo = _FakeFoldersRepository()
       ..folders = <FolderEntity>[folder('a'), folder('b')]
@@ -469,7 +472,7 @@ void main() {
     await pumpEventQueue();
     expect(stateAfterClear, FoldersState.initial());
     expect(bloc.state, FoldersState.initial());
-    expect(repo.calls, <String>['addItem:a:1:${thumb('w1')}']);
+    expect(repo.calls, unorderedEquals(<String>['addItem:a:1:${thumb('w1')}', 'addItem:b:1:${thumb('w1')}']));
   });
 
   test('a failed cover read does not remove an unloaded item or change its count', () async {
@@ -886,7 +889,7 @@ void main() {
     expect(repo.calls, <String>['deleteFolder:a']);
   });
 
-  test('opening a known folder picks up an editor who joined on another device', () async {
+  test('opening a known folder with refreshFolders picks up an editor who joined on another device', () async {
     final _FakeFoldersRepository repo = _FakeFoldersRepository()..folders = <FolderEntity>[folder('a')];
     final FoldersBloc bloc = _blocFor(repo);
     await _started(bloc);
@@ -906,7 +909,10 @@ void main() {
         ],
       ),
     ];
-    expect(await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id)), isTrue);
+    expect(
+      await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', refreshFolders: true, operationId: id)),
+      isTrue,
+    );
 
     expect(bloc.state.folder('a')?.editors.map((member) => member.uid), <String>['e1']);
   });

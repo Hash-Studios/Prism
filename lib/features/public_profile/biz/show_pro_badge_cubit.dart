@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,6 +13,9 @@ class ShowProBadgeCubit extends Cubit<ShowProBadgeState> {
 
   final FirestoreClient _firestore;
   final String Function() _viewerUid;
+  bool _confirmedShown = true;
+  int _intent = 0;
+  Future<void> _writeTail = Future<void>.value();
 
   Future<void> load() async {
     bool shown = true;
@@ -24,20 +29,40 @@ class ShowProBadgeCubit extends Cubit<ShowProBadgeState> {
           ) ??
           true;
     } catch (_) {}
-    if (!isClosed) emit((loaded: true, shown: shown));
+    if (!isClosed && _intent == 0) {
+      _confirmedShown = shown;
+      emit((loaded: true, shown: shown));
+    }
   }
 
-  Future<bool> setShown(bool shown) async {
-    final bool previous = state.shown;
+  Future<bool> setShown(bool shown) {
+    final int intent = ++_intent;
     emit((loaded: true, shown: shown));
-    try {
-      await _firestore.updateDoc(FirebaseCollections.usersV2, _viewerUid(), <String, dynamic>{
-        'showProBadge': shown,
-      }, sourceTag: 'pro_badge.setting.write');
-      return true;
-    } catch (_) {
-      if (!isClosed) emit((loaded: true, shown: previous));
-      return false;
-    }
+    final Completer<bool> completer = Completer<bool>();
+    final Future<void> previous = _writeTail;
+    final Future<void> next = previous.catchError((Object _) {}).then((_) async {
+      if (isClosed) {
+        completer.complete(false);
+        return;
+      }
+      if (intent != _intent) {
+        completer.complete(true);
+        return;
+      }
+      try {
+        await _firestore.updateDoc(FirebaseCollections.usersV2, _viewerUid(), <String, dynamic>{
+          'showProBadge': shown,
+        }, sourceTag: 'pro_badge.setting.write');
+        _confirmedShown = shown;
+        completer.complete(true);
+      } catch (_) {
+        if (!isClosed && intent == _intent) {
+          emit((loaded: true, shown: _confirmedShown));
+        }
+        completer.complete(false);
+      }
+    });
+    _writeTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return completer.future;
   }
 }

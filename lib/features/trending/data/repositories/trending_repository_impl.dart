@@ -55,8 +55,14 @@ class TrendingRepositoryImpl implements TrendingRepository {
       "Couldn't load trending wallpapers. Check your connection and try again.";
 
   @override
-  Future<TrendingFetch> fetch() async {
+  Future<TrendingFetch> fetch({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final List<PrismWallpaper>? fresh = await _readCached(onlyIfFresh: true);
+      if (fresh != null) return TrendingFetch.success(fresh, fromCache: true, isStale: false);
+    }
     final Future<bool> initialization = _initializationReady().catchError((Object _) => false);
+    final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+    blockedFuture.ignore();
     try {
       final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
         'trending',
@@ -66,7 +72,7 @@ class TrendingRepositoryImpl implements TrendingRepository {
       );
       final List<String> ids = _wallIds(doc?['wallIds']);
       final List<PrismWallpaper> walls = await _loadWalls(ids);
-      final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
+      final BlockedCreators blocked = await blockedFuture;
       final List<PrismWallpaper> visible = _visible(walls, blocked);
       await _writeCache(walls);
       return TrendingFetch.success(visible);
@@ -77,7 +83,7 @@ class TrendingRepositoryImpl implements TrendingRepository {
       final List<PrismWallpaper>? cached = await _readCached();
       if (cached != null) {
         logger.w('[TrendingRepository] fetch failed; returning the saved list', error: error, stackTrace: stackTrace);
-        return TrendingFetch.success(cached, retryAfterInitialization: retry);
+        return TrendingFetch.success(cached, retryAfterInitialization: retry, fromCache: true, isStale: true);
       }
       logger.e('[TrendingRepository] fetch failed', error: error, stackTrace: stackTrace);
       return TrendingFetch.error(const ServerFailure(trendingLoadFailureMessage), retryAfterInitialization: retry);
@@ -143,10 +149,12 @@ class TrendingRepositoryImpl implements TrendingRepository {
   @override
   Future<List<PrismWallpaper>> readCached() async => await _readCached() ?? const <PrismWallpaper>[];
 
-  Future<List<PrismWallpaper>?> _readCached() async {
+  Future<List<PrismWallpaper>?> _readCached({bool onlyIfFresh = false}) async {
     try {
       final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: _cacheSource, scope: _cacheScope);
-      final Object? rawItems = toJsonMap(snapshot?.payload)['items'];
+      if (snapshot == null) return null;
+      if (onlyIfFresh && snapshot.isStale) return null;
+      final Object? rawItems = toJsonMap(snapshot.payload)['items'];
       if (rawItems is! List) return null;
       final List<PrismWallpaper> walls = rawItems
           .whereType<Map>()

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
@@ -58,6 +59,12 @@ class LocalAccountDataCleaner {
   }
 
   static List<LocalClearStep> _defaultSteps() => <LocalClearStep>[
+    (
+      name: 'Firestore memory cache',
+      run: (_) async {
+        if (getIt.isRegistered<FirestoreClient>()) getIt<FirestoreClient>().invalidateQueryCache();
+      },
+    ),
     (name: 'private economy', run: CoinsService.instance.clearForUser),
     (name: 'draw ticket snapshots', run: DrawRepositoryImpl.clearForUser),
     (name: 'friend leaderboard snapshots', run: LeaderboardRepositoryImpl.clearForUser),

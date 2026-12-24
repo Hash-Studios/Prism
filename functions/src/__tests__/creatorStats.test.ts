@@ -542,6 +542,67 @@ test("Monday job skips a creator over wall capacity without failing the schedule
   assert.equal(inbox.length, 1);
   assert.equal(inbox[0][1].modifier, "alice@example.com");
 });
+test("Monday job reads each creator once and their histories together", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 250; i++) docs[`walls/w${String(i).padStart(3, "0")}`] = wall({id: `W${i}`});
+  const observed = {reads: 0, writes: 0, readRounds: 0};
+  installFakeDb(t, {"usersv2/alice": {email: "alice@example.com"}, ...docs}, observed);
+  await sendCreatorWeeklyStats(NOW);
+  // One transaction: the marker, two owner docs, the user, the session, 250 walls and 250 histories.
+  assert.equal(observed.reads, 505);
+  // Three pages of walls, then the marker, the owner, the account with its walls, and the histories.
+  assert.equal(observed.readRounds, 7);
+});
+test("Monday job works on ten creators at a time and never more", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 25; i++) docs[`walls/w${i}`] = wall({id: `W${i}`, creatorUid: `c${i}`});
+  installFakeDb(t, docs);
+  let calls = 0;
+  let active = 0;
+  let peak = 0;
+  // The fake runs transactions one at a time, so count the ones the job has open instead.
+  t.mock.method(db, "runTransaction", async () => {
+    calls++;
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+    return false;
+  });
+  await sendCreatorWeeklyStats(NOW);
+  assert.equal(calls, 25);
+  assert.equal(peak, 10);
+});
+test("Monday job delivers to every other creator when one fails, then reports the failure", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 25; i++) {
+    docs[`usersv2/c${i}`] = {email: `c${i}@example.com`};
+    docs[`walls/w${i}`] = wall({id: `W${i}`, creatorUid: `c${i}`});
+  }
+  const store = installFakeDb(t, docs, undefined, {failCommitAt: 1});
+  for (let i = 0; i < 25; i++) {
+    const snap = await db.doc(`walls/w${i}`).get();
+    await historyRef(snap).set(addHistory(snap, undefined, {views: 1}, NOW - 7 * 86400000, NOW));
+  }
+  const inbox = () => [...store.keys()].filter((p) => p.startsWith("notifications/")).length;
+  await assert.rejects(sendCreatorWeeklyStats(NOW), /failed for 1 creators/);
+  assert.equal(inbox(), 24);
+  await sendCreatorWeeklyStats(NOW);
+  assert.equal(inbox(), 25);
+});
+test("a creator whose walls were withdrawn after the scan is skipped without an empty batch read", async (t) => {
+  installFakeDb(t, seed({"walls/wall": wall({review: false})}));
+  const runTransaction = db.runTransaction.bind(db);
+  t.mock.method(db, "runTransaction", (run: (tx: admin.firestore.Transaction) => Promise<unknown>) => runTransaction((tx) => {
+    const getAll = tx.getAll.bind(tx);
+    // The real client rejects a getAll without documents. The fake accepts it.
+    tx.getAll = ((...refs: admin.firestore.DocumentReference[]) => {
+      assert.ok(refs.length > 0);
+      return getAll(...refs);
+    }) as typeof tx.getAll;
+    return run(tx);
+  }));
+  assert.equal(await deliverCreatorWeek("alice", NOW), false);
+});
 test("Monday inbox skips empty tracked weeks but delivers positive recorded history", async (t) => {
   const store = installFakeDb(t, seed({"walls/bob-wall": wall({id: "BOB", creatorUid: "bob"})}));
   const monday = Date.parse("2026-11-09T09:00:00Z");
@@ -555,4 +616,137 @@ test("Monday inbox skips empty tracked weeks but delivers positive recorded hist
   const notifications = [...store].filter(([path]) => path.startsWith("notifications/"));
   assert.equal(notifications.length, 1);
   assert.deepEqual(notifications[0][1].message, {kind: "creatorStatsWeekly", args: {week: "2026-W45"}});
+});
+
+test("schemaVersion 2 returns lossless equivalent data with 65-75%+ smaller JSON and preserves v1 on empty input", async (t) => {
+  const docs: Record<string, Doc> = {
+    "usersv2/alice": {email: "alice@example.com"},
+    "creatorTips/alice": {
+      count: 3, coins: 150,
+      weeks: {"2026-W43": {count: 2, coins: 100}, "2026-W44": {count: 1, coins: 50}},
+      walls: {w000: {count: 2, coins: 100}, w005: {count: 1, coins: 50}},
+    },
+    "creatorSales/alice": {
+      count: 2, coins: 400,
+      weeks: {"2026-W44": {count: 2, coins: 400}},
+      walls: {w001: {count: 2, coins: 400}},
+    },
+  };
+  for (let i = 0; i < 100; i++) {
+    const id = `w${String(i).padStart(3, "0")}`;
+    docs[`walls/${id}`] = wall({
+      id: `W${i}`,
+      title: `Sunset Ridge Wallpaper #${i}`,
+      wallpaper_thumb: `https://images.prismwalls.com/previews/${String(i).padStart(64, "a")}.img`,
+      remixCount: i % 4,
+    });
+    docs[`wallpaper_stats/W${i}`] = {views: 100 + i, favs: 10 + i, sets: 5 + i, downloads: 20 + i, shares: 3 + i};
+  }
+  installFakeDb(t, docs);
+  const sampleWall = await db.doc("walls/w000").get();
+  await historyRef(sampleWall).set(addHistory(sampleWall, undefined, {views: 12, saves: 3, folderAdds: 1}, NOW - 7 * 86400000, NOW - 7 * 86400000));
+
+  const v1 = await readCreatorStats("alice", {}, NOW);
+  const v2 = await readCreatorStats("alice", {schemaVersion: 2}, NOW);
+
+  assert.equal(v1.schemaVersion, 1);
+  assert.equal(v2.schemaVersion, 2);
+  assert.deepEqual(v2.metricOrder, METRICS);
+  assert.equal(v2.approvedWallCount, 100);
+  assert.equal(v2.nextCursor, null);
+
+  // Verify exact lossless reconstruction from v2 -> v1!
+  const tupleToCounts = (tuple: Array<number | null>) =>
+    Object.fromEntries(v2.metricOrder.map((metric, idx) => [metric, tuple[idx]]));
+  const reconstructedWeeks = v2.weekIds.map((week, idx) => {
+    const start = v2.weekStarts[idx];
+    const endExclusive = new Date(Date.parse(start) + 7 * 86400000).toISOString();
+    return {week, start, endExclusive, metrics: tupleToCounts(v2.weeks[idx])};
+  });
+  const reconstructedWalls = v2.walls.map((row) => ({
+    wallId: row.wallId,
+    title: row.title,
+    thumbnailUrl: row.thumbnailUrl,
+    totals: tupleToCounts(row.totals),
+    weeks: v2.weekIds.map((week, idx) => ({
+      week,
+      start: v2.weekStarts[idx],
+      endExclusive: new Date(Date.parse(v2.weekStarts[idx]) + 7 * 86400000).toISOString(),
+      metrics: tupleToCounts(row.weeks[idx]),
+    })),
+  }));
+  const sortByWallId = <T extends {wallId: string}>(items: T[]) =>
+    [...items].sort((a, b) => (a.wallId < b.wallId ? -1 : a.wallId > b.wallId ? 1 : 0));
+
+  assert.deepEqual(tupleToCounts(v2.totals), v1.totals);
+  assert.deepEqual(v2.coverage, v1.coverage);
+  assert.deepEqual(reconstructedWeeks, v1.weeks);
+  assert.deepEqual(reconstructedWalls, sortByWallId(v1.walls));
+  assert.equal(v2.tips.count, v1.tips.count);
+  assert.equal(v2.tips.coins, v1.tips.coins);
+  assert.deepEqual(v2.tips.weeks, v1.tips.weeks.map((w) => [w.count, w.coins]));
+  assert.deepEqual(v2.tips.walls, sortByWallId(v1.tips.walls).map((w) => [w.wallId, w.count, w.coins]));
+  assert.deepEqual(v2.sales.walls, sortByWallId(v1.sales.walls).map((w) => [w.wallId, w.count, w.coins]));
+
+  // Measure raw JSON byte reduction: must beat 65% target!
+  const v1Bytes = Buffer.byteLength(JSON.stringify(v1), "utf8");
+  const v2Bytes = Buffer.byteLength(JSON.stringify(v2), "utf8");
+  const reductionPct = ((v1Bytes - v2Bytes) / v1Bytes) * 100;
+  t.diagnostic(`100 walls: v1=${v1Bytes} B, v2=${v2Bytes} B, reduction=${reductionPct.toFixed(1)}%`);
+  assert.ok(reductionPct >= 65, `expected >= 65% byte reduction, got ${reductionPct.toFixed(1)}%`);
+});
+
+test("schemaVersion 2 supports cursor pagination and rejects invalid inputs", async (t) => {
+  const docs: Record<string, Doc> = {
+    "usersv2/alice": {email: "alice@example.com"},
+    "creatorTips/alice": {
+      count: 3, coins: 90,
+      weeks: {},
+      walls: {w0: {count: 1, coins: 30}, w2: {count: 1, coins: 30}, w4: {count: 1, coins: 30}},
+    },
+  };
+  for (let i = 0; i < 5; i++) {
+    docs[`walls/w${i}`] = wall({id: `W${i}`, title: `Wall ${i}`});
+    docs[`wallpaper_stats/W${i}`] = {views: i + 1};
+  }
+  installFakeDb(t, docs);
+
+  // Walk 5 walls in pages of 2.
+  const page1 = await readCreatorStats("alice", {schemaVersion: 2, limit: 2}, NOW);
+  assert.equal(page1.approvedWallCount, 5);
+  assert.deepEqual(page1.walls.map((w) => w.wallId), ["w0", "w1"]);
+  assert.deepEqual(page1.tips.walls, [["w0", 1, 30]]);
+  assert.equal(page1.tips.coins, 90);
+  assert.ok(typeof page1.nextCursor === "string" && page1.nextCursor.length > 0);
+
+  const page2 = await readCreatorStats("alice", {schemaVersion: 2, limit: 2, cursor: page1.nextCursor!}, NOW);
+  assert.deepEqual(page2.walls.map((w) => w.wallId), ["w2", "w3"]);
+  assert.deepEqual(page2.tips.walls, [["w2", 1, 30]]);
+  assert.ok(typeof page2.nextCursor === "string" && page2.nextCursor.length > 0);
+
+  const page3 = await readCreatorStats("alice", {schemaVersion: 2, limit: 2, cursor: page2.nextCursor!}, NOW);
+  assert.deepEqual(page3.walls.map((w) => w.wallId), ["w4"]);
+  assert.deepEqual(page3.tips.walls, [["w4", 1, 30]]);
+  assert.equal(page3.nextCursor, null);
+
+  // Strict validation rejects bad schema versions, limits, cursors, and unknown fields.
+  for (const bad of [
+    {schemaVersion: 1},
+    {schemaVersion: 3},
+    {schemaVersion: "2"},
+    {limit: 10},
+    {cursor: page1.nextCursor},
+    {schemaVersion: 2, limit: 0},
+    {schemaVersion: 2, limit: -1},
+    {schemaVersion: 2, limit: 501},
+    {schemaVersion: 2, limit: 1.5},
+    {schemaVersion: 2, limit: "10"},
+    {schemaVersion: 2, cursor: ""},
+    {schemaVersion: 2, cursor: "not-valid-cursor"},
+    {schemaVersion: 2, cursor: Buffer.from(JSON.stringify({v: 1, afterWallId: "w0"})).toString("base64url")},
+    {schemaVersion: 2, cursor: Buffer.from(JSON.stringify({v: 2, afterWallId: "w0", extra: 1})).toString("base64url")},
+    {schemaVersion: 2, uid: "bob"},
+  ]) {
+    await assert.rejects(readCreatorStats("alice", bad, NOW), fails("invalid-argument"), JSON.stringify(bad));
+  }
 });

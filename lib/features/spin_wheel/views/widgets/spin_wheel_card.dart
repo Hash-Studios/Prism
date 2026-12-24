@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
@@ -32,7 +34,16 @@ class SpinWheelCard extends StatelessWidget {
       valueListenable: status ?? CoinsService.instance.spinWheelNotifier,
       builder: (BuildContext context, SpinWheelStatus status, Widget? _) {
         final List<WheelSegment> wheel = segments ?? CoinPolicy.spinWheel;
-        final VoidCallback open = onOpen ?? () => unawaited(showSpinWheel(context));
+        void open() {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'rewards_card', cta: 'spin_wheel')));
+          final VoidCallback? custom = onOpen;
+          if (custom != null) {
+            custom();
+          } else {
+            unawaited(showSpinWheel(context));
+          }
+        }
+
         final bool canSpin = status.canSpin;
         final String caption = !canSpin
             ? context.l10n.economyBackTomorrow

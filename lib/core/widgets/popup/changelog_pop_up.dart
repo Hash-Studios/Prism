@@ -1,7 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/utils/url_launcher_compat.dart';
@@ -27,13 +31,107 @@ class _ChangelogVersion {
 
 const String _changelogUrl = 'https://raw.githubusercontent.com/Hash-Studios/Prism/master/CHANGELOG.md';
 const String _changelogCacheKey = 'remote_changelog_markdown_cache';
+const String _changelogEtagKey = 'remote_changelog_etag';
+const String _changelogFetchedAtKey = 'remote_changelog_fetched_at_ms';
+const Duration _changelogCacheTtl = Duration(hours: 6);
+
+/// Fetches and caches `CHANGELOG.md` with a 6-hour TTL and `ETag` (`If-None-Match` -> `304`).
+class RemoteChangelogLoader {
+  RemoteChangelogLoader(this._settingsLocal, {http.Client? client, DateTime Function()? clock})
+    : _client = client,
+      _clock = clock ?? DateTime.now;
+
+  static const String cacheKey = _changelogCacheKey;
+  static const String etagKey = _changelogEtagKey;
+  static const String fetchedAtKey = _changelogFetchedAtKey;
+  static const Duration ttl = _changelogCacheTtl;
+
+  final SettingsLocalDataSource _settingsLocal;
+  final http.Client? _client;
+  final DateTime Function() _clock;
+
+  String? readCachedMarkdown() {
+    final String? cached = _settingsLocal.get<String?>(_changelogCacheKey);
+    return cached != null && cached.trim().isNotEmpty ? cached : null;
+  }
+
+  Future<String?> load({bool forceRefresh = false}) async {
+    final String? cached = readCachedMarkdown();
+    final bool hasUsableCache = cached != null && _parseChangelogMarkdown(cached).isNotEmpty;
+    final int? fetchedAtMs = _settingsLocal.get<int?>(_changelogFetchedAtKey);
+    final DateTime now = _clock();
+
+    if (!forceRefresh &&
+        hasUsableCache &&
+        fetchedAtMs != null &&
+        now.millisecondsSinceEpoch - fetchedAtMs < ttl.inMilliseconds) {
+      return cached;
+    }
+
+    final String? etag = _settingsLocal.get<String?>(_changelogEtagKey);
+    final Map<String, String> headers = <String, String>{
+      if (hasUsableCache && etag != null && etag.trim().isNotEmpty) 'If-None-Match': etag.trim(),
+    };
+
+    try {
+      final http.Client client = _client ?? PrismHttpClient.instance;
+      final http.Response response = await client
+          .get(Uri.parse(_changelogUrl), headers: headers.isEmpty ? null : headers)
+          .timeout(const Duration(seconds: 4));
+
+      if (response.statusCode == 304 && hasUsableCache) {
+        await _settingsLocal.set(_changelogFetchedAtKey, now.millisecondsSinceEpoch);
+        final String? nextEtag = _extractEtag(response.headers);
+        if (nextEtag != null) {
+          await _settingsLocal.set(_changelogEtagKey, nextEtag);
+        }
+        return cached;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300 || response.body.trim().isEmpty) {
+        return hasUsableCache ? cached : null;
+      }
+
+      final List<_ChangelogVersion> parsed = _parseChangelogMarkdown(response.body);
+      if (parsed.isEmpty) {
+        return hasUsableCache ? cached : null;
+      }
+
+      await _settingsLocal.set(_changelogCacheKey, response.body);
+      await _settingsLocal.set(_changelogFetchedAtKey, now.millisecondsSinceEpoch);
+      final String? nextEtag = _extractEtag(response.headers);
+      if (nextEtag != null) {
+        await _settingsLocal.set(_changelogEtagKey, nextEtag);
+      }
+      return response.body;
+    } catch (error, stackTrace) {
+      logger.w('Changelog fetch failed', error: error, stackTrace: stackTrace);
+      return hasUsableCache ? cached : null;
+    }
+  }
+
+  static String? _extractEtag(Map<String, String> headers) {
+    for (final MapEntry<String, String> entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'etag' && entry.value.trim().isNotEmpty) {
+        return entry.value.trim();
+      }
+    }
+    return null;
+  }
+}
 
 /// Opens the "What's new" sheet. [func] runs when the sheet closes.
 void showChangelog(BuildContext context, [VoidCallback? func]) {
   final AppLocalizations l10n = context.l10n;
   StartupModalSlot.markPromptShown();
+  final LifecycleDwellSession dwell = LifecycleDwellSession()
+    ..attach()
+    ..start();
+  bool fullLinkTapped = false;
+  BinaryResultValue? loadResult;
   showPrismSheet<void>(
     context,
+    routeName: 'changelog_sheet',
     useRootNavigator: true,
     builder: (sheetContext) => PrismSheetBody(
       title: l10n.corePopupWhatsNew,
@@ -43,12 +141,22 @@ void showChangelog(BuildContext context, [VoidCallback? func]) {
           label: l10n.coreSeeFullChangelog,
           variant: PrismButtonVariant.ghost,
           expand: true,
-          onPressed: () => openPrismLink(sheetContext, 'https://bit.ly/prismchanges'),
+          onPressed: () {
+            fullLinkTapped = true;
+            openPrismLink(sheetContext, 'https://bit.ly/prismchanges');
+          },
         ),
       ],
-      child: const _ChangelogList(),
+      child: _ChangelogList(onLoadResult: (BinaryResultValue result) => loadResult = result),
     ),
-  ).whenComplete(() => func?.call());
+  ).whenComplete(() {
+    final int durationMs = dwell.finish();
+    dwell.dispose();
+    unawaited(
+      analytics.track(ChangelogOpenedEvent(result: loadResult, fullLinkTapped: fullLinkTapped, durationMs: durationMs)),
+    );
+    func?.call();
+  });
 }
 
 _ChangeType _inferChangeType(String text) {
@@ -113,7 +221,9 @@ List<_ChangelogVersion> _parseChangelogMarkdown(String markdown) {
 }
 
 class _ChangelogList extends StatefulWidget {
-  const _ChangelogList();
+  const _ChangelogList({this.onLoadResult});
+
+  final ValueChanged<BinaryResultValue>? onLoadResult;
 
   @override
   State<_ChangelogList> createState() => _ChangelogListState();
@@ -121,6 +231,7 @@ class _ChangelogList extends StatefulWidget {
 
 class _ChangelogListState extends State<_ChangelogList> {
   final SettingsLocalDataSource _settingsLocal = getIt<SettingsLocalDataSource>();
+  late final RemoteChangelogLoader _loader = RemoteChangelogLoader(_settingsLocal);
   List<_ChangelogVersion> _items = const <_ChangelogVersion>[];
   bool _loading = true;
 
@@ -130,13 +241,13 @@ class _ChangelogListState extends State<_ChangelogList> {
     unawaited(_loadRemoteChangelog());
   }
 
-  Future<void> _loadRemoteChangelog() async {
+  Future<void> _loadRemoteChangelog({bool forceRefresh = false}) async {
     if (!_loading) {
       setState(() => _loading = true);
     }
-    final cached = _settingsLocal.get<String?>(_changelogCacheKey);
-    if (cached != null && cached.trim().isNotEmpty) {
-      final parsedCached = _parseChangelogMarkdown(cached);
+    final String? cached = _loader.readCachedMarkdown();
+    if (cached != null) {
+      final List<_ChangelogVersion> parsedCached = _parseChangelogMarkdown(cached);
       if (mounted && parsedCached.isNotEmpty) {
         setState(() {
           _items = parsedCached;
@@ -145,23 +256,20 @@ class _ChangelogListState extends State<_ChangelogList> {
     }
 
     try {
-      final response = await http.get(Uri.parse(_changelogUrl)).timeout(const Duration(seconds: 4));
-      if (response.statusCode < 200 || response.statusCode >= 300 || response.body.trim().isEmpty) {
+      final String? markdown = await _loader.load(forceRefresh: forceRefresh);
+      if (markdown == null) {
+        if (_items.isEmpty) widget.onLoadResult?.call(BinaryResultValue.failure);
         return;
       }
-      final parsed = _parseChangelogMarkdown(response.body);
-      if (parsed.isEmpty) {
+      final List<_ChangelogVersion> parsed = _parseChangelogMarkdown(markdown);
+      if (parsed.isEmpty || !mounted) {
+        if (_items.isEmpty) widget.onLoadResult?.call(BinaryResultValue.failure);
         return;
       }
-      await _settingsLocal.set(_changelogCacheKey, response.body);
-      if (!mounted) {
-        return;
-      }
+      widget.onLoadResult?.call(BinaryResultValue.success);
       setState(() {
         _items = parsed;
       });
-    } catch (error, stackTrace) {
-      logger.w('Changelog fetch failed', error: error, stackTrace: stackTrace);
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -179,7 +287,7 @@ class _ChangelogListState extends State<_ChangelogList> {
               title: context.l10n.coreCouldNotLoadChangelog,
               body: context.l10n.accountCheckConnectionTryAgain,
               actionLabel: context.l10n.coreRetry,
-              onAction: () => unawaited(_loadRemoteChangelog()),
+              onAction: () => unawaited(_loadRemoteChangelog(forceRefresh: true)),
               padding: const EdgeInsets.symmetric(vertical: PrismSpace.md),
             );
     }

@@ -64,7 +64,7 @@ void toastUnlockResult(BuildContext context, DropUnlockResult result) {
     case DropUnlockOutcome.notLive:
       toasts.error(l10n.economyDropOver);
     case DropUnlockOutcome.insufficient:
-      showCoinShortfall(context, message: l10n.economyNotEnoughCoins, source: 'drops');
+      showCoinShortfall(context, message: l10n.economyNotEnoughCoins, source: 'drops', cost: result.price);
     case DropUnlockOutcome.failed:
       toasts.error(l10n.economyDropUnlockFailed);
   }
@@ -75,6 +75,7 @@ Future<void> askToRenameDrop(BuildContext context, DropEntity drop) async {
   final DropsBloc bloc = context.read<DropsBloc>();
   final String? title = await showPrismSheet<String>(
     context,
+    routeName: 'drop_rename_sheet',
     builder: (_) => _RenameDropSheet(initial: drop.displayTitle(context.l10n)),
   );
   if (title == null || title.isEmpty) return;

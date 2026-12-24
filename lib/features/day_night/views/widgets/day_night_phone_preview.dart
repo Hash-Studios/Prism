@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/day_night/domain/entities/day_night_pair.dart';
@@ -131,7 +132,7 @@ class _WallScreen extends StatelessWidget {
         else
           ReadabilityFixedImage(
             key: const ValueKey<String>('day-night-fixed-wall'),
-            provider: CachedNetworkImageProvider(wall.thumbnailUrl),
+            provider: CachedNetworkImageProvider(wall.thumbnailUrl, cacheManager: PrismImageCache.instance),
             fixes: wall.fixes,
           ),
         Align(

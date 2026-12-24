@@ -13,6 +13,7 @@
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		22D28F7ADFF30AE628F367E5 /* PrismWidgetCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5582AD0CC007DF7E42C5C4F3 /* PrismWidgetCore.swift */; };
 		247AA6605A492FE9D33F4563 /* ReviewQueueLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78682323619092F262F63F1F /* ReviewQueueLiveActivity.swift */; };
+		25711A4F081F5FB1EB5F519B /* AdServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5C9AAA1AFE82CD3123009E47 /* AdServices.framework */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		33B8471D0232D1076D2037EE /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BEC6D556129DD921EECC2EB0 /* UIKit.framework */; };
 		3AF4C0821EECAF8B91C9CBDE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3989A2E1A49DA0972F2F073F /* Foundation.framework */; };
@@ -180,6 +181,7 @@
 		52958DD6875B7C58E1AE24B1 /* PushImage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushImage.swift; sourceTree = "<group>"; };
 		5582AD0CC007DF7E42C5C4F3 /* PrismWidgetCore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PrismWidgetCore.swift; sourceTree = "<group>"; };
 		5B930EBC7C844BB5EBE88886 /* GoogleService-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "Runner/GoogleService-Info.plist"; sourceTree = "<group>"; };
+		5C9AAA1AFE82CD3123009E47 /* AdServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AdServices.framework; path = System/Library/Frameworks/AdServices.framework; sourceTree = SDKROOT; };
 		5F30113EB2BBA328C8ABAB1A /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		69F98FAB8A6E03272F13AD94 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -283,6 +285,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				25711A4F081F5FB1EB5F519B /* AdServices.framework in Frameworks */,
 				C979720DC55F8C99FA40444A /* Pods_Runner.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -374,6 +377,7 @@
 				902DE74569C91B07ADA011DE /* Pods_RunnerTests.framework */,
 				E831E6028703278E1EA1EE72 /* iOS */,
 				402416D25FFBC0715F0FF6D0 /* WidgetKit.framework */,
+				5C9AAA1AFE82CD3123009E47 /* AdServices.framework */,
 				69F98FAB8A6E03272F13AD94 /* SwiftUI.framework */,
 				B27066127D3E6E886F45F476 /* ActivityKit.framework */,
 				BEC6D556129DD921EECC2EB0 /* UIKit.framework */,

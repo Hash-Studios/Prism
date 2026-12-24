@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "dataUsages": [
+    {
+      "category": "ADVERTISING_DATA",
+      "purposes": [
+        "ANALYTICS"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "ADVERTISING_DATA",
+      "purposes": [
+        "THIRD_PARTY_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "ADVERTISING_DATA",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
+    },
+    {
+      "category": "CRASH_DATA",
+      "purposes": [
+        "OTHER_PURPOSES"
+      ],
+      "dataProtections": [
+        "DATA_NOT_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "DEVICE_ID",
+      "purposes": [
+        "ANALYTICS"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "DEVICE_ID",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "DEVICE_ID",
+      "purposes": [
+        "DEVELOPERS_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "DEVICE_ID",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
+    },
+    {
+      "category": "EMAIL_ADDRESS",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "NAME",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "OTHER_USAGE_DATA",
+      "purposes": [
+        "ANALYTICS"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PERFORMANCE_DATA",
+      "purposes": [
+        "OTHER_PURPOSES"
+      ],
+      "dataProtections": [
+        "DATA_NOT_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PHOTOS_OR_VIDEOS",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PRODUCT_INTERACTION",
+      "purposes": [
+        "ANALYTICS"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PRODUCT_INTERACTION",
+      "purposes": [
+        "DEVELOPERS_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PRODUCT_INTERACTION",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
+    },
+    {
+      "category": "PURCHASE_HISTORY",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PURCHASE_HISTORY",
+      "purposes": [
+        "DEVELOPERS_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "PURCHASE_HISTORY",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
+    },
+    {
+      "category": "USER_ID",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "USER_ID",
+      "purposes": [
+        "PRODUCT_PERSONALIZATION"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "USER_ID",
+      "purposes": [
+        "DEVELOPERS_ADVERTISING"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
+      "category": "USER_ID",
+      "dataProtections": [
+        "DATA_USED_TO_TRACK_YOU"
+      ]
+    }
+  ]
+}

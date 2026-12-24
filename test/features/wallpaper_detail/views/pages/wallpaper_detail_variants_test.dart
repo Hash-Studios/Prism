@@ -390,7 +390,7 @@ void main() {
           states: states.stream,
         );
         states.add(_state(entity: _entity(_v1), variants: _group));
-        await tester.pump();
+        await tester.pump(Duration.zero);
 
         if (reduce) {
           expect(_keyed('prism:v1'), findsOneWidget);

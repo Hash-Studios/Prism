@@ -5,9 +5,11 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
@@ -15,10 +17,12 @@ import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/platform/wallpaper_set_feedback.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/ads/ads.dart';
+import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
@@ -45,13 +49,14 @@ class WallpaperFilterScreen extends StatefulWidget {
 
   /// Renders the export. Tests replace it.
   @visibleForTesting
-  static Future<Uint8List> Function(
+  static Future<EncodedImage> Function(
     String path, {
     required List<WallpaperFilter> stack,
     required WallpaperAdjustments adjustments,
     CropSpec? crop,
     double? previewPixelShortSide,
     double deviceLongSidePx,
+    bool lossless,
   })
   renderFile = renderEditedFile;
 
@@ -90,12 +95,30 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
 
   /// A Set with phone tap that came while the failed set was still being refunded. It runs when that action ends.
   VoidCallback? _pendingPhoneSet;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _applied = false;
+  String? _completedAction;
   bool _premiumFilterUnlockedForSession = false;
   double? _previewPixelsPerSourcePixel;
-  Future<Uint8List>? _pendingRender;
+  Future<EncodedImage>? _pendingRender;
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(
+      analytics.track(
+        WallpaperFilterSessionEvent(
+          durationMs: durationMs,
+          applied: _applied,
+          filterName: _editLabel.isEmpty ? null : _editLabel,
+          cancelled: !_applied,
+          cropped: _isCropped,
+          adjusted: !_adjustments.isNone,
+          action: _completedAction ?? 'abandon',
+        ),
+      ),
+    );
     _tabs.dispose();
     if (!_phoneSetInProgress) {
       for (final File file in _sharedFiles) {
@@ -113,6 +136,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   @override
   void initState() {
     super.initState();
+    _dwell.attach();
+    _dwell.start();
     unawaited(_readImageSize());
     unawaited(
       loadKernelEffects().then((available) {
@@ -245,9 +270,10 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     analytics.track(WallpaperCropAppliedEvent(preset: crop.preset, adjusted: crop.adjusted));
   }
 
-  /// Writes the edit to a PNG in a temporary folder of its own and returns it, or the source when nothing changed.
+  /// Writes the edit to a temporary folder of its own and returns the file, or the source when nothing changed.
+  /// A file the user keeps or shares is [lossless].
   /// Throws [EditExportTimedOut] when the render runs past [WallpaperFilterScreen.exportTimeLimit].
-  Future<File> saveFilteredImage() async {
+  Future<File> saveFilteredImage({required bool lossless}) async {
     final String sourcePath = widget.filePath;
     final int sourceGeneration = _sourceLoadGeneration;
     bool sourceIsCurrent() => mounted && sourceGeneration == _sourceLoadGeneration;
@@ -259,9 +285,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     if (stack.isEmpty && adjustments.isNone && (crop == null || crop.isIdentity)) {
       return File(widget.filePath);
     }
-    Future<Uint8List>? rendering = _pendingRender;
+    Future<EncodedImage>? rendering = _pendingRender;
     if (rendering == null) {
-      final Future<Uint8List> activeRender = WallpaperFilterScreen.renderFile(
+      final Future<EncodedImage> activeRender = WallpaperFilterScreen.renderFile(
         sourcePath,
         stack: stack,
         adjustments: adjustments,
@@ -270,6 +296,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
             ? null
             : math.min(crop.outputWidth, crop.outputHeight) * pixelsPerSourcePixel,
         deviceLongSidePx: screenPixels.longestSide,
+        lossless: lossless,
       );
       rendering = activeRender;
       _pendingRender = activeRender;
@@ -280,8 +307,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       );
     }
-    final Future<Uint8List> activeRender = rendering;
-    final Uint8List png = await withExportTimeLimit(activeRender, limit: WallpaperFilterScreen.exportTimeLimit);
+    final Future<EncodedImage> activeRender = rendering;
+    final EncodedImage encoded = await withExportTimeLimit(activeRender, limit: WallpaperFilterScreen.exportTimeLimit);
     if (!sourceIsCurrent()) {
       throw StateError('Wallpaper editor closed before export completed');
     }
@@ -295,9 +322,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       await exportDirectory.delete(recursive: true);
       throw StateError('Wallpaper editor closed before export completed');
     }
-    final File file = File('${exportDirectory.path}/edited.png');
+    final File file = File('${exportDirectory.path}/edited.${encoded.extension}');
     try {
-      await file.writeAsBytes(png);
+      await file.writeAsBytes(encoded.bytes);
     } catch (_) {
       await _deleteEditedFile(file);
       rethrow;
@@ -309,7 +336,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     return file;
   }
 
-  void _finishPendingRender(Future<Uint8List> rendering) {
+  void _finishPendingRender(Future<EncodedImage> rendering) {
     if (!identical(_pendingRender, rendering)) return;
     _pendingRender = null;
     if (mounted) setState(() {});
@@ -337,6 +364,25 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       choice.target,
       useSystemCropper: placed == null && choice.useSystemCropper,
       recordHistory: false,
+    );
+    // A cancelled set changed nothing.
+    if (!result.isFailure && !result.isSilent) {
+      _applied = true;
+      _completedAction = 'set';
+      _trackCropApplied();
+    }
+    unawaited(
+      analytics.track(
+        WallpaperFilterActionOutcomeEvent(
+          action: 'set',
+          result: result.isSilent
+              ? EventResultValue.cancelled
+              : result.isFailure
+              ? EventResultValue.failure
+              : EventResultValue.success,
+          reason: result.isFailure ? 'set_failed' : null,
+        ),
+      ),
     );
     if (mounted) {
       try {
@@ -439,16 +485,24 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   }
 
   Future<CoinGateChoice> _choosePremiumFilterAction(CoinGatePrompt prompt) async {
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
       title: context.l10n.wallpaperFilterNeedCoins,
       cost: CoinPolicy.premiumFilter,
+      action: CoinSpendAction.premiumFilter,
+      sourceTag: 'coins.filter.insufficient_balance_nudge',
+      onGetCoins: () => tappedGetCoins = true,
       message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
       options: [
         CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 
@@ -456,11 +510,13 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     if (!mounted || !app_state.prismUser.loggedIn) return false;
     final String owner = app_state.prismUser.id;
     final int sourceGeneration = _sourceLoadGeneration;
+    // The source can change while the save runs.
+    final String sourcePath = widget.filePath;
     final AppLocalizations l10n = context.l10n;
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: true);
       if (!mounted ||
           _sourceLoadGeneration != sourceGeneration ||
           !app_state.prismUser.loggedIn ||
@@ -470,9 +526,27 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       final request = SaveMediaRequest(link: imageFile.path, isLocalFile: true, kind: SaveMediaKind.wallpaper);
       final result = await PrismMediaHostApi().saveMedia(request);
       if (result.success) {
+        _applied = true;
+        _completedAction = 'download';
         try {
           _trackCropApplied();
-          analytics.track(DownloadWallpaperEvent(link: imageFile.path));
+          final DownloadedWallRef? resolvedWall = getIt.isRegistered<DownloadedWallIndex>()
+              ? getIt<DownloadedWallIndex>().resolve(sourcePath)
+              : null;
+          final String safeLink = resolvedWall != null ? 'edited:${resolvedWall.id}' : 'local_file';
+          analytics.track(
+            DownloadWallpaperEvent(
+              link: safeLink,
+              itemId: resolvedWall?.id,
+              provider: resolvedWall?.source.name,
+              sourceContext: 'wallpaper_filter',
+            ),
+          );
+          unawaited(
+            analytics.track(
+              const WallpaperFilterActionOutcomeEvent(action: 'download', result: EventResultValue.success),
+            ),
+          );
           toasts.success(wallpaperSavedMessage(l10n));
           if (mounted) unawaited(showIosSetWallpaperGuide(context));
         } catch (error) {
@@ -481,11 +555,38 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         return true;
       }
       if (isPhotosPermissionDenied(result.errorCode) && mounted) {
+        unawaited(
+          analytics.track(
+            const WallpaperFilterActionOutcomeEvent(
+              action: 'download',
+              result: EventResultValue.blocked,
+              reason: 'permission_denied',
+            ),
+          ),
+        );
         showPhotosPermissionDenied(context);
       } else {
+        unawaited(
+          analytics.track(
+            const WallpaperFilterActionOutcomeEvent(
+              action: 'download',
+              result: EventResultValue.failure,
+              reason: 'save_failed',
+            ),
+          ),
+        );
         toasts.error(l10n.wallpaperFilterSaveError);
       }
     } on PlatformException catch (e) {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(
+            action: 'download',
+            result: EventResultValue.failure,
+            reason: 'platform_error',
+          ),
+        ),
+      );
       if (e.code == 'channel-error') {
         logger.w('saveMedia channel unavailable (native side not registered)', error: e);
       } else {
@@ -493,8 +594,26 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       }
       toasts.error(l10n.wallpaperFilterSaveError);
     } on EditExportTimedOut {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(
+            action: 'download',
+            result: EventResultValue.failure,
+            reason: 'timed_out',
+          ),
+        ),
+      );
       toasts.error(l10n.wallpaperExportTimedOut);
     } catch (e) {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(
+            action: 'download',
+            result: EventResultValue.failure,
+            reason: 'error',
+          ),
+        ),
+      );
       logger.e('Unexpected saveMedia failure', error: e);
       toasts.error(l10n.wallpaperGenericError);
     } finally {
@@ -513,11 +632,21 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: false);
     } on EditExportTimedOut {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(action: 'set', result: EventResultValue.failure, reason: 'timed_out'),
+        ),
+      );
       toasts.error(l10n.wallpaperExportTimedOut);
       return false;
     } catch (e) {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(action: 'set', result: EventResultValue.failure, reason: 'error'),
+        ),
+      );
       logger.e('Unexpected filter render failure', error: e);
       toasts.error(l10n.wallpaperGenericError);
       return false;
@@ -548,7 +677,18 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           owner != app_state.prismUser.id) {
         return false;
       }
-      if (choice == null) return true;
+      if (choice == null) {
+        unawaited(
+          analytics.track(
+            const WallpaperFilterActionOutcomeEvent(
+              action: 'set',
+              result: EventResultValue.cancelled,
+              reason: 'user_cancelled',
+            ),
+          ),
+        );
+        return true;
+      }
       final WallpaperSetResult result = await _setWallpaper(path, choice);
       // The phone's own wallpaper screen needs the edit after this returns, so it stays until the editor closes.
       if (mounted &&
@@ -556,7 +696,6 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           _ownedExportDirectories.contains(imageFile.parent.path)) {
         _sharedFiles.add(imageFile);
       }
-      if (!result.isFailure) _trackCropApplied();
       if (result.isSuccess || result.isInfo) {
         if (mounted) Navigator.of(context).pop();
       }
@@ -629,7 +768,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     File? imageFile;
     try {
       toasts.success(l10n.wallpaperProcessing, haptic: false);
-      imageFile = await saveFilteredImage();
+      imageFile = await saveFilteredImage(lossless: true);
       if (!mounted ||
           _sourceLoadGeneration != sourceGeneration ||
           !app_state.prismUser.loggedIn ||
@@ -638,17 +777,48 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         return false;
       }
       if (_ownedExportDirectories.contains(imageFile.parent.path)) _sharedFiles.add(imageFile);
-      await WallpaperFilterScreen.share(
+      final ShareResult shareResult = await WallpaperFilterScreen.share(
         ShareParams(
           files: <XFile>[XFile(imageFile.path, mimeType: imageFile.path == sourcePath ? 'image/*' : 'image/png')],
           sharePositionOrigin: origin.isEmpty ? const Rect.fromLTWH(1, 1, 1, 1) : origin,
         ),
       );
+      if (shareResult.status == ShareResultStatus.dismissed) {
+        unawaited(
+          analytics.track(
+            const WallpaperFilterActionOutcomeEvent(
+              action: 'share',
+              result: EventResultValue.cancelled,
+              reason: 'user_cancelled',
+            ),
+          ),
+        );
+        return true;
+      }
+      _applied = true;
+      _completedAction = 'share';
       _trackCropApplied();
+      unawaited(
+        analytics.track(const WallpaperFilterActionOutcomeEvent(action: 'share', result: EventResultValue.success)),
+      );
       return true;
     } on EditExportTimedOut {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(
+            action: 'share',
+            result: EventResultValue.failure,
+            reason: 'timed_out',
+          ),
+        ),
+      );
       toasts.error(l10n.wallpaperExportTimedOut);
     } catch (error, stackTrace) {
+      unawaited(
+        analytics.track(
+          const WallpaperFilterActionOutcomeEvent(action: 'share', result: EventResultValue.failure, reason: 'error'),
+        ),
+      );
       logger.e('Could not share the edited wallpaper', error: error, stackTrace: stackTrace);
       toasts.error(l10n.wallpaperGenericError);
     }

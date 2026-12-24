@@ -3,6 +3,7 @@ import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
 import {grantXp, loadEconomy, xpReceipt} from "./economy";
+import {placeIo} from "./place";
 import {inventoryOwned, rankRewardsFor} from "./rankRewards";
 
 const USERS = "usersv2";
@@ -31,6 +32,7 @@ export const BADGES: readonly BadgeDef[] = [
   {id: "art_curator", name: "Art Curator", description: "Favourite 50 wallpapers", coins: 0, xp: 0},
   {id: "social_butterfly", name: "Social Butterfly", description: "Follow 10 creators", coins: 0, xp: 0},
   {id: "profile_complete", name: "Profile Complete", description: "Add a photo, username, bio and a link", coins: 0, xp: 0},
+  {id: "pixel_artist", name: "Pixel Artist", description: "Place a pixel on Prism Place", coins: 0, xp: 0},
 ];
 
 export interface BadgeFacts {
@@ -41,6 +43,7 @@ export interface BadgeFacts {
   favourites: number;
   following: number;
   profileComplete: boolean;
+  placePixels: number;
 }
 
 /** Badge ids the facts qualify for. Pure, so every threshold is unit-tested. */
@@ -55,6 +58,7 @@ export function evaluateBadges(f: BadgeFacts): string[] {
     art_curator: f.favourites >= 50,
     social_butterfly: f.following >= 10,
     profile_complete: f.profileComplete,
+    pixel_artist: f.placePixels >= 1,
   };
   return BADGES.filter((b) => checks[b.id]).map((b) => b.id);
 }
@@ -99,18 +103,25 @@ async function countSettledAiSpends(uid: string, nowMs: number): Promise<number>
   return settledCount(times, nowMs);
 }
 
+/** Place is behind a Remote Config flag; with it off nobody can have placed, so skip the lookup. */
+async function countPlacePixels(uid: string): Promise<number> {
+  if (!(await placeIo.enabled())) return 0;
+  return countUpTo(db.collection("placeUsers").where("uid", "==", uid), 1);
+}
+
 async function gatherFacts(
   uid: string, data: admin.firestore.DocumentData, owned: Set<string>, nowMs: number, email: string,
 ): Promise<BadgeFacts> {
   const need = (...ids: string[]) => ids.some((id) => !owned.has(id));
   const state = data.coinState && typeof data.coinState === "object" ? data.coinState : {};
   const streakBest = Math.max(int(state.streakBest, 0), int(state.streakCount, 0));
-  const [approvedWalls, aiSpends, favourites, createdMs] = await Promise.all([
+  const [approvedWalls, aiSpends, favourites, createdMs, placePixels] = await Promise.all([
     need("creator") && email ?
       countUpTo(db.collection("walls").where("email", "==", email).where("review", "==", true), 1) : 0,
     need("ai_artist") ? countSettledAiSpends(uid, nowMs) : 0,
     need("collector", "art_curator") ? countUpTo(db.collection(`${USERS}/${uid}/images`), 50) : 0,
     need("prism_veteran") && streakBest >= 7 ? badgeIo.accountCreatedMs(uid) : nowMs,
+    need("pixel_artist") ? countPlacePixels(uid) : 0,
   ]);
   return {
     streakBest,
@@ -120,6 +131,7 @@ async function gatherFacts(
     favourites,
     following: Array.isArray(data.following) ? data.following.length : 0,
     profileComplete: isProfileComplete(data),
+    placePixels,
   };
 }
 

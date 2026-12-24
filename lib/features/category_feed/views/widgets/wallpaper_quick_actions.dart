@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -34,6 +37,7 @@ class WallpaperQuickActionRegion extends StatelessWidget {
     this.readIsPinned,
     this.onTogglePin,
     this.variants,
+    this.surface,
   });
 
   final FeedItemEntity item;
@@ -44,13 +48,31 @@ class WallpaperQuickActionRegion extends StatelessWidget {
 
   /// Read when the menu opens: whether the wall is pinned, or null to hide Pin.
   final bool? Function()? readIsPinned;
-  final VoidCallback? onTogglePin;
+
+  /// Pins or unpins the wall. Completes with null when the user did not go through with it.
+  final Future<FavouritePinOutcome?> Function()? onTogglePin;
 
   /// The colour variants of this wall, for the one-tap light and dark pair.
   final VariantGroup? variants;
 
+  /// Optional analytics surface override; defaults to enclosing [WallpaperImpression.surface] or source-derived surface.
+  final AnalyticsSurfaceValue? surface;
+
+  AnalyticsSurfaceValue _resolveSurface(BuildContext context) {
+    final AnalyticsSurfaceValue? explicit = surface;
+    if (explicit != null) return explicit;
+    final WallpaperImpression? impression = context.findAncestorWidgetOfExactType<WallpaperImpression>();
+    if (impression != null) return impression.surface;
+    return switch (item.source) {
+      WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
+      WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
+      _ => AnalyticsSurfaceValue.homeWallpaperGrid,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final AnalyticsSurfaceValue resolvedSurface = _resolveSurface(context);
     return WallpaperHoldRegion(
       identity: (item.source, item.id, item.thumbnailUrl),
       favouriteLabel: context.l10n.wallpaperFavourite,
@@ -73,11 +95,33 @@ class WallpaperQuickActionRegion extends StatelessWidget {
             fallbackUrl: item.source == WallpaperSource.prism ? null : item.fullUrl,
             borderRadius: PrismWallGrid.tileRadius,
           ),
+      onOpened: (actionCount) => unawaited(
+        analytics.track(
+          QuickActionMenuOpenedEvent(
+            itemId: item.id,
+            provider: item.source.name,
+            surface: resolvedSurface,
+            actionCount: actionCount,
+          ),
+        ),
+      ),
+      onCancelled: () => unawaited(
+        analytics.track(
+          QuickActionSelectedEvent(
+            action: 'none',
+            itemId: item.id,
+            provider: item.source.name,
+            surface: resolvedSurface,
+            result: QuickActionResultValue.cancelled,
+          ),
+        ),
+      ),
       onAction: (action) => unawaited(
         _dispatch(
           context,
           item,
           action,
+          surface: resolvedSurface,
           onShowLessLikeThis: onShowLessLikeThis,
           onResetOriginal: onResetOriginal,
           onTogglePin: onTogglePin,
@@ -93,46 +137,91 @@ Future<void> _dispatch(
   BuildContext context,
   FeedItemEntity item,
   WallpaperQuickAction action, {
+  required AnalyticsSurfaceValue surface,
   VoidCallback? onShowLessLikeThis,
   VoidCallback? onResetOriginal,
-  VoidCallback? onTogglePin,
+  Future<FavouritePinOutcome?> Function()? onTogglePin,
   VariantGroup? variants,
 }) async {
-  if (!await requireSignedInAction(context) || !context.mounted) return;
-  switch (action) {
-    case WallpaperQuickAction.favourite:
-      final bool saved = getIt<FavoritesLocalDataSource>().isWallFavourite(
-        app_state.prismUser.id,
-        favouriteKey(item.source, item.id),
-      );
-      await _toggleFavourite(context, item, favourite: !saved);
-    case WallpaperQuickAction.share:
+  if (!await requireSignedInAction(context)) {
+    if (!app_state.prismUser.loggedIn) {
       unawaited(
-        copyWallpaperLink(
-          item.id,
-          item.source,
-          item.fullUrl,
-          item.thumbnailUrl,
-          title: wallpaperPreviewTitle(context.l10n, item),
-          core: item.wallpaperCore,
-          context: context,
-          l10n: context.l10n,
+        analytics.track(
+          QuickActionSelectedEvent(
+            action: action.name,
+            itemId: item.id,
+            provider: item.source.name,
+            surface: surface,
+            result: QuickActionResultValue.authRequired,
+          ),
         ),
       );
-    case WallpaperQuickAction.showLess:
-      onShowLessLikeThis?.call();
-    case WallpaperQuickAction.resetOriginal:
-      onResetOriginal?.call();
-    case WallpaperQuickAction.saveToFolder:
-      await showFolderSheet(context, FavouriteWallEntity.fromFeedItem(item));
-    case WallpaperQuickAction.pin:
-      onTogglePin?.call();
-    case WallpaperQuickAction.dayNight:
-      await showDayNightPickSheet(context, item: item, variants: variants);
+    }
+    return;
   }
+  if (!context.mounted) return;
+  QuickActionResultValue result = QuickActionResultValue.done;
+  QuickActionResultValue resultOf(bool succeeded) =>
+      succeeded ? QuickActionResultValue.done : QuickActionResultValue.failed;
+  try {
+    switch (action) {
+      case WallpaperQuickAction.favourite:
+        final bool saved = getIt<FavoritesLocalDataSource>().isWallFavourite(
+          app_state.prismUser.id,
+          favouriteKey(item.source, item.id),
+        );
+        result = resultOf(await _toggleFavourite(context, item, favourite: !saved));
+      case WallpaperQuickAction.share:
+        result = resultOf(
+          await copyWallpaperLink(
+            item.id,
+            item.source,
+            item.fullUrl,
+            item.thumbnailUrl,
+            title: wallpaperPreviewTitle(context.l10n, item),
+            core: item.wallpaperCore,
+            context: context,
+            l10n: context.l10n,
+          ),
+        );
+      case WallpaperQuickAction.showLess:
+        onShowLessLikeThis?.call();
+      case WallpaperQuickAction.resetOriginal:
+        onResetOriginal?.call();
+      case WallpaperQuickAction.saveToFolder:
+        result = switch (await showFolderSheet(context, FavouriteWallEntity.fromFeedItem(item))) {
+          true => QuickActionResultValue.done,
+          false => QuickActionResultValue.failed,
+          null => QuickActionResultValue.cancelled,
+        };
+      case WallpaperQuickAction.pin:
+        result = switch (await onTogglePin?.call()) {
+          FavouritePinOutcome.done => QuickActionResultValue.done,
+          FavouritePinOutcome.limit || FavouritePinOutcome.failed => QuickActionResultValue.failed,
+          null => QuickActionResultValue.cancelled,
+        };
+      case WallpaperQuickAction.dayNight:
+        final bool picked = await showDayNightPickSheet(context, item: item, variants: variants);
+        if (!picked) result = QuickActionResultValue.cancelled;
+    }
+  } catch (error, stackTrace) {
+    result = QuickActionResultValue.failed;
+    logger.w('Quick action ${action.name} failed', error: error, stackTrace: stackTrace);
+  }
+  unawaited(
+    analytics.track(
+      QuickActionSelectedEvent(
+        action: action.name,
+        itemId: item.id,
+        provider: item.source.name,
+        surface: surface,
+        result: result,
+      ),
+    ),
+  );
 }
 
-Future<void> _toggleFavourite(BuildContext context, FeedItemEntity item, {required bool favourite}) async {
+Future<bool> _toggleFavourite(BuildContext context, FeedItemEntity item, {required bool favourite}) async {
   final AppLocalizations l10n = context.l10n;
   bool success = false;
   try {
@@ -158,4 +247,5 @@ Future<void> _toggleFavourite(BuildContext context, FeedItemEntity item, {requir
   } else {
     toasts.error(l10n.coreCouldNotUpdateFavourites);
   }
+  return success;
 }

@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
@@ -221,6 +222,7 @@ class _ResultImage extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: CachedNetworkImage(
         imageUrl: imageUrl,
+        cacheManager: PrismFullImageCache.instance,
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,

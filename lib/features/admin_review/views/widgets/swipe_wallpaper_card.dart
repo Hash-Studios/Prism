@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/utils/localized_relative_time.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
@@ -101,9 +102,10 @@ class SwipeWallpaperCard extends StatelessWidget {
     this.liveData,
   });
 
-  factory SwipeWallpaperCard.fromDocument(FirestoreDocument wall, {bool isTopCard = true}) {
+  factory SwipeWallpaperCard.fromDocument(FirestoreDocument wall, {Key? key, bool isTopCard = true}) {
     final DateTime? uploadedAt = wall.createdAt;
     return SwipeWallpaperCard(
+      key: key,
       imageUrl: wall.wallpaperThumb.isNotEmpty ? wall.wallpaperThumb : wall.wallpaperUrl,
       title: wall.data()['title']?.toString() ?? '',
       category: wall.data()['category']?.toString() ?? '',
@@ -129,7 +131,10 @@ class SwipeWallpaperCard extends StatelessWidget {
 
     final Widget poster = CachedNetworkImage(
       imageUrl: imageUrl,
+      cacheManager: PrismImageCache.instance,
       fit: BoxFit.cover,
+      fadeInDuration: PrismDurations.fast,
+      fadeOutDuration: PrismDurations.fast,
       placeholder: (context, url) => const PrismSkeleton(child: PrismBone(height: double.infinity, radius: 0)),
       errorWidget: (context, url, error) => ColoredBox(
         color: cs.surfaceContainerHighest,

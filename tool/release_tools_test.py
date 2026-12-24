@@ -51,7 +51,7 @@ class ReleaseFixture:
                     'CAPTURE': str(self.work / 'argv.json'),
                     'PAYLOAD': str(self.work / 'doppler.json')}
         for key in list(self.env):
-            if key.startswith('SENTRY_') or key == 'IOS_GOOGLE_SERVICE_INFO_PLIST':
+            if key.startswith(('SENTRY_', 'PRISM_META_')) or key == 'IOS_GOOGLE_SERVICE_INFO_PLIST':
                 self.env.pop(key)
         self.values = {'GH_USERNAME': 'owner', 'R2_PREVIEW_BASE_URL': 'https://images.example.com',
                        'GH_TOKEN': 'server-github', 'SENTRY_AUTH_TOKEN': 'server-sentry',
@@ -72,6 +72,7 @@ if sys.argv[1:2] == ['config']:
     sys.exit(0)
 pathlib.Path(os.environ['CAPTURE']).write_text(json.dumps(sys.argv[1:]))
 pathlib.Path(os.environ['CAPTURE'] + '.env').write_text(os.environ.get('PRISM_ADMOB_IOS_APP_ID', ''))
+pathlib.Path(os.environ['CAPTURE'] + '.meta').write_text(json.dumps({k: v for k, v in os.environ.items() if k.startswith('PRISM_META_')}))
 sys.exit(int(os.environ.get('FLUTTER_EXIT', '0')))
 ''')
 
@@ -125,6 +126,55 @@ class ReleaseToolsTest(ReleaseFixture, unittest.TestCase):
         self.assertEqual(Path(self.env['CAPTURE'] + '.env').read_text(), IOS_ADMOB_APP)
         self.assertIn('--dart-define=ADMOB_IOS_REWARDED_AD_UNIT_ID=' + IOS_ADMOB_UNIT,
                       json.loads(Path(self.env['CAPTURE']).read_text()))
+
+    def test_meta_native_config_is_exported_to_native_builds_and_kept_out_of_defines(self):
+        self.values.update(META_APP_ID='1234567890', META_CLIENT_TOKEN='fixture-client-token')
+        self.write_payload()
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(Path(self.env['CAPTURE'] + '.meta').read_text()), {
+            'PRISM_META_APP_ID': '1234567890', 'PRISM_META_CLIENT_TOKEN': 'fixture-client-token'})
+        argv = Path(self.env['CAPTURE']).read_text()
+        self.assertIn('--dart-define=META_APP_ID=1234567890', argv)
+        self.assertIn('--dart-define=META_NATIVE_CONFIGURED=true', argv)
+        self.assertNotIn('fixture-client-token', argv)
+        self.assertNotIn('fixture-client-token', result.stdout + result.stderr)
+
+        # META_APP_ID alone (Instagram Stories sharing) must not tell Dart that the Meta SDK can start.
+        self.values.update(META_CLIENT_TOKEN='')
+        self.write_payload()
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = Path(self.env['CAPTURE']).read_text()
+        self.assertIn('--dart-define=META_APP_ID=1234567890', argv)
+        self.assertNotIn('META_NATIVE_CONFIGURED', argv)
+
+        self.values.update(META_APP_ID='', META_CLIENT_TOKEN='')
+        self.write_payload()
+        self.env['PRISM_META_APP_ID'] = '42'
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(Path(self.env['CAPTURE'] + '.meta').read_text()), {'PRISM_META_APP_ID': '42'})
+        self.assertNotIn('META_NATIVE_CONFIGURED', Path(self.env['CAPTURE']).read_text())
+
+        # QA: placeholder values kept in the shell count as native config.
+        self.env['PRISM_META_CLIENT_TOKEN'] = 'qa-client-token'
+        result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = Path(self.env['CAPTURE']).read_text()
+        self.assertIn('--dart-define=META_NATIVE_CONFIGURED=true', argv)
+        self.assertNotIn('qa-client-token', argv)
+        self.env.pop('PRISM_META_APP_ID')
+        self.env.pop('PRISM_META_CLIENT_TOKEN')
+
+        Path(self.env['CAPTURE']).unlink()
+        for value in ('$(SRCROOT)', 'line\nbreak'):
+            with self.subTest(value=value):
+                self.values['META_CLIENT_TOKEN'] = value
+                self.write_payload()
+                result = self.run_tool('python3', str(RUNNER), '--', 'flutter', 'build', 'apk')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(Path(self.env['CAPTURE']).exists())
 
     def test_native_release_guard_checks_encoded_defines(self):
         guard = ROOT / 'tool/check_ios_admob.py'
@@ -357,6 +407,88 @@ pathlib.Path(os.environ['CAPTURE']).write_text(os.environ['SENTRY_PROJECT'])
                 result = self.run_tool('bash', str(ROOT / 'tool/sentry_upload.sh'))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(Path(self.env['CAPTURE']).read_text(), expected)
+
+
+class FunctionsEnvTest(ReleaseFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        (self.work / 'functions').mkdir()
+        self.out = self.work / 'functions/.env'
+
+    def make(self, target, *args):
+        return self.run_tool('make', '-s', '-f', str(ROOT / 'Makefile'), target, *args)
+
+    def assert_production_default(self):
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=false\n')
+
+    def test_production_default_is_sandbox_off(self):
+        self.assert_production_default()
+
+    def test_inherited_environment_cannot_turn_it_on(self):
+        self.env.update(COIN_PACKS_ALLOW_SANDBOX='true', MAKEFLAGS='-e')
+        self.assert_production_default()
+
+    def test_sandbox_proof_deploy_can_turn_it_on(self):
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=', 'COIN_PACKS_ALLOW_SANDBOX=true')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.out.read_text(), 'COIN_PACKS_ALLOW_SANDBOX=true\n')
+
+    def test_any_other_value_stops_before_writing(self):
+        for value in ('yes', '"true"', '', 'True'):
+            with self.subTest(value=value):
+                result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=', f'COIN_PACKS_ALLOW_SANDBOX={value}')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.out.exists())
+
+    def test_sandbox_proof_file_is_overwritten_by_normal_release(self):
+        self.out.write_text('COIN_PACKS_ALLOW_SANDBOX=true\n')
+        self.env['FUNCTIONS_ENV_FILE'] = str(self.work / 'alternate')
+        self.assert_production_default()
+
+    def test_missing_doppler_value_keeps_existing_env(self):
+        self.executable('doppler', '#!/bin/sh\nexit 0\n')
+        self.out.write_text('GH_USERNAME=previous\n')
+        result = self.make('functions-env', 'FUNCTIONS_ENV_KEYS=GH_USERNAME')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.out.read_text(), 'GH_USERNAME=previous\n')
+        self.assertEqual(list(self.out.parent.iterdir()), [self.out])
+
+    def test_failed_doppler_read_keeps_diagnostics_private(self):
+        self.env['DOPPLER_FAIL'] = '23'
+        for target in ('functions-env', 'functions-secrets-sync'):
+            result = self.make(target, 'FUNCTIONS_ENV_KEYS=GH_USERNAME', 'FUNCTIONS_SECRETS=REVENUECAT_WEBHOOK_AUTH')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('untrusted credential output', result.stdout + result.stderr)
+
+    def test_secret_sync_uses_stdin_and_does_not_repeat_cli_diagnostics(self):
+        self.executable('doppler', '#!/bin/sh\nprintf %s fixture-input\n')
+        self.executable('firebase', """#!/usr/bin/env python3
+import os, sys
+if sys.stdin.read() != 'fixture-input' or '--data-file=-' not in sys.argv or 'fixture-input' in sys.argv:
+    sys.exit(19)
+if os.environ.get('FAIL_SYNC'):
+    sys.stderr.write('fixture-input')
+    sys.exit(23)
+""")
+        for fail in ('', '1'):
+            self.env['FAIL_SYNC'] = fail
+            result = self.make('functions-secrets-sync', 'FUNCTIONS_SECRETS=REVENUECAT_WEBHOOK_AUTH')
+            self.assertEqual(result.returncode == 0, not fail)
+            self.assertNotIn('fixture-input', result.stdout + result.stderr)
+
+    def test_secrets_print_lists_names_without_downloading_values(self):
+        self.executable('doppler', """#!/bin/sh
+case " $* " in
+  *' --only-names '*) echo EXAMPLE_KEY ;;
+  *) printf 'EXAMPLE_KEY="line one\\nprivate fixture line"\\n' ;;
+esac
+""")
+        result = self.make('secrets-print')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('EXAMPLE_KEY', result.stdout)
+        self.assertNotIn('private fixture line', result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

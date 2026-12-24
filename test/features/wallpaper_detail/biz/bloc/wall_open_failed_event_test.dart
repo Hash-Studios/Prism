@@ -98,7 +98,7 @@ void main() {
       firestoreDocumentId: documentId,
     );
 
-    final WallpaperDetailState state = await load(
+    await load(
       const LoadFromEntity(
         entity: PrismFeedItem(id: documentId, wallpaper: wall),
         origin: (entry: WallOpenEntryValue.home, homeTab: HomeFeedChip.latest),
@@ -106,7 +106,7 @@ void main() {
     );
     await settle();
 
-    expect(state, isA<WallpaperDetailError>());
+    expect(bloc.state, isA<WallpaperDetailError>());
     final List<WallOpenFailedEvent> failures = openFailures();
     expect(failures, hasLength(1));
     final WallOpenFailedEvent failure = failures.single;

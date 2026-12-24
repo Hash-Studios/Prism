@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
+import '../../support/wait_for_real_io.dart';
 
 const String _channelPrefix = 'dev.flutter.pigeon.Prism.PrismMediaHostApi';
 const String _tag = 'wallpaper';
@@ -166,7 +167,13 @@ void main() {
     );
     AnalyticsRuntime.reset();
     await getIt.reset();
-    directory.deleteSync(recursive: true);
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    try {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows may briefly hold a FileImage decode handle on temp directories.
+    }
   });
 
   Future<Rect> pumpSource(WidgetTester tester, Widget source) async {
@@ -243,8 +250,11 @@ void main() {
         routerConfig: router.config(),
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await waitForRealIo(
+      tester,
+      () => find.byType(Hero).evaluate().isNotEmpty,
+      reason: 'downloads grid to finish async file stat',
+    );
     final Finder sourceHero = find.byType(Hero);
     expect(sourceHero, findsOneWidget);
     final Hero hero = tester.widget<Hero>(sourceHero);

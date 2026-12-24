@@ -31,7 +31,6 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/contrast.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
-import 'package:async_wallpaper/async_wallpaper.dart' as aw;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 
@@ -341,7 +340,7 @@ class SetWallpaperFlow {
   /// True when the device can set [target]. If the plugin cannot answer, the answer is yes and the apply reports any error.
   static Future<bool> supportsTarget(WallpaperTarget target) async {
     try {
-      return isWallpaperTargetSupported(await aw.AsyncWallpaper.getCapabilities(), target);
+      return isWallpaperTargetSupported(await WallpaperService.getCapabilities(), target);
     } catch (error, stackTrace) {
       logger.w('SetWallpaperFlow: could not read capabilities', error: error, stackTrace: stackTrace);
       return true;
@@ -488,10 +487,12 @@ class SetWallpaperFlow {
       unawaited(placed.discard());
     }
     if (result.isSuccess && wallpaperId != null && wallpaperSource == WallpaperSource.prism) {
-      await OriginalAccessService.instance.complete(
-        owner: owner,
-        wallpaperId: wallpaperId,
-        action: OriginalAccessAction.set,
+      unawaited(
+        OriginalAccessService.instance
+            .complete(owner: owner, wallpaperId: wallpaperId, action: OriginalAccessAction.set)
+            .catchError((Object error, StackTrace stackTrace) {
+              logger.w('SetWallpaperFlow: could not complete original access', error: error, stackTrace: stackTrace);
+            }),
       );
     }
     return result;
@@ -622,23 +623,28 @@ class SetWallpaperFlow {
     WallpaperSetResult? lock;
     try {
       final grants = await OriginalAccessService.instance.resolvePair(protectedAssets, maxCoins: maxCoins);
-      var homeUrl =
-          authorizedHomeUrl ??
-          grants[wallpaperId] ??
-          await OriginalAccessService.instance.resolve(
-            url: url,
-            wallpaperId: wallpaperId,
-            wallpaperSource: wallpaperSource,
-            action: OriginalAccessAction.set,
-          );
-      final lockUrl =
-          grants[pick.candidate.wallpaperId] ??
-          await OriginalAccessService.instance.resolve(
-            url: pick.candidate.fullUrl,
-            wallpaperId: pick.candidate.wallpaperId,
-            wallpaperSource: pick.candidate.wallpaperSource,
-            action: OriginalAccessAction.set,
-          );
+      final String? grantedHomeUrl = authorizedHomeUrl ?? grants[wallpaperId];
+      final String? grantedLockUrl = grants[pick.candidate.wallpaperId];
+      final List<String> resolvedUrls = await Future.wait<String>(<Future<String>>[
+        grantedHomeUrl != null
+            ? Future<String>.value(grantedHomeUrl)
+            : OriginalAccessService.instance.resolve(
+                url: url,
+                wallpaperId: wallpaperId,
+                wallpaperSource: wallpaperSource,
+                action: OriginalAccessAction.set,
+              ),
+        grantedLockUrl != null
+            ? Future<String>.value(grantedLockUrl)
+            : OriginalAccessService.instance.resolve(
+                url: pick.candidate.fullUrl,
+                wallpaperId: pick.candidate.wallpaperId,
+                wallpaperSource: pick.candidate.wallpaperSource,
+                action: OriginalAccessAction.set,
+              ),
+      ]);
+      var homeUrl = resolvedUrls[0];
+      final String lockUrl = resolvedUrls[1];
       if (!_isSignedInOwner(owner)) {
         return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       }
@@ -659,18 +665,27 @@ class SetWallpaperFlow {
         homeUrl = prepared;
       }
       if (!_isSignedInOwner(owner)) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
-      final homeFile = homeDone == null
-          ? await WallpaperService.resolveToLocalFile(
-              homeUrl,
-              wallpaperId: wallpaperId,
-              wallpaperSource: wallpaperSource,
-            )
-          : null;
-      final lockFile = await WallpaperService.resolveToLocalFile(
-        lockUrl,
-        wallpaperId: pick.candidate.wallpaperId,
-        wallpaperSource: pick.candidate.wallpaperSource,
-      );
+      final File? homeFile;
+      final File lockFile;
+      if (homeDone == null) {
+        final List<File> pairFiles = await Future.wait<File>(<Future<File>>[
+          WallpaperService.resolveToLocalFile(homeUrl, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource),
+          WallpaperService.resolveToLocalFile(
+            lockUrl,
+            wallpaperId: pick.candidate.wallpaperId,
+            wallpaperSource: pick.candidate.wallpaperSource,
+          ),
+        ]);
+        homeFile = pairFiles[0];
+        lockFile = pairFiles[1];
+      } else {
+        homeFile = null;
+        lockFile = await WallpaperService.resolveToLocalFile(
+          lockUrl,
+          wallpaperId: pick.candidate.wallpaperId,
+          wallpaperSource: pick.candidate.wallpaperSource,
+        );
+      }
       if (!_isSignedInOwner(owner)) {
         return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       }
@@ -714,17 +729,30 @@ class SetWallpaperFlow {
     }
     final WallpaperSetResult combined = _combinePair(home, lock, l10n: l10n);
     if (home.isSuccess && lock?.isSuccess == true && protectedAssets.isNotEmpty) {
-      await OriginalAccessService.instance.completePair(protectedAssets, owner: owner);
+      unawaited(
+        OriginalAccessService.instance.completePair(protectedAssets, owner: owner).catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          logger.w('SetWallpaperFlow: could not complete pair original access', error: error, stackTrace: stackTrace);
+        }),
+      );
     }
     if (home.isSuccess &&
         lock?.isSuccess == true &&
         authorizedHomeUrl != null &&
         wallpaperId != null &&
         OriginalAccessService.requiresGrant(url, wallpaperId, wallpaperSource)) {
-      await OriginalAccessService.instance.complete(
-        owner: owner,
-        wallpaperId: wallpaperId,
-        action: OriginalAccessAction.set,
+      unawaited(
+        OriginalAccessService.instance
+            .complete(owner: owner, wallpaperId: wallpaperId, action: OriginalAccessAction.set)
+            .catchError((Object error, StackTrace stackTrace) {
+              logger.w(
+                'SetWallpaperFlow: could not complete home original access',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
       );
     }
     _trackPair(entryPoint, pick, combined);

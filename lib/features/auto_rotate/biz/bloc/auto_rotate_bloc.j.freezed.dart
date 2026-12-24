@@ -179,13 +179,13 @@ return proLapseAcknowledged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)?  started,TResult Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult Function( List<String> favouriteUrls)?  favouritesChanged,TResult Function( bool enabled)?  toggled,TResult Function( int minutes)?  intervalChanged,TResult Function( WallpaperTarget target)?  targetChanged,TResult Function( bool shuffle)?  shuffleChanged,TResult Function( AutoRotateSource source)?  sourceChanged,TResult Function( String category)?  categoryChanged,TResult Function( String folderId,  String name,  bool enable)?  folderChosen,TResult Function( String folderId,  String? name)?  folderChanged,TResult Function()?  folderSettled,TResult Function()?  folderStopAcknowledged,TResult Function( bool chargingOnly)?  chargingOnlyChanged,TResult Function()?  rotateNowPressed,TResult Function()?  favouritesSettled,TResult Function()?  statusRefreshed,TResult Function()?  batteryTipDismissed,TResult Function()?  proLapseAcknowledged,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)?  started,TResult Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult Function( List<String> favouriteUrls)?  favouritesChanged,TResult Function( bool enabled,  AutomationDisableReasonValue? disableReason)?  toggled,TResult Function( int minutes)?  intervalChanged,TResult Function( WallpaperTarget target)?  targetChanged,TResult Function( bool shuffle)?  shuffleChanged,TResult Function( AutoRotateSource source)?  sourceChanged,TResult Function( String category)?  categoryChanged,TResult Function( String folderId,  String name,  bool enable)?  folderChosen,TResult Function( String folderId,  String? name)?  folderChanged,TResult Function()?  folderSettled,TResult Function()?  folderStopAcknowledged,TResult Function( bool chargingOnly)?  chargingOnlyChanged,TResult Function()?  rotateNowPressed,TResult Function()?  favouritesSettled,TResult Function()?  statusRefreshed,TResult Function()?  batteryTipDismissed,TResult Function()?  proLapseAcknowledged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.favouriteUrls,_that.isPro,_that.passUntil);case _EntitlementChanged() when entitlementChanged != null:
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _FavouritesChanged() when favouritesChanged != null:
 return favouritesChanged(_that.favouriteUrls);case _Toggled() when toggled != null:
-return toggled(_that.enabled);case _IntervalChanged() when intervalChanged != null:
+return toggled(_that.enabled,_that.disableReason);case _IntervalChanged() when intervalChanged != null:
 return intervalChanged(_that.minutes);case _TargetChanged() when targetChanged != null:
 return targetChanged(_that.target);case _ShuffleChanged() when shuffleChanged != null:
 return shuffleChanged(_that.shuffle);case _SourceChanged() when sourceChanged != null:
@@ -218,13 +218,13 @@ return proLapseAcknowledged();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)  started,required TResult Function( bool isPro,  String userId,  DateTime? passUntil)  entitlementChanged,required TResult Function( List<String> favouriteUrls)  favouritesChanged,required TResult Function( bool enabled)  toggled,required TResult Function( int minutes)  intervalChanged,required TResult Function( WallpaperTarget target)  targetChanged,required TResult Function( bool shuffle)  shuffleChanged,required TResult Function( AutoRotateSource source)  sourceChanged,required TResult Function( String category)  categoryChanged,required TResult Function( String folderId,  String name,  bool enable)  folderChosen,required TResult Function( String folderId,  String? name)  folderChanged,required TResult Function()  folderSettled,required TResult Function()  folderStopAcknowledged,required TResult Function( bool chargingOnly)  chargingOnlyChanged,required TResult Function()  rotateNowPressed,required TResult Function()  favouritesSettled,required TResult Function()  statusRefreshed,required TResult Function()  batteryTipDismissed,required TResult Function()  proLapseAcknowledged,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)  started,required TResult Function( bool isPro,  String userId,  DateTime? passUntil)  entitlementChanged,required TResult Function( List<String> favouriteUrls)  favouritesChanged,required TResult Function( bool enabled,  AutomationDisableReasonValue? disableReason)  toggled,required TResult Function( int minutes)  intervalChanged,required TResult Function( WallpaperTarget target)  targetChanged,required TResult Function( bool shuffle)  shuffleChanged,required TResult Function( AutoRotateSource source)  sourceChanged,required TResult Function( String category)  categoryChanged,required TResult Function( String folderId,  String name,  bool enable)  folderChosen,required TResult Function( String folderId,  String? name)  folderChanged,required TResult Function()  folderSettled,required TResult Function()  folderStopAcknowledged,required TResult Function( bool chargingOnly)  chargingOnlyChanged,required TResult Function()  rotateNowPressed,required TResult Function()  favouritesSettled,required TResult Function()  statusRefreshed,required TResult Function()  batteryTipDismissed,required TResult Function()  proLapseAcknowledged,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started(_that.favouriteUrls,_that.isPro,_that.passUntil);case _EntitlementChanged():
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _FavouritesChanged():
 return favouritesChanged(_that.favouriteUrls);case _Toggled():
-return toggled(_that.enabled);case _IntervalChanged():
+return toggled(_that.enabled,_that.disableReason);case _IntervalChanged():
 return intervalChanged(_that.minutes);case _TargetChanged():
 return targetChanged(_that.target);case _ShuffleChanged():
 return shuffleChanged(_that.shuffle);case _SourceChanged():
@@ -256,13 +256,13 @@ return proLapseAcknowledged();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)?  started,TResult? Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult? Function( List<String> favouriteUrls)?  favouritesChanged,TResult? Function( bool enabled)?  toggled,TResult? Function( int minutes)?  intervalChanged,TResult? Function( WallpaperTarget target)?  targetChanged,TResult? Function( bool shuffle)?  shuffleChanged,TResult? Function( AutoRotateSource source)?  sourceChanged,TResult? Function( String category)?  categoryChanged,TResult? Function( String folderId,  String name,  bool enable)?  folderChosen,TResult? Function( String folderId,  String? name)?  folderChanged,TResult? Function()?  folderSettled,TResult? Function()?  folderStopAcknowledged,TResult? Function( bool chargingOnly)?  chargingOnlyChanged,TResult? Function()?  rotateNowPressed,TResult? Function()?  favouritesSettled,TResult? Function()?  statusRefreshed,TResult? Function()?  batteryTipDismissed,TResult? Function()?  proLapseAcknowledged,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<String> favouriteUrls,  bool isPro,  DateTime? passUntil)?  started,TResult? Function( bool isPro,  String userId,  DateTime? passUntil)?  entitlementChanged,TResult? Function( List<String> favouriteUrls)?  favouritesChanged,TResult? Function( bool enabled,  AutomationDisableReasonValue? disableReason)?  toggled,TResult? Function( int minutes)?  intervalChanged,TResult? Function( WallpaperTarget target)?  targetChanged,TResult? Function( bool shuffle)?  shuffleChanged,TResult? Function( AutoRotateSource source)?  sourceChanged,TResult? Function( String category)?  categoryChanged,TResult? Function( String folderId,  String name,  bool enable)?  folderChosen,TResult? Function( String folderId,  String? name)?  folderChanged,TResult? Function()?  folderSettled,TResult? Function()?  folderStopAcknowledged,TResult? Function( bool chargingOnly)?  chargingOnlyChanged,TResult? Function()?  rotateNowPressed,TResult? Function()?  favouritesSettled,TResult? Function()?  statusRefreshed,TResult? Function()?  batteryTipDismissed,TResult? Function()?  proLapseAcknowledged,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started(_that.favouriteUrls,_that.isPro,_that.passUntil);case _EntitlementChanged() when entitlementChanged != null:
 return entitlementChanged(_that.isPro,_that.userId,_that.passUntil);case _FavouritesChanged() when favouritesChanged != null:
 return favouritesChanged(_that.favouriteUrls);case _Toggled() when toggled != null:
-return toggled(_that.enabled);case _IntervalChanged() when intervalChanged != null:
+return toggled(_that.enabled,_that.disableReason);case _IntervalChanged() when intervalChanged != null:
 return intervalChanged(_that.minutes);case _TargetChanged() when targetChanged != null:
 return targetChanged(_that.target);case _ShuffleChanged() when shuffleChanged != null:
 return shuffleChanged(_that.shuffle);case _SourceChanged() when sourceChanged != null:
@@ -525,10 +525,11 @@ as List<String>,
 
 
 class _Toggled with DiagnosticableTreeMixin implements AutoRotateEvent {
-  const _Toggled(this.enabled);
+  const _Toggled(this.enabled, {this.disableReason});
   
 
  final  bool enabled;
+ final  AutomationDisableReasonValue? disableReason;
 
 /// Create a copy of AutoRotateEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -541,21 +542,21 @@ _$ToggledCopyWith<_Toggled> get copyWith => __$ToggledCopyWithImpl<_Toggled>(thi
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   properties
     ..add(DiagnosticsProperty('type', 'AutoRotateEvent.toggled'))
-    ..add(DiagnosticsProperty('enabled', enabled));
+    ..add(DiagnosticsProperty('enabled', enabled))..add(DiagnosticsProperty('disableReason', disableReason));
 }
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Toggled&&(identical(other.enabled, enabled) || other.enabled == enabled));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Toggled&&(identical(other.enabled, enabled) || other.enabled == enabled)&&(identical(other.disableReason, disableReason) || other.disableReason == disableReason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,enabled);
+int get hashCode => Object.hash(runtimeType,enabled,disableReason);
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'AutoRotateEvent.toggled(enabled: $enabled)';
+  return 'AutoRotateEvent.toggled(enabled: $enabled, disableReason: $disableReason)';
 }
 
 
@@ -566,7 +567,7 @@ abstract mixin class _$ToggledCopyWith<$Res> implements $AutoRotateEventCopyWith
   factory _$ToggledCopyWith(_Toggled value, $Res Function(_Toggled) _then) = __$ToggledCopyWithImpl;
 @useResult
 $Res call({
- bool enabled
+ bool enabled, AutomationDisableReasonValue? disableReason
 });
 
 
@@ -583,10 +584,11 @@ class __$ToggledCopyWithImpl<$Res>
 
 /// Create a copy of AutoRotateEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? enabled = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? enabled = null,Object? disableReason = freezed,}) {
   return _then(_Toggled(
 null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,disableReason: freezed == disableReason ? _self.disableReason : disableReason // ignore: cast_nullable_to_non_nullable
+as AutomationDisableReasonValue?,
   ));
 }
 

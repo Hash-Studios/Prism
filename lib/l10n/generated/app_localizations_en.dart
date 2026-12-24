@@ -14,6 +14,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get economyAd => 'Ad';
 
   @override
+  String get economyBadgePixelArtist => 'Pixel Artist';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Place a pixel on Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -90,6 +96,158 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'Unable to update the pin. Check your connection and try again.';
+
+  @override
+  String get hintPrismPlace => 'Tap to add your pixel to this week\'s shared canvas.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place is a wallpaper now';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors people drew it one pixel at a time. Find your pixels.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'Draw with everyone, one pixel at a time. On Monday it becomes a wallpaper.';
+
+  @override
+  String get placePlacePixel => 'Place pixel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Next pixel in $time';
+  }
+
+  @override
+  String get placePickPixel => 'Tap the canvas to pick a pixel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Colour $index';
+  }
+
+  @override
+  String get placeCanvasSemantics => 'Shared pixel canvas. Pinch to zoom, drag to move, tap to pick a pixel.';
+
+  @override
+  String get placeSignInToDraw => 'Sign in to place pixels';
+
+  @override
+  String get placeRefusedCooldown => 'Wait for the timer to end, then place your next pixel.';
+
+  @override
+  String get placeRefusedTooNew => 'New accounts can place pixels after one day.';
+
+  @override
+  String get placeRefusedBanned => 'You can\'t place pixels on Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'This canvas is closed.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place is off right now.';
+
+  @override
+  String get placeRefusedGuest => 'Sign in with a verified account to place pixels.';
+
+  @override
+  String get placeFailed => 'Couldn\'t place your pixel. Check your connection and try again.';
+
+  @override
+  String get placeUnconfirmed => 'Couldn\'t confirm your pixel. Check the canvas.';
+
+  @override
+  String get placeLoadFailed => 'Couldn\'t load Prism Place';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Ends in $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'This week\'s Prism Place';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributorsString people placed $placementsString pixels',
+      one: '1 person placed $placementsString pixels',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Find my pixels';
+
+  @override
+  String get placeShowAll => 'Show all pixels';
+
+  @override
+  String get placeNoneOfMine => 'None of your pixels are in the final wall.';
+
+  @override
+  String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString of your pixels are in the wall',
+      one: '1 of your pixels is in the wall',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Report this canvas';
+
+  @override
+  String get placeRollbackTitle => 'Roll back an area';
+
+  @override
+  String get placeRollbackBody => 'Puts the pixels in the selected area back to how they were.';
+
+  @override
+  String get placeRollbackSelect => 'Drag on the canvas to select an area';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: '$hours hours ago', one: '1 hour ago');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Roll back';
+
+  @override
+  String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rolled back $countString pixels',
+      one: 'Rolled back 1 pixel',
+      zero: 'No pixels changed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'Couldn\'t roll back this area. Try again.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -2033,6 +2191,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminTelemetryCopied => 'Copied to clipboard. Paste elsewhere to analyze.';
+
+  @override
+  String get adminTelemetryDisabledRelease => 'Telemetry disabled in release builds';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'Firestore telemetry recording is off in release builds. Use a debug or profile build to inspect live logs.';
 
   @override
   String get adminTelemetryReadError => 'Could not read telemetry';
@@ -15595,6 +15760,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readabilityApplyFailed => 'Couldn\'t apply the fix. Try again.';
+
+  @override
+  String get homeFitTitle => 'Fits your Home Screen';
+
+  @override
+  String get homeFitIntro =>
+      'Pick a screenshot of your Home Screen. Prism finds your icons and widgets, then shows walls whose busy parts land in the empty spaces first.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Your screenshot stays on this phone. Prism keeps only a small grid of where your icons are, and never uploads it.';
+
+  @override
+  String get homeFitPick => 'Pick screenshot';
+
+  @override
+  String get homeFitPickAgain => 'Pick another';
+
+  @override
+  String get homeFitFixHint => 'Tap a square to fix it: empty, icon or widget.';
+
+  @override
+  String get homeFitSave => 'Save';
+
+  @override
+  String get homeFitSaved => 'Home Screen saved';
+
+  @override
+  String get homeFitForget => 'Forget my Home Screen';
+
+  @override
+  String get homeFitReadError => 'Couldn\'t read that image. Try another screenshot.';
+
+  @override
+  String get homeFitSort => 'Fits my Home Screen';
+
+  @override
+  String get homeFitSortSubtitle => 'Walls that suit your icons come first';
+
+  @override
+  String get homeFitSetUp => 'Set up your Home Screen';
+
+  @override
+  String get homeFitChange => 'Change your Home Screen';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score% fit';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'How well this wall suits your Home Screen icons';
+
+  @override
+  String get homeFitMyIcons => 'My icons';
+
+  @override
+  String get homeFitCellEmpty => 'Empty';
+
+  @override
+  String get homeFitCellIcon => 'Icon';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Row $row, column $column: $kind';
+  }
 
   @override
   String get settingsReadabilityTipsTitle => 'Readability tips';

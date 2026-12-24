@@ -10,8 +10,5 @@ The skills use five canonical triage roles. This table maps each role to the lab
 | `ready-for-human` | `ready-for-human`    | Requires human implementation            |
 | `wontfix`         | `wontfix`            | Will not be actioned                     |
 
-When a skill names a role (for example "apply the AFK-ready triage label"), use the label string from this table.
-
-Of these, only `wontfix` exists on `Hash-Studios/Prism` today. Create the others the first time `/triage` applies them (`gh label create <name>`). The repo also has older labels (`bug`, `enhancement/new feature`, `feature_request`, `UI/UX`, `question`, `duplicate`, `invalid`); read them as type hints, not triage states.
-
-Edit the right-hand column to match the labels you use.
+- On `Hash-Studios/Prism`, `needs-info` does not exist yet. Create it the first time `/triage` applies it (`gh label create needs-info`). `needs-repro` also exists.
+- Older labels (`bug`, `enhancement/new feature`, `feature_request`, `UI/UX`, `question`, `duplicate`, `invalid`) are type hints, not triage states.

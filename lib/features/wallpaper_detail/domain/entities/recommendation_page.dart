@@ -10,7 +10,13 @@ sealed class RecommendationCursor extends Equatable {
 }
 
 final class PrismRecommendationCursor extends RecommendationCursor {
-  const PrismRecommendationCursor(this.documentId, {this.wrapped = false, this.visitedDocumentIds = const {}});
+  const PrismRecommendationCursor(
+    this.documentId, {
+    this.wrapped = false,
+    this.visitedDocumentIds = const {},
+    this.hasCreatedAt = false,
+    this.createdAt,
+  });
 
   /// Null starts from the newest wall.
   final String? documentId;
@@ -18,8 +24,16 @@ final class PrismRecommendationCursor extends RecommendationCursor {
   /// True once the older walls ran out and the feed went back to the newest ones.
   final bool wrapped;
   final Set<String> visitedDocumentIds;
+
+  /// Whether [createdAt] holds the raw Firestore `createdAt` ordering value of [documentId]
+  /// (which may itself be null or a legacy string), letting the next page skip `getById`.
+  final bool hasCreatedAt;
+
+  /// Raw Firestore `createdAt` ordering value of [documentId] when [hasCreatedAt] is true.
+  final Object? createdAt;
+
   @override
-  List<Object?> get props => [documentId, wrapped, visitedDocumentIds];
+  List<Object?> get props => [documentId, wrapped, visitedDocumentIds, hasCreatedAt, createdAt];
 }
 
 final class ExternalRecommendationCursor extends RecommendationCursor {

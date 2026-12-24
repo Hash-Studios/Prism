@@ -159,7 +159,8 @@ enum ShareActionValue {
   fit,
   upload,
   save,
-  failed;
+  failed,
+  dismissed;
 
   String get wireValue => _snakeCase(name);
 }
@@ -241,7 +242,11 @@ enum SettingValue {
   aiWallpapers,
   sketchyWallpapers,
   recommendationsNotifications,
-  haptics;
+  haptics,
+  shakeToReport,
+  showTips,
+  followingRow,
+  matchSystemAccent;
 
   String get wireValue => _snakeCase(name);
 }
@@ -288,7 +293,8 @@ enum AnalyticsActionValue {
   homeChipSelected,
   carouselItemOpened,
   tileOpened,
-  seeMoreTapped;
+  seeMoreTapped,
+  settingsOpened;
 
   String get wireValue => _snakeCase(name);
 }
@@ -360,7 +366,8 @@ enum LaunchStateValue {
 
 enum ShareChannelValue {
   shareSheet,
-  link;
+  link,
+  copyLink;
 
   String get wireValue => _snakeCase(name);
 }
@@ -436,7 +443,9 @@ enum NotificationPreferenceValue {
   recommendations,
   streakReminders,
   folders,
-  topics;
+  topics,
+  wotd,
+  drops;
 
   String get wireValue => _snakeCase(name);
 }
@@ -497,7 +506,13 @@ enum AnalyticsSurfaceValue {
   homeLatestGrid,
   homeFollowingGrid,
   homePopularGrid,
-  favouriteWallsGrid;
+  favouriteWallsGrid,
+  homeTrendingGrid,
+  moodScreen,
+  galleryScreen,
+  editorsChoiceScreen,
+  wotdArchivePage,
+  publicFolder;
 
   String get wireValue => _snakeCase(name);
 }
@@ -507,7 +522,14 @@ enum ScrollListNameValue {
   wallhavenGrid,
   pexelsGrid,
   collectionsViewGrid,
-  favouriteWallsGrid;
+  favouriteWallsGrid,
+  homeFeedGrid,
+  trendingGrid,
+  moodGrid,
+  galleryGrid,
+  editorsChoiceGrid,
+  wotdArchiveGrid,
+  searchResultsGrid;
 
   String get wireValue => _snakeCase(name);
 }
@@ -543,7 +565,9 @@ enum PushKindValue {
   campaign,
   rejection,
   winBack,
-  drop;
+  drop,
+  general,
+  feature;
 
   String get wireValue => _snakeCase(name);
 }
@@ -681,6 +705,255 @@ enum WallOpenErrorValue {
   cache,
   validation,
   unknown;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionLaunchTypeValue {
+  cold,
+  warm,
+  resumeRotated;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionEntrySourceValue {
+  launcher,
+  push,
+  deepLink,
+  widget,
+  shareIn,
+  quickAction;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionExitReasonValue {
+  background,
+  detached,
+  idleRotated;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum ScreenExitActionValue {
+  push,
+  pop,
+  replace,
+  remove,
+  background,
+  tabSwitch;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AccountDeleteFailReasonValue {
+  wrongAccount,
+  requiresRecentLogin,
+  error;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SignInPromptResultValue {
+  signedIn,
+  dismissed,
+  cancelled,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SessionEndedActionValue {
+  reSignIn,
+  continueGuest,
+  dismissed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TrialTimelineActionValue {
+  continueTrial,
+  seeAllPlans,
+  closed,
+  purchaseCancelled,
+  paymentPending,
+  error;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum ManageSubscriptionResultValue {
+  opened,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum CoinGateChoiceValue {
+  spend,
+  watchAd,
+  upgrade,
+  getCoins,
+  dismissed,
+  cancel,
+  proceed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum StoreUpdatePromptActionValue {
+  update,
+  dismissed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum OtaSkipReasonValue {
+  lowDataMode;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum OnboardingStepActionValue {
+  next,
+  skip,
+  back,
+  complete;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum RemoteConfigStatusValue {
+  fresh,
+  fetched,
+  timeout,
+  fetchFailed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum QuickActionResultValue {
+  done,
+  cancelled,
+  authRequired,
+  failed;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TopicFollowSourceValue {
+  topicPage,
+  settingsSheet,
+  followingRow;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum TopicFollowOutcomeValue {
+  limit,
+  failed,
+  signInCancelled;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SearchSuggestionKindValue {
+  recent,
+  tag,
+  color,
+  depth,
+  spatial,
+  live;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum SwipeDirectionValue {
+  next,
+  prev;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum WallpaperPositionResultValue {
+  applied,
+  cancelled,
+  reset,
+  failed,
+  systemEditor;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AutomationDisableReasonValue {
+  userToggled,
+  proLapsed,
+  publishFailed,
+  accountChanged,
+  folderDeleted,
+  folderEmpty,
+  startFailed,
+  tooFewWalls,
+  unsafeSource,
+  workerError,
+  modeConflict;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum AutomationEntitlementValue {
+  pro,
+  coinPass7d;
+
+  String get wireValue => this == coinPass7d ? 'coin_pass_7d' : _snakeCase(name);
+}
+
+enum AutoRotatePassActionKindValue {
+  gateShown,
+  passTapped,
+  proTapped,
+  passPurchased,
+  passShortfall,
+  passFailed,
+  signInPrompted;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum WatchSetStepValue {
+  pick,
+  set,
+  guide;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum PremiumCtaValue {
+  upgrade,
+  restore,
+  terms,
+  privacy,
+  manage,
+  startTrial,
+  seeAllPlans,
+  close;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum GetCoinsChoiceValue {
+  watchAd,
+  buyCoins,
+  dismiss;
+
+  String get wireValue => _snakeCase(name);
+}
+
+enum RedownloadChoiceValue {
+  open,
+  again,
+  dismiss;
 
   String get wireValue => _snakeCase(name);
 }

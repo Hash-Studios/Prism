@@ -13,7 +13,7 @@ abstract class DayNightEvent with _$DayNightEvent {
       _VariantsPicked;
   const factory DayNightEvent.timesChanged({required DayTime dayStart, required DayTime nightStart}) = _TimesChanged;
   const factory DayNightEvent.targetChanged(WallpaperTarget target) = _TargetChanged;
-  const factory DayNightEvent.toggled(bool enabled) = _Toggled;
+  const factory DayNightEvent.toggled(bool enabled, {AutomationDisableReasonValue? disableReason}) = _Toggled;
   const factory DayNightEvent.retryPressed() = _RetryPressed;
   const factory DayNightEvent.proLapseAcknowledged() = _ProLapseAcknowledged;
 }

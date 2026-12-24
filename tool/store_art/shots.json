@@ -1,0 +1,27 @@
+{
+  "sets": {
+    "app-store-iphone": { "size": [1320, 2868], "device": "iphone" },
+    "app-store-ipad": { "size": [2064, 2752], "device": "ipad" },
+    "play-phone": { "size": [1080, 1920], "device": "android" },
+    "play-feature": { "size": [1024, 500], "device": "feature" }
+  },
+  "shots": [
+    { "id": "hero", "bg": "hero", "bgCrop": { "iphone": [20, 380, 1280, 1580], "ipad": [490, 300, 1090, 1560] } },
+    { "id": "ai", "bg": "blur" },
+    { "id": "feed", "bg": "blur" },
+    { "id": "preview", "bg": "blur", "sets": ["app-store-iphone", "app-store-ipad"] },
+    { "id": "color", "bg": "blur" },
+    { "id": "collections", "bg": "blur" },
+    { "id": "daily", "bg": "blur" },
+    { "id": "creators", "bg": "blur", "sets": ["app-store-iphone", "play-phone"] }
+  ],
+  "feature": {
+    "art": [
+      { "shot": "feed", "crop": [48, 1700, 600, 900] },
+      { "shot": "ai", "crop": [73, 1773, 570, 1000] },
+      { "shot": "hero", "crop": [60, 400, 1200, 1460] },
+      { "shot": "color", "crop": [673, 752, 600, 1186] },
+      { "shot": "daily", "crop": [673, 505, 600, 1245] }
+    ]
+  }
+}

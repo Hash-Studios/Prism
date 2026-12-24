@@ -148,11 +148,11 @@ class _ExperimentalInlineAdState extends State<ExperimentalInlineAd> with Widget
     _bucket = bucket;
     _version = config.version;
     Future<void> loaded(Ad ad) async {
-      if (!mounted || generation != _generation || !_active || !await service.permits(widget.format, active: true)) {
-        ad.dispose();
-        return;
-      }
-      if (!mounted || generation != _generation || !_active) {
+      if (!mounted ||
+          generation != _generation ||
+          !_active ||
+          AdConsent.instance.privacyOptionsOpen ||
+          !service.config.enabled(widget.format)) {
         ad.dispose();
         return;
       }

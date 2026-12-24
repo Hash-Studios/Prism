@@ -31,6 +31,14 @@ class CompositeAnalyticsProvider implements AnalyticsProvider {
   }
 
   @override
+  Future<void> setUserPropertyOnce({required String name, String? value}) {
+    return _fanOut(
+      (AnalyticsProvider provider) => provider.setUserPropertyOnce(name: name, value: value),
+      operation: 'setUserPropertyOnce',
+    );
+  }
+
+  @override
   Future<void> logScreenView({
     required String screenName,
     String? screenClass,

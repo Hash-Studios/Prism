@@ -14,6 +14,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyAd => 'Anuncio';
 
   @override
+  String get economyBadgePixelArtist => 'Artista de píxeles';
+
+  @override
+  String get economyBadgePixelArtistDescription => 'Coloca un píxel en Prism Place';
+
+  @override
   String economyWatchAdForCoins(int reward) {
     final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String rewardString = rewardNumberFormat.format(reward);
@@ -91,6 +97,159 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get favouritePinFailed => 'No se pudo actualizar el fijado. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get hintPrismPlace => 'Toca para añadir tu píxel al lienzo compartido de esta semana.';
+
+  @override
+  String get notifPushPlaceWallReadyTitle => 'Prism Place ya es un fondo de pantalla';
+
+  @override
+  String notifPushPlaceWallReadyBody(int contributors) {
+    return '$contributors personas lo dibujaron un píxel a la vez. Encuentra tus píxeles.';
+  }
+
+  @override
+  String get placeTitle => 'Prism Place';
+
+  @override
+  String get placeHomeSubtitle => 'Dibuja con todos, un píxel a la vez. El lunes se convierte en un fondo de pantalla.';
+
+  @override
+  String get placePlacePixel => 'Colocar píxel';
+
+  @override
+  String placeNextPixelIn(String time) {
+    return 'Siguiente píxel en $time';
+  }
+
+  @override
+  String get placePickPixel => 'Toca el lienzo para elegir un píxel';
+
+  @override
+  String placeColourSemantics(int index) {
+    return 'Color $index';
+  }
+
+  @override
+  String get placeCanvasSemantics =>
+      'Lienzo de píxeles compartido. Pellizca para hacer zoom, arrastra para mover y toca para elegir un píxel.';
+
+  @override
+  String get placeSignInToDraw => 'Inicia sesión para colocar píxeles';
+
+  @override
+  String get placeRefusedCooldown => 'Espera a que termine el temporizador y luego coloca tu siguiente píxel.';
+
+  @override
+  String get placeRefusedTooNew => 'Las cuentas nuevas pueden colocar píxeles después de un día.';
+
+  @override
+  String get placeRefusedBanned => 'No puedes colocar píxeles en Prism Place.';
+
+  @override
+  String get placeRefusedClosed => 'Este lienzo está cerrado.';
+
+  @override
+  String get placeRefusedDisabled => 'Prism Place está desactivado ahora mismo.';
+
+  @override
+  String get placeRefusedGuest => 'Inicia sesión con una cuenta verificada para colocar píxeles.';
+
+  @override
+  String get placeFailed => 'No se pudo colocar tu píxel. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get placeUnconfirmed => 'No se pudo confirmar tu píxel. Revisa el lienzo.';
+
+  @override
+  String get placeLoadFailed => 'No se pudo cargar Prism Place';
+
+  @override
+  String placeEndsIn(String time) {
+    return 'Termina en $time';
+  }
+
+  @override
+  String get placeFinalTitle => 'El Prism Place de esta semana';
+
+  @override
+  String placeCredits(int contributors, int placements) {
+    final intl.NumberFormat contributorsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String contributorsString = contributorsNumberFormat.format(contributors);
+    final intl.NumberFormat placementsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String placementsString = placementsNumberFormat.format(placements);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      contributors,
+      locale: localeName,
+      other: '$contributorsString personas colocaron $placementsString píxeles',
+      one: '1 persona colocó $placementsString píxeles',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeFindMine => 'Encontrar mis píxeles';
+
+  @override
+  String get placeShowAll => 'Mostrar todos los píxeles';
+
+  @override
+  String get placeNoneOfMine => 'Ninguno de tus píxeles está en el fondo final.';
+
+  @override
+  String placeMineCount(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de tus píxeles están en el fondo',
+      one: '1 de tus píxeles está en el fondo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeReport => 'Denunciar este lienzo';
+
+  @override
+  String get placeRollbackTitle => 'Revertir un área';
+
+  @override
+  String get placeRollbackBody => 'Devuelve los píxeles del área seleccionada a como estaban.';
+
+  @override
+  String get placeRollbackSelect => 'Arrastra en el lienzo para seleccionar un área';
+
+  @override
+  String placeRollbackHoursAgo(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(hours, locale: localeName, other: 'Hace $hours horas', one: 'Hace 1 hora');
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackAction => 'Revertir';
+
+  @override
+  String placeRollbackDone(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Se revirtieron $countString píxeles',
+      one: 'Se revirtió 1 píxel',
+      zero: 'No se cambió ningún píxel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get placeRollbackFailed => 'No se pudo revertir esta área. Inténtalo de nuevo.';
 
   @override
   String wallpaperFavouriteSearchCountHint(int count) {
@@ -2049,6 +2208,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get adminTelemetryCopied => 'Copiado al portapapeles. Pégalo en otro lugar para analizarlo.';
+
+  @override
+  String get adminTelemetryDisabledRelease => 'Telemetría desactivada en compilaciones de producción';
+
+  @override
+  String get adminTelemetryDisabledReleaseBody =>
+      'El registro de telemetría de Firestore está desactivado en compilaciones de producción. Usa una compilación de depuración o perfil para ver registros en vivo.';
 
   @override
   String get adminTelemetryReadError => 'No se pudo leer la telemetría';
@@ -15803,6 +15969,75 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get readabilityApplyFailed => 'No se pudo aplicar la corrección. Inténtalo de nuevo.';
+
+  @override
+  String get homeFitTitle => 'Se adapta a tu pantalla de inicio';
+
+  @override
+  String get homeFitIntro =>
+      'Elige una captura de tu pantalla de inicio. Prism encuentra tus iconos y widgets y primero muestra los fondos cuyas zonas cargadas caen en los espacios vacíos.';
+
+  @override
+  String get homeFitPrivacy =>
+      'Tu captura se queda en este teléfono. Prism guarda solo una cuadrícula pequeña con la posición de tus iconos y nunca la sube.';
+
+  @override
+  String get homeFitPick => 'Elegir captura';
+
+  @override
+  String get homeFitPickAgain => 'Elegir otra';
+
+  @override
+  String get homeFitFixHint => 'Toca un cuadro para corregirlo: vacío, icono o widget.';
+
+  @override
+  String get homeFitSave => 'Guardar';
+
+  @override
+  String get homeFitSaved => 'Pantalla de inicio guardada';
+
+  @override
+  String get homeFitForget => 'Olvidar mi pantalla de inicio';
+
+  @override
+  String get homeFitReadError => 'No se pudo leer esa imagen. Prueba con otra captura.';
+
+  @override
+  String get homeFitSort => 'Se adapta a mi pantalla de inicio';
+
+  @override
+  String get homeFitSortSubtitle => 'Los fondos que encajan con tus iconos aparecen primero';
+
+  @override
+  String get homeFitSetUp => 'Configura tu pantalla de inicio';
+
+  @override
+  String get homeFitChange => 'Cambia tu pantalla de inicio';
+
+  @override
+  String homeFitBadge(int score) {
+    return '$score % compatible';
+  }
+
+  @override
+  String get homeFitBadgeTooltip => 'Qué tan bien este fondo encaja con los iconos de tu pantalla de inicio';
+
+  @override
+  String get homeFitMyIcons => 'Mis iconos';
+
+  @override
+  String get homeFitCellEmpty => 'Vacío';
+
+  @override
+  String get homeFitCellIcon => 'Icono';
+
+  @override
+  String get homeFitCellWidget => 'Widget';
+
+  @override
+  String homeFitCellLabel(int row, int column, String kind) {
+    return 'Fila $row, columna $column: $kind';
+  }
 
   @override
   String get settingsReadabilityTipsTitle => 'Consejos de legibilidad';

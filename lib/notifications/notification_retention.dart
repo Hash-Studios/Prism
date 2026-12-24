@@ -14,7 +14,7 @@ const List<String> notificationScoreboardKinds = <String>[
   'drop',
 ];
 
-const Duration appOpenStampDebounce = Duration(minutes: 15);
+const Duration appOpenStampDebounce = Duration(hours: 4);
 
 /// Device offset in minutes, rounded to 15, from -12:00 to +14:00. Same grid as Wall of the Day.
 int roundedTimezoneOffsetMinutes(Duration offset) {

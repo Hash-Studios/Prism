@@ -218,4 +218,21 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Unlock this wall'), findsOneWidget);
   });
+
+  testWidgets('a refusal that closes the sheet is not a dismissal', (tester) async {
+    await pumpSheet(
+      tester,
+      unlocks: freshUnlocks(),
+      unlock: ({required wallDocId, required expectedPrice}) async =>
+          const CreatorWallUnlockResult(CreatorWallUnlockOutcome.dailyLimit),
+    );
+    await tester.tap(find.widgetWithText(PrismButton, 'Unlock for 40 coins'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    expect(find.byType(CreatorWallUnlockSheet), findsNothing);
+    expect(analytics.events.map((e) => e.eventName), contains('creator_wall_unlocked'));
+    expect(analytics.events.map((e) => e.toWireParameters()['action']), isNot(contains('dismissed')));
+  });
 }

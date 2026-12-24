@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/biz/reject_reasons.dart';
@@ -5,12 +7,15 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/material.dart';
 
+typedef RejectReasonDraft = ({String reason, RejectReason? picked});
+
 /// Asks for a reason, then runs [onSubmit] with it. The sheet stays open, with the reason kept, when saving fails.
 Future<void> showRejectReasonSheet(
   BuildContext context, {
   required Future<void> Function(String reason, RejectReason? picked) onSubmit,
   String? title,
   String? confirmLabel,
+  RejectReasonDraft? draft,
 }) {
   return showPrismSheet<void>(
     context,
@@ -20,26 +25,28 @@ Future<void> showRejectReasonSheet(
       title: title ?? context.l10n.adminRejectWallpaper,
       confirmLabel: confirmLabel ?? context.l10n.adminRejectWallpaper,
       onSubmit: onSubmit,
+      draft: draft,
     ),
   );
 }
 
 class _RejectReasonSheet extends StatefulWidget {
-  const _RejectReasonSheet({required this.title, required this.confirmLabel, required this.onSubmit});
+  const _RejectReasonSheet({required this.title, required this.confirmLabel, required this.onSubmit, this.draft});
 
   final String title;
   final String confirmLabel;
   final Future<void> Function(String reason, RejectReason? picked) onSubmit;
+  final RejectReasonDraft? draft;
 
   @override
   State<_RejectReasonSheet> createState() => _RejectReasonSheetState();
 }
 
 class _RejectReasonSheetState extends State<_RejectReasonSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(text: widget.draft?.reason);
   bool _isSaving = false;
   String? _errorMessage;
-  RejectReason? _picked;
+  late RejectReason? _picked = widget.draft?.picked;
 
   String _reasonLabel(RejectReason reason) => switch (reason) {
     RejectReason.lowResolution => context.l10n.adminReasonLowResolution,
@@ -85,22 +92,33 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
       setState(() => _errorMessage = context.l10n.adminRejectReasonRequired);
       return;
     }
-    setState(() {
-      _isSaving = true;
-      _errorMessage = null;
-    });
-    try {
-      await widget.onSubmit(reason, _picked);
-      if (mounted) Navigator.of(context).pop();
-    } catch (error, stackTrace) {
-      logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _errorMessage = context.l10n.adminRejectSaveFailed;
-        });
+    _isSaving = true;
+    bool settled = false;
+    final Future<void> submission = Future<void>.sync(() => widget.onSubmit(reason, _picked));
+    final Future<void> handling = submission.then(
+      (_) {
+        settled = true;
+        if (mounted) Navigator.of(context).pop();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        settled = true;
+        logger.e('Admin reject failed', tag: 'AdminReview', error: error, stackTrace: stackTrace);
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _errorMessage = context.l10n.adminRejectSaveFailed;
+          });
+        }
+      },
+    );
+    // Defer showing the loading spinner by one microtask so synchronous/optimistic callbacks
+    // pop immediately without flashing a loading state, while async submissions still show progress.
+    scheduleMicrotask(() {
+      if (!settled && mounted) {
+        setState(() => _errorMessage = null);
       }
-    }
+    });
+    await handling;
   }
 
   @override

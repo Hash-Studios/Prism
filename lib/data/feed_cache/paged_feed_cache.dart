@@ -62,10 +62,14 @@ class PagedFeedCache {
       }
     }
     if (isCurrent != null && !isCurrent()) return;
-    pages.add(jsonDecode(jsonEncode(payload)));
-    while (pages.length > _maxPages ||
-        _itemCount(pages) > _maxItems ||
-        _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes) {
+    pages.add(_cloneJsonValue(payload));
+    if (pages.length > _maxPages) {
+      pages.removeRange(0, pages.length - _maxPages);
+    }
+    while (pages.length > 1 && _itemCount(pages) > _maxItems) {
+      pages.removeAt(0);
+    }
+    while (_itemCount(pages) > _maxItems || _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes) {
       if (pages.length > 1) {
         pages.removeAt(0);
         continue;
@@ -83,6 +87,22 @@ class PagedFeedCache {
       payload: <String, Object?>{'pages': pages, 'nextPage': nextPage, 'hasMore': hasMore},
     );
     if (isCurrent == null || isCurrent()) advance(key, nextPage: nextPage, hasMore: hasMore);
+  }
+
+  Object? _cloneJsonValue(Object? value) {
+    if (value == null || value is num || value is String || value is bool) {
+      return value;
+    }
+    if (value is Map) {
+      return <String, Object?>{
+        for (final MapEntry<Object?, Object?> entry in value.entries)
+          entry.key.toString(): _cloneJsonValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return <Object?>[for (final Object? element in value) _cloneJsonValue(element)];
+    }
+    return jsonDecode(jsonEncode(value));
   }
 
   int _snapshotBytes(List<Object?> pages, int nextPage, bool hasMore) => utf8
@@ -111,15 +131,25 @@ class PagedFeedCache {
   );
 
   /// Decodes the snapshot under [scope] with [decode]. A snapshot that decodes to nothing counts as a miss.
+  /// When [maxAge] is provided, snapshots that are stale or older than [maxAge] return null.
   /// A hit also restores the cursor saved with it, so paging continues from the cached page.
   Future<List<T>?> read<T>(
     String key, {
     required String scope,
     required List<T> Function(Map<String, dynamic> payload) decode,
+    Duration? maxAge,
+    DateTime Function()? clock,
   }) async {
     if (!durable) return null;
     final FeedSnapshot? snapshot = await _local.read(source: source, scope: scope);
-    final Map<String, dynamic> map = toJsonMap(snapshot?.payload);
+    if (snapshot == null) return null;
+    if (maxAge != null) {
+      final DateTime now = (clock?.call() ?? DateTime.now()).toUtc();
+      if (snapshot.isStale || now.difference(snapshot.cachedAtUtc) > maxAge) {
+        return null;
+      }
+    }
+    final Map<String, dynamic> map = toJsonMap(snapshot.payload);
     final Object? rawPages = map['pages'];
     final Map<String, dynamic> legacyPayload = toJsonMap(map['payload']);
     final List<Map<String, dynamic>> pages = rawPages is List

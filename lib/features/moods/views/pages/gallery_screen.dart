@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
@@ -34,23 +35,95 @@ class GalleryScreen extends StatefulWidget {
 
 class _GalleryScreenState extends State<GalleryScreen> {
   late final GalleryWallsCubit _cubit;
+  late final LifecycleDwellSession _dwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  int _itemsOpened = 0;
+  int? _ttfoMs;
+  bool _isVisible = false;
 
   @override
   void initState() {
     super.initState();
+    _dwell.attach();
     _cubit = getIt<GalleryWallsCubit>()..load(galleryWallIds(widget.ids));
     _trackOpened();
+  }
+
+  void _onDwellLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (!_isVisible) return;
+        if (_dwell.tracker.isActive) {
+          _dwell.resume();
+        } else {
+          _itemsOpened = 0;
+          _ttfoMs = null;
+          _dwell.start();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _flushDwell();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        _dwell.pause();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _isVisible = visible;
+    _dwell.setVisible(visible);
+    if (visible && _dwell.isResumed && !_dwell.tracker.isActive) {
+      _itemsOpened = 0;
+      _ttfoMs = null;
+      _dwell.start();
+    }
   }
 
   @override
   void didUpdateWidget(GalleryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final bool changed = oldWidget.ids != widget.ids || oldWidget.source != widget.source;
+    if (changed) {
+      _flushDwell();
+      if (_isVisible && _dwell.isResumed) {
+        _dwell.start();
+      }
+    }
     if (oldWidget.ids != widget.ids) unawaited(_cubit.load(galleryWallIds(widget.ids)));
-    if (oldWidget.ids != widget.ids || oldWidget.source != widget.source) _trackOpened();
+    if (changed) _trackOpened();
+  }
+
+  void _recordTileOpened() {
+    _ttfoMs ??= _dwell.elapsedMs;
+    _itemsOpened++;
+  }
+
+  void _flushDwell() {
+    if (!_dwell.tracker.isActive) return;
+    final int durationMs = _dwell.finish();
+    final int itemsOpened = _itemsOpened;
+    final int? ttfoMs = _ttfoMs;
+    _itemsOpened = 0;
+    _ttfoMs = null;
+    if (durationMs <= 0 && itemsOpened == 0) return;
+    unawaited(
+      analytics.track(
+        DiscoveryDwellEvent(
+          surface: AnalyticsSurfaceValue.galleryScreen,
+          durationMs: durationMs,
+          itemsOpened: itemsOpened,
+          timeToFirstOpenMs: ttfoMs,
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _flushDwell();
+    _dwell.dispose();
     unawaited(_cubit.close());
     super.dispose();
   }
@@ -74,14 +147,27 @@ class _GalleryScreenState extends State<GalleryScreen> {
               title: l10n.moodLoadError,
               body: l10n.wallpaperCheckConnection,
               actionLabel: l10n.wallpaperTryAgain,
-              onAction: () => unawaited(_cubit.load(galleryWallIds(widget.ids))),
+              onAction: () {
+                unawaited(
+                  analytics.track(
+                    const FeedEmptyCtaTappedEvent(surface: AnalyticsSurfaceValue.galleryScreen, cta: 'retry'),
+                  ),
+                );
+                unawaited(_cubit.load(galleryWallIds(widget.ids)));
+              },
             ),
             GalleryWallsLoaded(:final walls) when walls.isEmpty => GlintState(
               kind: GlintStateKind.empty,
               title: l10n.galleryEmptyTitle,
               body: l10n.galleryEmptyBody,
             ),
-            GalleryWallsLoaded(:final walls) => WallIdsGrid(walls: walls),
+            GalleryWallsLoaded(:final walls) => WallIdsGrid(
+              walls: walls,
+              surface: AnalyticsSurfaceValue.galleryScreen,
+              sourceContext: 'gallery_screen',
+              scrollListName: ScrollListNameValue.galleryGrid,
+              onTileOpened: _recordTileOpened,
+            ),
           };
         },
       ),

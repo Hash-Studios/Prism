@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/daily_flow/data/coins_daily_moment_repository.dart';
@@ -16,12 +18,32 @@ class DailyMomentTodayCard extends StatefulWidget {
 
 class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with WidgetsBindingObserver {
   Timer? _dayTimer;
+  late final Listenable _listenable;
 
   @override
   void initState() {
     super.initState();
+    final CoinsService coins = CoinsService.instance;
+    _listenable = Listenable.merge(<Listenable>[
+      coins.balanceNotifier,
+      coins.questsNotifier,
+      coins.spinWheelNotifier,
+      coins.lastClaimNotifier,
+      coins.streakNotifier,
+    ]);
     WidgetsBinding.instance.addObserver(this);
-    _dayTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshDay());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool active = TickerMode.valuesOf(context).enabled;
+    if (active) {
+      _dayTimer ??= Timer.periodic(const Duration(minutes: 1), (_) => _refreshDay());
+    } else {
+      _dayTimer?.cancel();
+      _dayTimer = null;
+    }
   }
 
   void _refreshDay() {
@@ -45,13 +67,7 @@ class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with Widget
   Widget build(BuildContext context) {
     final CoinsService coins = CoinsService.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        coins.balanceNotifier,
-        coins.questsNotifier,
-        coins.spinWheelNotifier,
-        coins.lastClaimNotifier,
-        coins.streakNotifier,
-      ]),
+      listenable: _listenable,
       builder: (context, _) {
         final repository = CoinsDailyMomentRepository();
         final bool streak = repository.pendingReceipt != null || repository.streakAvailable;
@@ -84,7 +100,10 @@ class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with Widget
                 PrismButton(
                   label: context.l10n.dailyMomentResume,
                   maxLines: null,
-                  onPressed: () => unawaited(showDailyMoment(context)),
+                  onPressed: () {
+                    unawaited(analytics.track(const DailyMomentActionEvent(action: 'today_card_resume')));
+                    unawaited(showDailyMoment(context));
+                  },
                 ),
               ],
             ],

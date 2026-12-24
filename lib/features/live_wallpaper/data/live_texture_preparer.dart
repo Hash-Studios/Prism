@@ -3,9 +3,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/live_wallpaper/data/texture_geometry.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_apply_outcome.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -121,10 +121,6 @@ class LiveTexturePreparer {
       );
       picture = recorder.endRecording();
       cropped = await picture.toImage(geometry.outputWidth, geometry.outputHeight);
-      final ByteData? png = await cropped.toByteData(format: ui.ImageByteFormat.png);
-      if (png == null) throw const LiveTextureException(LiveApplyFailure.texturePreparationFailed);
-      cropped.dispose();
-      cropped = null;
       picture.dispose();
       picture = null;
       decoded.dispose();
@@ -133,13 +129,8 @@ class LiveTexturePreparer {
       descriptor = null;
       buffer.dispose();
       buffer = null;
-      final Uint8List jpeg = await FlutterImageCompress.compressWithList(
-        png.buffer.asUint8List(),
-        minWidth: geometry.outputWidth,
-        minHeight: geometry.outputHeight,
-        quality: 90,
-      );
-      if (jpeg.isEmpty || jpeg.length > TextureGeometry.maxEncodedBytes) {
+      final Uint8List jpeg = await encodeJpeg(cropped, quality: 90);
+      if (jpeg.length > TextureGeometry.maxEncodedBytes) {
         throw const LiveTextureException(LiveApplyFailure.textureTooDetailed);
       }
       final Directory directory = await getTemporaryDirectory();

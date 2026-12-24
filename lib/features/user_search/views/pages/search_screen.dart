@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -17,6 +18,8 @@ import 'package:Prism/core/widgets/home/refreshable_glint_state.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/features/user_search/data/recent_searches_store.dart';
@@ -40,7 +43,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 @RoutePage()
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.sessionClock});
+
+  /// Optional clock override for deterministic search session dwell tests.
+  final DateTime Function()? sessionClock;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -71,16 +77,125 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _photoPending = false;
   bool isSubmitted = false;
   late bool _showAi;
+  HomeScreenMask? _searchMask;
+  static const int _searchTabIndex = 1;
+
+  late final LifecycleDwellSession _searchSessionDwell = LifecycleDwellSession(
+    clock: widget.sessionClock,
+    onLifecycle: _onSearchLifecycle,
+  );
+  int _sessionQueriesCount = 0;
+  int _sessionClicksCount = 0;
+  bool _sessionResultsShown = false;
+
+  /// Goes up when a session ends, so a result that arrives late cannot mark the next session.
+  int _sessionGeneration = 0;
+  bool _wasTabActive = true;
+
+  SearchProviderValue get _activeProvider => _filters.prismOnly ? SearchProviderValue.prism : SearchProviderValue.auto;
+
+  void _onSearchLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _searchSessionDwell.resume();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _endSearchSession();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        _searchSessionDwell.pause();
+    }
+  }
+
+  void _ensureSearchSessionStarted({required bool countQuery}) {
+    if (!_searchSessionDwell.tracker.isActive) {
+      _searchSessionDwell.start();
+    }
+    if (countQuery) {
+      _sessionQueriesCount++;
+    }
+  }
+
+  void _recordSearchResultClick() {
+    // Results stay on screen after a session ends. A click on them belongs to no session.
+    if (!_searchSessionDwell.tracker.isActive) return;
+    _sessionClicksCount++;
+  }
+
+  void _endSearchSession() {
+    _sessionGeneration++;
+    if (_sessionQueriesCount <= 0) {
+      _searchSessionDwell.reset();
+      _sessionClicksCount = 0;
+      _sessionResultsShown = false;
+      return;
+    }
+    final int durationMs = _searchSessionDwell.finish();
+    final int queries = _sessionQueriesCount;
+    final int clicks = _sessionClicksCount;
+    final bool resultsShown = _sessionResultsShown;
+    _sessionQueriesCount = 0;
+    _sessionClicksCount = 0;
+    _sessionResultsShown = false;
+    unawaited(
+      analytics.track(
+        SearchSessionEndedEvent(
+          durationMs: durationMs,
+          queriesCount: queries,
+          clicksCount: clicks,
+          abandonedZeroClick: resultsShown && clicks == 0,
+        ),
+      ),
+    );
+  }
+
+  /// Whether the user can see this screen now. Results stay on screen after a session ends, so this does not ask for one.
+  bool get _isOnScreen =>
+      _wasTabActive &&
+      switch (WidgetsBinding.instance.lifecycleState) {
+        null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => false,
+      };
+
+  void _markResultsShown(int sessionGeneration) {
+    // A photo search can start its results after the session that picked the photo ended.
+    if (sessionGeneration == _sessionGeneration && _searchSessionDwell.tracker.isActive) _sessionResultsShown = true;
+  }
+
+  void _trackFilterChanged(SearchFilters next, {required String trigger, bool clearedAll = false}) {
+    unawaited(
+      analytics.track(
+        SearchFilterChangedEvent(
+          trigger: trigger,
+          filters: next.activeNames,
+          colorId: next.color?.id,
+          sort: next.sort.name,
+          prismOnly: next.prismOnly,
+          clearedAll: clearedAll,
+          searchId: _searchId,
+        ),
+      ),
+    );
+  }
 
   void _onFeedSettingsChanged() {
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
-    if (showAi == _showAi) return;
+    final usesFit = _filters.sort == SearchSort.homeFit;
+    final mask = usesFit ? HomeFit.mask(_settingsLocal) : null;
+    final fitChanged = usesFit && (mask == null || mask != _searchMask);
+    if (showAi == _showAi && !fitChanged) return;
+    if (usesFit && mask == null) setState(() => _filters = _filters.copyWith(sort: SearchSort.relevance));
+    _searchMask = mask;
     _showAi = showAi;
     if (!mounted || !isSubmitted) return;
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());
     } else if (!_photoPending) {
-      _triggerSearch(_submittedQuery, sourceContext: 'search_ai_setting');
+      _triggerSearch(
+        _submittedQuery,
+        sourceContext: fitChanged ? 'search_fit_setting' : 'search_ai_setting',
+        countAsQuery: false,
+      );
     }
   }
 
@@ -94,6 +209,7 @@ class _SearchScreenState extends State<SearchScreen> {
     required bool fromSuggestion,
     required String sourceContext,
     required String searchId,
+    required bool hasFilters,
   }) {
     final String trimmedQuery = query.trim();
     analytics.track(
@@ -104,22 +220,29 @@ class _SearchScreenState extends State<SearchScreen> {
         sourceContext: sourceContext,
         fromSuggestion: fromSuggestion,
         searchId: searchId,
+        hasFilters: hasFilters,
       ),
     );
   }
 
-  void _triggerSearch(String query, {String? sourceContext, bool fromSuggestion = false}) {
+  void _triggerSearch(String query, {String? sourceContext, bool fromSuggestion = false, bool countAsQuery = true}) {
+    _searchMask = _filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
     final String trimmed = query.trim();
     if (trimmed.isEmpty && !_filters.listsWithoutQuery) return;
     _photoResultGeneration++;
     _photoPickGeneration++;
     _photoPending = false;
+    _ensureSearchSessionStarted(countQuery: countAsQuery);
     if (_filters.color != null) CoinsService.instance.reportQuestEvent(QuestEvent.colourSearch);
     final String searchId = AnalyticsCorrelation.newId();
+    final SearchProviderValue requestedProvider = _activeProvider;
+    final bool hasFilters = _filters != const SearchFilters();
+    final Stopwatch stopwatch = Stopwatch()..start();
     final List<String> kinds = <String>[
       for (final PrismWallKind kind in PrismWallKind.values)
         if (_filters.kinds.contains(kind)) kind.wire,
     ];
+    final int sessionGeneration = _sessionGeneration;
     final Future<WallpaperSearchPage> search = getIt<WallpaperSearchService>().search(trimmed, filters: _filters)
       ..ignore();
     setState(() {
@@ -130,15 +253,17 @@ class _SearchScreenState extends State<SearchScreen> {
       _photo = null;
     });
     _trackSearchSubmitted(
-      provider: SearchProviderValue.auto,
+      provider: requestedProvider,
       query: trimmed,
       fromSuggestion: fromSuggestion,
       sourceContext: sourceContext ?? 'search_retry_or_filter',
       searchId: searchId,
+      hasFilters: hasFilters,
     );
     unawaited(
       search.then(
         (page) {
+          final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
           if (!mounted || _searchId != searchId) {
             unawaited(
               analytics.track(
@@ -150,12 +275,16 @@ class _SearchScreenState extends State<SearchScreen> {
                   result: EventResultValue.cancelled,
                   searchId: searchId,
                   reason: 'superseded',
+                  durationMs: durationMs,
+                  isLocal: page.isLocal,
+                  fromPhoto: false,
                 ),
               ),
             );
             return;
           }
           final int count = page.results.length + page.prismResults.length;
+          _markResultsShown(sessionGeneration);
           if (kinds.isNotEmpty) {
             unawaited(analytics.track(SearchKindResultsEvent(kinds: kinds, resultCount: count, searchId: searchId)));
           }
@@ -168,22 +297,41 @@ class _SearchScreenState extends State<SearchScreen> {
                 page: 1,
                 result: count == 0 ? EventResultValue.empty : EventResultValue.success,
                 searchId: searchId,
+                durationMs: durationMs,
+                isLocal: page.isLocal,
+                fromPhoto: false,
               ),
             ),
           );
+          if (count == 0 && _isOnScreen) {
+            unawaited(
+              analytics.track(
+                SearchEmptyShownEvent(
+                  provider: page.provider,
+                  queryLen: trimmed.length,
+                  hasFilters: hasFilters,
+                  fromPhoto: false,
+                  searchId: searchId,
+                ),
+              ),
+            );
+          }
         },
         onError: (Object _) {
+          final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
           if (!mounted || _searchId != searchId) {
             unawaited(
               analytics.track(
                 SearchResultsLoadedEvent(
-                  provider: SearchProviderValue.auto,
+                  provider: requestedProvider,
                   queryLength: trimmed.length,
                   resultCount: 0,
                   page: 1,
                   result: EventResultValue.cancelled,
                   searchId: searchId,
                   reason: 'superseded',
+                  durationMs: durationMs,
+                  fromPhoto: false,
                 ),
               ),
             );
@@ -192,12 +340,14 @@ class _SearchScreenState extends State<SearchScreen> {
           unawaited(
             analytics.track(
               SearchResultsLoadedEvent(
-                provider: SearchProviderValue.auto,
+                provider: requestedProvider,
                 queryLength: trimmed.length,
                 resultCount: 0,
                 page: 1,
                 result: EventResultValue.failure,
                 searchId: searchId,
+                durationMs: durationMs,
+                fromPhoto: false,
               ),
             ),
           );
@@ -209,7 +359,8 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  void _backToDiscover() {
+  void _backToDiscover({bool endSession = true}) {
+    if (endSession) _endSearchSession();
     _photoResultGeneration++;
     _photoPickGeneration++;
     _photoPending = false;
@@ -233,8 +384,13 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _openFilters() async {
     final SearchFilters? picked = await showSearchFilterSheet(context, _filters);
     if (picked == null || picked == _filters || !mounted) return;
+    final bool wasHomeFit = _filters.sort == SearchSort.homeFit;
     setState(() => _filters = picked);
     analytics.track(SearchFilterAppliedEvent(filters: picked.activeNames));
+    _trackFilterChanged(picked, trigger: 'sheet', clearedAll: picked == const SearchFilters());
+    if (wasHomeFit != (picked.sort == SearchSort.homeFit) && HomeFit.current != null) {
+      analytics.track(HomeFitSortChangedEvent(surface: 'search', enabled: !wasHomeFit));
+    }
     if (_photoPending && _photo == null) return;
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());
@@ -244,7 +400,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (query.isEmpty && !picked.listsWithoutQuery) {
       if (isSubmitted) _backToDiscover();
     } else if (isSubmitted || query.isEmpty) {
-      _triggerSearch(query);
+      _triggerSearch(query, countAsQuery: false);
     }
   }
 
@@ -252,12 +408,24 @@ class _SearchScreenState extends State<SearchScreen> {
     final int pickGeneration = ++_photoPickGeneration;
     final PhotoSearchService photos = getIt<PhotoSearchService>();
     final bool signedIn = app_state.prismUser.loggedIn;
+    unawaited(
+      analytics.track(PhotoSearchFunnelEvent(step: 'open', result: EventResultValue.success, signedIn: signedIn)),
+    );
     if (signedIn && !_settingsLocal.get<bool>(PersistenceKeys.photoSearchPrivacySeen, defaultValue: false)) {
       final bool accepted = await showPrismConfirm(
         context,
         title: context.l10n.searchByPhoto,
         message: context.l10n.searchPhotoPrivacy,
         confirmLabel: context.l10n.searchPhotoChoose,
+      );
+      unawaited(
+        analytics.track(
+          PhotoSearchFunnelEvent(
+            step: 'privacy_prompt',
+            result: accepted ? EventResultValue.success : EventResultValue.cancelled,
+            signedIn: signedIn,
+          ),
+        ),
       );
       if (!accepted || !mounted || pickGeneration != _photoPickGeneration) return;
       await _settingsLocal.set(PersistenceKeys.photoSearchPrivacySeen, true);
@@ -266,13 +434,36 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       original = await photos.pick();
     } catch (_) {
+      unawaited(
+        analytics.track(
+          PhotoSearchFunnelEvent(
+            step: 'pick',
+            result: EventResultValue.failure,
+            signedIn: signedIn,
+            errorCode: 'picker_error',
+          ),
+        ),
+      );
       if (mounted && pickGeneration == _photoPickGeneration) {
         toasts.error(context.l10n.searchPhotoCouldNotOpen);
       }
       return;
     }
-    if (original == null || !mounted || pickGeneration != _photoPickGeneration) return;
+    if (original == null || !mounted || pickGeneration != _photoPickGeneration) {
+      if (original == null) {
+        unawaited(
+          analytics.track(PhotoSearchFunnelEvent(step: 'pick', result: EventResultValue.cancelled, signedIn: signedIn)),
+        );
+      }
+      return;
+    }
     final String searchId = AnalyticsCorrelation.newId();
+    _ensureSearchSessionStarted(countQuery: true);
+    unawaited(
+      analytics.track(
+        PhotoSearchFunnelEvent(step: 'pick', result: EventResultValue.success, signedIn: signedIn, searchId: searchId),
+      ),
+    );
     analytics.track(PhotoSearchStartedEvent(signedIn: signedIn, searchId: searchId));
     searchController.clear();
     _focus.unfocus();
@@ -300,33 +491,78 @@ class _SearchScreenState extends State<SearchScreen> {
     bool signedIn,
     String searchId,
   ) async {
+    final Stopwatch labelsStopwatch = Stopwatch()..start();
     final PhotoQuery photo;
     try {
       photo = await photos.queryFor(original, signedIn: signedIn);
     } catch (_) {
+      unawaited(
+        analytics.track(
+          PhotoSearchFunnelEvent(
+            step: 'decode',
+            result: EventResultValue.failure,
+            signedIn: signedIn,
+            latencyMs: (labelsStopwatch..stop()).elapsedMilliseconds,
+            errorCode: 'decode_failed',
+            searchId: searchId,
+          ),
+        ),
+      );
       if (mounted && _searchId == searchId) {
         _photoPending = false;
         toasts.error(context.l10n.searchPhotoCouldNotOpen);
-        _backToDiscover();
+        _backToDiscover(endSession: false);
       }
       rethrow;
     }
+    final int labelsMs = (labelsStopwatch..stop()).elapsedMilliseconds;
     switch (photo.labelsStatus) {
       case PhotoLabelsStatus.found:
-        analytics.track(PhotoSearchLabelsReturnedEvent(labelCount: photo.labels.length, searchId: searchId));
+        analytics.track(
+          PhotoSearchLabelsReturnedEvent(
+            labelCount: photo.labels.length,
+            searchId: searchId,
+            latencyMs: labelsMs,
+            hasCategory: photo.category != null,
+          ),
+        );
+        unawaited(
+          analytics.track(
+            PhotoSearchFunnelEvent(
+              step: 'labels',
+              result: EventResultValue.success,
+              signedIn: signedIn,
+              latencyMs: labelsMs,
+              searchId: searchId,
+            ),
+          ),
+        );
       case PhotoLabelsStatus.capped:
         analytics.track(PhotoSearchLabelsCappedEvent(searchId: searchId));
-      case PhotoLabelsStatus.guest || PhotoLabelsStatus.unavailable:
+      case PhotoLabelsStatus.unavailable:
+        unawaited(
+          analytics.track(
+            PhotoSearchFunnelEvent(
+              step: 'labels',
+              result: EventResultValue.failure,
+              signedIn: signedIn,
+              latencyMs: labelsMs,
+              errorCode: 'unavailable',
+              searchId: searchId,
+            ),
+          ),
+        );
+      case PhotoLabelsStatus.guest:
         break;
     }
     if (!mounted || _searchId != searchId) throw StateError('A newer search replaced this photo search.');
     _photoPending = false;
-    return _photoResults(photo, searchId);
+    return _photoResults(photo, searchId, trackFunnelResults: true);
   }
 
   /// Shows the results for [photo] with the current filters.
   void _showPhotoResults(PhotoQuery photo, String searchId) {
-    final Future<WallpaperSearchPage> search = _photoResults(photo, searchId)..ignore();
+    final Future<WallpaperSearchPage> search = _photoResults(photo, searchId, trackFunnelResults: false)..ignore();
     setState(() {
       isSubmitted = true;
       _searchId = searchId;
@@ -334,13 +570,27 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<WallpaperSearchPage> _photoResults(PhotoQuery photo, String searchId) async {
+  Future<WallpaperSearchPage> _photoResults(
+    PhotoQuery photo,
+    String searchId, {
+    bool trackFunnelResults = false,
+  }) async {
+    _searchMask = _filters.sort == SearchSort.homeFit ? HomeFit.mask(_settingsLocal) : null;
     final int resultGeneration = ++_photoResultGeneration;
     if (mounted && _searchId == searchId && resultGeneration == _photoResultGeneration) {
       setState(() => _photo = photo);
     }
     final SearchFilters filters = _filters;
-    void trackResults(SearchProviderValue provider, int count, String query, {bool failed = false}) {
+    final int sessionGeneration = _sessionGeneration;
+    final Stopwatch stopwatch = Stopwatch()..start();
+    void trackResults(
+      SearchProviderValue provider,
+      int count,
+      String query, {
+      bool failed = false,
+      bool isLocal = false,
+    }) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
       final bool superseded = !mounted || _searchId != searchId || resultGeneration != _photoResultGeneration;
       if (!superseded && !failed && filters.kinds.isNotEmpty) {
         unawaited(
@@ -356,6 +606,13 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         );
       }
+      final EventResultValue outcome = superseded
+          ? EventResultValue.cancelled
+          : failed
+          ? EventResultValue.failure
+          : count == 0
+          ? EventResultValue.empty
+          : EventResultValue.success;
       unawaited(
         analytics.track(
           SearchResultsLoadedEvent(
@@ -363,18 +620,46 @@ class _SearchScreenState extends State<SearchScreen> {
             queryLength: query.trim().length,
             resultCount: superseded ? 0 : count,
             page: 1,
-            result: superseded
-                ? EventResultValue.cancelled
-                : failed
-                ? EventResultValue.failure
-                : count == 0
-                ? EventResultValue.empty
-                : EventResultValue.success,
+            result: outcome,
             searchId: searchId,
             reason: superseded ? 'superseded' : null,
+            durationMs: durationMs,
+            isLocal: isLocal,
+            fromPhoto: true,
           ),
         ),
       );
+      if (!superseded) {
+        if (!failed) {
+          _markResultsShown(sessionGeneration);
+        }
+        if (trackFunnelResults) {
+          unawaited(
+            analytics.track(
+              PhotoSearchFunnelEvent(
+                step: 'results',
+                result: outcome,
+                signedIn: app_state.prismUser.loggedIn,
+                latencyMs: durationMs,
+                searchId: searchId,
+              ),
+            ),
+          );
+        }
+        if (!failed && count == 0 && _isOnScreen) {
+          unawaited(
+            analytics.track(
+              SearchEmptyShownEvent(
+                provider: provider,
+                queryLen: query.trim().length,
+                hasFilters: filters != const SearchFilters(),
+                fromPhoto: true,
+                searchId: searchId,
+              ),
+            ),
+          );
+        }
+      }
     }
 
     try {
@@ -382,7 +667,12 @@ class _SearchScreenState extends State<SearchScreen> {
       if (mounted && _searchId == searchId && resultGeneration == _photoResultGeneration) {
         setState(() => _photoPageQuery = result.query);
       }
-      trackResults(result.page.provider, result.page.results.length + result.page.prismResults.length, result.query);
+      trackResults(
+        result.page.provider,
+        result.page.results.length + result.page.prismResults.length,
+        result.query,
+        isLocal: result.page.isLocal,
+      );
       return result.page;
     } catch (_) {
       trackResults(filters.prismOnly ? SearchProviderValue.prism : SearchProviderValue.auto, 0, '', failed: true);
@@ -394,36 +684,67 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_photo case final PhotoQuery photo) {
       _showPhotoResults(photo, _searchId ?? AnalyticsCorrelation.newId());
     } else {
-      _triggerSearch(_submittedQuery);
+      _triggerSearch(_submittedQuery, countAsQuery: false);
     }
   }
 
   void _searchByColor(PrismPaletteColor color) {
+    unawaited(
+      analytics.track(SearchSuggestionTappedEvent(kind: SearchSuggestionKindValue.color, queryLen: 0, label: color.id)),
+    );
     searchController.clear();
     setState(() => _filters = _filters.copyWith(color: color));
     _triggerSearch('', sourceContext: 'search_color');
   }
 
   void _searchByDepth() {
+    unawaited(
+      analytics.track(
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.depth,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.depth.wireValue,
+        ),
+      ),
+    );
     searchController.clear();
     setState(() => _filters = _filters.copyWith(depthOnly: true, spatialOnly: false));
     _triggerSearch('', sourceContext: 'search_depth');
   }
 
   void _searchBySpatial() {
+    unawaited(
+      analytics.track(
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.spatial,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.spatial.wireValue,
+        ),
+      ),
+    );
     searchController.clear();
     setState(() => _filters = _filters.copyWith(spatialOnly: true, depthOnly: false));
     _triggerSearch('', sourceContext: 'search_spatial');
   }
 
   void _searchLiveWalls() {
+    unawaited(
+      analytics.track(
+        SearchSuggestionTappedEvent(
+          kind: SearchSuggestionKindValue.live,
+          queryLen: 0,
+          label: SearchSuggestionKindValue.live.wireValue,
+        ),
+      ),
+    );
     searchController.clear();
     setState(() => _filters = _filters.copyWith(kinds: const <PrismWallKind>{PrismWallKind.live}));
     _triggerSearch('', sourceContext: 'search_live');
   }
 
   /// Applies [next] to the search on screen. A browse with nothing left to list goes back to discovery.
-  void _applyFilters(SearchFilters next) {
+  void _applyFilters(SearchFilters next, {String trigger = 'chip_remove', bool clearedAll = false}) {
+    _trackFilterChanged(next, trigger: trigger, clearedAll: clearedAll);
     setState(() => _filters = next);
     if (_photoPending && _photo == null) return;
     if (_photo case final PhotoQuery photo) {
@@ -433,22 +754,22 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_submittedQuery.isEmpty && !_filters.listsWithoutQuery) {
       _backToDiscover();
     } else {
-      _triggerSearch(_submittedQuery);
+      _triggerSearch(_submittedQuery, countAsQuery: false);
     }
   }
 
-  void _clearColor() => _applyFilters(_filters.copyWith(clearColor: true));
+  void _clearColor() => _applyFilters(_filters.copyWith(clearColor: true), trigger: 'chip_remove');
 
-  void _clearDepth() => _applyFilters(_filters.copyWith(depthOnly: false));
+  void _clearDepth() => _applyFilters(_filters.copyWith(depthOnly: false), trigger: 'chip_remove');
 
-  void _clearSpatial() => _applyFilters(_filters.copyWith(spatialOnly: false));
+  void _clearSpatial() => _applyFilters(_filters.copyWith(spatialOnly: false), trigger: 'chip_remove');
 
   Future<void> _clearRecents() async {
     await _recents.clear();
     if (mounted) setState(() => _recentSearches = const <String>[]);
   }
 
-  void _resetFilters() => _applyFilters(const SearchFilters());
+  void _resetFilters() => _applyFilters(const SearchFilters(), trigger: 'clear_all', clearedAll: true);
 
   /// Runs a search that another screen or a link asked for, for example a tag chip on the wallpaper detail screen.
   /// A link brings its own filters. A link with no query and no filter to list sets the filters and stays here.
@@ -471,8 +792,6 @@ class _SearchScreenState extends State<SearchScreen> {
     _triggerSearch(request.query, sourceContext: 'search_link');
   }
 
-  void _onFocusChanged() => setState(() {});
-
   /// The Cancel button beside the focused field: clears the query, closes the keyboard and returns to discovery.
   void _cancelSearch() {
     searchController.clear();
@@ -483,7 +802,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_onFocusChanged);
+    _searchSessionDwell.attach();
     _showAi = AiContentFilter.showsAi(_settingsLocal);
     personalizedFeedSettingsRevision.addListener(_onFeedSettingsChanged);
     pendingSearch.addListener(_consumePendingSearch);
@@ -493,13 +812,27 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final TabsRouter? tabs = TabsRouterScope.of(context, watch: true)?.controller;
+    final bool routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final bool tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final bool tabActive = tabs != null ? tabs.activeIndex == _searchTabIndex : (!routeCurrent || tickerEnabled);
+    if (_wasTabActive && !tabActive) {
+      _endSearchSession();
+    }
+    _wasTabActive = tabActive;
+    _searchSessionDwell.setVisible(tabActive && tickerEnabled && routeCurrent);
+  }
+
+  @override
   void dispose() {
+    _endSearchSession();
+    _searchSessionDwell.dispose();
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
     pendingSearch.removeListener(_consumePendingSearch);
     searchController.dispose();
-    _focus
-      ..removeListener(_onFocusChanged)
-      ..dispose();
+    _focus.dispose();
     unawaited(_discoveryBloc.close());
     super.dispose();
   }
@@ -521,9 +854,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   hint: context.l10n.accountSearchWallpapers,
                   onChanged: (text) {
                     if (text.trim().isEmpty && isSubmitted) {
-                      _backToDiscover();
-                    } else {
-                      setState(() {});
+                      _backToDiscover(endSession: false);
                     }
                   },
                   onSubmitted: (text) {
@@ -536,67 +867,70 @@ class _SearchScreenState extends State<SearchScreen> {
               // Like iOS: on focus the photo and filter buttons fade and slide out in the first 100 ms, then Cancel
               // slides in over the next 120 ms, so the two never overlap. The field resizes with them. Unfocus runs
               // the same order the other way.
-              AnimatedSize(
-                duration: context.motion(PrismDurations.fast),
-                curve: PrismCurves.enter,
-                alignment: AlignmentDirectional.centerStart,
-                child: AnimatedSwitcher(
-                  duration: context.motion(const Duration(milliseconds: 220)),
-                  reverseDuration: context.motion(const Duration(milliseconds: 100)),
-                  switchInCurve: const Interval(100 / 220, 1, curve: PrismCurves.enter),
-                  switchOutCurve: PrismCurves.exitReverse,
-                  layoutBuilder: (current, previous) =>
-                      Stack(alignment: AlignmentDirectional.centerEnd, children: <Widget>[...previous, ?current]),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(begin: const Offset(0.4, 0), end: Offset.zero).animate(animation),
-                      child: child,
+              ListenableBuilder(
+                listenable: _focus,
+                builder: (context, _) => AnimatedSize(
+                  duration: context.motion(PrismDurations.fast),
+                  curve: PrismCurves.enter,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: AnimatedSwitcher(
+                    duration: context.motion(const Duration(milliseconds: 220)),
+                    reverseDuration: context.motion(const Duration(milliseconds: 100)),
+                    switchInCurve: const Interval(100 / 220, 1, curve: PrismCurves.enter),
+                    switchOutCurve: PrismCurves.exitReverse,
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: AlignmentDirectional.centerEnd, children: <Widget>[...previous, ?current]),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(begin: const Offset(0.4, 0), end: Offset.zero).animate(animation),
+                        child: child,
+                      ),
                     ),
-                  ),
-                  child: _focus.hasFocus
-                      ? Padding(
-                          key: const ValueKey<String>('cancel'),
-                          padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs, end: PrismSpace.xs),
-                          child: PrismButton(
-                            label: context.l10n.accountCancel,
-                            variant: PrismButtonVariant.ghost,
-                            size: PrismButtonSize.compact,
-                            onPressed: _cancelSearch,
-                          ),
-                        )
-                      : Row(
-                          key: const ValueKey<String>('actions'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const SizedBox(width: PrismSpace.xxs),
-                            FeatureHint(
-                              id: HintId.photoSearch,
-                              child: PrismIconButton(
-                                icon: Icons.image_search_rounded,
-                                tooltip: context.l10n.searchByPhoto,
-                                onPressed: () => unawaited(_searchByPhoto()),
-                              ),
+                    child: _focus.hasFocus
+                        ? Padding(
+                            key: const ValueKey<String>('cancel'),
+                            padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs, end: PrismSpace.xs),
+                            child: PrismButton(
+                              label: context.l10n.accountCancel,
+                              variant: PrismButtonVariant.ghost,
+                              size: PrismButtonSize.compact,
+                              onPressed: _cancelSearch,
                             ),
-                            // The count grows with the text size and clips at the screen edge, while the icon does not.
-                            MediaQuery.withClampedTextScaling(
-                              maxScaleFactor: 1.5,
-                              child: Badge.count(
-                                count: _filters.activeNames.length,
-                                isLabelVisible: _filters.activeNames.isNotEmpty,
-                                alignment: AlignmentDirectional.topEnd,
-                                offset: const Offset(-10, 4),
-                                backgroundColor: Theme.of(context).colorScheme.primary,
-                                textColor: Theme.of(context).colorScheme.onPrimary,
+                          )
+                        : Row(
+                            key: const ValueKey<String>('actions'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const SizedBox(width: PrismSpace.xxs),
+                              FeatureHint(
+                                id: HintId.photoSearch,
                                 child: PrismIconButton(
-                                  icon: Icons.tune_rounded,
-                                  tooltip: context.l10n.searchFiltersCount(_filters.activeNames.length),
-                                  onPressed: _openFilters,
+                                  icon: Icons.image_search_rounded,
+                                  tooltip: context.l10n.searchByPhoto,
+                                  onPressed: () => unawaited(_searchByPhoto()),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                              // The count grows with the text size and clips at the screen edge, while the icon does not.
+                              MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.5,
+                                child: Badge.count(
+                                  count: _filters.activeNames.length,
+                                  isLabelVisible: _filters.activeNames.isNotEmpty,
+                                  alignment: AlignmentDirectional.topEnd,
+                                  offset: const Offset(-10, 4),
+                                  backgroundColor: Theme.of(context).colorScheme.primary,
+                                  textColor: Theme.of(context).colorScheme.onPrimary,
+                                  child: PrismIconButton(
+                                    icon: Icons.tune_rounded,
+                                    tooltip: context.l10n.searchFiltersCount(_filters.activeNames.length),
+                                    onPressed: _openFilters,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ],
@@ -660,9 +994,21 @@ class _SearchScreenState extends State<SearchScreen> {
               title: emptyTitle,
               body: context.l10n.searchRequestPrompt,
               actionLabel: context.l10n.searchRequestAction,
-              onAction: () => unawaited(
-                showWallRequestSheet(context, source: WallRequestSourceValue.search, initialText: _submittedQuery),
-              ),
+              onAction: () {
+                unawaited(
+                  analytics.track(
+                    SearchWallRequestTappedEvent(
+                      context: 'empty',
+                      queryLen: _submittedQuery.trim().length,
+                      resultCount: 0,
+                      searchId: _searchId,
+                    ),
+                  ),
+                );
+                unawaited(
+                  showWallRequestSheet(context, source: WallRequestSourceValue.search, initialText: _submittedQuery),
+                );
+              },
             );
           }
           return GlintState(
@@ -670,7 +1016,9 @@ class _SearchScreenState extends State<SearchScreen> {
             title: emptyTitle,
             body: filtered ? context.l10n.accountTryFewerFilters : context.l10n.accountTryShorterOrDifferentWord,
             actionLabel: filtered ? context.l10n.accountResetFilters : null,
-            onAction: filtered ? _resetFilters : null,
+            onAction: filtered
+                ? () => _applyFilters(const SearchFilters(), trigger: 'empty_reset', clearedAll: true)
+                : null,
           );
         }
         return SearchGrid(
@@ -686,8 +1034,10 @@ class _SearchScreenState extends State<SearchScreen> {
               : _filters.copyWith(color: photo.topColor, depthOnly: false, spatialOnly: false),
           isLocal: page.isLocal,
           fromPhoto: photo != null,
+          onResultClicked: _recordSearchResultClick,
           footer: photo == null && _submittedQuery.isNotEmpty && page.results.length + page.prismResults.length <= 5
-              ? SearchRequestPrompt(query: _submittedQuery)
+              ? (int resultCount) =>
+                    SearchRequestPrompt(query: _submittedQuery, searchId: _searchId, resultCount: resultCount)
               : null,
         );
       },
@@ -707,82 +1057,124 @@ class _SearchScreenState extends State<SearchScreen> {
           bottom: false,
           child: BlocProvider<SearchDiscoveryBloc>.value(
             value: _discoveryBloc,
-            child: isSubmitted
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      _header(context),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxHeight: constraints.maxHeight / 3),
-                                child: SingleChildScrollView(
-                                  primary: false,
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      AnimatedSwitcher(
-                                        duration: context.motion(PrismDurations.fast),
-                                        switchInCurve: PrismCurves.enter,
-                                        switchOutCurve: PrismCurves.exitReverse,
-                                        child: _photo == null
-                                            ? const SizedBox.shrink()
-                                            : Padding(
-                                                key: ValueKey<PhotoQuery>(_photo!),
-                                                padding: const EdgeInsets.fromLTRB(
-                                                  PrismSpace.page,
-                                                  0,
-                                                  PrismSpace.page,
-                                                  PrismSpace.sm,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                // Kept alive across search submit -> back so returning to Discover is 0ms with 0 re-fetches.
+                Offstage(
+                  offstage: isSubmitted,
+                  child: TickerMode(
+                    enabled: !isSubmitted,
+                    child: SearchDiscoveryWidget(
+                      header: isSubmitted ? null : _header(context),
+                      focusNode: _focus,
+                      selectedTagListenable: searchController,
+                      primary: false,
+                      tags: curatedSearchTags,
+                      selectedTag: '',
+                      recentSearches: _recentSearches,
+                      onClearRecents: () => unawaited(_clearRecents()),
+                      onColorPressed: _searchByColor,
+                      onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
+                      onSpatialPressed: _searchBySpatial,
+                      onLiveWallsPressed: _searchLiveWalls,
+                      onRecentPressed: (query) {
+                        final int pos = _recentSearches.indexOf(query);
+                        unawaited(
+                          analytics.track(
+                            SearchSuggestionTappedEvent(
+                              kind: SearchSuggestionKindValue.recent,
+                              queryLen: query.trim().length,
+                              position: pos >= 0 ? pos : null,
+                            ),
+                          ),
+                        );
+                        searchController.text = query;
+                        _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
+                      },
+                      onTagPressed: (tag) {
+                        final int pos = curatedSearchTags.indexOf(tag);
+                        final String lowerTag = tag.toLowerCase();
+                        analytics.track(
+                          SearchTagSelectedEvent(
+                            provider: _activeProvider,
+                            tag: lowerTag,
+                            index: pos >= 0 ? pos : null,
+                          ),
+                        );
+                        unawaited(
+                          analytics.track(
+                            SearchSuggestionTappedEvent(
+                              kind: SearchSuggestionKindValue.tag,
+                              queryLen: tag.trim().length,
+                              position: pos >= 0 ? pos : null,
+                              label: lowerTag,
+                            ),
+                          ),
+                        );
+                        searchController.text = tag;
+                        _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
+                      },
+                    ),
+                  ),
+                ),
+                if (isSubmitted)
+                  Positioned.fill(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        _header(context),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxHeight: constraints.maxHeight / 3),
+                                  child: SingleChildScrollView(
+                                    primary: false,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        AnimatedSwitcher(
+                                          duration: context.motion(PrismDurations.fast),
+                                          switchInCurve: PrismCurves.enter,
+                                          switchOutCurve: PrismCurves.exitReverse,
+                                          child: _photo == null
+                                              ? const SizedBox.shrink()
+                                              : Padding(
+                                                  key: ValueKey<PhotoQuery>(_photo!),
+                                                  padding: const EdgeInsets.fromLTRB(
+                                                    PrismSpace.page,
+                                                    0,
+                                                    PrismSpace.page,
+                                                    PrismSpace.sm,
+                                                  ),
+                                                  child: PhotoSearchChip(photo: _photo!, onClear: _backToDiscover),
                                                 ),
-                                                child: PhotoSearchChip(photo: _photo!, onClear: _backToDiscover),
-                                              ),
-                                      ),
-                                      _ActiveFilters(
-                                        filters: _filters,
-                                        onClearColor: _clearColor,
-                                        onClearDepth: _clearDepth,
-                                        onClearSpatial: _clearSpatial,
-                                        onChanged: _applyFilters,
-                                        onClearAll: _resetFilters,
-                                      ),
-                                    ],
+                                        ),
+                                        _ActiveFilters(
+                                          filters: _filters,
+                                          onClearColor: _clearColor,
+                                          onClearDepth: _clearDepth,
+                                          onClearSpatial: _clearSpatial,
+                                          onChanged: _applyFilters,
+                                          onClearAll: _resetFilters,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Expanded(child: _results(context)),
-                            ],
+                                Expanded(child: _results(context)),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  )
-                : SearchDiscoveryWidget(
-                    header: _header(context),
-                    dimmed: _focus.hasFocus,
-                    tags: curatedSearchTags,
-                    selectedTag: searchController.text,
-                    recentSearches: _recentSearches,
-                    onClearRecents: () => unawaited(_clearRecents()),
-                    onColorPressed: _searchByColor,
-                    onDepthPressed: showDepthEffectUi ? _searchByDepth : null,
-                    onSpatialPressed: _searchBySpatial,
-                    onLiveWallsPressed: _searchLiveWalls,
-                    onRecentPressed: (query) {
-                      searchController.text = query;
-                      _triggerSearch(query, sourceContext: 'search_recent', fromSuggestion: true);
-                    },
-                    onTagPressed: (tag) {
-                      analytics.track(
-                        SearchTagSelectedEvent(provider: SearchProviderValue.wallhaven, tag: tag.toLowerCase()),
-                      );
-                      searchController.text = tag;
-                      _triggerSearch(tag, sourceContext: 'search_tag', fromSuggestion: true);
-                    },
+                      ],
+                    ),
                   ),
+              ],
+            ),
           ),
         ),
       ),

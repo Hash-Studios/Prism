@@ -99,12 +99,11 @@ void main() {
       });
     });
 
-    test('successful and null probe results are retried on later calls', () {
+    test('successful Play services probe is cached per process across topic changes', () {
       fakeAsync((FakeAsync async) {
         final _SilentMessaging messaging = _SilentMessaging()..completeTopicCalls = true;
-        final List<String?> tokens = <String?>['first-token', null];
         final List<bool> results = <bool>[];
-        messaging.getTokenHandler = () async => tokens.removeAt(0);
+        messaging.getTokenHandler = () async => 'first-token';
 
         subscribeToTopicSafely(messaging, 'first', sourceTag: 'test').then(results.add);
         async.flushMicrotasks();
@@ -113,9 +112,14 @@ void main() {
 
         subscribeToTopicSafely(messaging, 'second', sourceTag: 'test').then(results.add);
         async.flushMicrotasks();
-        expect(messaging.tokenReads, 2);
+        expect(messaging.tokenReads, 1);
         expect(messaging.topicCalls, 4);
-        expect(results, <bool>[true, true]);
+
+        unsubscribeFromTopicSafely(messaging, 'third', sourceTag: 'test').then((_) => results.add(true));
+        async.flushMicrotasks();
+        expect(messaging.tokenReads, 1);
+        expect(messaging.topicCalls, 6);
+        expect(results, <bool>[true, true, true]);
       });
     });
 

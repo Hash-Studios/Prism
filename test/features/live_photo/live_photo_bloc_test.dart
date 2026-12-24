@@ -230,6 +230,7 @@ void main() {
       source.complete(_source);
       await settle();
 
+      expect(analytics.events.whereType<LivePhotoExportCancelledEvent>().single.stage, 'access_revoked');
       expect(repository.exports, isEmpty);
       expect(bloc.state.phase, LivePhotoPhase.picking);
     });
@@ -297,7 +298,7 @@ void main() {
       expect(bloc.state.cancelling, isFalse);
     });
 
-    test('a saved export tracks started then done with its duration', () async {
+    test('a saved export tracks started then done with wall-clock duration', () async {
       final LivePhotoBloc bloc = build();
       requestExport(bloc);
       await settle();
@@ -305,22 +306,50 @@ void main() {
       await settle();
 
       expect(analytics.events.map((AnalyticsEvent event) => event.eventName).toList(), <String>[
+        'live_photo_style_selected',
         'live_photo_export_started',
         'live_photo_export_done',
       ]);
-      expect(analytics.events.first.toWireParameters(), <String, Object?>{'style': 'breathe'});
-      expect(analytics.events.last.toWireParameters(), <String, Object?>{'style': 'breathe', 'duration_ms': 3000});
+      final LivePhotoExportStartedEvent started = analytics.events.whereType<LivePhotoExportStartedEvent>().single;
+      expect(started.toWireParameters(), <String, Object?>{'style': 'breathe', 'wall_id': 'wall-1'});
+      final LivePhotoExportDoneEvent done = analytics.events.whereType<LivePhotoExportDoneEvent>().single;
+      expect(done.style, LiveWallpaperStyleValue.breathe);
+      expect(done.wallId, 'wall-1');
+      expect(done.verifiedLive, isTrue);
+      // Wall-clock latency in a synchronous fake test is far below the 3000ms clip duration.
+      expect(done.durationMs, greaterThanOrEqualTo(0));
+      expect(done.durationMs, lessThan(3000));
     });
 
-    test('a cancel tracks live_photo_export_cancelled', () async {
+    test('a cancel tracks live_photo_export_cancelled with elapsed_ms and stage', () async {
       final LivePhotoBloc bloc = build();
       requestExport(bloc);
       await settle();
       bloc.add(const LivePhotoEvent.cancelRequested());
       await settle();
 
-      expect(analytics.events.last.eventName, 'live_photo_export_cancelled');
-      expect(analytics.events.last.toWireParameters(), <String, Object?>{'style': 'breathe'});
+      final LivePhotoExportCancelledEvent cancelled = analytics.events
+          .whereType<LivePhotoExportCancelledEvent>()
+          .single;
+      expect(cancelled.eventName, 'live_photo_export_cancelled');
+      expect(cancelled.style, LiveWallpaperStyleValue.breathe);
+      expect(cancelled.elapsedMs, greaterThanOrEqualTo(0));
+      expect(cancelled.stage, 'rendering');
+    });
+
+    test('closing mid-export tracks live_photo_export_cancelled with sheet_closed stage', () async {
+      final LivePhotoBloc bloc = build();
+      requestExport(bloc);
+      await settle();
+      await bloc.close();
+      await bloc.close();
+
+      final LivePhotoExportCancelledEvent cancelled = analytics.events
+          .whereType<LivePhotoExportCancelledEvent>()
+          .single;
+      expect(cancelled.style, LiveWallpaperStyleValue.breathe);
+      expect(cancelled.stage, 'sheet_closed');
+      expect(cancelled.elapsedMs, greaterThanOrEqualTo(0));
     });
 
     test('a refusal tracks live_photo_export_failed with permission_restricted', () async {
@@ -330,11 +359,12 @@ void main() {
       repository.complete(const LiveExportRefused(restricted: true));
       await settle();
 
-      expect(analytics.events.last.eventName, 'live_photo_export_failed');
-      expect(analytics.events.last.toWireParameters(), <String, Object?>{
-        'style': 'breathe',
-        'reason': 'permission_restricted',
-      });
+      final LivePhotoExportFailedEvent failed = analytics.events.whereType<LivePhotoExportFailedEvent>().single;
+      expect(failed.eventName, 'live_photo_export_failed');
+      expect(failed.style, LiveWallpaperStyleValue.breathe);
+      expect(failed.reason, 'permission_restricted');
+      expect(failed.wallId, 'wall-1');
+      expect(failed.durationMs, greaterThanOrEqualTo(0));
     });
   });
 }

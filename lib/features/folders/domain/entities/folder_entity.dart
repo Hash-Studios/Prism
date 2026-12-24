@@ -70,6 +70,7 @@ class FolderEntity {
     int? itemCount,
     List<String>? covers,
     bool? isPublic,
+    List<FolderMember>? editors,
     List<FolderSection>? sections,
     List<SmartRule>? smartRules,
   }) => FolderEntity(
@@ -81,7 +82,7 @@ class FolderEntity {
     itemCount: itemCount ?? this.itemCount,
     covers: covers ?? this.covers,
     isPublic: isPublic ?? this.isPublic,
-    editors: editors,
+    editors: editors ?? this.editors,
     sections: sections ?? this.sections,
     smartRules: smartRules ?? this.smartRules,
   );

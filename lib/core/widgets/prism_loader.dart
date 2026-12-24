@@ -55,79 +55,138 @@ class _PrismLoaderState extends State<PrismLoader> with SingleTickerProviderStat
     return SizedBox.square(
       dimension: widget.size,
       child: RepaintBoundary(
-        child: progress != null || context.reduceMotion
-            ? CustomPaint(
-                painter: PrismMarkPainter(t: progress ?? 1, ink: cs.onSurface, fill: cs.primary),
-              )
-            : AnimatedBuilder(
-                animation: _loop,
-                builder: (context, _) {
-                  // Build the mark over 75 % of the loop, hold it, then fade it out for the next pass.
-                  final double v = _loop.value;
-                  return CustomPaint(
-                    painter: PrismMarkPainter(
-                      t: PrismCurves.enter.transform((v / 0.75).clamp(0, 1)),
-                      opacity: v < 0.88 ? 1 : 1 - (v - 0.88) / 0.12,
-                      ink: cs.onSurface,
-                      fill: cs.primary,
-                    ),
-                  );
-                },
-              ),
+        child: CustomPaint(
+          painter: progress != null || context.reduceMotion
+              ? PrismMarkPainter(t: progress ?? 1, ink: cs.onSurface, fill: cs.primary)
+              : PrismMarkPainter(animation: _loop, ink: cs.onSurface, fill: cs.primary),
+        ),
       ),
     );
   }
 }
 
-/// Paints the Prism mark (the kite in `prismVector`, 14 by 16) up to step [t].
-class PrismMarkPainter extends CustomPainter {
-  const PrismMarkPainter({required this.t, required this.ink, required this.fill, this.opacity = 1});
+class _PrismMarkGeometry {
+  _PrismMarkGeometry(Size size)
+    : strokeWidth = size.width / 14,
+      apex = _point(size, 7, 0),
+      bottom = _point(size, 7, 15.13),
+      leftFacet = Path()
+        ..addPolygon(<Offset>[_point(size, 7, 0), _point(size, 7, 15.13), _point(size, 0, 12.12)], true),
+      rightFacet = Path()
+        ..addPolygon(<Offset>[_point(size, 7, 0), _point(size, 14, 12.12), _point(size, 7, 15.13)], true),
+      kite = Path()
+        ..addPolygon(<Offset>[
+          _point(size, 7, 0),
+          _point(size, 14, 12.12),
+          _point(size, 7, 15.13),
+          _point(size, 0, 12.12),
+        ], true) {
+    kiteMetric = kite.computeMetrics().first;
+    kiteLength = kiteMetric.length;
+  }
 
-  final double t;
-  final double opacity;
-  final Color ink;
-  final Color fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (t <= 0 || opacity <= 0) return;
+  static Offset _point(Size size, double x, double y) {
     final double h = size.height * 0.82;
     final double w = h * 14 / 16;
     final Offset o = Offset((size.width - w) / 2, (size.height - h) / 2);
-    Offset p(double x, double y) => o + Offset(x / 14 * w, y / 15.13 * h);
-    final Offset apex = p(7, 0);
-    final Offset right = p(14, 12.12);
-    final Offset bottom = p(7, 15.13);
-    final Offset left = p(0, 12.12);
+    return o + Offset(x / 14 * w, y / 15.13 * h);
+  }
 
-    final double outline = (t * 3).clamp(0, 1);
-    final double ridge = (t * 3 - 1).clamp(0, 1);
-    final double facets = (t * 3 - 2).clamp(0, 1);
+  final double strokeWidth;
+  final Offset apex;
+  final Offset bottom;
+  final Path leftFacet;
+  final Path rightFacet;
+  final Path kite;
+  late final PathMetric kiteMetric;
+  late final double kiteLength;
+}
+
+const int _maxGeometryCacheEntries = 16;
+final Map<Size, _PrismMarkGeometry> _geometryCache = <Size, _PrismMarkGeometry>{};
+final Paint _facePaint = Paint();
+final Paint _linePaint = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeCap = StrokeCap.round
+  ..strokeJoin = StrokeJoin.round;
+
+_PrismMarkGeometry _geometryFor(Size size) {
+  final _PrismMarkGeometry? cached = _geometryCache[size];
+  if (cached != null) return cached;
+  if (_geometryCache.length >= _maxGeometryCacheEntries) {
+    _geometryCache.remove(_geometryCache.keys.first);
+  }
+  final _PrismMarkGeometry created = _PrismMarkGeometry(size);
+  _geometryCache[size] = created;
+  return created;
+}
+
+/// Paints the Prism mark (the kite in `prismVector`, 14 by 16) up to step [t].
+class PrismMarkPainter extends CustomPainter {
+  PrismMarkPainter({
+    double t = 1,
+    required this.ink,
+    required this.fill,
+    double opacity = 1,
+    Animation<double>? animation,
+  }) : _t = t,
+       _opacity = opacity,
+       _animation = animation,
+       super(repaint: animation);
+
+  final double _t;
+  final double _opacity;
+  final Animation<double>? _animation;
+  final Color ink;
+  final Color fill;
+
+  double get t {
+    final Animation<double>? animation = _animation;
+    if (animation == null) return _t;
+    // Build the mark over 75 % of the loop, hold it, then fade it out for the next pass.
+    return PrismCurves.enter.transform((animation.value / 0.75).clamp(0.0, 1.0));
+  }
+
+  double get opacity {
+    final Animation<double>? animation = _animation;
+    if (animation == null) return _opacity;
+    final double v = animation.value;
+    return v < 0.88 ? 1 : 1 - (v - 0.88) / 0.12;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double currentT = t;
+    final double currentOpacity = opacity;
+    if (currentT <= 0 || currentOpacity <= 0) return;
+
+    final _PrismMarkGeometry geom = _geometryFor(size);
+    final double outline = (currentT * 3).clamp(0.0, 1.0);
+    final double ridge = (currentT * 3 - 1).clamp(0.0, 1.0);
+    final double facets = (currentT * 3 - 2).clamp(0.0, 1.0);
 
     if (facets > 0) {
-      final Paint face = Paint()..color = fill.withValues(alpha: fill.a * facets * opacity);
-      canvas.drawPath(Path()..addPolygon(<Offset>[apex, bottom, left], true), face);
-      face.color = fill.withValues(alpha: fill.a * facets * opacity * 0.6);
-      canvas.drawPath(Path()..addPolygon(<Offset>[apex, right, bottom], true), face);
+      _facePaint.color = fill.withValues(alpha: fill.a * facets * currentOpacity);
+      canvas.drawPath(geom.leftFacet, _facePaint);
+      _facePaint.color = fill.withValues(alpha: fill.a * facets * currentOpacity * 0.6);
+      canvas.drawPath(geom.rightFacet, _facePaint);
     }
 
-    final Paint line = Paint()
-      ..color = ink.withValues(alpha: ink.a * opacity)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width / 14
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final Path kite = Path()..addPolygon(<Offset>[apex, right, bottom, left], true);
+    _linePaint
+      ..color = ink.withValues(alpha: ink.a * currentOpacity)
+      ..strokeWidth = geom.strokeWidth;
     if (outline >= 1) {
-      canvas.drawPath(kite, line);
+      canvas.drawPath(geom.kite, _linePaint);
     } else {
-      final PathMetric metric = kite.computeMetrics().first;
-      canvas.drawPath(metric.extractPath(0, metric.length * outline), line);
+      canvas.drawPath(geom.kiteMetric.extractPath(0, geom.kiteLength * outline), _linePaint);
     }
-    if (ridge > 0) canvas.drawLine(apex, Offset.lerp(apex, bottom, ridge)!, line);
+    if (ridge > 0) canvas.drawLine(geom.apex, Offset.lerp(geom.apex, geom.bottom, ridge)!, _linePaint);
   }
 
   @override
   bool shouldRepaint(PrismMarkPainter old) =>
-      old.t != t || old.opacity != opacity || old.ink != ink || old.fill != fill;
+      old.ink != ink ||
+      old.fill != fill ||
+      old._animation != _animation ||
+      (_animation == null && (old._t != _t || old._opacity != _opacity));
 }

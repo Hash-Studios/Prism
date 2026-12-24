@@ -21,6 +21,7 @@ import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
 import 'package:Prism/features/user_search/data/wallpaper_search_service.dart';
@@ -940,6 +941,22 @@ void main() {
     }
 
     Finder kindChip(String label) => find.widgetWithText(PrismChip, label);
+
+    testWidgets('a forgotten fit sort clears the filter count and uses relevance again', (tester) async {
+      const fit = SearchFilters(sort: SearchSort.homeFit);
+      final settings = getIt<SettingsLocalDataSource>();
+      HomeFit.debugOverride = true;
+      addTearDown(() => HomeFit.debugOverride = null);
+      await settings.set(HomeFit.maskKey, 'iosPhone:${'e' * 24}');
+      await pumpWithScale(tester);
+      await sendRequest(tester, (query: 'mountains', filters: fit));
+      expect(tester.widget<SearchGrid>(find.byType(SearchGrid)).filters, fit);
+      await HomeFit.forget(settings);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<SearchGrid>(find.byType(SearchGrid)).filters, const SearchFilters());
+      expect(analytics.events.whereType<HomeFitSortChangedEvent>(), isEmpty);
+    });
 
     testWidgets('a kind link runs the search and shows the Live chip, Clear all and the Prism-only note', (
       tester,

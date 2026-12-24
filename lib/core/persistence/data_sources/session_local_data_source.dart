@@ -14,19 +14,31 @@ class SessionLocalDataSource {
   final LocalStore _store;
   Future<void> _writeTail = Future<void>.value();
   int _revision = 0;
+  Object? _lastValidatedRaw;
+  int _lastValidatedRevision = -1;
+  Map<String, dynamic>? _lastValidatedMap;
   static const String _corruptSessionPayloadKey = 'session.current_user.corrupt_payload';
 
   PrismUsersV2 readCurrentUser() {
     final int revision = _revision;
     final Object? raw = _store.get(PersistenceKeys.sessionCurrentUser);
     if (raw is Map) {
+      if (revision == _lastValidatedRevision && identical(raw, _lastValidatedRaw) && _lastValidatedMap != null) {
+        return PrismUsersV2.fromJson(_lastValidatedMap!);
+      }
       final map = toJsonMap(raw);
       try {
         final PrismUsersV2 user = PrismUsersV2.fromJson(map);
         // Self-heal any stale or partially malformed payloads by rewriting
-        // a normalized representation once decode succeeds.
+        // a normalized representation only when it actually differs.
         final normalized = user.toJson();
-        unawaited(_repair(revision, () => _store.set(PersistenceKeys.sessionCurrentUser, normalized)));
+        if (!_jsonEquals(map, normalized)) {
+          unawaited(_repair(revision, () => _store.set(PersistenceKeys.sessionCurrentUser, normalized)));
+        } else {
+          _lastValidatedRaw = raw;
+          _lastValidatedRevision = revision;
+          _lastValidatedMap = map;
+        }
         return user;
       } catch (_) {
         unawaited(
@@ -40,6 +52,25 @@ class SessionLocalDataSource {
       }
     }
     return createGuestPrismUser();
+  }
+
+  static bool _jsonEquals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final MapEntry<Object?, Object?> entry in a.entries) {
+        if (!b.containsKey(entry.key) || !_jsonEquals(entry.value, b[entry.key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (int i = 0; i < a.length; i++) {
+        if (!_jsonEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
   }
 
   Future<void> writeCurrentUser(PrismUsersV2 user) {
@@ -63,6 +94,9 @@ class SessionLocalDataSource {
 
   Future<void> _mutate(Future<void> Function() mutation) {
     _revision++;
+    _lastValidatedRaw = null;
+    _lastValidatedMap = null;
+    _lastValidatedRevision = -1;
     return _serialize(() async {
       try {
         await mutation();

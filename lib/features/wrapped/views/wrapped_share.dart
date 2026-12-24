@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_card_renderer.dart';
@@ -96,4 +97,14 @@ Future<File> renderWrappedShareFile(
   }
 }
 
-Future<ImageProvider> _localImage(String url) async => FileImage(await WallpaperService.resolveToLocalFile(url));
+Future<ImageProvider> _localImage(String url) async {
+  if (url.startsWith('http')) {
+    try {
+      final File? cached = (await PrismImageCache.instance.getFileFromCache(url))?.file;
+      if (cached != null && await cached.exists() && await cached.length() > 0) {
+        return FileImage(cached);
+      }
+    } catch (_) {}
+  }
+  return FileImage(await WallpaperService.resolveToLocalFile(url));
+}

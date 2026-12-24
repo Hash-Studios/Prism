@@ -6,6 +6,7 @@ analyzer:
     strict-raw-types: true
   errors:
     missing_return: error
+    prefer_single_quotes: warning
     parameter_assignments: ignore
     file_names: ignore
     dead_code: warning
@@ -33,6 +34,10 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+
+linter:
+  rules:
+    - prefer_single_quotes
 
 formatter:
   page_width: 120

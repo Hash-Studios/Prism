@@ -2,6 +2,8 @@
 // raw.githubusercontent.com, so the app can load the same thumbnail through prismwalls.com instead. Only `thumb_` files
 // of the configured repo pass: never originals, never another URL, and never the request's or GitHub's headers.
 
+import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse } from './http_cache';
+
 export interface LegacyThumbEnv {
   GH_USERNAME?: string;
   GH_REPO_WALLS?: string;
@@ -11,6 +13,8 @@ const PREFIX = '/api/legacy-thumbs/';
 const UPSTREAM = 'https://raw.githubusercontent.com';
 const CACHE_PREFIX = 'https://prismwalls.com/__legacy-thumbs/v1';
 const CACHE_SECONDS = 86400;
+const STALE_SECONDS = 604800;
+const CACHE_CONTROL = `public, max-age=${CACHE_SECONDS}, stale-while-revalidate=${STALE_SECONDS}`;
 const TIMEOUT_MS = 8000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PATH_LENGTH = 1024;
@@ -45,18 +49,29 @@ export async function handleLegacyThumbRequest(
   const head = request.method === 'HEAD';
   const hit = cache ? await cache.match(cacheKey) : undefined;
   if (hit) {
+    const etag = hit.headers.get('etag');
+    const responseHeaders = image(null, hit.headers.get('content-type') ?? '', hit.headers.get('content-length'), etag).headers;
+    if (etagMatches(request.headers.get('if-none-match'), etag)) {
+      await hit.body?.cancel();
+      return notModifiedResponse(responseHeaders);
+    }
     if (head) await hit.body?.cancel();
-    return image(head ? null : hit.body, hit.headers.get('content-type') ?? '', hit.headers.get('content-length'));
+    return new Response(head ? null : hit.body, { status: 200, headers: responseHeaders });
   }
 
   const thumb = await fetchThumb(`${UPSTREAM}/${repoPath}`);
   if (typeof thumb === 'number') return failure(request, thumb);
   const length = `${thumb.bytes.byteLength}`;
+  const etag = await computeWeakEtag(thumb.bytes);
   if (cache) {
-    ctx.waitUntil(cache.put(cacheKey, image(thumb.bytes, thumb.type, length))
+    ctx.waitUntil(cache.put(cacheKey, image(thumb.bytes, thumb.type, length, etag))
       .catch((error) => console.warn('[legacy-thumbs] cache_put_failed', `${error}`)));
   }
-  return image(head ? null : thumb.bytes, thumb.type, length);
+  const response = image(head ? null : thumb.bytes, thumb.type, length, etag);
+  if (etagMatches(request.headers.get('if-none-match'), etag)) {
+    return notModifiedResponse(response.headers);
+  }
+  return response;
 }
 
 function thumbPath(rest: string): string | null {
@@ -144,17 +159,14 @@ function imageType(bytes: Uint8Array): string | null {
   return null;
 }
 
-function edgeCache(): Cache | null {
-  return (globalThis as { caches?: { default?: Cache } }).caches?.default ?? null;
-}
-
-function image(body: BodyInit | null, type: string, length: string | null): Response {
+function image(body: BodyInit | null, type: string, length: string | null, etag: string | null): Response {
   const headers = new Headers({
     'content-type': type,
-    'cache-control': `public, max-age=${CACHE_SECONDS}`,
+    'cache-control': CACHE_CONTROL,
     'x-content-type-options': 'nosniff',
   });
   if (length) headers.set('content-length', length);
+  if (etag) headers.set('etag', etag);
   return new Response(body, { status: 200, headers });
 }
 

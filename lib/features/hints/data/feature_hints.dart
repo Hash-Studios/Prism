@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -90,6 +91,7 @@ class FeatureHints extends ChangeNotifier {
 
   HintId? _active;
   String? _activeUserId;
+  LifecycleDwellSession? _activeDwell;
   final Map<String, Map<HintId, HintRecord>> _recordCache = <String, Map<HintId, HintRecord>>{};
   final Map<String, List<DateTime>> _historyCache = <String, List<DateTime>>{};
   bool _disposed = false;
@@ -165,6 +167,9 @@ class FeatureHints extends ChangeNotifier {
       );
       _active = id;
       _activeUserId = _userId();
+      _activeDwell = LifecycleDwellSession(clock: _clock)
+        ..attach()
+        ..start();
       unawaited(analytics.track(HintShownEvent(hintId: id)));
     }
     unawaited(_save(records));
@@ -174,9 +179,13 @@ class FeatureHints extends ChangeNotifier {
 
   void dismiss(HintId id, HintDismissMethod method, {String? userId}) {
     if (_disposed || _active != id || (userId != null && userId != _activeUserId)) return;
+    final LifecycleDwellSession? dwell = _activeDwell;
+    final int? dwellMs = dwell?.finish();
+    dwell?.dispose();
     _active = null;
     _activeUserId = null;
-    unawaited(analytics.track(HintDismissedEvent(hintId: id, method: method)));
+    _activeDwell = null;
+    unawaited(analytics.track(HintDismissedEvent(hintId: id, method: method, dwellMs: dwellMs)));
     notifyListeners();
   }
 
@@ -222,7 +231,7 @@ class FeatureHints extends ChangeNotifier {
       final DateTime? shownAt = current.shownAt;
       final Duration? age = shownAt == null ? null : _clock().difference(shownAt);
       if (age != null && !age.isNegative && age < HintBudget.day) {
-        unawaited(analytics.track(HintFeatureUsedEvent(hintId: hint.id)));
+        unawaited(analytics.track(HintFeatureUsedEvent(hintId: hint.id, secondsSinceShown: age.inSeconds)));
       }
       records[hint.id] = current.copyWith(used: true);
       unawaited(_save(records));
@@ -271,6 +280,7 @@ class FeatureHints extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _activeDwell?.dispose();
     AnalyticsRuntime.trackListeners.remove(_onTracked);
     StartupModalSlot.lastPromptAt.removeListener(_onPrompt);
     _paywallPresenting.removeListener(_onPaywallChanged);

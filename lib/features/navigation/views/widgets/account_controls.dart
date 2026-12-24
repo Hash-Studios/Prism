@@ -109,6 +109,7 @@ class AccountButton extends StatelessWidget {
     final InAppNotificationsBloc bloc = context.read<InAppNotificationsBloc>();
     return showPrismSheet<void>(
       context,
+      routeName: 'account_sheet',
       detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
       builder: (sheetContext) => BlocProvider<InAppNotificationsBloc>.value(
         value: bloc,

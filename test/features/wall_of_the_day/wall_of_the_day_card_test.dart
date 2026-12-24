@@ -61,6 +61,8 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
     }
 
     expect(analytics.events.where((e) => e.eventName == 'wotd_viewed'), hasLength(1));
@@ -308,6 +310,39 @@ void main() {
       expect(route.args!.thumbnailUrl, original);
     });
 
+    testWidgets('a Pexels pick renders a right-sized 1170px WebP banner while Detail keeps the original identity', (
+      tester,
+    ) async {
+      const String rawOriginal = 'https://images.pexels.com/photos/777/pexels-photo-777.jpeg';
+      const String thumb = 'https://images.pexels.com/photos/777/pexels-photo-777.jpeg?w=400';
+      await pumpCard(
+        tester,
+        const WallOfTheDayEntity(
+          wallId: '777',
+          url: rawOriginal,
+          thumbnailUrl: thumb,
+          photographer: 'Ana',
+          source: WallpaperSource.pexels,
+        ),
+      );
+
+      final WallpaperDisplaySource display = tester
+          .widget<ProgressiveWallpaperImage>(find.byType(ProgressiveWallpaperImage))
+          .display;
+      final Uri bannerUri = Uri.parse(display.full);
+      expect(bannerUri.host, 'images.pexels.com');
+      expect(bannerUri.queryParameters['w'], '$pexelsBannerWidth');
+      expect(bannerUri.queryParameters['fm'], 'webp');
+      expect(display.thumbnail, thumb);
+
+      await tester.tap(find.text('by Ana'), warnIfMissed: false);
+      await tester.pump();
+      final WallpaperDetailRoute route =
+          verify(() => router.push(captureAny())).captured.single as WallpaperDetailRoute;
+      expect(route.args!.source, WallpaperSource.pexels);
+      expect(route.args!.wallId, '777');
+    });
+
     testWidgets('a legacy Prism pick never treats its original as a thumbnail', (tester) async {
       const String original = 'https://example.test/private-original-equals-thumbnail.jpg';
       await pumpCard(
@@ -424,15 +459,18 @@ void main() {
       },
     );
 
-    testWidgets('the pill is the current liquid glass pill with a scrim tint and white label', (tester) async {
+    testWidgets('the pill is a lightweight translucent tinted pill with a scrim tint and white label', (tester) async {
       await pumpCard(tester, _wall);
 
-      final PrismGlass glass = tester.widget<PrismGlass>(
-        find.ancestor(of: pill, matching: find.byType(PrismGlass)).first,
+      expect(find.byType(PrismGlass), findsNothing);
+      final DecoratedBox box = tester.widget<DecoratedBox>(
+        find.ancestor(of: pill, matching: find.byType(DecoratedBox)).first,
       );
-      expect(glass.borderRadius, 18);
-      expect(glass.thickness, 16);
-      expect(glass.glassColor, Theme.of(tester.element(pill)).colorScheme.scrim.withValues(alpha: 0.4));
+      final BoxDecoration decoration = box.decoration as BoxDecoration;
+      final ColorScheme cs = Theme.of(tester.element(pill)).colorScheme;
+      expect(decoration.borderRadius, BorderRadius.circular(18));
+      expect(decoration.color, cs.scrim.withValues(alpha: 0.4));
+      expect(decoration.border, isNotNull);
       final TextStyle label = tester.widget<Text>(find.text('Past picks')).style!;
       expect(label.color, PrismColors.onPrimary);
       expect(label.fontSize, 13);

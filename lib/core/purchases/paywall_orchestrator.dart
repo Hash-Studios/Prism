@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -18,7 +20,7 @@ import 'package:Prism/features/premium/views/pages/trial_timeline_page.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -73,6 +75,15 @@ class PaywallOrchestrator {
   /// The root navigator context. The trial timeline is a Flutter page, and many callers pass no context.
   BuildContext? Function()? navigatorContext;
 
+  @visibleForTesting
+  Stopwatch Function() rcStopwatchFactory = Stopwatch.new;
+
+  @visibleForTesting
+  DateTime Function()? dwellClock;
+
+  @visibleForTesting
+  Future<TrialOfferLookup> Function(Offering offering)? trialOfferLookupOverride;
+
   /// True while a paywall is loading or on screen. Prompts that Prism opens on its own wait until it is false.
   final PaywallPresentationGate _presentationGate = PaywallPresentationGate();
   ValueListenable<bool> get presenting => _presentationGate.presenting;
@@ -101,7 +112,7 @@ class PaywallOrchestrator {
   }) async {
     if (!app_state.prismUser.loggedIn) {
       if (context == null) return PaywallResultValue.guestSignInRequired;
-      final bool signedIn = await requireSignedInAction(context);
+      final bool signedIn = await requireSignedInAction(context, triggerSource: 'paywall.$placement');
       if (!signedIn || !context.mounted) return PaywallResultValue.guestSignInRequired;
     }
     final BuildContext? presentationContext = context?.mounted == true ? context : null;
@@ -116,13 +127,15 @@ class PaywallOrchestrator {
   }) async {
     final String normalizedPlacement = placement.trim().isEmpty ? PaywallPlacement.mainUpsell : placement.trim();
     _logPlacementTriggerContext(placement: normalizedPlacement, source: source);
-    analytics.track(
-      PaywallImpressionEvent(
-        source: source,
-        placement: normalizedPlacement,
-        rcOrFallback: _rcPaywallsEnabled ? RcOrFallbackValue.rcAttempt : RcOrFallbackValue.fallbackOnly,
-      ),
-    );
+    if (!_rcPaywallsEnabled) {
+      analytics.track(
+        PaywallImpressionEvent(
+          source: source,
+          placement: normalizedPlacement,
+          rcOrFallback: RcOrFallbackValue.fallbackOnly,
+        ),
+      );
+    }
 
     // Without RevenueCat paywalls there is no fallback screen.
     final PaywallResultValue result = _rcPaywallsEnabled
@@ -206,30 +219,24 @@ class PaywallOrchestrator {
     final bool requestedLoggedIn = app_state.prismUser.loggedIn;
     bool isCurrentAccount() =>
         requestedUserId == app_state.prismUser.id.trim() && requestedLoggedIn == app_state.prismUser.loggedIn;
+    bool impressionTracked = false;
+    int paywallDurationMs = 0;
+    Stopwatch? rcStopwatch;
     try {
       await PurchasesService.instance.ensureConfigured(requestedUserId).timeout(_loadTimeout);
       if (!isCurrentAccount()) return PaywallResultValue.error;
-      final (placementOffering, offerings) = await (
-        PurchasesService.instance.getCurrentOfferingForPlacement(placement).timeout(_loadTimeout),
-        PurchasesService.instance.getOfferings().timeout(_loadTimeout),
-      ).wait;
-      if (!isCurrentAccount()) return PaywallResultValue.error;
       // Never substitute legacy pricing when the v3 catalog is unavailable.
-      final Offering? offering = offerings?.all[PurchaseConstants.offeringV3Default];
-      if (offering != null &&
-          placementOffering != null &&
-          placementOffering.identifier != PurchaseConstants.offeringV3Default) {
-        analytics.track(
-          PaywallResultEvent(
-            source: source,
-            placement: placement,
-            result: PaywallResultValue.placementOverriddenToV3,
-            placementOffering: placementOffering.identifier,
-            selectedOffering: offering.identifier,
-            rcOrFallback: RcOrFallbackValue.rc,
-          ),
-        );
-      }
+      final Offering? offering = await PurchasesService.instance.proOffering(timeout: _loadTimeout);
+      if (!isCurrentAccount()) return PaywallResultValue.error;
+      impressionTracked = true;
+      analytics.track(
+        PaywallImpressionEvent(
+          source: source,
+          placement: placement,
+          rcOrFallback: RcOrFallbackValue.rcAttempt,
+          offeringId: offering?.identifier,
+        ),
+      );
       if (offering == null) {
         analytics.track(
           PaywallResultEvent(
@@ -237,6 +244,7 @@ class PaywallOrchestrator {
             placement: placement,
             result: PaywallResultValue.noOffering,
             rcOrFallback: RcOrFallbackValue.rc,
+            durationMs: 0,
           ),
         );
         return PaywallResultValue.noOffering;
@@ -244,20 +252,31 @@ class PaywallOrchestrator {
 
       StartupModalSlot.markPromptShown();
       PaywallResultValue? timelineResult;
-      final TrialOfferLookup trial = await PurchasesService.instance
-          .trialOffer(offering)
-          .timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
+      Offering sheetOffering = offering;
+      // The weekly plan test opens on its plan list, so the two test groups differ on the first screen. The annual
+      // trial stays available there through the paywall's own intro-offer text.
+      final Future<TrialOfferLookup> Function(Offering) lookupTrialOffer =
+          trialOfferLookupOverride ?? PurchasesService.instance.trialOffer;
+      final TrialOfferLookup trial = offering.weekly != null
+          ? (offer: null, reason: null)
+          : await lookupTrialOffer(
+              offering,
+            ).timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
       if (!isCurrentAccount()) return PaywallResultValue.error;
       final TrialOffer? trialOffer = trial.offer;
       final BuildContext? timelineContext = navigatorContext?.call() ?? context;
       if (trialOffer != null && timelineContext != null && timelineContext.mounted) {
-        timelineResult = await _presentTrialTimeline(
+        final timeline = await _presentTrialTimeline(
           timelineContext,
           offer: trialOffer,
           placement: placement,
           source: source,
           isCurrentAccount: isCurrentAccount,
         );
+        timelineResult = timeline.result;
+        paywallDurationMs += timeline.durationMs;
+        // The trial purchase refreshes the offering, so "See all plans" must show that one, not the stale one.
+        sheetOffering = timeline.offering ?? sheetOffering;
         if (!isCurrentAccount()) return PaywallResultValue.error;
         if (timelineResult == PaywallResultValue.cancelled) {
           analytics.track(
@@ -266,6 +285,8 @@ class PaywallOrchestrator {
               placement: placement,
               result: PaywallResultValue.cancelled,
               rcOrFallback: RcOrFallbackValue.rc,
+              selectedOffering: sheetOffering.identifier,
+              durationMs: paywallDurationMs,
             ),
           );
           return isCurrentAccount() ? PaywallResultValue.cancelled : PaywallResultValue.error;
@@ -275,8 +296,21 @@ class PaywallOrchestrator {
       }
 
       if (!isCurrentAccount()) return PaywallResultValue.error;
-      final PaywallResultValue resultValue =
-          timelineResult ?? await _presentRevenueCatSheet(offering, placement: placement, source: source);
+      final PaywallResultValue resultValue;
+      if (timelineResult != null) {
+        resultValue = timelineResult;
+      } else {
+        // RevenueCat presents a separate native PaywallActivity on Android, which pauses Flutter's lifecycle.
+        // A plain Stopwatch keeps running across that native handoff so paywall_result.duration_ms is accurate.
+        rcStopwatch = rcStopwatchFactory()..start();
+        try {
+          resultValue = await _presentRevenueCatSheet(sheetOffering, placement: placement, source: source);
+        } finally {
+          rcStopwatch.stop();
+          paywallDurationMs += rcStopwatch.elapsedMilliseconds;
+          rcStopwatch = null;
+        }
+      }
       if (resultValue == PaywallResultValue.notPresented ||
           resultValue == PaywallResultValue.error ||
           resultValue == PaywallResultValue.paymentPending) {
@@ -286,6 +320,8 @@ class PaywallOrchestrator {
             placement: placement,
             result: resultValue,
             rcOrFallback: RcOrFallbackValue.rc,
+            selectedOffering: sheetOffering.identifier,
+            durationMs: paywallDurationMs,
           ),
         );
         return isCurrentAccount() ? resultValue : PaywallResultValue.error;
@@ -305,9 +341,11 @@ class PaywallOrchestrator {
           source: source,
           placement: placement,
           result: resultValue,
+          selectedOffering: sheetOffering.identifier,
           entitlementSynced: confirmedForCurrentAccount ? 1 : 0,
           entitlement: PurchaseConstants.entitlementV3ProAccess,
           rcOrFallback: RcOrFallbackValue.rc,
+          durationMs: paywallDurationMs,
         ),
       );
       if (!isCurrentAccount()) return PaywallResultValue.error;
@@ -328,14 +366,25 @@ class PaywallOrchestrator {
       }
       return resultValue;
     } catch (error) {
+      if (rcStopwatch != null) {
+        rcStopwatch.stop();
+        paywallDurationMs += rcStopwatch.elapsedMilliseconds;
+        rcStopwatch = null;
+      }
       if (!isCurrentAccount()) return PaywallResultValue.error;
+      if (!impressionTracked) {
+        analytics.track(
+          PaywallImpressionEvent(source: source, placement: placement, rcOrFallback: RcOrFallbackValue.rcAttempt),
+        );
+      }
       analytics.track(
         PaywallResultEvent(
           source: source,
           placement: placement,
           result: PaywallResultValue.rcError,
-          error: error.toString(),
+          error: analyticsErrorCode(error),
           rcOrFallback: RcOrFallbackValue.rc,
+          durationMs: paywallDurationMs,
         ),
       );
       return PaywallResultValue.rcError;
@@ -393,6 +442,7 @@ class PaywallOrchestrator {
       source: source,
       placement: placement,
       subscriptionTier: PurchasesService.instance.tierFromCustomerInfo(customerInfo).name,
+      freeTrial: startsFreeTrial(customerInfo, transaction.productIdentifier),
     );
     if (events.isEmpty) return;
     _settings.set(transactionKey, recorded);
@@ -403,7 +453,7 @@ class PaywallOrchestrator {
 
   /// Starting the trial buys the annual package from the timeline. "See all plans" returns null, so the RevenueCat
   /// paywall shows next.
-  Future<PaywallResultValue?> _presentTrialTimeline(
+  Future<({PaywallResultValue? result, Offering? offering, int durationMs})> _presentTrialTimeline(
     BuildContext context, {
     required TrialOffer offer,
     required String placement,
@@ -414,44 +464,89 @@ class PaywallOrchestrator {
       TrialTimelineShownEvent(source: source, placement: placement, productId: offer.productId, trialDays: offer.days),
     );
     await TrialReminder.instance.setOptIn(true);
-    if (!context.mounted || !isCurrentAccount()) return null;
-    Future<PaywallResultValue>? purchaseInFlight;
-    final TrialTimelineChoice? choice = await Navigator.of(context, rootNavigator: true).push<TrialTimelineChoice>(
-      MaterialPageRoute<TrialTimelineChoice>(
-        fullscreenDialog: true,
-        builder: (BuildContext pageContext) => TrialTimelinePage(
-          offer: offer,
-          onReminderToggled: (bool enabled) {
-            analytics.track(TrialReminderToggledEvent(enabled: enabled));
-            unawaited(TrialReminder.instance.setOptIn(enabled));
-          },
-          onStartTrial: ({required bool remind}) async {
-            final Future<PaywallResultValue> purchase = purchaseInFlight = _purchaseTrial(
-              offer,
-              remind: remind,
-              placement: placement,
-              source: source,
-              isCurrentAccount: isCurrentAccount,
-              isTimelineCurrent: () => pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true,
-              dismissTimeline: (TrialTimelineChoice choice) {
-                if (pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true) {
-                  Navigator.of(pageContext, rootNavigator: true).pop(choice);
-                }
-              },
-            );
-            return await purchase == PaywallResultValue.purchased;
-          },
+    if (!context.mounted || !isCurrentAccount()) return (result: null, offering: null, durationMs: 0);
+    final LifecycleDwellSession timelineDwell = LifecycleDwellSession(clock: dwellClock)
+      ..attach()
+      ..start();
+    try {
+      Future<PaywallResultValue>? purchaseInFlight;
+      Offering? refreshedOffering;
+      final TrialTimelineChoice? choice = await Navigator.of(context, rootNavigator: true).push<TrialTimelineChoice>(
+        MaterialPageRoute<TrialTimelineChoice>(
+          settings: const RouteSettings(name: 'trial_timeline'),
+          fullscreenDialog: true,
+          builder: (BuildContext pageContext) => TrialTimelinePage(
+            offer: offer,
+            onReminderToggled: (bool enabled) {
+              analytics.track(TrialReminderToggledEvent(enabled: enabled));
+              unawaited(TrialReminder.instance.setOptIn(enabled));
+            },
+            onStartTrial: ({required bool remind}) async {
+              final Future<PaywallResultValue> purchase = purchaseInFlight = _purchaseTrial(
+                offer,
+                remind: remind,
+                placement: placement,
+                source: source,
+                timelineDwell: timelineDwell,
+                isCurrentAccount: isCurrentAccount,
+                onOfferingRefreshed: (Offering refreshed) => refreshedOffering = refreshed,
+                isTimelineCurrent: () => pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true,
+                dismissTimeline: (TrialTimelineChoice choice) {
+                  if (pageContext.mounted && ModalRoute.of(pageContext)?.isCurrent == true) {
+                    Navigator.of(pageContext, rootNavigator: true).pop(choice);
+                  }
+                },
+              );
+              return await purchase == PaywallResultValue.purchased;
+            },
+          ),
         ),
-      ),
-    );
-    if (choice == TrialTimelineChoice.closed || choice == null) {
-      return await purchaseInFlight ?? PaywallResultValue.cancelled;
+      );
+      // The page is gone now. Work that still runs for it is not time spent on it. Late purchase events still read the
+      // stopped value.
+      timelineDwell.setVisible(false);
+      final int durationMs = timelineDwell.elapsedMs;
+      if (choice == TrialTimelineChoice.closed || choice == null) {
+        final PaywallResultValue finalResult = await purchaseInFlight ?? PaywallResultValue.cancelled;
+        final TrialTimelineActionValue action = switch (finalResult) {
+          PaywallResultValue.purchased => TrialTimelineActionValue.continueTrial,
+          PaywallResultValue.paymentPending => TrialTimelineActionValue.paymentPending,
+          _ => TrialTimelineActionValue.closed,
+        };
+        analytics.track(
+          TrialTimelineActionEvent(
+            source: source,
+            placement: placement,
+            productId: offer.productId,
+            action: action,
+            durationMs: durationMs,
+          ),
+        );
+        return (result: finalResult, offering: refreshedOffering, durationMs: durationMs);
+      }
+      final TrialTimelineActionValue action = switch (choice) {
+        TrialTimelineChoice.started => TrialTimelineActionValue.continueTrial,
+        TrialTimelineChoice.seeAllPlans => TrialTimelineActionValue.seeAllPlans,
+        TrialTimelineChoice.closed => TrialTimelineActionValue.closed,
+      };
+      analytics.track(
+        TrialTimelineActionEvent(
+          source: source,
+          placement: placement,
+          productId: offer.productId,
+          action: action,
+          durationMs: durationMs,
+        ),
+      );
+      final PaywallResultValue? result = switch (choice) {
+        TrialTimelineChoice.started => PaywallResultValue.purchased,
+        TrialTimelineChoice.seeAllPlans => null,
+        TrialTimelineChoice.closed => PaywallResultValue.cancelled,
+      };
+      return (result: result, offering: refreshedOffering, durationMs: durationMs);
+    } finally {
+      timelineDwell.dispose();
     }
-    return switch (choice) {
-      TrialTimelineChoice.started => PaywallResultValue.purchased,
-      TrialTimelineChoice.seeAllPlans => null,
-      TrialTimelineChoice.closed => PaywallResultValue.cancelled,
-    };
   }
 
   Future<PaywallResultValue> _purchaseTrial(
@@ -459,9 +554,11 @@ class PaywallOrchestrator {
     required bool remind,
     required String placement,
     required String source,
+    required LifecycleDwellSession timelineDwell,
     required bool Function() isCurrentAccount,
     required bool Function() isTimelineCurrent,
     required ValueChanged<TrialTimelineChoice> dismissTimeline,
+    required ValueChanged<Offering> onOfferingRefreshed,
   }) async {
     if (!isCurrentAccount()) {
       dismissTimeline(TrialTimelineChoice.closed);
@@ -473,24 +570,25 @@ class PaywallOrchestrator {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
-      final Offerings? latestOfferings = await PurchasesService.instance.getOfferings().timeout(
-        _loadTimeout,
-        onTimeout: () => null,
-      );
+      Offering? latestOffering;
+      try {
+        latestOffering = await PurchasesService.instance.proOffering(timeout: _loadTimeout);
+      } on TimeoutException {
+        latestOffering = null;
+      }
       if (!isCurrentAccount()) {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
       if (!isTimelineCurrent()) return PaywallResultValue.cancelled;
-      final Offering? latestOffering = latestOfferings?.all[PurchaseConstants.offeringV3Default];
+      if (latestOffering != null) onOfferingRefreshed(latestOffering);
+      final Future<TrialOfferLookup> Function(Offering) lookupTrialOffer =
+          trialOfferLookupOverride ?? PurchasesService.instance.trialOffer;
       final TrialOfferLookup? latestLookup = latestOffering == null
           ? null
-          : await PurchasesService.instance
-                .trialOffer(latestOffering)
-                .timeout(
-                  _loadTimeout,
-                  onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown),
-                );
+          : await lookupTrialOffer(
+              latestOffering,
+            ).timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
       if (!isCurrentAccount()) {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
@@ -544,11 +642,32 @@ class PaywallOrchestrator {
         return PaywallResultValue.cancelled;
       }
       final int? code = int.tryParse(error.code);
-      if (code == PurchasesErrorCode.purchaseCancelledError.index) return PaywallResultValue.cancelled;
+      if (code == PurchasesErrorCode.purchaseCancelledError.index) {
+        analytics.track(
+          TrialTimelineActionEvent(
+            source: source,
+            placement: placement,
+            productId: offer.productId,
+            action: TrialTimelineActionValue.purchaseCancelled,
+            durationMs: timelineDwell.elapsedMs,
+          ),
+        );
+        return PaywallResultValue.cancelled;
+      }
       if (code == PurchasesErrorCode.paymentPendingError.index) {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.paymentPending;
       }
+      analytics.track(
+        TrialTimelineActionEvent(
+          source: source,
+          placement: placement,
+          productId: offer.productId,
+          action: TrialTimelineActionValue.error,
+          durationMs: timelineDwell.elapsedMs,
+          errorCode: analyticsErrorCode(error),
+        ),
+      );
       await _showTrialPurchaseFailure(error, StackTrace.current, isCurrentAccount: isCurrentAccount);
       return PaywallResultValue.cancelled;
     } catch (error, stackTrace) {
@@ -556,6 +675,16 @@ class PaywallOrchestrator {
         dismissTimeline(TrialTimelineChoice.closed);
         return PaywallResultValue.cancelled;
       }
+      analytics.track(
+        TrialTimelineActionEvent(
+          source: source,
+          placement: placement,
+          productId: offer.productId,
+          action: TrialTimelineActionValue.error,
+          durationMs: timelineDwell.elapsedMs,
+          errorCode: analyticsErrorCode(error),
+        ),
+      );
       await _showTrialPurchaseFailure(error, stackTrace, isCurrentAccount: isCurrentAccount);
       return PaywallResultValue.cancelled;
     }
@@ -569,6 +698,7 @@ class PaywallOrchestrator {
       permissionRequest
           .then((_) async {
             if (!isCurrentAccount()) return;
+            PurchasesService.instance.invalidateAppliedCustomerInfo();
             await PurchasesService.instance.checkAndPersistPremium();
           })
           .catchError((Object error, StackTrace stackTrace) {

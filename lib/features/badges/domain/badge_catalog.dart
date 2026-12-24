@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/material.dart';
 
 /// How the app shows one badge. The server owns the rules and the coin rewards (`functions/src/badges.ts`).
 class BadgeInfo {
@@ -19,6 +20,7 @@ class BadgeInfo {
     'art_curator' => l10n.economyBadgeArtCurator,
     'social_butterfly' => l10n.economyBadgeSocialButterfly,
     'profile_complete' => l10n.economyBadgeProfileComplete,
+    'pixel_artist' => l10n.economyBadgePixelArtist,
     _ => l10n.economyBadge,
   };
 
@@ -33,6 +35,7 @@ class BadgeInfo {
     'art_curator' => l10n.economyBadgeArtCuratorDescription,
     'social_butterfly' => l10n.economyBadgeSocialButterflyDescription,
     'profile_complete' => l10n.economyBadgeProfileCompleteDescription,
+    'pixel_artist' => l10n.economyBadgePixelArtistDescription,
     _ => l10n.economyBadgeDescription,
   };
 }
@@ -48,6 +51,7 @@ const List<BadgeInfo> badgeCatalog = <BadgeInfo>[
   BadgeInfo(id: 'art_curator', icon: Icons.collections_rounded),
   BadgeInfo(id: 'social_butterfly', icon: Icons.group_rounded),
   BadgeInfo(id: 'profile_complete', icon: Icons.verified_rounded),
+  BadgeInfo(id: 'pixel_artist', icon: Icons.grid_on_rounded),
 ];
 
 /// The catalog entry for [id], or null for a badge this app version does not know.
@@ -56,4 +60,13 @@ BadgeInfo? badgeInfo(String id) {
     if (info.id == id) return info;
   }
   return null;
+}
+
+/// The badges the Rewards list shows. While Prism Place is off, `pixel_artist` stays hidden unless the user already
+/// holds it, so nobody sees a badge for a feature they cannot reach. [badgeInfo] still knows every badge.
+List<BadgeInfo> visibleBadges(Iterable<String> earnedIds) {
+  final Set<String> earned = earnedIds.toSet();
+  return badgeCatalog
+      .where((BadgeInfo b) => b.id != 'pixel_artist' || PlaceConfig.enabled || earned.contains(b.id))
+      .toList();
 }

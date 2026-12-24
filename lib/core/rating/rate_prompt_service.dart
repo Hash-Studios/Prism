@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -10,7 +11,7 @@ import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:in_app_review/in_app_review.dart';
 
-enum RatePromptTrigger { wallpaperSet, download, favourite, aiWallpaperSaved }
+enum RatePromptTrigger { wallpaperSet, download, favourite, aiWallpaperSaved, livePhotoSaved }
 
 typedef _ReadSetting = T Function<T>(String key, T defaultValue);
 typedef _WriteSetting = Future<void> Function(String key, Object? value);
@@ -23,6 +24,7 @@ class RatePromptService {
     _WriteSetting? write,
     DateTime Function()? clock,
     DateTime Function()? firstLaunchAt,
+    int? Function()? sessionNumber,
     String Function()? appVersion,
     bool Function()? claimStartupSlot,
     Future<bool> Function()? isReviewAvailable,
@@ -33,6 +35,7 @@ class RatePromptService {
        _write = write ?? _defaultWrite,
        _clock = clock ?? DateTime.now,
        _firstLaunchAt = firstLaunchAt ?? (() => AppSessionTracker.instance.firstLaunchAt),
+       _sessionNumber = sessionNumber ?? _defaultSessionNumber,
        _appVersion = appVersion ?? (() => app_state.currentAppVersion),
        _claimStartupSlot = claimStartupSlot ?? StartupModalSlot.tryClaim,
        _isReviewAvailable = isReviewAvailable ?? InAppReview.instance.isAvailable,
@@ -43,7 +46,7 @@ class RatePromptService {
   static final RatePromptService instance = RatePromptService();
 
   static const int minActions = 3;
-  static const Duration minAppAge = Duration(days: 5);
+  static const Duration minAppAge = Duration(days: 2);
   static const Duration failureCooldown = Duration(days: 3);
   static const Duration minGapBetweenAsks = Duration(days: 90);
   static const Duration promptDelay = Duration(seconds: 2);
@@ -58,6 +61,7 @@ class RatePromptService {
   final _WriteSetting _write;
   final DateTime Function() _clock;
   final DateTime Function() _firstLaunchAt;
+  final int? Function() _sessionNumber;
   final String Function() _appVersion;
   final bool Function() _claimStartupSlot;
   final Future<bool> Function() _isReviewAvailable;
@@ -67,6 +71,7 @@ class RatePromptService {
 
   /// Call after a good moment. It counts the action, then requests the native review card only when every rule passes.
   Future<void> maybePrompt(RatePromptTrigger trigger) async {
+    bool shownTracked = false;
     try {
       final int actions = _read<int>(actionsKey, 0) + 1;
       await _write(actionsKey, actions);
@@ -75,15 +80,36 @@ class RatePromptService {
 
       await _write(lastAskAtKey, _clock().toUtc().toIso8601String());
       await _write(askVersionKey, _appVersion());
-      unawaited(_track(RatePromptShownEvent(trigger: trigger.name)));
+      shownTracked = true;
+      unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
 
       await _wait(promptDelay);
       final bool available = await _isReviewAvailable();
       if (available) await _requestReview();
       unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
     } catch (error, stackTrace) {
+      if (shownTracked) {
+        try {
+          unawaited(_track(const RatePromptResultEvent(result: 'error')).catchError((Object _) {}));
+        } catch (_) {}
+      }
       logger.w('Rate prompt failed.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
+  }
+
+  int? _safeSessionNumber() {
+    try {
+      return _sessionNumber();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static int? _defaultSessionNumber() {
+    final int analyticsSession = AnalyticsSessionManager.instance.sessionNumber;
+    if (analyticsSession > 0) return analyticsSession;
+    if (!getIt.isRegistered<SettingsLocalDataSource>()) return null;
+    return AppSessionTracker.instance.sessionNumber;
   }
 
   /// Call when a wallpaper set or download fails. It pauses review asks for [failureCooldown].

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/followed_topics/data/followed_topics_store.dart';
@@ -7,6 +9,7 @@ import 'package:Prism/features/followed_topics/domain/entities/followed_topic.da
 import 'package:Prism/features/followed_topics/views/topic_copy.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
+import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +35,7 @@ class _FollowingRow extends StatefulWidget {
 
 class _FollowingRowState extends State<_FollowingRow> with WidgetsBindingObserver {
   final FollowedTopicsStore _store = getIt<FollowedTopicsStore>();
+  bool _seenTracked = false;
 
   @override
   void initState() {
@@ -52,18 +56,32 @@ class _FollowingRowState extends State<_FollowingRow> with WidgetsBindingObserve
     if (state == AppLifecycleState.resumed) unawaited(_store.refresh());
   }
 
+  /// Home stays mounted behind other tabs and pages. Reading both values here rebuilds the row when it shows again.
+  void _trackSeenIfNeeded(BuildContext context, List<FollowedTopic> topics) {
+    if (_seenTracked || topics.isEmpty) return;
+    final bool visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    if (!visible) return;
+    _seenTracked = true;
+    final int newDotCount = topics.where(_store.hasNew).length;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(analytics.track(FollowingTopicsRowSeenEvent(topicCount: topics.length, newDotCount: newDotCount)));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<LayoutPrefs>(
-      valueListenable: getIt<LayoutPrefsStore>(),
-      builder: (context, prefs, _) => ListenableBuilder(
-        listenable: _store,
-        builder: (context, _) {
-          final List<FollowedTopic> topics = _store.topics;
-          if (!prefs.followingRow || topics.isEmpty) return const SizedBox.shrink();
-          return _Row(topics: topics, store: _store);
-        },
-      ),
+    final LayoutPrefs? scoped = LayoutPrefsScope.maybeOf(context, LayoutAspect.followingRow);
+    final bool showFollowingRow = scoped?.followingRow ?? getIt<LayoutPrefsStore>().value.followingRow;
+    if (!showFollowingRow) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        final List<FollowedTopic> topics = _store.topics;
+        if (topics.isEmpty) return const SizedBox.shrink();
+        _trackSeenIfNeeded(context, topics);
+        return _Row(topics: topics, store: _store);
+      },
     );
   }
 }
@@ -100,7 +118,8 @@ class _Row extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: PrismFeedLayout.gridSpacing + PrismSpace.xxs),
                   itemCount: topics.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, index) => _TopicChip(topic: topics[index], isNew: store.hasNew(topics[index])),
+                  itemBuilder: (context, index) =>
+                      _TopicChip(topic: topics[index], isNew: store.hasNew(topics[index]), position: index),
                 ),
               ),
             ),
@@ -112,10 +131,11 @@ class _Row extends StatelessWidget {
 }
 
 class _TopicChip extends StatelessWidget {
-  const _TopicChip({required this.topic, required this.isNew});
+  const _TopicChip({required this.topic, required this.isNew, required this.position});
 
   final FollowedTopic topic;
   final bool isNew;
+  final int position;
 
   @override
   Widget build(BuildContext context) {
@@ -137,6 +157,20 @@ class _TopicChip extends StatelessWidget {
   }
 
   void _open(BuildContext context) {
+    unawaited(
+      analytics.track(
+        TopicChipTappedEvent(
+          kind: topic.kind.name,
+          topicId: topic.id,
+          hasNewDot: isNew,
+          position: position,
+          source: TopicFollowSourceValue.followingRow,
+        ),
+      ),
+    );
+    if (topic.kind == TopicKind.category) {
+      unawaited(analytics.track(CategoryOpenedEvent(category: topic.id, entry: 'following_row')));
+    }
     unawaited(context.router.push(topic.route(source: 'following')));
   }
 }

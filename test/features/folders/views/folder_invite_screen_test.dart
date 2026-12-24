@@ -114,7 +114,7 @@ void main() {
     repo = _FakeSharedFoldersRepository();
     getIt.registerSingleton<SharedFoldersRepository>(repo);
     final _MockPublicProfileRepository profiles = _MockPublicProfileRepository();
-    when(() => profiles.watchProfile('owner')).thenAnswer((_) => Stream.value(_ana));
+    when(() => profiles.fetchProfile('owner')).thenAnswer((_) async => _ana);
     getIt.registerSingleton<PublicProfileRepository>(profiles);
 
     router = _MockStackRouter();
@@ -165,9 +165,9 @@ void main() {
 
   testWidgets('the invited-by line waits for the owner profile instead of showing a fallback name', (tester) async {
     _signIn();
-    final StreamController<PublicProfileEntity?> owner = StreamController<PublicProfileEntity?>();
+    final Completer<PublicProfileEntity?> owner = Completer<PublicProfileEntity?>();
     final _MockPublicProfileRepository profiles = _MockPublicProfileRepository();
-    when(() => profiles.watchProfile('owner')).thenAnswer((_) => owner.stream);
+    when(() => profiles.fetchProfile('owner')).thenAnswer((_) => owner.future);
     await getIt.unregister<PublicProfileRepository>();
     getIt.registerSingleton<PublicProfileRepository>(profiles);
     await tester.pumpWidget(host());
@@ -177,11 +177,10 @@ void main() {
     expect(find.text('Join Trip'), findsOneWidget);
     expect(find.textContaining('Prism user'), findsNothing);
 
-    owner.add(_ana);
+    owner.complete(_ana);
     await tester.pump();
     await tester.pump();
     expect(find.text('Ana invited you to add and remove wallpapers in this folder.'), findsOneWidget);
-    await owner.close();
   });
 
   testWidgets('tapping Join folder joins the code once and opens the folder', (tester) async {

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -59,8 +60,12 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
             errorBuilder: (_, _, _) => _error(cs),
           );
         }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return ColoredBox(color: cs.surfaceContainerHighest);
+        }
         return CachedNetworkImage(
           imageUrl: widget.url,
+          cacheManager: PrismFullImageCache.instance,
           fit: BoxFit.cover,
           memCacheWidth: width,
           memCacheHeight: height,

@@ -20,6 +20,13 @@ class FirebaseCollections {
   static const String boosts = 'boosts';
   static const String draws = 'draws';
   static const String drawTickets = 'drawTickets';
+
+  /// `placeCanvases/{weekKey}`: one Prism Place canvas a week. Its pixels are in [placeChunks].
+  static const String placeCanvases = 'placeCanvases';
+  static String placeChunks(String weekKey) => '$placeCanvases/$weekKey/chunks';
+
+  /// `placeUsers/{weekKey}_{uid}`: the caller's cooldown on a canvas.
+  static const String placeUsers = 'placeUsers';
   static const String leaderboards = 'leaderboards';
   static const String folders = 'folders';
   static const String wallRequests = 'wallRequests';

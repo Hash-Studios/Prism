@@ -16,10 +16,11 @@ class LoadCategoriesUseCase implements UseCase<List<CategoryEntity>, NoParams> {
 }
 
 class FetchCategoryFeedParams {
-  const FetchCategoryFeedParams({required this.category, required this.refresh});
+  const FetchCategoryFeedParams({required this.category, required this.refresh, this.preferCache = false});
 
   final CategoryEntity category;
   final bool refresh;
+  final bool preferCache;
 }
 
 @lazySingleton
@@ -30,6 +31,10 @@ class FetchCategoryFeedUseCase implements UseCase<CategoryFeedPage, FetchCategor
 
   @override
   Future<Result<CategoryFeedPage>> call(FetchCategoryFeedParams params) {
-    return _repository.fetchCategoryFeed(category: params.category, refresh: params.refresh);
+    return _repository.fetchCategoryFeed(
+      category: params.category,
+      refresh: params.refresh,
+      preferCache: params.preferCache,
+    );
   }
 }

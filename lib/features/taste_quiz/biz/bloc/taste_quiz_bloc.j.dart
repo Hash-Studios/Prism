@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -29,20 +30,32 @@ class TasteQuizBloc extends Bloc<TasteQuizEvent, TasteQuizState> {
   }) : _tasteSignals = tasteSignals,
        _feed = feed,
        _clock = clock ?? DateTime.now,
+       _totalDwell = LifecycleDwellSession(clock: clock),
+       _roundDwell = LifecycleDwellSession(clock: clock),
        super(TasteQuizState.playing(plan: plan, picks: const <QuizPick>[])) {
     on<_Picked>(_onPicked);
     on<_Skipped>(_onSkipped);
     on<_TuningShown>(_onTuningShown);
     on<_Looked>(_onLooked);
-    unawaited(analytics.track(TasteQuizStartedEvent(source: source)));
+    _totalDwell
+      ..attach()
+      ..start();
+    _roundDwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(TasteQuizStartedEvent(source: source, totalRounds: plan.rounds.length)));
   }
 
   final TasteQuizSource source;
   final TasteSignalStore _tasteSignals;
   final PersonalizedFeedRepository _feed;
   final DateTime Function() _clock;
+  final LifecycleDwellSession _totalDwell;
+  final LifecycleDwellSession _roundDwell;
   bool _committed = false;
   bool _closing = false;
+  bool _completedTracked = false;
+  bool _skippedTracked = false;
   List<QuizPick>? _completedPicks;
 
   bool get isClosing => _closing || isClosed;
@@ -50,6 +63,22 @@ class TasteQuizBloc extends Bloc<TasteQuizEvent, TasteQuizState> {
   @override
   Future<void> close() {
     _closing = true;
+    final TasteQuizState current = state;
+    if (current is TasteQuizPlaying && !_completedTracked && !_skippedTracked) {
+      unawaited(
+        analytics.track(
+          TasteQuizAbandonedEvent(
+            source: source,
+            roundsCompleted: current.picks.length,
+            totalRounds: current.plan.rounds.length,
+            durationMs: _totalDwell.finish(),
+            phase: 'playing',
+          ),
+        ),
+      );
+    }
+    _totalDwell.dispose();
+    _roundDwell.dispose();
     return super.close();
   }
 
@@ -75,19 +104,33 @@ class TasteQuizBloc extends Bloc<TasteQuizEvent, TasteQuizState> {
     final TasteQuizState current = state;
     if (current is! TasteQuizPlaying || _committed || event.round != current.picks.length) return;
     final QuizRound round = current.plan.rounds[event.round];
+    final int totalRounds = current.plan.rounds.length;
     unawaited(
       analytics.track(
-        TasteQuizRoundPickedEvent(source: source, roundIndex: event.round, side: event.side, wildCard: round.wildCard),
+        TasteQuizRoundPickedEvent(
+          source: source,
+          roundIndex: event.round,
+          side: event.side,
+          wildCard: round.wildCard,
+          durationMs: _roundDwell.finish(),
+          totalRounds: totalRounds,
+        ),
       ),
     );
     final List<QuizPick> picks = <QuizPick>[...current.picks, QuizPick(round: round, side: event.side)];
-    if (picks.length < current.plan.rounds.length) {
+    if (picks.length < totalRounds) {
+      _roundDwell.start();
       emit(TasteQuizState.playing(plan: current.plan, picks: picks));
       return;
     }
     await _commit(picks);
     if (emit.isDone || state is! TasteQuizPlaying) return;
-    unawaited(analytics.track(TasteQuizCompletedEvent(source: source)));
+    _completedTracked = true;
+    unawaited(
+      analytics.track(
+        TasteQuizCompletedEvent(source: source, roundsCompleted: picks.length, durationMs: _totalDwell.finish()),
+      ),
+    );
     _completedPicks = picks;
     final TasteSummary summary = summarizeTaste(picks, looks: _looks);
     emit(TasteQuizState.tuning(summary: summary));
@@ -114,7 +157,17 @@ class TasteQuizBloc extends Bloc<TasteQuizEvent, TasteQuizState> {
   Future<void> _onSkipped(_Skipped event, Emitter<TasteQuizState> emit) async {
     final TasteQuizState current = state;
     if (current is! TasteQuizPlaying) return;
-    unawaited(analytics.track(TasteQuizSkippedEvent(source: source, roundIndex: current.picks.length)));
+    _skippedTracked = true;
+    unawaited(
+      analytics.track(
+        TasteQuizSkippedEvent(
+          source: source,
+          roundIndex: current.picks.length,
+          totalRounds: current.plan.rounds.length,
+          durationMs: _totalDwell.finish(),
+        ),
+      ),
+    );
     emit(const TasteQuizState.finished(completed: false));
     await _commit(current.picks);
   }

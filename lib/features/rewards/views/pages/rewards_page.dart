@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -62,6 +64,17 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(
+      analytics.track(
+        RewardsHubViewedEvent(
+          isTab: !widget.showBack,
+          isGuest: !app_state.prismUser.loggedIn,
+          dailyMomentEnabled: DailyMomentConfig.enabled,
+          balance: app_state.prismUser.loggedIn ? CoinsService.instance.balanceNotifier.value : null,
+          scrollToEarn: widget.scrollToEarn,
+        ),
+      ),
+    );
     unawaited(EconomyConfig.refreshIfStale());
     _scheduleCreatorProgressRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -206,13 +219,19 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
                         icon: Icons.calendar_today_outlined,
                         title: context.l10n.economyDailyStreak,
                         showChevron: true,
-                        onTap: () => showStreakDetails(context, onEarnCoins: () => _scrollTo(_earnKey)),
+                        onTap: () {
+                          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'daily_streak')));
+                          showStreakDetails(context, onEarnCoins: () => _scrollTo(_earnKey));
+                        },
                       ),
                       PrismRow(
                         icon: Icons.toll_outlined,
                         title: context.l10n.economySpinTheWheel,
                         showChevron: true,
-                        onTap: () => context.router.root.push(SpinWheelRoute()),
+                        onTap: () {
+                          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'spin_wheel')));
+                          context.router.root.push(SpinWheelRoute());
+                        },
                       ),
                     ],
                   ),

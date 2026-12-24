@@ -7,8 +7,11 @@ import 'package:Prism/core/debug/in_memory_log_sink.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/features/user_search/domain/entities/photo_query.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _MockImageCompress extends Mock implements FlutterImageCompressPlatform {}
 
 class _MockFunctions extends Mock implements FirebaseFunctions {}
 
@@ -67,6 +70,7 @@ Future<ui.Image> _decode(Uint8List bytes) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => registerFallbackValue(Uint8List(0)));
 
   final Uint8List original = _pngWithLocation(1200, 800, const <int>[0x00, 0x66, 0xcc]);
 
@@ -193,5 +197,35 @@ void main() {
       }
     });
     expect(error, isNotNull);
+  });
+
+  testWidgets('default JPEG encoder compresses 512px Vision payload at quality 75 with keepExif false', (tester) async {
+    final FlutterImageCompressPlatform originalPlatform = FlutterImageCompressPlatform.instance;
+    final _MockImageCompress mockCompress = _MockImageCompress();
+    FlutterImageCompressPlatform.instance = mockCompress;
+    addTearDown(() => FlutterImageCompressPlatform.instance = originalPlatform);
+
+    final Uint8List compressedJpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
+    when(
+      () => mockCompress.compressWithList(
+        any(),
+        minWidth: photoUploadSize,
+        minHeight: photoUploadSize,
+        quality: photoSearchJpegQuality,
+        autoCorrectionAngle: false,
+      ),
+    ).thenAnswer((_) async => compressedJpeg);
+
+    final _MockFunctions functions = _MockFunctions();
+    final PhotoQuery query = (await tester.runAsync(
+      () => PhotoSearchService(null, null, functions).queryFor(original, signedIn: false),
+    ))!;
+
+    expect(photoSearchJpegQuality, 75);
+    expect(query.preview, compressedJpeg);
+    verify(
+      () =>
+          mockCompress.compressWithList(any(), minWidth: 512, minHeight: 512, quality: 75, autoCorrectionAngle: false),
+    ).called(1);
   });
 }

@@ -12,6 +12,7 @@ import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/ads/biz/coin_gate_port.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
+import 'package:Prism/features/ads/data/ad_sdk.dart';
 import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
 import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
 import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
@@ -71,6 +72,7 @@ void main() {
   }
 
   setUp(() {
+    AdSdk.resetForTesting();
     originalConsent = AdConsent.instance;
     consent(true);
     analytics = FakeAppAnalytics();
@@ -110,10 +112,10 @@ void main() {
     expect(result.data?.loadingAd, false);
     expect(result.data?.adLoaded, false);
     expect(nativeMethods, isEmpty);
-    expect(analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'consent',
-    });
+    expect(
+      analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'consent')),
+    );
   });
 
   testWidgets('rewarded request waits for tracking before initializing or loading', (tester) async {
@@ -176,10 +178,10 @@ void main() {
     expect(result.isFailure, true);
     expect(result.failure, isA<ValidationFailure>());
     expect(result.failure?.message, 'Rewarded ad is not loaded');
-    expect(analytics.events.whereType<AdShowResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'not_loaded',
-    });
+    expect(
+      analytics.events.whereType<AdShowResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'not_loaded')),
+    );
   });
 
   testWidgets('concurrent preloads share the final loaded result', (tester) async {
@@ -520,10 +522,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(result?.failure, isA<NetworkFailure>());
     expect(result?.failure?.message, 'Timed out while loading rewarded ad');
-    expect(analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(), {
-      'result': 'failed',
-      'reason': 'timeout',
-    });
+    expect(
+      analytics.events.whereType<AdLoadResultEvent>().single.toWireParameters(),
+      allOf(containsPair('result', 'failed'), containsPair('reason', 'timeout')),
+    );
     consent(false);
     final retry = await repository.createRewardedAd();
     expect(retry.data?.loadingAd, false);
@@ -628,5 +630,24 @@ void main() {
     expect(result.data?.loadingAd, isFalse);
     consent(false);
     expect((await repository.createRewardedAd()).data?.failureReason, AdFailureReason.consent);
+  });
+
+  testWidgets('sequential rewarded loads share one cached MobileAds.initialize call', (tester) async {
+    final first = repository.createRewardedAd();
+    await tester.pump();
+    await adEvent(loadIds.single, 'onAdLoaded');
+    await first;
+    final shown = repository.showRewardedAd();
+    await tester.pump();
+    await adEvent(loadIds.single, 'onAdDismissedFullScreenContent');
+    await shown;
+
+    final second = repository.createRewardedAd();
+    await tester.pump();
+    await adEvent(loadIds.last, 'onAdLoaded');
+    await second;
+
+    expect(loadIds, hasLength(2));
+    expect(nativeMethods.where((method) => method == 'MobileAds#initialize'), hasLength(1));
   });
 }

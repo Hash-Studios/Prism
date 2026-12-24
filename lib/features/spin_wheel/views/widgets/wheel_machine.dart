@@ -22,6 +22,7 @@ class WheelMachine extends StatelessWidget {
     required this.bulbs,
     this.winner,
     this.dim = 0,
+    this.dimAnimation,
     this.showLabels = true,
   });
 
@@ -39,6 +40,10 @@ class WheelMachine extends StatelessWidget {
   final int? winner;
   final double dim;
 
+  /// Optional animation driving the landing dim overlay via [FadeTransition] so [WheelFace]'s [RepaintBoundary]
+  /// is never invalidated while fading in.
+  final Animation<double>? dimAnimation;
+
   /// False for the small wheel on the Rewards card.
   final bool showLabels;
 
@@ -46,6 +51,38 @@ class WheelMachine extends StatelessWidget {
   Widget build(BuildContext context) {
     final WheelPalette palette = WheelPalette.of(Theme.of(context).colorScheme);
     final Size size = Size.square(geometry.diameter);
+    final int? win = winner;
+    final Animation<double>? dimAnim = dimAnimation;
+    final Widget faceLayer = RepaintBoundary(
+      child: WheelFace(segments: segments, palette: palette, geometry: geometry, showLabels: showLabels),
+    );
+    final Widget rotatingFace;
+    if (win != null && (dimAnim != null || dim > 0)) {
+      final Widget overlay = RepaintBoundary(
+        child: CustomPaint(
+          size: size,
+          painter: WheelLandingOverlayPainter(
+            segmentCount: segments.length,
+            palette: palette,
+            geometry: geometry,
+            winner: win,
+          ),
+        ),
+      );
+      rotatingFace = Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          faceLayer,
+          IgnorePointer(
+            child: dimAnim != null
+                ? FadeTransition(opacity: dimAnim, child: overlay)
+                : Opacity(opacity: dim.clamp(0.0, 1.0), child: overlay),
+          ),
+        ],
+      );
+    } else {
+      rotatingFace = faceLayer;
+    }
     return Semantics(
       label: context.l10n.economyPrizeWheel,
       excludeSemantics: true,
@@ -68,25 +105,18 @@ class WheelMachine extends StatelessWidget {
             ),
             ValueListenableBuilder<double>(
               valueListenable: theta,
-              child: RepaintBoundary(
-                child: WheelFace(
-                  segments: segments,
-                  palette: palette,
-                  geometry: geometry,
-                  winner: winner,
-                  dim: dim,
-                  showLabels: showLabels,
-                ),
-              ),
+              child: rotatingFace,
               builder: (BuildContext context, double angle, Widget? face) =>
                   Transform.rotate(angle: angle, child: face),
             ),
             Center(
               child: WheelHub(geometry: geometry, palette: palette),
             ),
-            CustomPaint(
-              size: size,
-              painter: WheelPointerPainter(geometry: geometry, palette: palette, angle: flapper),
+            RepaintBoundary(
+              child: CustomPaint(
+                size: size,
+                painter: WheelPointerPainter(geometry: geometry, palette: palette, angle: flapper),
+              ),
             ),
           ],
         ),

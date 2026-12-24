@@ -328,7 +328,7 @@ void main() {
   testWidgets('a pending retry stays available when the original charge leaves a short balance', (tester) async {
     final _Harness harness = _Harness()
       ..onCall = (Map<String, Object?> _) async => throw StateError('connection dropped');
-    harness.onLookup = (_) async => _successMap;
+    harness.onLookup = (_) async => throw StateError('still offline');
     await _pumpPage(tester, harness);
     await _pickPhoto(tester);
 
@@ -336,6 +336,7 @@ void main() {
     await _waitUntilGone(tester, find.byKey(_runKey));
     expect(harness.payloads, hasLength(2));
 
+    harness.onLookup = (_) async => _successMap;
     CoinsService.instance.balanceNotifier.value = 0;
     await tester.pump();
     expect(find.text('Extend · 75 coins'), findsOneWidget);
@@ -344,7 +345,7 @@ void main() {
     await tester.tap(find.byKey(_runKey));
     await _waitUntilGone(tester, find.byKey(_runKey));
     expect(harness.payloads, hasLength(2));
-    expect(harness.lookups, 1);
+    expect(harness.lookups, 2);
     expect(harness.payloads.map((Map<String, Object?> payload) => payload['requestId']).toSet(), hasLength(1));
   });
 
@@ -829,7 +830,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(_runKey));
     await _settle(tester);
-    expect(harness.payloads, hasLength(2));
+    expect(harness.payloads, hasLength(1));
     expect(harness.analytics.events.whereType<PhotoRestyleFinishedEvent>(), isEmpty);
     await tester.tap(find.byKey(_runKey));
     await _settle(tester);
@@ -1253,8 +1254,8 @@ void main() {
       await _settle(tester);
 
       expect(harness.encodes, 1);
-      expect(harness.lookups, 1);
-      expect(harness.payloads, hasLength(2));
+      expect(harness.lookups, 2);
+      expect(harness.payloads, hasLength(1));
       expect(harness.pendingJson, saved);
       expect(find.text('Still working on your last photo.'), findsOneWidget);
     });

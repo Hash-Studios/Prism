@@ -129,7 +129,10 @@ class _ShakeToReportListenerState extends State<ShakeToReportListener> with Widg
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(key: _boundary, child: widget.child);
+  Widget build(BuildContext context) {
+    // Keep a stable RepaintBoundary so toggling Shake-to-Report never unmounts the router subtree.
+    return RepaintBoundary(key: _boundary, child: widget.child);
+  }
 }
 
 @visibleForTesting

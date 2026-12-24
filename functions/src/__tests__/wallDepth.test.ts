@@ -330,8 +330,16 @@ test("depth backfill arguments fall back to safe values", () => {
   assert.deepEqual(parseDepthBackfillArgs(["--apply", "--force", "--limit=50", "--batch=20", "--start-after=W1"]), {
     apply: true, force: true, batchSize: 20, startAfter: "W1", limit: 50,
   });
-  assert.equal(parseDepthBackfillArgs(["--limit=0"]).limit, undefined);
-  assert.equal(parseDepthBackfillArgs(["--limit=x"]).limit, undefined);
+  // A typo must not turn a paid sample into a full run.
+  assert.throws(() => parseDepthBackfillArgs(["--limit=0"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=x"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit", "50"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=1e2"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=50", "--limit=0"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit=50", "--limit=10"]), /limit/);
+  assert.throws(() => parseDepthBackfillArgs(["--limt=50"]), /Unknown argument/);
+  assert.throws(() => parseDepthBackfillArgs(["--limit:50"]), /Unknown argument/);
+  assert.throws(() => parseDepthBackfillArgs(["--start-after", "W1"]), /Unknown argument/);
   assert.equal(parseDepthBackfillArgs(["--batch=9999"]).batchSize, 100);
 });
 

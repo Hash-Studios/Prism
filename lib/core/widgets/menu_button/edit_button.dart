@@ -29,6 +29,7 @@ class EditButton extends StatefulWidget {
 
   /// Shows a caption under the round button.
   final bool labelled;
+  final VoidCallback? onEditTapped;
   const EditButton({
     required this.url,
     this.wallpaperId,
@@ -36,6 +37,7 @@ class EditButton extends StatefulWidget {
     this.prepareSource,
     this.prepareAuthorized,
     this.labelled = false,
+    this.onEditTapped,
     super.key,
   });
 
@@ -59,6 +61,7 @@ class _EditButtonState extends State<EditButton> {
       caption: widget.labelled ? context.l10n.coreEdit : null,
       onTap: () {
         if (!isLoading) {
+          widget.onEditTapped?.call();
           onEdit(widget.url);
         }
       },

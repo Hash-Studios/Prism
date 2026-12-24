@@ -70,6 +70,32 @@ class _MemoryNotificationsLocal extends NotificationsLocalDataSource {
   Future<DateTime?> lastFetchAtUtc() async => lastFetch;
 
   @override
+  Future<void> applySyncResult({
+    required List<InAppNotificationEntity> incoming,
+    required bool replaceAll,
+    required DateTime fetchedAtUtc,
+    bool Function(InAppNotificationEntity item)? prunePredicate,
+    Future<List<InAppNotificationEntity>> Function(List<InAppNotificationEntity> items)? filterRemoved,
+    bool Function()? isCurrentSession,
+  }) async {
+    if (!(isCurrentSession?.call() ?? true)) return;
+    if (prunePredicate != null) {
+      items = items.where((item) => !prunePredicate(item)).toList(growable: false);
+    }
+    if (replaceAll) {
+      await replaceAllPreservingReadState(
+        incoming,
+        filterRemoved: filterRemoved ?? (list) async => list,
+        isCurrentSession: isCurrentSession ?? () => true,
+      );
+      if (!(isCurrentSession?.call() ?? true)) return;
+    } else if (incoming.isNotEmpty) {
+      await upsertAll(incoming);
+    }
+    lastFetch = fetchedAtUtc.toUtc();
+  }
+
+  @override
   Future<void> setLastFetchAtUtc(DateTime value) async => lastFetch = value;
 }
 

@@ -24,8 +24,14 @@ List<PrismWallpaper> rankPhotoMatches(PhotoQuery query, List<PhotoCandidate> can
             wall: candidate.wall,
             score: terms.isEmpty
                 ? paletteCloseness(query.palette, candidate.wall.colors)
-                : 0.5 * paletteCloseness(query.palette, candidate.wall.colors) +
-                      0.5 * terms.where(candidate.terms.contains).length / terms.length,
+                : () {
+                    final Set<String> candidateTerms = candidate.terms.toSet();
+                    int matches = 0;
+                    for (final String term in terms) {
+                      if (candidateTerms.contains(term)) matches++;
+                    }
+                    return 0.5 * paletteCloseness(query.palette, candidate.wall.colors) + 0.5 * matches / terms.length;
+                  }(),
             order: i,
           ),
       ];

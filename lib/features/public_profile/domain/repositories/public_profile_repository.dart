@@ -29,6 +29,9 @@ abstract class PublicProfileRepository {
   /// Live profile for a UID or canonical username. Email identifiers fail closed.
   Stream<PublicProfileEntity?> watchProfile(String identifier);
 
+  /// One-shot cached profile lookup for a UID or canonical username. Email identifiers fail closed.
+  Future<PublicProfileEntity?> fetchProfile(String identifier);
+
   /// Clears this owner's snapshots after queued snapshot writes finish.
   Future<void> clearForUser(String userId);
 

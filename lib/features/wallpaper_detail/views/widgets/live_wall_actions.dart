@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
@@ -35,6 +36,8 @@ Future<File> downloadLiveVideo(String url) => _downloads.putIfAbsent(
 );
 
 Future<File> _downloadLiveVideo(String url) async {
+  final File? sharedCached = await PrismLiveVideoCache.cachedFile(url);
+  if (sharedCached != null) return sharedCached;
   final Directory dir = await getTemporaryDirectory();
   final File file = File('${dir.path}/prism_live_${sha256.convert(utf8.encode(url))}.mp4');
   final FileStat cached = await file.stat();
@@ -74,7 +77,10 @@ Future<File> _downloadLiveVideo(String url) async {
     await output.flush();
     await output.close();
     output = null;
-    return await partial.rename(file.path);
+    final File saved = await partial.rename(file.path);
+    // Feed and detail playback play this copy from disk next time instead of streaming it again.
+    unawaited(PrismLiveVideoCache.save(url, saved));
+    return saved;
   } finally {
     client.close();
     await chunks?.cancel();

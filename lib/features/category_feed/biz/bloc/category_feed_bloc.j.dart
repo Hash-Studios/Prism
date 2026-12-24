@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
 import 'package:Prism/features/category_feed/domain/entities/category_feed_page.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -68,7 +72,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
         return;
       }
       _blockRecoveryDuringLoad = false;
-      await _onCategorySelected(_CategorySelected(category: selected), emit);
+      await _selectCategory(selected, emit, preferCache: false);
     }
   }
 
@@ -86,45 +90,87 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     );
   }
 
-  Future<void> _onCategorySelected(_CategorySelected event, Emitter<CategoryFeedState> emit) async {
+  Future<void> _onCategorySelected(_CategorySelected event, Emitter<CategoryFeedState> emit) =>
+      _selectCategory(event.category, emit, preferCache: true);
+
+  Future<void> _selectCategory(
+    CategoryEntity category,
+    Emitter<CategoryFeedState> emit, {
+    required bool preferCache,
+  }) async {
     final int generation = ++_generation;
     final CategoryEntity? previous = state.selectedCategory;
-    final bool sameCategory =
-        previous != null && previous.name == event.category.name && previous.source == event.category.source;
+    final bool sameCategory = previous != null && previous.name == category.name && previous.source == category.source;
     emit(
       state.copyWith(
         status: LoadStatus.loading,
         actionStatus: ActionStatus.inProgress,
         isFetchingMore: false,
-        selectedCategory: event.category,
+        selectedCategory: category,
         items: sameCategory ? state.items : const <FeedItemEntity>[],
         hasMore: sameCategory && state.hasMore,
         failure: null,
       ),
     );
 
-    final result = await _fetchPage(event.category, refresh: true, generation: generation);
+    final Stopwatch stopwatch = Stopwatch()..start();
+    final result = await _fetchPage(category, refresh: true, preferCache: preferCache, generation: generation);
+    final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (generation != _generation || emit.isDone) return;
 
     result.fold(
-      onSuccess: (page) => emit(
-        state.copyWith(
-          status: LoadStatus.success,
-          actionStatus: ActionStatus.success,
-          items: distinctWalls(BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators)),
-          hasMore: page.hasMore,
-          isFetchingMore: false,
-          failure: null,
-        ),
-      ),
-      onFailure: (failure) => emit(
-        state.copyWith(
-          status: LoadStatus.failure,
-          actionStatus: ActionStatus.failure,
-          isFetchingMore: false,
-          failure: failure,
-        ),
-      ),
+      onSuccess: (page) {
+        final List<FeedItemEntity> visible = distinctWalls(
+          BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
+        );
+        emit(
+          state.copyWith(
+            status: LoadStatus.success,
+            actionStatus: ActionStatus.success,
+            items: visible,
+            hasMore: page.hasMore,
+            isFetchingMore: false,
+            failure: null,
+          ),
+        );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(category.source),
+              result: visible.isEmpty ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: preferCache ? 'category_feed_selected' : 'category_feed_refresh',
+              itemCount: visible.length,
+              fromCache: page.fromCache,
+              isStale: page.isStale,
+              provider: category.source.name,
+            ),
+          ),
+        );
+      },
+      onFailure: (failure) {
+        emit(
+          state.copyWith(
+            status: LoadStatus.failure,
+            actionStatus: ActionStatus.failure,
+            isFetchingMore: false,
+            failure: failure,
+          ),
+        );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(category.source),
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: preferCache ? 'category_feed_selected' : 'category_feed_refresh',
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+              provider: category.source.name,
+            ),
+          ),
+        );
+      },
     );
     await _reloadAfterBlockRecoveryDuringLoad(emit);
   }
@@ -141,7 +187,9 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     final int generation = _generation;
     emit(state.copyWith(isFetchingMore: true, actionStatus: ActionStatus.inProgress));
 
+    final Stopwatch stopwatch = Stopwatch()..start();
     final result = await _fetchPage(selected, refresh: false, generation: generation);
+    final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (generation != _generation || emit.isDone) return;
 
     result.fold(
@@ -150,6 +198,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
           ...state.items,
           ...BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
         ]);
+        final int added = math.max(0, uniqueById.length - state.items.length);
 
         emit(
           state.copyWith(
@@ -161,9 +210,37 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
             failure: null,
           ),
         );
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(selected.source),
+              result: added == 0 ? EventResultValue.empty : EventResultValue.success,
+              loadTimeMs: loadMs,
+              sourceContext: 'category_feed_more',
+              itemCount: added,
+              fromCache: page.fromCache,
+              isStale: page.isStale,
+              provider: selected.source.name,
+            ),
+          ),
+        );
       },
-      onFailure: (failure) =>
-          emit(state.copyWith(actionStatus: ActionStatus.failure, isFetchingMore: false, failure: failure)),
+      onFailure: (failure) {
+        emit(state.copyWith(actionStatus: ActionStatus.failure, isFetchingMore: false, failure: failure));
+        unawaited(
+          analytics.track(
+            SurfaceContentLoadedEvent(
+              surface: _surfaceForSource(selected.source),
+              result: EventResultValue.failure,
+              loadTimeMs: loadMs,
+              sourceContext: 'category_feed_more',
+              reason: AnalyticsReasonValue.error,
+              errorCode: failure.code,
+              provider: selected.source.name,
+            ),
+          ),
+        );
+      },
     );
     await _reloadAfterBlockRecoveryDuringLoad(emit);
   }
@@ -173,7 +250,7 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     _blockRecoveryDuringLoad = false;
     final CategoryEntity? selected = state.selectedCategory;
     if (selected != null) {
-      await _onCategorySelected(_CategorySelected(category: selected), emit);
+      await _selectCategory(selected, emit, preferCache: false);
     }
   }
 
@@ -183,9 +260,10 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     CategoryEntity category, {
     required bool refresh,
     required int generation,
+    bool preferCache = false,
   }) async {
     Result<CategoryFeedPage> result = await _fetchCategoryFeedUseCase(
-      FetchCategoryFeedParams(category: category, refresh: refresh),
+      FetchCategoryFeedParams(category: category, refresh: refresh, preferCache: preferCache),
     );
     for (int empty = 1; empty < _maxEmptyPages; empty++) {
       final CategoryFeedPage? page = result.data;
@@ -200,6 +278,12 @@ class CategoryFeedBloc extends Bloc<CategoryFeedEvent, CategoryFeedState> {
     if (selected == null) {
       return;
     }
-    await _onCategorySelected(_CategorySelected(category: selected), emit);
+    await _selectCategory(selected, emit, preferCache: false);
   }
+
+  AnalyticsSurfaceValue _surfaceForSource(WallpaperSource source) => switch (source) {
+    WallpaperSource.wallhaven => AnalyticsSurfaceValue.homeWallhavenGrid,
+    WallpaperSource.pexels => AnalyticsSurfaceValue.homePexelsGrid,
+    _ => AnalyticsSurfaceValue.homeWallpaperGrid,
+  };
 }

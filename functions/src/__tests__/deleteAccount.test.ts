@@ -8,6 +8,7 @@ import * as publicFolders from "../publicFolders";
 import * as desktopSubmissions from "../desktopSubmissions";
 import * as photoWallpaper from "../photoWallpaper";
 import * as wallLive from "../wallLive";
+import * as place from "../place";
 import {installFakeDb} from "./fakeDb";
 
 type Options = {
@@ -156,6 +157,9 @@ function fake(t: TestContext, options: Options = {}) {
       log.push("close");
     },
   }));
+  t.mock.method(place, "removePlaceOwnership", async (uid: string) => {
+    log.push(`placeOwnership:${uid}`);
+  });
   t.mock.method(publicFolders, "removeOwnerPublicFolders", async (uid: string) => {
     log.push(`publicFolders:${uid}`);
   });
@@ -187,13 +191,30 @@ const call = () => deleteAccount.run({
   auth: {uid: "u1", token: {auth_time: Math.floor(Date.now() / 1000)}}, data: {},
 } as unknown as Parameters<typeof deleteAccount.run>[0]);
 
+test("account deletion scrubs the uid from Place owners and snapshots before the profile is anonymized", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("placeOwnership:u1"));
+  assert.ok(log.indexOf("placeOwnership:u1") < log.indexOf("anonymize"));
+});
+
+test("a failed Place scrub keeps the account for a retry", async (t) => {
+  const log = fake(t);
+  t.mock.method(place, "removePlaceOwnership", async () => {
+    throw new Error("place busy");
+  });
+  await assert.rejects(() => call(), /place busy/);
+  assert.equal(log.includes("anonymize"), false);
+  assert.equal(log.includes("auth"), false);
+});
+
 test("deleting an account removes every per-user doc, anonymizes, then deletes the auth user", async (t) => {
   const log = fake(t);
   await call();
   for (const path of [
     "recursive:usersv2/u1/blockedUsers", "recursive:usersv2/u1/private", "recursive:usersv2/u1/history", "recursive:wrapped/u1",
     "delete:referralStats/u1", "delete:subscriptionSync/u1", "delete:githubUploadStats/u1",
-    "delete:badgeCheckRate/u1", "delete:coinAdRateDaily/d1", "delete:coinTransactions/d1",
+    "delete:badgeCheckRate/u1", "delete:placeBans/u1", "delete:coinAdRateDaily/d1", "delete:coinTransactions/d1",
     "delete:aiGenerations/d1", "delete:draftSetups/d1", "delete:photoJobDaily/u1", "delete:photoJobClosures/u1", "query:photoJobs.userId==u1",
   ]) {
     assert.ok(log.includes(path), path);
@@ -224,6 +245,14 @@ test("draw tickets and boosts are deleted, the boosted wall is cleared and the e
   assert.ok(log.includes("update:walls/w9:boostedUntil"));
   assert.ok(log.includes("recursive:usersv2/u1/private"));
   assert.ok(log.indexOf("anonymize") > log.indexOf("update:walls/w9:boostedUntil"));
+});
+
+test("account deletion deletes Prism Place user records before anonymization", async (t) => {
+  const log = fake(t);
+  await call();
+  assert.ok(log.includes("query:placeUsers.uid==u1"));
+  assert.ok(log.includes("delete:placeUsers/d1"));
+  assert.ok(log.indexOf("delete:placeUsers/d1") < log.indexOf("anonymize"));
 });
 
 test("account deletion removes the followed topics session and the topic digest marker", async (t) => {

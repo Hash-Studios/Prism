@@ -12,6 +12,7 @@ import 'package:Prism/features/badges/views/widgets/badge_celebrate_host.dart';
 import 'package:Prism/features/badges/views/widgets/badge_celebrate_sheet.dart';
 import 'package:Prism/features/badges/views/widgets/profile_badge_row.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
+import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
@@ -27,7 +28,7 @@ class _Repo implements BadgeRepository {
   ValueListenable<List<EarnedBadge>> get unseen => queue;
 
   @override
-  Future<Result<List<Badge>>> check() async => Result.success(<Badge>[]);
+  Future<Result<List<Badge>>> check({bool force = false}) async => Result.success(<Badge>[]);
 
   @override
   void markSeen(String id) => queue.value = queue.value.where((b) => b.id != id).toList();
@@ -74,8 +75,20 @@ void main() {
       'art_curator',
       'social_butterfly',
       'profile_complete',
+      'pixel_artist',
     ]);
     expect(badgeInfo('nope'), isNull);
+  });
+
+  test('the pixel artist badge is hidden while Prism Place is off, unless the user holds it', () {
+    addTearDown(() => PlaceConfig.override = null);
+    PlaceConfig.override = false;
+    expect(visibleBadges(const <String>[]).map((b) => b.id), isNot(contains('pixel_artist')));
+    expect(visibleBadges(const <String>['creator']), hasLength(badgeCatalog.length - 1));
+    expect(visibleBadges(const <String>['pixel_artist']).map((b) => b.id), contains('pixel_artist'));
+    expect(badgeInfo('pixel_artist'), isNotNull);
+    PlaceConfig.override = true;
+    expect(visibleBadges(const <String>[]), hasLength(badgeCatalog.length));
   });
 
   test('public user dto reads badge ids from the profiles badges list', () {

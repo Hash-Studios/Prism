@@ -131,7 +131,7 @@ test("the backfill library dry run checks a wall without Firestore or R2 writes"
     assert.equal(calls[1].init.redirect, undefined);
     assert.match(JSON.parse(calls[1].init.body as string).image_url, /^data:image\/jpeg;base64,/);
     assert.equal(calls[2].init.redirect, "error");
-    assert.match(logs[0], /^wall-1 great dry-run:spatial\/v1\/wall-1-[a-f0-9]{64}\.png$/);
+    assert.match(logs[0], /^wall-1 great dry-run:spatial\/v1\/wall-1-[a-f0-9]{64}\.webp$/);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.FAL_API_KEY;

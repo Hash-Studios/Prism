@@ -13,7 +13,7 @@ Prism is a wallpaper app for Android and iOS with curated collections and high-r
 Yes. Explore popular picks, categories, phone wallpapers, and desktop wallpapers.
 
 ### Is Prism free?
-Prism is free to download. Optional premium features and subscription details are listed on the [pricing page](/pricing.md).
+Prism is free to download from the [App Store](https://apps.apple.com/app/id6670200846) and [Google Play](https://play.google.com/store/apps/details?id=com.hash.prism). Optional premium features and subscription details are listed on the [pricing page](/pricing.md).
 
 ### Can developers and agents integrate?
 Yes. Read the [API documentation](/docs), [developer guide](/developers), and [MCP guide](/mcp).

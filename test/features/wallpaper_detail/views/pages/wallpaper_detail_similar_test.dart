@@ -212,7 +212,7 @@ void main() {
     });
   }
 
-  testWidgets('back, Preview and the action bar fade in after the card lands', (tester) async {
+  testWidgets('back, Preview and the action bar fade smoothly with the route animation', (tester) async {
     sizeView(tester);
     final bloc = _DetailBloc();
     whenListen(bloc, const Stream<WallpaperDetailState>.empty(), initialState: _loaded());
@@ -230,9 +230,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     Iterable<double> landed() => tester
-        .widgetList<AnimatedOpacity>(find.ancestor(of: find.byTooltip('Back'), matching: find.byType(AnimatedOpacity)))
-        .map((fade) => fade.opacity);
-    expect(landed(), contains(0));
+        .widgetList<FadeTransition>(find.ancestor(of: find.byTooltip('Back'), matching: find.byType(FadeTransition)))
+        .map((fade) => fade.opacity.value);
+    expect(landed().any((opacity) => opacity < 1), isTrue);
 
     await tester.pumpAndSettle();
     expect(landed(), everyElement(1));

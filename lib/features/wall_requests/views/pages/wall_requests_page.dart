@@ -1,6 +1,8 @@
 import 'dart:async';
 
-import 'package:Prism/core/analytics/events/analytics_enums.dart';
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -57,13 +59,16 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   /// Tabs that already asked for their list. Each tab loads the first time it shows.
   final Set<WallRequestTab> _requested = <WallRequestTab>{};
   int _hapticIndex = 0;
+  int _trackedTabIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: _tabOrder.length, vsync: this, initialIndex: _tabOrder.indexOf(widget.initialTab));
     _hapticIndex = _tabs.index;
+    _trackedTabIndex = _tabs.index;
     _tabs.addListener(_onTabChanged);
+    unawaited(analytics.track(WallRequestsActionEvent(action: 'page_opened', tab: widget.initialTab.name)));
     _ensureLoaded(widget.initialTab);
     // Short Top and New lists show filled walls under the rows, so the Filled list loads at once.
     _ensureLoaded(WallRequestTab.filled);
@@ -82,7 +87,12 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
       PrismHaptics.selection();
     }
     if (_tabs.indexIsChanging) return;
-    _ensureLoaded(_tabOrder[_tabs.index]);
+    final WallRequestTab currentTab = _tabOrder[_tabs.index];
+    if (_tabs.index != _trackedTabIndex) {
+      _trackedTabIndex = _tabs.index;
+      unawaited(analytics.track(WallRequestsActionEvent(action: 'tab_switched', tab: currentTab.name)));
+    }
+    _ensureLoaded(currentTab);
   }
 
   void _ensureLoaded(WallRequestTab tab) {
@@ -106,9 +116,7 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   Future<void> _ask() async {
     final WallRequest? request = await showWallRequestSheet(context, source: WallRequestSourceValue.requestsPage);
     if (request == null || !mounted) return;
-    final WallRequestsCubit cubit = context.read<WallRequestsCubit>();
-    unawaited(cubit.load(WallRequestTab.top));
-    unawaited(cubit.load(WallRequestTab.newest));
+    context.read<WallRequestsCubit>().insertOrUpdate(request);
   }
 
   @override
@@ -117,56 +125,68 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
     final ColorScheme cs = Theme.of(context).colorScheme;
     final TextStyle label = PrismTextStyles.rowTitle(context).copyWith(fontSize: 15);
     final bool isAdmin = app_state.isAdminUser();
+    final Widget tabBar = TabBar(
+      controller: _tabs,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
+      labelPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm),
+      labelColor: cs.primary,
+      unselectedLabelColor: cs.onSurfaceVariant,
+      labelStyle: label,
+      unselectedLabelStyle: label,
+      indicator: UnderlineTabIndicator(
+        borderSide: BorderSide(color: cs.primary, width: 3),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+      ),
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: Colors.transparent,
+      tabs: <Widget>[
+        Tab(text: l10n.wallRequestsTabTop),
+        Tab(text: l10n.wallRequestsTabNew),
+        Tab(text: l10n.wallRequestsTabFilled),
+      ],
+    );
+    final Widget tabView = TabBarView(
+      controller: _tabs,
+      children: <Widget>[
+        for (final WallRequestTab tab in _tabOrder)
+          _TabBody(
+            tab: tab,
+            isAdmin: isAdmin,
+            onVote: (WallRequest request) => _vote(context.read<WallRequestsCubit>(), request, tab),
+            onAsk: () => unawaited(_ask()),
+            onSeeAllFilled: () {
+              unawaited(analytics.track(const WallRequestsActionEvent(action: 'see_all_filled')));
+              _tabs.animateTo(_tabOrder.indexOf(WallRequestTab.filled));
+            },
+          ),
+      ],
+    );
     return BlocListener<WallRequestsCubit, WallRequestsState>(
       listenWhen: (WallRequestsState previous, WallRequestsState current) =>
           current.error != null && current.error != previous.error,
       listener: (BuildContext context, WallRequestsState state) {
         final WallRequestError? error = state.error;
         if (error == null) return;
+        unawaited(
+          analytics.track(
+            WallRequestsActionEvent(action: 'error', tab: _tabOrder[_tabs.index].name, detail: error.name),
+          ),
+        );
         toasts.error(wallRequestErrorText(context, error));
         context.read<WallRequestsCubit>().clearError();
       },
       child: ListenableBuilder(
         listenable: _tabs,
-        builder: (BuildContext context, _) => BlocBuilder<WallRequestsCubit, WallRequestsState>(
-          builder: (BuildContext context, WallRequestsState state) => PrismPage(
+        child: tabView,
+        builder: (BuildContext context, Widget? body) => BlocSelector<WallRequestsCubit, WallRequestsState, bool>(
+          selector: (WallRequestsState state) => _listIsShort(state.tab(_tabOrder[_tabs.index])),
+          builder: (BuildContext context, bool isShort) => PrismPage(
             title: l10n.wallRequestsTitle,
-            headerBottom: TabBar(
-              controller: _tabs,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
-              labelPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm),
-              labelColor: cs.primary,
-              unselectedLabelColor: cs.onSurfaceVariant,
-              labelStyle: label,
-              unselectedLabelStyle: label,
-              indicator: UnderlineTabIndicator(
-                borderSide: BorderSide(color: cs.primary, width: 3),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-              ),
-              indicatorSize: TabBarIndicatorSize.label,
-              dividerColor: Colors.transparent,
-              tabs: <Widget>[
-                Tab(text: l10n.wallRequestsTabTop),
-                Tab(text: l10n.wallRequestsTabNew),
-                Tab(text: l10n.wallRequestsTabFilled),
-              ],
-            ),
-            body: TabBarView(
-              controller: _tabs,
-              children: <Widget>[
-                for (final WallRequestTab tab in _tabOrder)
-                  _TabBody(
-                    tab: tab,
-                    isAdmin: isAdmin,
-                    onVote: (WallRequest request) => _vote(context.read<WallRequestsCubit>(), request, tab),
-                    onAsk: () => unawaited(_ask()),
-                    onSeeAllFilled: () => _tabs.animateTo(_tabOrder.indexOf(WallRequestTab.filled)),
-                  ),
-              ],
-            ),
-            bottomBar: _listIsShort(state.tab(_tabOrder[_tabs.index]))
+            headerBottom: tabBar,
+            body: body!,
+            bottomBar: isShort
                 ? null
                 : PrismButton(
                     label: l10n.wallRequestsAsk,
@@ -214,6 +234,11 @@ class _FilledWalls extends StatelessWidget {
               InkWell(
                 onTap: () {
                   PrismHaptics.tap();
+                  unawaited(
+                    analytics.track(
+                      WallRequestsActionEvent(action: 'filled_wall_opened', requestId: wall.id, detail: 'short_list'),
+                    ),
+                  );
                   unawaited(context.router.pushPath('/gallery?ids=${wall.filledWallId}&source=request'));
                 },
                 child: Semantics(
@@ -223,6 +248,7 @@ class _FilledWalls extends StatelessWidget {
                     borderRadius: BorderRadius.circular(PrismRadius.sm),
                     child: CachedNetworkImage(
                       imageUrl: wall.filledWallThumb,
+                      cacheManager: PrismImageCache.instance,
                       fit: BoxFit.cover,
                       placeholder: (BuildContext context, String _) => ColoredBox(color: cs.surfaceContainerHighest),
                       errorWidget: (BuildContext context, String _, Object _) =>
@@ -259,10 +285,12 @@ class _TabBody extends StatelessWidget {
     final WallRequestsCubit cubit = context.read<WallRequestsCubit>();
     final ColorScheme cs = Theme.of(context).colorScheme;
     bool short(List<WallRequest> requests) => requests.length < _shortListRows;
-    final WallRequestsTabState filledState = context.select<WallRequestsCubit, WallRequestsTabState>(
-      (WallRequestsCubit c) => c.state.tab(WallRequestTab.filled),
-    );
-    final List<WallRequest> filled = tab == WallRequestTab.filled || filledState is! WallRequestsTabLoaded
+    final WallRequestsTabState? filledState = tab == WallRequestTab.filled
+        ? null
+        : context.select<WallRequestsCubit, WallRequestsTabState>(
+            (WallRequestsCubit c) => c.state.tab(WallRequestTab.filled),
+          );
+    final List<WallRequest> filled = filledState is! WallRequestsTabLoaded
         ? const <WallRequest>[]
         : filledState.requests
               .where((WallRequest r) => r.filledWallId.isNotEmpty && r.filledWallThumb.isNotEmpty)
@@ -296,7 +324,7 @@ class _TabBody extends StatelessWidget {
             ),
           },
           WallRequestsTabLoaded(:final List<WallRequest> requests) => PrismRefresh(
-            onRefresh: () => cubit.load(tab),
+            onRefresh: () => cubit.load(tab, forceRefresh: true),
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xl),
@@ -335,7 +363,18 @@ class _TabBody extends StatelessWidget {
                   isAdmin: isAdmin,
                   onVote: request.canVote ? () => onVote(request) : null,
                   onOpenWall: request.isFilled
-                      ? () => context.router.pushPath('/gallery?ids=${request.filledWallId}&source=request')
+                      ? () {
+                          unawaited(
+                            analytics.track(
+                              WallRequestsActionEvent(
+                                action: 'filled_wall_opened',
+                                tab: tab.name,
+                                requestId: request.id,
+                              ),
+                            ),
+                          );
+                          context.router.pushPath('/gallery?ids=${request.filledWallId}&source=request');
+                        }
                       : null,
                   onReport: request.mine
                       ? null

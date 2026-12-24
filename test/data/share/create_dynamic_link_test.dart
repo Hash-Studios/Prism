@@ -309,4 +309,44 @@ void main() {
 
     expect(fake.events.whereType<DynamicLinkCreateResultEvent>().single.result, EventResultValue.success);
   });
+
+  test('memoizes successful short links and coalesces concurrent requests for identical payloads', () async {
+    int requests = 0;
+    final Completer<http.Response> pending = Completer<http.Response>();
+    final client = MockClient((_) {
+      requests++;
+      return pending.future;
+    });
+
+    await withApi(() async {
+      final Future<String?> a = createDynamicLink('wall-memo', WallpaperSource.prism, null, 't', title: 'Sunset');
+      final Future<String?> b = createDynamicLink('wall-memo', WallpaperSource.prism, null, 't', title: 'Sunset');
+      pending.complete(http.Response('{"short_url":"https://prismwalls.com/s/memo"}', 200));
+      final List<String?> concurrent = await Future.wait(<Future<String?>>[a, b]);
+      expect(concurrent, <String?>['https://prismwalls.com/s/memo', 'https://prismwalls.com/s/memo']);
+
+      final String? repeat = await createDynamicLink('wall-memo', WallpaperSource.prism, null, 't', title: 'Sunset');
+      expect(repeat, 'https://prismwalls.com/s/memo');
+    }, client);
+
+    expect(requests, 1);
+  });
+
+  test('does not memoize fallback canonical links after API failures', () async {
+    int requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      if (requests == 1) return http.Response('error', 503);
+      return http.Response('{"short_url":"https://prismwalls.com/s/ok"}', 200);
+    });
+
+    await withApi(() async {
+      final String? fallback = await createDynamicLink('wall-retry', WallpaperSource.prism, null, 't');
+      final String? recovered = await createDynamicLink('wall-retry', WallpaperSource.prism, null, 't');
+      expect(fallback, startsWith('https://prismwalls.com/share?'));
+      expect(recovered, 'https://prismwalls.com/s/ok');
+    }, client);
+
+    expect(requests, 2);
+  });
 }

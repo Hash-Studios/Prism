@@ -4,12 +4,10 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
-import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
 import 'package:Prism/features/folders/domain/entities/folder_member.dart';
-import 'package:Prism/features/folders/domain/repositories/shared_folders_repository.dart';
 import 'package:Prism/features/folders/views/folder_invite.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
@@ -49,20 +47,20 @@ class FolderMemberProfile extends StatefulWidget {
 }
 
 class _FolderMemberProfileState extends State<FolderMemberProfile> {
-  Stream<PublicProfileEntity?>? _profileStream;
+  Future<PublicProfileEntity?>? _profileFuture;
   Timer? _timeout;
   bool _timedOut = false;
 
   @override
   void initState() {
     super.initState();
-    _watchProfile();
+    _loadProfile();
   }
 
   @override
   void didUpdateWidget(covariant FolderMemberProfile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.uid != widget.uid) _watchProfile();
+    if (oldWidget.uid != widget.uid) _loadProfile();
   }
 
   @override
@@ -71,23 +69,23 @@ class _FolderMemberProfileState extends State<FolderMemberProfile> {
     super.dispose();
   }
 
-  void _watchProfile() {
+  void _loadProfile() {
     _timeout?.cancel();
     _timedOut = false;
     _timeout = Timer(widget.timeout, () {
       if (mounted) setState(() => _timedOut = true);
     });
-    _profileStream = getIt.isRegistered<PublicProfileRepository>()
-        ? getIt<PublicProfileRepository>().watchProfile(widget.uid)
+    _profileFuture = getIt.isRegistered<PublicProfileRepository>()
+        ? getIt<PublicProfileRepository>().fetchProfile(widget.uid)
         : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_profileStream == null) return widget.builder(context, null);
-    return StreamBuilder<PublicProfileEntity?>(
+    if (_profileFuture == null) return widget.builder(context, null);
+    return FutureBuilder<PublicProfileEntity?>(
       key: ValueKey<String>(widget.uid),
-      stream: _profileStream,
+      future: _profileFuture,
       builder: (context, snapshot) =>
           snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData && !_timedOut
           ? widget.placeholder
@@ -117,15 +115,20 @@ Future<bool> showFolderMembersSheet(BuildContext context, FolderEntity folder) a
           destructive: true,
         );
         if (!confirmed || !sheetContext.mounted) return;
-        final Result<void> result = await getIt<SharedFoldersRepository>().removeMember(folder.id, uid);
-        if (result.isFailure) {
-          toasts.error(l10n.foldersPeopleFailed);
-          return;
-        }
-        unawaited(analytics.track(FolderMemberRemovedEvent(memberCount: folder.members.length - 1)));
-        toasts.success(l10n.foldersPersonRemoved(name));
-        bloc.add(FoldersEvent.started(userId: userId));
-        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+        final Future<bool> removing = bloc.run(
+          (id) => FoldersEvent.editorRemoved(folderId: folder.id, uid: uid, operationId: id),
+        );
+        Navigator.of(sheetContext).pop();
+        unawaited(
+          removing.then((ok) {
+            if (!ok) {
+              toasts.error(l10n.foldersPeopleFailed);
+              return;
+            }
+            unawaited(analytics.track(FolderMemberRemovedEvent(memberCount: folder.members.length - 1)));
+            toasts.success(l10n.foldersPersonRemoved(name));
+          }),
+        );
       }
 
       Future<void> leaveFolder() async {
@@ -137,16 +140,19 @@ Future<bool> showFolderMembersSheet(BuildContext context, FolderEntity folder) a
           destructive: true,
         );
         if (!confirmed || !sheetContext.mounted) return;
-        final Result<void> result = await getIt<SharedFoldersRepository>().leave(folder.id);
-        if (result.isFailure) {
-          toasts.error(l10n.foldersPeopleFailed);
-          return;
-        }
-        unawaited(analytics.track(FolderMemberLeftEvent(memberCount: folder.members.length - 1)));
-        toasts.success(l10n.foldersLeft);
-        bloc.add(FoldersEvent.started(userId: userId));
+        final Future<bool> leaving = bloc.run((id) => FoldersEvent.folderLeft(folderId: folder.id, operationId: id));
         left = true;
-        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+        Navigator.of(sheetContext).pop();
+        unawaited(
+          leaving.then((ok) {
+            if (!ok) {
+              toasts.error(l10n.foldersPeopleFailed);
+              return;
+            }
+            unawaited(analytics.track(FolderMemberLeftEvent(memberCount: folder.members.length - 1)));
+            toasts.success(l10n.foldersLeft);
+          }),
+        );
       }
 
       return PrismSheetBody(

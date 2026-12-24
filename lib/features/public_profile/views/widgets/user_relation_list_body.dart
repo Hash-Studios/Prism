@@ -1,7 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
@@ -45,6 +49,9 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
   StreamSubscription<PublicProfileState>? _refreshSubscription;
   Completer<void>? _refreshCompletion;
   bool _isSearchActive = false;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+
+  bool get _isOwnProfile => widget.profileUid == app_state.prismUser.id;
 
   RelationList _list(PublicProfileState state) => state.relation(widget.kind);
 
@@ -89,6 +96,14 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(
+      analytics.track(
+        ProfileInteractionEvent(action: 'relation_opened', isOwnProfile: _isOwnProfile, detail: widget.kind.wireValue),
+      ),
+    );
     _bloc = getIt<PublicProfileBloc>();
     _searchController.addListener(_onSearchChanged);
     _loadNextPage();
@@ -96,6 +111,17 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
 
   @override
   void dispose() {
+    unawaited(
+      analytics.track(
+        ProfileInteractionEvent(
+          action: 'dwell',
+          isOwnProfile: _isOwnProfile,
+          detail: widget.kind.wireValue,
+          durationMs: _dwell.finish(),
+        ),
+      ),
+    );
+    _dwell.dispose();
     _debounce?.cancel();
     _finishRefresh();
     _searchController.dispose();
@@ -117,6 +143,15 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
 
     _debounce = Timer(const Duration(milliseconds: _searchDebounceMs), () {
       if (!mounted) return;
+      unawaited(
+        analytics.track(
+          ProfileInteractionEvent(
+            action: 'relation_searched',
+            isOwnProfile: _isOwnProfile,
+            detail: widget.kind.wireValue,
+          ),
+        ),
+      );
       setState(() => _isSearchActive = true);
       _bloc.add(
         PublicProfileEvent.relationSearchRequested(kind: widget.kind, query: query, profileUid: widget.profileUid),
@@ -150,7 +185,7 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
                     body: context.l10n.accountNobodyMatchesUsername(_searchController.text.trim()),
                   );
                 }
-                return _UserList(users: results);
+                return _UserList(users: results, followSource: 'user_search', relationKind: widget.kind);
               }
 
               if (list.summaries.isEmpty) {
@@ -189,6 +224,8 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
                 onRefresh: _refresh,
                 child: _UserList(
                   users: list.summaries,
+                  followSource: 'public_profile',
+                  relationKind: widget.kind,
                   footer: list.failed
                       ? _LoadMoreErrorRow(onRetry: _loadNextPage)
                       : list.hasMore
@@ -206,9 +243,11 @@ class _UserRelationListBodyState extends State<UserRelationListBody> {
 
 /// The user rows, then an optional [footer] row.
 class _UserList extends StatelessWidget {
-  const _UserList({required this.users, this.footer});
+  const _UserList({required this.users, required this.followSource, required this.relationKind, this.footer});
 
   final List<UserSummaryEntity> users;
+  final String followSource;
+  final UserRelationKind relationKind;
   final Widget? footer;
 
   @override
@@ -224,7 +263,19 @@ class _UserList extends StatelessWidget {
         final user = users[index];
         return UserSummaryTile(
           user: user,
-          onTap: () => context.router.push(ProfileRoute(profileIdentifier: user.id)),
+          source: followSource,
+          onTap: () {
+            unawaited(
+              analytics.track(
+                ProfileInteractionEvent(
+                  action: 'relation_user_tapped',
+                  source: followSource,
+                  detail: relationKind.wireValue,
+                ),
+              ),
+            );
+            context.router.push(ProfileRoute(profileIdentifier: user.id));
+          },
         );
       },
     );

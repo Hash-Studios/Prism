@@ -96,13 +96,13 @@ class _CreatorsSectionState extends State<CreatorsSection> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              for (int i = 0; i < state.creators.length; i++) ...<Widget>[
-                if (i > 0) const SizedBox(width: PrismSpace.sm),
+              for (int index = 0; index < state.creators.length; index++) ...<Widget>[
+                if (index > 0) const SizedBox(width: PrismSpace.sm),
                 SizedBox(
                   width: cardWidth,
                   child: CreatorDirectoryCard(
-                    creator: state.creators[i],
-                    followed: state.followed.contains(state.creators[i].uid),
+                    creator: state.creators[index],
+                    followed: state.followed.contains(state.creators[index].uid),
                     source: widget.source,
                   ),
                 ),

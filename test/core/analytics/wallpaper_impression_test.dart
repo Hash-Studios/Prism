@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,10 @@ void main() {
     analytics = FakeAppAnalytics();
     AnalyticsRuntime.instance = analytics;
   });
-  tearDown(AnalyticsRuntime.reset);
+  tearDown(() {
+    LowDataMode.enabled.value = false;
+    AnalyticsRuntime.reset();
+  });
 
   Widget tile(WallpaperImpressionSession session) => WallpaperImpression(
     itemId: 'wall',
@@ -40,15 +44,16 @@ void main() {
     await show();
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     session = WallpaperImpressionSession(requestId: 'refreshed');
     await show();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>().last.requestId, 'refreshed');
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
   });
@@ -87,7 +92,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(milliseconds: 300));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     vertical.dispose();
@@ -126,8 +131,142 @@ void main() {
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     scroll.dispose();
+  });
+
+  testWidgets('suppresses wallpaper_impression analytics in LowDataMode while keeping onVisible', (tester) async {
+    LowDataMode.enabled.value = true;
+    int visibleCallbacks = 0;
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'low-data');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: WallpaperImpression(
+            itemId: 'wall-low-data',
+            provider: 'prism',
+            surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+            source: 'test',
+            index: 0,
+            session: session,
+            onVisible: () => visibleCallbacks++,
+            child: const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(visibleCallbacks, 1);
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+  });
+
+  testWidgets('deduplicates impressions per wall and surface across scroll-back and rebuilds', (tester) async {
+    final ScrollController scroll = ScrollController();
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'surface-dedupe');
+
+    Widget buildTree(AnalyticsSurfaceValue surface) => MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: SingleChildScrollView(
+        controller: scroll,
+        child: Column(
+          children: <Widget>[
+            Align(
+              alignment: Alignment.topLeft,
+              child: WallpaperImpression(
+                itemId: 'wall-1',
+                provider: 'prism',
+                surface: surface,
+                source: 'test',
+                index: 0,
+                session: session,
+                child: const SizedBox(width: 100, height: 100),
+              ),
+            ),
+            const SizedBox(height: 1500),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.homeWallpaperGrid));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+
+    // Scroll away and back: never re-emits the same wall+surface impression.
+    scroll.jumpTo(1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    scroll.jumpTo(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
+
+    // Rebuilding with a different surface on the same wall records once for the new surface.
+    await tester.pumpWidget(buildTree(AnalyticsSurfaceValue.searchWallpaperScreen));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(2));
+
+    await tester.pumpWidget(const SizedBox());
+    scroll.dispose();
+  });
+
+  testWidgets('non-scroll layout shift moving tile offscreen and back resets continuous 500 ms dwell', (tester) async {
+    final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'layout-shift');
+    final ValueNotifier<double> topInset = ValueNotifier<double>(0);
+    addTearDown(topInset.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: ValueListenableBuilder<double>(
+          valueListenable: topInset,
+          builder: (_, double inset, Widget? child) => OverflowBox(
+            alignment: Alignment.topLeft,
+            maxHeight: double.infinity,
+            child: Column(
+              children: <Widget>[
+                SizedBox(height: inset),
+                child!,
+              ],
+            ),
+          ),
+          child: tile(session),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // Visible for 250 ms, then pushed offscreen by a layout change, then returned at 350 ms.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+
+    topInset.value = 1200;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    topInset.value = 0;
+    await tester.pump();
+
+    // At t = 550 ms total (only 200 ms since returning onscreen), must NOT record yet.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // After full 500 ms of continuous visibility since returning, records once.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(analytics.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
   });
 }

@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -67,7 +71,9 @@ class DropPreviewRoutePage extends StatelessWidget {
     final DropsBloc? existing = bloc;
     if (existing != null) return BlocProvider<DropsBloc>.value(value: existing, child: child);
     return BlocProvider<DropsBloc>(
-      create: (_) => getIt<DropsBloc>()..add(DropsEvent.started(weekKey: weekKey)),
+      create: (_) => getIt<DropsBloc>()
+        ..setSurface('drop_preview')
+        ..add(DropsEvent.started(weekKey: weekKey)),
       child: child,
     );
   }
@@ -96,7 +102,10 @@ class _ResolvedDropPreview extends StatelessWidget {
               kind: GlintStateKind.error,
               title: context.l10n.economyDropLoadFailed,
               actionLabel: context.l10n.actionRetry,
-              onAction: () => context.read<DropsBloc>().add(const DropsEvent.refreshed()),
+              onAction: () {
+                unawaited(analytics.track(DropActionEvent(action: 'retry', weekKey: weekKey, wallId: wallId)));
+                context.read<DropsBloc>().add(const DropsEvent.refreshed());
+              },
             ),
           );
         }
@@ -127,18 +136,40 @@ class _DropPreviewPageState extends State<DropPreviewPage> {
   late final PageController _pages;
   late final ValueNotifier<int> _index;
   DropPreviewMode _mode = DropPreviewMode.lockScreen;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  String? _weekKey;
 
   @override
   void initState() {
     super.initState();
-    final List<DropWall> walls = context.read<DropsBloc>().state.drop?.walls ?? const <DropWall>[];
+    final DropEntity? drop = context.read<DropsBloc>().state.drop;
+    _weekKey = drop?.weekKey;
+    final List<DropWall> walls = drop?.walls ?? const <DropWall>[];
     final int start = math.max(0, walls.indexWhere((w) => w.id == widget.wallId));
     _index = ValueNotifier<int>(start);
     _pages = PageController(initialPage: start, viewportFraction: 0.82);
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(DropActionEvent(action: 'preview_opened', weekKey: _weekKey, wallId: widget.wallId)));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A wall page over this one counts its own time.
+    _dwell.setVisible(ModalRoute.isCurrentOf(context) ?? true);
   }
 
   @override
   void dispose() {
+    final int durationMs = _dwell.finish();
+    _dwell.dispose();
+    unawaited(
+      analytics.track(
+        DropActionEvent(action: 'preview_closed', weekKey: _weekKey, wallId: widget.wallId, durationMs: durationMs),
+      ),
+    );
     _pages.dispose();
     _index.dispose();
     super.dispose();
@@ -169,7 +200,17 @@ class _DropPreviewPageState extends State<DropPreviewPage> {
                   },
                 ),
                 const SizedBox(height: PrismSpace.sm),
-                PreviewModeToggle(mode: _mode, onChanged: (mode) => setState(() => _mode = mode)),
+                PreviewModeToggle(
+                  mode: _mode,
+                  onChanged: (mode) {
+                    unawaited(
+                      analytics.track(
+                        DropActionEvent(action: 'preview_mode', weekKey: drop.weekKey, detail: mode.name),
+                      ),
+                    );
+                    setState(() => _mode = mode);
+                  },
+                ),
                 const SizedBox(height: PrismSpace.sm),
                 Expanded(
                   child: LayoutBuilder(
@@ -178,7 +219,18 @@ class _DropPreviewPageState extends State<DropPreviewPage> {
                       return PageView.builder(
                         controller: _pages,
                         itemCount: drop.walls.length,
-                        onPageChanged: (i) => _index.value = i,
+                        onPageChanged: (i) {
+                          _index.value = i;
+                          unawaited(
+                            analytics.track(
+                              DropActionEvent(
+                                action: 'preview_swiped',
+                                weekKey: drop.weekKey,
+                                wallId: drop.walls[i].id,
+                              ),
+                            ),
+                          );
+                        },
                         itemBuilder: (context, i) {
                           final DropWall wall = drop.walls[i];
                           return _PageScale(

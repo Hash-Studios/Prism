@@ -15,7 +15,7 @@ import {
 } from "./telegram";
 import {type XClient, xClient, XError, xSecrets, xAccessSecret, xAccessToken, xApiKey, xApiSecret} from "./x";
 
-// The X posting queue: prepare (build and preview), webhook (approve), publish (post, reply, reconcile), measure.
+// The X posting queue: prepare (build), publish (preview an hour ahead, post, reply, reconcile), webhook (skip), measure.
 // Every post is one doc, socialPosts/{day}_{slot}. A run never sends a post twice: anything that may have reached X
 // is reconciled against the account's own posts, and the owner decides when that check finds nothing.
 
@@ -33,24 +33,27 @@ export const SLOTS: Record<Slot, {time: string; pipeline: Pipeline}> = {
 };
 /** Each post is scheduled up to this far before or after its slot time, uniformly. */
 export const JITTER_MS = 15 * 60_000;
+/** The owner sees each post this long before it goes out, with a Skip button. */
+export const PREVIEW_LEAD_MS = 3_600_000;
 export const EXPIRE_AFTER_MS = 2 * 3_600_000;
 export const STALE_POSTING_MS = 10 * 60_000;
 export const UNCERTAIN_AFTER_MS = 30 * 60_000;
 /** A link reply later than this is not worth sending. */
 export const REPLY_WINDOW_MS = 3 * 86_400_000;
-const COOLDOWN_MS = {prism: 60 * 86_400_000, wallhaven: 180 * 86_400_000};
+const COOLDOWN_MS = {prism: 60 * 86_400_000, wallhaven: 90 * 86_400_000};
 
 export interface SocialConfig {
   enabled: boolean;
   dryRun: boolean;
   slots: Record<Slot, boolean>;
   sketchyPerPost: number;
-  autoApprove: {panorama: boolean; still: boolean};
+  /** Off: posts go out unless the owner skips them. On: every post waits for an Approve press. */
+  requireApproval: boolean;
   blockedTags: string[];
   blockedIds: string[];
 }
 
-/** socialConfig/current with safe defaults: off, dry run, approval for panoramas. A grid always needs approval. */
+/** socialConfig/current with safe defaults: off and dry run. Posts need no approval. */
 export async function loadSocialConfig(): Promise<SocialConfig> {
   const data = (await db.collection("socialConfig").doc("current").get()).data() ?? {};
   const strings = (value: unknown) => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
@@ -61,7 +64,7 @@ export async function loadSocialConfig(): Promise<SocialConfig> {
     slots: Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, data.slots?.[slot] !== false])) as
       Record<Slot, boolean>,
     sketchyPerPost: typeof sketchy === "number" && Number.isInteger(sketchy) && sketchy >= 0 && sketchy <= 3 ? sketchy : 2,
-    autoApprove: {panorama: data.autoApprove?.panorama === true, still: data.autoApprove?.still === undefined || data.autoApprove?.still === true},
+    requireApproval: data.requireApproval === true,
     blockedTags: strings(data.blockedTags),
     blockedIds: strings(data.blockedIds),
   };
@@ -80,8 +83,7 @@ export const uncertaintyHash = (hash: string, attemptId: string, reply = false) 
 const storedContentHash = (post: admin.firestore.DocumentData) => contentHash(
   (post.media ?? []).map((m: admin.firestore.DocumentData) => m.sha256), str(post.text), str(post.replyText),
   (post.media ?? []).map((m: admin.firestore.DocumentData) => ({alt: str(m.alt), sensitive: m.sensitive})));
-const requiresApproval = (post: admin.firestore.DocumentData) =>
-  post.pipeline === "grid" || post.source?.kind === "wallhaven" || post.approval?.required === true;
+const requiresApproval = (post: admin.firestore.DocumentData) => post.approval?.required === true;
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 export interface SocialDeps {
@@ -136,7 +138,7 @@ const isSunday = (day: string) => new Date(`${day}T12:00:00+05:30`).getUTCDay() 
 const istHour = (now: Date) => new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23"})
   .format(now);
 
-/** From 21:00 IST a run prepares tomorrow, so the owner reviews the next day's posts the night before. */
+/** From 21:00 IST a run prepares tomorrow, so the 07:00 and 10:00 runs can still build what failed. */
 export const prepareFor = (now: Date) =>
   postDay(Number(istHour(now)) >= 21 ? new Date(now.getTime() + 24 * 3_600_000) : now);
 
@@ -213,8 +215,10 @@ export async function prepareDay(deps: SocialDeps, builders: Builders = defaultB
       if (!built.done) break;
       content = built.value;
       if (content) assertFits(content);
-    } catch {
-      logger.error("social: build failed.", {postId});
+    } catch (err) {
+      // Signed URLs carry credentials, so no URL reaches the log.
+      logger.error("social: build failed.", {postId,
+        reason: (err instanceof Error ? err.message : String(err)).replace(/https?:\/\/\S+/g, "[url]")});
       await ref.create({...base, status: "failed", error: "build_failed"}).catch(() => null);
       continue;
     }
@@ -229,14 +233,11 @@ export async function prepareDay(deps: SocialDeps, builders: Builders = defaultB
       const stored = await withinBudget(deadline, () =>
         deps.storage.put("private", r2Key, item.jpeg, {sha256: digest}, "image/jpeg"));
       if (!stored.done) return made;
-      media.push({r2Key, sha256: digest, bytes: item.jpeg.length, alt: item.alt, sensitive: item.sensitive,
-        suggestFlag: item.suggestFlag === true});
+      media.push({r2Key, sha256: digest, bytes: item.jpeg.length, alt: item.alt, sensitive: item.sensitive});
     }
     const hash = contentHash(media.map((m) => m.sha256), content.text, content.replyText,
       media.map((m) => ({alt: m.alt, sensitive: m.sensitive})));
-    // Every Wallhaven post (grid, set, themed still) needs the owner: tags and Vision cannot prove what is in a picture.
-    const needsApproval = content.source.kind === "wallhaven" ||
-      !(config.autoApprove as Record<string, boolean | undefined>)[pipeline];
+    const needsApproval = config.requireApproval;
     const queued = {...base, status: needsApproval ? "pending_approval" : "approved", source: content.source, media,
       text: content.text, replyText: content.replyText, contentHash: hash, approval: {required: needsApproval}};
     try {
@@ -247,6 +248,7 @@ export async function prepareDay(deps: SocialDeps, builders: Builders = defaultB
     }
     for (const id of content.source.ids) exclude.add(id);
     made.push(postId);
+    // Otherwise publish sends the preview an hour before the post.
     if (deps.telegram && (needsApproval || config.dryRun)) {
       const sent = await withinBudget(deadline, () => preview(deps, ref, queued, content.media.map((m) => m.jpeg)));
       if (!sent.done) return made;
@@ -255,34 +257,62 @@ export async function prepareDay(deps: SocialDeps, builders: Builders = defaultB
   return made;
 }
 
+/**
+ * One message for the day's slots that have no post, sent when no later run can still build them. Throws when Telegram
+ * fails, so the scheduler retries the run.
+ */
+export async function alertMissing(deps: SocialDeps): Promise<void> {
+  const {config, now} = deps;
+  const day = postDay(now);
+  if (!config.enabled || !deps.telegram || prepareFor(now) !== day || Number(istHour(now)) < 10) return;
+  const docs = (await db.collection(SOCIAL_POSTS).where("day", "==", day).get()).docs;
+  const posts = new Map(docs.map((doc) => [str(doc.data().slot), doc.data()]));
+  const missing = (Object.keys(SLOTS) as Slot[]).filter((slot) => config.slots[slot]).flatMap((slot) => {
+    const post = posts.get(slot);
+    if (!post) return [`${slot}: not built in time`];
+    if (post.error === "no_content") return [`${slot}: no wallpapers found`];
+    return post.error === "build_failed" ? [`${slot}: build failed`] : [];
+  });
+  if (missing.length > 0) await deps.telegram.sendText(`⚠️ ${day}: no X post for\n${missing.join("\n")}`);
+}
+
+const istTime = (at: number) => new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23"}).format(at);
+
+/** A dry-run preview has no Skip button, so it must not count as the preview of a post that then goes out live. */
+const previewField = (deps: SocialDeps, post: admin.firestore.DocumentData) =>
+  deps.config.dryRun && !requiresApproval(post) ? "dryPreviewSentAt" : "previewSentAt";
+
 async function preview(deps: SocialDeps, ref: admin.firestore.DocumentReference,
   post: admin.firestore.DocumentData, bytes?: Buffer[]): Promise<void> {
   if (!deps.telegram) return;
+  const done = previewField(deps, post);
+  const mark = (field: string) => transition(ref, (current) => current.contentHash === post.contentHash,
+    {[field]: admin.firestore.FieldValue.serverTimestamp()});
   try {
-    const media = post.media ?? [];
-    const images = bytes ?? await Promise.all(media.map((m: admin.firestore.DocumentData) =>
-      deps.storage.get("private", str(m.r2Key))));
-    for (let i = 0; i < images.length; i++) {
-      if (sha256(images[i]) !== media[i].sha256) throw new Error("Stored media changed.");
+    // When only the button message failed, the next run sends just that and not the album again.
+    if (!post.previewPhotosAt) {
+      const media = post.media ?? [];
+      const images = bytes ?? await Promise.all(media.map((m: admin.firestore.DocumentData) =>
+        deps.storage.get("private", str(m.r2Key))));
+      for (let i = 0; i < images.length; i++) {
+        if (sha256(images[i]) !== media[i].sha256) throw new Error("Stored media changed.");
+      }
+      await deps.telegram.sendPhotos([
+        `${deps.config.dryRun ? "[DRY RUN] " : ""}${ref.id} · ${post.pipeline} · ${istTime(ms(post.scheduledAt))} IST`,
+        post.text, ...(str(post.replyText) ? [`Reply: ${post.replyText}`] : []),
+        `Source: ${post.source.kind} ${post.source.ids.join(", ")}`,
+      ].join("\n\n"), images);
+      if (done === "previewSentAt") await mark("previewPhotosAt");
     }
-    await deps.telegram.sendPhotos([
-      `${deps.config.dryRun ? "[DRY RUN] " : ""}${ref.id} · ${post.pipeline} · ${SLOTS[post.slot as Slot].time} IST`,
-      post.text, ...(str(post.replyText) ? [`Reply: ${post.replyText}`] : []),
-      `Sensitive flags: ${media.filter((m: admin.firestore.DocumentData) => m.sensitive === true).length}`,
-      ...(post.pipeline === "grid" ?
-        [`Vision suggests a flag on: ${media.filter((m: admin.firestore.DocumentData) => m.suggestFlag).length} of ${media.length}`] : []),
-      `Source: ${post.source.kind} ${post.source.ids.join(", ")}`,
-    ].join("\n\n"), images);
+    const skip = {label: "Skip", action: "skip" as const, postId: ref.id, hash: str(post.contentHash)};
     if (requiresApproval(post)) {
-      await deps.telegram.sendButtons(`${ref.id}: post this?`, [
-        {label: "Approve", action: "approve", postId: ref.id, hash: str(post.contentHash)},
-        ...(post.pipeline === "grid" ? [{label: "Approve + flag", action: "flag" as const, postId: ref.id,
-          hash: str(post.contentHash)}] : []),
-        {label: "Skip", action: "skip", postId: ref.id, hash: str(post.contentHash)},
-      ]);
+      await deps.telegram.sendButtons(`${ref.id}: post this?`,
+        [{label: "Approve", action: "approve", postId: ref.id, hash: str(post.contentHash)}, skip]);
+    } else if (!deps.config.dryRun) {
+      await deps.telegram.sendButtons(`${ref.id}: posts at ${istTime(ms(post.scheduledAt))} IST unless you skip it.`, [skip]);
     }
-    await transition(ref, (current) => current.contentHash === post.contentHash,
-      {previewSentAt: admin.firestore.FieldValue.serverTimestamp()});
+    await mark(done);
   } catch {
     logger.error("social: preview failed.", {postId: ref.id});
   }
@@ -297,20 +327,8 @@ export async function applyPress(press: ApprovalPress): Promise<string> {
     const post = (await tx.get(ref)).data();
     if (!post || !/^[a-f0-9]{12}$/.test(press.hash)) return "This post changed or is gone.";
     const now = admin.firestore.FieldValue.serverTimestamp();
-    if (press.action === "approve" || press.action === "flag" || press.action === "skip") {
+    if (press.action === "approve" || press.action === "skip") {
       if (!str(post.contentHash).startsWith(press.hash)) return "This post changed or is gone.";
-      if (press.action === "flag" && post.status === "pending_approval" && post.pipeline === "grid") {
-        // Only the flags may change from what the owner previewed.
-        if (storedContentHash(post) !== post.contentHash) return "This post changed or is gone.";
-        // Flags the images Vision suggested, or all of them when it suggested none. The hash then covers the flags.
-        const media = (post.media ?? []) as admin.firestore.DocumentData[];
-        const pick = media.some((m) => m.suggestFlag === true);
-        const flagged = {...post, media: media.map((m) => ({...m, sensitive: !pick || m.suggestFlag === true}))};
-        const hash = storedContentHash(flagged);
-        tx.update(ref, {status: "approved", media: flagged.media, contentHash: hash, approval: {...post.approval,
-          decision: "approve", flagged: true, approvedHash: hash, decidedAt: now}});
-        return "Approved with flag.";
-      }
       if (press.action === "approve" && post.status === "pending_approval") {
         tx.update(ref, {status: "approved", approval: {...post.approval, decision: "approve",
           approvedHash: post.contentHash, decidedAt: now}});
@@ -339,7 +357,7 @@ export async function applyPress(press: ApprovalPress): Promise<string> {
   });
 }
 
-const DECIDED = new Set(["Approved.", "Approved with flag.", "Skipped.", "Will post again.", "Dropped.", "Will reply again.", "Reply dropped."]);
+const DECIDED = new Set(["Approved.", "Skipped.", "Will post again.", "Dropped.", "Will reply again.", "Reply dropped."]);
 
 /**
  * One Telegram webhook update. Applies an owner press at once, shows the result as a toast, and replaces the buttons
@@ -395,6 +413,27 @@ async function notifyUncertain(deps: SocialDeps, ref: admin.firestore.DocumentRe
   }
 }
 
+/** Ends a post that will not go out. The reason waits on the doc until `sendAlerts` delivers it. */
+async function giveUp(ref: admin.firestore.DocumentReference, expect: (post: admin.firestore.DocumentData) => boolean,
+  update: Record<string, unknown>, why: string): Promise<void> {
+  await transition(ref, expect, {...update, ownerAlert: `⚠️ ${ref.id} was not posted: ${why}`});
+}
+
+/** Runs after the posts, so a slow Telegram never delays one. A failed alert stays on its doc for the next run. */
+async function sendAlerts(deps: SocialDeps, deadline: number): Promise<void> {
+  if (!deps.telegram) return;
+  const waiting = await db.collection(SOCIAL_POSTS).where("ownerAlert", ">", "").get();
+  for (const doc of waiting.docs) {
+    if (Date.now() >= deadline) return;
+    try {
+      await deps.telegram.sendText(str(doc.data().ownerAlert));
+      await doc.ref.update({ownerAlert: admin.firestore.FieldValue.delete()});
+    } catch {
+      logger.error("social: alert failed.", {postId: doc.id});
+    }
+  }
+}
+
 /** Moves the doc from one state to the next only when it is still in the expected state. */
 async function transition(ref: admin.firestore.DocumentReference, expect: (post: admin.firestore.DocumentData) => boolean,
   update: Record<string, unknown>): Promise<boolean> {
@@ -438,7 +477,8 @@ async function postMain(deps: SocialDeps, x: XClient, ref: admin.firestore.Docum
     // Nothing is posted before the create call, so any failure here is safe to try again, except a refusal.
     const refused = err instanceof XError && err.status >= 400 && err.status < 500 && !err.retryable;
     if (refused) {
-      await transition(ref, (p) => p.attemptId === attemptId, {status: "failed", error: "media_refused"});
+      await giveUp(ref, (p) => p.attemptId === attemptId, {status: "failed", error: "media_refused"},
+        `an image was refused (${err.message}).`);
     } else {
       await back("media_failed");
     }
@@ -453,7 +493,8 @@ async function postMain(deps: SocialDeps, x: XClient, ref: admin.firestore.Docum
     if (err instanceof XError && err.retryable) {
       await back("create_rate_limited");
     } else if (err instanceof XError && !err.uncertain) {
-      await transition(ref, (p) => p.attemptId === attemptId, {status: "failed", error: "create_refused"});
+      await giveUp(ref, (p) => p.attemptId === attemptId, {status: "failed", error: "create_refused"},
+        `X refused it (${err.message}).`);
     } else {
       // The post may exist. Leave it "posting"; reconcile checks the account after STALE_POSTING_MS.
       logger.warn("social: create result unknown.", {postId: ref.id});
@@ -552,17 +593,25 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
   const posts = {docs: [...open.docs, ...recent.docs.filter((doc) => doc.data().status === "posted")]};
   let sentMain = false;
   for (const doc of posts.docs.sort((a, b) => ms(a.data().scheduledAt) - ms(b.data().scheduledAt))) {
-    if (Date.now() >= deadline) return;
+    if (Date.now() >= deadline) break;
     const post = doc.data();
     const due = ms(post.scheduledAt);
     try {
-      if (!post.previewSentAt && deps.telegram && now <= due + EXPIRE_AFTER_MS &&
-          (post.status === "pending_approval" || (deps.config.dryRun && post.status === "approved"))) {
+      if (!post[previewField(deps, post)] && deps.telegram && now <= due + EXPIRE_AFTER_MS &&
+          (post.status === "pending_approval" || (post.status === "approved" &&
+            (deps.config.dryRun || (now >= due - PREVIEW_LEAD_MS && now < due && deps.config.slots[post.slot as Slot]))))) {
         const sent = await withinBudget(deadline, () => preview(deps, doc.ref, post));
-        if (!sent.done) return;
+        if (!sent.done) break;
       }
       if (["pending_approval", "approved"].includes(post.status) && now > due + EXPIRE_AFTER_MS) {
-        await transition(doc.ref, (p) => p.status === post.status, {status: "skipped", error: "expired"});
+        const expired = {status: "skipped", error: "expired"};
+        const same = (p: admin.firestore.DocumentData) => p.status === post.status;
+        if (deps.config.slots[post.slot as Slot]) {
+          await giveUp(doc.ref, same, expired, post.status === "pending_approval" ? "nobody approved it in time." :
+            `its 2 hour window passed${post.error ? ` (${post.error})` : ""}.`);
+        } else {
+          await transition(doc.ref, same, expired);
+        }
       } else if (post.status === "approved" && now >= due && !sentMain && deps.config.slots[post.slot as Slot]) {
         const blockedTags = new Set(deps.config.blockedTags.map((tag) => tag.toLowerCase()));
         if ((post.source?.ids ?? []).some((id: string) => deps.config.blockedIds.includes(id)) ||
@@ -573,13 +622,15 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
         }
         if (storedContentHash(post) !== post.contentHash || (post.media ?? []).some(
           (m: admin.firestore.DocumentData) => typeof m.sensitive !== "boolean")) {
-          await transition(doc.ref, (p) => p.status === "approved", {status: "failed", error: "content_changed"});
+          await giveUp(doc.ref, (p) => p.status === "approved", {status: "failed", error: "content_changed"},
+            "its content changed after it was prepared.");
           continue;
         }
         if (requiresApproval(post) &&
             (post.approval?.decision !== "approve" || post.approval?.approvedHash !== post.contentHash)) {
           await transition(doc.ref, (p) => p.status === "approved", {status: "pending_approval",
-            approval: {...post.approval, required: true}, previewSentAt: admin.firestore.FieldValue.delete()});
+            approval: {...post.approval, required: true}, previewSentAt: admin.firestore.FieldValue.delete(),
+            previewPhotosAt: admin.firestore.FieldValue.delete()});
           continue;
         }
         if (deps.config.dryRun || !deps.x) {
@@ -604,6 +655,7 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
       logger.error("social: publish step failed.", {postId: doc.id});
     }
   }
+  await sendAlerts(deps, deadline);
 }
 
 // ---------- measure ----------
@@ -687,8 +739,13 @@ export const socialPrepare = onSchedule({schedule: "0 7,10,22 * * *", timeZone: 
   // Points the approval bot at the webhook. Idempotent, so every run repairs a lost or changed registration.
   await deps.telegram?.setWebhook(`https://${REGION}-${projectId()}.cloudfunctions.net/${WEBHOOK_FUNCTION}`,
     webhookSecret(socialBotToken.value())).catch(() => logger.error("social: setWebhook failed."));
-  const made = await prepareDay(deps, defaultBuilders, deadline);
-  logger.info("social: prepared.", {made});
+  try {
+    const made = await prepareDay(deps, defaultBuilders, deadline);
+    logger.info("social: prepared.", {made});
+  } finally {
+    // A storage or queue error also leaves slots empty, and its one scheduler retry may fail too.
+    await alertMissing(deps);
+  }
 });
 
 /** Telegram calls this on every approval button press. Only requests with the bot's secret header count. */

@@ -15,7 +15,8 @@ abstract class BadgeRepository {
 
   /// Asks the server to award any badges now earned. Concurrent calls share one request.
   /// On success the session's badges and coin balance are up to date. Returns every badge the user now owns.
-  Future<Result<List<Badge>>> check();
+  /// Background checks respect a cooldown; pass [force] when the user explicitly asks to see badges.
+  Future<Result<List<Badge>>> check({bool force = false});
 
   void markSeen(String id);
 }

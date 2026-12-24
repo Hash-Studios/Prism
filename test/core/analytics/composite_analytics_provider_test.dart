@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/app_analytics.dart';
+import 'package:Prism/core/analytics/events/analytics_event.dart';
 import 'package:Prism/core/analytics/providers/analytics_provider.dart';
 import 'package:Prism/core/analytics/providers/composite_analytics_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,9 @@ class _ThrowingProvider implements AnalyticsProvider {
   Future<void> setUserProperty({required String name, String? value}) => Future<void>.error(StateError('boom'));
 
   @override
+  Future<void> setUserPropertyOnce({required String name, String? value}) => Future<void>.error(StateError('boom'));
+
+  @override
   Future<void> logScreenView({
     required String screenName,
     String? screenClass,
@@ -34,6 +39,16 @@ class _PendingProvider extends RecordingAnalyticsProvider {
   @override
   Future<void> logEvent({required String name, Map<String, Object> parameters = const <String, Object>{}}) =>
       gate.future;
+}
+
+class _NamedTestEvent extends AnalyticsEvent {
+  const _NamedTestEvent(this.eventName);
+
+  @override
+  final String eventName;
+
+  @override
+  Map<String, Object?> toWireParameters() => const <String, Object?>{};
 }
 
 void main() {
@@ -76,6 +91,7 @@ void main() {
     await provider.logEvent(name: 'paywall_result', parameters: <String, Object>{'result': 'success'});
     await provider.setUserId('u_1');
     await provider.setUserProperty(name: 'subscription_tier', value: 'pro');
+    await provider.setUserPropertyOnce(name: 'install_cohort_week', value: '2026-W51');
     await provider.logScreenView(
       screenName: 'home',
       screenClass: 'HomeRoute',
@@ -87,6 +103,7 @@ void main() {
       'log_event',
       'set_user_id',
       'set_user_property',
+      'set_user_property_once',
       'log_screen_view',
       'flush',
     ];
@@ -94,5 +111,47 @@ void main() {
     expect(second.calls, expectedCalls);
     expect(first.userIds.single, 'u_1');
     expect(first.userProperties['subscription_tier'], 'pro');
+    expect(first.onceUserProperties['install_cohort_week'], '2026-W51');
+  });
+
+  group('ProviderBackedAppAnalytics', () {
+    test('uses dynamic sessionIdProvider when supplied and supports setUserPropertyOnce', () async {
+      final RecordingAnalyticsProvider provider = RecordingAnalyticsProvider();
+      String sessionId = 'session_1';
+      final ProviderBackedAppAnalytics analytics = ProviderBackedAppAnalytics(
+        provider: provider,
+        sessionIdProvider: () => sessionId,
+      );
+
+      await analytics.track(const _NamedTestEvent('wallpaper_viewed'));
+      sessionId = 'session_2';
+      await analytics.logScreenView(screenName: 'HomeFeed');
+      await analytics.setUserPropertyOnce(name: 'installCohortWeek', value: '2026-W51');
+      await analytics.setUserPropertyOnce(name: '   ', value: 'ignored');
+
+      expect(provider.events.single.parameters['analytics_session_id'], 'session_1');
+      expect(provider.screenViews.single.parameters['analytics_session_id'], 'session_2');
+      expect(provider.onceUserProperties, <String, String?>{'install_cohort_week': '2026-W51'});
+    });
+
+    test('auto-flushes after critical terminal events and skips auto-flush for routine events', () async {
+      final RecordingAnalyticsProvider provider = RecordingAnalyticsProvider();
+      final ProviderBackedAppAnalytics analytics = ProviderBackedAppAnalytics(provider: provider);
+
+      await analytics.track(const _NamedTestEvent('wallpaper_viewed'));
+      expect(provider.calls.where((String call) => call == 'flush'), isEmpty);
+
+      for (final String criticalName in const <String>[
+        'purchase_verified',
+        'subscription_conversion',
+        'account_delete_completed',
+        'app_session_end',
+      ]) {
+        await analytics.track(_NamedTestEvent(criticalName));
+      }
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.calls.where((String call) => call == 'flush'), hasLength(4));
+    });
   });
 }

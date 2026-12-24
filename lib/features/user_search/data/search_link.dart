@@ -2,7 +2,9 @@
 /// link without Flutter.
 library;
 
-enum SearchSort { relevance, latest, toplist }
+/// [homeFit] puts walls that suit the user's saved Home Screen first (docs/features/home-fit.md). It is local to this
+/// phone, so a link never carries it.
+enum SearchSort { relevance, latest, toplist, homeFit }
 
 /// Where results come from. [prism] hides Wallhaven and Pexels walls.
 enum SearchSource { all, prism }
@@ -76,7 +78,7 @@ SearchLinkFields? parseSearchLink(Map<String, String> params) {
       ? SearchSource.values.asNameMap()[params['source']]
       : SearchSource.all;
   final SearchSort? sort = params.containsKey('sort')
-      ? SearchSort.values.asNameMap()[params['sort']]
+      ? SearchSort.values.asNameMap()[params['sort']].takeIf((sort) => sort != SearchSort.homeFit)
       : SearchSort.relevance;
   final String? colorId = params['color'];
   final String? minResolution = params['res'];
@@ -111,3 +113,10 @@ bool? _flag(String? value, {required bool fallback}) => switch (value) {
   'false' => false,
   _ => null,
 };
+
+extension on SearchSort? {
+  SearchSort? takeIf(bool Function(SearchSort sort) keep) {
+    final SearchSort? sort = this;
+    return sort != null && keep(sort) ? sort : null;
+  }
+}

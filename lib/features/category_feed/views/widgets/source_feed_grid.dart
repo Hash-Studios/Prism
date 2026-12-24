@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -16,10 +15,12 @@ import 'package:Prism/core/widgets/home/wallpapers/see_more_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
+import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/category_feed_refresh.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
+import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -36,6 +37,7 @@ class SourceFeedGrid<T extends FeedItemEntity> extends StatefulWidget {
     this.itemWrapper,
     this.includePrism = false,
     this.desktopDownload = false,
+    this.onItemOpened,
   });
 
   final AnalyticsSurfaceValue surface;
@@ -49,28 +51,33 @@ class SourceFeedGrid<T extends FeedItemEntity> extends StatefulWidget {
   /// Opens each wallpaper with Download set to the desktop version.
   final bool desktopDownload;
 
+  /// Called when any wallpaper tile in this grid is tapped to open detail.
+  final VoidCallback? onItemOpened;
+
   @override
   State<SourceFeedGrid<T>> createState() => _SourceFeedGridState<T>();
 }
 
 class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGrid<T>> {
   final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
-  final ContentLoadTracker _contentLoadTracker = ContentLoadTracker();
   WallpaperImpressionSession _impressions = WallpaperImpressionSession();
   int _refreshVersion = 0;
+  final Set<String> _knownItemIds = <String>{};
+  CategoryEntity? _knownCategory;
 
-  @override
-  void initState() {
-    super.initState();
-    _contentLoadTracker.start();
-  }
-
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool fromPull = false}) async {
     final CategoryFeedBloc bloc = context.read<CategoryFeedBloc>();
     final category = bloc.state.selectedCategory;
     final int refreshVersion = ++_refreshVersion;
-    _contentLoadTracker.start();
     _scrollMilestoneTracker.reset();
+    _knownItemIds.clear();
+    if (fromPull) {
+      unawaited(
+        analytics.track(
+          FeedPullRefreshEvent(surface: widget.surface, sourceContext: '${widget.sourceContextPrefix}_refresh'),
+        ),
+      );
+    }
     await refreshCategoryFeed(bloc);
     if (mounted &&
         refreshVersion == _refreshVersion &&
@@ -83,6 +90,31 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
   }
 
   void _loadMore() => context.read<CategoryFeedBloc>().add(const CategoryFeedEvent.fetchMoreRequested());
+
+  void _prefetchNewTiles(
+    BuildContext context,
+    List<FeedItemEntity> walls,
+    CategoryEntity? category,
+    int crossAxisCount,
+    int tileMemCacheHeight,
+  ) {
+    if (_knownCategory != category) {
+      _knownCategory = category;
+      _knownItemIds.clear();
+    }
+    final bool firstBatch = _knownItemIds.isEmpty;
+    final List<FeedItemEntity> added = <FeedItemEntity>[
+      for (final FeedItemEntity item in walls)
+        if (_knownItemIds.add(item.id)) item,
+    ];
+    if (added.isEmpty) return;
+    prefetchTileImages(
+      context,
+      added,
+      memCacheHeight: tileMemCacheHeight,
+      skip: firstBatch ? visibleTileCount(context, crossAxisCount) : 0,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,37 +144,35 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
         body: failed ? context.l10n.wallpaperCheckConnection : context.l10n.wallpaperCategoryFeedEmptyBody,
         actionLabel: failed || canContinue ? context.l10n.wallpaperTryAgain : context.l10n.wallpaperRefresh,
         onAction: () {
+          unawaited(
+            analytics.track(
+              FeedEmptyCtaTappedEvent(
+                surface: widget.surface,
+                cta: failed
+                    ? 'retry'
+                    : canContinue
+                    ? 'load_more_retry'
+                    : 'refresh',
+              ),
+            ),
+          );
           if (canContinue) {
             _loadMore();
           } else {
             unawaited(_refresh());
           }
         },
-        onRefresh: _refresh,
+        onRefresh: () => _refresh(fromPull: true),
       );
     }
 
-    _contentLoadTracker.success(
-      itemCount: walls.length,
-      onSuccess: ({required int loadTimeMs, int? itemCount}) async {
-        await analytics.track(
-          SurfaceContentLoadedEvent(
-            surface: widget.surface,
-            result: EventResultValue.success,
-            loadTimeMs: loadTimeMs,
-            sourceContext: '${widget.sourceContextPrefix}_initial',
-            itemCount: itemCount,
-          ),
-        );
-      },
-    );
-
     final bool loadFailed = state.actionStatus == ActionStatus.failure;
     final bool refreshFailed = state.status == LoadStatus.failure;
+    final int crossAxisCount = PrismWallGrid.columns(context);
+    final int tileMemCacheHeight = gridTileDecodeHeight(context, crossAxisCount: crossAxisCount);
+    _prefetchNewTiles(context, walls, state.selectedCategory, crossAxisCount, tileMemCacheHeight);
     return PrismRefresh(
-      onRefresh: () {
-        return _refresh();
-      },
+      onRefresh: () => _refresh(fromPull: true),
       child: NotificationListener<ScrollNotification>(
         onNotification: (ScrollNotification scrollInfo) {
           _scrollMilestoneTracker.onScroll(
@@ -173,7 +203,7 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
             bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
           ),
           itemCount: walls.length + (state.hasMore ? 1 : 0),
-          gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+          gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight, columns: crossAxisCount),
           itemBuilder: (context, index) {
             if (index == walls.length) {
               return SeeMoreButton(
@@ -201,10 +231,13 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
             final Widget tile = WallpaperTile(
               item: item,
               index: index,
+              crossAxisCount: crossAxisCount,
+              memCacheHeight: tileMemCacheHeight,
               impressionSession: _impressions,
               sourceContext: widget.includePrism && item is PrismFeedItem ? 'category_prism_first' : null,
               feed: walls,
               desktopDownload: widget.desktopDownload,
+              onOpened: widget.onItemOpened,
             );
             return KeyedSubtree(
               key: ValueKey<String>(item.id),

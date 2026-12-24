@@ -37,9 +37,12 @@ Future<bool> showStartupChoiceSheet(
   required String message,
   required String confirmLabel,
   required String dismissLabel,
+  String? routeName,
+  void Function(bool? rawResult)? onResult,
 }) async {
   final bool? confirmed = await showPrismSheet<bool>(
     context,
+    routeName: routeName,
     builder: (BuildContext sheetContext) => PrismSheetBody(
       actions: <Widget>[
         Row(
@@ -68,5 +71,6 @@ Future<bool> showStartupChoiceSheet(
       child: Text(message, style: PrismTextStyles.cardTitle(sheetContext)),
     ),
   );
+  onResult?.call(confirmed);
   return confirmed ?? false;
 }

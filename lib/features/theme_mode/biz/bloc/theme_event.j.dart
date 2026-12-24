@@ -8,6 +8,7 @@ abstract class ThemeEvent with _$ThemeEvent {
   const factory ThemeEvent.lightAccentChanged({required int accentColorValue}) = _LightAccentChanged;
   const factory ThemeEvent.darkThemeChanged({required String themeId, ThemeMode? mode}) = _DarkThemeChanged;
   const factory ThemeEvent.darkAccentChanged({required int accentColorValue}) = _DarkAccentChanged;
+  const factory ThemeEvent.accentsChanged({int? lightAccentColorValue, int? darkAccentColorValue}) = _AccentsChanged;
   const factory ThemeEvent.modeChanged({required ThemeMode mode}) = _ModeChanged;
   const factory ThemeEvent.systemColorsChanged({SystemColorSchemes? schemes}) = _SystemColorsChanged;
 }

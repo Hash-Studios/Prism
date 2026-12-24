@@ -3,15 +3,29 @@ import 'package:Prism/features/shop/domain/shop_catalog.dart';
 import 'package:Prism/theme/contrast.dart';
 import 'package:flutter/material.dart';
 
+const int _maxGlowStopCacheEntries = 256;
+final Map<(int, int, int), Color> _readableGlowStopCache = <(int, int, int), Color>{};
+
 /// [color] moved towards [ink] in small steps until it reaches 6:1 on [surface], so a light gold stays readable on a
 /// white page, also at the edge of the gradient. A colour that already reads is kept as it is.
 @visibleForTesting
 Color readableGlowStop(Color color, Color ink, Color surface) {
+  final (int, int, int) key = (color.toARGB32(), ink.toARGB32(), surface.toARGB32());
+  final Color? cached = _readableGlowStopCache[key];
+  if (cached != null) return cached;
+  Color resolved = ink;
   for (double t = 0; t < 1; t += 0.04) {
     final Color candidate = Color.lerp(color, ink, t)!;
-    if (contrastRatio(candidate, surface) >= 6.0) return candidate;
+    if (contrastRatio(candidate, surface) >= 6.0) {
+      resolved = candidate;
+      break;
+    }
   }
-  return ink;
+  if (_readableGlowStopCache.length >= _maxGlowStopCacheEntries) {
+    _readableGlowStopCache.remove(_readableGlowStopCache.keys.first);
+  }
+  _readableGlowStopCache[key] = resolved;
+  return resolved;
 }
 
 /// Text with the equipped name glow: a gradient fill and a soft shadow. Plain text when [glowId] is null or unknown.

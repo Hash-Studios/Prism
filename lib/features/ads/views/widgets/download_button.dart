@@ -129,7 +129,7 @@ class DownloadButton extends StatefulWidget {
 
 enum _SavedChoice { open, again }
 
-typedef _DownloadConfirmation = ({bool proceed, File? freeLocalCopy});
+typedef _DownloadConfirmation = ({bool proceed, File? freeLocalCopy, bool checkedLocalOriginal});
 
 class _DownloadTap {
   const _DownloadTap({
@@ -202,6 +202,7 @@ class _DownloadButtonState extends State<DownloadButton> {
   late String _savedOwner;
   String? _preparedSource;
   String? _authorizedSource;
+  Future<List<String>?>? _tapDownloadsBefore;
 
   /// The desktop version a set's gate run was granted. Null when the set has none or the grant was refused.
   String? _authorizedDesktop;
@@ -336,11 +337,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     } else if (_isGuest) {
       text = label;
       semantics = label;
-    } else if (OriginalAccessService.isUnlockedDropUrl(
-      widget.link?.trim() ?? '',
-      widget.contentId,
-      widget.wallpaperSource,
-    )) {
+    } else if (OriginalAccessService.isGrantFree(widget.link?.trim() ?? '', widget.contentId, widget.wallpaperSource)) {
       text = context.l10n.economyDownloadFreeFor(label);
       semantics = context.l10n.economyDownloadFreeOwnedSemantics(label);
     } else if (_downloadIsFree(widget.isPremiumContent) &&
@@ -454,6 +451,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       busySet?.onBusyChanged?.call(true);
       _preparedSource = null;
       _authorizedDesktop = null;
+      _tapDownloadsBefore = null;
       final _DownloadTap tap = _DownloadTap(
         requestId: widget.requestId,
         operationId: AnalyticsCorrelation.newId(),
@@ -518,7 +516,11 @@ class _DownloadButtonState extends State<DownloadButton> {
                   tap.wallpaperSource == WallpaperSource.downloaded) &&
               isValidNetworkUrl(tap.link));
       if (serverAccess) {
-        _authorizedSource = (confirmation.freeLocalCopy ?? await _previouslyAcquiredLocalOriginal(tap))?.path;
+        _authorizedSource =
+            (confirmation.checkedLocalOriginal
+                    ? confirmation.freeLocalCopy
+                    : await _previouslyAcquiredLocalOriginal(tap))
+                ?.path;
         if (!_ownerStillMatches(tap)) {
           _cancelAfterAccountSwitch();
           return;
@@ -584,7 +586,9 @@ class _DownloadButtonState extends State<DownloadButton> {
         );
         return;
       }
-      final File? freeLocalCopy = confirmation.freeLocalCopy ?? await _previouslyAcquiredLocalOriginal(tap);
+      final File? freeLocalCopy = confirmation.checkedLocalOriginal
+          ? confirmation.freeLocalCopy
+          : await _previouslyAcquiredLocalOriginal(tap);
       if (!_ownerStillMatches(tap)) {
         _cancelAfterAccountSwitch();
         return;
@@ -601,7 +605,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         return;
       }
       // The Drop unlock already paid for this wall.
-      if (OriginalAccessService.isUnlockedDropUrl(tap.link, tap.contentId, tap.wallpaperSource)) {
+      if (OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource)) {
         final bool saved = await _performDownload();
         _track(
           DownloadResultEvent(
@@ -618,6 +622,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       logger.w('Could not acquire wallpaper', error: error, stackTrace: stackTrace);
       if (mounted) toasts.error(l10n.economyAiDownloadFailed);
     } finally {
+      _tapDownloadsBefore = null;
       await _discardSetFiles();
       await _discardPrepared(prepared, variant?.discard);
       busySet?.onBusyChanged?.call(false);
@@ -702,22 +707,24 @@ class _DownloadButtonState extends State<DownloadButton> {
   /// Asks what to do when the wallpaper is already in Downloads. Returns true to go on with a new download.
   Future<_DownloadConfirmation> _confirmDownloadAgain(_DownloadTap tap) async {
     if (!await _fileStillInDownloads(tap.identity) || !mounted) {
-      return (proceed: true, freeLocalCopy: null);
+      return (proceed: true, freeLocalCopy: null, checkedLocalOriginal: false);
     }
     final File? localOriginal = await _previouslyAcquiredLocalOriginal(tap);
-    if (!mounted) return (proceed: false, freeLocalCopy: null);
+    if (!mounted) return (proceed: false, freeLocalCopy: null, checkedLocalOriginal: true);
     final bool free =
         app_state.prismUser.premium ||
         _isGuest ||
         (_downloadIsFree(tap.isPremiumContent) &&
             (tap.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (tap.set?.paidItems ?? 1))) ||
-        OriginalAccessService.isUnlockedDropUrl(tap.link, tap.contentId, tap.wallpaperSource);
+        OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource);
     final int cost = _tapSpendAction.cost() * (tap.set?.paidItems ?? 1);
     final _SavedChoice? choice = await showCoinGateSheet<_SavedChoice>(
       context,
       title: context.l10n.economyDownloadAlreadyInDownloads,
       cost: 0,
       message: (_) => context.l10n.economyDownloadSavedBefore,
+      action: _tapSpendAction,
+      sourceTag: _sourceLabel,
       options: <CoinGateOption<_SavedChoice>>[
         CoinGateOption(label: context.l10n.economyOpen, value: _SavedChoice.open),
         CoinGateOption(
@@ -731,6 +738,17 @@ class _DownloadButtonState extends State<DownloadButton> {
         ),
       ],
     );
+    _track(
+      RedownloadSheetChoiceEvent(
+        choice: switch (choice) {
+          _SavedChoice.open => RedownloadChoiceValue.open,
+          _SavedChoice.again => RedownloadChoiceValue.again,
+          null => RedownloadChoiceValue.dismiss,
+        },
+        source: _sourceLabel,
+        isFree: free || localOriginal != null,
+      ),
+    );
     if (choice == _SavedChoice.open && mounted) {
       final VoidCallback? override = widget.onOpenDownloads;
       if (override != null) {
@@ -739,7 +757,11 @@ class _DownloadButtonState extends State<DownloadButton> {
         unawaited(context.router.push(const DownloadRoute()));
       }
     }
-    return (proceed: choice == _SavedChoice.again, freeLocalCopy: choice == _SavedChoice.again ? localOriginal : null);
+    return (
+      proceed: choice == _SavedChoice.again,
+      freeLocalCopy: choice == _SavedChoice.again ? localOriginal : null,
+      checkedLocalOriginal: true,
+    );
   }
 
   bool _ownerStillMatches(_DownloadTap tap) => app_state.prismUser.loggedIn && tap.ownerId == app_state.prismUser.id;
@@ -787,29 +809,27 @@ class _DownloadButtonState extends State<DownloadButton> {
           : await index.localFileForLink(identity);
       return exactFile != null;
     }
-    try {
-      final DownloadItemsResult result = await PrismMediaHostApi().listDownloads();
-      if (!result.success) return false;
-      final String base = downloadBaseName(identity);
-      final RegExp copySuffix = RegExp(r' \(\d+\)$');
-      return result.items.any(
-        (String path) =>
-            p.basenameWithoutExtension(path).replaceFirst(copySuffix, '') == base && File(path).existsSync(),
-      );
-    } catch (error, stackTrace) {
-      logger.w('Could not list downloads', error: error, stackTrace: stackTrace);
-      return false;
-    }
+    final List<String>? items = await _tapListedDownloads();
+    if (items == null) return false;
+    final String base = downloadBaseName(identity);
+    final RegExp copySuffix = RegExp(r' \(\d+\)$');
+    return items.any(
+      (String path) => p.basenameWithoutExtension(path).replaceFirst(copySuffix, '') == base && File(path).existsSync(),
+    );
   }
 
   Future<CoinGateChoice> _chooseLowBalanceAction(CoinGatePrompt prompt) async {
     final int missing = prompt.missing;
     final int? adsLeft = prompt.adsRemaining;
     final String adState = !prompt.adsAllowed ? 'disabled' : (adsLeft != null && adsLeft <= 0 ? 'limit' : 'none');
+    bool tappedGetCoins = false;
     final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
       context,
       title: context.l10n.economyNotEnoughCoins,
       cost: prompt.cost,
+      action: _tapSpendAction,
+      sourceTag: 'coins.download.insufficient_balance_nudge',
+      onGetCoins: () => tappedGetCoins = true,
       message: (int sheetMissing) {
         final int adReward = CoinsService.instance.adsRewardNow;
         return context.l10n.economyDownloadCoinsNeeded(
@@ -830,6 +850,10 @@ class _DownloadButtonState extends State<DownloadButton> {
         CoinGateOption(label: context.l10n.economyUpgradeToPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
+    if (tappedGetCoins) {
+      if (mounted) openCoinGateGetCoins(context);
+      return CoinGateChoice.getCoins;
+    }
     return choice ?? CoinGateChoice.cancel;
   }
 
@@ -847,7 +871,31 @@ class _DownloadButtonState extends State<DownloadButton> {
     int? setDesktopCoins;
     int? serverRequiredCoins;
     int? serverBalance;
-    if (originalAccess && _authorizedSource == null) {
+    final bool needPhoneQuote = originalAccess && _authorizedSource == null;
+    if (needPhoneQuote && setDesktop != null) {
+      final List<OriginalAccessQuote> quotes = await Future.wait<OriginalAccessQuote>(<Future<OriginalAccessQuote>>[
+        OriginalAccessService.instance.quote(
+          wallpaperId: contentId,
+          action: OriginalAccessAction.download,
+          desktop: _tap.desktop != null,
+          desktopVersion: _tap.desktop?.version,
+        ),
+        OriginalAccessService.instance.quote(
+          wallpaperId: contentId,
+          action: OriginalAccessAction.download,
+          desktop: true,
+          desktopVersion: setDesktop.version,
+        ),
+      ]);
+      final OriginalAccessQuote phoneQuote = quotes[0];
+      final OriginalAccessQuote desktopQuote = quotes[1];
+      phoneCoins = phoneQuote.requiredCoins;
+      setDesktopCoins = desktopQuote.requiredCoins;
+      serverRequiredCoins = phoneQuote.requiredCoins + desktopQuote.requiredCoins;
+      serverBalance = desktopQuote.currentBalance;
+      if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+      CoinsService.instance.applyServerBalance(desktopQuote.currentBalance, ownerId: _tap.ownerId);
+    } else if (needPhoneQuote) {
       final quote = await OriginalAccessService.instance.quote(
         wallpaperId: contentId,
         action: OriginalAccessAction.download,
@@ -858,8 +906,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       serverBalance = quote.currentBalance;
       if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
       CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: _tap.ownerId);
-    }
-    if (setDesktop != null) {
+    } else if (setDesktop != null) {
       final quote = await OriginalAccessService.instance.quote(
         wallpaperId: contentId,
         action: OriginalAccessAction.download,
@@ -955,24 +1002,32 @@ class _DownloadButtonState extends State<DownloadButton> {
                 }
                 return _performDownload();
               },
-        choose: (prompt) async {
-          final actualPrompt = CoinGatePrompt(
-            phase: prompt.phase,
-            cost: serverRequiredCoins ?? prompt.cost,
-            balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
-            adsAllowed: prompt.adsAllowed,
-            adsRemaining: prompt.adsRemaining,
-          );
+        resolvePrompt: (prompt) => CoinGatePrompt(
+          phase: prompt.phase,
+          cost: serverRequiredCoins ?? prompt.cost,
+          balance: setDesktop == null ? serverBalance ?? prompt.balance : CoinsService.instance.balanceNotifier.value,
+          adsAllowed: prompt.adsAllowed,
+          adsRemaining: prompt.adsRemaining,
+        ),
+        choose: (actualPrompt) async {
           if (!mounted) return CoinGateChoice.cancel;
           if (originalAccess && actualPrompt.canSpend) {
-            return await showCoinGateSheet<CoinGateChoice>(
-                  context,
-                  title: context.l10n.economyDownload,
-                  cost: actualPrompt.cost,
-                  message: (_) => context.l10n.economyDownloadCost(context.l10n.economyDownload, actualPrompt.cost),
-                  options: [CoinGateOption(label: context.l10n.economyDownload, value: CoinGateChoice.spend)],
-                ) ??
-                CoinGateChoice.cancel;
+            bool tappedGetCoins = false;
+            final CoinGateChoice? choice = await showCoinGateSheet<CoinGateChoice>(
+              context,
+              title: context.l10n.economyDownload,
+              cost: actualPrompt.cost,
+              action: _tapSpendAction,
+              sourceTag: 'coins.download.insufficient_balance_nudge',
+              onGetCoins: () => tappedGetCoins = true,
+              message: (_) => context.l10n.economyDownloadCost(context.l10n.economyDownload, actualPrompt.cost),
+              options: [CoinGateOption(label: context.l10n.economyDownload, value: CoinGateChoice.spend)],
+            );
+            if (tappedGetCoins) {
+              if (mounted) openCoinGateGetCoins(context);
+              return CoinGateChoice.getCoins;
+            }
+            return choice ?? CoinGateChoice.cancel;
           }
           return _chooseLowBalanceAction(actualPrompt);
         },
@@ -1019,18 +1074,34 @@ class _DownloadButtonState extends State<DownloadButton> {
     final bool prepared = _preparedSource != null;
     final OfflineAssetStore assetStore = OfflineAssetStore.instance;
     File? cachedOriginal = cachedOriginalForRestore;
-    if (!prepared && cachedOriginal == null && _authorizedSource == null) {
+    if (!prepared && cachedOriginal == null) {
       try {
-        cachedOriginal = await assetStore.lookup(link);
+        final String lookupSource = _authorizedSource ?? link;
+        if (lookupSource.isNotEmpty) {
+          cachedOriginal = await assetStore.lookup(lookupSource);
+        }
+        final String trimmedId = tap.contentId?.trim() ?? '';
+        if (cachedOriginal == null &&
+            tap.desktop == null &&
+            tap.wallpaperSource == WallpaperSource.prism &&
+            trimmedId.isNotEmpty) {
+          cachedOriginal = await assetStore.lookup('${tap.wallpaperSource!.wireValue}:$trimmedId');
+        }
       } catch (error, stackTrace) {
         logger.w('Could not inspect the wallpaper cache before saving', error: error, stackTrace: stackTrace);
       }
     }
-    final String saveLink = _preparedSource ?? cachedOriginal?.path ?? _authorizedSource ?? link;
+    String saveLink = _preparedSource ?? cachedOriginal?.path ?? _authorizedSource ?? link;
     final Uri? sourceUri = Uri.tryParse(saveLink);
-    final bool isLocalFile =
-        prepared || cachedOriginal != null || saveLink.startsWith('/') || sourceUri?.scheme == 'file';
-    final List<String> downloadsBefore = await _listedDownloads();
+    bool isLocalFile =
+        prepared ||
+        cachedOriginal != null ||
+        saveLink.startsWith('/') ||
+        p.isAbsolute(saveLink) ||
+        sourceUri?.scheme == 'file';
+    final List<String> downloadsBefore = (!prepared && tap.desktop == null && cachedOriginal == null)
+        ? (await _tapListedDownloads() ?? const <String>[])
+        : const <String>[];
     if (!_ownerStillMatches(tap)) {
       _cancelAfterAccountSwitch();
       return false;
@@ -1050,6 +1121,18 @@ class _DownloadButtonState extends State<DownloadButton> {
       if (!_ownerStillMatches(tap)) {
         _cancelAfterAccountSwitch();
         return false;
+      }
+      if (!isLocalFile) {
+        try {
+          final File? preparedCache = await assetStore.lookup(saveLink);
+          if (preparedCache != null) {
+            cachedOriginal = preparedCache;
+            saveLink = preparedCache.path;
+            isLocalFile = true;
+          }
+        } catch (error, stackTrace) {
+          logger.w('Could not reuse cached original after set prepare', error: error, stackTrace: stackTrace);
+        }
       }
     }
     bool setDesktopSaved = false;
@@ -1115,23 +1198,32 @@ class _DownloadButtonState extends State<DownloadButton> {
         _cancelAfterAccountSwitch();
       }
       if (tap.contentId != null && tap.wallpaperSource == WallpaperSource.prism) {
-        await OriginalAccessService.instance.complete(
-          owner: tap.ownerId,
-          wallpaperId: OriginalAccessService.grantKey(
-            tap.contentId!,
-            desktop: tap.desktop != null,
-            desktopVersion: tap.desktop?.version,
-          ),
-          action: OriginalAccessAction.download,
+        unawaited(
+          OriginalAccessService.instance
+              .complete(
+                owner: tap.ownerId,
+                wallpaperId: OriginalAccessService.grantKey(
+                  tap.contentId!,
+                  desktop: tap.desktop != null,
+                  desktopVersion: tap.desktop?.version,
+                ),
+                action: OriginalAccessAction.download,
+              )
+              .catchError((Object error, StackTrace stackTrace) {
+                logger.w('Could not complete original download access', error: error, stackTrace: stackTrace);
+              }),
         );
       }
       if (!prepared && tap.desktop == null) {
-        await _retainCompletedOriginal(
-          assetStore,
-          _originalIdentity(link, tap.contentId),
-          cachedOriginal,
-          downloadsBefore,
-          result.message,
+        unawaited(
+          _retainCompletedOriginal(
+            assetStore,
+            _originalIdentity(link, tap.contentId),
+            cachedOriginal,
+            downloadsBefore,
+            result.message,
+            fileIdentity: tap.fileIdentity,
+          ),
         );
       }
     } on PlatformException catch (e) {
@@ -1150,6 +1242,20 @@ class _DownloadButtonState extends State<DownloadButton> {
       toasts.error(l10n.errorGeneric);
       unawaited(RatePromptService.instance.recordFailure());
       return false;
+    }
+
+    final bool setComplete = savedSetKeys.length == _setFiles.length;
+    if (mounted && _ownerStillMatches(tap) && tap.identity == _currentIdentity && !setInterrupted && setComplete) {
+      setState(() => _saved = true);
+    }
+    try {
+      // This async save may finish after the owning page is disposed. Keep the
+      // localized copy captured before the first await for the global toast.
+      if (set == null) {
+        toasts.success(savedWallpaperMessage(l10n: l10n, depthTier: tap.depthTier, spatialTier: tap.spatialTier));
+      }
+    } catch (e, stackTrace) {
+      logger.w('Download toast failed after media was saved', error: e, stackTrace: stackTrace);
     }
 
     // The native saves returned, so nothing reads the prepared copy now. Delete it before the sheets below, which can
@@ -1207,20 +1313,11 @@ class _DownloadButtonState extends State<DownloadButton> {
       logger.w('Download analytics failed after media was saved', error: e, stackTrace: stackTrace);
     }
 
-    final bool setComplete = savedSetKeys.length == _setFiles.length;
-    if (mounted && _ownerStillMatches(tap) && tap.identity == _currentIdentity && !setInterrupted && setComplete) {
-      setState(() => _saved = true);
-    }
     final String recordedContentId = tap.contentId?.trim() ?? '';
     if (!isBundledStarter && recordedContentId.isNotEmpty) {
       unawaited(_recordAward(recordedContentId, tap));
     }
     try {
-      // This async save may finish after the owning page is disposed. Keep the
-      // localized copy captured before the first await for the global toast.
-      if (set == null) {
-        toasts.success(savedWallpaperMessage(l10n: l10n, depthTier: tap.depthTier, spatialTier: tap.spatialTier));
-      }
       if (!setInterrupted) {
         onDownloaded?.call();
         set?.onSaved?.call(
@@ -1277,10 +1374,20 @@ class _DownloadButtonState extends State<DownloadButton> {
         ),
       );
       if (!result.success) return false;
-      await OriginalAccessService.instance.complete(
-        owner: tap.ownerId,
-        wallpaperId: OriginalAccessService.grantKey(tap.contentId!, desktop: true, desktopVersion: desktop.version),
-        action: OriginalAccessAction.download,
+      unawaited(
+        OriginalAccessService.instance
+            .complete(
+              owner: tap.ownerId,
+              wallpaperId: OriginalAccessService.grantKey(
+                tap.contentId!,
+                desktop: true,
+                desktopVersion: desktop.version,
+              ),
+              action: OriginalAccessAction.download,
+            )
+            .catchError((Object error, StackTrace stackTrace) {
+              logger.w('Could not complete desktop download access', error: error, stackTrace: stackTrace);
+            }),
       );
       return true;
     } catch (error, stackTrace) {
@@ -1301,6 +1408,18 @@ class _DownloadButtonState extends State<DownloadButton> {
     }
   }
 
+  Future<List<String>?> _tapListedDownloads() => _tapDownloadsBefore ??= _loadDownloadsList();
+
+  Future<List<String>?> _loadDownloadsList() async {
+    try {
+      final DownloadItemsResult result = await PrismMediaHostApi().listDownloads();
+      return result.success ? result.items : null;
+    } catch (error, stackTrace) {
+      logger.w('Could not list downloads', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
   Future<List<String>> _listedDownloads() async {
     try {
       final DownloadItemsResult result = await PrismMediaHostApi().listDownloads();
@@ -1316,20 +1435,21 @@ class _DownloadButtonState extends State<DownloadButton> {
     String source,
     File? cachedOriginal,
     List<String> downloadsBefore,
-    String? nativePath,
-  ) async {
+    String? nativePath, {
+    required String fileIdentity,
+  }) async {
     try {
       File? completedFile = cachedOriginal;
       if (completedFile == null &&
           nativePath != null &&
-          nativePath.startsWith('/') &&
+          (nativePath.startsWith('/') || p.isAbsolute(nativePath)) &&
           await File(nativePath).exists()) {
         completedFile = File(nativePath);
       }
       if (completedFile == null) {
         final List<String> after = await _listedDownloads();
         final Set<String> before = downloadsBefore.toSet();
-        final String expectedName = downloadBaseName(_tap.fileIdentity);
+        final String expectedName = downloadBaseName(fileIdentity);
         final List<File> newMatches = after
             .where((path) => !before.contains(path) && File(path).existsSync())
             .where((path) {

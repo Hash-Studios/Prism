@@ -116,7 +116,7 @@ void main() {
       ),
       null,
     );
-    expect(screens, <String>['/home']);
+    expect(screens, <String>['home']);
     expect(binding.postFrameCallbacks, callbacks);
     buffer.dispose();
   }, skip: !kReleaseMode);

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_route_observer.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -26,9 +27,19 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  static const int _collectionTabIndex = 3;
+  static const List<String> _tabScreenNames = <String>[
+    'dashboard_home',
+    'dashboard_search',
+    'dashboard_rewards',
+    'dashboard_collection',
+  ];
+
   bool _checkedProfileCompletenessNudge = false;
   bool _categoryFeedStarted = false;
   late final InAppNotificationsBloc _notificationsBloc;
+  TabsRouter? _tabsRouter;
+  int? _lastTrackedTabIndex;
 
   @override
   void initState() {
@@ -37,17 +48,64 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   @override
+  void dispose() {
+    _tabsRouter?.removeListener(_onActiveTabChanged);
+    super.dispose();
+  }
+
+  void _attachTabsRouter(TabsRouter router) {
+    if (identical(_tabsRouter, router)) {
+      return;
+    }
+    _tabsRouter?.removeListener(_onActiveTabChanged);
+    _tabsRouter = router;
+    router.addListener(_onActiveTabChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onActiveTabChanged());
+  }
+
+  /// Reports at once, so a page that a link opens inside the tab keeps its own screen name.
+  void _onActiveTabChanged() {
+    final TabsRouter? router = _tabsRouter;
+    if (router == null || !mounted) {
+      return;
+    }
+    _trackActiveTab(router.activeIndex);
+  }
+
+  void _trackActiveTab(int activeIndex) {
+    if (_lastTrackedTabIndex == activeIndex) {
+      return;
+    }
+    if (activeIndex < 0 || activeIndex >= _tabScreenNames.length) {
+      return;
+    }
+    _lastTrackedTabIndex = activeIndex;
+    AnalyticsRouteObserver.reportSyntheticScreen(
+      screenName: _tabScreenNames[activeIndex],
+      screenClass: 'DashboardPage',
+      ownerRoute: ModalRoute.of(context),
+    );
+  }
+
+  void _ensureCategoryFeedStarted(int activeIndex) {
+    if (_categoryFeedStarted || activeIndex != _collectionTabIndex) {
+      return;
+    }
+    _categoryFeedStarted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final CategoryFeedBloc bloc = context.read<CategoryFeedBloc>();
+      if (bloc.state.categories.isEmpty) {
+        bloc.add(const CategoryFeedEvent.started());
+      }
+    });
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_categoryFeedStarted) {
-      _categoryFeedStarted = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        context.read<CategoryFeedBloc>().add(const CategoryFeedEvent.started());
-      });
-    }
     if (_checkedProfileCompletenessNudge) {
       return;
     }
@@ -77,6 +135,8 @@ class _DashboardPageState extends State<DashboardPage> {
           transitionBuilder: (context, child, animation) => child,
           builder: (context, child) {
             final tabsRouter = AutoTabsRouter.of(context);
+            _attachTabsRouter(tabsRouter);
+            _ensureCategoryFeedStarted(tabsRouter.activeIndex);
             return PopScope(
               canPop: tabsRouter.activeIndex == 0,
               onPopInvokedWithResult: (didPop, result) {

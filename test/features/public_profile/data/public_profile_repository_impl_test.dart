@@ -8,6 +8,8 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -29,6 +31,20 @@ const Duration _profileSnapshotDiskObservationTimeout = Duration(seconds: 10);
 
 class _WatchingClient extends FakeFirestoreClient {
   Future<List<FakeDocRow>> Function(FirestoreQuerySpec)? delayedQuery;
+
+  final List<String> getByIdCalls = <String>[];
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic>, String) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) {
+    getByIdCalls.add('$collection/$id');
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
@@ -185,6 +201,7 @@ void main() {
   });
 
   tearDown(() async {
+    await repo.flushPendingSnapshotWrites();
     app_state.prismUser = profileUser(id: '', loggedIn: false);
     await client.rows.close();
     await client._watchChanges.close();
@@ -290,7 +307,9 @@ void main() {
           },
         ),
       ]);
-      await _firstProfile(emitted);
+      while (!emitted.any((p) => p?.coverPhoto.isNotEmpty == true)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       await sub.cancel();
 
       final profile = emitted.whereType<PublicProfileEntity>().last;
@@ -368,6 +387,8 @@ void main() {
         (id: uid, data: <String, dynamic>{'name': 'Ana', 'username': 'ana', 'proBadge': true}),
       ]);
       await shown.future.timeout(_profileSnapshotDiskObservationTimeout);
+      await pumpEventQueue();
+      await repo.flushPendingSnapshotWrites();
       expect(emitted.whereType<PublicProfileEntity>().last.proBadge, isTrue);
       expect((await DurableJsonStore('public_profiles').read('v2::__guest::$uid'))?.containsKey('proBadge'), isFalse);
 
@@ -633,6 +654,8 @@ void main() {
     await client.waitForWatchers(1).timeout(const Duration(seconds: 2));
     client.rows.add(<FakeDocRow>[_user(uid, name: 'Cached profile', username: 'cached')]);
     await receivedProfile.future.timeout(_profileSnapshotDiskObservationTimeout);
+    await pumpEventQueue();
+    await repo.flushPendingSnapshotWrites();
     await initial.cancel();
     await client.waitForCancelledWatchers(1).timeout(const Duration(seconds: 2));
 
@@ -1029,6 +1052,7 @@ void main() {
         (id: 'doc-a', data: <String, dynamic>{'id': 'WALLA', 'wallpaper_url': 'https://example.test/a.jpg'}),
       ];
       await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       const String key = 'v2::walls-corrupt-ids-owner::walls:creator-uid';
       await snapshots.write(key, <String, Object?>{...?await snapshots.read(key), 'documentIdsJson': '{'});
@@ -1050,6 +1074,7 @@ void main() {
         (id: 'doc-a', data: <String, dynamic>{'id': 'WALLA', 'wallpaper_url': 'https://example.test/a.jpg'}),
       ];
       await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       const String key = 'v2::walls-corrupt-append-owner::walls:creator-uid';
       await snapshots.write(key, <String, Object?>{...?await snapshots.read(key), 'documentIdsJson': '[7]'});
@@ -1121,5 +1146,61 @@ void main() {
         null,
       ]);
     });
+
+    test('uses cached loadBlockedCreators instead of networkOnly fetchBlockedUsersList', () async {
+      final _CountingBlockRepo countingBlocks = _CountingBlockRepo()..completeInitial(<String>{'blocked-uid'});
+      final PublicProfileRepositoryImpl subject = PublicProfileRepositoryImpl(client, countingBlocks);
+
+      final result = await subject.fetchWalls(userId: 'blocked-uid', refresh: true);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.items, isEmpty);
+      expect(countingBlocks.loadCalls, 1);
+      expect(countingBlocks.fetchListCalls, 0);
+      expect(client.querySpecs, isEmpty);
+    });
   });
+
+  group('fetchProfile', () {
+    test('resolves a profile in one cached getById without opening any live watchQuery stream', () async {
+      const String uid = 'UserOneShot';
+      client.docs['profiles'] = <String, Map<String, dynamic>>{
+        uid: <String, dynamic>{'name': 'Ana', 'username': 'ana', 'bio': 'Creator'},
+      };
+
+      final PublicProfileEntity? first = await repo.fetchProfile(uid);
+      final PublicProfileEntity? second = await repo.fetchProfile(uid);
+
+      expect(first, isNotNull);
+      expect((first!.id, first.name, first.username), (uid, 'Ana', 'ana'));
+      expect(second?.id, uid);
+      expect(client.watchSpecs, isEmpty, reason: 'one-shot fetchProfile must not open live streams');
+      expect(client.getByIdCalls, <String>['profiles/$uid'], reason: 'must reuse resolved doc and memory cache');
+    });
+
+    test('fails closed on email-shaped identifiers without hitting Firestore', () async {
+      expect(await repo.fetchProfile('person@example.test'), isNull);
+      expect(client.watchSpecs, isEmpty);
+      expect(client.getByIdCalls, isEmpty);
+    });
+  });
+}
+
+class _CountingBlockRepo extends FakeUserBlockRepository {
+  _CountingBlockRepo() : super.pending();
+
+  int loadCalls = 0;
+  int fetchListCalls = 0;
+
+  @override
+  Future<BlockedCreators> loadBlockedCreators() {
+    loadCalls++;
+    return super.loadBlockedCreators();
+  }
+
+  @override
+  Future<Result<List<BlockedUserListRow>>> fetchBlockedUsersList() {
+    fetchListCalls++;
+    return super.fetchBlockedUsersList();
+  }
 }

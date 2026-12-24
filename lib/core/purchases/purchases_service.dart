@@ -2,16 +2,21 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
+import 'package:Prism/core/analytics/analytics_identity_sync.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
+import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:Prism/core/purchases/purchase_analytics.dart';
 import 'package:Prism/core/purchases/purchase_constants.dart';
 import 'package:Prism/core/purchases/subscription_tier.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
+import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/logger/logger.dart';
@@ -21,6 +26,16 @@ import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 enum _SubscriptionPersistResult { confirmed, mismatch, failed, stale }
+
+typedef _AppliedCustomerInfoSnapshot = ({
+  String userId,
+  bool loggedIn,
+  int identityRevision,
+  SubscriptionTier tier,
+  String activeEntitlements,
+  ActiveTrial? activeTrial,
+  PurchaseEntitlementStatus status,
+});
 
 /// Local store access is separate from the server confirmation required for paid account actions.
 enum PurchaseEntitlementStatus { serverConfirmed, guestSignInRequired, pending, none }
@@ -40,7 +55,8 @@ class PurchasesService {
       _apiKey = _resolveApiKey,
       _onCustomerInfo = TrialReminder.instance.apply,
       _resetTrialState = TrialReminder.instance.clear,
-      _syncPurchases = Purchases.syncPurchases;
+      _syncPurchases = Purchases.syncPurchases,
+      _tagAttribution = _tagAdAttribution;
 
   @visibleForTesting
   PurchasesService.forTesting({
@@ -56,6 +72,7 @@ class PurchasesService {
     Future<void> Function(CustomerInfo info, {required String userId})? onCustomerInfo,
     Future<void> Function({String? keepUserId})? resetTrialState,
     Future<void> Function()? syncPurchases,
+    Future<void> Function()? tagAttribution,
   }) : _addCustomerInfoListener = addCustomerInfoListener,
        _syncSubscriptionOverride = syncSubscription,
        _syncRetryBackoff = syncRetryBackoff,
@@ -67,8 +84,10 @@ class PurchasesService {
        _apiKey = apiKey ?? _resolveApiKey,
        _onCustomerInfo = onCustomerInfo ?? _ignoreCustomerInfo,
        _resetTrialState = resetTrialState ?? _ignoreTrialStateReset,
-       _syncPurchases = syncPurchases;
+       _syncPurchases = syncPurchases,
+       _tagAttribution = tagAttribution ?? _noAttribution;
 
+  static Future<void> _noAttribution() async {}
   static Future<void> _ignoreCustomerInfo(CustomerInfo info, {required String userId}) async {}
   static Future<void> _ignoreTrialStateReset({String? keepUserId}) async {}
 
@@ -99,6 +118,9 @@ class PurchasesService {
   /// Sends the store's purchases to RevenueCat for the signed-in account, with no store sign-in prompt. Null in tests
   /// that do not ask for it.
   final Future<void> Function()? _syncPurchases;
+
+  /// Tags the current RevenueCat customer for ad attribution. Runs after configure and after each account switch.
+  final Future<void> Function() _tagAttribution;
   Future<void> _setupQueue = Future<void>.value();
   bool _configured = false;
   bool _customerInfoListenerRegistered = false;
@@ -122,6 +144,18 @@ class PurchasesService {
   String? _lastPersistedUserId;
   String? _lastPersistedTier;
   DateTime? _lastPersistSubscriptionTime;
+  _AppliedCustomerInfoSnapshot? _lastAppliedCustomerInfo;
+
+  /// Forces the next non-forced customer info apply to run even when the snapshot is unchanged.
+  void invalidateAppliedCustomerInfo() => _lastAppliedCustomerInfo = null;
+
+  static bool _sameActiveTrial(ActiveTrial? a, ActiveTrial? b) =>
+      a?.productId == b?.productId && a?.endsAt == b?.endsAt && a?.willRenew == b?.willRenew;
+
+  static String _activeEntitlementsKey(CustomerInfo info) {
+    final List<String> keys = info.entitlements.active.keys.toList()..sort();
+    return keys.join(',');
+  }
 
   static const Set<String> _legacyGrandfatheredEntitlementKeys = <String>{
     PurchaseConstants.entitlementPremium,
@@ -143,7 +177,9 @@ class PurchasesService {
     if (kDebugMode) {
       await Purchases.setLogLevel(LogLevel.debug);
     }
-    final configuration = PurchasesConfiguration(_apiKey());
+    // The SDK default is on. It would collect the IDFA, IDFV and IP when Meta consent is refused, so identifiers go
+    // only through explicit calls that MetaAttribution makes after the flag and consent allow it.
+    final configuration = PurchasesConfiguration(_apiKey())..automaticDeviceIdentifierCollectionEnabled = false;
     if (userId.isNotEmpty) {
       configuration.appUserID = userId;
     }
@@ -151,7 +187,49 @@ class PurchasesService {
     _configured = true;
     _configuredUserId = userId;
     _identityRevision++;
+    _lastAppliedCustomerInfo = null;
     registerCustomerInfoListener();
+    _startAttributionTagging();
+  }
+
+  /// Attribution is best effort: a failure must never block purchases.
+  void _startAttributionTagging() {
+    unawaited(
+      Future<void>(_tagAttribution).catchError((Object error, StackTrace stackTrace) {
+        logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
+      }),
+    );
+  }
+
+  /// On iOS, RevenueCat sends the AdServices token so Apple Search Ads installs, trials and purchases carry their
+  /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
+  /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
+  /// Google Analytics events join this install's Firebase events. Meta tagging waits for its own gate and never throws.
+  static Future<void> _tagAdAttribution() {
+    unawaited(MetaAttribution.instance.tagCustomer());
+    return tagAdAttribution(
+      isIOS: Platform.isIOS,
+      enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
+      firebaseReady: () => FirebaseInit.readyFuture,
+      appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
+      setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+    );
+  }
+
+  /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
+  /// waits for Firebase. Reading it earlier throws, and this customer would never get it.
+  @visibleForTesting
+  static Future<void> tagAdAttribution({
+    required bool isIOS,
+    required Future<void> Function() enableAdServices,
+    required Future<bool> Function() firebaseReady,
+    required Future<String?> Function() appInstanceId,
+    required Future<void> Function(String id) setFirebaseAppInstanceId,
+  }) async {
+    if (isIOS) await enableAdServices();
+    if (!await firebaseReady()) return;
+    final String instanceId = (await appInstanceId())?.trim() ?? '';
+    if (instanceId.isNotEmpty) await setFirebaseAppInstanceId(instanceId);
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
@@ -229,10 +307,12 @@ class PurchasesService {
       } else if (targetUserId.isNotEmpty && targetUserId != _configuredUserId) {
         _identityTransitionInProgress = true;
         _identityRevision++;
+        _lastAppliedCustomerInfo = null;
         await _clearTrialState(keepUserId: targetUserId);
         try {
           await _logIn(targetUserId);
           _configuredUserId = targetUserId;
+          _startAttributionTagging();
         } on PlatformException catch (e) {
           logger.w('RevenueCat login sync failed: $e');
           rethrow;
@@ -403,8 +483,13 @@ class PurchasesService {
   }
 
   Future<void> _syncAnalyticsSubscriptionState({required bool isPremium, required SubscriptionTier tier}) async {
-    await analytics.setUserProperty(name: AnalyticsUserProperty.subscriptionTier.wireName, value: tier.name);
-    await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: isPremium ? '1' : '0');
+    await AnalyticsIdentitySync().sync(
+      loggedIn: app_state.prismUser.loggedIn,
+      userId: app_state.prismUser.id,
+      subscriptionTier: tier.name,
+      isPremium: isPremium,
+      sourceTag: 'purchases_service.entitlement_sync',
+    );
   }
 
   /// Checks canonical + grandfathered paid entitlements; updates local user state in local persistence.
@@ -480,6 +565,8 @@ class PurchasesService {
   }) async {
     final SubscriptionTier tier = tierFromCustomerInfo(info);
     final bool isPremium = tier.isPaid;
+    final String activeEntitlementsKey = _activeEntitlementsKey(info);
+    final ActiveTrial? nextTrial = activeTrialFrom(info);
     if (!_matchesSubscriptionIdentity(userId, identityRevision, loggedIn)) {
       return _cachedEntitlementStatus(forceSync);
     }
@@ -511,11 +598,26 @@ class PurchasesService {
       }
     }
 
+    final _AppliedCustomerInfoSnapshot? lastApplied = _lastAppliedCustomerInfo;
+    if (!forceSync &&
+        lastApplied != null &&
+        lastApplied.userId == userId &&
+        lastApplied.loggedIn == loggedIn &&
+        lastApplied.identityRevision == identityRevision &&
+        lastApplied.tier == tier &&
+        lastApplied.activeEntitlements == activeEntitlementsKey &&
+        _sameActiveTrial(lastApplied.activeTrial, nextTrial) &&
+        app_state.prismUser.premium == isPremium &&
+        app_state.prismUser.subscriptionTier == tier.name &&
+        _sameActiveTrial(activeTrial.value, nextTrial)) {
+      return lastApplied.status;
+    }
+
     _customerInfoApplies++;
     app_state.prismUser.premium = isPremium;
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
-    activeTrial.value = activeTrialFrom(info);
+    activeTrial.value = nextTrial;
     if (loggedIn && userId.isNotEmpty) {
       unawaited(
         _onCustomerInfo(info, userId: userId).catchError((Object error, StackTrace stackTrace) {
@@ -556,11 +658,25 @@ class PurchasesService {
     if (kDebugMode) {
       logger.d('Premium status: $isPremium');
     }
-    if (!isPremium) return PurchaseEntitlementStatus.none;
-    if (!loggedIn && userId.isEmpty) return PurchaseEntitlementStatus.guestSignInRequired;
-    return syncResult == _SubscriptionPersistResult.confirmed
-        ? PurchaseEntitlementStatus.serverConfirmed
-        : PurchaseEntitlementStatus.pending;
+    final PurchaseEntitlementStatus status = !isPremium
+        ? PurchaseEntitlementStatus.none
+        : (!loggedIn && userId.isEmpty)
+        ? PurchaseEntitlementStatus.guestSignInRequired
+        : (syncResult == _SubscriptionPersistResult.confirmed
+              ? PurchaseEntitlementStatus.serverConfirmed
+              : PurchaseEntitlementStatus.pending);
+    if (syncResult == _SubscriptionPersistResult.confirmed) {
+      _lastAppliedCustomerInfo = (
+        userId: userId,
+        loggedIn: loggedIn,
+        identityRevision: identityRevision,
+        tier: tier,
+        activeEntitlements: activeEntitlementsKey,
+        activeTrial: nextTrial,
+        status: status,
+      );
+    }
+    return status;
   }
 
   /// A paid purchase can sit on another RevenueCat app user ID, for example one an older build created anonymously.
@@ -626,6 +742,7 @@ class PurchasesService {
       );
     } catch (error, stackTrace) {
       // The caller tells the user; "no purchases found" would be wrong when the store call itself failed.
+      unawaited(analytics.track(PurchaseRestoreFailedEvent(errorCode: analyticsErrorCode(error))));
       logger.w('restorePurchases failed.', error: error, stackTrace: stackTrace);
       rethrow;
     }
@@ -658,6 +775,44 @@ class PurchasesService {
     }
   }
 
+  /// The offering the Pro paywall and its trial timeline use. A RevenueCat Experiment or targeting rule on the
+  /// [PurchaseConstants.placementProPaywall] placement may pick a `v3_*` variant. The legacy `default` offering is what
+  /// RevenueCat returns when nothing matches, so anything outside `v3_` falls back to `v3_default`.
+  ///
+  /// When [timeout] is set, it bounds both the placement lookup and any `v3_default` fallback together and prevents a
+  /// timed-out placement lookup from starting a late fallback fetch. Non-platform errors from `getOfferings()` still
+  /// propagate to callers, matching the previous catalog-only path.
+  Future<Offering?> proOffering({Duration? timeout}) {
+    if (kDebugMode && Env.localQa) return Future<Offering?>.value();
+    bool cancelled = false;
+    Future<Offering?> resolve() async {
+      final int revision = _identityRevision;
+      if (_identityTransitionInProgress) return null;
+      try {
+        final Offering? placed = await getCurrentOfferingForPlacement(PurchaseConstants.placementProPaywall);
+        if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+        if (placed != null && placed.identifier.startsWith('v3_')) return placed;
+      } catch (error, stackTrace) {
+        if (cancelled) return null;
+        logger.w('Pro placement offering failed, using v3_default.', error: error, stackTrace: stackTrace);
+      }
+      if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+      final Offerings? offerings = await getOfferings();
+      if (cancelled || revision != _identityRevision || _identityTransitionInProgress) return null;
+      return offerings?.all[PurchaseConstants.offeringV3Default];
+    }
+
+    final Future<Offering?> lookup = resolve();
+    if (timeout == null) return lookup;
+    return lookup.timeout(
+      timeout,
+      onTimeout: () {
+        cancelled = true;
+        throw TimeoutException('Pro offering lookup timed out.', timeout);
+      },
+    );
+  }
+
   Future<Offering?> getCurrentOfferingForPlacement(String placementIdentifier) async {
     if (kDebugMode && Env.localQa) return null;
     final String placement = placementIdentifier.trim();
@@ -686,6 +841,7 @@ class PurchasesService {
   Future<void> _logOutConfigured() async {
     _identityTransitionInProgress = true;
     _identityRevision++;
+    _lastAppliedCustomerInfo = null;
     await _clearTrialState();
     try {
       try {
@@ -697,6 +853,7 @@ class PurchasesService {
         logger.w('Skipping RevenueCat logout for anonymous user.');
       }
       _configuredUserId = '';
+      _startAttributionTagging();
     } finally {
       _identityTransitionInProgress = false;
     }

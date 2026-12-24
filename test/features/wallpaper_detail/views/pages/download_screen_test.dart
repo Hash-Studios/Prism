@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -90,8 +91,19 @@ void main() {
     messenger.setMockMessageHandler('$_channelPrefix.deleteDownload', null);
     AnalyticsRuntime.reset();
     getIt.reset();
-    dir.deleteSync(recursive: true);
+    PaintingBinding.instance.imageCache.clear();
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows may briefly hold a FileImage decode handle on temp directories.
+    }
   });
+
+  Future<void> flushStatIo(WidgetTester tester) async {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump();
+    await tester.pump();
+  }
 
   Future<void> pumpScreen(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -102,7 +114,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
   }
 
   testWidgets('shows loading first, then the empty state with a browse action', (tester) async {
@@ -135,7 +147,7 @@ void main() {
     onList = () async => DownloadItemsResult(success: true, items: <String>[file.path]);
     await tester.tap(find.text('Try again'));
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
 
     expect(listCalls, 2);
     expect(find.text("Couldn't load your downloads"), findsNothing);
@@ -218,9 +230,11 @@ void main() {
     await tester.pumpAndSettle();
     played.clear();
     await tester.tap(find.widgetWithText(PrismButton, 'Delete'));
-    await tester.pumpAndSettle();
-
+    await tester.pump();
+    await flushStatIo(tester);
     expect(played, <String>['tap']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   });
 
   testWidgets('guest cancelling sign-in cannot delete a download', (tester) async {
@@ -332,6 +346,22 @@ void main() {
       await tester.pump();
       expect(find.text('2 selected'), findsOneWidget);
       expect(find.byType(SetWallpaperButton), findsNothing);
+    });
+
+    testWidgets('opening a file from outside the catalogue never sends its name', (tester) async {
+      final FakeAppAnalytics analytics = FakeAppAnalytics();
+      AnalyticsRuntime.reset();
+      AnalyticsRuntime.instance = analytics;
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(ValueKey<String>(a.path)));
+      await tester.pump();
+      // This harness has no router to open the page with. The event goes out before that.
+      tester.takeException();
+      final SurfaceActionTappedEvent event = analytics.events.whereType<SurfaceActionTappedEvent>().singleWhere(
+        (SurfaceActionTappedEvent event) => event.action == AnalyticsActionValue.openDownloadedWallpaperTapped,
+      );
+      expect(event.itemId, 'local_file');
+      expect(event.toWireParameters().values.join(' '), isNot(contains('a.png')));
     });
 
     testWidgets('selecting one download and tapping Set opens the Set screen', (tester) async {
@@ -478,7 +508,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump();
+    await flushStatIo(tester);
 
     final Color? color = tester.widget<Text>(find.text('1 download · 3 B')).style?.color;
     expect(color, Colors.orange);
@@ -512,7 +542,7 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.pump();
+      await flushStatIo(tester);
       final ImageProvider tile = tester.widget<Image>(find.byType(Image)).image;
       for (var i = 0; i < 50 && decodedAspectRatio(tile) == null; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

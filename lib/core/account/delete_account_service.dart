@@ -1,5 +1,10 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_auth.dart';
 import 'package:Prism/core/account/local_account_data_cleaner.dart';
+import 'package:Prism/core/account/reauth_cancelled.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/authenticated_user.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -46,11 +51,35 @@ class DeleteAccountService {
     if (userId == null || (expectedUserId != null && expectedUserId != userId)) return false;
 
     logger.i('[DeleteAccount] Starting deletion for userId=$userId', tag: 'DeleteAccount');
+    final Stopwatch stopwatch = Stopwatch()..start();
 
-    // If the user cancels re-authentication this throws and we never reach the server.
-    await _reauthenticate();
-    if (authenticatedUserId != userId) return false;
-    await _deleteOnServer();
+    try {
+      // If the user cancels re-authentication this throws and we never reach the server.
+      await _reauthenticate();
+      if (authenticatedUserId != userId) {
+        unawaited(analytics.track(const AccountDeleteFailedEvent(reason: AccountDeleteFailReasonValue.wrongAccount)));
+        return false;
+      }
+      await _deleteOnServer();
+    } catch (error) {
+      if (isReauthCancelled(error)) {
+        unawaited(analytics.track(const AccountDeleteCancelledEvent(stage: 'reauth')));
+      } else if (error is WrongAccountException) {
+        unawaited(analytics.track(const AccountDeleteFailedEvent(reason: AccountDeleteFailReasonValue.wrongAccount)));
+      } else if (error.toString().contains('requires-recent-login')) {
+        unawaited(
+          analytics.track(const AccountDeleteFailedEvent(reason: AccountDeleteFailReasonValue.requiresRecentLogin)),
+        );
+      } else {
+        unawaited(analytics.track(const AccountDeleteFailedEvent(reason: AccountDeleteFailReasonValue.error)));
+      }
+      rethrow;
+    }
+
+    // Track before sign-out so the event carries this session and triggers the critical-event flush.
+    unawaited(
+      analytics.track(AccountDeleteCompletedEvent(durationMs: stopwatch.elapsedMilliseconds)).catchError((Object _) {}),
+    );
 
     // Sign out from Google SDK so silent re-auth doesn't recreate the account.
     await _signOut();

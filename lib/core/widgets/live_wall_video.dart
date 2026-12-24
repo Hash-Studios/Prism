@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
@@ -42,6 +44,14 @@ class LiveWallVideo extends StatefulWidget {
   static VideoPlayerController Function(Uri url) createController = (url) =>
       VideoPlayerController.networkUrl(url, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
 
+  static VideoPlayerController Function(File file) createFileController = (file) =>
+      VideoPlayerController.file(file, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+
+  /// Looks up a live wall URL in the local cache without touching the network. Defaults to
+  /// [PrismLiveVideoCache.cachedFile]; a miss streams through [createController].
+  @visibleForTesting
+  static Future<File?> Function(String url)? cachedFile;
+
   @override
   State<LiveWallVideo> createState() => _LiveWallVideoState();
 }
@@ -55,6 +65,8 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
   VideoPlayerController? _controller;
   Future<bool>? _initializationFuture;
   Future<void>? _releaseFuture;
+  int _loadGeneration = 0;
+  bool _resolvingFile = false;
   bool _visible = false;
   bool _userPaused = false;
   bool _userStarted = false;
@@ -183,7 +195,28 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
       return;
     }
     if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
-    final VideoPlayerController controller = _controller ??= _create();
+    VideoPlayerController? controller = _controller;
+    if (controller == null) {
+      final Future<File?> Function(String url) lookup = LiveWallVideo.cachedFile ?? PrismLiveVideoCache.cachedFile;
+      if (_resolvingFile) return;
+      _resolvingFile = true;
+      final int generation = ++_loadGeneration;
+      final Uri uri = Uri.parse(widget.live.videoUrl);
+      File? cached;
+      try {
+        cached = await lookup(widget.live.videoUrl);
+      } catch (_) {
+        cached = null;
+      }
+      _resolvingFile = false;
+      if (!mounted || generation != _loadGeneration || !_shouldPlay || _controller != null) return;
+      if (widget.surface == LiveSurface.feed && (_feedSlot.value != this || !_visible)) return;
+      // A miss streams from the network so playback starts at once and dispose cancels the transfer.
+      controller = _controller = _attach(
+        cached != null ? LiveWallVideo.createFileController(cached) : LiveWallVideo.createController(uri),
+      );
+      if (mounted) setState(() {});
+    }
     if (!controller.value.isInitialized) return;
     await controller.play();
     if (!_tracked) {
@@ -192,8 +225,7 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
     }
   }
 
-  VideoPlayerController _create() {
-    final VideoPlayerController controller = LiveWallVideo.createController(Uri.parse(widget.live.videoUrl));
+  VideoPlayerController _attach(VideoPlayerController controller) {
     controller.addListener(_onValue);
     final Future<bool> initialization = _initialize(controller);
     _initializationFuture = initialization;
@@ -229,6 +261,8 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
   }
 
   Future<void> _release({bool rebuild = true}) {
+    _loadGeneration++;
+    _resolvingFile = false;
     final Future<void>? release = _releaseFuture;
     if (release != null) return release;
     final VideoPlayerController? controller = _controller;

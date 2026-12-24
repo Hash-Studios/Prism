@@ -1200,6 +1200,27 @@ void main() {
 
       expect(results(), <(String, String)>[('follow', 'failure')]);
     });
+
+    test('forwards custom source on follow_result', () async {
+      when(() => follow(any())).thenAnswer((_) async => Result.success<void>(null));
+      final bloc = buildBloc();
+      addTearDown(bloc.close);
+
+      bloc.add(
+        const PublicProfileEvent.followChangeRequested(
+          follow: true,
+          currentUserId: 'me',
+          currentUserEmail: 'me@x.com',
+          targetUserId: 'a-id',
+          targetUserEmail: 'A@x.com',
+          source: 'creator_directory',
+        ),
+      );
+      await bloc.stream.firstWhere((s) => s.followOutcome != null);
+
+      final FollowResultEvent recorded = recorder.events.whereType<FollowResultEvent>().single;
+      expect(recorded.source, 'creator_directory');
+    });
   });
 
   test('withFollowState flips one UID in the list and its search results', () {

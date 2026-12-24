@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -20,6 +24,15 @@ class CoinGateOption<T> {
 String watchAdOptionLabel(AppLocalizations l10n) =>
     l10n.economyWatchVideoRewardCoins(CoinsService.instance.adsRewardNow);
 
+/// Opens the default "Get coins" destination (coin packs sheet when enabled, otherwise the rewards route).
+void openCoinGateGetCoins(BuildContext context) {
+  if (CoinPacksFlag.available) {
+    showCoinPacksSheet(context, source: 'coin_gate');
+  } else {
+    context.router.pushPath('/rewards');
+  }
+}
+
 /// Bottom sheet for a coin-gated action. Pops with the chosen option's value.
 Future<T?> showCoinGateSheet<T>(
   BuildContext context, {
@@ -27,11 +40,17 @@ Future<T?> showCoinGateSheet<T>(
   required int cost,
   required String Function(int missing) message,
   required List<CoinGateOption<T>> options,
+  String routeName = 'coin_gate_sheet',
+  VoidCallback? onGetCoins,
+  CoinSpendAction? action,
+  String? sourceTag,
 }) {
   return showPrismSheet<T>(
     context,
+    routeName: routeName,
     builder: (sheetContext) {
-      final int missing = math.max(0, cost - CoinsService.instance.balanceNotifier.value);
+      final int balance = CoinsService.instance.balanceNotifier.value;
+      final int missing = math.max(0, cost - balance);
       return PrismSheetBody(
         title: title,
         message: message(missing),
@@ -51,11 +70,34 @@ Future<T?> showCoinGateSheet<T>(
               expand: true,
               variant: PrismButtonVariant.ghost,
               onPressed: () {
-                final StackRouter router = context.router;
-                Navigator.of(sheetContext).pop();
+                if (onGetCoins != null) {
+                  onGetCoins();
+                  Navigator.of(sheetContext).pop();
+                  return;
+                } else if (action != null) {
+                  final int? adsRemaining = CoinsService.instance.adsRemainingToday;
+                  unawaited(
+                    analytics.track(
+                      CoinGateChoiceEvent(
+                        action: action,
+                        phase: 'insufficient',
+                        choice: CoinGateChoiceValue.getCoins,
+                        cost: cost,
+                        balance: balance,
+                        missing: missing,
+                        canWatchAd: (adsRemaining ?? 1) > 0,
+                        adsRemaining: adsRemaining,
+                        sourceTag: sourceTag ?? 'coin_gate_sheet',
+                      ),
+                    ),
+                  );
+                }
                 if (CoinPacksFlag.available) {
+                  Navigator.of(sheetContext).pop();
                   showCoinPacksSheet(context, source: 'coin_gate');
                 } else {
+                  final StackRouter router = context.router;
+                  Navigator.of(sheetContext).pop();
                   router.pushPath('/rewards');
                 }
               },

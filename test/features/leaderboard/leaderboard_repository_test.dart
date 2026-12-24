@@ -299,5 +299,44 @@ void main() {
       );
       expect((await timedOut.fetchFriends(<String>['a@x.com'], _week)).data!.any((e) => e.uid == 'a'), isTrue);
     });
+
+    test(
+      'caps following query at limit 90 and shares cached leaderboards/current between global and friends',
+      () async {
+        DateTime now = DateTime.utc(2026, 12, 11, 10);
+        final LeaderboardRepositoryImpl sharedRepo = LeaderboardRepositoryImpl(
+          firestore,
+          store: DurableJsonStore('leaderboard', directory: directory),
+          now: () => now,
+        );
+        firestore.onQuery = (spec) => spec.collection == 'profiles/me/following' ? [_follow('a')] : const [];
+        firestore.docs['leaderboards'] = <String, Map<String, dynamic>>{
+          'current': <String, dynamic>{
+            'weekKey': _week,
+            'entries': <Map<String, dynamic>>[_boardRow('a', 80), _boardRow('stranger', 999)],
+          },
+        };
+
+        final Result<List<LeaderboardEntry>> friends = await sharedRepo.fetchFriends(const <String>[], _week);
+        final Result<List<LeaderboardEntry>> global = await sharedRepo.fetchGlobal();
+
+        expect(friends.data!.map((e) => e.uid), <String>['a', 'me']);
+        expect(global.data!.map((e) => e.uid), <String>['a', 'stranger']);
+        final FirestoreQuerySpec followingSpec = firestore.querySpecs.singleWhere(
+          (spec) => spec.collection == 'profiles/me/following',
+        );
+        expect(followingSpec.limit, 90);
+        expect(
+          firestore.querySpecs.where((spec) => spec.collection == 'leaderboards'),
+          hasLength(1),
+          reason: 'fetchGlobal must reuse the cached leaderboards/current doc fetched by fetchFriends',
+        );
+
+        // After TTL expiry, a subsequent fetch refreshes from server.
+        now = now.add(const Duration(seconds: 61));
+        await sharedRepo.fetchGlobal();
+        expect(firestore.querySpecs.where((spec) => spec.collection == 'leaderboards'), hasLength(2));
+      },
+    );
   });
 }

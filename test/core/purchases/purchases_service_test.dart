@@ -146,8 +146,10 @@ void main() {
     String Function()? apiKey,
     Future<void> Function({String? keepUserId})? resetTrialState,
     Future<void> Function()? syncPurchases,
+    Future<void> Function()? tagAttribution,
   }) => PurchasesService.forTesting(
     syncPurchases: syncPurchases,
+    tagAttribution: tagAttribution,
     addCustomerInfoListener: listeners.add,
     syncSubscription: () async {
       syncCalls += 1;
@@ -417,6 +419,107 @@ void main() {
     await service.ensureConfigured('user-1');
 
     await expectLater(service.ensureConfigured('user-2'), throwsA(isA<PlatformException>()));
+  });
+
+  test('ad attribution tags each RevenueCat customer, and a tagging failure never blocks setup', () async {
+    int tags = 0;
+    final PurchasesService service = buildService(
+      tagAttribution: () {
+        tags++;
+        return Future<void>.error(StateError('Analytics has no instance id'));
+      },
+      logIn: (String userId) async {
+        if (userId == 'user-3') throw PlatformException(code: 'login_failed');
+        loginCalls.add(userId);
+      },
+    );
+
+    await service.ensureConfigured('user-1');
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 1);
+
+    await service.ensureConfigured('user-2');
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 2);
+
+    await expectLater(service.ensureConfigured('user-3'), throwsA(isA<PlatformException>()));
+    await Future<void>.delayed(Duration.zero);
+    expect(tags, 2, reason: 'a failed switch keeps the old customer, which is already tagged');
+    expect(loginCalls, <String>['user-2']);
+  });
+
+  test('configures RevenueCat without automatic device identifier collection, before any tagging', () async {
+    final List<String> events = <String>[];
+    bool? automaticCollection;
+    final PurchasesService service = buildService(
+      apiKey: () => 'test-key',
+      configurePurchases: (PurchasesConfiguration configuration) async {
+        events.add('configure');
+        automaticCollection = configuration.automaticDeviceIdentifierCollectionEnabled;
+      },
+      tagAttribution: () async => events.add('tag'),
+    );
+
+    await service.configureEarly();
+    await pumpEventQueue();
+
+    expect(automaticCollection, isFalse);
+    expect(events, <String>['configure', 'tag']);
+  });
+
+  test('tagging runs after each login and logout, never before the SDK call finishes', () async {
+    final List<String> events = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('purchases_flutter'),
+      (call) async {
+        if (call.method == 'setLogLevel') return null;
+        events.add(call.method);
+        if (call.method == 'logOut') return _freeCustomerJson;
+        throw StateError('Unexpected RevenueCat call: ${call.method}');
+      },
+    );
+    final PurchasesService service = buildService(
+      logIn: (String userId) async => events.add('logIn:$userId'),
+      tagAttribution: () async => events.add('tag'),
+    );
+
+    await service.ensureConfigured('u1');
+    await pumpEventQueue();
+    await service.ensureConfigured('u2');
+    await pumpEventQueue();
+    await service.logOut();
+    await pumpEventQueue();
+
+    expect(events, <String>['tag', 'logIn:u2', 'tag', 'logOut', 'tag']);
+  });
+
+  test('ad attribution waits for Firebase before reading the instance id, and skips it when Firebase failed', () async {
+    Future<List<String>> tag({required bool isIOS, required Completer<bool> firebase}) async {
+      final List<String> calls = <String>[];
+      final Future<void> tagging = PurchasesService.tagAdAttribution(
+        isIOS: isIOS,
+        enableAdServices: () async => calls.add('adServices'),
+        firebaseReady: () => firebase.future,
+        appInstanceId: () async {
+          calls.add('instanceId');
+          return ' firebase-id ';
+        },
+        setFirebaseAppInstanceId: (String id) async => calls.add('set:$id'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, isNot(contains('instanceId')), reason: 'Firebase is still starting');
+      if (!firebase.isCompleted) firebase.complete(true);
+      await tagging;
+      return calls;
+    }
+
+    expect(await tag(isIOS: true, firebase: Completer<bool>()), <String>[
+      'adServices',
+      'instanceId',
+      'set:firebase-id',
+    ]);
+    expect(await tag(isIOS: false, firebase: Completer<bool>()), <String>['instanceId', 'set:firebase-id']);
+    expect(await tag(isIOS: false, firebase: Completer<bool>()..complete(false)), isEmpty);
   });
 
   test('an account switch clears the prior trial and reminder before waiting for login', () async {
@@ -1557,6 +1660,119 @@ void main() {
     expect(calls.last.arguments, <String, Object?>{'placementIdentifier': 'main_upsell'});
   });
 
+  group('proOffering', () {
+    late int placementCalls;
+    late int offeringsCalls;
+
+    Map<String, Object?> offeringJson(String id) => <String, Object?>{
+      'identifier': id,
+      'serverDescription': '',
+      'metadata': <String, Object?>{},
+      'availablePackages': <Object?>[],
+    };
+
+    void mockStore({required Future<Object?> Function() placement, Future<Object?> Function()? offerings}) {
+      placementCalls = 0;
+      offeringsCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('purchases_flutter'),
+        (call) async {
+          switch (call.method) {
+            case 'setLogLevel':
+              return null;
+            case 'getCurrentOfferingForPlacement':
+              placementCalls++;
+              return placement();
+            case 'getOfferings':
+              offeringsCalls++;
+              return (offerings ?? () async => <String, Object?>{'all': <String, Object?>{}})();
+          }
+          throw StateError('Unexpected RevenueCat call: ${call.method}');
+        },
+      );
+    }
+
+    Future<Object?> catalogWithV3Default() async => <String, Object?>{
+      'all': <String, Object?>{'v3_default': offeringJson('v3_default')},
+    };
+
+    test('returns a v3 placement offering and skips the catalog', () async {
+      mockStore(placement: () async => offeringJson('v3_weekly'), offerings: catalogWithV3Default);
+
+      expect((await buildService().proOffering())?.identifier, 'v3_weekly');
+      expect(offeringsCalls, 0);
+    });
+
+    final Map<String, Future<Object?> Function()> fallbackPlacements = <String, Future<Object?> Function()>{
+      'null': () async => null,
+      'default': () async => offeringJson('default'),
+      'ultra': () async => offeringJson('ultra'),
+      'platform error': () async => throw PlatformException(code: 'offline'),
+      'malformed': () async => <String, Object?>{'identifier': 123},
+    };
+    fallbackPlacements.forEach((String name, Future<Object?> Function() placement) {
+      test('falls back to v3_default when the placement is $name', () async {
+        mockStore(placement: placement, offerings: catalogWithV3Default);
+
+        expect((await buildService().proOffering())?.identifier, 'v3_default');
+        expect(offeringsCalls, 1);
+      });
+    });
+
+    test('returns null when the placement and the catalog both come up empty', () async {
+      mockStore(placement: () async => null);
+      expect(await buildService().proOffering(), isNull);
+
+      mockStore(
+        placement: () async => offeringJson('default'),
+        offerings: () async => throw PlatformException(code: 'offline'),
+      );
+      expect(await buildService().proOffering(), isNull);
+    });
+
+    test('a timed out placement lookup never starts a late catalog fetch', () async {
+      final Completer<Object?> placement = Completer<Object?>();
+      mockStore(placement: () => placement.future, offerings: catalogWithV3Default);
+
+      await expectLater(
+        buildService().proOffering(timeout: const Duration(milliseconds: 20)),
+        throwsA(isA<TimeoutException>()),
+      );
+      placement.complete(null);
+      await pumpEventQueue();
+
+      expect(offeringsCalls, 0);
+    });
+
+    test('one timeout bounds the placement lookup and the catalog fetch together', () async {
+      mockStore(placement: () async => offeringJson('default'), offerings: () => Completer<Object?>().future);
+
+      await expectLater(
+        buildService().proOffering(timeout: const Duration(milliseconds: 40)),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(offeringsCalls, 1);
+    });
+
+    for (final String placed in <String>['default', 'v3_weekly']) {
+      test('an account switch during a "$placed" placement lookup returns null', () async {
+        final Completer<Object?> placement = Completer<Object?>();
+        mockStore(placement: () => placement.future, offerings: catalogWithV3Default);
+        final PurchasesService service = buildService();
+        await service.ensureConfigured('u1');
+
+        final Future<Offering?> pending = service.proOffering();
+        await pumpEventQueue();
+        expect(placementCalls, 1);
+        await service.ensureConfigured('u2');
+        placement.complete(offeringJson(placed));
+
+        expect(await pending, isNull);
+        expect(offeringsCalls, 0);
+      });
+    }
+  });
+
   test('logout avoids the native SDK before setup, tolerates anonymous users and propagates store failures', () async {
     final calls = <String>[];
     var anonymous = true;
@@ -1825,6 +2041,73 @@ void main() {
           .toList();
       expect(events, hasLength(1));
       expect(events.single.result, SubscriptionEntitlementRefreshResultValue.failure);
+    });
+  });
+
+  group('customer info apply deduplication', () {
+    late FakeAppAnalytics fakeAnalytics;
+
+    setUp(() {
+      fakeAnalytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = fakeAnalytics;
+      app_state.prismUser = profileUser();
+    });
+
+    tearDown(AnalyticsRuntime.reset);
+
+    test('dedupes unchanged tier, activeEntitlements, and activeTrial on non-forced refreshes', () async {
+      int customerInfoCallbacks = 0;
+      CustomerInfo current = _trialCustomer;
+      final PurchasesService service = PurchasesService.forTesting(
+        addCustomerInfoListener: listeners.add,
+        configurePurchases: (_) async {},
+        logIn: (_) async {},
+        getCustomerInfo: () async => current,
+        onCustomerInfo: (_, {required String userId}) async => customerInfoCallbacks++,
+        syncSubscription: () async {
+          syncCalls++;
+          return <String, dynamic>{
+            'premium': app_state.prismUser.premium,
+            'subscriptionTier': app_state.prismUser.subscriptionTier,
+          };
+        },
+      );
+
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 1);
+      expect(syncCalls, 1);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(1));
+
+      // Identical CustomerInfo via both polling and SDK listener must be deduped.
+      expect(await service.checkAndPersistPremium(), isTrue);
+      listeners.single(_trialCustomer);
+      await pumpEventQueue();
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 1);
+      expect(syncCalls, 1);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(1));
+
+      // Forced sync always bypasses dedupe.
+      expect(await service.checkAndPersistPremium(forceSync: true), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 2);
+      expect(syncCalls, 2);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(2));
+
+      // Change in activeTrial / activeEntitlements (trial -> paid Pro) bypasses dedupe.
+      current = _proCustomer;
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 3);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(3));
+
+      // Explicit invalidation allows re-applying the same snapshot (e.g., after notification permission grant).
+      service.invalidateAppliedCustomerInfo();
+      expect(await service.checkAndPersistPremium(), isTrue);
+      await AnalyticsRuntime.instance.flush();
+      expect(customerInfoCallbacks, 4);
+      expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(4));
     });
   });
 }

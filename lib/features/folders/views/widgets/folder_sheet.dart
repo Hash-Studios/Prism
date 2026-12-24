@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -26,24 +27,31 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// Opens the folder picker for [wall]. Guests see the sign-in prompt instead.
-Future<void> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
+///
+/// Completes when the save ends: true when it worked, false when it failed, null when the user changed nothing.
+Future<bool?> showFolderSheet(BuildContext context, FavouriteWallEntity wall) async {
   PrismHaptics.tap();
   if (app_state.prismUser.id.isEmpty) {
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'guest_prompt', wallId: wall.id)));
     await showPrismSheet<void>(
       context,
+      routeName: 'folder_sign_in_sheet',
       builder: (sheetContext) => PrismSheetBody(
         title: sheetContext.l10n.foldersAddToFolder,
         child: SignInPrompt(feature: sheetContext.l10n.foldersSignInFeature),
       ),
     );
-    return;
+    return null;
   }
+  Future<bool>? save;
   await showPrismSheet<void>(
     context,
+    routeName: 'folder_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
-    builder: (_) => FolderSheet(wall: wall),
+    builder: (_) => FolderSheet(wall: wall, onSaving: (pending) => save = pending),
   );
+  return save;
 }
 
 /// Asks for a folder name. Returns the trimmed name, or null when the user closes the sheet.
@@ -58,6 +66,7 @@ Future<String?> showFolderNameSheet(
 }) {
   return showPrismSheet<String>(
     context,
+    routeName: 'folder_name_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
     dismissKeyboardOnDrag: true,
     builder: (_) => _FolderNameSheet(
@@ -76,9 +85,12 @@ enum _FolderSheetPage { folders, create }
 /// The Add to folder sheet. Page one ticks folders and commits them on Done in one save. Page two names a new folder
 /// and creates it at once, then goes back to page one with that folder first and ticked.
 class FolderSheet extends StatefulWidget {
-  const FolderSheet({super.key, required this.wall});
+  const FolderSheet({super.key, required this.wall, this.onSaving});
 
   final FavouriteWallEntity wall;
+
+  /// Gets the save that Done started. The sheet closes before the save ends.
+  final ValueChanged<Future<bool>>? onSaving;
 
   @override
   State<FolderSheet> createState() => _FolderSheetState();
@@ -96,14 +108,19 @@ class _FolderSheetState extends State<FolderSheet> {
 
   /// Folders made in this sheet, newest first. They show above the other folders.
   final List<String> _createdIds = <String>[];
-  bool _creating = false;
   String? _createError;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _savedOnExit = false;
 
   String get _key => folderItemKey(widget.wall);
 
   @override
   void initState() {
     super.initState();
+    _dwell
+      ..attach()
+      ..start();
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'opened', wallId: widget.wall.id)));
     _name.addListener(_nameChanged);
     unawaited(_load());
   }
@@ -128,6 +145,14 @@ class _FolderSheetState extends State<FolderSheet> {
 
   @override
   void dispose() {
+    if (!_savedOnExit) {
+      unawaited(
+        analytics.track(
+          FolderSheetActionEvent(action: 'dismissed', wallId: widget.wall.id, durationMs: _dwell.finish()),
+        ),
+      );
+    }
+    _dwell.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -182,10 +207,10 @@ class _FolderSheetState extends State<FolderSheet> {
     });
   }
 
-  Future<void> _create() async {
+  void _create() {
     final String? name = normalizeFolderName(_name.text);
-    if (name == null || _creating || _closing || _page != _FolderSheetPage.create) return;
-    final route = ModalRoute.of(context);
+    if (name == null || _closing || _page != _FolderSheetPage.create) return;
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
     if (route == null || !route.isCurrent) return;
     final FoldersBloc bloc = context.read<FoldersBloc>();
     if (!_isOwner(bloc)) {
@@ -194,35 +219,55 @@ class _FolderSheetState extends State<FolderSheet> {
     }
     final AppLocalizations l10n = context.l10n;
     final String folderId = newFolderId();
-    setState(() => _creating = true);
-    final bool ok = await bloc.run(
+    final Future<bool> pending = bloc.run(
       (id) => FoldersEvent.createRequested(name: name, folderId: folderId, operationId: id),
     );
-    if (ok) unawaited(analytics.track(const FolderCreatedEvent(source: 'sheet', withWall: false)));
-    if (!mounted || _closing || !route.isActive) return;
+    PrismHaptics.success();
+    _name.clear();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _createdIds.insert(0, folderId);
+      _ticks[folderId] = true;
+      _page = _FolderSheetPage.folders;
+      _createError = null;
+    });
+    unawaited(_reconcileCreate(pending, bloc: bloc, route: route, folderId: folderId, name: name, l10n: l10n));
+  }
+
+  Future<void> _reconcileCreate(
+    Future<bool> pending, {
+    required FoldersBloc bloc,
+    required ModalRoute<Object?> route,
+    required String folderId,
+    required String name,
+    required AppLocalizations l10n,
+  }) async {
+    final bool ok = await pending;
+    if (ok) {
+      unawaited(analytics.track(const FolderCreatedEvent(source: 'sheet', withWall: false)));
+      return;
+    }
+    unawaited(analytics.track(FolderSheetActionEvent(action: 'create_failed', wallId: widget.wall.id)));
+    if (!mounted || _closing || !route.isActive) {
+      if (_isOwner(bloc)) toasts.error(l10n.foldersCreateFailed);
+      return;
+    }
     if (!_isOwner(bloc)) {
       _close();
       return;
     }
-    if (!ok) {
-      PrismHaptics.error();
-      setState(() {
-        _creating = false;
-        _createError = l10n.foldersCreateFailed;
-      });
-      return;
-    }
-    PrismHaptics.success();
-    _name.clear();
+    PrismHaptics.error();
+    _name.text = name;
+    _name.selection = TextSelection.collapsed(offset: name.length);
     setState(() {
-      _creating = false;
-      _createdIds.insert(0, folderId);
-      _ticks[folderId] = true;
+      _createdIds.remove(folderId);
+      _ticks.remove(folderId);
+      _page = _FolderSheetPage.create;
+      _createError = l10n.foldersCreateFailed;
     });
-    _showPage(_FolderSheetPage.folders);
   }
 
-  Future<void> _done() async {
+  void _done() {
     if (_closing || _page != _FolderSheetPage.folders || ModalRoute.of(context)?.isCurrent != true) return;
     final FoldersBloc bloc = context.read<FoldersBloc>();
     final FoldersState state = bloc.state;
@@ -234,28 +279,64 @@ class _FolderSheetState extends State<FolderSheet> {
     final Set<String> initial = state.membership[_key] ?? const <String>{};
     final Set<String> selected = _current(state);
     final int added = selected.difference(initial).length;
-    final bool changed = added > 0 || initial.difference(selected).isNotEmpty;
+    final int removed = initial.difference(selected).length;
+    final bool changed = added > 0 || removed > 0;
     final FavouriteWallsAdapter favourites = context.favouriteWallsAdapter(listen: false);
     final AppLocalizations l10n = context.l10n;
+    if (changed) {
+      _savedOnExit = true;
+      unawaited(
+        analytics.track(
+          FolderSheetActionEvent(action: 'submitted', wallId: widget.wall.id, durationMs: _dwell.finish()),
+        ),
+      );
+    }
     _close();
     if (!changed) return;
-    final FavouriteWallEntity wall = widget.wall;
+    final Future<bool> save = _save(
+      bloc,
+      favourites,
+      l10n,
+      wall: widget.wall,
+      selected: selected,
+      added: added,
+      removed: removed,
+    );
+    final ValueChanged<Future<bool>>? onSaving = widget.onSaving;
+    if (onSaving == null) {
+      unawaited(save);
+    } else {
+      onSaving(save);
+    }
+  }
+
+  Future<bool> _save(
+    FoldersBloc bloc,
+    FavouriteWallsAdapter favourites,
+    AppLocalizations l10n, {
+    required FavouriteWallEntity wall,
+    required Set<String> selected,
+    required int added,
+    required int removed,
+  }) async {
     // Favourite first, so a saved folder item always has its favourite.
     if (added > 0) {
       final bool favourited = await _favourite(favourites, wall);
-      if (!_isOwner(bloc)) return;
+      if (!_isOwner(bloc)) return false;
       if (!favourited) {
+        unawaited(analytics.track(FolderSheetActionEvent(action: 'save_failed', wallId: wall.id)));
         toasts.error(l10n.foldersSaveFailed);
-        return;
+        return false;
       }
     }
     final bool ok = await bloc.run(
       (id) => FoldersEvent.saveRequested(wall: wall, folderIds: selected, operationId: id),
     );
-    if (!_isOwner(bloc)) return;
+    if (!_isOwner(bloc)) return false;
     if (!ok) {
+      unawaited(analytics.track(FolderSheetActionEvent(action: 'save_failed', wallId: wall.id)));
       toasts.error(l10n.foldersSaveFailed);
-      return;
+      return false;
     }
     if (added > 0) {
       unawaited(
@@ -268,7 +349,20 @@ class _FolderSheetState extends State<FolderSheet> {
         unawaited(getIt<TasteSignalStore>().record(signal));
       }
     }
+    if (removed > 0) {
+      unawaited(
+        analytics.track(
+          WallRemovedFromFolderEvent(
+            wallId: wall.id,
+            provider: wall.source.legacyProviderString,
+            folderCount: removed,
+            source: 'sheet',
+          ),
+        ),
+      );
+    }
     toasts.success(added > 0 ? l10n.foldersSavedToCount(added) : l10n.foldersUpdated);
+    return true;
   }
 
   /// Saving to a folder also favourites the wall. Removing it from a folder leaves the favourite alone.
@@ -344,7 +438,6 @@ class _FolderSheetState extends State<FolderSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _FolderSheetHeader(title: l10n.foldersAddToFolder, onClose: _close),
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
@@ -359,11 +452,7 @@ class _FolderSheetState extends State<FolderSheet> {
         ),
         Padding(
           padding: PrismBottomSheet.actionsPadding,
-          child: PrismButton(
-            label: l10n.coreDone,
-            expand: true,
-            onPressed: _ready(state) ? () => unawaited(_done()) : null,
-          ),
+          child: PrismButton(label: l10n.coreDone, expand: true, onPressed: _ready(state) ? _done : null),
         ),
       ],
     );
@@ -377,12 +466,6 @@ class _FolderSheetState extends State<FolderSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _FolderSheetHeader(
-          title: l10n.foldersNewFolder,
-          subpage: true,
-          onBack: _creating ? null : () => _showPage(_FolderSheetPage.folders),
-          onClose: _close,
-        ),
         Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(PrismSpace.xl, PrismSpace.md, PrismSpace.xl, 0),
@@ -396,13 +479,12 @@ class _FolderSheetState extends State<FolderSheet> {
                   controller: _name,
                   hint: l10n.foldersNameHint,
                   autofocus: true,
-                  enabled: !_creating,
                   error: _createError,
                   inputFormatters: <TextInputFormatter>[LengthLimitingTextInputFormatter(folderNameMaxLength)],
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => unawaited(_create()),
-                  suffix: _name.text.isEmpty || _creating
+                  onSubmitted: (_) => _create(),
+                  suffix: _name.text.isEmpty
                       ? null
                       : PrismIconButton(
                           icon: Icons.cancel_rounded,
@@ -421,9 +503,8 @@ class _FolderSheetState extends State<FolderSheet> {
           child: PrismButton(
             label: l10n.foldersCreateFolder,
             expand: true,
-            loading: _creating,
             haptic: false,
-            onPressed: hasName ? () => unawaited(_create()) : null,
+            onPressed: hasName ? _create : null,
           ),
         ),
       ],
@@ -432,7 +513,9 @@ class _FolderSheetState extends State<FolderSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = context.l10n;
     final Duration duration = context.motion(PrismDurations.base);
+    final bool onCreate = _page == _FolderSheetPage.create;
     return BlocConsumer<FoldersBloc, FoldersState>(
       listenWhen: (previous, current) =>
           previous.userId != current.userId ||
@@ -448,30 +531,44 @@ class _FolderSheetState extends State<FolderSheet> {
       },
       builder: (context, state) => Material(
         type: MaterialType.transparency,
-        child: AnimatedSize(
-          duration: duration,
-          curve: PrismCurves.sheet,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: duration,
-            switchInCurve: PrismCurves.enter,
-            switchOutCurve: PrismCurves.exit,
-            layoutBuilder: (current, previous) =>
-                Stack(alignment: Alignment.topCenter, children: <Widget>[...previous, ?current]),
-            transitionBuilder: (child, animation) {
-              final bool incoming = child.key == ValueKey<_FolderSheetPage>(_page);
-              final bool forward = _page == _FolderSheetPage.create;
-              final double dx = incoming == forward ? 0.25 : -0.25;
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(animation),
-                  child: child,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _FolderSheetHeader(
+              title: onCreate ? l10n.foldersNewFolder : l10n.foldersAddToFolder,
+              subpage: onCreate,
+              onBack: onCreate ? () => _showPage(_FolderSheetPage.folders) : null,
+              onClose: _close,
+            ),
+            Flexible(
+              child: AnimatedSize(
+                duration: duration,
+                curve: PrismCurves.sheet,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: PrismCurves.enter,
+                  switchOutCurve: PrismCurves.exit,
+                  layoutBuilder: (current, previous) =>
+                      Stack(alignment: Alignment.topCenter, children: <Widget>[...previous, ?current]),
+                  transitionBuilder: (child, animation) {
+                    final bool incoming = child.key == ValueKey<_FolderSheetPage>(_page);
+                    final bool forward = _page == _FolderSheetPage.create;
+                    final double dx = incoming == forward ? 0.25 : -0.25;
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: onCreate ? _createPage(context) : _foldersPage(context, state),
                 ),
-              );
-            },
-            child: _page == _FolderSheetPage.folders ? _foldersPage(context, state) : _createPage(context),
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );

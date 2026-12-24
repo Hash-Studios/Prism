@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -36,7 +38,9 @@ class ReviewPhotoPreview extends StatelessWidget {
         children: <Widget>[
           PhotoView(
             backgroundDecoration: const BoxDecoration(color: Colors.black),
-            imageProvider: file ? FileImage(File(url)) : CachedNetworkImageProvider(url) as ImageProvider,
+            imageProvider: file
+                ? FileImage(File(url))
+                : CachedNetworkImageProvider(url, cacheManager: PrismFullImageCache.instance) as ImageProvider,
             minScale: PhotoViewComputedScale.contained,
             maxScale: PhotoViewComputedScale.covered * 3,
             loadingBuilder: (context, event) => Center(
@@ -44,6 +48,7 @@ class ReviewPhotoPreview extends StatelessWidget {
                   ? Image.file(File(thumbUrl), fit: BoxFit.contain)
                   : CachedNetworkImage(
                       imageUrl: thumbUrl,
+                      cacheManager: PrismImageCache.instance,
                       fit: BoxFit.contain,
                       errorWidget: (_, _, _) => const SizedBox.shrink(),
                     ),

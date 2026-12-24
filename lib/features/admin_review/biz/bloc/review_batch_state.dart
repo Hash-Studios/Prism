@@ -6,6 +6,7 @@ class ReviewBatchState extends Equatable {
   final ReviewBatchStatus status;
   final List<FirestoreDocument> walls;
   final List<UndoableAction> undoStack;
+  final Set<UndoableAction> pendingUndos;
   final int currentIndex;
   final int totalPending;
   final int undoCount;
@@ -16,6 +17,7 @@ class ReviewBatchState extends Equatable {
     this.status = ReviewBatchStatus.initial,
     this.walls = const [],
     this.undoStack = const [],
+    this.pendingUndos = const {},
     this.currentIndex = 0,
     this.totalPending = 0,
     this.undoCount = 0,
@@ -23,7 +25,7 @@ class ReviewBatchState extends Equatable {
     this.isBusy = false,
   });
 
-  bool get canUndo => undoStack.isNotEmpty;
+  bool get canUndo => undoStack.any((action) => !pendingUndos.contains(action));
   bool get hasMoreWalls => currentIndex < walls.length;
   FirestoreDocument? get currentWall => hasMoreWalls ? walls[currentIndex] : null;
 
@@ -31,6 +33,7 @@ class ReviewBatchState extends Equatable {
     ReviewBatchStatus? status,
     List<FirestoreDocument>? walls,
     List<UndoableAction>? undoStack,
+    Set<UndoableAction>? pendingUndos,
     int? currentIndex,
     int? totalPending,
     int? undoCount,
@@ -42,6 +45,7 @@ class ReviewBatchState extends Equatable {
       status: status ?? this.status,
       walls: walls ?? this.walls,
       undoStack: undoStack ?? this.undoStack,
+      pendingUndos: pendingUndos ?? this.pendingUndos,
       currentIndex: currentIndex ?? this.currentIndex,
       totalPending: totalPending ?? this.totalPending,
       undoCount: undoCount ?? this.undoCount,
@@ -51,5 +55,15 @@ class ReviewBatchState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [status, walls, undoStack, currentIndex, totalPending, undoCount, errorMessage, isBusy];
+  List<Object?> get props => [
+    status,
+    walls,
+    undoStack,
+    pendingUndos,
+    currentIndex,
+    totalPending,
+    undoCount,
+    errorMessage,
+    isBusy,
+  ];
 }

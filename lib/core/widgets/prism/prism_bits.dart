@@ -1,3 +1,4 @@
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/cosmetics/profile_frame.dart';
@@ -128,6 +129,7 @@ class PrismAvatar extends StatelessWidget {
       ),
     );
     final String? src = url?.trim();
+    final int decodeWidth = (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     final Widget avatar = Container(
       foregroundDecoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -138,6 +140,8 @@ class PrismAvatar extends StatelessWidget {
             ? fallback
             : CachedNetworkImage(
                 imageUrl: src,
+                cacheManager: PrismImageCache.instance,
+                memCacheWidth: decodeWidth,
                 fit: BoxFit.cover,
                 fadeInDuration: context.motion(PrismDurations.fast),
                 placeholder: (_, _) => fallback,

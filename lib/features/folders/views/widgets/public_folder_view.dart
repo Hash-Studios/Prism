@@ -37,12 +37,15 @@ enum _PublicFolderMenuAction { report }
 
 /// Someone else's public folder, read-only: the header with the owner, counts, Follow and Share, then the walls.
 class PublicFolderView extends StatefulWidget {
-  const PublicFolderView({super.key, required this.folderId, this.cubit});
+  const PublicFolderView({super.key, required this.folderId, this.cubit, this.source});
 
   final String folderId;
 
   /// For tests. The page makes its own otherwise.
   final PublicFolderCubit? cubit;
+
+  /// Explicit navigation source for analytics; falls back to router stack inspection when null.
+  final String? source;
 
   @override
   State<PublicFolderView> createState() => _PublicFolderViewState();
@@ -96,12 +99,15 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
     final PublicFolderEntity? folder = _cubit.state.folder;
     if (!mounted || _tracked || _cubit.state.status != PublicFolderStatus.ready || folder == null) return;
     _tracked = true;
-    final List<String?> stack = context.router.stack.map((route) => route.name).toList();
-    final String source = stack.contains(ProfileRoute.name)
-        ? 'profile'
-        : stack.contains(LibraryRoute.name)
-        ? 'library'
-        : 'link';
+    String resolveFallbackSource() {
+      final List<String?> stack = context.router.stack.map((route) => route.name).toList();
+      if (stack.contains(FoldersDiscoverRoute.name)) return 'discover';
+      if (stack.contains(ProfileRoute.name)) return 'profile';
+      if (stack.contains(LibraryRoute.name)) return 'library';
+      return 'link';
+    }
+
+    final String source = widget.source ?? resolveFallbackSource();
     unawaited(analytics.track(PublicFolderViewedEvent(source: source, itemCount: folder.itemCount)));
   }
 
@@ -129,6 +135,15 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
       unawaited(analytics.track(FolderFollowChangedEvent(following: following, source: 'folder_page')));
       return;
     }
+    unawaited(
+      analytics.track(
+        FolderManagementActionEvent(
+          action: 'follow_failed',
+          folderId: widget.folderId,
+          reason: failure.refusal?.name ?? 'failed',
+        ),
+      ),
+    );
     toasts.error(switch (failure.refusal) {
       PublicFolderRefusal.unavailable => l10n.foldersUnavailableTitle,
       PublicFolderRefusal.limit => l10n.foldersLimitRefused,
@@ -227,24 +242,58 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
         ],
       );
     }
-    if (folder.sections.isEmpty) return WallIdsGrid(walls: state.walls, top: header);
+    if (folder.sections.isEmpty) {
+      return WallIdsGrid(
+        walls: state.walls,
+        top: header,
+        surface: AnalyticsSurfaceValue.publicFolder,
+        sourceContext: 'public_folder_view',
+      );
+    }
     return _SectionedWalls(folder: folder, state: state, header: header);
   }
 }
 
-/// The name of a public folder's owner, read from their public profile. Tapping it opens the profile.
-class FolderOwnerLink extends StatelessWidget {
+/// The name of a public folder's owner, read once from their cached public profile. Tapping it opens the profile.
+class FolderOwnerLink extends StatefulWidget {
   const FolderOwnerLink({super.key, required this.ownerId, required this.builder});
 
   final String ownerId;
   final Widget Function(BuildContext context, PublicProfileEntity? owner) builder;
 
   @override
+  State<FolderOwnerLink> createState() => _FolderOwnerLinkState();
+}
+
+class _FolderOwnerLinkState extends State<FolderOwnerLink> {
+  Future<PublicProfileEntity?>? _profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant FolderOwnerLink oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ownerId != widget.ownerId) _loadProfile();
+  }
+
+  void _loadProfile() {
+    _profileFuture = getIt.isRegistered<PublicProfileRepository>()
+        ? getIt<PublicProfileRepository>().fetchProfile(widget.ownerId)
+        : null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!getIt.isRegistered<PublicProfileRepository>()) return builder(context, null);
-    return StreamBuilder<PublicProfileEntity?>(
-      stream: getIt<PublicProfileRepository>().watchProfile(ownerId),
-      builder: (context, snapshot) => builder(context, snapshot.data),
+    final Future<PublicProfileEntity?>? future = _profileFuture;
+    if (future == null) return widget.builder(context, null);
+    return FutureBuilder<PublicProfileEntity?>(
+      key: ValueKey<String>(widget.ownerId),
+      future: future,
+      builder: (context, snapshot) => widget.builder(context, snapshot.data),
     );
   }
 }
@@ -414,6 +463,8 @@ class _SectionedWalls extends StatelessWidget {
             crossAxisCount: columns,
             memCacheHeight: decodeHeight,
             feed: feed,
+            surface: AnalyticsSurfaceValue.publicFolder,
+            sourceContext: 'public_folder_view',
           ),
         );
       },

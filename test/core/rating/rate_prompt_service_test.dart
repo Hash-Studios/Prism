@@ -9,6 +9,7 @@ class _Harness {
       write: (String key, Object? value) async => store[key] = value,
       clock: () => now,
       firstLaunchAt: () => firstLaunch,
+      sessionNumber: () => sessionNumber,
       appVersion: () => version,
       claimStartupSlot: () {
         claims += 1;
@@ -27,6 +28,7 @@ class _Harness {
   final bool available;
   final bool slotFree;
   final bool requestThrows;
+  int sessionNumber = 4;
   final Map<String, Object?> store = <String, Object?>{};
   final List<AnalyticsEvent> events = <AnalyticsEvent>[];
   final List<String> order = <String>[];
@@ -57,6 +59,7 @@ void main() {
 
     expect(h.order, <String>['wait:2', 'request']);
     expect(h.events.whereType<RatePromptShownEvent>().single.trigger, 'favourite');
+    expect(h.events.whereType<RatePromptShownEvent>().single.sessionNumber, 4);
     expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
     expect(h.store[RatePromptService.lastAskAtKey], h.now.toIso8601String());
     expect(h.store[RatePromptService.askVersionKey], '3.4.0');
@@ -73,15 +76,22 @@ void main() {
   });
 
   test('blocks a young install', () async {
-    final h = _Harness()..firstLaunch = DateTime.utc(2026, 3, 17);
+    final h = _Harness()..firstLaunch = DateTime.utc(2026, 3, 19);
 
     await h.actions(3);
     expect(h.requests, 0);
     expect(h.claims, 0);
 
-    h.now = DateTime.utc(2026, 3, 22);
-    await h.service.maybePrompt(RatePromptTrigger.wallpaperSet);
+    h.now = DateTime.utc(2026, 3, 20, 23, 59, 59);
+    await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
+    expect(h.requests, 0);
+    expect(h.claims, 0);
+
+    h.now = DateTime.utc(2026, 3, 21);
+    await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
     expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptShownEvent>().single.trigger, 'livePhotoSaved');
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
   });
 
   test('blocks for 3 days after a failure, then allows', () async {
@@ -155,13 +165,13 @@ void main() {
     expect(h.store.containsKey(RatePromptService.lastAskAtKey), isFalse);
   });
 
-  test('swallows errors from requestReview', () async {
+  test('swallows errors from requestReview and tracks error result', () async {
     final h = _Harness(requestThrows: true);
 
     await h.actions(3);
 
     expect(h.requests, 1);
-    expect(h.events.whereType<RatePromptResultEvent>(), isEmpty);
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'error');
   });
 
   test('recordFailure never throws', () async {

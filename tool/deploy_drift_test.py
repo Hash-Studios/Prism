@@ -274,6 +274,12 @@ class CompareFunctionsTest(unittest.TestCase):
              []),
         ])
 
+    def test_moved_function_says_to_delete_the_old_region_last(self):
+        items = run_functions({'fnA': endpoint(regions=('us-central1',))}, [live_fn('fnA')])
+        self.assertEqual([(i.name, i.status) for i in items],
+                         [('us-central1/fnA', MISSING_LIVE), ('asia-south1/fnA', LIVE_ONLY)])
+        self.assertIn('master runs it in us-central1. Delete this copy only after the new one works', items[1].reason)
+
     def test_failed_live_function_is_different(self):
         items = run_functions({'fnA': endpoint()}, [live_fn('fnA', state='FAILED')])
         self.assertEqual(summary(items), [
@@ -698,8 +704,10 @@ class SafeReadsTest(unittest.TestCase):
         self.assertNotIn('SECRET', str(caught.exception))
 
     def test_google_transport_and_http_errors_do_not_expose_values(self):
-        for error in (urllib.error.URLError('SECRET_TOKEN'),
-                      urllib.error.HTTPError('https://example.invalid/SECRET', 403, 'SECRET', {}, None)):
+        http_error = urllib.error.HTTPError('https://example.invalid/SECRET', 403, 'SECRET', {}, None)
+        # An unclosed HTTPError prints a ResourceWarning with its message when it is collected, inside another test.
+        self.addCleanup(http_error.close)
+        for error in (urllib.error.URLError('SECRET_TOKEN'), http_error):
             with self.subTest(error=type(error).__name__), patch.object(deploy_drift, 'run', return_value='SECRET_TOKEN'), \
                     patch.object(deploy_drift.urllib.request, 'urlopen', side_effect=error):
                 with self.assertRaises(deploy_drift.DriftError) as caught:

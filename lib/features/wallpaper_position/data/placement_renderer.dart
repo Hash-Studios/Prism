@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/utils/image_colors.dart';
+import 'package:Prism/core/wallpaper/image_encoder.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
@@ -13,16 +13,18 @@ import 'package:flutter/painting.dart';
 /// Size of the picture the palette is read from.
 const int _paletteSide = 64;
 
-/// Draws [source] as [placement] says onto a canvas of [width] x [height] pixels and returns PNG bytes.
+/// Draws [source] as [placement] says onto a canvas of [width] x [height] pixels and encodes it, see
+/// [encodeWallpaper].
 ///
 /// It uses the same recorder and rasterize steps as the editor export. [WallpaperPlacement.fixes] go on top, on the
 /// zones of [platform].
-Future<Uint8List> renderPlacementPng(
+Future<EncodedImage> renderPlacement(
   ui.Image source,
   WallpaperPlacement placement, {
   required int width,
   required int height,
   required ui.Color fillColor,
+  bool lossless = false,
   TargetPlatform? platform,
 }) async {
   final ui.Size frame = ui.Size(width.toDouble(), height.toDouble());
@@ -83,9 +85,7 @@ Future<Uint8List> renderPlacementPng(
   );
   final ui.Image rendered = await rasterizePicture(recorder.endRecording(), width, height);
   try {
-    final ByteData? data = await rendered.toByteData(format: ui.ImageByteFormat.png);
-    if (data == null) throw StateError('PNG encode returned null');
-    return data.buffer.asUint8List();
+    return await encodeWallpaper(rendered, lossless: lossless);
   } finally {
     rendered.dispose();
   }

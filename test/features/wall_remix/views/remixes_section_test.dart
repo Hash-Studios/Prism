@@ -139,7 +139,10 @@ void main() {
     expect(find.text('2 remixes'), findsOneWidget);
     expect(find.text('Ben'), findsOneWidget);
     expect(find.text('Chloe'), findsOneWidget);
-    expect(analytics.events.whereType<RemixesGridOpenedEvent>().single.count, 2);
+    final RemixesGridOpenedEvent gridEvent = analytics.events.whereType<RemixesGridOpenedEvent>().single;
+    expect(gridEvent.count, 2);
+    expect(gridEvent.originalWallId, 'doc-orig');
+    expect(gridEvent.totalCount, 2);
   });
 
   testWidgets('does not show a remix by the original owner', (tester) async {

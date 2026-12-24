@@ -28,12 +28,12 @@ final DrawEntity _draw = DrawEntity(
   prizeItemId: 'frame_prism',
 );
 
-Map<String, Object?> _bought(int tickets) => <String, Object?>{
+Map<String, Object?> _bought(int tickets, {int delta = -20}) => <String, Object?>{
   'success': true,
   'changed': true,
   'previousBalance': 100,
-  'currentBalance': 80,
-  'delta': -20,
+  'currentBalance': 100 + delta,
+  'delta': delta,
   'reason': 'ok',
   'tickets': tickets,
   'weekKey': '2026-W42',
@@ -97,6 +97,18 @@ void main() {
     expect((bloc.state.myTickets, bloc.state.draw!.tickets, bloc.state.draw!.participants), (3, 5, 3));
     final DrawTicketBoughtEvent event = analytics.events.whereType<DrawTicketBoughtEvent>().single;
     expect((event.weekKey, event.tickets), ('2026-W42', 3));
+    await bloc.close();
+  });
+
+  test('the bought event carries what the server charged, not the cached price', () async {
+    backend.onCall = (_, _) async => _bought(3, delta: -37);
+    final DrawBloc bloc = DrawBloc(repository)..add(const DrawEvent.started());
+    await bloc.stream.firstWhere((s) => s.status == LoadStatus.success);
+
+    bloc.add(const DrawEvent.ticketRequested());
+    await bloc.stream.firstWhere((s) => s.purchase != null && !s.busy);
+
+    expect(analytics.events.whereType<DrawTicketBoughtEvent>().single.cost, 37);
     await bloc.close();
   });
 

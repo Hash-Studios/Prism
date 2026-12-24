@@ -101,7 +101,13 @@ void main() {
   Future<void> waitForLookup() async {
     bool completed(WallpaperDetailState state) =>
         state is WallpaperDetailError ||
-        (state is WallpaperDetailLoaded && !state.paletteLoading && !state.viewsLoading);
+        (state is WallpaperDetailLoaded &&
+            !state.canonicalRefreshing &&
+            !state.paletteLoading &&
+            !state.viewsLoading &&
+            (state.entity.source != WallpaperSource.prism ||
+                BundledWallpapers.isStarter(state.entity) ||
+                state.views != null));
     if (completed(bloc.state)) return;
     await bloc.stream.firstWhere(completed).timeout(const Duration(seconds: 10));
   }
@@ -213,7 +219,7 @@ void main() {
     });
   });
 
-  test('a stale Prism entity cannot open detail when the canonical wall is unavailable', () async {
+  test('a stale Prism entity transitions to error when background canonical revalidation finds it missing', () async {
     when(() => prism.fetchCanonicalById('abc')).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
     bloc.add(
       const LoadFromEntity(
@@ -228,7 +234,6 @@ void main() {
         thumbnailUrl: 'https://example.com/abc-thumb.jpg',
       ),
     );
-    verifyNever(() => palette.generatePalette(any()));
     verifyNever(() => prism.fetchCanonicalByDocumentId(any()));
   });
 
@@ -353,7 +358,6 @@ void main() {
     );
     await waitForLookup();
     expect(bloc.state, isA<WallpaperDetailError>());
-    verifyNever(() => palette.generatePalette(any()));
     verifyNever(() => prism.fetchCanonicalByDocumentId(any()));
   });
 
@@ -823,5 +827,41 @@ void main() {
         paletteLoading: false,
       ),
     );
+  });
+
+  test('wallhaven enrichment reuses OfflineWallpaperCatalog author without calling fetchById', () async {
+    final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
+      store: DurableJsonStore('catalog', directory: catalogDirectory),
+    );
+    const WallhavenWallpaper enriched = WallhavenWallpaper(
+      core: WallpaperCore(
+        id: 'wh-cached',
+        source: WallpaperSource.wallhaven,
+        fullUrl: 'https://example.com/wh-cached.jpg',
+        thumbnailUrl: '',
+        authorName: 'CachedUploader',
+      ),
+    );
+    await catalog.remember(const <FeedItemEntity>[WallhavenFeedItem(id: 'wh-cached', wallpaper: enriched)]);
+    bloc = WallpaperDetailBloc(prism, wallhaven, _MockPexelsRepository(), views, palette, setCount, catalog);
+    addTearDown(bloc.close);
+
+    const WallhavenWallpaper unenriched = WallhavenWallpaper(
+      core: WallpaperCore(
+        id: 'wh-cached',
+        source: WallpaperSource.wallhaven,
+        fullUrl: 'https://example.com/wh-cached.jpg',
+        thumbnailUrl: '',
+      ),
+    );
+    bloc.add(
+      const LoadFromEntity(
+        entity: WallhavenFeedItem(id: 'wh-cached', wallpaper: unenriched),
+      ),
+    );
+    await settle();
+
+    expect((bloc.state as WallpaperDetailLoaded).entity.wallpaperCore.authorName, 'CachedUploader');
+    verifyNever(() => wallhaven.fetchById(any()));
   });
 }

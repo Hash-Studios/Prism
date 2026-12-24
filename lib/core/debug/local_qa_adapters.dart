@@ -83,6 +83,7 @@ class LocalQaPexels implements PexelsWallpaperRepository {
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) async => Result.success(const <PexelsWallpaper>[]);
   @override
   Future<Result<PexelsWallpaper?>> fetchById(String id) async =>
@@ -118,6 +119,7 @@ class LocalQaWallhaven implements WallhavenWallpaperRepository {
     String? minResolution,
     String? sorting,
     String? colors,
+    bool preferFreshCache = false,
   }) async => Result.success(<WallhavenWallpaper>[
     // A colour search gets the colour fixtures that `tool/photo_search_qa.cjs` serves. Other feeds stay empty.
     if (colors != null && refresh)
@@ -134,7 +136,7 @@ class LocalQaWallhaven implements WallhavenWallpaperRepository {
         ),
   ]);
   @override
-  Future<Result<List<WallhavenWallpaper>>> fetchToplist({int page = 1}) async =>
+  Future<Result<List<WallhavenWallpaper>>> fetchToplist({int page = 1, bool forceRefresh = false}) async =>
       Result.success(const <WallhavenWallpaper>[]);
   @override
   Future<Result<WallhavenWallpaper?>> fetchById(String id) async =>

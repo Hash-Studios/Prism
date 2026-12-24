@@ -260,42 +260,172 @@ void main() {
       await voting;
     });
 
-    test('ignores another tap while a request vote is pending', () async {
-      final Completer<int> server = Completer<int>();
+    test('coalesces rapid vote then unvote while first vote is in flight', () async {
+      final Completer<int> firstRpc = Completer<int>();
+      final Completer<int> secondRpc = Completer<int>();
       when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
-      when(() => repository.setVote('r1', vote: true)).thenAnswer((_) => server.future);
+      when(() => repository.setVote('r1', vote: true)).thenAnswer((_) => firstRpc.future);
+      when(() => repository.setVote('r1', vote: false)).thenAnswer((_) => secondRpc.future);
       final WallRequestsCubit cubit = WallRequestsCubit(repository);
       addTearDown(cubit.close);
       await cubit.load(WallRequestTab.top);
 
       final Future<void> vote = cubit.toggleVote(_request(), WallRequestTab.top);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voted, isTrue);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voteCount, 4);
+
       await cubit.toggleVote(_request(voted: true, voteCount: 4), WallRequestTab.top);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voted, isFalse);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voteCount, 3);
+
+      firstRpc.complete(4);
+      await Future<void>.delayed(Duration.zero);
+      // UI stays at the latest unvoted intent while the follow-up unvote RPC runs.
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voted, isFalse);
+      secondRpc.complete(3);
+      await vote;
+
+      verify(() => repository.setVote('r1', vote: true)).called(1);
+      verify(() => repository.setVote('r1', vote: false)).called(1);
+      final WallRequest row = _row(cubit.state, WallRequestTab.top, 'r1');
+      expect(row.voted, isFalse);
+      expect(row.voteCount, 3);
+    });
+
+    test('coalesces rapid vote -> unvote -> vote into a single RPC', () async {
+      final Completer<int> firstRpc = Completer<int>();
+      when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
+      when(() => repository.setVote('r1', vote: true)).thenAnswer((_) => firstRpc.future);
+      final WallRequestsCubit cubit = WallRequestsCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load(WallRequestTab.top);
+
+      final Future<void> vote = cubit.toggleVote(_request(), WallRequestTab.top);
+      await cubit.toggleVote(_request(), WallRequestTab.top);
+      await cubit.toggleVote(_request(), WallRequestTab.top);
+
+      firstRpc.complete(4);
+      await vote;
 
       verify(() => repository.setVote('r1', vote: true)).called(1);
       verifyNever(() => repository.setVote('r1', vote: false));
-      server.complete(4);
-      await vote;
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voted, isTrue);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').voteCount, 4);
+    });
+
+    test(
+      'skips redundant second emit when server count matches optimistic count and preserves untouched tabs',
+      () async {
+        when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
+        when(() => repository.list(WallRequestTab.newest)).thenAnswer((_) async => <WallRequest>[_request(id: 'r2')]);
+        when(() => repository.setVote('r1', vote: true)).thenAnswer((_) async => 4);
+        final WallRequestsCubit cubit = WallRequestsCubit(repository);
+        addTearDown(cubit.close);
+        await cubit.load(WallRequestTab.top);
+        await cubit.load(WallRequestTab.newest);
+        final WallRequestsTabState newestBefore = cubit.state.tab(WallRequestTab.newest);
+        final List<WallRequestsState> emitted = <WallRequestsState>[];
+        final StreamSubscription<WallRequestsState> sub = cubit.stream.listen(emitted.add);
+        addTearDown(sub.cancel);
+
+        await cubit.toggleVote(_request(), WallRequestTab.top);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(emitted, hasLength(1), reason: 'server count == optimistic count must not emit twice');
+        expect(
+          identical(cubit.state.tab(WallRequestTab.newest), newestBefore),
+          isTrue,
+          reason: 'untouched tab must retain exact object identity',
+        );
+      },
+    );
+  });
+
+  group('insertOrUpdate', () {
+    test('inserts a newly created request into loaded Top and New without refetching', () async {
+      when(
+        () => repository.list(WallRequestTab.top),
+      ).thenAnswer((_) async => <WallRequest>[_request(id: 'high', voteCount: 10), _request(id: 'low', voteCount: 1)]);
+      when(() => repository.list(WallRequestTab.newest)).thenAnswer((_) async => <WallRequest>[_request(id: 'old')]);
+      final WallRequestsCubit cubit = WallRequestsCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load(WallRequestTab.top);
+      await cubit.load(WallRequestTab.newest);
+
+      cubit.insertOrUpdate(_request(id: 'created', voteCount: 5, mine: true));
+
+      expect(_ids(cubit.state, WallRequestTab.newest), <String>['created', 'old']);
+      expect(_ids(cubit.state, WallRequestTab.top), <String>['high', 'created', 'low']);
+      verify(() => repository.list(WallRequestTab.top)).called(1);
+      verify(() => repository.list(WallRequestTab.newest)).called(1);
+    });
+
+    test('patches an existing request in place when upvoting a duplicate', () async {
+      when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
+      final WallRequestsCubit cubit = WallRequestsCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load(WallRequestTab.top);
+
+      cubit.insertOrUpdate(_request(voted: true, voteCount: 4));
+
       final WallRequest row = _row(cubit.state, WallRequestTab.top, 'r1');
       expect(row.voted, isTrue);
       expect(row.voteCount, 4);
+      expect(_ids(cubit.state, WallRequestTab.top), <String>['r1']);
     });
   });
 
   group('setHidden', () {
-    test('marks the request hidden after the server accepts', () async {
+    test('flips hidden at 0ms optimistically and keeps it when server accepts', () async {
+      final Completer<void> server = Completer<void>();
       when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
-      when(() => repository.setHidden('r1', hidden: true)).thenAnswer((_) async {});
+      when(() => repository.setHidden('r1', hidden: true)).thenAnswer((_) => server.future);
+      final WallRequestsCubit cubit = WallRequestsCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load(WallRequestTab.top);
+
+      final Future<void> hide = cubit.setHidden(_request(), hidden: true);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isTrue, reason: 'must flip at 0ms before server');
+
+      server.complete();
+      await hide;
+
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isTrue);
+      expect(cubit.state.error, isNull);
+    });
+
+    test('rolls back hidden and emits error when server rejects', () async {
+      when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
+      when(
+        () => repository.setHidden('r1', hidden: true),
+      ).thenThrow(const WallRequestException(WallRequestError.closed));
       final WallRequestsCubit cubit = WallRequestsCubit(repository);
       addTearDown(cubit.close);
       await cubit.load(WallRequestTab.top);
 
       await cubit.setHidden(_request(), hidden: true);
 
-      expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isTrue);
-      expect(cubit.state.error, isNull);
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isFalse);
+      expect(cubit.state.error, WallRequestError.closed);
     });
 
-    test('a refresh started before a hide cannot overwrite its successful result', () async {
+    test('ignores duplicate setHidden calls for the same id while in flight', () async {
+      final Completer<void> server = Completer<void>();
+      when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
+      when(() => repository.setHidden('r1', hidden: true)).thenAnswer((_) => server.future);
+      final WallRequestsCubit cubit = WallRequestsCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load(WallRequestTab.top);
+
+      final Future<void> first = cubit.setHidden(_request(), hidden: true);
+      await cubit.setHidden(_request(), hidden: true);
+      server.complete();
+      await first;
+
+      verify(() => repository.setHidden('r1', hidden: true)).called(1);
+    });
+
+    test('a refresh started before a hide cannot overwrite its optimistic result', () async {
       final Completer<List<WallRequest>> refresh = Completer<List<WallRequest>>();
       final Completer<void> hidden = Completer<void>();
       when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
@@ -307,32 +437,33 @@ void main() {
       when(() => repository.list(WallRequestTab.top)).thenAnswer((_) => refresh.future);
       final Future<void> refreshing = cubit.load(WallRequestTab.top);
       final Future<void> hiding = cubit.setHidden(_request(), hidden: true);
-      hidden.complete();
-      await hiding;
       refresh.complete(<WallRequest>[_request()]);
       await refreshing;
+      expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isTrue);
+      hidden.complete();
+      await hiding;
 
       expect(_row(cubit.state, WallRequestTab.top, 'r1').hidden, isTrue);
     });
 
-    test('a delayed hide response does not restore stale vote fields', () async {
-      final Completer<void> hidden = Completer<void>();
+    test('a delayed vote response does not clobber a concurrent optimistic hide', () async {
+      final Completer<int> voteServer = Completer<int>();
       when(() => repository.list(WallRequestTab.top)).thenAnswer((_) async => <WallRequest>[_request()]);
-      when(() => repository.setHidden('r1', hidden: true)).thenAnswer((_) => hidden.future);
-      when(() => repository.setVote('r1', vote: true)).thenAnswer((_) async => 4);
+      when(() => repository.setVote('r1', vote: true)).thenAnswer((_) => voteServer.future);
+      when(() => repository.setHidden('r1', hidden: true)).thenAnswer((_) async {});
       final WallRequestsCubit cubit = WallRequestsCubit(repository);
       addTearDown(cubit.close);
       await cubit.load(WallRequestTab.top);
 
-      final Future<void> hide = cubit.setHidden(_request(), hidden: true);
-      await cubit.toggleVote(_request(), WallRequestTab.top);
-      hidden.complete();
-      await hide;
+      final Future<void> vote = cubit.toggleVote(_request(), WallRequestTab.top);
+      await cubit.setHidden(_request(), hidden: true);
+      voteServer.complete(9);
+      await vote;
 
       final WallRequest row = _row(cubit.state, WallRequestTab.top, 'r1');
       expect(row.hidden, isTrue);
       expect(row.voted, isTrue);
-      expect(row.voteCount, 4);
+      expect(row.voteCount, 9);
     });
   });
 }

@@ -58,10 +58,12 @@ Future<_Decoded> _render(
   int width = 20,
   int height = 40,
   Color fill = _green,
-}) async => _decode(await renderPlacementPng(source, placement, width: width, height: height, fillColor: fill));
+}) async => _decode(
+  (await renderPlacement(source, placement, width: width, height: height, fillColor: fill, lossless: true)).bytes,
+);
 
 void main() {
-  testWidgets('the PNG has exactly the requested size', (tester) async {
+  testWidgets('the output has exactly the requested size', (tester) async {
     await tester.runAsync(() async {
       final ui.Image source = await _solid(40, 80, _red);
       final _Decoded out = await _render(source, const WallpaperPlacement(), width: 27, height: 53);

@@ -1,5 +1,30 @@
 ## Changelog
 
+### v3.40.0
+- Setting a wallpaper on both screens at once is more reliable
+- Security and stability fixes
+
+### v3.39.0
+- Clearer wording when Prism asks for tracking permission on iPhone
+- Security and stability fixes
+
+### v3.38.0
+- Groundwork for new features that arrive in the next weeks
+- Security and stability fixes
+
+### v3.37.0
+- New wallpaper uploads get reviewed and approved faster
+- Security and stability fixes
+
+### v3.36.1
+- Prism opens faster, and a wallpaper opens the moment you tap it
+- Favourites, folders, follows and settings now change the moment you tap
+- Wallpapers load faster and use less data
+- Feeds and grids scroll more smoothly
+- Prism notices when your connection changes and catches up on its own
+- You can now buy Prism Coins in packs
+- Security and stability fixes
+
 ### v3.36.0
 - On iPhone and iPad, Prism asks about tracking a moment after the app opens, not during setup
 - Ads use no ad identifier until you tap Allow on iPhone and iPad

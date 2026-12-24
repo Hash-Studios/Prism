@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/analytics_enums.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
@@ -24,6 +25,7 @@ Future<WallRequest?> showWallRequestSheet(
   unawaited(analytics.track(WallRequestSheetOpenedEvent(source: source)));
   return showPrismSheet<WallRequest>(
     context,
+    routeName: 'wall_request_sheet',
     // Search and Home have their own navigators under the floating nav bar; the root one puts the sheet above it.
     useRootNavigator: true,
     dismissKeyboardOnDrag: true,
@@ -52,9 +54,33 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     text: widget.initialText.trim().characters.take(wallRequestMaxLength).toString(),
   );
   final List<String> _tags = <String>[];
+  WallRequestSheetDuplicate? _lastDuplicate;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _completed = false;
+  String? _trackedDuplicateId;
+
+  @override
+  void initState() {
+    super.initState();
+    _dwell
+      ..attach()
+      ..start();
+  }
 
   @override
   void dispose() {
+    if (!_completed) {
+      unawaited(
+        analytics.track(
+          WallRequestsActionEvent(
+            action: 'sheet_dismissed',
+            detail: _lastDuplicate != null ? 'after_duplicate' : widget.source.wireValue,
+            durationMs: _dwell.finish(),
+          ),
+        ),
+      );
+    }
+    _dwell.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -76,7 +102,21 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     if (!app_state.prismUser.loggedIn) return _signedOut(context);
     return BlocListener<WallRequestSheetCubit, WallRequestSheetState>(
       listener: (BuildContext context, WallRequestSheetState state) {
+        if (state is WallRequestSheetDuplicate && _trackedDuplicateId != state.request.id) {
+          _trackedDuplicateId = state.request.id;
+          unawaited(
+            analytics.track(
+              WallRequestsActionEvent(
+                action: 'duplicate_shown',
+                requestId: state.request.id,
+                detail: state.exact ? 'exact' : 'similar',
+              ),
+            ),
+          );
+          return;
+        }
         if (state is! WallRequestSheetDone) return;
+        _completed = true;
         final AppLocalizations l10n = context.l10n;
         showGlintToast(context);
         toasts.success(state.upvoted ? l10n.wallRequestUpvoted : l10n.wallRequestCreated);
@@ -84,7 +124,21 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
       },
       child: BlocBuilder<WallRequestSheetCubit, WallRequestSheetState>(
         builder: (BuildContext context, WallRequestSheetState state) {
-          final bool duplicate = state is WallRequestSheetDuplicate;
+          if (state is WallRequestSheetDuplicate) {
+            _lastDuplicate = state;
+          } else if (state is WallRequestSheetEditing) {
+            _lastDuplicate = null;
+          }
+          final WallRequestSheetDuplicate? duplicateState = switch (state) {
+            WallRequestSheetDuplicate() => state,
+            WallRequestSheetBusy(:final WallRequestSheetDuplicate? duplicate) => duplicate,
+            WallRequestSheetDone(:final WallRequest request, upvoted: true) => WallRequestSheetDuplicate(
+              request,
+              exact: _lastDuplicate?.exact ?? true,
+            ),
+            _ => null,
+          };
+          final bool showDuplicate = duplicateState != null;
           return AnimatedSwitcher(
             duration: context.motion(PrismDurations.base),
             switchInCurve: PrismCurves.enter,
@@ -94,7 +148,7 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
               child: ScaleTransition(scale: Tween<double>(begin: 0.95, end: 1).animate(animation), child: child),
             ),
             child: KeyedSubtree(
-              key: ValueKey<bool>(duplicate),
+              key: ValueKey<bool>(showDuplicate),
               child: switch (state) {
                 WallRequestSheetDuplicate(
                   :final WallRequest request,
@@ -102,6 +156,20 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
                   :final WallRequestError? error,
                 ) =>
                   _duplicate(context, request, exact: exact, error: error),
+                WallRequestSheetBusy(duplicate: final WallRequestSheetDuplicate dup) => _duplicate(
+                  context,
+                  dup.request,
+                  exact: dup.exact,
+                  error: null,
+                  busy: true,
+                ),
+                WallRequestSheetDone(:final WallRequest request, upvoted: true) => _duplicate(
+                  context,
+                  request,
+                  exact: _lastDuplicate?.exact ?? true,
+                  error: null,
+                  busy: true,
+                ),
                 WallRequestSheetEditing(:final WallRequestError? error) => _form(context, error: error, busy: false),
                 WallRequestSheetBusy() || WallRequestSheetDone() => _form(context, error: null, busy: true),
               },
@@ -188,16 +256,17 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
     WallRequest request, {
     required bool exact,
     required WallRequestError? error,
+    bool busy = false,
   }) {
     final AppLocalizations l10n = context.l10n;
     final WallRequestSheetCubit cubit = context.read<WallRequestSheetCubit>();
-    final bool canUpvote = request.canVote && !request.voted;
+    final bool canUpvote = busy || (request.canVote && !request.voted);
     final String title = request.mine
         ? l10n.wallRequestDuplicateMine
-        : request.voted
+        : !busy && request.voted
         ? l10n.wallRequestDuplicateVoted
         : l10n.wallRequestDuplicateTitle;
-    final bool showBody = !request.mine && !request.voted;
+    final bool showBody = !request.mine && (busy || !request.voted);
     final ColorScheme cs = Theme.of(context).colorScheme;
     return PrismSheetBody(
       title: title,
@@ -207,20 +276,26 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
           PrismButton(
             label: l10n.wallRequestUpvoteInstead,
             expand: true,
-            onPressed: () => unawaited(cubit.upvoteInstead()),
+            loading: busy,
+            onPressed: busy ? null : () => unawaited(cubit.upvoteInstead()),
           ),
         if (!exact && !request.mine)
           PrismButton(
             label: l10n.wallRequestCreateAnyway,
             expand: true,
             variant: PrismButtonVariant.tonal,
-            onPressed: () => _submit(cubit, force: true),
+            onPressed: busy ? null : () => _submit(cubit, force: true),
           ),
         PrismButton(
           label: l10n.wallRequestEditText,
           expand: true,
           variant: PrismButtonVariant.ghost,
-          onPressed: cubit.edit,
+          onPressed: busy
+              ? null
+              : () {
+                  unawaited(analytics.track(WallRequestsActionEvent(action: 'edit_text', requestId: request.id)));
+                  cubit.edit();
+                },
         ),
       ],
       child: Column(

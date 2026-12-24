@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
@@ -49,7 +53,10 @@ class RewardsSpendSection extends StatelessWidget {
         label: context.l10n.economyAiWallpaper,
         price: context.l10n.economyPriceFrom(aiFrom),
         spokenPrice: context.l10n.economyPriceFromCoins(aiFrom),
-        onTap: () => context.router.root.push(AiTabRoute()),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'ai_wallpaper')));
+          context.router.root.push(AiTabRoute());
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(1),
@@ -57,7 +64,10 @@ class RewardsSpendSection extends StatelessWidget {
         label: context.l10n.economyDrops,
         price: context.l10n.economyPriceCoinsPerWall(dropWall),
         spokenPrice: context.l10n.economyPriceCoinsPerWallSemantics(dropWall),
-        onTap: () => context.router.root.push(const DropsRoute()),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'drops')));
+          context.router.root.push(const DropsRoute());
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(2),
@@ -65,7 +75,10 @@ class RewardsSpendSection extends StatelessWidget {
         label: context.l10n.economyShopTitle,
         price: context.l10n.economyPriceFrom(shopFrom),
         spokenPrice: context.l10n.economyPriceFromCoins(shopFrom),
-        onTap: () => context.router.root.push(const ShopRoute()),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'shop')));
+          context.router.root.push(const ShopRoute());
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(3),
@@ -73,8 +86,10 @@ class RewardsSpendSection extends StatelessWidget {
         label: context.l10n.economyPremiumCollection,
         price: context.l10n.economyPriceForHours(CoinPolicy.premiumPreview24h, 24),
         spokenPrice: context.l10n.economyPriceCoinsForHours(CoinPolicy.premiumPreview24h, 24),
-        onTap: () =>
-            context.router.root.navigate(const DashboardRoute(children: <PageRouteInfo>[CollectionTabRoute()])),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'premium_collection')));
+          context.router.root.navigate(const DashboardRoute(children: <PageRouteInfo>[CollectionTabRoute()]));
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(4),
@@ -83,7 +98,10 @@ class RewardsSpendSection extends StatelessWidget {
         price: '${CoinPolicy.boostWall}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.boostWall),
         caption: boostInfo,
-        onTap: () => _showInfo(context, title: context.l10n.economyBoost, body: boostInfo, showPro: false),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'boost')));
+          _showInfo(context, title: context.l10n.economyBoost, body: boostInfo, showPro: false);
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(5),
@@ -92,7 +110,10 @@ class RewardsSpendSection extends StatelessWidget {
         price: '${CoinPolicy.giftPremiumPass}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.giftPremiumPass),
         caption: giftInfo,
-        onTap: () => _showInfo(context, title: context.l10n.economyGiftPass, body: giftInfo, showPro: false),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'gift_pass')));
+          _showInfo(context, title: context.l10n.economyGiftPass, body: giftInfo, showPro: false);
+        },
       ),
       _SpendTile(
         art: rewardsCoverAsset(6),
@@ -100,7 +121,12 @@ class RewardsSpendSection extends StatelessWidget {
         label: context.l10n.economyStreakFreeze,
         price: '${CoinPolicy.streakFreezeCost}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.streakFreezeCost),
-        onTap: onStreakFreeze,
+        onTap: onStreakFreeze == null
+            ? null
+            : () {
+                unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'streak_freeze')));
+                onStreakFreeze!();
+              },
         haptic: false,
       ),
       _SpendTile(
@@ -115,7 +141,10 @@ class RewardsSpendSection extends StatelessWidget {
           graceNote ?? '',
         ),
         caption: downloadsInfo,
-        onTap: () => _showInfo(context, title: context.l10n.economyDownloads, body: downloadsInfo),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend', cta: 'downloads')));
+          _showInfo(context, title: context.l10n.economyDownloads, body: downloadsInfo);
+        },
       ),
     ];
     return Column(
@@ -145,6 +174,7 @@ class RewardsSpendSection extends StatelessWidget {
   static void _showInfo(BuildContext context, {required String title, required String body, bool showPro = true}) {
     showPrismSheet<void>(
       context,
+      routeName: 'rewards_spend_info_sheet',
       builder: (sheetContext) => PrismSheetBody(
         title: title,
         message: body,
@@ -154,6 +184,7 @@ class RewardsSpendSection extends StatelessWidget {
               label: sheetContext.l10n.economySeePro,
               expand: true,
               onPressed: () {
+                unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'spend_info', cta: 'see_pro')));
                 Navigator.of(sheetContext).pop();
                 PaywallOrchestrator.instance.presentOrRequireSignIn(
                   context,

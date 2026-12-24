@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_auth.dart';
 import 'package:Prism/auth/post_sign_in.dart';
+import 'package:Prism/core/analytics/analytics_route_observer.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
@@ -15,15 +19,39 @@ import 'package:flutter/material.dart';
 
 /// Opens the sign-in sheet. [func] runs after a successful sign-in. Completes with true after [func] ran, and with
 /// false when the user leaves the sheet or sign-in does not finish.
-Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
+Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String? triggerSource}) {
   final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
   final AppLocalizations l10n = context.l10n;
   final Completer<bool> signedIn = Completer<bool>();
+  final String normalizedTrigger = triggerSource?.trim() ?? '';
+  final String resolvedSource = normalizedTrigger.isNotEmpty
+      ? normalizedTrigger
+      : (AnalyticsRouteObserver.activeScreenName ?? 'unknown');
+  final LifecycleDwellSession dwell = LifecycleDwellSession()
+    ..attach()
+    ..start();
   bool loaderVisible = false;
   bool started = false;
+  AuthMethodValue? chosenMethod;
 
-  void finish(bool value) {
-    if (!signedIn.isCompleted) signedIn.complete(value);
+  unawaited(analytics.track(SignInPromptShownEvent(triggerSource: resolvedSource)));
+
+  void finish(bool value, SignInPromptResultValue result) {
+    if (!signedIn.isCompleted) {
+      final int durationMs = dwell.finish();
+      dwell.dispose();
+      unawaited(
+        analytics.track(
+          SignInPromptResultEvent(
+            triggerSource: resolvedSource,
+            result: result,
+            authMethod: chosenMethod,
+            durationMs: durationMs,
+          ),
+        ),
+      );
+      signedIn.complete(value);
+    }
   }
 
   void closeLoaderIfVisible() {
@@ -34,12 +62,18 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
     loaderVisible = false;
   }
 
-  void runSignIn(Future<SignInOutcome> Function() signIn, {String Function(Object)? errorMessage}) {
+  void runSignIn(
+    Future<SignInOutcome> Function() signIn, {
+    required AuthMethodValue method,
+    String Function(Object)? errorMessage,
+  }) {
     started = true;
+    chosenMethod = method;
     navigator.pop();
     loaderVisible = true;
     showPrismSheet<void>(
       navigator.context,
+      routeName: 'sign_in_loading_sheet',
       useRootNavigator: true,
       detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
       barrierDismissible: false,
@@ -59,22 +93,22 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
     signIn()
         .then((outcome) {
           if (!navigator.mounted) {
-            finish(false);
+            finish(false, SignInPromptResultValue.cancelled);
             return;
           }
           closeLoaderIfVisible();
           if (outcome == SignInOutcome.cancelled) {
-            finish(false);
+            finish(false, SignInPromptResultValue.cancelled);
             return;
           }
           PrismHaptics.success();
           app_state.prismUser.loggedIn = true;
           app_state.persistPrismUser();
           func();
-          finish(true);
+          finish(true, SignInPromptResultValue.signedIn);
         })
         .catchError((Object e) {
-          finish(false);
+          finish(false, SignInPromptResultValue.failed);
           if (!navigator.mounted) {
             return;
           }
@@ -86,6 +120,7 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
 
   showPrismSheet<void>(
     context,
+    routeName: 'sign_in_sheet',
     useRootNavigator: true,
     builder: (_) => PrismSheetBody(
       mood: GlintMood.happy,
@@ -94,7 +129,10 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
       message: l10n.coreSignInPopupBody,
       actions: <Widget>[
         if (Platform.isIOS || Platform.isMacOS)
-          _AppleButton(l10n: l10n, onPressed: () => runSignIn(globalAppleAuth.signInWithApple)),
+          _AppleButton(
+            l10n: l10n,
+            onPressed: () => runSignIn(globalAppleAuth.signInWithApple, method: AuthMethodValue.apple),
+          ),
         PrismButton(
           label: l10n.coreContinueWithGoogle,
           icon: JamIcons.google,
@@ -102,6 +140,7 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
           expand: true,
           onPressed: () => runSignIn(
             globalGoogleAuth.signInWithGoogle,
+            method: AuthMethodValue.google,
             errorMessage: (error) => googleSignInErrorMessage(error, l10n),
           ),
         ),
@@ -113,9 +152,14 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func) {
         ),
       ],
     ),
-  ).then((_) {
-    if (!started) finish(false);
-  });
+  ).then(
+    (_) {
+      if (!started) finish(false, SignInPromptResultValue.dismissed);
+    },
+    onError: (Object _) {
+      if (!started) finish(false, SignInPromptResultValue.dismissed);
+    },
+  );
   return signedIn.future;
 }
 

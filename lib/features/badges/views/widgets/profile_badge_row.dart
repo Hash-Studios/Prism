@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/badges/domain/badge_catalog.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -15,8 +19,10 @@ class ProfileBadgeRow extends StatelessWidget {
   final Widget? leading;
 
   void _showAll(BuildContext context, List<BadgeInfo> badges) {
+    unawaited(analytics.track(BadgeActionEvent(action: 'profile_badges_opened', earnedCount: badges.length)));
     showPrismSheet<void>(
       context,
+      routeName: 'profile_badges_sheet',
       builder: (BuildContext sheetContext) => PrismSheetBody(
         title: sheetContext.l10n.economyBadges,
         child: PrismGroup(

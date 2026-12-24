@@ -271,7 +271,14 @@ void main() {
         NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'wall', 'report_id': 'r1'}),
         PushKindValue.moderation,
       );
-      expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'announcement'}), isNull);
+      expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'announcement'}), PushKindValue.general);
+      for (final String featureRoute in <String>['home', 'ai', 'rewards', 'creator_stats', 'wrapped', 'challenge']) {
+        expect(
+          NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': featureRoute}),
+          PushKindValue.feature,
+          reason: featureRoute,
+        );
+      }
       expect(NotificationRouteMapper.pushKindFor(<String, dynamic>{}), isNull);
       expect(
         NotificationRouteMapper.pushKindFor(<String, dynamic>{'route': 'home', 'push_kind': 'win_back'}),
@@ -356,6 +363,13 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(measuredTaps, <(String, bool)>[('wotd', true)]);
+
+        // The scoreboard function rejects these kinds, and a rejected kind blocks the reports queued with it.
+        mapper
+          ..trackPushOpened(<String, dynamic>{'route': 'home'})
+          ..trackPushOpened(<String, dynamic>{'route': 'announcement'});
+        await Future<void>.delayed(Duration.zero);
+        expect(measuredTaps, hasLength(1));
       } finally {
         NotificationRouteMapper.onMeasuredTap = null;
       }

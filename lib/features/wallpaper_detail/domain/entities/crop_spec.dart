@@ -134,6 +134,9 @@ class CropSpec {
   /// The smallest side the frame may have: a tenth of the image's short side, and at least one pixel.
   int get minSide => math.max(1, (math.min(sourceWidth, sourceHeight) / 10).round());
 
+  /// True when both keep the same area, however the user got there.
+  bool hasSameOutput(CropSpec other) => quarterTurns == other.quarterTurns && rect == other.rect;
+
   /// True when the export would be the source as it is.
   bool get isIdentity =>
       quarterTurns == 0 && rect.left == 0 && rect.top == 0 && rect.width == sourceWidth && rect.height == sourceHeight;

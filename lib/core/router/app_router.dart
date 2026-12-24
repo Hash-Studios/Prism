@@ -34,6 +34,7 @@ import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
 import 'package:Prism/features/drops/views/pages/drop_detail_page.dart';
 import 'package:Prism/features/drops/views/pages/drop_preview_page.dart';
 import 'package:Prism/features/drops/views/pages/drops_page.dart';
+import 'package:Prism/features/place/views/place_page.dart';
 import 'package:Prism/features/editors_choice/views/pages/editors_choice_screen.dart';
 import 'package:Prism/features/favourite_walls/views/pages/favourite_wall_screen.dart';
 import 'package:Prism/features/folders/views/pages/folder_invite_screen.dart';
@@ -273,6 +274,7 @@ class AppRouter extends RootStackRouter {
     ),
     AutoRoute(path: '/leaderboard', page: LeaderboardRoute.page),
     AutoRoute(path: '/draw', page: DrawRoute.page),
+    AutoRoute(path: '/place', page: PlaceRoute.page),
     RedirectRoute(path: '/streak', redirectTo: '/rewards'),
     AutoRoute(path: '/not-found', page: NotFoundRoute.page),
     RedirectRoute(path: '*', redirectTo: '/not-found'),

@@ -1,3 +1,5 @@
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -11,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import '../../support/fake_app_analytics.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -84,6 +87,36 @@ void main() {
     expect(service.balanceNotifier.value, 50);
     expect(find.text('1 of 2'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a refused purchase is not also counted as a dismissal', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    // Drops what earlier tests buffered, or it would replay into this recorder.
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    backend.onCall = (_, _) async => <String, Object>{'success': false, 'changed': false, 'reason': 'nope'};
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: FreezeCard(onEarnCoins: _ignore)),
+      ),
+    );
+    await tester.tap(find.textContaining('Get one'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Buy'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(find.text('Buy a streak freeze for 50 coins?'), findsNothing);
+    expect(analytics.events.whereType<StreakFreezeActionEvent>().map((e) => e.action), <String>[
+      'sheet_opened',
+      'buy_attempt',
+      'failed',
+    ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('Rewards spend freeze entry keeps one tap while opening the purchase sheet', (tester) async {

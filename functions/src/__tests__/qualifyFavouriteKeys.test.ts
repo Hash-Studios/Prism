@@ -22,6 +22,8 @@ test("planFavouriteKey qualifies only raw Wallhaven and Pexels docs", () => {
   assert.equal(planFavouriteKey("AB1C", {id: "AB1C", provider: "Prism"}), "keep");
   assert.equal(planFavouriteKey("pexels_777", {id: "777", provider: "Pexels"}), "qualified");
   assert.equal(planFavouriteKey("alias", {id: "other", provider: "Pexels"}), "odd");
+  assert.equal(planFavouriteKey("pexels_", {id: "", provider: "Pexels"}), "odd");
+  assert.equal(planFavouriteKey("wallhaven_", {provider: "WallHaven"}), "odd");
 });
 
 test("the favourite key migration is a dry run by default and writes nothing", async (t) => {
@@ -31,8 +33,7 @@ test("the favourite key migration is a dry run by default and writes nothing", a
   const counts = await qualifyFavouriteKeys(db, {apply: false}, (line) => logs.push(line));
 
   assert.deepEqual(counts, {scanned: 6, rawKept: 1, alreadyQualified: 2, toMove: 2, collisions: 1, odd: 1, moved: 0,
-    failed: 0, bySource: {pexels: 1, wallhaven: 1}, samples: ["u1…/777 -> pexels_777 (key exists)",
-      "u1…/abc123 -> wallhaven_abc123"]});
+    failed: 0, bySource: {pexels: 1, wallhaven: 1}});
   assert.equal(JSON.stringify([...store.entries()]), before);
   assert.ok(logs.at(-1)?.startsWith("done scanned=6"));
 });
@@ -66,6 +67,20 @@ test("collision preserves source pin and favourite timestamps without overwritin
   assert.equal(store.has("usersv2/u1/images/777"), false);
 });
 
+test("collision does not copy null timestamps onto an existing key document", async (t) => {
+  const store = installFakeDb(t, {
+    "usersv2/u1/images/777": {id: "777", provider: "Pexels", pinnedAt: null, favouritedAt: null},
+    "usersv2/u1/images/pexels_777": {id: "777", provider: "Pexels", favouritedAt: "target-fav"},
+  });
+
+  await qualifyFavouriteKeys(db, {apply: true}, () => undefined);
+
+  assert.deepEqual(store.get("usersv2/u1/images/pexels_777"), {id: "777", provider: "Pexels",
+    favouritedAt: "target-fav"});
+  assert.equal("pinnedAt" in (store.get("usersv2/u1/images/pexels_777") ?? {}), false);
+  assert.equal(store.has("usersv2/u1/images/777"), false);
+});
+
 test("collision with a different logical favourite leaves the raw document untouched", async (t) => {
   const store = installFakeDb(t, {
     "usersv2/u1/images/777": {id: "777", provider: "Pexels", favouritedAt: "source-fav"},
@@ -92,4 +107,24 @@ test("transaction rechecks the raw document after a concurrent key update", asyn
 
   assert.deepEqual(store.get("usersv2/u1/images/777"), {id: "777", provider: "Prism", favouritedAt: "source-fav"});
   assert.equal(store.has("usersv2/u1/images/pexels_777"), false);
+});
+
+test("a stopped page can be rerun, including accounts before the old lower bound", async (t) => {
+  const store = installFakeDb(t, {
+    "usersv2/ a/images/1": {id: "1", provider: "pexels"},
+    "usersv2/u/images/2": {id: "2", provider: "pexels"},
+    "usersv2/u/images/3": {id: "3", provider: "pexels"},
+  });
+  const transaction = db.runTransaction.bind(db);
+  let calls = 0;
+  t.mock.method(db, "runTransaction", (callback: Parameters<typeof db.runTransaction>[0]) => {
+    if (++calls === 2) throw new Error("injected abort");
+    return transaction(callback);
+  });
+  await assert.rejects(qualifyFavouriteKeys(db, {apply: true}, () => undefined));
+  await qualifyFavouriteKeys(db, {apply: true}, () => undefined);
+  assert.deepEqual([...store.keys()].sort(), [
+    "usersv2/ a/images/pexels_1", "usersv2/u/images/pexels_2", "usersv2/u/images/pexels_3",
+  ]);
+  assert.equal((await qualifyFavouriteKeys(db, {apply: true}, () => undefined)).toMove, 0);
 });

@@ -40,8 +40,9 @@ async function setup(t: TestContext) {
   });
   let premium: () => Promise<string[]> = async () => ["premium"];
   t.mock.method(webCatalogDeps, "premium", async () => premium());
-  const cache = new Map<string, {bytes: Buffer; sha256: string}>();
+  const cache = new Map<string, {bytes: Buffer; sha256: string; contentType: string}>();
   const gets: string[] = [];
+  const getWithMetas: string[] = [];
   const heads: string[] = [];
   t.mock.method(R2Storage.prototype, "head", async (_bucket: string, object: string) => {
     heads.push(object);
@@ -58,13 +59,18 @@ async function setup(t: TestContext) {
     if (cached) return cached.bytes;
     throw new Error("R2 GET failed (404)");
   });
+  t.mock.method(R2Storage.prototype, "getWithMeta", async (_bucket: string, object: string) => {
+    getWithMetas.push(object);
+    const cached = cache.get(object);
+    return cached ? {bytes: cached.bytes, sha256: cached.sha256, contentType: cached.contentType} : null;
+  });
   t.mock.method(R2Storage.prototype, "put", async (_bucket: string, object: string, bytes: Buffer,
-    metadata: Record<string, string>) => {
-    cache.set(object, {bytes, sha256: metadata.sha256});
+    metadata: Record<string, string>, contentType = "image/jpeg") => {
+    cache.set(object, {bytes, sha256: metadata.sha256, contentType});
     return true;
   });
   return {store, baseWall, version: variant.v, originalObject, wideObject,
-    premium: (next: () => Promise<string[]>) => premium = next, cache, gets, heads};
+    premium: (next: () => Promise<string[]>) => premium = next, cache, gets, getWithMetas, heads};
 }
 
 test("desktop web renditions match each public size and never return the 2560px source", async (t) => {
@@ -85,10 +91,10 @@ test("desktop web renditions match each public size and never return the 2560px 
 });
 
 test("a cached desktop derivative is refused after a current premium or exclusivity gate, or version mismatch", async (t) => {
-  const {store, baseWall, version, premium, cache, gets} = await setup(t);
+  const {store, baseWall, version, premium, cache, getWithMetas} = await setup(t);
   await loadWallpaperPreview("W1", WALL_THUMB, "desktop", version);
   assert.ok(cache.size > 0, "the tested path must have a warm derivative cache");
-  const cacheReadsBefore = gets.filter((key) => key.startsWith("display-previews/")).length;
+  const cacheReadsBefore = getWithMetas.filter((key) => key.startsWith("display-previews/")).length;
 
   const gates: Array<[string, Doc, () => Promise<string[]>]> = [
     ["premium collection", {...baseWall, collections: ["premium"]}, async () => ["premium"]],
@@ -112,7 +118,59 @@ test("a cached desktop derivative is refused after a current premium or exclusiv
         return true;
       });
   }
-  assert.equal(gets.filter((key) => key.startsWith("display-previews/")).length, cacheReadsBefore);
+  assert.equal(getWithMetas.filter((key) => key.startsWith("display-previews/")).length, cacheReadsBefore);
+});
+
+test("desktop preview cache hits skip re-reading the desktop original and support WebP + 304", async (t) => {
+  const {version, originalObject, gets, getWithMetas} = await setup(t);
+  const first = await loadWallpaperPreview("W1", WALL_THUMB, "desktop", version);
+  assert.equal(gets.filter((key) => key === originalObject).length, 1);
+  const second = await loadWallpaperPreview("W1", WALL_THUMB, "desktop", version);
+  assert.deepEqual(second, first);
+  assert.equal(gets.filter((key) => key === originalObject).length, 1,
+    "desktop cache hit must not re-read the 2560px desktop original");
+  assert.equal(getWithMetas.length, 2);
+
+  // WebP negotiation via Accept header + 304 on If-None-Match
+  const headers: Record<string, string> = {};
+  let status = 200;
+  let type = "";
+  let body: Buffer | undefined;
+  const makeRes = () => ({
+    set(k: string, v: string) {
+      headers[k] = v;
+      return this;
+    },
+    status(s: number) {
+      status = s;
+      return this;
+    },
+    type(v: string) {
+      type = v;
+      return this;
+    },
+    send(v?: Buffer) {
+      body = v;
+      return this;
+    },
+  });
+  await wallpaperPreview({method: "GET", query: {id: "W1", thumb: WALL_THUMB, variant: "desktop", v: version},
+    headers: {accept: "image/webp"}} as unknown as Parameters<typeof wallpaperPreview>[0],
+  makeRes() as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(status, 200);
+  assert.equal(type, "image/webp");
+  assert.ok(Buffer.isBuffer(body));
+  assert.equal((await sharp(body).metadata()).format, "webp");
+  const etag = headers["ETag"];
+  assert.ok(etag);
+
+  status = 200;
+  body = undefined;
+  await wallpaperPreview({method: "GET", query: {id: "W1", thumb: WALL_THUMB, variant: "desktop", v: version},
+    headers: {"accept": "image/webp", "if-none-match": etag}} as unknown as Parameters<typeof wallpaperPreview>[0],
+  makeRes() as unknown as Parameters<typeof wallpaperPreview>[1]);
+  assert.equal(status, 304);
+  assert.equal(body, undefined);
 });
 
 test("invalid desktop preview query shapes fail before any R2 HEAD or GET", async (t) => {
@@ -121,6 +179,7 @@ test("invalid desktop preview query shapes fail before any R2 HEAD or GET", asyn
     {id: "W1", thumb: WALL_THUMB, variant: "unknown", v: version},
     {id: "W1", thumb: WALL_THUMB, variant: "desktop", v: "not-a-version"},
     {id: "W1", thumb: WALL_THUMB, variant: "desktop", v: version, extra: "value"},
+    {id: "W1", thumb: WALL_THUMB, variant: "desktop", v: version, w: "1170"},
   ]) {
     let status = 200;
     const response = {

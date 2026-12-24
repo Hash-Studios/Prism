@@ -153,6 +153,7 @@ export const reconcileSubscriptions = onSchedule(
     timeZone: "UTC",
     region: REGION,
     timeoutSeconds: 540,
+    cpu: "gcf_gen1",
     secrets: [revenueCatSecret],
   },
   async () => {

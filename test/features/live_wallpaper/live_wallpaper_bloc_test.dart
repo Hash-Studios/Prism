@@ -314,7 +314,7 @@ void main() {
       await bloc.close();
     });
 
-    test('reports a failed apply', () async {
+    test('reports a failed apply with its snake_case error_code and duration_ms', () async {
       repository.outcome = const LiveApplyOutcome.failed(LiveApplyFailure.setFailed);
       final LiveWallpaperBloc bloc = build(imageUrl: null)
         ..add(const LiveWallpaperEvent.started(isPro: false))
@@ -322,17 +322,27 @@ void main() {
       await settle();
 
       expect(applied(), <(String, String)>[('aurora', 'failed')]);
+      final LiveWallpaperAppliedEvent event = analytics.events.whereType<LiveWallpaperAppliedEvent>().single;
+      expect(event.errorCode, 'set_failed');
+      expect(event.durationMs, greaterThanOrEqualTo(0));
       await bloc.close();
     });
 
-    test('does not report a Pro style that was never applied', () async {
+    test('reports pro_required when attempting to apply a locked Pro style', () async {
       final LiveWallpaperBloc bloc = build(imageUrl: null)
         ..add(const LiveWallpaperEvent.started(isPro: false))
         ..add(const LiveWallpaperEvent.gradientSelected(GradientStyle.starfield))
         ..add(LiveWallpaperEvent.gradientApplied(palette: palette));
       await settle();
 
-      expect(applied(), isEmpty);
+      expect(applied(), <(String, String)>[('starfield', 'proRequired')]);
+      final LiveWallpaperAppliedEvent event = analytics.events.whereType<LiveWallpaperAppliedEvent>().single;
+      expect(event.errorCode, 'pro_required');
+      final LiveWallpaperStylePreviewedEvent previewed = analytics.events
+          .whereType<LiveWallpaperStylePreviewedEvent>()
+          .single;
+      expect(previewed.style, LiveWallpaperStyleValue.starfield);
+      expect(previewed.isLocked, isTrue);
       await bloc.close();
     });
   });

@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:Prism/core/persistence/data_sources/app_icons_local_data_source.dart';
 import 'package:Prism/core/persistence/store_adapters/lazy_file_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -12,9 +13,13 @@ class _FakePathProvider extends Fake with MockPlatformInterfaceMixin implements 
   _FakePathProvider(this.path);
 
   final String path;
+  int supportPathCalls = 0;
 
   @override
-  Future<String?> getApplicationSupportPath() async => path;
+  Future<String?> getApplicationSupportPath() async {
+    supportPathCalls++;
+    return path;
+  }
 }
 
 void main() {
@@ -82,5 +87,47 @@ void main() {
     await cache.flush();
 
     expect(jsonDecode(File('${dir.path}/pruned.json').readAsStringSync()), <String, Object?>{'keep': 2});
+  });
+
+  test('caches directory lookup across reads, writes, and clearAll', () async {
+    final provider = _FakePathProvider(dir.path);
+    PathProviderPlatform.instance = provider;
+    final cache = LazyFileCache('cached_dir');
+
+    await cache.set('a', 1);
+    await cache.flush();
+    await cache.set('b', 2);
+    await cache.flush();
+    expect(await cache.get('b'), 2);
+    await cache.clearAll();
+
+    expect(provider.supportPathCalls, 1);
+  });
+
+  test('clearAll deletes backing file directly without loading when unloaded', () async {
+    final File backing = File('${dir.path}/unloaded.json')..writeAsStringSync('{corrupt-not-json');
+    final File temp = File('${dir.path}/unloaded.json.tmp')..writeAsStringSync('temp');
+    final cache = LazyFileCache('unloaded');
+
+    await cache.clearAll();
+
+    expect(backing.existsSync(), isFalse);
+    expect(temp.existsSync(), isFalse);
+    expect(cache.writeCount, 0);
+    expect(await cache.get('anything'), isNull);
+
+    // Subsequent writes after clearAll persist normally.
+    await cache.set('fresh', 'ok');
+    await cache.flush();
+    expect(await LazyFileCache('unloaded').get('fresh'), 'ok');
+  });
+
+  test('AppIconsLocalDataSource.clear removes icons_cache.json directly without loading', () async {
+    final File iconsFile = File('${dir.path}/icons_cache.json')
+      ..writeAsStringSync(jsonEncode(<String, Object?>{'cache.icons.apps.payload': 'big'}));
+
+    await AppIconsLocalDataSource().clear();
+
+    expect(iconsFile.existsSync(), isFalse);
   });
 }

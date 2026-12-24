@@ -1,18 +1,34 @@
+// ignore_for_file: depend_on_referenced_packages
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
+import 'package:file/local.dart' as local_fs;
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockCacheManager extends Mock implements BaseCacheManager {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
+  late _MockCacheManager liveCache;
+
+  setUpAll(() => registerFallbackValue(const Stream<List<int>>.empty()));
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('prism_live_download_test_');
+    liveCache = _MockCacheManager();
+    when(() => liveCache.getFileFromCache(any())).thenAnswer((_) async => null);
+    when(
+      () => liveCache.putFileStream(any(), any(), fileExtension: any(named: 'fileExtension')),
+    ).thenAnswer((_) async => const local_fs.LocalFileSystem().file('${directory.path}/saved.mp4'));
+    PrismLiveVideoCache.testOverride = liveCache;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (call) async => directory.path,
@@ -20,6 +36,7 @@ void main() {
   });
 
   tearDown(() async {
+    PrismLiveVideoCache.testOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       null,
@@ -137,6 +154,44 @@ void main() {
       expect(await files.first.readAsBytes(), <int>[1, 2, 3, 4]);
       await downloadLiveVideo('https://cdn.example.com/shared.mp4');
       expect(requests, 1);
+    }, () => client);
+  });
+
+  test('a finished download is saved to the shared live video cache for playback', () async {
+    const String url = 'https://cdn.example.com/videos/saved.mp4';
+    final MockClient client = MockClient((_) async => http.Response('video-bytes', 200));
+
+    await http.runWithClient(() => downloadLiveVideo(url), () => client);
+    await pumpEventQueue();
+
+    verify(() => liveCache.putFileStream(url, any(), fileExtension: 'mp4')).called(1);
+  });
+
+  test('reuses a verified video already cached by PrismLiveVideoCache without any HTTP request', () async {
+    const String url = 'https://cdn.example.com/cached-preview.mp4';
+    final File cachedFile = File('${directory.path}/cached-preview.mp4')..writeAsBytesSync(<int>[0, 1, 2, 3, 4]);
+    final _MockCacheManager cache = _MockCacheManager();
+    when(() => cache.getFileFromCache(url)).thenAnswer(
+      (_) async => FileInfo(
+        const local_fs.LocalFileSystem().file(cachedFile.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 3)),
+        url,
+      ),
+    );
+    PrismLiveVideoCache.testOverride = cache;
+
+    int requests = 0;
+    final MockClient client = MockClient((_) async {
+      requests++;
+      return http.Response('should-not-download', 200);
+    });
+
+    await http.runWithClient(() async {
+      final File resolved = await downloadLiveVideo(url);
+      expect(resolved.path, cachedFile.path);
+      expect(await resolved.readAsBytes(), <int>[0, 1, 2, 3, 4]);
+      expect(requests, 0);
     }, () => client);
   });
 }

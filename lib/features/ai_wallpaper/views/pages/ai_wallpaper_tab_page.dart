@@ -5,7 +5,9 @@ import 'dart:math';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -176,6 +178,24 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   bool _applying = false;
   bool _confirmingFollowUp = false;
   final Set<String> _unconfirmedSubmissionIds = <String>{};
+  late final LifecycleDwellSession _studioDwell = LifecycleDwellSession(onLifecycle: _onDwellLifecycle);
+  bool _studioVisible = true;
+  bool _appResumed = true;
+  int _generationsStarted = 0;
+  int _generationsApplied = 0;
+
+  void _onDwellLifecycle(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _syncStudioDwell();
+  }
+
+  void _syncStudioDwell() {
+    if (_studioVisible && _appResumed) {
+      _studioDwell.resume();
+    } else {
+      _studioDwell.pause();
+    }
+  }
 
   static const int _maxPromptChars = 160;
   static const int _maxVariationChars = 160;
@@ -183,6 +203,21 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   @override
   void initState() {
     super.initState();
+    _studioDwell
+      ..attach()
+      ..start();
+    unawaited(
+      analytics.track(
+        AiStudioActionEvent(
+          action: 'studio_viewed',
+          detail: widget.remixSeed != null
+              ? 'remix'
+              : widget.challengeSeed != null
+              ? 'challenge'
+              : 'direct',
+        ),
+      ),
+    );
     _promptController.addListener(_onPromptChanged);
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionSubscription = getIt<SessionRepository>().watchCurrentUser().listen((_) => _syncOwnerAndReload());
@@ -229,6 +264,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final bool isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final bool tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _studioVisible = isCurrent && tickerEnabled;
+    _syncStudioDwell();
     final AppLocalizations messages = context.l10n;
     final bool localeChanged = _promptMessages?.localeName != messages.localeName;
     _promptMessages = messages;
@@ -242,6 +281,17 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
   @override
   void dispose() {
+    final int durationMs = _studioDwell.finish();
+    _studioDwell.dispose();
+    unawaited(
+      analytics.track(
+        AiStudioSessionEndEvent(
+          durationMs: durationMs,
+          generationsStarted: _generationsStarted,
+          generationsApplied: _generationsApplied,
+        ),
+      ),
+    );
     _promptSaveTimer?.cancel();
     unawaited(_sessionSubscription?.cancel());
     _promptController.dispose();
@@ -378,6 +428,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   void _useSceneIdea() {
     final AppLocalizations? messages = _promptMessages;
     if (messages == null) return;
+    unawaited(analytics.track(AiStudioActionEvent(action: 'scene_idea', detail: _selectedStyle.apiValue)));
     setState(() => _setPrompt(AiPromptPools.sceneIdea(messages, _selectedStyle, _sceneCursor++), userInitiated: true));
   }
 
@@ -402,6 +453,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
   void _selectFromHistory(AiGenerationRecord record) {
     PrismHaptics.selection();
+    unawaited(analytics.track(AiStudioActionEvent(action: 'history_item_tapped', detail: record.id)));
     setState(() {
       _hero = record;
       _heroFrom = AiApplyFromValue.hero;
@@ -500,6 +552,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     } catch (error, stackTrace) {
       logger.w('AI history fetch failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       if (mounted && isCurrentLoad()) {
+        unawaited(analytics.track(const AiStudioActionEvent(action: 'history_failed')));
         setState(() => _historyFailed = true);
         toasts.error(aiHistoryFailureMessage(context.l10n, error), haptic: userInitiated);
       }
@@ -544,6 +597,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     if (_duoReveal) {
       if (!AiDuoComposition.isValidPrompt(_foldedController.text) ||
           !AiDuoComposition.isValidPrompt(_revealedController.text)) {
+        unawaited(
+          analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'invalid_duo_prompt')),
+        );
         toasts.error(context.l10n.duoPromptValidation);
         return;
       }
@@ -553,10 +609,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
     final String prompt = duo?.foldedPrompt ?? _promptController.text.trim();
     if (prompt.isEmpty) {
+      unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'empty_prompt')));
       _promptFocus.requestFocus();
       return;
     }
     if (prompt.length > _maxPromptChars) {
+      unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'prompt_too_long')));
       toasts.error(context.l10n.economyAiPromptTooLong(_maxPromptChars));
       return;
     }
@@ -569,6 +627,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       prompt: prompt,
       style: style,
       qualityTier: qualityTier,
+      isDuo: duo != null,
+      targetSize: targetSize,
       request: (AiChargeMode mode, int coinsSpent, String? chargeTxId, String? remixOf) => _repository.generate(
         prompt: prompt,
         stylePreset: style,
@@ -597,15 +657,20 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     if (!_canStartGeneration()) return;
 
     if (prompt.isEmpty) {
+      unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'empty_variation')));
       toasts.error(context.l10n.economyAiDescribeChanges);
       return;
     }
     if (prompt.length > _maxVariationChars) {
+      unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'variation_too_long')));
       toasts.error(context.l10n.economyAiVariationTooLong(_maxVariationChars));
       return;
     }
     final AiGenerationRecord? latest = _hero;
     if (latest == null || latest.userId != app_state.prismUser.id || !app_state.aiVariationsEnabled) {
+      unawaited(
+        analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'variation_unavailable')),
+      );
       toasts.error(context.l10n.economyAiVariationUnavailable);
       return;
     }
@@ -615,6 +680,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       prompt: prompt,
       style: style,
       qualityTier: qualityTier,
+      isDuo: latest.isDuoReveal,
       request: (AiChargeMode mode, int coinsSpent, String? chargeTxId, String? remixOf) =>
           _repository.generateVariation(
             generationId: latest.id,
@@ -630,7 +696,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       onSuccess: (_) {
         if (fromSheet) _variationController.clear();
       },
-      variation: true,
+      variationOf: latest,
     );
   }
 
@@ -681,6 +747,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       } finally {
         _confirmingFollowUp = false;
       }
+      unawaited(
+        analytics.track(AiStudioActionEvent(action: 'follow_up_confirm', detail: confirmed ? 'accepted' : 'cancelled')),
+      );
       if (!confirmed || !mounted || _hero?.id != parent.id || app_state.prismUser.id != ownerId) return;
       // A price that rose while the sheet was open was never confirmed. The next tap asks at the new price.
       if (parent.qualityTier.costFor(isPro: app_state.prismUser.premium) > cost) return;
@@ -698,14 +767,20 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     request,
     required AnalyticsEvent Function(AiGenerationRecord generated, AiChargeMode mode, int coinsSpent) successEvent,
     required void Function(AiGenerationRecord generated) onSuccess,
-    bool variation = false,
+    AiGenerationRecord? variationOf,
+    bool isDuo = false,
+    String? targetSize,
   }) async {
     if (_promptOwner != _localOwnerId) {
       unawaited(_loadHistory());
       return;
     }
     if (!_canStartGeneration()) return;
+    final bool variation = variationOf != null;
     final AiRemixSeed? remixLink = _remixLink;
+    // A variation keeps its parent's style and remix link, whatever the form shows.
+    final String reportedStyle = (variationOf?.stylePreset ?? style).apiValue;
+    final bool isRemix = remixLink != null && (variationOf == null || variationOf.remixOf == remixLink.wallDocId);
     final ChallengeSeed? challengeLink = variation && _hero?.challengeId != _challengeLink?.id ? null : _challengeLink;
     final String ownerId = app_state.prismUser.id;
     final int ownerSession = CoinsService.instance.economySession;
@@ -717,16 +792,25 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     _scrollToTop();
     final bool online = await _isOnlineForGeneration(ownsSession: ownsSession);
     if (!online || !mounted || !ownsSession()) {
-      analytics.track(
-        AiGenerateFailedEvent(
-          error: online ? 'cancelled' : 'offline',
-          errorCategory: online ? 'cancelled' : 'offline',
-          refundResult: 'not_required',
-          mode: AiChargeMode.insufficient,
-          operationId: operationId,
-          durationMs: elapsed.elapsedMilliseconds,
-        ),
-      );
+      // An aborted attempt is not reported under the account that replaced its owner.
+      if (ownsSession()) {
+        analytics.track(
+          AiGenerateFailedEvent(
+            error: online ? 'cancelled' : 'offline',
+            errorCategory: online ? 'cancelled' : 'offline',
+            refundResult: 'not_required',
+            mode: AiChargeMode.insufficient,
+            operationId: operationId,
+            durationMs: elapsed.elapsedMilliseconds,
+            style: reportedStyle,
+            quality: qualityTier.apiValue,
+            isDuo: isDuo,
+            isVariation: variation,
+            isRemix: isRemix,
+            stage: 'connectivity',
+          ),
+        );
+      }
       if (mounted) setState(() => _loadingGeneration = false);
       return;
     }
@@ -737,12 +821,35 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       sourceTag: 'coins.reserve.ai_screen',
     );
     if (!mounted || !ownsSession()) {
-      if (reservation.success && ownsSession()) {
-        await CoinsService.instance.rollbackAiGenerationReservation(
+      String refundOutcome = 'not_required';
+      if (reservation.refundPending) {
+        refundOutcome = 'pending';
+      } else if (reservation.success && ownsSession()) {
+        final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
           reservation.mode,
           sourceTag: 'coins.rollback.ai_screen',
           reservationTransactionId: reservation.transactionId,
           operationId: operationId,
+        );
+        refundOutcome = CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0);
+      }
+      if (ownsSession()) {
+        analytics.track(
+          AiGenerateFailedEvent(
+            error: 'aborted',
+            errorCategory: 'aborted',
+            mode: reservation.mode,
+            operationId: operationId,
+            durationMs: elapsed.elapsedMilliseconds,
+            chargeTransactionId: reservation.transactionId,
+            refundResult: refundOutcome,
+            style: reportedStyle,
+            quality: qualityTier.apiValue,
+            isDuo: isDuo,
+            isVariation: variation,
+            isRemix: isRemix,
+            stage: 'reserve',
+          ),
         );
       }
       if (mounted) setState(() => _loadingGeneration = false);
@@ -758,6 +865,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           durationMs: elapsed.elapsedMilliseconds,
           chargeTransactionId: reservation.transactionId,
           refundResult: 'pending',
+          style: reportedStyle,
+          quality: qualityTier.apiValue,
+          isDuo: isDuo,
+          isVariation: variation,
+          isRemix: isRemix,
+          stage: 'reserve',
         ),
       );
       toasts.error(context.l10n.economyAiChargeUnconfirmed);
@@ -775,12 +888,23 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           refundResult: 'not_required',
           operationId: operationId,
           durationMs: elapsed.elapsedMilliseconds,
+          style: reportedStyle,
+          quality: qualityTier.apiValue,
+          isDuo: isDuo,
+          isVariation: variation,
+          isRemix: isRemix,
+          stage: 'reserve',
         ),
       );
       if (short) {
         final int cost = qualityTier.costFor(isPro: app_state.prismUser.premium);
         CoinsService.instance.logLowBalanceNudge(sourceTag: 'coins.ai_generation.low_balance', requiredCoins: cost);
-        showCoinShortfall(context, message: context.l10n.economyAiNeedCoinsToGenerate(cost), source: 'ai_wallpaper');
+        showCoinShortfall(
+          context,
+          message: context.l10n.economyAiNeedCoinsToGenerate(cost),
+          source: 'ai_wallpaper',
+          cost: cost,
+        );
       } else {
         toasts.error(context.l10n.economyAiGenerateFailed);
       }
@@ -808,23 +932,47 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       if (!mounted || !ownsSession()) {
         await liveActivity?.cancel();
         if (ownsSession()) {
-          await CoinsService.instance.rollbackAiGenerationReservation(
+          final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
             reservation.mode,
             sourceTag: 'coins.rollback.ai_screen',
             reservationTransactionId: reservation.transactionId,
             operationId: operationId,
           );
+          if (!ownsSession()) return;
+          analytics.track(
+            AiGenerateFailedEvent(
+              error: 'aborted',
+              errorCategory: 'aborted',
+              mode: reservation.mode,
+              operationId: operationId,
+              durationMs: elapsed.elapsedMilliseconds,
+              chargeTransactionId: reservation.transactionId,
+              refundResult: CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0),
+              style: reportedStyle,
+              quality: qualityTier.apiValue,
+              isDuo: isDuo,
+              isVariation: variation,
+              isRemix: isRemix,
+              stage: 'pre_generate',
+            ),
+          );
         }
         return;
       }
 
+      _generationsStarted++;
       analytics.track(
         AiGenerateStartedEvent(
-          style: style.apiValue,
+          style: reportedStyle,
           quality: qualityTier.apiValue,
           mode: reservation.mode,
           operationId: operationId,
           chargeTransactionId: reservation.transactionId,
+          isDuo: isDuo,
+          isVariation: variation,
+          isRemix: isRemix,
+          promptLength: prompt.length,
+          hasChallenge: challengeLink != null,
         ),
       );
       AiGenerationRecord generated = await request(
@@ -845,7 +993,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
       // The repository handles persistence of the completed remote result for its original owner. Do not publish
       // it, report a commit against a replacement balance, or refund it in another sign-in session.
-      if (!ownsSession()) return;
+      if (!ownsSession()) {
+        unawaited(analytics.track(const AiStudioActionEvent(action: 'session_changed', detail: 'post_generate')));
+        return;
+      }
       unawaited(liveActivity?.finish(generated.displayUrl(isPremium: app_state.prismUser.premium)));
 
       CoinsService.instance.commitAiGenerationReservation(
@@ -874,6 +1025,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         PrismHaptics.success();
       }
 
+      final bool aspectMismatch =
+          targetSize != null && isAiAspectRatioMismatch(generated: generated, targetSize: targetSize);
       final AnalyticsEvent event = successEvent(generated, reservation.mode, reservation.coinsSpent);
       analytics.track(
         event is AiVariationUsedEvent
@@ -885,6 +1038,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                 durationMs: elapsed.elapsedMilliseconds,
                 chargeTransactionId: reservation.transactionId,
                 generationId: generated.id,
+                style: generated.stylePreset.apiValue,
+                quality: generated.qualityTier.apiValue,
+                model: generated.model,
+                isDuo: generated.isDuoReveal,
+                isRemix: generated.remixOf != null,
               )
             : AiGenerateSuccessEvent(
                 provider: generated.provider,
@@ -894,11 +1052,21 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                 durationMs: elapsed.elapsedMilliseconds,
                 chargeTransactionId: reservation.transactionId,
                 generationId: generated.id,
+                style: generated.stylePreset.apiValue,
+                quality: generated.qualityTier.apiValue,
+                model: generated.model,
+                isDuo: generated.isDuoReveal,
+                isRemix: generated.remixOf != null,
+                aspectMismatch: aspectMismatch,
               ),
       );
       if (remixLink != null && generated.remixOf != null) {
         analytics.track(
-          RemixGeneratedEvent(sourceWallType: remixLink.sourceType, quality: generated.qualityTier.apiValue),
+          RemixGeneratedEvent(
+            sourceWallType: remixLink.sourceType,
+            quality: generated.qualityTier.apiValue,
+            originalWallId: generated.remixOf,
+          ),
         );
       }
       if (mounted) {
@@ -938,6 +1106,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           durationMs: elapsed.elapsedMilliseconds,
           chargeTransactionId: reservation.transactionId,
           refundResult: refundOutcome,
+          style: reportedStyle,
+          quality: qualityTier.apiValue,
+          isDuo: isDuo,
+          isVariation: variation,
+          isRemix: isRemix,
+          stage: 'generate',
         ),
       );
       if (mounted) {
@@ -1002,7 +1176,17 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         _isLoggedIn &&
         record.userId == app_state.prismUser.id &&
         ownerSession == CoinsService.instance.economySession;
-    analytics.track(AiResultAppliedEvent(platform: hideSetWallpaperUi ? 'ios' : 'android', from: _heroFrom));
+    _generationsApplied++;
+    analytics.track(
+      AiResultAppliedEvent(
+        platform: hideSetWallpaperUi ? 'ios' : 'android',
+        from: _heroFrom,
+        generationId: record.id,
+        style: record.stylePreset.apiValue,
+        quality: record.qualityTier.apiValue,
+        isDuo: record.isDuoReveal,
+      ),
+    );
     if (record.isDuoReveal) return _openDuo(record);
     setState(() => _applying = true);
     try {
@@ -1016,6 +1200,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         file = await aiDownloadToTempFile(record.displayUrl(isPremium: app_state.prismUser.premium));
       } catch (error, stackTrace) {
         logger.w('AI apply prep failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+        unawaited(analytics.track(AiStudioActionEvent(action: 'apply_failed', reason: analyticsErrorCode(error))));
         if (ownsSession()) toasts.error(aiDownloadFailureMessage(l10n, error));
         return;
       }
@@ -1047,7 +1232,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       if (!ownsSession()) return;
       // A readability fix saves a new copy at screen size. The AI original stays as it is.
       if (fixes.isNotEmpty) {
-        fixed = await PlacedWallpaper.render(localFile.path, WallpaperPlacement(fixes: fixes), screenPixels);
+        fixed = await PlacedWallpaper.render(
+          localFile.path,
+          WallpaperPlacement(fixes: fixes),
+          screenPixels,
+          lossless: true,
+        );
         if (!ownsSession()) return;
       }
       final request = DownloadRequest(
@@ -1058,6 +1248,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       final result = await PrismMediaHostApi().enqueueDownload(request);
       if (!ownsSession()) return;
       if (result.success) {
+        unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'success')));
         unawaited(() async {
           try {
             await OfflineAssetStore.instance.retain(link, file: localFile).timeout(aiAssetTransferTimeout);
@@ -1069,12 +1260,19 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         if (mounted) await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
         if (ownsSession()) unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved));
       } else if (isPhotosPermissionDenied(result.errorCode)) {
+        unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'permission_denied')));
         if (mounted) showPhotosPermissionDenied(context);
       } else {
+        unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'failed')));
         toasts.error(l10n.economyAiDownloadFailed);
       }
     } catch (error, stackTrace) {
       logger.w('AI gallery save failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+      unawaited(
+        analytics.track(
+          AiStudioActionEvent(action: 'save_result', detail: 'failed', reason: analyticsErrorCode(error)),
+        ),
+      );
       if (ownsSession()) toasts.error(aiDownloadFailureMessage(l10n, error));
     } finally {
       unawaited(fixed?.discard());
@@ -1153,8 +1351,32 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
     bool submissionStarted = false;
     bool submissionConfirmed = false;
+    void trackSubmitFailed(String reason) {
+      unawaited(
+        analytics.track(
+          AiSubmitFailedEvent(
+            generationId: record.id,
+            reason: reason,
+            style: record.stylePreset.apiValue,
+            quality: record.qualityTier.apiValue,
+            isDuo: record.isDuoReveal,
+            isRemix: record.remixOf != null,
+          ),
+        ),
+      );
+    }
+
     try {
-      analytics.track(AiSubmitStartedEvent(generationId: record.id));
+      analytics.track(
+        AiSubmitStartedEvent(
+          generationId: record.id,
+          style: record.stylePreset.apiValue,
+          quality: record.qualityTier.apiValue,
+          isDuo: record.isDuoReveal,
+          isRemix: record.remixOf != null,
+          hasChallenge: record.challengeId != null,
+        ),
+      );
       final AiSubmissionMetadata metadata = await _repository.prefillSubmissionMetadata(
         generationId: record.id,
         defaultTags: <String>[
@@ -1162,7 +1384,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           if (record.isDuoReveal) ...<String>['duo', 'duo-reveal'],
         ],
       );
-      if (!mounted || app_state.prismUser.id != record.userId) return;
+      if (!mounted || app_state.prismUser.id != record.userId) {
+        trackSubmitFailed('account_changed');
+        return;
+      }
       final AiSubmissionMetadata? edited = await showAiSubmitSheet(
         context,
         record: record,
@@ -1171,8 +1396,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         prompt: record.prompt,
         style: record.stylePreset,
       );
-      if (!mounted || app_state.prismUser.id != record.userId) return;
+      if (!mounted || app_state.prismUser.id != record.userId) {
+        trackSubmitFailed('account_changed');
+        return;
+      }
       if (edited == null) {
+        trackSubmitFailed('cancelled');
         return;
       }
 
@@ -1212,6 +1441,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                 docId: record.challengeId == null ? null : 'wall_$communityId',
               ));
       if (submissionResult == WallSubmissionResult.quotaExceeded) {
+        trackSubmitFailed('quota_exceeded');
         return;
       }
       submissionConfirmed = true;
@@ -1273,6 +1503,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           stackTrace: stackTrace,
         );
       } else if (submissionStarted) {
+        trackSubmitFailed('unconfirmed');
         if (mounted && app_state.prismUser.id == record.userId) {
           setState(() => _unconfirmedSubmissionIds.add(record.id));
         }
@@ -1286,6 +1517,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           toasts.error(context.l10n.economyAiCouldNotConfirmSubmission);
         }
       } else {
+        trackSubmitFailed(isAiOfflineOrNetworkError(error) ? 'network' : 'failed');
         logger.w('AI community submit failed before saving', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
         if (mounted && app_state.prismUser.id == record.userId) {
           toasts.error(
@@ -1301,8 +1533,19 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       }
       if (submissionConfirmed) {
         try {
-          await analytics.track(AiSubmitSuccessEvent(generationId: record.id));
-          if (record.remixOf != null) await analytics.track(RemixSubmittedEvent(generationId: record.id));
+          await analytics.track(
+            AiSubmitSuccessEvent(
+              generationId: record.id,
+              style: record.stylePreset.apiValue,
+              quality: record.qualityTier.apiValue,
+              isDuo: record.isDuoReveal,
+              isRemix: record.remixOf != null,
+              hasChallenge: record.challengeId != null,
+            ),
+          );
+          if (record.remixOf != null) {
+            await analytics.track(RemixSubmittedEvent(generationId: record.id, originalWallId: record.remixOf));
+          }
         } catch (error, stackTrace) {
           logger.w(
             'AI wallpaper submission succeeded but follow-up work failed',
@@ -1316,6 +1559,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   void _openRefineSheet() {
+    unawaited(analytics.track(const AiStudioActionEvent(action: 'refine_opened')));
     showAiRefineSheet(
       context,
       controller: _variationController,
@@ -1391,7 +1635,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                     padding: const EdgeInsets.only(top: PrismSpace.xs),
                     title: context.l10n.duoAiFormatLabel,
                     value: _duoReveal,
-                    onChanged: busy ? null : (value) => setState(() => _duoReveal = value),
+                    onChanged: busy
+                        ? null
+                        : (value) {
+                            unawaited(
+                              analytics.track(AiStudioActionEvent(action: 'duo_toggled', detail: value ? 'on' : 'off')),
+                            );
+                            setState(() => _duoReveal = value);
+                          },
                   ),
                 ],
               ),
@@ -1401,7 +1652,13 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
               child: FeatureHint(
                 id: HintId.photoFit,
                 enabled: !busy,
-                child: AiFromPhotoCard(enabled: !busy, onTap: () => openPhotoWallpaperPage(context)),
+                child: AiFromPhotoCard(
+                  enabled: !busy,
+                  onTap: () {
+                    unawaited(analytics.track(const AiStudioActionEvent(action: 'from_photo_tapped')));
+                    openPhotoWallpaperPage(context);
+                  },
+                ),
               ),
             ),
             PrismSectionHeader(
@@ -1426,7 +1683,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
               child: AiQualityPicker(
                 selected: _selectedQualityTier,
                 enabled: !busy,
-                onSelected: (AiQualityTier tier) => setState(() => _selectedQualityTier = tier),
+                onSelected: (AiQualityTier tier) {
+                  unawaited(analytics.track(AiStudioActionEvent(action: 'quality_changed', detail: tier.apiValue)));
+                  setState(() => _selectedQualityTier = tier);
+                },
               ),
             ),
             if (!app_state.prismUser.premium)
@@ -1535,7 +1795,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                     : _promptController.text.trim().isNotEmpty,
                 loading: _loadingGeneration,
                 onGenerate: _generate,
-                onGetCoins: () => context.router.push(RewardsRoute(scrollToEarn: true)),
+                onGetCoins: () {
+                  unawaited(analytics.track(const AiStudioActionEvent(action: 'get_coins')));
+                  context.router.push(RewardsRoute(scrollToEarn: true));
+                },
               ),
             ),
             if (coinBalance < cost && CoinPacksFlag.available)
@@ -1543,7 +1806,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                 label: context.l10n.coinPacksBuyCoins,
                 expand: true,
                 variant: PrismButtonVariant.tonal,
-                onPressed: _loadingGeneration ? null : () => showCoinPacksSheet(context, source: 'ai_wallpaper'),
+                onPressed: _loadingGeneration
+                    ? null
+                    : () {
+                        unawaited(analytics.track(const AiStudioActionEvent(action: 'buy_coins')));
+                        showCoinPacksSheet(context, source: 'ai_wallpaper');
+                      },
               ),
           ],
         );

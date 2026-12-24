@@ -180,13 +180,27 @@ class _NoPublicFolders implements PublicFoldersRepository {
 }
 
 class _RacingPublicFolders extends _NoPublicFolders {
-  final Completer<Result<List<PublicFolderEntity>>> firstRead = Completer<Result<List<PublicFolderEntity>>>();
+  final Completer<Result<List<PublicFolderEntity>>> secondRead = Completer<Result<List<PublicFolderEntity>>>();
   int fetchCalls = 0;
 
   @override
   Future<Result<List<PublicFolderEntity>>> fetchFollowedFolders(String userId) {
     fetchCalls++;
-    if (fetchCalls == 1) return firstRead.future;
+    if (fetchCalls == 1) {
+      return Future<Result<List<PublicFolderEntity>>>.value(
+        Result.success(<PublicFolderEntity>[
+          const PublicFolderEntity(
+            id: 'pub-1',
+            ownerId: 'owner',
+            name: 'Followed folder',
+            itemCount: 1,
+            covers: <String>[],
+            followerCount: 1,
+          ),
+        ]),
+      );
+    }
+    if (fetchCalls == 2) return secondRead.future;
     return Future<Result<List<PublicFolderEntity>>>.value(Result.success(<PublicFolderEntity>[]));
   }
 }
@@ -333,9 +347,12 @@ void main() {
     );
     await settle(tester);
 
-    await tester.tap(find.text('Work'));
+    // Tapping a followed folder twice triggers a newer followed read before the earlier one finishes.
+    await tester.tap(find.text('Followed folder'));
     await settle(tester);
-    publicFolders.firstRead.complete(
+    await tester.tap(find.text('Followed folder'));
+    await settle(tester);
+    publicFolders.secondRead.complete(
       Result.success(<PublicFolderEntity>[
         const PublicFolderEntity(
           id: 'stale',
@@ -349,7 +366,7 @@ void main() {
     );
     await settle(tester);
 
-    expect(publicFolders.fetchCalls, 2);
+    expect(publicFolders.fetchCalls, 3);
     expect(find.text('Stale followed folder'), findsNothing);
   });
 

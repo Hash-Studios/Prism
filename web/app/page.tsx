@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 const faqs = [
   { question: "What is Prism Wallpapers?", answer: "Prism is a wallpaper discovery and personalization app for Android and iOS, with curated collections and high-resolution images." },
   { question: "Can I browse wallpapers by style or device?", answer: "Yes. Browse popular wallpapers, categories, phone wallpapers, and desktop wallpapers to find images that suit your screen and style." },
-  { question: "Is Prism free to download?", answer: "Prism is free to download. Optional premium features and subscription details are described on the pricing page." },
+  { question: "Is Prism free to download?", answer: "Prism is free to download on the App Store and Google Play. Optional premium features and subscription details are described on the pricing page." },
   { question: "Can developers and AI agents use Prism?", answer: "Yes. Public API documentation, OpenAPI, and an MCP server are available for integrations and agent-assisted discovery." },
 ];
 

@@ -1,3 +1,4 @@
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/coins/coin_transaction_entry.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -15,6 +16,22 @@ class CoinHistoryBatch {
   final String? cursor;
 }
 
+class _RecentTransactionsCache {
+  const _RecentTransactionsCache({
+    required this.user,
+    required this.userId,
+    required this.balance,
+    required this.client,
+    required this.items,
+  });
+
+  final PrismUsersV2 user;
+  final String userId;
+  final int balance;
+  final FirestoreClient client;
+  final List<CoinTransactionEntry> items;
+}
+
 /// Reads the signed-in user's coin ledger, newest first, one page at a time.
 class CoinHistoryRepository {
   CoinHistoryRepository({FirestoreClient? client, String Function()? userId})
@@ -22,6 +39,47 @@ class CoinHistoryRepository {
       _userId = userId ?? (() => app_state.prismUser.id);
 
   static const int pageSize = 40;
+  static _RecentTransactionsCache? _recentCache;
+
+  /// Stores the most recent non-zero transactions for cached-first display while an authoritative server read runs.
+  /// Keyed by exact session user instance, userId, server-confirmed balance, and FirestoreClient instance so account
+  /// switches or balance mutations immediately invalidate the cached seed.
+  static void cacheRecent(
+    List<CoinTransactionEntry> items, {
+    required PrismUsersV2 user,
+    required int balance,
+    FirestoreClient? client,
+  }) {
+    if (!user.loggedIn || user.id.isEmpty || items.isEmpty) {
+      if (_recentCache?.userId == user.id) _recentCache = null;
+      return;
+    }
+    _recentCache = _RecentTransactionsCache(
+      user: user,
+      userId: user.id,
+      balance: balance,
+      client: client ?? firestoreClient,
+      items: List<CoinTransactionEntry>.unmodifiable(items),
+    );
+  }
+
+  /// Returns the cached recent transactions when the session user, balance, and client still match, or null.
+  static List<CoinTransactionEntry>? cachedRecent({
+    required PrismUsersV2 user,
+    required int balance,
+    FirestoreClient? client,
+  }) {
+    final _RecentTransactionsCache? entry = _recentCache;
+    if (entry == null || !user.loggedIn || user.id.isEmpty) return null;
+    final FirestoreClient activeClient = client ?? firestoreClient;
+    if (!identical(entry.user, user) ||
+        entry.userId != user.id ||
+        entry.balance != balance ||
+        !identical(entry.client, activeClient)) {
+      return null;
+    }
+    return entry.items;
+  }
 
   final FirestoreClient? _client;
   final String Function() _userId;

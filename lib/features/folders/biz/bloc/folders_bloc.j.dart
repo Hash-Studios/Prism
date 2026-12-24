@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -10,6 +11,7 @@ import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
 import 'package:Prism/features/folders/domain/entities/folder_section.dart';
 import 'package:Prism/features/folders/domain/repositories/folders_repository.dart';
 import 'package:Prism/features/folders/domain/repositories/public_folders_repository.dart';
+import 'package:Prism/features/folders/domain/repositories/shared_folders_repository.dart';
 import 'package:bloc/bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:injectable/injectable.dart';
@@ -20,7 +22,9 @@ part 'folders_bloc.j.freezed.dart';
 
 @injectable
 class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
-  FoldersBloc(this._repository, this._publicRepository) : super(FoldersState.initial()) {
+  FoldersBloc(this._repository, this._publicRepository, {@ignoreParam SharedFoldersRepository? sharedRepository})
+    : _sharedRepository = sharedRepository,
+      super(FoldersState.initial()) {
     on<FoldersEvent>(_serial);
     _writeFailures = _repository.writeFailures.listen((failure) {
       if (!isClosed && failure.ownerId == _session.userId && failure.revision > _session.writeBoundary) {
@@ -31,6 +35,10 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
 
   final FoldersRepository _repository;
   final PublicFoldersRepository _publicRepository;
+  final SharedFoldersRepository? _sharedRepository;
+
+  SharedFoldersRepository? get _shared =>
+      _sharedRepository ?? (getIt.isRegistered<SharedFoldersRepository>() ? getIt<SharedFoldersRepository>() : null);
 
   static int _lastOperationId = 0;
   _FolderSession _session = _FolderSession('', 0);
@@ -74,6 +82,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   /// Every event runs in order, so two writes never compute counts and covers from the same old folder.
   Future<void> _serial(FoldersEvent event, Emitter<FoldersState> emit) async {
     final _FolderSession session = _eventSessions.removeFirst();
+    final _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
     final Future<void> previous = session.queueTail;
     final Completer<void> done = Completer<void>();
     session.queueTail = done.future;
@@ -101,23 +110,121 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         case _CreateRequested():
           await _onCreateRequested(event, emit, session);
         case _RenameRequested():
-          await _onRenameRequested(event, emit, session);
+          await _onRenameRequested(event, emit, session, preQueue: preQueue);
         case _VisibilityRequested():
-          await _onVisibilityRequested(event, emit, session);
+          await _onVisibilityRequested(event, emit, session, preQueue: preQueue);
         case _DeleteRequested():
-          await _onDeleteRequested(event, emit, session);
+          await _onDeleteRequested(event, emit, session, preQueue: preQueue);
         case _SaveRequested():
           await _onSaveRequested(event, emit, session);
         case _ItemRemoved():
           await _onItemRemoved(event, emit, session);
         case _OrganizeRequested():
           await _onOrganizeRequested(event, emit, session);
+        case _EditorRemoved():
+          await _onEditorRemoved(event, emit, session, preQueue: preQueue);
+        case _FolderLeft():
+          await _onFolderLeft(event, emit, session, preQueue: preQueue);
+        case _SmartFolderUpserted():
+          await _onSmartFolderUpserted(event, emit, session);
       }
     } on _FolderSessionCancelled {
       // A request already sent to Firestore may finish, but cannot update another session or start more writes.
     } finally {
       done.complete();
     }
+  }
+
+  /// Applies pure single-folder optimistic updates at 0ms even when earlier writes are still queued,
+  /// capturing only that folder's prior state for safe interleaved rollback.
+  _PreQueueOptimistic? _applyOptimisticBeforeQueue(
+    FoldersEvent event,
+    Emitter<FoldersState> emit,
+    _FolderSession session,
+  ) {
+    if (session.cancelled.isCompleted) return null;
+    switch (event) {
+      case _DeleteRequested(:final String folderId):
+        final FolderEntity? folder = state.folder(folderId);
+        if (folder == null || !folder.isOwnedBy(state.userId)) return null;
+        final _PreQueueOptimistic patch = _captureRemovedFolder(folder);
+        emit(_removeFolderFromState(folderId));
+        return patch;
+      case _FolderLeft(:final String folderId):
+        final FolderEntity? folder = state.folder(folderId);
+        if (folder == null || folder.isOwnedBy(state.userId) || _shared == null) return null;
+        final _PreQueueOptimistic patch = _captureRemovedFolder(folder);
+        emit(_removeFolderFromState(folderId));
+        return patch;
+      case _RenameRequested(:final String folderId, :final String name):
+        final String? normalized = normalizeFolderName(name);
+        final FolderEntity? folder = state.folder(folderId);
+        if (normalized == null || folder == null || !folder.isOwnedBy(state.userId)) return null;
+        final FolderEntity renamed = folder.copyWith(name: normalized, updatedAt: DateTime.now().toUtc());
+        emit(state.copyWith(folders: _replace(renamed)));
+        return _PreQueueOptimistic(priorFolder: folder, optimisticFolder: renamed);
+      case _VisibilityRequested(:final String folderId, :final bool isPublic):
+        final FolderEntity? folder = state.folder(folderId);
+        if (folder == null || !folder.isOwnedBy(state.userId)) return null;
+        final FolderEntity updated = folder.copyWith(isPublic: isPublic);
+        emit(state.copyWith(folders: _replace(updated)));
+        return _PreQueueOptimistic(priorFolder: folder, optimisticFolder: updated);
+      case _EditorRemoved(:final String folderId, :final String uid):
+        final FolderEntity? folder = state.folder(folderId);
+        if (folder == null || !folder.isOwnedBy(state.userId) || _shared == null) return null;
+        final FolderEntity updated = folder.copyWith(
+          editors: folder.editors.where((member) => member.uid != uid).toList(),
+        );
+        emit(state.copyWith(folders: _replace(updated)));
+        return _PreQueueOptimistic(priorFolder: folder, optimisticFolder: updated);
+      default:
+        return null;
+    }
+  }
+
+  _PreQueueOptimistic _captureRemovedFolder(FolderEntity folder) {
+    final String id = folder.id;
+    final Set<String> memberKeys = <String>{
+      for (final MapEntry<String, Set<String>> entry in state.membership.entries)
+        if (entry.value.contains(id)) entry.key,
+    };
+    return _PreQueueOptimistic(
+      priorFolder: folder,
+      priorItems: state.items[id],
+      priorSections: state.itemSections[id],
+      priorItemsStatus: state.itemsStatus[id],
+      priorMemberKeys: memberKeys,
+    );
+  }
+
+  FoldersState _removeFolderFromState(String id) => state.copyWith(
+    folders: state.folders.where((folder) => folder.id != id).toList(),
+    items: <String, List<FavouriteWallEntity>>{...state.items}..remove(id),
+    itemSections: <String, Map<String, String>>{...state.itemSections}..remove(id),
+    itemsStatus: <String, LoadStatus>{...state.itemsStatus}..remove(id),
+    membership: state.membership.map((key, ids) => MapEntry(key, ids.toSet()..remove(id))),
+  );
+
+  FoldersState _restoreRemovedFolder(_PreQueueOptimistic patch) {
+    final FolderEntity folder = patch.priorFolder;
+    final String id = folder.id;
+    final Map<String, List<FavouriteWallEntity>> nextItems = <String, List<FavouriteWallEntity>>{...state.items};
+    if (patch.priorItems != null) nextItems[id] = patch.priorItems!;
+    final Map<String, Map<String, String>> nextSections = <String, Map<String, String>>{...state.itemSections};
+    if (patch.priorSections != null) nextSections[id] = patch.priorSections!;
+    final Map<String, LoadStatus> nextStatuses = <String, LoadStatus>{...state.itemsStatus};
+    if (patch.priorItemsStatus != null) nextStatuses[id] = patch.priorItemsStatus!;
+    final Map<String, Set<String>> nextMembership = <String, Set<String>>{
+      for (final MapEntry<String, Set<String>> entry in state.membership.entries)
+        entry.key: patch.priorMemberKeys.contains(entry.key) ? <String>{...entry.value, id} : entry.value,
+    };
+    return state.copyWith(
+      folders: _replace(folder),
+      items: nextItems,
+      itemSections: nextSections,
+      itemsStatus: nextStatuses,
+      membership: nextMembership,
+    );
   }
 
   /// Adds the event built by [eventFor] and completes when it is handled. True when it succeeded.
@@ -144,22 +251,31 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   List<FolderEntity> _sorted(Iterable<FolderEntity> folders) =>
       folders.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
-  List<FolderEntity> _replace(FolderEntity folder) =>
-      _sorted(<FolderEntity>[folder, ...state.folders.where((other) => other.id != folder.id)]);
+  List<FolderEntity> _replace(FolderEntity folder, [List<FolderEntity>? base]) =>
+      _sorted(<FolderEntity>[folder, ...(base ?? state.folders).where((other) => other.id != folder.id)]);
 
-  FoldersState _forgetFolder(String id) => state.copyWith(
-    folders: state.folders.where((folder) => folder.id != id).toList(),
-    items: <String, List<FavouriteWallEntity>>{...state.items}..remove(id),
-    itemSections: <String, Map<String, String>>{...state.itemSections}..remove(id),
-    itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.success},
-    membership: state.membership.map((key, ids) => MapEntry(key, ids.toSet()..remove(id))),
-  );
+  FoldersState _forgetFolder(String id, [FoldersState? base]) {
+    final FoldersState target = base ?? state;
+    return target.copyWith(
+      folders: target.folders.where((folder) => folder.id != id).toList(),
+      items: <String, List<FavouriteWallEntity>>{...target.items}..remove(id),
+      itemSections: <String, Map<String, String>>{...target.itemSections}..remove(id),
+      itemsStatus: <String, LoadStatus>{...target.itemsStatus, id: LoadStatus.success},
+      membership: target.membership.map((key, ids) => MapEntry(key, ids.toSet()..remove(id))),
+    );
+  }
 
-  Map<String, Set<String>> _withMembership(String itemKey, String folderId, {required bool member}) {
-    final Set<String>? known = state.membership[itemKey];
-    if (known == null) return state.membership;
+  Map<String, Set<String>> _withMembership(
+    String itemKey,
+    String folderId, {
+    required bool member,
+    Map<String, Set<String>>? base,
+  }) {
+    final Map<String, Set<String>> map = base ?? state.membership;
+    final Set<String>? known = map[itemKey];
+    if (known == null) return map;
     return <String, Set<String>>{
-      ...state.membership,
+      ...map,
       itemKey: member ? <String>{...known, folderId} : (known.toSet()..remove(folderId)),
     };
   }
@@ -194,10 +310,11 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   Future<void> _onFolderOpened(_FolderOpened event, Emitter<FoldersState> emit, _FolderSession session) async {
     final String id = event.folderId;
     emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.loading}));
-    // A shared folder changes on other devices (people join, leave, are removed), so each open reads it again.
-    // Offline, a folder already in the list keeps its last copy.
-    if (state.userId.isNotEmpty) {
-      final bool known = state.folder(id) != null;
+    // Only fetch all folders when the list isn't loaded yet, the folder isn't known, or an explicit refresh was requested.
+    final bool known = state.folder(id) != null;
+    final bool shouldFetchFolders =
+        state.userId.isNotEmpty && (state.status != LoadStatus.success || !known || event.refreshFolders);
+    if (shouldFetchFolders) {
       final Result<List<FolderEntity>> folders = await session.wait(_repository.fetchFolders(state.userId));
       if (folders.failure case final failure? when !known) {
         emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
@@ -221,29 +338,33 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       return;
     }
     final List<FolderItem>? items = result.data;
-    final Set<String> present = <String>{
-      for (final FolderItem item in items ?? const <FolderItem>[]) folderItemKey(item.wall),
-    };
+    if (items == null) {
+      emit(_forgetFolder(id));
+      _finish(emit, event.operationId);
+      return;
+    }
+    final List<FavouriteWallEntity> walls = <FavouriteWallEntity>[for (final FolderItem i in items) i.wall];
+    final Set<String> present = <String>{for (final FavouriteWallEntity wall in walls) folderItemKey(wall)};
+    final FolderEntity? existing = state.folder(id);
+    final List<FolderEntity> nextFolders = existing != null && existing.itemCount != walls.length
+        ? _replace(existing.copyWith(itemCount: walls.length))
+        : state.folders;
     emit(
-      items == null
-          ? _forgetFolder(id)
-          : state.copyWith(
-              items: <String, List<FavouriteWallEntity>>{
-                ...state.items,
-                id: <FavouriteWallEntity>[for (final i in items) i.wall],
-              },
-              itemSections: <String, Map<String, String>>{
-                ...state.itemSections,
-                id: <String, String>{
-                  for (final FolderItem item in items)
-                    if (item.sectionId case final String sectionId) folderItemKey(item.wall): sectionId,
-                },
-              },
-              itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.success},
-              membership: state.membership.map(
-                (key, ids) => MapEntry(key, present.contains(key) ? <String>{...ids, id} : (ids.toSet()..remove(id))),
-              ),
-            ),
+      state.copyWith(
+        folders: nextFolders,
+        items: <String, List<FavouriteWallEntity>>{...state.items, id: walls},
+        itemSections: <String, Map<String, String>>{
+          ...state.itemSections,
+          id: <String, String>{
+            for (final FolderItem item in items)
+              if (item.sectionId case final String sectionId) folderItemKey(item.wall): sectionId,
+          },
+        },
+        itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.success},
+        membership: state.membership.map(
+          (key, ids) => MapEntry(key, present.contains(key) ? <String>{...ids, id} : (ids.toSet()..remove(id))),
+        ),
+      ),
     );
     _finish(emit, event.operationId);
   }
@@ -300,8 +421,14 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       covers: const <String>[],
     );
     final FolderEntity folder = wall == null ? empty : empty.withItemAdded(wall.thumbnailUrl, now);
-    final Result<void> result = await session.wait(_repository.createFolder(folder, firstWall: wall));
-    if (result.failure case final Failure failure) return failure;
+
+    // Minimal rollback snapshot.
+    final List<FolderEntity> previousFolders = state.folders;
+    final Map<String, List<FavouriteWallEntity>> previousItems = state.items;
+    final Map<String, LoadStatus> previousItemsStatus = state.itemsStatus;
+    final Map<String, Set<String>> previousMembership = state.membership;
+
+    // 0ms optimistic emit using the client-generated Firestore-shaped folder id.
     emit(
       state.copyWith(
         folders: _replace(folder),
@@ -313,6 +440,19 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         membership: wall == null ? state.membership : _withMembership(folderItemKey(wall), folder.id, member: true),
       ),
     );
+
+    final Result<void> result = await session.wait(_repository.createFolder(folder, firstWall: wall));
+    if (result.failure case final Failure failure) {
+      emit(
+        state.copyWith(
+          folders: previousFolders,
+          items: previousItems,
+          itemsStatus: previousItemsStatus,
+          membership: previousMembership,
+        ),
+      );
+      return failure;
+    }
     return null;
   }
 
@@ -320,93 +460,162 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     _finish(emit, event.operationId, failure: await session.wait(_create(event, emit, session)));
   }
 
-  Future<void> _onRenameRequested(_RenameRequested event, Emitter<FoldersState> emit, _FolderSession session) async {
+  Future<void> _onRenameRequested(
+    _RenameRequested event,
+    Emitter<FoldersState> emit,
+    _FolderSession session, {
+    _PreQueueOptimistic? preQueue,
+  }) async {
     final String? name = normalizeFolderName(event.name);
-    final FolderEntity? folder = state.folder(event.folderId);
-    if (name == null || folder == null || !folder.isOwnedBy(state.userId)) {
+    final FolderEntity? current = state.folder(event.folderId);
+    final FolderEntity? prior = preQueue?.priorFolder ?? current;
+    if (name == null || prior == null || !prior.isOwnedBy(state.userId)) {
       _finish(emit, event.operationId, failure: const ValidationFailure('Cannot rename this folder.'));
       return;
     }
-    final FolderEntity renamed = folder.copyWith(name: name, updatedAt: DateTime.now().toUtc());
+    final FolderEntity renamed =
+        preQueue?.optimisticFolder ?? prior.copyWith(name: name, updatedAt: DateTime.now().toUtc());
+    if (preQueue == null) {
+      // 0ms optimistic rename when folder appeared via an earlier queued create.
+      emit(state.copyWith(folders: _replace(renamed)));
+    }
     final Result<void> result = await session.wait(_repository.renameFolder(renamed));
-    if (result.isSuccess) emit(state.copyWith(folders: _replace(renamed)));
+    if (result.isFailure) {
+      final FolderEntity? latest = state.folder(event.folderId);
+      if (latest != null && latest.name == renamed.name) {
+        emit(
+          state.copyWith(
+            folders: _replace(latest.copyWith(name: prior.name, updatedAt: prior.updatedAt)),
+          ),
+        );
+      }
+    }
     _finish(emit, event.operationId, failure: result.failure);
   }
 
   Future<void> _onVisibilityRequested(
     _VisibilityRequested event,
     Emitter<FoldersState> emit,
-    _FolderSession session,
-  ) async {
-    final FolderEntity? folder = state.folder(event.folderId);
-    if (folder == null || !folder.isOwnedBy(state.userId)) {
+    _FolderSession session, {
+    _PreQueueOptimistic? preQueue,
+  }) async {
+    final FolderEntity? current = state.folder(event.folderId);
+    final FolderEntity? prior = preQueue?.priorFolder ?? current;
+    if (prior == null || !prior.isOwnedBy(state.userId)) {
       _finish(emit, event.operationId, failure: const ValidationFailure('Cannot change this folder.'));
       return;
     }
-    final Result<bool> result = await session.wait(_publicRepository.setPublic(folder.id, isPublic: event.isPublic));
-    final FolderEntity? current = state.folder(event.folderId);
-    if (result.isSuccess && current != null) {
-      emit(state.copyWith(folders: _replace(current.copyWith(isPublic: result.data))));
+    if (preQueue == null) {
+      emit(state.copyWith(folders: _replace(prior.copyWith(isPublic: event.isPublic))));
+    }
+    final Result<bool> result = await session.wait(_publicRepository.setPublic(prior.id, isPublic: event.isPublic));
+    if (result.isFailure) {
+      final FolderEntity? latest = state.folder(event.folderId);
+      if (latest != null && latest.isPublic == event.isPublic) {
+        emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: prior.isPublic))));
+      }
+    } else if (result.data case final bool serverIsPublic when serverIsPublic != event.isPublic) {
+      final FolderEntity? latest = state.folder(event.folderId);
+      if (latest != null) {
+        emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: serverIsPublic))));
+      }
     }
     _finish(emit, event.operationId, failure: result.failure);
   }
 
-  Future<void> _onDeleteRequested(_DeleteRequested event, Emitter<FoldersState> emit, _FolderSession session) async {
+  Future<void> _onDeleteRequested(
+    _DeleteRequested event,
+    Emitter<FoldersState> emit,
+    _FolderSession session, {
+    _PreQueueOptimistic? preQueue,
+  }) async {
     final String id = event.folderId;
-    if (state.folder(id) case final FolderEntity folder when !folder.isOwnedBy(state.userId)) {
-      _finish(emit, event.operationId, failure: const ValidationFailure('Only the owner can delete this folder.'));
-      return;
+    if (preQueue == null) {
+      if (state.folder(id) case final FolderEntity folder when !folder.isOwnedBy(state.userId)) {
+        _finish(emit, event.operationId, failure: const ValidationFailure('Only the owner can delete this folder.'));
+        return;
+      }
     }
+    final _PreQueueOptimistic? rollbackPatch =
+        preQueue ?? (state.folder(id) != null ? _captureRemovedFolder(state.folder(id)!) : null);
+    if (preQueue == null) {
+      emit(_removeFolderFromState(id));
+    }
+
     final Result<void> result = await session.wait(
       _repository.deleteFolder(id, userId: state.userId, isCancelled: () => session.cancelled.isCompleted),
     );
-    if (result.isSuccess) {
-      emit(
-        state.copyWith(
-          folders: state.folders.where((folder) => folder.id != id).toList(),
-          items: <String, List<FavouriteWallEntity>>{...state.items}..remove(id),
-          itemSections: <String, Map<String, String>>{...state.itemSections}..remove(id),
-          itemsStatus: <String, LoadStatus>{...state.itemsStatus}..remove(id),
-          membership: state.membership.map((key, ids) => MapEntry(key, ids.toSet()..remove(id))),
-        ),
-      );
+    if (result.isFailure && rollbackPatch != null) {
+      emit(_restoreRemovedFolder(rollbackPatch));
     }
     _finish(emit, event.operationId, failure: result.failure);
   }
 
-  Future<Failure?> _add(
+  Future<_FolderWriteOutcome> _persistAdd(
     String folderId,
+    FolderEntity optimisticFolder,
     FavouriteWallEntity wall,
-    Emitter<FoldersState> emit,
+    String userId,
     _FolderSession session,
   ) async {
     session.ensureActive();
-    final FolderEntity? folder = state.folder(folderId);
-    if (folder == null) return const ValidationFailure('This folder is gone.');
+    final Result<void> result = await session.wait(_repository.addItem(optimisticFolder, wall, userId: userId));
+    return _FolderWriteOutcome(folderId: folderId, isAdd: true, failure: result.failure);
+  }
+
+  Future<_FolderWriteOutcome> _persistRemove(
+    String folderId,
+    FolderEntity priorFolder,
+    FolderEntity? optimisticFolder,
+    List<FavouriteWallEntity>? priorLoaded,
+    FavouriteWallEntity wall,
+    DateTime now,
+    String userId,
+    _FolderSession session,
+  ) async {
+    session.ensureActive();
     final String key = folderItemKey(wall);
-    final FolderEntity next = folder.withItemAdded(wall.thumbnailUrl, DateTime.now().toUtc());
-    final Result<void> result = await session.wait(_repository.addItem(next, wall, userId: state.userId));
-    if (result.failure case final Failure failure) return failure;
-    final List<FavouriteWallEntity>? loaded = state.items[folderId];
-    emit(
-      state.copyWith(
-        folders: _replace(next),
-        items: loaded == null
-            ? state.items
-            : <String, List<FavouriteWallEntity>>{
-                ...state.items,
-                folderId: <FavouriteWallEntity>[wall, ...loaded.where((item) => folderItemKey(item) != key)],
-              },
-        itemSections: state.itemSections[folderId]?.containsKey(key) ?? false
-            ? <String, Map<String, String>>{
-                ...state.itemSections,
-                folderId: <String, String>{...state.itemSections[folderId]!}..remove(key),
-              }
-            : state.itemSections,
-        membership: _withMembership(key, folderId, member: true),
-      ),
+    final bool loadedContainsItem = priorLoaded?.any((item) => folderItemKey(item) == key) ?? false;
+    if (loadedContainsItem && optimisticFolder != null) {
+      final Result<void> result = await session.wait(_repository.removeItem(optimisticFolder, wall, userId: userId));
+      return _FolderWriteOutcome(folderId: folderId, isAdd: false, failure: result.failure);
+    }
+
+    final Result<Set<String>> membership = await session.wait(_repository.foldersContaining(<String>[folderId], key));
+    if (membership.failure case final Failure failure) {
+      return _FolderWriteOutcome(folderId: folderId, isAdd: false, failure: failure);
+    }
+    if (!membership.data!.contains(folderId)) {
+      return _FolderWriteOutcome(folderId: folderId, isAdd: false, alreadyAbsent: true);
+    }
+
+    final Result<List<FolderItem>?> newestResult = await session.wait(
+      _repository.fetchItems(folderId, userId: userId, limit: folderMaxCovers + 1),
     );
-    return null;
+    if (newestResult.failure case final Failure failure) {
+      return _FolderWriteOutcome(folderId: folderId, isAdd: false, failure: failure);
+    }
+    final List<FavouriteWallEntity>? newest = newestResult.data?.map((item) => item.wall).toList();
+    if (newest == null) {
+      return _FolderWriteOutcome(
+        folderId: folderId,
+        isAdd: false,
+        vanished: true,
+        failure: const ValidationFailure('This folder is gone.'),
+      );
+    }
+    final List<String> covers = newest
+        .where((item) => folderItemKey(item) != key)
+        .map((item) => item.thumbnailUrl)
+        .toList();
+    final FolderEntity exactNext = priorFolder.withItemRemoved(covers, now);
+    final Result<void> result = await session.wait(_repository.removeItem(exactNext, wall, userId: userId));
+    return _FolderWriteOutcome(
+      folderId: folderId,
+      isAdd: false,
+      failure: result.failure,
+      reconciledFolder: result.isSuccess ? exactNext : null,
+    );
   }
 
   Future<Failure?> _remove(
@@ -421,57 +630,100 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     final String key = folderItemKey(wall);
     final List<FavouriteWallEntity>? loaded = state.items[folderId];
     final bool loadedContainsItem = loaded?.any((item) => folderItemKey(item) == key) ?? false;
-    if (!loadedContainsItem) {
-      final membership = await session.wait(_repository.foldersContaining(<String>[folderId], key));
-      if (membership.failure case final failure?) return failure;
-      if (!membership.data!.contains(folderId)) {
-        emit(state.copyWith(membership: _withMembership(key, folderId, member: false)));
-        return null;
-      }
-    }
-    List<FavouriteWallEntity>? newest = loadedContainsItem ? loaded : null;
-    if (newest == null) {
-      final result = await session.wait(
-        _repository.fetchItems(folderId, userId: state.userId, limit: folderMaxCovers + 1),
+    final bool knownMember = loadedContainsItem || (state.membership[key]?.contains(folderId) ?? false);
+    final DateTime now = DateTime.now().toUtc();
+
+    final List<FolderEntity> previousFolders = state.folders;
+    final Map<String, List<FavouriteWallEntity>> previousItems = state.items;
+    final Map<String, Map<String, String>> previousItemSections = state.itemSections;
+    final Map<String, Set<String>> previousMembership = state.membership;
+
+    FolderEntity? optimisticNext;
+    if (knownMember) {
+      final List<String> optimisticCovers = loadedContainsItem
+          ? loaded!.where((item) => folderItemKey(item) != key).map((item) => item.thumbnailUrl).toList()
+          : folder.covers.where((url) => url != wall.thumbnailUrl).toList();
+      optimisticNext = folder.withItemRemoved(optimisticCovers, now);
+      // 0ms optimistic item removal.
+      emit(
+        state.copyWith(
+          folders: _replace(optimisticNext),
+          items: loaded == null || !loadedContainsItem
+              ? state.items
+              : <String, List<FavouriteWallEntity>>{
+                  ...state.items,
+                  folderId: loaded.where((item) => folderItemKey(item) != key).toList(),
+                },
+          itemSections: state.itemSections[folderId]?.containsKey(key) ?? false
+              ? <String, Map<String, String>>{
+                  ...state.itemSections,
+                  folderId: <String, String>{...state.itemSections[folderId]!}..remove(key),
+                }
+              : state.itemSections,
+          membership: _withMembership(key, folderId, member: false),
+        ),
       );
-      if (result.failure case final failure?) return failure;
-      newest = result.data?.map((item) => item.wall).toList();
-      if (newest == null) {
-        emit(_forgetFolder(folderId));
-        return const ValidationFailure('This folder is gone.');
-      }
     }
-    final List<String> covers = newest
-        .where((item) => folderItemKey(item) != key)
-        .map((item) => item.thumbnailUrl)
-        .toList();
-    final FolderEntity next = folder.withItemRemoved(covers, DateTime.now().toUtc());
-    final Result<void> result = await session.wait(_repository.removeItem(next, wall, userId: state.userId));
-    if (result.failure case final Failure failure) return failure;
-    emit(
-      state.copyWith(
-        folders: _replace(next),
-        items: loaded == null || !loadedContainsItem
-            ? state.items
-            : <String, List<FavouriteWallEntity>>{
-                ...state.items,
-                folderId: loaded.where((item) => folderItemKey(item) != key).toList(),
-              },
-        itemSections: state.itemSections[folderId]?.containsKey(key) ?? false
-            ? <String, Map<String, String>>{
-                ...state.itemSections,
-                folderId: <String, String>{...state.itemSections[folderId]!}..remove(key),
-              }
-            : state.itemSections,
-        membership: _withMembership(key, folderId, member: false),
-      ),
+
+    final _FolderWriteOutcome outcome = await _persistRemove(
+      folderId,
+      folder,
+      optimisticNext,
+      loaded,
+      wall,
+      now,
+      state.userId,
+      session,
     );
+
+    if (outcome.vanished) {
+      emit(_forgetFolder(folderId));
+      return outcome.failure;
+    }
+    if (outcome.alreadyAbsent) {
+      emit(
+        state.copyWith(
+          folders: previousFolders,
+          items: previousItems,
+          itemSections: previousItemSections,
+          membership: _withMembership(key, folderId, member: false, base: previousMembership),
+        ),
+      );
+      return null;
+    }
+    if (outcome.failure case final Failure failure) {
+      if (knownMember) {
+        emit(
+          state.copyWith(
+            folders: previousFolders,
+            items: previousItems,
+            itemSections: previousItemSections,
+            membership: previousMembership,
+          ),
+        );
+      }
+      return failure;
+    }
+    if (outcome.reconciledFolder case final FolderEntity reconciled) {
+      emit(
+        state.copyWith(
+          folders: _replace(reconciled),
+          itemSections: state.itemSections[folderId]?.containsKey(key) ?? false
+              ? <String, Map<String, String>>{
+                  ...state.itemSections,
+                  folderId: <String, String>{...state.itemSections[folderId]!}..remove(key),
+                }
+              : state.itemSections,
+          membership: _withMembership(key, folderId, member: false),
+        ),
+      );
+    }
     return null;
   }
 
   Future<void> _onSaveRequested(_SaveRequested event, Emitter<FoldersState> emit, _FolderSession session) async {
     final String key = folderItemKey(event.wall);
-    Failure? failure = state.membership.containsKey(key)
+    final Failure? failure = state.membership.containsKey(key)
         ? null
         : await session.wait(_loadMembership(event.wall, emit, session));
     final Set<String>? current = state.membership[key];
@@ -479,29 +731,213 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       _finish(emit, event.operationId, failure: failure ?? const ServerFailure('Could not read folders.'));
       return;
     }
-    for (final String id in event.folderIds.difference(current)) {
-      failure = await session.wait(_add(id, event.wall, emit, session));
-      if (failure != null) {
-        _finish(emit, event.operationId, failure: failure);
-        return;
+
+    final List<String> toAdd = event.folderIds.difference(current).toList();
+    final List<String> toRemove = current.difference(event.folderIds).toList();
+    if (toAdd.isEmpty && toRemove.isEmpty) {
+      _finish(emit, event.operationId);
+      return;
+    }
+
+    final Map<String, FolderEntity> priorFoldersById = <String, FolderEntity>{};
+    Failure? missingFolderFailure;
+    final List<String> validToAdd = <String>[];
+    final List<String> validToRemove = <String>[];
+    for (final String id in toAdd) {
+      final FolderEntity? folder = state.folder(id);
+      if (folder == null) {
+        missingFolderFailure ??= const ValidationFailure('This folder is gone.');
+      } else {
+        priorFoldersById[id] = folder;
+        validToAdd.add(id);
       }
     }
-    for (final String id in current.difference(event.folderIds)) {
-      failure = await session.wait(_remove(id, event.wall, emit, session));
-      if (failure != null) {
-        _finish(emit, event.operationId, failure: failure);
-        return;
+    for (final String id in toRemove) {
+      final FolderEntity? folder = state.folder(id);
+      if (folder == null) {
+        missingFolderFailure ??= const ValidationFailure('This folder is gone.');
+      } else {
+        priorFoldersById[id] = folder;
+        validToRemove.add(id);
       }
     }
-    _finish(emit, event.operationId);
+    if (validToAdd.isEmpty && validToRemove.isEmpty) {
+      _finish(emit, event.operationId, failure: missingFolderFailure);
+      return;
+    }
+
+    final DateTime now = DateTime.now().toUtc();
+    final String userId = state.userId;
+    final Map<String, List<FavouriteWallEntity>?> priorItemsById = <String, List<FavouriteWallEntity>?>{
+      for (final String id in priorFoldersById.keys) id: state.items[id],
+    };
+    final Map<String, Map<String, String>?> priorSectionsById = <String, Map<String, String>?>{
+      for (final String id in priorFoldersById.keys) id: state.itemSections[id],
+    };
+
+    // Build all optimistic diffs in one pass and emit at 0ms.
+    final Map<String, FolderEntity> optimisticAdded = <String, FolderEntity>{};
+    final Map<String, FolderEntity> optimisticRemoved = <String, FolderEntity>{};
+    List<FolderEntity> nextFolders = state.folders;
+    final Map<String, List<FavouriteWallEntity>> nextItems = <String, List<FavouriteWallEntity>>{...state.items};
+    final Map<String, Map<String, String>> nextItemSections = <String, Map<String, String>>{...state.itemSections};
+    final Set<String> nextMemberIds = Set<String>.of(current);
+    bool itemsChanged = false;
+    bool sectionsChanged = false;
+
+    for (final String id in validToAdd) {
+      final FolderEntity next = priorFoldersById[id]!.withItemAdded(event.wall.thumbnailUrl, now);
+      optimisticAdded[id] = next;
+      nextFolders = _replace(next, nextFolders);
+      final List<FavouriteWallEntity>? loaded = priorItemsById[id];
+      if (loaded != null) {
+        nextItems[id] = <FavouriteWallEntity>[event.wall, ...loaded.where((item) => folderItemKey(item) != key)];
+        itemsChanged = true;
+      }
+      final Map<String, String>? sectionMap = priorSectionsById[id];
+      if (sectionMap != null && sectionMap.containsKey(key)) {
+        nextItemSections[id] = <String, String>{...sectionMap}..remove(key);
+        sectionsChanged = true;
+      }
+      nextMemberIds.add(id);
+    }
+
+    for (final String id in validToRemove) {
+      final FolderEntity folder = priorFoldersById[id]!;
+      final List<FavouriteWallEntity>? loaded = priorItemsById[id];
+      final bool loadedContainsItem = loaded?.any((item) => folderItemKey(item) == key) ?? false;
+      final List<String> optimisticCovers = loadedContainsItem
+          ? loaded!.where((item) => folderItemKey(item) != key).map((item) => item.thumbnailUrl).toList()
+          : folder.covers.where((url) => url != event.wall.thumbnailUrl).toList();
+      final FolderEntity next = folder.withItemRemoved(optimisticCovers, now);
+      optimisticRemoved[id] = next;
+      nextFolders = _replace(next, nextFolders);
+      if (loaded != null && loadedContainsItem) {
+        nextItems[id] = loaded.where((item) => folderItemKey(item) != key).toList();
+        itemsChanged = true;
+      }
+      final Map<String, String>? sectionMap = priorSectionsById[id];
+      if (sectionMap != null && sectionMap.containsKey(key)) {
+        nextItemSections[id] = <String, String>{...sectionMap}..remove(key);
+        sectionsChanged = true;
+      }
+      nextMemberIds.remove(id);
+    }
+
+    emit(
+      state.copyWith(
+        folders: nextFolders,
+        items: itemsChanged ? nextItems : state.items,
+        itemSections: sectionsChanged ? nextItemSections : state.itemSections,
+        membership: <String, Set<String>>{...state.membership, key: nextMemberIds},
+      ),
+    );
+
+    // Persist all independent folder adds and removes in parallel.
+    final List<Future<_FolderWriteOutcome>> tasks = <Future<_FolderWriteOutcome>>[
+      for (final String id in validToAdd) _persistAdd(id, optimisticAdded[id]!, event.wall, userId, session),
+      for (final String id in validToRemove)
+        _persistRemove(
+          id,
+          priorFoldersById[id]!,
+          optimisticRemoved[id],
+          priorItemsById[id],
+          event.wall,
+          now,
+          userId,
+          session,
+        ),
+    ];
+    final List<_FolderWriteOutcome> outcomes = await session.wait(Future.wait(tasks));
+
+    // Reconcile per-folder outcomes: rollback only failed folders, forget vanished folders, patch refilled covers.
+    FoldersState reconciled = state;
+    bool stateChanged = false;
+    Failure? firstFailure = missingFolderFailure;
+
+    for (final _FolderWriteOutcome outcome in outcomes) {
+      final String id = outcome.folderId;
+      if (outcome.failure != null && firstFailure == null) {
+        firstFailure = outcome.failure;
+      }
+      if (outcome.vanished) {
+        reconciled = _forgetFolder(id, reconciled);
+        stateChanged = true;
+        continue;
+      }
+      if (outcome.alreadyAbsent) {
+        reconciled = _rollbackSingleFolder(
+          reconciled,
+          folderId: id,
+          priorFolder: priorFoldersById[id]!,
+          priorItems: priorItemsById[id],
+          priorSections: priorSectionsById[id],
+          itemKey: key,
+          wasMember: false,
+        );
+        stateChanged = true;
+        continue;
+      }
+      if (outcome.failure != null) {
+        reconciled = _rollbackSingleFolder(
+          reconciled,
+          folderId: id,
+          priorFolder: priorFoldersById[id]!,
+          priorItems: priorItemsById[id],
+          priorSections: priorSectionsById[id],
+          itemKey: key,
+          wasMember: !outcome.isAdd,
+        );
+        stateChanged = true;
+        continue;
+      }
+      if (outcome.reconciledFolder case final FolderEntity exactFolder) {
+        reconciled = reconciled.copyWith(folders: _replace(exactFolder, reconciled.folders));
+        stateChanged = true;
+      }
+    }
+
+    if (stateChanged) {
+      emit(reconciled);
+    }
+    _finish(emit, event.operationId, failure: firstFailure);
+  }
+
+  FoldersState _rollbackSingleFolder(
+    FoldersState target, {
+    required String folderId,
+    required FolderEntity priorFolder,
+    required List<FavouriteWallEntity>? priorItems,
+    required Map<String, String>? priorSections,
+    required String itemKey,
+    required bool wasMember,
+  }) {
+    final Map<String, List<FavouriteWallEntity>> items = <String, List<FavouriteWallEntity>>{...target.items};
+    if (priorItems == null) {
+      items.remove(folderId);
+    } else {
+      items[folderId] = priorItems;
+    }
+    final Map<String, Map<String, String>> sections = <String, Map<String, String>>{...target.itemSections};
+    if (priorSections == null) {
+      sections.remove(folderId);
+    } else {
+      sections[folderId] = priorSections;
+    }
+    return target.copyWith(
+      folders: _replace(priorFolder, target.folders),
+      items: items,
+      itemSections: sections,
+      membership: _withMembership(itemKey, folderId, member: wasMember, base: target.membership),
+    );
   }
 
   Future<void> _onItemRemoved(_ItemRemoved event, Emitter<FoldersState> emit, _FolderSession session) async {
     _finish(emit, event.operationId, failure: await session.wait(_remove(event.folderId, event.wall, emit, session)));
   }
 
-  /// The owner and the editors organize. The edit is applied to the newest state, so two quick edits never undo
-  /// each other.
+  /// The owner and the editors organize. The edit is applied optimistically at 0ms so drag-and-drop never snaps back,
+  /// and rolled back cleanly if persistence fails.
   Future<void> _onOrganizeRequested(
     _OrganizeRequested event,
     Emitter<FoldersState> emit,
@@ -527,7 +963,28 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       _finish(emit, event.operationId);
       return;
     }
+
+    final List<FolderEntity> previousFolders = state.folders;
+    final Map<String, Map<String, String>> previousItemSections = state.itemSections;
+
+    // 0ms optimistic application of section list and all wall moves.
+    final Map<String, String> optimisticItemSections = <String, String>{...?state.itemSections[folder.id]};
+    change.moves.forEach(
+      (key, sectionId) =>
+          sectionId == null ? optimisticItemSections.remove(key) : optimisticItemSections[key] = sectionId,
+    );
+    emit(
+      state.copyWith(
+        folders: change.sections == null ? state.folders : _replace(folder.copyWith(sections: change.sections)),
+        itemSections: change.moves.isEmpty
+            ? state.itemSections
+            : <String, Map<String, String>>{...state.itemSections, folder.id: optimisticItemSections},
+      ),
+    );
+
     final List<MapEntry<String, String?>> entries = change.moves.entries.toList();
+    bool sectionsCommitted = false;
+    final Map<String, String?> committedMoves = <String, String?>{};
     int start = 0;
     do {
       session.ensureActive();
@@ -538,22 +995,191 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         _repository.organize(folder, userId: state.userId, sections: sections, moves: moves),
       );
       if (result.isFailure) {
+        if (!sectionsCommitted && committedMoves.isEmpty) {
+          emit(state.copyWith(folders: previousFolders, itemSections: previousItemSections));
+        } else {
+          final Map<String, String> rolledItemSections = <String, String>{...?previousItemSections[folder.id]};
+          committedMoves.forEach(
+            (key, sectionId) =>
+                sectionId == null ? rolledItemSections.remove(key) : rolledItemSections[key] = sectionId,
+          );
+          emit(
+            state.copyWith(
+              folders: sectionsCommitted && change.sections != null
+                  ? _replace(folder.copyWith(sections: change.sections), previousFolders)
+                  : previousFolders,
+              itemSections: <String, Map<String, String>>{...previousItemSections, folder.id: rolledItemSections},
+            ),
+          );
+        }
         _finish(emit, event.operationId, failure: result.failure);
         return;
       }
-      final FolderEntity? current = state.folder(folder.id);
-      final Map<String, String> next = <String, String>{...?state.itemSections[folder.id]};
-      moves.forEach((key, sectionId) => sectionId == null ? next.remove(key) : next[key] = sectionId);
-      emit(
-        state.copyWith(
-          folders: sections == null || current == null ? state.folders : _replace(current.copyWith(sections: sections)),
-          itemSections: <String, Map<String, String>>{...state.itemSections, folder.id: next},
-        ),
-      );
+      if (sections != null) sectionsCommitted = true;
+      committedMoves.addAll(moves);
       start = end;
     } while (start < entries.length);
     _finish(emit, event.operationId);
   }
+
+  Future<void> _onEditorRemoved(
+    _EditorRemoved event,
+    Emitter<FoldersState> emit,
+    _FolderSession session, {
+    _PreQueueOptimistic? preQueue,
+  }) async {
+    final FolderEntity? current = state.folder(event.folderId);
+    final FolderEntity? prior = preQueue?.priorFolder ?? current;
+    if (prior == null || !prior.isOwnedBy(state.userId)) {
+      _finish(emit, event.operationId, failure: const ValidationFailure('Cannot edit folder members.'));
+      return;
+    }
+    final SharedFoldersRepository? shared = _shared;
+    if (shared == null) {
+      _finish(emit, event.operationId, failure: const ServerFailure('Shared folders unavailable.'));
+      return;
+    }
+    if (preQueue == null) {
+      final FolderEntity updated = prior.copyWith(
+        editors: prior.editors.where((member) => member.uid != event.uid).toList(),
+      );
+      emit(state.copyWith(folders: _replace(updated)));
+    }
+    final Result<void> result = await session.wait(shared.removeMember(prior.id, event.uid));
+    if (result.isFailure) {
+      final FolderEntity? latest = state.folder(event.folderId);
+      if (latest != null && !latest.editors.any((m) => m.uid == event.uid)) {
+        final removed = prior.editors.where((m) => m.uid == event.uid);
+        if (removed.isNotEmpty) {
+          emit(state.copyWith(folders: _replace(latest.copyWith(editors: [...latest.editors, ...removed]))));
+        }
+      }
+    }
+    _finish(emit, event.operationId, failure: result.failure);
+  }
+
+  Future<void> _onFolderLeft(
+    _FolderLeft event,
+    Emitter<FoldersState> emit,
+    _FolderSession session, {
+    _PreQueueOptimistic? preQueue,
+  }) async {
+    final String id = event.folderId;
+    final FolderEntity? prior = preQueue?.priorFolder ?? state.folder(id);
+    if (prior == null || prior.isOwnedBy(state.userId)) {
+      _finish(emit, event.operationId, failure: const ValidationFailure('Cannot leave this folder.'));
+      return;
+    }
+    final SharedFoldersRepository? shared = _shared;
+    if (shared == null) {
+      _finish(emit, event.operationId, failure: const ServerFailure('Shared folders unavailable.'));
+      return;
+    }
+    final _PreQueueOptimistic rollbackPatch = preQueue ?? _captureRemovedFolder(prior);
+    if (preQueue == null) {
+      emit(_removeFolderFromState(id));
+    }
+    final Result<void> result = await session.wait(shared.leave(id));
+    if (result.isFailure) {
+      emit(_restoreRemovedFolder(rollbackPatch));
+    }
+    _finish(emit, event.operationId, failure: result.failure);
+  }
+
+  Future<void> _onSmartFolderUpserted(
+    _SmartFolderUpserted event,
+    Emitter<FoldersState> emit,
+    _FolderSession session,
+  ) async {
+    final FolderEntity folder = event.folder;
+    final String id = folder.id;
+    // Patch this smart folder immediately at 0ms, then sync its items and authoritative folder doc without wiping other caches.
+    emit(
+      state.copyWith(
+        status: LoadStatus.success,
+        folders: _replace(folder),
+        itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.loading},
+      ),
+    );
+    final Future<Result<List<FolderItem>?>> itemsFuture = _repository.fetchItems(id, userId: state.userId);
+    final Future<Result<List<FolderEntity>>?> foldersFuture = state.userId.isEmpty
+        ? Future<Result<List<FolderEntity>>?>.value(null)
+        : _repository.fetchFolders(state.userId).then<Result<List<FolderEntity>>?>((r) => r);
+    final (Result<List<FolderItem>?> result, Result<List<FolderEntity>>? foldersResult) = await session.wait(
+      (itemsFuture, foldersFuture).wait,
+    );
+    if (result.failure case final Failure failure) {
+      emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
+      _finish(emit, event.operationId, failure: failure);
+      return;
+    }
+    final List<FolderItem>? items = result.data;
+    if (items == null) {
+      emit(_forgetFolder(id));
+      _finish(emit, event.operationId);
+      return;
+    }
+    final FolderEntity? serverFolder = foldersResult?.data?.where((f) => f.id == id).firstOrNull;
+    final List<FavouriteWallEntity> walls = <FavouriteWallEntity>[for (final FolderItem item in items) item.wall];
+    final List<String> covers = walls.map((w) => w.thumbnailUrl).toSet().take(folderMaxCovers).toList();
+    final FolderEntity baseFolder = serverFolder ?? state.folder(id) ?? folder;
+    final FolderEntity refreshed = baseFolder.copyWith(itemCount: walls.length, covers: covers);
+    final Set<String> present = <String>{for (final FavouriteWallEntity w in walls) folderItemKey(w)};
+    emit(
+      state.copyWith(
+        folders: _replace(refreshed),
+        items: <String, List<FavouriteWallEntity>>{...state.items, id: walls},
+        itemSections: <String, Map<String, String>>{
+          ...state.itemSections,
+          id: <String, String>{
+            for (final FolderItem item in items)
+              if (item.sectionId case final String sectionId) folderItemKey(item.wall): sectionId,
+          },
+        },
+        itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.success},
+        membership: state.membership.map(
+          (key, ids) => MapEntry(key, present.contains(key) ? <String>{...ids, id} : (ids.toSet()..remove(id))),
+        ),
+      ),
+    );
+    _finish(emit, event.operationId);
+  }
+}
+
+class _PreQueueOptimistic {
+  const _PreQueueOptimistic({
+    required this.priorFolder,
+    this.optimisticFolder,
+    this.priorItems,
+    this.priorSections,
+    this.priorItemsStatus,
+    this.priorMemberKeys = const <String>{},
+  });
+
+  final FolderEntity priorFolder;
+  final FolderEntity? optimisticFolder;
+  final List<FavouriteWallEntity>? priorItems;
+  final Map<String, String>? priorSections;
+  final LoadStatus? priorItemsStatus;
+  final Set<String> priorMemberKeys;
+}
+
+class _FolderWriteOutcome {
+  const _FolderWriteOutcome({
+    required this.folderId,
+    required this.isAdd,
+    this.failure,
+    this.reconciledFolder,
+    this.vanished = false,
+    this.alreadyAbsent = false,
+  });
+
+  final String folderId;
+  final bool isAdd;
+  final Failure? failure;
+  final FolderEntity? reconciledFolder;
+  final bool vanished;
+  final bool alreadyAbsent;
 }
 
 class _FolderSession {

@@ -18,6 +18,9 @@ double? notchSize;
 
 String _runtimeAppVersion = app_constants.currentAppVersion;
 String _runtimeAppVersionCode = app_constants.currentAppVersionCode;
+Future<void> _runtimeAppVersionReady = Future<void>.value();
+
+Future<void> get runtimeAppVersionReady => _runtimeAppVersionReady;
 
 SessionRepository? _sessionRepositoryOrNull() {
   if (!getIt.isRegistered<SessionRepository>()) {
@@ -104,7 +107,13 @@ bool isAdminUser([String? email]) {
   return isAdminEmail(target);
 }
 
-Future<void> initializeRuntimeAppVersion() async {
+Future<void> initializeRuntimeAppVersion() {
+  final Future<void> work = _loadRuntimeAppVersion();
+  _runtimeAppVersionReady = work.catchError((Object _) {});
+  return work;
+}
+
+Future<void> _loadRuntimeAppVersion() async {
   final PackageInfo info = await PackageInfo.fromPlatform();
   final String version = info.version.trim();
   final String build = info.buildNumber.trim();

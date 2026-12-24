@@ -5,6 +5,7 @@ import 'package:Prism/features/weekly_challenges/data/weekly_challenges_reposito
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/in_memory_local_store.dart';
@@ -215,4 +216,101 @@ void main() {
       );
     });
   }
+
+  test('caches challenge detail and approved walls within TTL, coalesces, and invalidates on setVote', () async {
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+    final firestore = FakeFirestoreClient(
+      onQuery: (spec) {
+        final String id = spec.filters.first.value! as String;
+        return [
+          (
+            id: id,
+            data: <String, dynamic>{
+              'id': 'logical-$id',
+              'review': true,
+              'creatorUid': 'creator',
+              'wallpaper_url': 'https://image.test/$id',
+              'wallpaper_thumb': '',
+              'by': 'Maya',
+            },
+          ),
+        ];
+      },
+    );
+    final List<String> callableCalls = <String>[];
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(firestore, blocks),
+      ChallengeAdmissionTracker(InMemoryLocalStore()),
+      (name, args) async {
+        callableCalls.add('$name:${args['sort'] ?? args['kind'] ?? ''}');
+        if (name == 'setChallengeVote') return <String, Object?>{'voted': true, 'voteCount': 3};
+        return <String, Object?>{
+          'challenge': challengeMap(winner: row('w1')),
+          'entries': <Object?>[row('w1'), row('w2')],
+          'myEntryCount': 0,
+          'myAdmittedWallIds': <String>[],
+        };
+      },
+      clock: () => now,
+    );
+
+    // First get(top): winner + entry share 'w1', so only 2 unique Firestore wall reads happen (not 3).
+    await repo.get('2026-10-26', ChallengeSort.top);
+    expect(callableCalls, <String>['getWeeklyChallenge:top']);
+    expect(firestore.querySpecs, hasLength(2));
+
+    // Repeat get(top) within 2-min TTL: 0 extra callable or Firestore calls.
+    now = now.add(const Duration(seconds: 90));
+    await repo.get('2026-10-26', ChallengeSort.top);
+    expect(callableCalls, <String>['getWeeklyChallenge:top']);
+    expect(firestore.querySpecs, hasLength(2));
+
+    // Toggling to 'new' calls getWeeklyChallenge:new but reuses cached walls (0 extra Firestore wall reads!).
+    await repo.get('2026-10-26', ChallengeSort.newest);
+    expect(callableCalls, <String>['getWeeklyChallenge:top', 'getWeeklyChallenge:new']);
+    expect(firestore.querySpecs, hasLength(2));
+
+    // Switching back to 'top' within TTL hits cache (0 calls).
+    await repo.get('2026-10-26', ChallengeSort.top);
+    expect(callableCalls, hasLength(2));
+
+    // Voting invalidates cached challenge details.
+    await repo.setVote('2026-10-26', 'w1', vote: true);
+    await repo.get('2026-10-26', ChallengeSort.top);
+    expect(callableCalls, <String>[
+      'getWeeklyChallenge:top',
+      'getWeeklyChallenge:new',
+      'setChallengeVote:',
+      'getWeeklyChallenge:top',
+    ]);
+
+    // After TTL expires, both callable and wall cache refresh.
+    now = now.add(const Duration(minutes: 3));
+    await repo.get('2026-10-26', ChallengeSort.top);
+    expect(callableCalls, hasLength(5));
+    expect(firestore.querySpecs, hasLength(4));
+  });
+  test('an entry submission drops the cached detail of that challenge', () async {
+    final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+    final tracker = ChallengeAdmissionTracker(InMemoryLocalStore());
+    int gets = 0;
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(FakeFirestoreClient(), blocks),
+      tracker,
+      (name, args) async {
+        gets++;
+        return <String, Object?>{'challenge': challengeMap(), 'entries': <Object?>[], 'myEntryCount': gets - 1};
+      },
+    );
+
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 0);
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 0);
+    expect(gets, 1);
+
+    await tracker.submitted(uid: 'u1', challengeId: '2026-10-26', wallId: 'w9', source: ChallengeEntrySource.upload);
+
+    expect((await repo.get('2026-10-26', ChallengeSort.top)).myEntryCount, 1);
+    expect(gets, 2);
+  });
 }

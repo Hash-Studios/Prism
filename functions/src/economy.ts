@@ -455,8 +455,9 @@ export async function loadEconomy(nowMs = Date.now()): Promise<EconomyConfig> {
 }
 
 /** Live coin-pack catalog for purchase/refund decisions. Unlike the display cache, read failures must not use defaults. */
-export async function loadCoinPacks(): Promise<CoinPackDef[]> {
-  const snap = await db.doc(ECONOMY_CONFIG_DOC).get();
+export async function loadCoinPacks(tx?: admin.firestore.Transaction): Promise<CoinPackDef[]> {
+  const ref = db.doc(ECONOMY_CONFIG_DOC);
+  const snap = tx ? await tx.get(ref) : await ref.get();
   return parseEconomy(snap.exists ? snap.data() : null).coinPacks;
 }
 

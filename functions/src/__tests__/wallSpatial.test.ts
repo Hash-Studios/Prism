@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import {
+  spatialMap,
   spatialScore,
   spatialTierFor,
+  storeSpatialMap,
   type SpatialScore,
   type WallSpatialDeps,
   wallSpatialFor,
 } from "../wallSpatial";
+import {R2Storage} from "../r2Storage";
 
 const WALL_URL = "https://raw.githubusercontent.com/o/r/main/a.jpg";
 const MAP_URL = "https://v3b.fal.media/files/x.png";
@@ -84,25 +87,25 @@ test("a split below the ok bar is none", () => {
   assert.equal(spatialTierFor({split: 0.7, gap: 0.6, near: 0.3}), "none");
 });
 
-test("a wall image gets its tier and a 512 px grey map stored under a content-addressed key", async () => {
+test("a wall image gets its tier and a 256 px grey WebP map stored under a content-addressed key", async () => {
   const calls: Array<{url: string; init: RequestInit}> = [];
-  const stored: Array<{object: string; png: Buffer}> = [];
+  const stored: Array<{object: string; bytes: Buffer}> = [];
   const result = await wallSpatialFor("w1", {url: WALL_URL}, deps({
     fetch: falFetch(calls, await twoLevelPng(), MAP_URL, await twoLevelPng()),
-    store: async (object, png) => {
-      stored.push({object, png});
+    store: async (object, bytes) => {
+      stored.push({object, bytes});
       return `https://img.example/${object}`;
     },
   }));
   assert.equal(result?.tier, "great");
   assert.equal(result?.v, 1);
   assert.equal(stored.length, 1);
-  assert.match(stored[0].object, /^spatial-test\/v1\/w1-[a-f0-9]{64}\.png$/);
+  assert.match(stored[0].object, /^spatial-test\/v1\/w1-[a-f0-9]{64}\.webp$/);
   assert.equal(result?.map, `https://img.example/${stored[0].object}`);
-  const meta = await sharp(stored[0].png).metadata();
-  assert.equal(meta.channels, 1);
+  const meta = await sharp(stored[0].bytes).metadata();
+  assert.equal(meta.format, "webp");
   assert.equal(meta.depth, "uchar");
-  assert.equal(Math.max(meta.width ?? 0, meta.height ?? 0), 512);
+  assert.equal(Math.max(meta.width ?? 0, meta.height ?? 0), 256);
   assert.equal(calls.length, 3);
   assert.equal(calls[0].url, WALL_URL);
   assert.equal((calls[0].init as RequestInit).redirect, "manual");
@@ -282,4 +285,47 @@ test("a large source is shrunk to 1536 px on the long side before fal receives i
   const request = JSON.parse(calls[1].init.body as string) as {image_url: string};
   const sent = await sharp(Buffer.from(request.image_url.slice("data:image/jpeg;base64,".length), "base64")).metadata();
   assert.deepEqual([sent.width, sent.height], [768, 1536]);
+});
+
+test("256 px WebP depth map shrinks realistic depth maps dramatically vs 512 px PNG while preserving greyscale output", async (t) => {
+  const w = 512;
+  const h = 910;
+  const raw = Buffer.alloc(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot((x - w * 0.5) / (w * 0.3), (y - h * 0.45) / (h * 0.3));
+      const val = d < 1 ?
+        Math.round(180 + 70 * (1 - d) + Math.sin(x * 0.2) * 4 + Math.cos(y * 0.15) * 4) :
+        Math.round(20 + (y / h) * 80 + Math.sin(x * 0.1 + y * 0.1) * 3);
+      raw[y * w + x] = Math.max(0, Math.min(255, val));
+    }
+  }
+  const sourceDepth = await sharp(raw, {raw: {width: w, height: h, channels: 1}}).png().toBuffer();
+  const old512Png = await sharp(sourceDepth)
+    .resize(512, 512, {fit: "inside"}).flatten({background: "#000000"}).toColourspace("b-w").normalise()
+    .png({compressionLevel: 9}).toBuffer();
+  const {bytes, pixels} = await spatialMap(sourceDepth);
+  const meta = await sharp(bytes).metadata();
+  assert.equal(meta.format, "webp");
+  assert.equal(Math.max(meta.width ?? 0, meta.height ?? 0), 256);
+  assert.ok(bytes.length < old512Png.length * 0.25,
+    `expected >75% reduction, got ${bytes.length} vs ${old512Png.length}`);
+  assert.equal(spatialTierFor(spatialScore(pixels)), "great");
+
+  // Verify storeSpatialMap sends image/webp content-type for .webp objects
+  const env = {...process.env};
+  t.after(() => {
+    process.env = env;
+  });
+  Object.assign(process.env, {R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access",
+    R2_SECRET_ACCESS_KEY: "secret", R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview",
+    R2_PREVIEW_BASE_URL: "https://images.example.com"});
+  const contentTypes: string[] = [];
+  t.mock.method(R2Storage.prototype, "put", async (...args: Parameters<R2Storage["put"]>) => {
+    contentTypes.push(args[4]);
+    return true;
+  });
+  const url = await storeSpatialMap("spatial/v1/w1-abc.webp", bytes);
+  assert.equal(url, "https://images.example.com/spatial/v1/w1-abc.webp");
+  assert.deepEqual(contentTypes, ["image/webp"]);
 });

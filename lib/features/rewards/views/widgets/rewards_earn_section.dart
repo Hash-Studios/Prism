@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_events.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -39,14 +41,33 @@ class RewardsEarnSection extends StatefulWidget {
 
 class _RewardsEarnSectionState extends State<RewardsEarnSection> {
   bool _loadingReward = false;
+  bool _adCapTracked = false;
   Timer? _ticker;
+  late final Listenable _listenable;
 
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
+    final CoinsService coins = CoinsService.instance;
+    _listenable = Listenable.merge(<Listenable>[
+      coins.earnFlagsNotifier,
+      coins.adsRemainingNotifier,
+      EconomyConfig.notifier,
+    ]);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool active = TickerMode.valuesOf(context).enabled;
+    if (active) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
   }
 
   @override
@@ -57,6 +78,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
 
   Future<void> _onWatchAdTapped() async {
     if (_loadingReward) return;
+    unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'earn', cta: 'watch_ad')));
     setState(() => _loadingReward = true);
     await _watchRewardedAdAndCreditCoins();
     if (mounted) {
@@ -81,14 +103,15 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
   }
 
   void _openUploadSheet() {
-    showPrismSheet<void>(context, builder: (_) => const UploadBottomPanel());
+    unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'earn', cta: 'first_upload')));
+    showPrismSheet<void>(context, routeName: 'upload_bottom_panel', builder: (_) => const UploadBottomPanel());
   }
 
   @override
   Widget build(BuildContext context) {
     final coins = CoinsService.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([coins.earnFlagsNotifier, coins.adsRemainingNotifier, EconomyConfig.notifier]),
+      listenable: _listenable,
       builder: (context, _) => _buildRows(context, coins.earnFlagsNotifier.value),
     );
   }
@@ -99,6 +122,10 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
     final String proMultiplier = '${EconomyConfig.current.award.proStreakMultiplier}';
     final CoinEventWindow? liveEvent = EconomyConfig.current.coinEvents.liveAt(now);
     final int adsReward = CoinsService.instance.adsRewardAt(now);
+    if (CoinsService.instance.adsRemainingToday == 0 && !_adCapTracked) {
+      _adCapTracked = true;
+      unawaited(analytics.track(const AdDailyCapHitEvent(surface: 'rewards_earn', sourceTag: 'coins.hub.rewarded_ad')));
+    }
     final List<Widget> rows = <Widget>[
       if (!DailyMomentConfig.enabled)
         _EarnRow(
@@ -142,7 +169,10 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         subtitle: context.l10n.economyReferralBothGet(CoinPolicy.referral),
         reward: context.l10n.economyCoinReward(CoinPolicy.referral),
         rewardLabel: context.l10n.economyCoinsEarned(CoinPolicy.referral),
-        onTap: () => context.router.root.push(const SharePrismRoute()),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'earn', cta: 'invite_friend')));
+          context.router.root.push(const SharePrismRoute());
+        },
       ),
       _EarnRow(
         icon: Icons.upload_rounded,
@@ -160,13 +190,19 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         reward: context.l10n.economyCoinReward(CoinPolicy.profileCompletion),
         rewardLabel: context.l10n.economyCoinsEarned(CoinPolicy.profileCompletion),
         done: flags.profileCompletionRewarded,
-        onTap: () => context.router.root.push(const EditProfilePanelRoute()),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'earn', cta: 'complete_profile')));
+          context.router.root.push(const EditProfilePanelRoute());
+        },
       ),
       _EarnRow(
         icon: Icons.redeem_rounded,
         title: context.l10n.promoRewardsRowTitle,
         subtitle: context.l10n.promoRewardsRowSubtitle,
-        onTap: () => showRedeemCodeSheet(context, source: RedeemSheetSource.rewards),
+        onTap: () {
+          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'earn', cta: 'promo_code')));
+          showRedeemCodeSheet(context, source: RedeemSheetSource.rewards);
+        },
       ),
     ];
     return Column(

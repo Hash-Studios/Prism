@@ -3,16 +3,22 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
-import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
-import 'package:Prism/features/favourite_walls/data/repositories/favourite_walls_repository_impl.dart';
+import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
+import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
+import 'package:Prism/features/favourite_walls/data/guest_favourites_merger.dart';
+import 'package:Prism/features/favourite_walls/data/repositories/favourite_walls_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_async/fake_async.dart';
@@ -44,42 +50,54 @@ class _BatchRecorder implements FirestoreBatch {
 class _MetadataFirestore extends FakeFirestoreClient {
   _MetadataFirestore({super.onQuery});
 
-  bool cacheOnlyEmpty = false;
-  List<FakeDocRow>? cacheRows;
-  bool neverEmitServer = false;
+  int watchCalls = 0;
 
   @override
   Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
     FirestoreQuerySpec spec,
     T Function(Map<String, dynamic> data, String docId) map,
   ) {
+    watchCalls++;
+    return super.watchQueryWithMetadata(spec, map);
+  }
+}
+
+class _HangingQueryFirestore extends _MetadataFirestore {
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
     querySpecs.add(spec);
-    final Object? error = queryError;
-    if (error != null) return Stream<({List<T> items, bool isFromCache})>.error(error);
-    if (cacheOnlyEmpty) {
-      return Stream<({List<T> items, bool isFromCache})>.value((items: <T>[], isFromCache: true));
-    }
-    final List<FakeDocRow>? cached = cacheRows;
-    final cacheSnapshot = cached == null
-        ? null
-        : (items: cached.map((row) => map(row.data, row.id)).toList(growable: false), isFromCache: true);
-    if (neverEmitServer && cacheSnapshot != null) {
-      late final StreamController<({List<T> items, bool isFromCache})> controller;
-      controller = StreamController<({List<T> items, bool isFromCache})>(
-        onListen: () => controller.add(cacheSnapshot),
-        onCancel: () {},
-      );
-      return controller.stream;
-    }
-    final rows = onQuery?.call(spec) ?? const <FakeDocRow>[];
-    final serverSnapshot = (
-      items: rows.map((row) => map(row.data, row.id)).toList(growable: false),
-      isFromCache: false,
-    );
-    return Stream<({List<T> items, bool isFromCache})>.fromIterable(<({List<T> items, bool isFromCache})>[
-      if (cacheSnapshot != null) cacheSnapshot,
-      serverSnapshot,
-    ]);
+    return Completer<List<T>>().future;
+  }
+}
+
+class _LiveSyncFirestore extends FakeFirestoreClient {
+  int watchCalls = 0;
+  late void Function(Map<String, Map<String, dynamic>> docs, {bool fromCache}) _emitter;
+
+  @override
+  Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
+    FirestoreQuerySpec spec,
+    T Function(Map<String, dynamic> data, String docId) map,
+  ) {
+    watchCalls++;
+    final controller = StreamController<({List<T> items, bool isFromCache})>(sync: true);
+    _emitter = (docs, {bool fromCache = false}) {
+      controller.add((items: docs.entries.map((e) => map(e.value, e.key)).toList(), isFromCache: fromCache));
+    };
+    return controller.stream;
+  }
+
+  void emit(Map<String, Map<String, dynamic>> docs, {bool fromCache = false}) => _emitter(docs, fromCache: fromCache);
+}
+
+class _CountingCanonicalRepository extends EmptyCanonicalWallpaperRepository {
+  final List<String> calls = <String>[];
+  PrismWallpaper? Function(String id)? builder;
+
+  @override
+  Future<Result<PrismWallpaper?>> fetchCanonicalById(String id) async {
+    calls.add(id);
+    return Result.success(builder?.call(id));
   }
 }
 
@@ -98,39 +116,6 @@ class _HangingLegacyLookupFirestore extends _MetadataFirestore {
   }) {
     if (id == hangingId) return Completer<T?>().future;
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
-  }
-}
-
-class _NeverServerControllerFirestore extends _MetadataFirestore {
-  bool cancelled = false;
-  Object? cancelError;
-  void Function()? emitCache;
-  void Function()? emitServerEmpty;
-  void Function()? emitError;
-
-  @override
-  Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
-    FirestoreQuerySpec spec,
-    T Function(Map<String, dynamic> data, String docId) map,
-  ) {
-    querySpecs.add(spec);
-    late final StreamController<({List<T> items, bool isFromCache})> controller;
-    controller = StreamController<({List<T> items, bool isFromCache})>(
-      onCancel: () {
-        cancelled = true;
-        final Object? error = cancelError;
-        if (error != null) return Future<void>.error(error);
-      },
-    );
-    emitCache = () => controller.add((
-      items: <T>[
-        map(<String, dynamic>{'id': 'sdk_cached', 'provider': 'prism'}, 'sdk_cached'),
-      ],
-      isFromCache: true,
-    ));
-    emitServerEmpty = () => controller.add((items: <T>[], isFromCache: false));
-    emitError = () => controller.addError(StateError('server read failed'));
-    return controller.stream;
   }
 }
 
@@ -258,11 +243,15 @@ void main() {
     expect(local.isWallFavourite('user_b', 'cached_b'), isTrue);
   });
 
-  test('an empty cache snapshot does not erase the saved snapshot before server metadata arrives', () async {
+  test('fetchFavourites uses a unary serverOnly query without opening watchQueryWithMetadata', () async {
     final local = _local();
-    await local.updateWallSnapshot('user_b', (_) => <FavouriteWallEntity>[prismFav('saved_wall')]);
+    final firestore = _MetadataFirestore(
+      onQuery: (_) => <FakeDocRow>[
+        (id: 'w1', data: <String, dynamic>{'id': 'w1', 'provider': 'prism'}),
+      ],
+    );
     final repository = FavouriteWallsRepositoryImpl(
-      _MetadataFirestore()..cacheOnlyEmpty = true,
+      firestore,
       local,
       unusedGuestStore(),
       EmptyCanonicalWallpaperRepository(),
@@ -271,75 +260,45 @@ void main() {
     final result = await repository.fetchFavourites(userId: 'user_b');
 
     expect(result.isSuccess, isTrue);
+    expect(result.data!.single.id, 'w1');
+    expect(firestore.watchCalls, 0);
+    expect(firestore.querySpecs.single.isStream, isFalse);
+    expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
+  });
+
+  test('an offline cold read keeps the saved local snapshot instead of an empty SDK cache answer', () async {
+    final local = _local();
+    await local.updateWallSnapshot('user_b', (_) => <FavouriteWallEntity>[prismFav('saved_wall')]);
+    // Offline: the SDK cache is empty for non-server reads and server reads fail.
+    final firestore = _MetadataFirestore(
+      onQuery: (spec) {
+        if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+        return const <FakeDocRow>[];
+      },
+    );
+    final repository = FavouriteWallsRepositoryImpl(
+      firestore,
+      local,
+      unusedGuestStore(),
+      EmptyCanonicalWallpaperRepository(),
+    );
+
+    final Result<List<FavouriteWallEntity>> result = await repository.fetchFavourites(userId: 'user_b');
+
+    expect(result.isSuccess, isTrue, reason: result.failure?.message);
     expect(result.data!.single.id, 'saved_wall');
     expect((await local.readWallSnapshot('user_b')).single.id, 'saved_wall');
   });
 
-  test('a nonempty SDK cache snapshot is returned after a short grace when server metadata never arrives', () {
-    fakeAsync((async) {
-      final durable = _MemoryDurableStore();
-      final local = FavoritesLocalDataSource(InMemoryLocalStore(), durableStore: durable);
-      expect(durable.records, isEmpty);
-      final firestore = _MetadataFirestore()
-        ..cacheRows = <FakeDocRow>[
-          (id: 'sdk_cached', data: <String, dynamic>{'id': 'sdk_cached', 'provider': 'prism'}),
-        ]
-        ..neverEmitServer = true;
-      final repository = FavouriteWallsRepositoryImpl(
-        firestore,
-        local,
-        unusedGuestStore(),
-        EmptyCanonicalWallpaperRepository(),
-      );
-      Result<List<FavouriteWallEntity>>? result;
-
-      unawaited(repository.fetchFavourites(userId: 'user_b').then((value) => result = value));
-      async.flushMicrotasks();
-      expect(result, isNull);
-      async.elapse(const Duration(milliseconds: 499));
-      async.flushMicrotasks();
-      expect(result, isNull);
-      async.elapse(const Duration(milliseconds: 1));
-      async.flushMicrotasks();
-
-      expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data?.map((wall) => wall.id), <String>['sdk_cached']);
-    });
-  });
-
-  test('a cached metadata read cancels the Firestore subscription after the grace period', () {
+  test('a hanging unary query times out after 8 seconds and falls back to the saved local snapshot', () {
     fakeAsync((async) {
       final local = _local();
-      final firestore = _NeverServerControllerFirestore();
+      local.updateWallSnapshot('user_b', (_) => <FavouriteWallEntity>[prismFav('saved_wall')]);
+      async.flushMicrotasks();
+      final firestore = _HangingQueryFirestore();
       final repository = FavouriteWallsRepositoryImpl(
         firestore,
         local,
-        unusedGuestStore(),
-        EmptyCanonicalWallpaperRepository(),
-      );
-      Result<List<FavouriteWallEntity>>? result;
-
-      unawaited(repository.fetchFavourites(userId: 'user_b').then((value) => result = value));
-      async.flushMicrotasks();
-      firestore.emitCache!();
-      async.flushMicrotasks();
-      expect(firestore.cancelled, isFalse);
-
-      async.elapse(const Duration(milliseconds: 500));
-      async.flushMicrotasks();
-
-      expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data?.map((wall) => wall.id), <String>['sdk_cached']);
-      expect(firestore.cancelled, isTrue);
-    });
-  });
-
-  test('a metadata read with no SDK cache keeps the full server timeout', () {
-    fakeAsync((async) {
-      final firestore = _NeverServerControllerFirestore();
-      final repository = FavouriteWallsRepositoryImpl(
-        firestore,
-        _local(),
         unusedGuestStore(),
         EmptyCanonicalWallpaperRepository(),
       );
@@ -355,87 +314,168 @@ void main() {
       async.flushMicrotasks();
 
       expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data, isEmpty);
-      expect(firestore.cancelled, isTrue);
+      expect(result?.data?.single.id, 'saved_wall');
+      expect(firestore.watchCalls, 0);
     });
   });
 
-  test('a metadata cleanup failure does not prevent the bounded cached result', () {
-    fakeAsync((async) {
-      final firestore = _NeverServerControllerFirestore()..cancelError = StateError('cleanup failed');
-      final repository = FavouriteWallsRepositoryImpl(
-        firestore,
-        _local(),
-        unusedGuestStore(),
-        EmptyCanonicalWallpaperRepository(),
+  test('fetchFavourites reuses FavouritesSyncService live snapshot without a second watch or query', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'user_b'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    final local = _local();
+    final guests = tempGuestStore();
+    final firestore = _LiveSyncFirestore();
+    final canonical = _CountingCanonicalRepository()
+      ..builder = (id) => PrismWallpaper(
+        core: WallpaperCore(
+          id: id,
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/canonical-$id.jpg',
+        ),
+        collections: const <String>['premium'],
+        review: true,
+        firestoreDocumentId: 'doc-$id',
       );
-      Result<List<FavouriteWallEntity>>? result;
+    final syncService = FavouritesSyncService(
+      firestore,
+      local,
+      GuestFavouritesMerger(firestore, guests, local),
+      canonical,
+    );
+    addTearDown(syncService.stop);
 
-      unawaited(repository.fetchFavourites(userId: 'user_b').then((value) => result = value));
-      async.flushMicrotasks();
-      firestore.emitCache!();
-      async.flushMicrotasks();
-      async.elapse(const Duration(milliseconds: 500));
-      async.flushMicrotasks();
-
-      expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data?.map((wall) => wall.id), <String>['sdk_cached']);
-      expect(firestore.cancelled, isTrue);
+    final firstUpdate = Completer<FavouritesSyncUpdate>();
+    final sub = syncService.listen((update) {
+      if (!firstUpdate.isCompleted) firstUpdate.complete(update);
     });
+    addTearDown(sub.cancel);
+
+    await syncService.start('user_b');
+    firestore.emit(<String, Map<String, dynamic>>{
+      'wall-1': <String, dynamic>{
+        'id': 'wall-1',
+        'provider': 'prism',
+        'url': 'https://example.com/saved.jpg',
+        'thumb': 'https://example.com/saved-thumb.jpg',
+        'collections': <String>['free'],
+      },
+    });
+    await firstUpdate.future;
+    expect(firestore.watchCalls, 1);
+    expect(canonical.calls, <String>['wall-1']);
+
+    final repository = FavouriteWallsRepositoryImpl(firestore, local, guests, canonical, syncService: syncService);
+    final result = await repository.fetchFavourites(userId: 'user_b');
+
+    expect(result.isSuccess, isTrue, reason: result.failure?.message);
+    final wall = result.data!.single as PrismFavouriteWall;
+    expect(wall.id, 'wall-1');
+    expect(wall.wallpaper.collections, <String>['premium']);
+    expect(firestore.watchCalls, 1);
+    expect(firestore.querySpecs, isEmpty);
+    expect(canonical.calls, <String>['wall-1']);
   });
 
-  test('a server-confirmed empty snapshot within the cache grace clears the saved snapshot', () {
-    fakeAsync((async) {
-      final local = _local();
-      local.updateWallSnapshot('user_b', (_) => <FavouriteWallEntity>[prismFav('stale_wall')]);
-      async.flushMicrotasks();
-      final firestore = _NeverServerControllerFirestore();
-      final repository = FavouriteWallsRepositoryImpl(
-        firestore,
-        local,
-        unusedGuestStore(),
-        EmptyCanonicalWallpaperRepository(),
-      );
-      Result<List<FavouriteWallEntity>>? result;
+  test('fetchFavourites reusing FavouritesSyncService overlays local starters and pending ops with 0 reads', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'user_b'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
 
-      unawaited(repository.fetchFavourites(userId: 'user_b').then((value) => result = value));
-      async.flushMicrotasks();
-      firestore.emitCache!();
-      async.flushMicrotasks();
-      async.elapse(const Duration(milliseconds: 250));
-      expect(result, isNull);
-      firestore.emitServerEmpty!();
-      async.flushMicrotasks();
+    final local = _local();
+    final guests = tempGuestStore();
+    final firestore = _LiveSyncFirestore();
+    final canonical = _CountingCanonicalRepository();
+    final syncService = FavouritesSyncService(
+      firestore,
+      local,
+      GuestFavouritesMerger(firestore, guests, local),
+      canonical,
+    );
+    addTearDown(syncService.stop);
 
-      expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data, isEmpty);
-      expect(firestore.cancelled, isTrue);
+    final firstUpdate = Completer<FavouritesSyncUpdate>();
+    final sub = syncService.listen((update) {
+      if (!firstUpdate.isCompleted) firstUpdate.complete(update);
     });
+    addTearDown(sub.cancel);
+
+    await syncService.start('user_b');
+    firestore.emit(<String, Map<String, dynamic>>{
+      'remote-1': <String, dynamic>{'id': 'remote-1', 'provider': 'pexels'},
+    });
+    await firstUpdate.future;
+
+    final repository = FavouriteWallsRepositoryImpl(firestore, local, guests, canonical, syncService: syncService);
+    await repository.toggleFavourite(userId: 'user_b', wall: prismFav('starter-sunset'), currentlyFavourited: false);
+    final pendingWall = pexelsFav('pending-2');
+    await local.createFavouriteOperation(
+      'user_b',
+      pendingWall.key,
+      desired: true,
+      wall: Map<String, Object?>.from(favouriteWallToDoc(pendingWall)),
+    );
+
+    final result = await repository.fetchFavourites(userId: 'user_b');
+
+    expect(result.isSuccess, isTrue);
+    expect(result.data!.map((w) => w.id), unorderedEquals(<String>['remote-1', 'starter-sunset', 'pending-2']));
+    expect(firestore.watchCalls, 1);
+    expect(firestore.querySpecs, isEmpty);
   });
 
-  test('a server error during the cache grace returns cached data without an unhandled error', () {
-    fakeAsync((async) {
-      final firestore = _NeverServerControllerFirestore();
-      final repository = FavouriteWallsRepositoryImpl(
-        firestore,
-        _local(),
-        unusedGuestStore(),
-        EmptyCanonicalWallpaperRepository(),
-      );
-      Result<List<FavouriteWallEntity>>? result;
+  test('toggleFavourite seeds shared hydration cache for canonical feed walls so sync performs 0 reads', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'user_b'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
 
-      unawaited(repository.fetchFavourites(userId: 'user_b').then((value) => result = value));
-      async.flushMicrotasks();
-      firestore.emitCache!();
-      async.flushMicrotasks();
-      async.elapse(const Duration(milliseconds: 250));
-      firestore.emitError!();
-      async.flushMicrotasks();
+    final local = _local();
+    final guests = tempGuestStore();
+    final firestore = _LiveSyncFirestore();
+    final canonical = _CountingCanonicalRepository();
+    final syncService = FavouritesSyncService(
+      firestore,
+      local,
+      GuestFavouritesMerger(firestore, guests, local),
+      canonical,
+    );
+    addTearDown(syncService.stop);
 
-      expect(result?.isSuccess, isTrue, reason: result?.failure?.message);
-      expect(result?.data?.map((wall) => wall.id), <String>['sdk_cached']);
-      expect(firestore.cancelled, isTrue);
+    final updateDone = Completer<FavouritesSyncUpdate>();
+    final sub = syncService.listen((update) {
+      if (!updateDone.isCompleted) updateDone.complete(update);
     });
+    addTearDown(sub.cancel);
+
+    await syncService.start('user_b');
+    final repository = FavouriteWallsRepositoryImpl(firestore, local, guests, canonical, syncService: syncService);
+    const feedWall = PrismFavouriteWall(
+      id: 'feed-wall-1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'feed-wall-1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/feed-thumb.jpg',
+        ),
+        review: true,
+        collections: <String>['premium'],
+        firestoreDocumentId: 'doc-feed-wall-1',
+      ),
+    );
+
+    await repository.toggleFavourite(userId: 'user_b', wall: feedWall, currentlyFavourited: false);
+    firestore.emit(<String, Map<String, dynamic>>{'feed-wall-1': favouriteWallToDoc(feedWall)});
+    final synced = await updateDone.future;
+
+    expect((synced.items.single as PrismFavouriteWall).wallpaper.collections, <String>['premium']);
+    expect((synced.items.single as PrismFavouriteWall).wallpaper.firestoreDocumentId, 'doc-feed-wall-1');
+    expect(canonical.calls, isEmpty);
   });
 
   test('server-confirmed empty favourites clear the stale local snapshot', () async {

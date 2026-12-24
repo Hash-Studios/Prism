@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
@@ -322,6 +325,18 @@ class FilterEditorPanel extends StatelessWidget {
             max: 100,
             text: localizedNumber(a.blur * 100),
             onChanged: (v) => onAdjust((current) => current.copyWith(blur: v / 100)),
+            onChangeEnd: (v) {
+              final int bucket = (v.round() ~/ 10) * 10;
+              unawaited(
+                analytics.track(
+                  ReadabilityAdjustmentCompletedEvent(
+                    control: 'blur',
+                    valueBucket: bucket,
+                    surface: 'wallpaper_filter',
+                  ),
+                ),
+              );
+            },
             onReset: () => onAdjust((current) => current.copyWith(blur: 0)),
           ),
           _adjustRow(
@@ -389,6 +404,7 @@ class FilterEditorPanel extends StatelessWidget {
     required String text,
     bool enabled = true,
     required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
     required VoidCallback onReset,
   }) {
     return Row(
@@ -418,7 +434,10 @@ class FilterEditorPanel extends StatelessWidget {
               max: max,
               semanticFormatterCallback: (v) => NumberFormat.decimalPattern(context.l10n.localeName).format(v.round()),
               onChanged: enabled ? onChanged : null,
-              onChangeEnd: (_) => PrismHaptics.selection(),
+              onChangeEnd: (v) {
+                PrismHaptics.selection();
+                onChangeEnd?.call(v);
+              },
             ),
           ),
         ),

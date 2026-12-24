@@ -67,7 +67,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   String? _loadedUtcDay;
   String get _utcDay => repository.now().toUtc().toIso8601String().substring(0, 10);
 
-  Future<void> _load(DailyMomentStep step) async {
+  Future<void> _load(DailyMomentStep step, {bool forceRefresh = false}) async {
     if (!_active) return;
     emit(DailyMomentState(step: step, busy: true, balance: repository.balance));
     try {
@@ -85,9 +85,14 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
         }
         return;
       }
-      await repository.refresh();
-      if (!_active) return;
-      _loadedUtcDay = _utcDay;
+      final String today = _utcDay;
+      // Reuse the refresh already fetched on this UTC day when advancing/skipping from chest -> spin so we never
+      // fire a duplicate sequential progressQuest(null) Cloud Function call.
+      if (forceRefresh || _loadedUtcDay != today) {
+        await repository.refresh();
+        if (!_active) return;
+        _loadedUtcDay = today;
+      }
       final DailyChestStatus? chest = repository.chest;
       final bool unavailable = switch (step) {
         DailyMomentStep.streak => true,
@@ -128,7 +133,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       return;
     }
     if (state.error) {
-      await _load(step);
+      await _load(step, forceRefresh: true);
       return;
     }
     if (_loadedUtcDay != _utcDay) {

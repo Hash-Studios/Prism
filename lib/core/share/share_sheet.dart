@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
@@ -15,6 +18,7 @@ import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_card_renderer.dart';
 import 'package:Prism/core/share/share_text.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -55,7 +59,10 @@ class ShareSheetServices {
 ImageProvider? _thumbnail(String imageUrl) {
   if (imageUrl.isEmpty) return null;
   if (imageUrl.startsWith('http')) {
-    return CachedNetworkImageProvider(imageUrl, cacheManager: PrismImageCache.instance);
+    return CachedNetworkImageProvider(
+      imageUrl,
+      cacheManager: isPrismWallpaperPreviewUrl(imageUrl) ? PrismFullImageCache.instance : PrismImageCache.instance,
+    );
   }
   return FileImage(File(imageUrl));
 }
@@ -105,6 +112,7 @@ ShareCardContent _shareSafe(ShareCardContent content) => ShareCardContent(
   unfoldedLabel: shareSafeText(content.unfoldedLabel),
   cta: shareSafeText(content.cta),
   computerLink: content.computerLink,
+  computerLinkReady: content.computerLinkReady,
 );
 
 /// The Prism share sheet: a carousel of card formats on top, one row of targets below.
@@ -125,6 +133,7 @@ Future<void> showShareSheet(
 }) {
   return showPrismSheet<void>(
     context,
+    routeName: 'share_sheet',
     builder: (_) => ShareSheet(
       content: _shareSafe(content),
       ready: ready?.then((ShareCardContent? content) => content == null ? null : _shareSafe(content)),
@@ -206,6 +215,17 @@ class _ShareSheetState extends State<ShareSheet> {
   String? _actionUserId;
   StreamSubscription<String>? _ownerSessionSubscription;
   bool _ownerInvalidated = false;
+  Uri? _resolvedComputerLink;
+  Future<Uri?>? _watchedComputerLink;
+  final LifecycleDwellSession _dwell = LifecycleDwellSession();
+  bool _openedTracked = false;
+
+  /// The user can change the format before the opening event goes out.
+  late final ShareFormatValue _openedFormat;
+  bool _acted = false;
+
+  /// Held when the sheet closes during an action, and sent only if that action fails.
+  ShareSheetDismissedEvent? _pendingDismissal;
 
   bool get _ownerSessionValid =>
       !_ownerInvalidated &&
@@ -220,6 +240,10 @@ class _ShareSheetState extends State<ShareSheet> {
   @override
   void initState() {
     super.initState();
+    _openedFormat = _format.analytics;
+    _dwell
+      ..attach()
+      ..start();
     final String? ownerUserId = widget.ownerUserId;
     if (ownerUserId != null) {
       _ownerInvalidated = !app_state.prismUser.loggedIn || app_state.prismUser.id != ownerUserId;
@@ -230,6 +254,20 @@ class _ShareSheetState extends State<ShareSheet> {
     }
     unawaited(_checkInstagram());
     unawaited(_whenReady);
+    _watchComputerLink(_content.computerLinkReady);
+  }
+
+  void _watchComputerLink(Future<Uri?>? future) {
+    if (future == null || identical(future, _watchedComputerLink)) return;
+    _watchedComputerLink = future;
+    unawaited(
+      future.then<void>((Uri? uri) {
+        if (!mounted || !identical(_watchedComputerLink, future) || uri == null || uri == _resolvedComputerLink) {
+          return;
+        }
+        setState(() => _resolvedComputerLink = uri);
+      }, onError: (Object _, StackTrace _) {}),
+    );
   }
 
   bool _arrive(ShareCardContent? content) {
@@ -242,6 +280,7 @@ class _ShareSheetState extends State<ShareSheet> {
       _content = content;
       _ready = true;
     });
+    _watchComputerLink(content.computerLinkReady);
     return true;
   }
 
@@ -252,11 +291,44 @@ class _ShareSheetState extends State<ShareSheet> {
     } catch (error, stackTrace) {
       logger.w('Instagram availability check failed', error: error, stackTrace: stackTrace);
     }
-    if (mounted && available) setState(() => _instagram = true);
+    if (!mounted) return;
+    if (available) setState(() => _instagram = true);
+    _trackSheetOpened();
+  }
+
+  void _trackSheetOpened() {
+    if (_openedTracked) return;
+    _openedTracked = true;
+    unawaited(
+      analytics.track(
+        ShareSheetOpenedEvent(
+          sourceContext: widget.sourceContext,
+          format: _openedFormat,
+          hasInstagram: _instagram,
+          hasComputerLink: (_content.computerLink ?? _resolvedComputerLink) != null,
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    // The Instagram check can still be pending. A dismissal always follows an opening.
+    _trackSheetOpened();
+    if (!_acted) {
+      final ShareSheetDismissedEvent dismissed = ShareSheetDismissedEvent(
+        sourceContext: widget.sourceContext,
+        format: _format.analytics,
+        durationMs: _dwell.finish(),
+      );
+      // An action that still runs can succeed, and then the visit was not a dismissal.
+      if (_busy == null) {
+        unawaited(analytics.track(dismissed));
+      } else {
+        _pendingDismissal = dismissed;
+      }
+    }
+    _dwell.dispose();
     unawaited(_ownerSessionSubscription?.cancel());
     _pages.dispose();
     if (_busy == null) _deleteRenders();
@@ -301,6 +373,15 @@ class _ShareSheetState extends State<ShareSheet> {
           })
           .onError((Object error, StackTrace stackTrace) {
             _failedRenders.add(format);
+            unawaited(
+              analytics.track(
+                ShareCardRenderFailedEvent(
+                  sourceContext: widget.sourceContext,
+                  format: format.analytics,
+                  errorType: analyticsErrorCode(error),
+                ),
+              ),
+            );
             Error.throwWithStackTrace(error, stackTrace);
           }),
     );
@@ -327,7 +408,7 @@ class _ShareSheetState extends State<ShareSheet> {
 
   Future<void> _run(ShareTargetValue target, Future<bool> Function() action) async {
     if (!_ownerSessionValid) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    if (!await requireSignedInAction(context, triggerSource: 'share_sheet.${widget.sourceContext}') || !mounted) return;
     if (!_ownerSessionValid) return;
     if (_busy != null) return;
     _actionUserId = app_state.prismUser.id;
@@ -337,6 +418,8 @@ class _ShareSheetState extends State<ShareSheet> {
     try {
       done = await _whenReady && mounted && await action();
     } finally {
+      final ShareSheetDismissedEvent? dismissed = _pendingDismissal;
+      if (dismissed != null && !done) unawaited(analytics.track(dismissed));
       _actionUserId = null;
       if (mounted) {
         setState(() => _busy = null);
@@ -348,6 +431,7 @@ class _ShareSheetState extends State<ShareSheet> {
         _deleteRenders();
       }
     }
+    if (done) _acted = true;
     if (done && _ownerSessionValid) widget.onTargetDone?.call(target);
     if (done && mounted) Navigator.of(context).maybePop();
   }
@@ -472,8 +556,9 @@ class _ShareSheetState extends State<ShareSheet> {
   Widget build(BuildContext context) {
     if (widget.ownerUserId != null && !_ownerSessionValid) return const SizedBox.shrink();
     final AppLocalizations l10n = context.l10n;
-    final Uri? computerLink = _content.computerLink;
+    final Uri? computerLink = _content.computerLink ?? _resolvedComputerLink;
     final double height = (MediaQuery.sizeOf(context).height * 0.46).clamp(240.0, 440.0);
+    final ImageProvider? thumbnail = widget.services.thumbnail(_content.imageUrl);
     return PrismSheetBody(
       title: l10n.coreShare,
       child: Column(
@@ -486,24 +571,34 @@ class _ShareSheetState extends State<ShareSheet> {
               controller: _pages,
               itemCount: _formats.length,
               onPageChanged: (int index) {
+                final ShareCardFormat previous = _format;
+                final ShareCardFormat next = _formats[index];
                 PrismHaptics.selection();
-                setState(() => _format = _formats[index]);
+                setState(() => _format = next);
+                if (next != previous) {
+                  unawaited(
+                    analytics.track(
+                      ShareFormatChangedEvent(
+                        sourceContext: widget.sourceContext,
+                        fromFormat: previous.analytics,
+                        toFormat: next.analytics,
+                      ),
+                    ),
+                  );
+                }
               },
               itemBuilder: (BuildContext context, int index) {
                 final ShareCardFormat format = _formats[index];
                 final bool selected = format == _format;
-                // The peeking neighbours render too, so the card at the edge is never a grey placeholder.
-                final bool near = (index - _formats.indexOf(_format)).abs() <= 1;
                 return _FormatPreview(
                   key: ValueKey<ShareCardFormat>(format),
                   format: format,
                   label: _formatLabel(l10n, format),
                   selected: selected,
+                  content: _content,
                   placeholder: _content.palette.firstOrNull,
-                  thumbnail: widget.services.thumbnail(_content.imageUrl),
-                  render: _ready && _ownerSessionValid && (near || _renders.containsKey(format))
-                      ? _render(format)
-                      : null,
+                  thumbnail: thumbnail,
+                  showCard: _ready && _ownerSessionValid,
                   onTap: selected
                       ? null
                       : () => _pages.animateOrJumpToPage(
@@ -543,12 +638,15 @@ class _ShareSheetState extends State<ShareSheet> {
                     icon: Icons.computer_rounded,
                     label: l10n.coreShareOpenOnComputer,
                     busy: false,
-                    onTap: () => showOpenOnComputerSheet(
-                      context,
-                      link: computerLink,
-                      sourceContext: widget.sourceContext,
-                      copyText: widget.services.copyText,
-                    ),
+                    onTap: () {
+                      _acted = true;
+                      showOpenOnComputerSheet(
+                        context,
+                        link: computerLink,
+                        sourceContext: widget.sourceContext,
+                        copyText: widget.services.copyText,
+                      );
+                    },
                   ),
                 _ShareTarget(
                   key: const ValueKey<ShareTargetValue>(ShareTargetValue.saveImage),
@@ -579,9 +677,10 @@ class _FormatPreview extends StatelessWidget {
     required this.format,
     required this.label,
     required this.selected,
+    required this.content,
     required this.placeholder,
     required this.thumbnail,
-    required this.render,
+    required this.showCard,
     required this.onTap,
     super.key,
   });
@@ -589,19 +688,38 @@ class _FormatPreview extends StatelessWidget {
   final ShareCardFormat format;
   final String label;
   final bool selected;
+  final ShareCardContent content;
 
-  /// The wall's main colour, shown until the card is ready. Null shows a loading skeleton.
+  /// The wall's main colour, shown under the card and while pending. Null shows a loading skeleton.
   final Color? placeholder;
 
-  /// The wall's own image, under the card while it loads and while it fades in.
+  /// The wall's own image, reused directly in the live widget preview without offscreen PNG encoding.
   final ImageProvider? thumbnail;
-  final Future<File>? render;
+  final bool showCard;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Duration duration = context.motion(PrismDurations.fast);
+    final Widget wallpaperLayer = thumbnail != null
+        ? Image(
+            key: ValueKey<String>('share-preview-thumb-${format.name}'),
+            image: thumbnail!,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.expand(),
+            frameBuilder: (BuildContext context, Widget child, int? frame, bool sync) => sync
+                ? child
+                : AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: context.motion(PrismDurations.fast),
+                    curve: PrismCurves.enter,
+                    child: child,
+                  ),
+          )
+        : const SizedBox.expand();
     return Semantics(
       button: onTap != null,
       selected: selected,
@@ -627,56 +745,30 @@ class _FormatPreview extends StatelessWidget {
                         child: ColoredBox(
                           key: ValueKey<String>('share-preview-placeholder-${format.name}'),
                           color: placeholder ?? cs.surfaceContainerHigh,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: <Widget>[
-                              if (thumbnail != null)
-                                Image(
-                                  key: ValueKey<String>('share-preview-thumb-${format.name}'),
-                                  image: thumbnail!,
+                          child: showCard
+                              ? FittedBox(
+                                  key: ValueKey<String>('share-preview-${format.name}'),
                                   fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                  excludeFromSemantics: true,
-                                  errorBuilder: (_, _, _) => const SizedBox.expand(),
-                                  frameBuilder: (BuildContext context, Widget child, int? frame, bool sync) => sync
-                                      ? child
-                                      : AnimatedOpacity(
-                                          opacity: frame == null ? 0 : 1,
-                                          duration: context.motion(PrismDurations.fast),
-                                          curve: PrismCurves.enter,
-                                          child: child,
-                                        ),
-                                ),
-                              FutureBuilder<File>(
-                                future: render,
-                                builder: (BuildContext context, AsyncSnapshot<File> snapshot) {
-                                  if (snapshot.hasData) {
-                                    return Image.file(
-                                      snapshot.requireData,
-                                      key: ValueKey<String>('share-preview-${format.name}'),
-                                      fit: BoxFit.cover,
-                                      gaplessPlayback: true,
+                                  child: ShareCard.preview(
+                                    wallpaper: wallpaperLayer,
+                                    logo: Image.asset(
+                                      ShareCardStyle.logoAsset,
+                                      fit: BoxFit.contain,
+                                      filterQuality: FilterQuality.high,
                                       excludeFromSemantics: true,
-                                      // The card fades in over the wall colour instead of popping.
-                                      frameBuilder: (BuildContext context, Widget child, int? frame, bool sync) => sync
-                                          ? child
-                                          : AnimatedOpacity(
-                                              opacity: frame == null ? 0 : 1,
-                                              duration: context.motion(PrismDurations.fast),
-                                              curve: PrismCurves.enter,
-                                              child: child,
-                                            ),
-                                    );
-                                  }
-                                  if (snapshot.hasError) return _PreviewFallback(format: format);
-                                  if (placeholder != null || thumbnail != null) return const SizedBox.expand();
-                                  return const PrismSkeleton(
-                                    child: PrismBone(width: double.infinity, height: double.infinity, radius: 0),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
+                                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                                    ),
+                                    content: content,
+                                    format: format,
+                                  ),
+                                )
+                              : thumbnail != null
+                              ? wallpaperLayer
+                              : placeholder != null
+                              ? const SizedBox.expand()
+                              : const PrismSkeleton(
+                                  child: PrismBone(width: double.infinity, height: double.infinity, radius: 0),
+                                ),
                         ),
                       ),
                     ),
@@ -693,33 +785,6 @@ class _FormatPreview extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PreviewFallback extends StatelessWidget {
-  const _PreviewFallback({required this.format});
-
-  final ShareCardFormat format;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Padding(
-      key: ValueKey<String>('share-preview-fallback-${format.name}'),
-      padding: const EdgeInsets.all(PrismSpace.md),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(Icons.link_rounded, color: cs.onSurfaceVariant),
-          const SizedBox(height: PrismSpace.xs),
-          Text(
-            context.l10n.coreSharePreviewFailed,
-            textAlign: TextAlign.center,
-            style: PrismTextStyles.caption(context),
-          ),
-        ],
       ),
     );
   }

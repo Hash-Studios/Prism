@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_error_code.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
@@ -27,6 +31,9 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
 
   final FeedCacheLocalDataSource _local;
   final Map<String, PagedFeedCache> _feedCaches = <String, PagedFeedCache>{};
+  final Map<String, Future<Result<List<PexelsWallpaper>>>> _inFlightFeeds =
+      <String, Future<Result<List<PexelsWallpaper>>>>{};
+  final Map<String, Future<Result<PexelsWallpaper?>>> _inFlightById = <String, Future<Result<PexelsWallpaper?>>>{};
 
   @visibleForTesting
   int get activePaginationSessions => _feedCaches.length;
@@ -44,7 +51,8 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
   static const String _curatedPath = '/v1/curated';
   static const String _photosPath = '/v1/photos';
   static const Duration _requestTimeout = Duration(seconds: 10);
-  static const int _perPage = 80;
+  static const Duration freshCacheWindow = Duration(minutes: 20);
+  static const int _perPage = 24;
 
   /// The home feed ranks 24 items per page from a few queries, so it asks for fewer photos per query.
   static const String _personalizedKeyPrefix = 'personalized:';
@@ -62,6 +70,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     String? paginationKey,
     bool portraitOnly = true,
     String? color,
+    bool preferFreshCache = false,
   }) {
     return _fetchPage(
       categoryName,
@@ -69,6 +78,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
       startPage: startPage,
       paginationKey: paginationKey,
       portraitOnly: portraitOnly,
+      preferFreshCache: preferFreshCache,
       buildUri: (page) => categoryName == 'Curated'
           ? Uri.https(_host, _curatedPath, <String, String>{'per_page': '24', 'page': page.toString()})
           : _searchUri(
@@ -104,19 +114,76 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     int startPage = 1,
     String? paginationKey,
     bool portraitOnly = true,
-  }) async {
+    bool preferFreshCache = false,
+  }) {
     final String pageKey = paginationKey ?? categoryName;
+    final String scope = _scope(categoryName, paginationKey, portraitOnly: portraitOnly);
+    final int page = refresh ? startPage : (_feedCaches[pageKey]?.pageFor(pageKey) ?? 1);
+    final Uri uri = buildUri(page);
+    final String inFlightKey = '$pageKey|$refresh|$uri';
+    final Future<Result<List<PexelsWallpaper>>>? existing = _inFlightFeeds[inFlightKey];
+    if (existing != null) return existing;
+
+    late final Future<Result<List<PexelsWallpaper>>> request;
+    request =
+        _executeFetchPage(
+          categoryName,
+          pageKey: pageKey,
+          scope: scope,
+          page: page,
+          uri: uri,
+          refresh: refresh,
+          startPage: startPage,
+          preferFreshCache: preferFreshCache,
+        ).whenComplete(() {
+          if (identical(_inFlightFeeds[inFlightKey], request)) {
+            _inFlightFeeds.remove(inFlightKey);
+          }
+        });
+    _inFlightFeeds[inFlightKey] = request;
+    return request;
+  }
+
+  Future<Result<List<PexelsWallpaper>>> _executeFetchPage(
+    String categoryName, {
+    required String pageKey,
+    required String scope,
+    required int page,
+    required Uri uri,
+    required bool refresh,
+    required int startPage,
+    required bool preferFreshCache,
+  }) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
+    final String endpoint = categoryName == 'Curated' ? 'curated' : 'search';
     final PagedFeedCache cache = _cacheFor(pageKey, refresh: refresh);
 
-    final String scope = _scope(categoryName, paginationKey, portraitOnly: portraitOnly);
-    final int page = refresh ? startPage : cache.pageFor(pageKey);
-    final Uri uri = buildUri(page);
+    if (preferFreshCache && refresh && startPage == 1) {
+      final List<PexelsWallpaper>? fresh = await _readCached(
+        pageKey: pageKey,
+        scope: scope,
+        cache: cache,
+        maxAge: freshCacheWindow,
+      );
+      if (fresh != null && fresh.isNotEmpty) {
+        _trackProviderFetch(
+          endpoint: endpoint,
+          result: EventResultValue.success,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          itemCount: fresh.length,
+          page: page,
+          fromCache: true,
+          isStale: false,
+        );
+        return Result.success(fresh, fromCache: true, isStale: false);
+      }
+    }
 
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'pexels.search',
-        () => http
+        () => PrismHttpClient.instance
             .get(uri, headers: <String, String>{'Authorization': Env.normalize(Env.pexelsApiKey)})
             .timeout(_requestTimeout),
       );
@@ -126,6 +193,11 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
           pageKey: pageKey,
           cache: cache,
           scope: scope,
+          endpoint: endpoint,
+          page: page,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          httpStatus: response.statusCode,
+          errorCode: 'http_${response.statusCode}',
           failure: ServerFailure(
             'Pexels feed request failed (${response.statusCode}): ${response.reasonPhrase ?? 'unknown'}',
           ),
@@ -144,11 +216,23 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
       if (refresh && walls.isEmpty) {
         final cached = await _readCached(pageKey: pageKey, scope: scope, cache: cache);
         if (cached != null && cached.isNotEmpty) {
+          final List<PexelsWallpaper> served = startPage == 1 ? cached : walls;
+          _trackProviderFetch(
+            endpoint: endpoint,
+            result: served.isEmpty ? EventResultValue.empty : EventResultValue.success,
+            durationMs: (stopwatch..stop()).elapsedMilliseconds,
+            itemCount: served.length,
+            page: currentPage,
+            fromCache: startPage == 1,
+            isStale: startPage == 1,
+            httpStatus: 200,
+            rateLimitedEmpty: true,
+          );
           logger.w(
             '[PexelsWallpaperRepository] empty refresh page; preserving cached snapshot',
             fields: <String, Object?>{'category': categoryName},
           );
-          return Result.success(startPage == 1 ? cached : walls);
+          return Result.success(served, fromCache: startPage == 1, isStale: startPage == 1);
         }
       }
       _remember(walls);
@@ -169,39 +253,91 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
         }
       }
 
+      _trackProviderFetch(
+        endpoint: endpoint,
+        result: walls.isEmpty ? EventResultValue.empty : EventResultValue.success,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        itemCount: walls.length,
+        page: currentPage,
+        fromCache: false,
+        isStale: false,
+        httpStatus: 200,
+      );
       logger.i(
         '[PexelsWallpaperRepository] fetchFeed success',
         fields: <String, Object?>{'category': categoryName, 'count': walls.length},
       );
       return Result.success(walls);
     } catch (error, stackTrace) {
+      final int durationMs = (stopwatch..stop()).elapsedMilliseconds;
+      final String? errorCode = _lookupFailure(error).code;
       final cached = refresh ? await _readCached(pageKey: pageKey, scope: scope, cache: cache) : null;
       if (cached != null) {
+        _trackProviderFetch(
+          endpoint: endpoint,
+          result: EventResultValue.success,
+          durationMs: durationMs,
+          itemCount: cached.length,
+          page: page,
+          fromCache: true,
+          isStale: true,
+          errorCode: errorCode,
+        );
         logger.w(
           '[PexelsWallpaperRepository] remote fetch failed; returning cached snapshot',
           error: error,
           stackTrace: stackTrace,
           fields: <String, Object?>{'category': categoryName},
         );
-        return Result.success(cached);
+        return Result.success(cached, fromCache: true, isStale: true);
       }
+      _trackProviderFetch(
+        endpoint: endpoint,
+        result: EventResultValue.failure,
+        durationMs: durationMs,
+        page: page,
+        fromCache: false,
+        errorCode: errorCode,
+      );
       logger.e('[PexelsWallpaperRepository] fetchFeed failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch Pexels feed: $error'));
     }
   }
 
   @override
-  Future<Result<PexelsWallpaper?>> fetchById(String id) async {
+  Future<Result<PexelsWallpaper?>> fetchById(String id) {
+    final Future<Result<PexelsWallpaper?>>? existing = _inFlightById[id];
+    if (existing != null) return existing;
+    late final Future<Result<PexelsWallpaper?>> request;
+    request = _executeFetchById(id).whenComplete(() {
+      if (identical(_inFlightById[id], request)) {
+        _inFlightById.remove(id);
+      }
+    });
+    _inFlightById[id] = request;
+    return request;
+  }
+
+  Future<Result<PexelsWallpaper?>> _executeFetchById(String id) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
     final Uri uri = Uri.https(_host, '$_photosPath/$id');
     try {
       final http.Response response = await PerformanceProbe.measure(
         'http',
         'pexels.by_id',
-        () => http
+        () => PrismHttpClient.instance
             .get(uri, headers: <String, String>{'Authorization': Env.normalize(Env.pexelsApiKey)})
             .timeout(_requestTimeout),
       );
       if (response.statusCode != 200) {
+        _trackProviderFetch(
+          endpoint: 'by_id',
+          result: EventResultValue.failure,
+          durationMs: (stopwatch..stop()).elapsedMilliseconds,
+          fromCache: false,
+          httpStatus: response.statusCode,
+          errorCode: 'http_${response.statusCode}',
+        );
         return Result.error(
           ServerFailure(
             'Pexels wallpaper request failed (${response.statusCode}): ${response.reasonPhrase ?? 'unknown'}',
@@ -212,10 +348,27 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
       final Map<String, dynamic> decoded = decodeJsonMap(response.body);
       final PexelsWallpaper wallpaper = PexelsPhotoDto.fromJson(decoded).toDomain();
       _remember(<PexelsWallpaper>[wallpaper]);
+      _trackProviderFetch(
+        endpoint: 'by_id',
+        result: EventResultValue.success,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        itemCount: 1,
+        fromCache: false,
+        isStale: false,
+        httpStatus: 200,
+      );
       return Result.success(wallpaper);
     } catch (error, stackTrace) {
+      final Failure failure = _lookupFailure(error);
+      _trackProviderFetch(
+        endpoint: 'by_id',
+        result: EventResultValue.failure,
+        durationMs: (stopwatch..stop()).elapsedMilliseconds,
+        fromCache: false,
+        errorCode: failure.code,
+      );
       logger.e('[PexelsWallpaperRepository] fetchById failed', error: error, stackTrace: stackTrace);
-      return Result.error(_lookupFailure(error));
+      return Result.error(failure);
     }
   }
 
@@ -224,7 +377,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     HandshakeException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'tls_error'),
     TimeoutException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'timeout'),
     http.ClientException() => const NetworkFailure(wallpaperLoadFailureMessage, code: 'http_client_error'),
-    _ => ServerFailure('Failed to fetch Pexels wallpaper by id: $error', code: error.runtimeType.toString()),
+    _ => ServerFailure('Failed to fetch Pexels wallpaper by id: $error', code: analyticsErrorCode(error)),
   };
 
   Future<Result<List<PexelsWallpaper>>> _cachedOrFailure({
@@ -232,28 +385,86 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     required bool refresh,
     required String pageKey,
     required String scope,
+    required String endpoint,
+    required int page,
+    required int durationMs,
+    required int httpStatus,
+    required String errorCode,
     required Failure failure,
   }) async {
     final cached = refresh ? await _readCached(pageKey: pageKey, scope: scope, cache: cache) : null;
     if (cached != null) {
+      _trackProviderFetch(
+        endpoint: endpoint,
+        result: EventResultValue.success,
+        durationMs: durationMs,
+        itemCount: cached.length,
+        page: page,
+        fromCache: true,
+        isStale: true,
+        httpStatus: httpStatus,
+        errorCode: errorCode,
+      );
       logger.w(
         '[PexelsWallpaperRepository] remote status failed; returning cached snapshot',
         fields: <String, Object?>{'scope': scope},
       );
-      return Result.success(cached);
+      return Result.success(cached, fromCache: true, isStale: true);
     }
+    _trackProviderFetch(
+      endpoint: endpoint,
+      result: EventResultValue.failure,
+      durationMs: durationMs,
+      page: page,
+      fromCache: false,
+      httpStatus: httpStatus,
+      errorCode: errorCode,
+    );
     return Result.error(failure);
+  }
+
+  void _trackProviderFetch({
+    required String endpoint,
+    required EventResultValue result,
+    required int durationMs,
+    int? itemCount,
+    int? page,
+    bool? fromCache,
+    bool? isStale,
+    int? httpStatus,
+    String? errorCode,
+    bool? rateLimitedEmpty,
+  }) {
+    unawaited(
+      analytics.track(
+        ProviderFeedFetchedEvent(
+          provider: 'pexels',
+          endpoint: endpoint,
+          result: result,
+          durationMs: durationMs,
+          itemCount: itemCount,
+          page: page,
+          fromCache: fromCache,
+          isStale: isStale,
+          httpStatus: httpStatus,
+          errorCode: errorCode,
+          rateLimitedEmpty: rateLimitedEmpty,
+        ),
+      ),
+    );
   }
 
   Future<List<PexelsWallpaper>?> _readCached({
     required String pageKey,
     required String scope,
     required PagedFeedCache cache,
+    Duration? maxAge,
   }) async {
     try {
       return await cache.read(
         pageKey,
         scope: scope,
+        maxAge: maxAge,
         decode: (payload) =>
             PexelsSearchResponseDto.fromJson(payload).photos.map((item) => item.toDomain()).toList(growable: false),
       );
@@ -267,7 +478,9 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
     final String slug = feedCacheSlug(
       paginationKey == null || paginationKey == categoryName ? categoryName : '$categoryName.$paginationKey',
     );
-    return portraitOnly ? '$slug.portrait' : slug;
+    // The page size is part of the scope: a snapshot saved with another size would resume at overlapping pages.
+    final int perPage = (paginationKey ?? '').startsWith(_personalizedKeyPrefix) ? _personalizedPerPage : _perPage;
+    return '${portraitOnly ? '$slug.portrait' : slug}.pp$perPage';
   }
 
   void _remember(Iterable<PexelsWallpaper> walls) {
