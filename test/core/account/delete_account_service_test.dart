@@ -98,6 +98,37 @@ void main() {
     expect(calls, <String>['reauth']);
   });
 
+  test('another account that signed in during the deletion stays signed in', () async {
+    await build(
+      deleteOnServer: () async {
+        calls.add('server');
+        TestFirebaseAuth.instance.uid = 'user-2';
+        app_state.prismUser = profileUser(id: 'user-2');
+      },
+    ).deleteAccount(expectedUserId: 'user-1');
+
+    expect(calls, <String>['reauth', 'server', 'clear:user-1']);
+  });
+
+  test('a second deletion does not start while the first one runs, and a retry after a failure does', () async {
+    final Completer<void> server = Completer<void>();
+    final service = build(
+      deleteOnServer: () {
+        calls.add('server');
+        return server.future;
+      },
+    );
+    final Future<void> first = expectLater(service.deleteAccount(), throwsStateError);
+
+    expect(await service.deleteAccount(), isFalse);
+    expect(calls, <String>['reauth', 'server']);
+
+    server.completeError(StateError('server down'));
+    await first;
+    await expectLater(service.deleteAccount(), throwsStateError);
+    expect(calls, <String>['reauth', 'server', 'reauth', 'server']);
+  });
+
   test('the server call may run as long as a batch delete needs', () {
     expect(DeleteAccountService.serverTimeout, const Duration(seconds: 300));
   });
