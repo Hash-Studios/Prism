@@ -12,6 +12,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -155,6 +156,30 @@ class _SwitchingAccountAssetStore extends OfflineAssetStore {
     onLookup();
     return null;
   }
+}
+
+class _Connectivity extends Fake implements ConnectivityService {
+  _Connectivity(this.online);
+
+  final bool Function() online;
+
+  @override
+  Future<bool> hasConnection() async => online();
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
+}
+
+class _AsyncConnectivity extends Fake implements ConnectivityService {
+  _AsyncConnectivity(this.probe);
+
+  final Future<bool> Function() probe;
+
+  @override
+  Future<bool> hasConnection() => probe();
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
 }
 
 void main() {
@@ -544,6 +569,131 @@ void main() {
     expect(notificationChecks, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  group('a protected Prism wall the server does not give', () {
+    late bool online;
+    Future<void> failWith(WidgetTester tester, String code, {String mode = 'quote'}) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => online));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async {
+        if (parameters['mode'] == 'quote' && mode != 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        throw FirebaseFunctionsException(code: code, message: 'raw');
+      };
+      await pump(tester, source: WallpaperSource.prism, contentId: 'qa-wall', link: '');
+      await tapSave(tester);
+    }
+
+    // iOS reports a lost connection as `unknown`, Android as `unavailable`.
+    for (final (String code, String mode) in <(String, String)>[
+      ('unknown', 'quote'),
+      ('unavailable', 'quote'),
+      ('unknown', 'acquire'),
+    ]) {
+      testWidgets('offline ($code, $mode) says there is no connection', (tester) async {
+        online = false;
+        await failWith(tester, code, mode: mode);
+
+        expect(toastMessages, <String>['You are offline. Check your connection and try again.']);
+        expect(results().single.reason, 'offline');
+        expect(enqueued, isEmpty);
+      });
+    }
+
+    testWidgets('offline, a Wallhaven save says there is no connection and charges nothing', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async => throw FirebaseFunctionsException(code: 'unknown', message: 'raw');
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(toastMessages, <String>['You are offline. Check your connection and try again.']);
+      expect(results().single.reason, 'offline');
+      expect(enqueued, isEmpty);
+      expect(CoinsService.instance.balanceNotifier.value, 100);
+    });
+
+    testWidgets('a server fault with a connection keeps the retry message', (tester) async {
+      online = true;
+      await failWith(tester, 'unavailable');
+
+      expect(toastMessages, <String>[AppLocalizationsEn().economyAiDownloadFailed]);
+      expect(results().single.reason, 'preparation_failed');
+    });
+
+    testWidgets('a refusal does not ask for a retry', (tester) async {
+      online = true;
+      await failWith(tester, 'permission-denied');
+
+      expect(toastMessages, <String>['This wallpaper is not available yet.']);
+      expect(results().single.reason, 'not_available');
+    });
+
+    testWidgets('switching accounts during an offline probe suppresses the stale error toast', (tester) async {
+      final Completer<bool> probe = Completer<bool>();
+      getIt.registerSingleton<ConnectivityService>(_AsyncConnectivity(() => probe.future));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async =>
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'raw');
+      await pump(tester, source: WallpaperSource.prism, contentId: 'qa-wall', link: '');
+      await tester.tap(find.byType(PrimaryActionPill));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'other-user';
+      probe.complete(false);
+      await settle(tester);
+
+      expect(toastMessages, isEmpty);
+    });
+
+    testWidgets('a restricted Photos permission error while offline does not report offline', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(enqueueChannel, (message) async {
+        enqueued.add((message! as List<Object?>).single);
+        return <Object?>[OperationResult(success: false, errorCode: 'PHOTO_PERMISSION_RESTRICTED')];
+      });
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(toastMessages, isNot(contains(AppLocalizationsEn().economyAdOffline)));
+      expect(results().single.reason, isNot('offline'));
+    });
+
+    testWidgets('a paid save that fails native enqueue offline still refunds coins', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      bool refunded = false;
+      backend.onCall = (name, parameters) async {
+        if (name == 'spendCoins') {
+          spendCalls.add(parameters);
+          return _spent;
+        }
+        if (parameters['action'] == 'refund') {
+          refunded = true;
+          return <String, Object>{
+            'success': true,
+            'changed': true,
+            'previousBalance': 95,
+            'currentBalance': 100,
+            'delta': 5,
+          };
+        }
+        return _spent;
+      };
+      enqueueSucceeds = false;
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(refunded, isTrue);
+      expect(toastMessages, contains(AppLocalizationsEn().economyAdOffline));
+    });
+  });
+
   group('price on the pill', () {
     testWidgets('an owned creator wall reads Free with no free downloads left', (tester) async {
       await pump(tester, owned: true);
@@ -581,7 +731,8 @@ void main() {
       await tester.runAsync(() => useGraceDownloads(2));
       await pump(tester);
 
-      expect(find.text('Save · Free · 2 left'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('2 free left'), findsOneWidget);
       expect(semanticsLabel(tester), 'Save. Free, 2 free downloads left');
     });
 
@@ -619,6 +770,7 @@ void main() {
       app_state.prismUser.premium = true;
       await pump(tester);
 
+      expect(find.text('Save'), findsOneWidget);
       expect(find.text('Free with Pro'), findsOneWidget);
       expect(semanticsLabel(tester), 'Save. Free with Pro');
     });

@@ -59,8 +59,8 @@ Future<void> showSpatialSceneGuide(
   await showPrismSheet<void>(context, builder: (_) => const SpatialSceneGuideSheet());
 }
 
-/// The toast after a save. Once the guide has shown this session, the toast carries the Depth Effect step instead,
-/// or the Spatial Scene step when the wall has no Depth Effect.
+/// The toast after a save. Once the guide has shown this session, the toast says how to set the wallpaper, then the Depth
+/// Effect step, or the Spatial Scene step when the wall has no Depth Effect.
 String savedWallpaperMessage({required AppLocalizations l10n, WallDepthTier? depthTier, WallSpatialTier? spatialTier}) {
   final String? depthTip = IosWallpaperGuideSession.shown && showDepthEffectUi
       ? switch (depthTier) {
@@ -71,7 +71,9 @@ String savedWallpaperMessage({required AppLocalizations l10n, WallDepthTier? dep
       : null;
   final String? tip =
       depthTip ?? (IosWallpaperGuideSession.shown && _suitsSpatialScene(spatialTier) ? l10n.coreSpatialSceneTip : null);
-  final String saved = wallpaperSavedMessage(l10n);
+  final String saved = hideSetWallpaperUi && IosWallpaperGuideSession.shown
+      ? l10n.coreWallpaperSavedWithTip(wallpaperSavedMessage(l10n), l10n.coreIosWallpaperNextStep)
+      : wallpaperSavedMessage(l10n);
   return tip == null ? saved : l10n.coreWallpaperSavedWithTip(saved, tip);
 }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/system_color_schemes.dart';
 import 'package:Prism/core/platform/wallpaper_error_messages.dart';
@@ -64,6 +65,7 @@ class WallpaperSetResult {
   bool get isPartial => appliedTarget != null && failedTarget != null;
   bool get canRetry =>
       (status == WallpaperSetStatus.failed || status == WallpaperSetStatus.foregroundRequired) &&
+      errorCode != 'not_available' &&
       canRetryWallpaperError(errorCode);
   bool get isFailure =>
       status == WallpaperSetStatus.failed ||
@@ -92,6 +94,7 @@ class WallpaperSetResult {
       WallpaperSetStatus.foregroundRequired => l10n.coreKeepPrismOpen,
       WallpaperSetStatus.failed => switch (errorCode) {
         'offline_unavailable' => l10n.coreWallpaperOfflineUnavailable,
+        'not_available' => l10n.economyCollectionRequirementsUnmet,
         'load_failed' || 'exception' => l10n.coreWallpaperErrorGeneric,
         _ => wallpaperErrorMessage(errorCode, l10n, live: live),
       },
@@ -214,22 +217,19 @@ class WallpaperService {
       )).path;
     } on TimeoutException {
       return const WallpaperSetResult(WallpaperSetStatus.failed, timeoutMessage, errorCode: 'timeout');
-    } on OfflineAssetUnavailableException catch (error, stackTrace) {
-      logger.w('WallpaperService: original is not available offline', error: error, stackTrace: stackTrace);
-      return const WallpaperSetResult(
-        WallpaperSetStatus.failed,
-        offlineUnavailableMessage,
-        errorCode: 'offline_unavailable',
-      );
-    } on SocketException catch (error, stackTrace) {
-      logger.w('WallpaperService: network unavailable while loading the image', error: error, stackTrace: stackTrace);
-      return const WallpaperSetResult(
-        WallpaperSetStatus.failed,
-        offlineUnavailableMessage,
-        errorCode: 'offline_unavailable',
-      );
     } catch (error, stackTrace) {
       logger.w('WallpaperService: could not load the image', error: error, stackTrace: stackTrace);
+      final bool offline = await isOfflineFailure(error);
+      if (!app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim()) {
+        return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
+      }
+      if (offline) {
+        return const WallpaperSetResult(
+          WallpaperSetStatus.failed,
+          offlineUnavailableMessage,
+          errorCode: 'offline_unavailable',
+        );
+      }
       return const WallpaperSetResult(WallpaperSetStatus.failed, failedMessage, errorCode: 'load_failed');
     }
 

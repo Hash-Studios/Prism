@@ -9,6 +9,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Every iPhone save after the guide says how to set the wallpaper.
+const String savedWithNextStep =
+    'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.';
+
 void main() {
   final AppLocalizationsEn l10n = AppLocalizationsEn();
   Future<BuildContext> pumpHost(WidgetTester tester) async {
@@ -94,14 +98,14 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.menu),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectMenuTip),
     );
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.auto),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectAutoTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectAutoTip),
     );
-    expect(savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.none), l10n.coreWallpaperSavedPhotos);
-    expect(savedWallpaperMessage(l10n: l10n), l10n.coreWallpaperSavedPhotos);
+    expect(savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.none), savedWithNextStep);
+    expect(savedWallpaperMessage(l10n: l10n), savedWithNextStep);
   });
 
   platformTest('the saved message has no Depth Effect step on Android', TargetPlatform.android, (_) async {
@@ -127,10 +131,10 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.great),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreSpatialSceneTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreSpatialSceneTip),
     );
-    expect(savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.none), l10n.coreWallpaperSavedPhotos);
-    expect(savedWallpaperMessage(l10n: l10n), l10n.coreWallpaperSavedPhotos);
+    expect(savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.none), savedWithNextStep);
+    expect(savedWallpaperMessage(l10n: l10n), savedWithNextStep);
   });
 
   platformTest('the saved message has no Spatial Scene step on Android', TargetPlatform.android, (_) async {
@@ -146,7 +150,7 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.menu, spatialTier: WallSpatialTier.great),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectMenuTip),
     );
   });
 

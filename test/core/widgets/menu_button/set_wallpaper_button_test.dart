@@ -9,6 +9,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -113,6 +114,24 @@ class _Client implements WallpaperClient {
   @override
   Future<aw.WallpaperOperationResult> applyOpenGlWallpaper(aw.OpenGlLiveWallpaperRequest request) =>
       throw UnimplementedError();
+}
+
+class _Connectivity extends Fake implements ConnectivityService {
+  _Connectivity(this.online);
+
+  final bool online;
+
+  @override
+  Future<bool> hasConnection() async => online;
+}
+
+class _AsyncConnectivity extends Fake implements ConnectivityService {
+  _AsyncConnectivity(this.probe);
+
+  final Future<bool> Function() probe;
+
+  @override
+  Future<bool> hasConnection() => probe();
 }
 
 void main() {
@@ -979,6 +998,17 @@ void main() {
     expect(client.requests.last.source.filePath, lockFilePath);
     expect(history.items().map((item) => item.id), <String>['before-lock']);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('the Set button names the saved target before the tap', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await pumpButton(tester, label: 'Set');
+    expect(find.text('Home'), findsOneWidget);
+
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'ask');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpButton(tester, label: 'Set');
+    expect(find.text('Home'), findsNothing);
   });
 
   testWidgets('a fixed target shows no tune badge', (tester) async {
@@ -2356,7 +2386,11 @@ void main() {
 
     bool userSaw(String message) => toastMessages.contains(message) || find.text(message).evaluate().isNotEmpty;
 
-    Future<void> installAccess(WidgetTester tester, {required bool Function() fail}) async {
+    Future<void> installAccess(
+      WidgetTester tester, {
+      required bool Function() fail,
+      String code = 'unavailable',
+    }) async {
       final backend = CoinsTestBackend();
       await backend.install();
       // A granted original is checked against the scratch folders before history keeps it.
@@ -2367,7 +2401,7 @@ void main() {
       );
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProvider, null));
       backend.onCall = (name, input) async {
-        if (fail()) throw FirebaseFunctionsException(code: 'unavailable', message: 'Server unavailable');
+        if (fail()) throw FirebaseFunctionsException(code: code, message: 'Server unavailable');
         if (input['mode'] == 'quote') {
           return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
         }
@@ -2452,6 +2486,55 @@ void main() {
         if (signOut) expect(toastMessages, isEmpty);
       });
     }
+
+    for (final (String code, bool online, String message) in <(String, bool, String)>[
+      ('unknown', false, l10n.coreWallpaperOfflineUnavailable),
+      ('unavailable', true, l10n.coreWallpaperErrorGeneric),
+      ('permission-denied', true, l10n.economyCollectionRequirementsUnmet),
+    ]) {
+      testWidgets('Set on a protected wall that fails with $code says why', (tester) async {
+        await installAccess(tester, fail: () => true, code: code);
+        getIt.registerSingleton<ConnectivityService>(_Connectivity(online));
+        await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+        aw.AsyncWallpaper.debugSetClient(_Client());
+        await pumpButton(tester, url: '', wallpaperId: 'qa-wall', source: WallpaperSource.prism, label: 'Set');
+        recordToasts(tester);
+        await tester.tap(find.text('Set'));
+        await settleUndoIo(tester);
+        await tester.pumpAndSettle(const Duration(seconds: 2));
+
+        expect(toastMessages, <String>[message]);
+      });
+    }
+
+    testWidgets('switching accounts during an offline probe suppresses the Set failure toast', (tester) async {
+      await installAccess(tester, fail: () => true);
+      final Completer<bool> probe = Completer<bool>();
+      getIt.registerSingleton<ConnectivityService>(_AsyncConnectivity(() => probe.future));
+      await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+      aw.AsyncWallpaper.debugSetClient(_Client());
+      await pumpButton(tester, url: '', wallpaperId: 'qa-wall', source: WallpaperSource.prism, label: 'Set');
+      recordToasts(tester);
+      await tester.tap(find.text('Set'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      app_state.prismUser = profileUser(id: 'other-user');
+      probe.complete(false);
+      await settleUndoIo(tester);
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(toastMessages, isEmpty);
+    });
+
+    test('not_available is not retryable', () {
+      const WallpaperSetResult result = WallpaperSetResult(
+        WallpaperSetStatus.failed,
+        WallpaperService.failedMessage,
+        errorCode: 'not_available',
+      );
+      expect(result.canRetry, isFalse);
+    });
 
     testWidgets('Try again on a protected wall tells the user when access fails', (tester) async {
       var failAccess = false;

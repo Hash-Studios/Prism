@@ -1159,6 +1159,50 @@ void main() {
       expect(paid, isEmpty);
       expect(port.log.where((String entry) => entry.startsWith('clear:') || entry.startsWith('release:')), isEmpty);
     });
+
+    test('describeSpendError is skipped when unmounted and falls back to spendErrorMessage if it throws', () async {
+      bool mounted = true;
+      int describeCalls = 0;
+      final CoinGateResult unmountedResult = await CoinGate(port).run(
+        CoinGateSpec(
+          action: CoinSpendAction.premiumFilter,
+          tags: _tags,
+          upsellSource: 'upsell',
+          upgradeSource: 'upgrade',
+          isMounted: () => mounted,
+          spend: (_) {
+            mounted = false;
+            return Future<CoinMutationResult>.error(StateError('account changed'));
+          },
+          describeSpendError: (_) async {
+            describeCalls++;
+            return 'offline';
+          },
+          perform: () async => true,
+          choose: (_) async => CoinGateChoice.cancel,
+        ),
+      );
+      expect(unmountedResult, CoinGateResult.spendFailed);
+      expect(describeCalls, 0);
+      expect(port.errors, isEmpty);
+
+      final CoinGateResult fallbackResult = await CoinGate(port).run(
+        CoinGateSpec(
+          action: CoinSpendAction.premiumFilter,
+          tags: _tags,
+          upsellSource: 'upsell',
+          upgradeSource: 'upgrade',
+          isMounted: () => true,
+          spendErrorMessage: 'Custom spend fallback',
+          spend: (_) async => throw StateError('boom'),
+          describeSpendError: (_) async => throw StateError('probe failed'),
+          perform: () async => true,
+          choose: (_) async => CoinGateChoice.cancel,
+        ),
+      );
+      expect(fallbackResult, CoinGateResult.spendFailed);
+      expect(port.errors, <String>['Custom spend fallback']);
+    });
   });
 }
 

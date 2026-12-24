@@ -8,7 +8,9 @@
   - Nothing is charged for Pro, an unlocked creator wall, an unlocked Drop wall, a wall whose original is saved on the phone, and Wallhaven, Pexels and local images.
 - Edit and Make it live cost the same coins, but they never use a free save.
 - The Set, Download and Edit buttons show this before the tap: the free saves left, then the coins. A paid Set repeats the price on the Set screen. `originalTapPrice` works it out on the phone only to show it. The server still decides.
-- iOS does not let apps change the wallpaper. The app saves to Photos and shows a short guide.
+- iOS does not let apps change the wallpaper. The app saves to Photos and shows a short guide once per session. The button reads **Save to Photos**, and the toast of each later save repeats the steps.
+- The Set button names the saved default target under its label, because that tap skips the Set screen. The free saves left win over the target.
+- A failed Set or Download asks the network before it says "offline". iOS reports a lost connection as `unknown`, Android as `unavailable`, and the server uses `unavailable` too.
 - Undo knows only the wallpapers that Prism set and recorded. It never promises to restore the system wallpaper.
 - Some phones (Xiaomi, MIUI) let only the phone's own wallpaper screen set the lock screen (#545). The app offers **Set with phone** there.
 - A `partial-apply` result is not retried with the automatic strategy, so the screen that changed is not lost (#555).

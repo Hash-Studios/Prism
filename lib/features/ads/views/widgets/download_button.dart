@@ -376,6 +376,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     final String text;
     final String semantics;
     int? cost;
+    String? note;
     if (label == null) {
       text = context.l10n.economyDownload;
       semantics = context.l10n.economyDownload;
@@ -383,7 +384,8 @@ class _DownloadButtonState extends State<DownloadButton> {
       text = context.l10n.economyDownloadSaved;
       semantics = context.l10n.economyDownloadSavedInDownloads;
     } else if (app_state.prismUser.premium) {
-      text = context.l10n.economyDownloadFreeWithPro;
+      text = widget.primary ? context.l10n.economyDownloadFreeWithPro : label;
+      note = context.l10n.economyDownloadFreeWithPro;
       semantics = context.l10n.economyDownloadFreeWithProSemantics(label);
     } else if (_isGuest) {
       text = label;
@@ -394,9 +396,12 @@ class _DownloadButtonState extends State<DownloadButton> {
     } else if (_downloadIsFree(widget.isPremiumContent) &&
         (widget.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (widget.set?.paidItems ?? 1))) {
       final int left = CoinsService.instance.graceDownloadsLeft;
+      if (!widget.isPremiumContent) note = context.l10n.economyFreeSavesLeft(left);
       text = widget.isPremiumContent
           ? context.l10n.economyDownloadFreeFor(label)
-          : context.l10n.economyDownloadFreeLeftFor(label, left);
+          : widget.primary
+          ? context.l10n.economyDownloadFreeLeftFor(label, left)
+          : label;
       semantics = widget.isPremiumContent
           ? context.l10n.economyDownloadFreeWithPassSemantics(label)
           : context.l10n.economyDownloadFreeDownloadsLeftSemantics(label, left);
@@ -442,7 +447,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _handleTap,
-      child: PrimaryActionPill(label: text, semanticLabel: semantics, isLoading: isLoading, cost: cost),
+      child: PrimaryActionPill(label: text, semanticLabel: semantics, isLoading: isLoading, cost: cost, note: note),
     );
   }
 
@@ -498,6 +503,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         _awardCoins = 0;
       });
     }
+    _DownloadTap? startedTap;
     try {
       busySet?.onBusyChanged?.call(true);
       _preparedSource = null;
@@ -531,7 +537,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         prepared: prepared,
         discard: variant?.discard,
       );
-      _activeTap = tap;
+      _activeTap = startedTap = tap;
       _attemptStarted = false;
       _resultTracked = false;
       _paidTxId = null;
@@ -672,7 +678,9 @@ class _DownloadButtonState extends State<DownloadButton> {
       _trackGateResult(result);
     } catch (error, stackTrace) {
       logger.w('Could not acquire wallpaper', error: error, stackTrace: stackTrace);
-      if (mounted) toasts.error(l10n.economyAiDownloadFailed);
+      if (startedTap != null && !_ownerStillMatches(startedTap)) return;
+      final String message = await _describeFailure(error, l10n);
+      if (mounted && (startedTap == null || _ownerStillMatches(startedTap))) toasts.error(message);
     } finally {
       _tapDownloadsBefore = null;
       await _discardSetFiles();
@@ -687,6 +695,12 @@ class _DownloadButtonState extends State<DownloadButton> {
         setState(() => isLoading = false);
       }
     }
+  }
+
+  Future<String> _describeFailure(Object? error, AppLocalizations l10n, {String? fallback}) async {
+    final failure = await originalFailure(error, l10n, fallback: fallback ?? l10n.economyAiDownloadFailed);
+    _failureReason = failure.reason ?? _failureReason;
+    return failure.message;
   }
 
   /// Runs the prepare of [variant] for [tap]. The tap owns the file it returns.
@@ -749,7 +763,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       case CoinGateResult.insufficient:
         _track(const DownloadResultEvent(result: 'failed', reason: 'insufficient_balance', stage: 'gate'));
       case CoinGateResult.spendFailed:
-        _track(const DownloadResultEvent(result: 'failed', reason: 'spend_failed', stage: 'spend'));
+        _track(DownloadResultEvent(result: 'failed', reason: _failureReason ?? 'spend_failed', stage: 'spend'));
       case CoinGateResult.failedRefunded:
       case CoinGateResult.failedNotRefunded:
         _track(DownloadResultEvent(result: 'failed', reason: _failureReason ?? 'unknown', stage: _failureStage));
@@ -980,6 +994,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     }
     // The gate needs the page for its sheets. It cancels a closed page too, but reading its context would throw first.
     if (!mounted) return CoinGateResult.cancelled;
+    final AppLocalizations l10n = _tap.l10n;
     return CoinGate.forContext(context).run(
       CoinGateSpec(
         premiumBypass: !originalAccess,
@@ -1035,6 +1050,7 @@ class _DownloadButtonState extends State<DownloadButton> {
                   );
                 }
               },
+        describeSpendError: (error) => _describeFailure(error, l10n, fallback: l10n.economyCoinSpendFailed),
         action: _tapSpendAction,
         reason: contentId.isEmpty ? null : 'content_$contentId',
         label: _ledgerLabel,
@@ -1220,11 +1236,16 @@ class _DownloadButtonState extends State<DownloadButton> {
         if (isPhotosPermissionDenied(result.errorCode)) {
           if (mounted) showPhotosPermissionDenied(context);
         } else {
-          toasts.error(
-            result.errorCode == 'STORAGE_PERMISSION_REQUIRED'
-                ? l10n.wallpaperDownloadsLoadHelp
-                : l10n.economyAiDownloadFailed,
-          );
+          final bool permissionError =
+              result.errorCode == 'STORAGE_PERMISSION_REQUIRED' ||
+              result.errorCode == 'PHOTO_PERMISSION_RESTRICTED' ||
+              result.errorCode == 'PHOTO_PERMISSION_UNKNOWN';
+          final String message = result.errorCode == 'STORAGE_PERMISSION_REQUIRED'
+              ? l10n.wallpaperDownloadsLoadHelp
+              : isLocalFile || permissionError
+              ? l10n.economyAiDownloadFailed
+              : await _describeFailure(null, l10n);
+          if (_ownerStillMatches(tap)) toasts.error(message);
           unawaited(RatePromptService.instance.recordFailure());
         }
         return false;

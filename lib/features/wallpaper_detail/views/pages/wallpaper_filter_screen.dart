@@ -547,7 +547,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
               const WallpaperFilterActionOutcomeEvent(action: 'download', result: EventResultValue.success),
             ),
           );
-          toasts.success(wallpaperSavedMessage(l10n));
+          toasts.success(savedWallpaperMessage(l10n: l10n));
           if (mounted) unawaited(showIosSetWallpaperGuide(context));
         } catch (error) {
           logger.w('Wallpaper saved but follow-up failed', error: error);

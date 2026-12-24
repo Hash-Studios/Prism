@@ -60,7 +60,13 @@ class PrimaryActionPill extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         Flexible(
-                          child: Text(label, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            label,
+                            style: style,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         if (cost case final int cost) ...<Widget>[
                           const SizedBox(width: PrismSpace.xs),
