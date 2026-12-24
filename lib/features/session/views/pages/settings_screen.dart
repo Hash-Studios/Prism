@@ -23,6 +23,7 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/utils/url_launcher_compat.dart';
 import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
@@ -33,6 +34,7 @@ import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart'
 import 'package:Prism/features/creator_directory/views/widgets/creator_directory_opt_out_row.dart';
 import 'package:Prism/features/day_night/day_night_support.dart';
 import 'package:Prism/features/day_night/views/pages/day_night_screen.dart';
+import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/views/export_favourites.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
@@ -1013,20 +1015,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ];
 
   Future<void> _exportFavourites() async {
+    if (_exporting) return;
     _trackRow('export_favourites');
     if (!await requireSignedInAction(context) || !mounted) return;
     final AppLocalizations l10n = context.l10n;
+    final String userId = app_state.prismUser.id;
     setState(() => _exporting = true);
     List<FavouriteWallEntity>? walls;
     try {
+      final FavouriteWallsBloc favourites = context.read<FavouriteWallsBloc>();
       walls = await context.favouriteWallsAdapter(listen: false).getDataBase();
+      // A load that something else started is not awaited above, and its empty list does not mean "no favourites".
+      if (walls != null && walls.isEmpty && favourites.state.status == LoadStatus.loading) {
+        final loaded = await favourites.stream.firstWhere((state) => state.status != LoadStatus.loading);
+        walls = loaded.status == LoadStatus.success ? loaded.items : null;
+      }
     } catch (error, stackTrace) {
       logger.w('Loading favourites for the export failed.', error: error, stackTrace: stackTrace);
     }
     if (!mounted) return;
     if (walls == null) {
       toasts.error(l10n.wallpaperFavouriteExportError);
-    } else {
+    } else if (app_state.prismUser.id == userId) {
       await exportFavourites(context, walls);
     }
     if (mounted) setState(() => _exporting = false);
@@ -1296,7 +1306,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final bool deleted = await DeleteAccountService.instance.deleteAccount(expectedUserId: userId);
       final bool wasOpen = closeProgressIfOpen();
-      if (!deleted) return;
+      if (!deleted) {
+        toasts.error(l10n.accountDeletionFailed);
+        return;
+      }
       final bool otherAccount = app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
       if (!otherAccount && rootNavigator.mounted) main.RestartWidget.restartApp(rootNavigator.context);
       // After the frame, so the toast lands on the restarted app.
@@ -1306,8 +1319,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ..ensureVisualUpdate();
       }
     } catch (error) {
-      closeProgressIfOpen();
-      if (isReauthCancelled(error)) return;
+      final bool wasOpen = closeProgressIfOpen();
+      // The user who left the sheet was told that the deletion runs, so a closed prompt is not silent then.
+      if (isReauthCancelled(error)) {
+        if (!wasOpen) toasts.error(l10n.accountDeletionFailed);
+        return;
+      }
       if (error is WrongAccountException) {
         logger.w('Delete account cancelled: wrong account selected.', error: error);
         toasts.error(l10n.accountCurrentSignedInAccountRequired);

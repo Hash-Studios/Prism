@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:Prism/auth/google_auth.dart';
 import 'package:Prism/core/account/delete_account_service.dart';
 import 'package:Prism/core/account/reauth_cancelled.dart';
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
+import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
 import '../../support/test_firebase_auth.dart';
 
@@ -109,6 +114,57 @@ void main() {
 
     expect(calls, <String>['reauth', 'server', 'clear:user-1']);
   });
+
+  test('a user who logged out during the deletion is not signed out a second time', () async {
+    await build(
+      deleteOnServer: () async {
+        calls.add('server');
+        TestFirebaseAuth.instance.uid = null;
+        app_state.prismUser = profileUser(id: '', loggedIn: false);
+      },
+    ).deleteAccount(expectedUserId: 'user-1');
+
+    expect(calls, <String>['reauth', 'server', 'clear:user-1']);
+  });
+
+  test('a cleanup that fails on this device still counts as a deleted account', () async {
+    final service = DeleteAccountService(
+      reauthenticate: () async {},
+      deleteOnServer: () async {},
+      signOut: () async => throw StateError('sign-out failed'),
+      clearLocalData: (String userId) async => calls.add('clear:$userId'),
+    );
+
+    expect(await service.deleteAccount(), isTrue);
+    expect(calls, <String>['clear:user-1']);
+  });
+
+  for (final loggedOut in <bool>[true, false]) {
+    test(
+      'the onboarding state is ${loggedOut ? 'kept for a guest who logged out' : 'reset'} after a deletion',
+      () async {
+        final settings = SettingsLocalDataSource(InMemoryLocalStore());
+        await settings.set(OnboardingV2Keys.onboardedNew, true);
+        getIt
+          ..registerSingleton<SettingsLocalDataSource>(settings)
+          ..registerSingleton<SessionLocalDataSource>(SessionLocalDataSource(InMemoryLocalStore()));
+        addTearDown(getIt.reset);
+        final service = DeleteAccountService(
+          reauthenticate: () async {},
+          deleteOnServer: () async {
+            if (loggedOut) app_state.prismUser = profileUser(id: '', loggedIn: false);
+          },
+          signOut: () async {
+            app_state.prismUser = profileUser(id: '', loggedIn: false);
+            return true;
+          },
+        );
+
+        expect(await service.deleteAccount(), isTrue);
+        expect(settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false), loggedOut);
+      },
+    );
+  }
 
   test('a second deletion does not start while the first one runs, and a retry after a failure does', () async {
     final Completer<void> server = Completer<void>();

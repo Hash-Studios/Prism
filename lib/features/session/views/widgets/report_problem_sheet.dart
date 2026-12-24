@@ -353,7 +353,9 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
           title: l10n.reportIncludeDiagnostics,
           value: _includeDiagnostics && report != null,
           onChanged: report == null ? null : (bool value) => setState(() => _diagnosticsChoice = value),
-          subtitle: report == null ? l10n.accountCouldNotBuildReport : l10n.reportDestination,
+          subtitle: report == null
+              ? '${l10n.accountCouldNotBuildReport}\n${l10n.reportDestination}'
+              : l10n.reportDestination,
         ),
         if (report != null && _includeDiagnostics) ...<Widget>[
           Align(

@@ -30,7 +30,9 @@ class DeleteAccountService {
   }) : _reauthenticate = reauthenticate ?? _reauthenticateWithProvider,
        _deleteOnServer = deleteOnServer ?? _callDeleteAccount,
        _signOut = signOut ?? (() => globalGoogleAuth.signOutGoogle()),
-       _clearLocalData = clearLocalData ?? _clearLocalAccountData;
+       _clearLocalData = clearLocalData == null
+           ? _clearLocalAccountData
+           : ((String userId, {required bool ownsSession}) => clearLocalData(userId));
 
   static DeleteAccountService instance = DeleteAccountService();
 
@@ -40,7 +42,7 @@ class DeleteAccountService {
   final _Step _reauthenticate;
   final _Step _deleteOnServer;
   final Future<bool> Function() _signOut;
-  final Future<void> Function(String userId) _clearLocalData;
+  final Future<void> Function(String userId, {required bool ownsSession}) _clearLocalData;
   final Set<String> _deleting = <String>{};
 
   /// True from the Google or Apple prompt until this device is cleared.
@@ -93,12 +95,24 @@ class DeleteAccountService {
       analytics.track(AccountDeleteCompletedEvent(durationMs: stopwatch.elapsedMilliseconds)).catchError((Object _) {}),
     );
 
+    // The user can leave the progress sheet, so they can be a guest or on another account by now.
+    final bool ownsSession = app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
     // Sign out from Google SDK so silent re-auth doesn't recreate the account.
-    if (!_otherAccountSignedIn(userId)) await _signOut();
-    await _clearLocalData(userId);
+    if (ownsSession) await _cleanUp('Signing out', _signOut);
+    final bool otherAccount = app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
+    await _cleanUp('Clearing this device', () => _clearLocalData(userId, ownsSession: ownsSession && !otherAccount));
 
     logger.i('[DeleteAccount] Done', tag: 'DeleteAccount');
     return true;
+  }
+
+  /// The account is gone by now, so a failure on this device must not read as a failed deletion.
+  static Future<void> _cleanUp(String what, Future<void> Function() step) async {
+    try {
+      await step();
+    } catch (error, stackTrace) {
+      logger.e('[DeleteAccount] $what failed', tag: 'DeleteAccount', error: error, stackTrace: stackTrace);
+    }
   }
 
   static Future<void> _reauthenticateWithProvider() async {
@@ -129,14 +143,10 @@ class DeleteAccountService {
         .call<dynamic>();
   }
 
-  /// The user can leave the progress sheet, so another account can be signed in by the time the server is done.
-  static bool _otherAccountSignedIn(String userId) => app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
-
-  static Future<void> _clearLocalAccountData(String userId) async {
-    if (!_otherAccountSignedIn(userId)) {
-      await resetOnboardingLocalState(getIt<SettingsLocalDataSource>());
-      await getIt<SessionLocalDataSource>().clearCurrentUser();
-    }
-    await LocalAccountDataCleaner().clearForUser(userId);
+  static Future<void> _clearLocalAccountData(String userId, {required bool ownsSession}) async {
+    await LocalAccountDataCleaner(ownsSession: ownsSession).clearForUser(userId);
+    if (!ownsSession) return;
+    await getIt<SessionLocalDataSource>().clearCurrentUser();
+    await resetOnboardingLocalState(getIt<SettingsLocalDataSource>());
   }
 }

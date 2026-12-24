@@ -567,7 +567,12 @@ void main() {
     testWidgets('share is unavailable when report building fails and the user has no other content', (tester) async {
       await openSheet(tester, service(readDevice: () async => throw StateError('device info unavailable')));
 
-      expect(find.text("Couldn't build the report. Try again."), findsOneWidget);
+      expect(
+        find.text(
+          "Couldn't build the report. Try again.\nReports go to Sentry, the service Prism uses to track errors.",
+        ),
+        findsOneWidget,
+      );
       expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Share as file')).onPressed, isNull);
     });
 

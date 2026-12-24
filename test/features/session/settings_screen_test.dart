@@ -960,6 +960,47 @@ void main() {
       expect(find.text('Appearance'), findsOneWidget);
     });
 
+    testWidgets('a Google or Apple prompt closed after the sheet was left reports that nothing was deleted', (
+      tester,
+    ) async {
+      final prompt = Completer<void>();
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () => prompt.future,
+        deleteOnServer: () async {},
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await leaveSheet(tester);
+
+      prompt.completeError(const GoogleSignInException(code: GoogleSignInExceptionCode.canceled));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+    });
+
+    testWidgets('a session that changes during the prompt reports that nothing was deleted', (tester) async {
+      final calls = <String>[];
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () async => TestFirebaseAuth.instance.uid = null,
+        deleteOnServer: () async => calls.add('server'),
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(calls, isEmpty);
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+      expect(find.text('Deleting your account'), findsNothing);
+    });
+
     testWidgets('Delete account during a deletion says it is running and starts no second one', (tester) async {
       final calls = <String>[];
       final server = await startSlowDeletion(tester, calls: calls);
@@ -1230,6 +1271,55 @@ void main() {
         await tester.pump();
       });
     }
+
+    group('an export while favourites load', () {
+      late StreamController<FavouriteWallsState> states;
+      final loading = FavouriteWallsState.initial().copyWith(status: LoadStatus.loading, userId: 'user-1');
+
+      Future<void> pumpAndExport(WidgetTester tester, {int taps = 1}) async {
+        states = StreamController<FavouriteWallsState>.broadcast();
+        addTearDown(states.close);
+        final bloc = _MockFavouriteWallsBloc();
+        whenListen(bloc, states.stream, initialState: loading);
+        useTallSurface(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BlocProvider<FavouriteWallsBloc>.value(value: bloc, child: const SettingsScreen()),
+          ),
+        );
+        await tester.pump();
+        await tester.ensureVisible(find.text('Export favourites'));
+        for (var i = 0; i < taps; i++) {
+          await tester.tap(find.text('Export favourites'));
+        }
+        await tester.pump();
+      }
+
+      testWidgets('waits for the list and reports a failed load once after a double tap', (tester) async {
+        await pumpAndExport(tester, taps: 2);
+        expect(messages, isEmpty);
+
+        states.add(loading.copyWith(status: LoadStatus.failure));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, <String>["Couldn't export favourites. Try again."]);
+      });
+
+      testWidgets('stops without a sign-in prompt when the user signs out', (tester) async {
+        await pumpAndExport(tester);
+
+        when(() => sessionRepository.currentUser).thenReturn(testUser(loggedIn: false)..id = '');
+        states.add(loading.copyWith(status: LoadStatus.success, items: [prismFav('a')]));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, isEmpty);
+        expect(find.text('Continue with Google'), findsNothing);
+      });
+    });
 
     testWidgets('lists the policy, terms, learned taste and delete account', (tester) async {
       await pumpSettings(tester);
