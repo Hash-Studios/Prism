@@ -6823,8 +6823,8 @@
   "onboardingSkipLower": "Überspringen",
   "onboardingTermsRequired": "Bitte stimme zuerst den Nutzungsbedingungen und der Datenschutzerklärung zu.",
   "onboardingTryAgainLower": "Erneut versuchen",
-  "onboardingWaitingFolder": "Wir haben deinen Link gemerkt. Der Ordner öffnet sich nach der Anmeldung.",
-  "onboardingWaitingProfile": "Wir haben deinen Link gemerkt. Das Profil öffnet sich nach der Anmeldung.",
+  "onboardingWaitingFolder": "Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.",
+  "onboardingWaitingProfile": "Wir haben deinen Link gespeichert. Das Profil öffnet sich nach der Anmeldung.",
   "onboardingWaitingWallpaper": "Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.",
   "onboardingWallpaperForInterest": "Wir haben dieses Hintergrundbild passend zu deinem Interesse an {category} ausgewählt.",
   "@onboardingWallpaperForInterest": {

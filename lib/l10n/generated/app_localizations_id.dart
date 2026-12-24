@@ -7880,7 +7880,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Wallpaper dipasang di layar kunci.';
 
   @override
-  String get onboardingFirstWallpaperSwapped => 'Wallpaper itu tidak tersedia. Ini satu yang bisa Anda pakai.';
+  String get onboardingFirstWallpaperSwapped => 'Wallpaper itu tidak tersedia. Anda bisa memakai yang ini.';
 
   @override
   String get onboardingFollow => 'Ikuti';

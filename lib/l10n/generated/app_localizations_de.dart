@@ -8070,10 +8070,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get onboardingTryAgainLower => 'Erneut versuchen';
 
   @override
-  String get onboardingWaitingFolder => 'Wir haben deinen Link gemerkt. Der Ordner öffnet sich nach der Anmeldung.';
+  String get onboardingWaitingFolder => 'Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.';
 
   @override
-  String get onboardingWaitingProfile => 'Wir haben deinen Link gemerkt. Das Profil öffnet sich nach der Anmeldung.';
+  String get onboardingWaitingProfile =>
+      'Wir haben deinen Link gespeichert. Das Profil öffnet sich nach der Anmeldung.';
 
   @override
   String get onboardingWaitingWallpaper =>
