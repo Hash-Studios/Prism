@@ -116,6 +116,7 @@ test("the delete account page gives both routes, and the site links to it", asyn
   await expect(main.getByRole("heading", { name: "In the app" })).toBeVisible();
   await expect(main.getByRole("link", { name: "hash.studios.inc@gmail.com" })).toHaveAttribute(
     "href", "mailto:hash.studios.inc@gmail.com?subject=Delete%20my%20Prism%20account");
+  await expect(main).toContainText("in the Account group near the top, or at the bottom of Settings in older versions");
   await expect(main).toContainText("within 30 days");
   await expect(main).toContainText("does not cancel a subscription");
   await expect(main).toContainText("draft setups, and uploads we did not accept");

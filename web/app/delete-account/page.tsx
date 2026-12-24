@@ -28,7 +28,9 @@ export default function DeleteAccountPage() {
         <ol className="list-decimal space-y-1 pl-5">
           <li>Open Prism and go to your profile.</li>
           <li>Tap the menu button, then Settings.</li>
-          <li>Scroll to the bottom and tap Delete account.</li>
+          <li>
+            Tap Delete account. It is in the Account group near the top, or at the bottom of Settings in older versions.
+          </li>
           <li>Confirm, then sign in again with Google or Apple.</li>
         </ol>
         <p>Deletion starts right away and can take a few minutes. Keep Prism open until it finishes.</p>
