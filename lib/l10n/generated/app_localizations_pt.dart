@@ -11160,6 +11160,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperWotdSeePast => 'Ver papéis de parede do dia anteriores';
 
   @override
+  String get wallpaperWotdLoadError => 'Não foi possível carregar o Papel de parede do dia';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Nenhum Papel de parede do dia para mostrar agora';
+
+  @override
   String get wallpaperWotdTitle => 'Papel de parede do dia';
 
   @override
@@ -12324,6 +12330,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'Não encontrou?';
+
+  @override
+  String get searchEnglishHint => 'Palavras em inglês encontram mais. Tente uma, como forest.';
 
   @override
   String get searchRequestAction => 'Peça';
@@ -27886,6 +27895,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperWotdSeePast => 'Ver papéis de parede do dia anteriores';
 
   @override
+  String get wallpaperWotdLoadError => 'Não foi possível carregar o Papel de parede do dia';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Nenhum Papel de parede do dia para mostrar agora';
+
+  @override
   String get wallpaperWotdTitle => 'Papel de parede do dia';
 
   @override
@@ -29050,6 +29065,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchRequestPrompt => 'Não encontrou?';
+
+  @override
+  String get searchEnglishHint => 'Palavras em inglês encontram mais. Tente uma, como forest.';
 
   @override
   String get searchRequestAction => 'Peça';

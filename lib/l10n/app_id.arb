@@ -10032,6 +10032,14 @@
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
   },
+  "wallpaperWotdLoadError": "Wallpaper Hari Ini tidak dapat dimuat",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
+  },
   "wallpaperWotdTitle": "Wallpaper Hari Ini",
   "@wallpaperWotdTitle": {
     "description": "Title and accessibility label for the daily featured wallpaper."
@@ -11480,6 +11488,10 @@
   "searchRequestPrompt": "Tidak menemukannya?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "Kata bahasa Inggris menemukan lebih banyak. Coba satu, misalnya forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Minta",
   "@searchRequestAction": {

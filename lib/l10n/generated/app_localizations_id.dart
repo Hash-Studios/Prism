@@ -10881,6 +10881,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperWotdSeePast => 'Lihat Wallpaper Hari Ini sebelumnya';
 
   @override
+  String get wallpaperWotdLoadError => 'Wallpaper Hari Ini tidak dapat dimuat';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan';
+
+  @override
   String get wallpaperWotdTitle => 'Wallpaper Hari Ini';
 
   @override
@@ -12039,6 +12045,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'Tidak menemukannya?';
+
+  @override
+  String get searchEnglishHint => 'Kata bahasa Inggris menemukan lebih banyak. Coba satu, misalnya forest.';
 
   @override
   String get searchRequestAction => 'Minta';

@@ -17377,6 +17377,18 @@ abstract class AppLocalizations {
   /// **'See past walls of the day'**
   String get wallpaperWotdSeePast;
 
+  /// Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the Wall of the Day'**
+  String get wallpaperWotdLoadError;
+
+  /// Message when the Wall of the Day home screen shortcut finds no wall to show.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wall of the Day to show right now'**
+  String get wallpaperWotdNoneNow;
+
   /// Title and accessibility label for the daily featured wallpaper.
   ///
   /// In en, this message translates to:
@@ -19140,6 +19152,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Can\'t find it?'**
   String get searchRequestPrompt;
+
+  /// Shown in Search when the app language is not English. "forest" is an example search word and stays in English.
+  ///
+  /// In en, this message translates to:
+  /// **'English words find more. Try one, such as forest.'**
+  String get searchEnglishHint;
 
   /// Button in an empty search that opens the request sheet with the query.
   ///

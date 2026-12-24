@@ -10968,6 +10968,12 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperWotdSeePast => 'पिछले चुने गए वॉलपेपर देखें';
 
   @override
+  String get wallpaperWotdLoadError => 'आज का वॉलपेपर लोड नहीं हो सका';
+
+  @override
+  String get wallpaperWotdNoneNow => 'अभी दिखाने के लिए आज का कोई वॉलपेपर नहीं है';
+
+  @override
   String get wallpaperWotdTitle => 'आज का वॉलपेपर';
 
   @override
@@ -12125,6 +12131,9 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'नहीं मिला?';
+
+  @override
+  String get searchEnglishHint => 'अंग्रेज़ी शब्दों से ज़्यादा वॉलपेपर मिलते हैं। कोई शब्द आज़माएँ, जैसे forest।';
 
   @override
   String get searchRequestAction => 'अनुरोध करें';
