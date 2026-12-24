@@ -1,5 +1,9 @@
 ## Changelog
 
+### v3.41.0
+- Edited, tinted and live wallpapers are set faster
+- Security and stability fixes
+
 ### v3.40.0
 - Setting a wallpaper on both screens at once is more reliable
 - Security and stability fixes
