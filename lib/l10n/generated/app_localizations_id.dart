@@ -7224,6 +7224,37 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyYesterday => 'Kemarin';
 
   @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count koin lagi untuk wallpaper berikutnya',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Cukup untuk $count wallpaper');
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count wallpaper gratis');
+    return '$_temp0. Setelah itu, masing-masing $price koin.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count koin lagi');
+    return 'Pengembalian dana menarik koin yang sudah Anda pakai. Dapatkan $_temp0 untuk kembali ke nol.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Rangkaian, peringkat, lencana, dan riwayat koin';
+
+  @override
   String economyYouHaveCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);

@@ -33,17 +33,14 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Today updates the actual balance and available chest', (tester) async {
+  testWidgets('Today shows the available chest and leaves the balance to the card above it', (tester) async {
     CoinsService.instance.balanceNotifier.value = 137;
     CoinsService.instance.questsNotifier.value = questState();
     await pumpCard(tester);
     expect(find.text('Today'), findsOneWidget);
-    expect(find.text('Balance: 137 coins'), findsOneWidget);
+    expect(find.textContaining('137'), findsNothing);
     expect(find.text('Daily chest available'), findsOneWidget);
     expect(find.text('Continue daily moment'), findsOneWidget);
-    CoinsService.instance.balanceNotifier.value = 91;
-    await tester.pump();
-    expect(find.text('Balance: 91 coins'), findsOneWidget);
   });
 
   testWidgets('Today keeps a claim entry when the streak has not been claimed', (tester) async {

@@ -7413,6 +7413,57 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyYesterday => 'Ontem';
 
   @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Faltam $count moedas para o próximo papel de parede',
+      one: 'Falta 1 moeda para o próximo papel de parede',
+      zero: '$count moedas para o próximo papel de parede',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dá para $count papéis de parede',
+      one: 'Dá para 1 papel de parede',
+      zero: 'Dá para $count papéis de parede',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count papéis de parede grátis',
+      one: 'Resta 1 papel de parede grátis',
+      zero: '$count papéis de parede grátis restantes',
+    );
+    return '$_temp0. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mais $count moedas',
+      one: 'mais 1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Um reembolso retirou moedas que você já tinha gastado. Consiga $_temp0 para voltar a zero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Sequência, nível, selos e histórico de moedas';
+
+  @override
   String economyYouHaveCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -24162,6 +24213,57 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyYesterday => 'Ontem';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Faltam $count moedas para o próximo papel de parede',
+      one: 'Falta 1 moeda para o próximo papel de parede',
+      zero: '$count moedas para o próximo papel de parede',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dá para $count papéis de parede',
+      one: 'Dá para 1 papel de parede',
+      zero: 'Dá para $count papéis de parede',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count papéis de parede grátis',
+      one: 'Resta 1 papel de parede grátis',
+      zero: '$count papéis de parede grátis restantes',
+    );
+    return '$_temp0. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mais $count moedas',
+      one: 'mais 1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Um reembolso retirou moedas que você já tinha gastado. Consiga $_temp0 para voltar a zero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Sequência, nível, selos e histórico de moedas';
 
   @override
   String economyYouHaveCoins(int count) {

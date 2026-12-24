@@ -155,7 +155,13 @@ class OriginalAccessService {
         reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), (reply['currentBalance'] as num).toInt());
+    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), _quotedBalance(reply['currentBalance'] as num));
+  }
+
+  /// The server reports a balance below zero as 0. Keep the real one, so the price sheet asks for enough coins.
+  static int _quotedBalance(num quoted) {
+    final int known = CoinsService.instance.balanceNotifier.value;
+    return quoted.toInt() == 0 && known < 0 ? known : quoted.toInt();
   }
 
   static void _throwIfCreatorLocked(Map<String, dynamic> reply) {
@@ -209,7 +215,7 @@ class OriginalAccessService {
         reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), (reply['currentBalance'] as num).toInt());
+    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), _quotedBalance(reply['currentBalance'] as num));
   }
 
   Future<Map<String, String>> resolvePair(List<String> assetIds, {required int maxCoins}) async {
@@ -263,7 +269,7 @@ class OriginalAccessService {
       await completePair(assetIds, owner: owner);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        (reply['currentBalance'] as num).toInt(),
+        _quotedBalance(reply['currentBalance'] as num),
       );
     }
     final grants = reply['grants'];
@@ -294,7 +300,7 @@ class OriginalAccessService {
     if (balance is! num || !balance.isFinite || balance < 0 || balance != balance.truncate()) {
       throw StateError('Original access unavailable');
     }
-    return balance.toInt();
+    return reply['chargedCoins'] == 0 ? _quotedBalance(balance) : balance.toInt();
   }
 
   Future<void> completePair(List<String> assetIds, {String? owner}) async {
@@ -381,7 +387,7 @@ class OriginalAccessService {
       await complete(owner: owner, wallpaperId: key, action: action);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        (reply['currentBalance'] as num).toInt(),
+        _quotedBalance(reply['currentBalance'] as num),
       );
     }
     final grantedUrl = reply['url'];

@@ -6454,6 +6454,49 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Kemarin",
+  "economyGoalNextWallpaper": "{count, plural, other{{count} koin lagi untuk wallpaper berikutnya}}",
+  "@economyGoalNextWallpaper": {
+    "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalCanAfford": "{count, plural, other{Cukup untuk {count} wallpaper}}",
+  "@economyGoalCanAfford": {
+    "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalFreeSaves": "{count, plural, other{Sisa {count} wallpaper gratis}}. Setelah itu, masing-masing {price} koin.",
+  "@economyGoalFreeSaves": {
+    "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "economyRefundDebt": "Pengembalian dana menarik koin yang sudah Anda pakai. Dapatkan {count, plural, other{{count} koin lagi}} untuk kembali ke nol.",
+  "@economyRefundDebt": {
+    "description": "Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyMoreRewards": "Rangkaian, peringkat, lencana, dan riwayat koin",
+  "@economyMoreRewards": {
+    "description": "Under More on the Rewards page: what the closed section holds."
+  },
   "economyYouHaveCoins": "Anda memiliki {count} koin",
   "@economyYouHaveCoins": {
     "placeholders": {

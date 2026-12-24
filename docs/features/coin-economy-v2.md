@@ -29,6 +29,15 @@ Owner decision: full scope, option A (Pro pays half, never zero). Defaults live 
 - Drop walls older than 30 days after `endsAt` are released to the public feed by the planner.
 - Pass holders get no spin and no discount.
 
+## Rewards page
+
+- The page leads with one line about the balance (`CoinGoal`): the coins missing for the next wallpaper, or how many wallpapers the balance pays for. It uses the same price and free-save count as the Set and Download buttons.
+- While the user has free saves, the line shows those and never asks for coins. Pro users see no line, because a wallpaper costs them nothing.
+- Order: balance, Today card, quests, earn, spend. Streak details, spin, Drop card, rank, creator progress, freezes, leaderboard, badges, collection and coin history are closed under More.
+- A quest row opens the place where the quest is done (`questDestination`). A new quest id in `functions/src/questCatalog.ts` needs a place there too, or its row does nothing.
+- A quest that the app reports (`view_wotd`, `colour_search`, `view_trending`, share) shows a message where the user is. Set and Download show the coins next to the button. Favourites and "Look at 10 walls" are counted by the server later, so the app cannot show a message at that moment.
+- A finished share of a Prism wall sends `recordWallpaperAction` with `share`. Before this the app never sent it, so "Share a wallpaper" could not be finished. Copying the link counts as a share. Saving the card image does not.
+
 ## Coin doubler events (J9)
 
 - During an event a verified rewarded ad pays 2x or 3x. The daily ad cap does not change. The server decides the amount. The client never sends a multiplier.
