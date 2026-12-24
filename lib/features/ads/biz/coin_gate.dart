@@ -264,7 +264,7 @@ bool _isUnderSelfOpenedSheet(Route<Object?> route) {
 
 /// True when the user has no other page, sheet or tab over the page of [context], in its navigator and in the outer
 /// ones. The tab stack hides a tab without pausing its tickers, so [Visibility] is checked too.
-bool _isPageOnTop(BuildContext context) {
+bool isPageOnTop(BuildContext context) {
   if (!context.mounted || !TickerMode.getValuesNotifier(context).value.enabled || !Visibility.of(context)) return false;
   ModalRoute<Object?>? route = ModalRoute.of(context);
   while (route != null) {
@@ -283,7 +283,7 @@ class CoinGate {
     AppCoinGatePort(
       () => context.read<AdsBloc>(),
       isPresentationCurrent: () => context.mounted,
-      isPageOnTop: () => _isPageOnTop(context),
+      isPageOnTop: () => isPageOnTop(context),
       confirmRewardQuote: (rewardCoins) async {
         if (!context.mounted) return false;
         final int estimated = CoinsService.instance.adsRewardNow;
