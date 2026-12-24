@@ -10,8 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Every iPhone save after the guide says how to set the wallpaper.
-const String savedWithNextStep =
-    'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.';
+const String savedWithNextStep = 'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.';
 
 void main() {
   final AppLocalizationsEn l10n = AppLocalizationsEn();
