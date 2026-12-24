@@ -103,6 +103,7 @@ void main() {
       restoreErrorMessage(l10n, PlatformException(code: '${PurchasesErrorCode.networkError.index}')),
       l10n.accountCouldNotRestorePurchases,
     );
+    expect(restoreErrorMessage(l10n, PlatformException(code: 'restore_failed')), l10n.accountCouldNotRestorePurchases);
     expect(restoreErrorMessage(l10n, StateError('x')), l10n.accountCouldNotRestorePurchases);
   });
 }

@@ -150,7 +150,7 @@ void main() {
     expect(de.economyAiApplyingStyle, 'Dein Stil wird angewendet…');
     expect(
       de.accountGiftPassMessage('Mira', 1234),
-      'Mira erhält 24 Stunden lang Premium-Sammlungen und Premium-Hintergrundbilder. Kostet 1.234 Coins.',
+      'Mira erhält 24 Stunden lang alle Premium-Sammlungen. Von Creators verkaufte Walls sind nicht enthalten. Kostet 1.234 Coins.',
     );
     expect(
       de.notifPushGiftReceivedBody,

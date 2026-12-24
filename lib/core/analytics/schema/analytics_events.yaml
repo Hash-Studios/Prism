@@ -750,6 +750,7 @@ enums:
     values:
       - opened
       - failed
+      - other_store
   - name: coin_gate_choice_value
     dart_type: CoinGateChoiceValue
     values:
