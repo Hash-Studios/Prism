@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/persistence/persistence_runtime.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -14,12 +18,14 @@ import 'package:Prism/features/session/domain/repositories/session_repository.da
 import 'package:flutter/foundation.dart';
 
 class CoinsDailyMomentRepository implements DailyMomentRepository {
-  CoinsDailyMomentRepository({CoinsService? coins, LocalStore? store})
+  CoinsDailyMomentRepository({CoinsService? coins, LocalStore? store, int Function()? session})
     : _coins = coins ?? CoinsService.instance,
+      _session = session ?? (() => AnalyticsSessionManager.instance.sessionNumber),
       _storeOverride = store;
+  final int Function() _session;
   final LocalStore? _storeOverride;
   LocalStore get _store => _storeOverride ?? PersistenceRuntime.store;
-  static final Map<String, String> _shown = <String, String>{};
+  static final Map<String, String> _saved = <String, String>{};
   final CoinsService _coins;
 
   @override
@@ -80,21 +86,64 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
   }
 
   @override
+  Future<void> refreshBalance() => _coins.refreshBalance();
+
+  @override
+  bool get streakAheadOfChest => _coins.streakNotifier.value.lastClaimDate.compareTo(economyDayKey(now())) > 0;
+
+  @override
+  Future<int> newWallsSinceLastVisit() async {
+    final DateTime? since = AnalyticsSessionManager.instance.previousSessionAt;
+    if (since == null) return 0;
+    return firestoreClient.count(
+      FirestoreQuerySpec(
+        collection: FirebaseCollections.walls,
+        sourceTag: 'daily_moment.new_walls',
+        filters: <FirestoreFilter>[
+          const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+          FirestoreFilter(field: 'createdAt', op: FirestoreFilterOp.isGreaterThan, value: since),
+        ],
+        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+      ),
+    );
+  }
+
+  @override
   Future<DailyChestResult> openChest({required int maxCost}) => _coins.openDailyChest(maxCost: maxCost);
   @override
   Future<SpinWheelResult> takeFreeSpin() => _coins.spinWheel(maxCost: 0);
 
   String _day(DateTime date) => '${date.year}-${date.month}-${date.day}';
-  String _key(String id) => 'dailyMoment.shown.$id';
+  String _shownKey(String id) => 'dailyMoment.shown.$id';
+  String _unfinishedKey(String id) => 'dailyMoment.unfinished.$id';
+  String _visit(DateTime day) => '${_day(day)}|${_session()}';
+  Object? _read(String key) => _saved[key] ?? _store.get(key);
+
   @override
-  bool shownOn(String accountId, DateTime day) => (_shown[_key(accountId)] ?? _store.get(_key(accountId))) == _day(day);
+  bool get canAutoShow {
+    final String id = accountId;
+    if (id.isEmpty) return false;
+    final DateTime today = now();
+    if (_read(_shownKey(id)) != _day(today)) return true;
+    final String unfinished = _read(_unfinishedKey(id))?.toString() ?? '';
+    return unfinished.startsWith('${_day(today)}|') &&
+        unfinished != _visit(today) &&
+        (chest?.opened != true || freeSpinAvailable);
+  }
+
   @override
-  Future<void> markShown(String accountId, DateTime day) async {
-    _shown[_key(accountId)] = _day(day);
+  Future<void> markShown(String accountId, DateTime day) =>
+      Future.wait<void>(<Future<void>>[_write(_unfinishedKey(accountId), ''), _write(_shownKey(accountId), _day(day))]);
+
+  @override
+  Future<void> markUnfinished(String accountId, DateTime day) => _write(_unfinishedKey(accountId), _visit(day));
+
+  Future<void> _write(String key, String value) async {
+    _saved[key] = value;
     try {
-      await _store.set(_key(accountId), _day(day));
+      await _store.set(key, value);
     } catch (_) {
-      debugPrint('Daily moment shown marker could not be saved.');
+      debugPrint('Daily moment marker could not be saved.');
     }
   }
 }

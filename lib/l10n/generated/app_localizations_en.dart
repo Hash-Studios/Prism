@@ -12657,6 +12657,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dailyMomentStreakLeft => 'Daily streak available';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'Next daily chest in $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Next Wall of the Day in $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new walls since your last visit',
+      one: '1 new wall since your last visit',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'See new walls';
+
+  @override
   String get challengeShare => 'Share challenge';
 
   @override

@@ -12858,6 +12858,30 @@ class AppLocalizationsDe extends AppLocalizations {
   String get dailyMomentStreakLeft => 'Tägliche Serie verfügbar';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'Nächste tägliche Truhe in $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Nächstes Hintergrundbild des Tages in $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count neue Hintergrundbilder seit deinem letzten Besuch',
+      one: '1 neues Hintergrundbild seit deinem letzten Besuch',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'Neue Hintergrundbilder ansehen';
+
+  @override
   String get challengeShare => 'Challenge teilen';
 
   @override

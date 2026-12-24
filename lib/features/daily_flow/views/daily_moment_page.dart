@@ -5,14 +5,20 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/daily_chest/views/widgets/chest_odds_sheet.dart';
 import 'package:Prism/features/daily_flow/biz/daily_moment_cubit.dart';
 import 'package:Prism/features/daily_flow/data/coins_daily_moment_repository.dart';
 import 'package:Prism/features/daily_flow/domain/daily_moment_repository.dart';
+import 'package:Prism/features/daily_flow/views/daily_next_up.dart';
+import 'package:Prism/features/rewards/views/widgets/streak_rescue_card.dart';
+import 'package:Prism/features/spin_wheel/views/widgets/get_coins_sheet.dart';
 import 'package:Prism/features/spin_wheel/views/widgets/wheel_odds_sheet.dart';
+import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -32,14 +38,15 @@ Future<void> showDailyMoment(
   if (_showing || _activeContent) return;
   _showing = true;
   try {
-    StartupModalSlot.markPromptShown();
-    await showPrismSheet<void>(
-      context,
-      useRootNavigator: true,
-      routeName: 'daily_moment_sheet',
-      detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
-      builder: (_) =>
-          DailyMomentContent(requestedStep: requestedStep, receipt: receipt, deepLink: deepLink, sheet: true),
+    await StartupModalSlot.holdWhile(
+      () => showPrismSheet<void>(
+        context,
+        useRootNavigator: true,
+        routeName: 'daily_moment_sheet',
+        detents: const <PrismSheetDetent>[PrismSheetDetent.fit],
+        builder: (_) =>
+            DailyMomentContent(requestedStep: requestedStep, receipt: receipt, deepLink: deepLink, sheet: true),
+      ),
     );
   } finally {
     _showing = false;
@@ -65,6 +72,7 @@ class DailyMomentContent extends StatefulWidget {
     this.receipt,
     this.deepLink = false,
     this.repository,
+    this.rescueService,
     this.sheet = false,
     this.showHeader = true,
   });
@@ -72,6 +80,9 @@ class DailyMomentContent extends StatefulWidget {
   final StreakClaimResult? receipt;
   final bool deepLink;
   final DailyMomentRepository? repository;
+
+  /// Test hook. The app uses [StreakRescueService.instance].
+  final StreakRescueService? rescueService;
 
   /// Draws [PrismSheetBody] chrome. Only valid inside a [showPrismSheet] builder.
   final bool sheet;
@@ -89,7 +100,12 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
   final Set<DailyMomentStep> _completedSteps = <DailyMomentStep>{};
   DailyMomentStep? _activeStep;
   bool _completedTracked = false;
+  bool _restOffered = false;
+  bool _restoring = false;
+  bool _rescueGone = false;
+  int? _restoredCount;
   late final DailyMomentRepository _repository = widget.repository ?? CoinsDailyMomentRepository();
+  late final String _owner = _repository.accountId;
   late final DailyMomentCubit _cubit = DailyMomentCubit(
     _repository,
     requestedStep: widget.requestedStep,
@@ -97,6 +113,10 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
     onStepDone: (step) {
       _syncStepTracking(_cubit.state);
       _completedSteps.add(step);
+      if (step == DailyMomentStep.streak) {
+        if (_owner.isNotEmpty) unawaited(_repository.markUnfinished(_owner, _repository.now()));
+        if (_rescueOffer(_cubit.state) case final offer?) trackStreakRescueOffered(offer, surface: 'daily_moment');
+      }
       final int stepDurationMs = _stepDwell.elapsedMs;
       unawaited(
         analytics.track(
@@ -111,8 +131,67 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
     },
   );
 
+  StreakRescueOffer? _rescueOffer(DailyMomentState state) {
+    final StreakClaimResult? receipt = state.receipt;
+    return receipt == null || _rescueGone || _restoredCount != null ? null : StreakRescueOffer.fromClaim(receipt);
+  }
+
+  Future<void> _restoreStreak(StreakRescueOffer offer) async {
+    if (_restoring || _cubit.state.receipt == null || _repository.accountId != _owner) return;
+    setState(() => _restoring = true);
+    final StreakRescueResult result = await buyStreakBack(
+      context,
+      widget.rescueService ?? StreakRescueService.instance,
+      offer,
+    );
+    if (!mounted) return;
+    final bool stillCurrent = _cubit.state.receipt != null && _repository.accountId == _owner;
+    setState(() {
+      _restoring = false;
+      if (!stillCurrent) return;
+      if (result.outcome == StreakRescueOutcome.unavailable) _rescueGone = true;
+      if (result.outcome == StreakRescueOutcome.restored) {
+        _restoredCount = result.streakCount > 0 ? result.streakCount : offer.count + 1;
+      }
+    });
+    if (!stillCurrent || result.outcome != StreakRescueOutcome.insufficientBalance) return;
+    if (CoinPacksFlag.available) {
+      unawaited(showCoinPacksSheet(context, source: 'streak_rescue_daily_moment'));
+      return;
+    }
+    final StackRouter root = context.router.root;
+    Navigator.of(context).pop();
+    unawaited(root.push(RewardsRoute(scrollToEarn: true)));
+  }
+
+  void _getCoins(DailyMomentState state) {
+    unawaited(
+      analytics.track(const DailyMomentActionEvent(action: 'get_coins_tapped', step: DailyMomentStepValue.chest)),
+    );
+    unawaited(
+      showGetCoinsSheet(
+        context,
+        cost: state.chestCost,
+        message: context.l10n.economyChestNeedCoins(state.chestCost, state.balance),
+        sourceTag: 'coins.daily_chest.rewarded_ad',
+        upsellSource: 'daily_chest_rewarded_ad',
+      ),
+    );
+  }
+
   void _syncStepTracking(DailyMomentState state) {
     final DailyMomentStep? step = state.step;
+    if (!_restOffered &&
+        step != null &&
+        step != DailyMomentStep.streak &&
+        !state.busy &&
+        !state.unavailable &&
+        !state.error) {
+      // The user saw the chest or the spin, so the sheet does not open on its own again today. A day that ends right
+      // after the streak keeps its later visit: ahead of UTC, the next chest comes the same day.
+      _restOffered = true;
+      if (_owner.isNotEmpty) unawaited(_repository.markShown(_owner, _repository.now()));
+    }
     if (state.done && !_completedTracked) {
       _completedTracked = true;
       final DailyMomentStep? active = _activeStep;
@@ -189,7 +268,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
         ),
       ),
     );
-    unawaited(_repository.markShown(_repository.accountId, _repository.now()));
+    if (_owner.isNotEmpty) unawaited(_repository.markShown(_owner, _repository.now()));
     final Future<void> startFuture = _cubit.start();
     _syncStepTracking(_cubit.state);
     unawaited(
@@ -268,8 +347,16 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
           listener: (_, state) => _syncStepTracking(state),
           builder: (context, state) {
             final l10n = context.l10n;
+            final StreakClaimResult? receipt = state.receipt;
+            final StreakRescueOffer? offer = _rescueOffer(state);
+            final int? restored = receipt == null ? null : _restoredCount;
+            final bool broken = (receipt?.streakBroken ?? false) && restored == null;
             final String title = state.done
-                ? l10n.dailyMomentTitle
+                ? (_repository.streakAheadOfChest ? l10n.dailyMomentTitle : l10n.dailyMomentComplete)
+                : restored != null
+                ? l10n.economyStreakRestored
+                : broken
+                ? l10n.economyStreakReset
                 : switch (state.step) {
                     DailyMomentStep.streak => l10n.dailyMomentStreakTitle,
                     DailyMomentStep.chest => l10n.dailyMomentChestTitle,
@@ -281,12 +368,22 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
               body = l10n.dailyMomentUnavailable;
             } else if (state.error) {
               body = l10n.dailyMomentError;
-            } else if (state.receipt case final receipt?) {
+            } else if (restored != null) {
+              body = l10n.economyStreakRestoredCount(restored);
+            } else if (receipt != null && broken) {
+              body = l10n.economyStreakResetMessage(receipt.previousStreakCount, receipt.totalReward);
+            } else if (receipt != null) {
               body = l10n.dailyMomentStreakReceipt(receipt.totalReward, receipt.streakCount);
             } else if (state.itemId != null) {
               body = l10n.dailyMomentCosmetic;
             } else if (state.coins case final coins?) {
               body = l10n.dailyMomentReward(coins);
+            } else if (state.step == DailyMomentStep.chest &&
+                (state.needsCoins || (state.chestCost > 0 && state.questsLeft > 0))) {
+              body = <String>[
+                if (state.needsCoins) l10n.economyStreakRestoreShort(state.balance, state.chestCost),
+                if (state.questsLeft > 0) l10n.economyChestPriceFreeAfter(state.chestCost, state.questsLeft),
+              ].join('\n');
             } else {
               body = switch (state.step) {
                 DailyMomentStep.chest => l10n.dailyMomentChestBody,
@@ -301,6 +398,8 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                 ? l10n.dailyMomentRetry
                 : state.hasReceipt
                 ? l10n.dailyMomentContinue
+                : state.needsCoins
+                ? l10n.economyGetCoins
                 : switch (state.step) {
                     DailyMomentStep.chest =>
                       state.chestCost == 0 ? l10n.dailyMomentOpenFree : l10n.dailyMomentOpenChest(state.chestCost),
@@ -309,7 +408,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                   };
             final GlintMood mood = state.unavailable || state.done
                 ? GlintMood.sleepy
-                : state.error
+                : state.error || broken
                 ? GlintMood.sad
                 : (state.hasReceipt || state.coins != null || state.itemId != null)
                 ? GlintMood.celebrate
@@ -322,11 +421,14 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
               label: primary,
               maxLines: null,
               expand: true,
+              variant: offer == null ? PrismButtonVariant.primary : PrismButtonVariant.tonal,
               loading: state.busy,
-              onPressed: state.busy
+              onPressed: state.busy || _restoring
                   ? null
                   : finish
                   ? () => Navigator.of(context).pop()
+                  : state.needsCoins
+                  ? () => _getCoins(state)
                   : () {
                       final DailyMomentStep? currentStep = state.step;
                       unawaited(
@@ -342,10 +444,17 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
             );
             final Widget details = Column(
               children: <Widget>[
-                Semantics(
-                  liveRegion: true,
-                  child: Text(body, textAlign: TextAlign.center, style: PrismTextStyles.body(context)),
-                ),
+                if (state.done)
+                  DailyNextUp(repository: _repository)
+                else
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(body, textAlign: TextAlign.center, style: PrismTextStyles.body(context)),
+                  ),
+                if (offer != null) ...<Widget>[
+                  const SizedBox(height: PrismSpace.md),
+                  StreakRescueCard(offer: offer, busy: _restoring, onRestore: () => unawaited(_restoreStreak(offer))),
+                ],
                 if (!state.done &&
                     !state.unavailable &&
                     (state.step == DailyMomentStep.chest || state.step == DailyMomentStep.spin)) ...<Widget>[

@@ -12277,6 +12277,37 @@
   "@dailyMomentStreakLeft": {
     "description": "Daily moment: StreakLeft."
   },
+  "dailyMomentNextChest": "Next daily chest in {time}",
+  "@dailyMomentNextChest": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNextWotd": "Next Wall of the Day in {time}",
+  "@dailyMomentNextWotd": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNewWalls": "{count, plural, one{1 new wall since your last visit} other{{count} new walls since your last visit}}",
+  "@dailyMomentNewWalls": {
+    "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dailyMomentSeeNewWalls": "See new walls",
+  "@dailyMomentSeeNewWalls": {
+    "description": "Button under the new walls count. Opens the Latest tab on Home."
+  },
   "challengeShare": "Share challenge",
   "challengeRemove": "Remove challenge",
   "challengeContext": "Challenge · {theme}",

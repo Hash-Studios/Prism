@@ -20311,6 +20311,30 @@ abstract class AppLocalizations {
   /// **'Daily streak available'**
   String get dailyMomentStreakLeft;
 
+  /// Shown when the day's rewards are done. time is a short duration, like 4h 30m.
+  ///
+  /// In en, this message translates to:
+  /// **'Next daily chest in {time}'**
+  String dailyMomentNextChest(String time);
+
+  /// Shown when the day's rewards are done. time is a short duration, like 4h 30m.
+  ///
+  /// In en, this message translates to:
+  /// **'Next Wall of the Day in {time}'**
+  String dailyMomentNextWotd(String time);
+
+  /// Shown when the day's rewards are done. Wallpapers added since the user last left Prism.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 new wall since your last visit} other{{count} new walls since your last visit}}'**
+  String dailyMomentNewWalls(int count);
+
+  /// Button under the new walls count. Opens the Latest tab on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'See new walls'**
+  String get dailyMomentSeeNewWalls;
+
   /// No description provided for @challengeShare.
   ///
   /// In en, this message translates to:

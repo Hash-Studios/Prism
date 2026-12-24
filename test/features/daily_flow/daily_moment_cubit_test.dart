@@ -136,4 +136,74 @@ void main() {
     await cubit.primary();
     expect(repository.calls.last, 'chest:0');
   });
+
+  test('a chest refused for too few coins offers coins, not an error, and opens once they arrive', () async {
+    final repository = FakeDailyMomentRepository()
+      ..serverBalance = 4
+      ..pendingChest = (Completer<DailyChestResult>()..complete(const ChestRefused(ChestRefusal.insufficientBalance)));
+    final cubit = DailyMomentCubit(repository, requestedStep: DailyMomentStep.chest);
+    addTearDown(cubit.close);
+    await cubit.start();
+    expect(cubit.state.needsCoins, isFalse);
+    await cubit.primary();
+    expect(cubit.state.error, isFalse);
+    expect(cubit.state.needsCoins, isTrue);
+    expect(cubit.state.balance, 4);
+    expect(cubit.state.chestCost, 20);
+    expect(cubit.state.questsLeft, 2);
+    await cubit.primary();
+    expect(repository.calls, <String>['refresh', 'chest:20']);
+    repository
+      ..pendingChest = null
+      ..balance = 25;
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.needsCoins, isFalse);
+    await cubit.primary();
+    expect(cubit.state.coins, 12);
+  });
+
+  test('a refusal that the refreshed balance does not explain stays an error', () async {
+    final repository = FakeDailyMomentRepository()
+      ..pendingChest = (Completer<DailyChestResult>()..complete(const ChestRefused(ChestRefusal.insufficientBalance)));
+    final cubit = DailyMomentCubit(repository, requestedStep: DailyMomentStep.chest);
+    addTearDown(cubit.close);
+    await cubit.start();
+    await cubit.primary();
+    expect(cubit.state.error, isTrue);
+  });
+
+  test(
+    'insufficient balance refusal picks up updated questsLeft and ignores late refresh after account switch',
+    () async {
+      final repository = FakeDailyMomentRepository()
+        ..serverBalance = 4
+        ..pendingChest = (Completer<DailyChestResult>()
+          ..complete(const ChestRefused(ChestRefusal.insufficientBalance)));
+      final cubit = DailyMomentCubit(repository, requestedStep: DailyMomentStep.chest);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository.chest = const DailyChestStatus(opened: false, questsLeft: 1, price: 20);
+      await cubit.primary();
+      expect(cubit.state.needsCoins, isTrue);
+      expect(cubit.state.questsLeft, 1);
+
+      final Completer<void> refresh = Completer<void>();
+      final repo2 = FakeDailyMomentRepository()
+        ..serverBalance = 4
+        ..pendingBalanceRefresh = refresh
+        ..pendingChest = (Completer<DailyChestResult>()
+          ..complete(const ChestRefused(ChestRefusal.insufficientBalance)));
+      final cubit2 = DailyMomentCubit(repo2, requestedStep: DailyMomentStep.chest);
+      addTearDown(cubit2.close);
+      await cubit2.start();
+      final Future<void> run = cubit2.primary();
+      await Future<void>.delayed(Duration.zero);
+      repo2.accountId = 'other';
+      await Future<void>.delayed(Duration.zero);
+      refresh.complete();
+      await run;
+      expect(cubit2.state.unavailable, isTrue);
+      expect(cubit2.state.needsCoins, isFalse);
+    },
+  );
 }
