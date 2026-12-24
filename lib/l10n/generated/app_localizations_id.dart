@@ -52,7 +52,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.';
 
   @override
-  String get economyAdConfirming => 'Hadiah iklanmu sedang dikonfirmasi. Ini akan selesai sendiri saat koin masuk.';
+  String get economyAdConfirming => 'Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.';
 
   @override
   String get economyAdConfirmingSlow =>

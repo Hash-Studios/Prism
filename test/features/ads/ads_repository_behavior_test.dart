@@ -327,6 +327,13 @@ void main() {
     expect(uiResult?.unknownOutcomeTransactionId, 'session');
     CoinMutationResult? late;
     port.awaitPendingReward(uiResult!, isActive: () => true).then((value) => late = value);
+    bool active = true;
+    CoinMutationResult? left;
+    port.awaitPendingReward(uiResult!, isActive: () => active).then((value) => left = value);
+    active = false;
+    await tester.pump(const Duration(seconds: 3));
+    expect(left?.reason, 'reward_pending', reason: 'leaving the page ends the wait while the ad is still open');
+    expect(late, isNull);
     expect((await port.watchVerifiedReward('another')).reason, 'reward_pending');
     expect(begins, 1);
     expect(disposedIds, isNot(contains(id)));
@@ -339,7 +346,7 @@ void main() {
     expect(CoinsService.instance.balanceNotifier.value, 107);
     expect(CoinsService.instance.confirmedRewardCoins('session'), 7);
     expect(disposedIds.where((value) => value == id), hasLength(1));
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 3));
     expect(late?.changed, isTrue, reason: 'an ad longer than 60 seconds still finishes the waiting action');
     expect(late?.delta, 7);
   });
@@ -379,7 +386,7 @@ void main() {
     await waitForRealIo(tester, () => late != null, reason: 'early close');
     expect(late?.changed, isFalse);
     expect(late?.reason, 'ad_not_completed');
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 3));
     // The reservation keeps the retry timer alive until it is gone.
     await tester.runAsync(() async {
       await getIt<SettingsLocalDataSource>().delete('verifiedRewardSession_v1.${app_state.prismUser.id}');
@@ -768,5 +775,52 @@ void main() {
     expect(result?.changed, isFalse);
     expect(result?.reason, 'reward_pending');
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('awaitPendingReward ends after 2 minutes even when the server never answers', (tester) async {
+    final owner = app_state.prismUser;
+    final backend = CoinsTestBackend();
+    await backend.install();
+    CoinsService.instance.resetSession();
+    final settings = getIt<SettingsLocalDataSource>();
+    final String key = 'verifiedRewardSession_v1.${app_state.prismUser.id}';
+    await settings.set(
+      key,
+      '[{"userId":"${app_state.prismUser.id}","requestId":"req-1","sessionId":"session-late","placement":"download"}]',
+    );
+    addTearDown(() async {
+      app_state.prismUser = owner;
+      await getIt.reset();
+    });
+    backend.onCall = (_, _) => Completer<Map<String, dynamic>>().future;
+    final port = AppCoinGatePort(() => throw StateError('No UI bloc should be required'));
+    final pending = CoinMutationResult.noChange(
+      balance: 100,
+      success: false,
+      reason: 'reward_pending',
+      unknownOutcomeTransactionId: 'session-late',
+    );
+    CoinMutationResult? result;
+    port.awaitPendingReward(pending, isActive: () => true).then((value) => result = value);
+    for (int second = 0; second < 118; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(result, isNull);
+    await tester.pump(const Duration(seconds: 3));
+    expect(result?.reason, 'reward_pending');
+
+    bool active = true;
+    CoinMutationResult? left;
+    port.awaitPendingReward(pending, isActive: () => active).then((value) => left = value);
+    await tester.pump(const Duration(seconds: 1));
+    active = false;
+    await tester.pump(const Duration(seconds: 3));
+    expect(left?.reason, 'reward_pending', reason: 'leaving the page ends the wait while a check still hangs');
+    // The reservation keeps the retry timer alive until it is gone.
+    await tester.runAsync(() async {
+      await settings.delete(key);
+      CoinsService.instance.startPendingRetryWatch();
+    });
+    await tester.pump(const Duration(seconds: 25));
   });
 }

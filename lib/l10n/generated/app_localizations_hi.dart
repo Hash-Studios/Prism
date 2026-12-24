@@ -51,7 +51,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAdVerificationPending => 'आपके विज्ञापन इनाम की पुष्टि बाकी है। पुष्टि होने पर सिक्के दिखेंगे।';
 
   @override
-  String get economyAdConfirming => 'आपके विज्ञापन इनाम की पुष्टि हो रही है। कॉइन आते ही यह अपने आप पूरा हो जाएगा।';
+  String get economyAdConfirming => 'आपके विज्ञापन इनाम की पुष्टि हो रही है। कॉइन आते ही यह अपने आप आगे बढ़ेगा।';
 
   @override
   String get economyAdConfirmingSlow =>

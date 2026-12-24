@@ -53,7 +53,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyAdConfirming =>
-      'Estamos confirmando tu recompensa. Esto terminará solo cuando lleguen las monedas.';
+      'Estamos confirmando tu recompensa. Esto continuará solo cuando lleguen las monedas.';
 
   @override
   String get economyAdConfirmingSlow =>

@@ -91,6 +91,9 @@ class CoinGatePrompt {
   /// did not just find no ad.
   bool get canWatchAd => adsAllowed && !noFill && (adsRemaining ?? 1) > 0;
 
+  /// Whether the prompt should say that no ad is available, because only that hides the ad.
+  bool get adUnavailable => adsAllowed && noFill && (adsRemaining ?? 1) > 0;
+
   bool get canSpend => balance >= cost;
 }
 
@@ -575,7 +578,12 @@ class CoinGate {
     if (_port.balance < cost) {
       return run(spec, startInsufficient: true);
     }
-    return _spendAndPerform(spec, spec.tags.retrySpend ?? spec.tags.spend);
+    final CoinGateResult result = await _spendAndPerform(spec, spec.tags.retrySpend ?? spec.tags.spend);
+    // The price rose while the ad was confirmed. Ask again at the new price.
+    if (result == CoinGateResult.insufficient && spec.confirmFirst && isStillActive()) {
+      return run(spec, startInsufficient: true);
+    }
+    return result;
   }
 
   Future<CoinGateResult> _spendAndPerform(CoinGateSpec spec, String tag) async {

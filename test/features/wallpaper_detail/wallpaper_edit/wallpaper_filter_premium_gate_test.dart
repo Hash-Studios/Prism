@@ -1095,6 +1095,7 @@ void main() {
     await _tapInvert(tester);
     await tester.tap(_iconButton('Download'));
     await _waitForText(tester, 'See Prism Pro');
+    expect(find.textContaining('No ad is available right now.'), findsOneWidget);
     expect(find.textContaining('Watch a video'), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pump(const Duration(seconds: 1));

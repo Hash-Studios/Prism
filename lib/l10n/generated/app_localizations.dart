@@ -153,10 +153,10 @@ abstract class AppLocalizations {
   /// **'Your ad reward is awaiting verification. Coins will appear once it is confirmed.'**
   String get economyAdVerificationPending;
 
-  /// Toast while a watched ad is confirmed. The save then finishes with no new tap.
+  /// Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price.
   ///
   /// In en, this message translates to:
-  /// **'Confirming your ad reward. This finishes by itself when the coins arrive.'**
+  /// **'Confirming your ad reward. This continues by itself when the coins arrive.'**
   String get economyAdConfirming;
 
   /// Toast when the ad was not confirmed in time, so the save did not finish.

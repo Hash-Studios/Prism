@@ -2,10 +2,10 @@
 
 ## Decisions
 
-- Set costs the same as Download. The server prices both (`functions/src/originalAccess.ts`). The Position studio and its Dim control add no cost.
+- For a Prism wall, Set costs the same as Download. The server prices both (`functions/src/originalAccess.ts`). The Position studio and its Dim control add no cost.
   - A Prism wall uses one of the account's free saves (`award.graceDownloads`), then costs `spend.wallpaperDownload` coins. Download and Set share the free saves.
   - A premium wall never uses a free save. It costs `spend.premiumWallpaperDownload` coins, or nothing with a Premium pass.
-  - Nothing is charged for Pro, an unlocked creator wall, an unlocked Drop wall, a wall whose original is saved on the phone, and Wallhaven, Pexels and local images.
+  - Set charges nothing for Pro, an unlocked creator wall, an unlocked Drop wall, a wall whose original is saved on the phone, and Wallhaven, Pexels and local images. Download still charges for Wallhaven and Pexels images.
 - Edit and Make it live cost the same coins, but they never use a free save.
 - The Set, Download and Edit buttons show this before the tap: the free saves left, then the coins. A paid Set repeats the price on the Set screen. `originalTapPrice` works it out on the phone only to show it. The server still decides.
 - iOS does not let apps change the wallpaper. The app saves to Photos and shows a short guide.

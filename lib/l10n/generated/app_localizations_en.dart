@@ -52,7 +52,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your ad reward is awaiting verification. Coins will appear once it is confirmed.';
 
   @override
-  String get economyAdConfirming => 'Confirming your ad reward. This finishes by itself when the coins arrive.';
+  String get economyAdConfirming => 'Confirming your ad reward. This continues by itself when the coins arrive.';
 
   @override
   String get economyAdConfirmingSlow =>
