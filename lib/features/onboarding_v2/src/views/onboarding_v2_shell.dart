@@ -128,7 +128,6 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   @override
   void initState() {
     super.initState();
-    NotificationPermissionPromptService.instance.cancelFirstHomePrompt();
     WidgetsBinding.instance.addObserver(this);
     _bloc = getIt<OnboardingV2Bloc>();
     _bloc.add(const OnboardingV2Event.started());

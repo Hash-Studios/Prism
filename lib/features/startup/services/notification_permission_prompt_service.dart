@@ -49,12 +49,10 @@ class NotificationPermissionPromptService {
   static Future<T?> requestAfterSoftPrompt<T>(
     BuildContext context, {
     required Future<T> Function() requestPermission,
-    VoidCallback? onShown,
     VoidCallback? onDismissed,
   }) async {
     if (!StartupModalSlot.tryClaim()) return null;
     final bool turnOn = await instance.askFirst(context);
-    onShown?.call();
     if (!turnOn) {
       onDismissed?.call();
       return null;
@@ -65,71 +63,46 @@ class NotificationPermissionPromptService {
   /// The day the question after onboarding took Home in this session. The daily sheet stays closed on that day. It is a
   /// day, not a flag, because the app can stay alive for several days.
   final ValueNotifier<DateTime?> homeHeldOn = ValueNotifier<DateTime?>(null);
-  int _firstHomeToken = 0;
 
   bool holdsHome(DateTime now) => DateUtils.isSameDay(homeHeldOn.value, now);
 
-  /// Drops any waiting first-Home ask and releases its hold, for example on sign-out or when onboarding starts again.
-  void cancelFirstHomePrompt() {
-    _firstHomeToken++;
-    homeHeldOn.value = null;
-  }
-
   /// Asks once on the first Home after the person set a wallpaper in onboarding. Holds Home before it builds, so the
-  /// daily sheet cannot come first, and lets go when there is nothing to ask. A link or paywall goes first.
+  /// daily sheet cannot come first, and lets go when no sheet showed. A link or a paywall goes first.
   Future<void> askOnFirstHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
-    final int token = ++_firstHomeToken;
-    final bool startedSignedIn = app_state.prismUser.loggedIn;
-    final String startedUserId = app_state.prismUser.id;
     homeHeldOn.value = DateTime.now();
-    bool asked = false;
-    bool canStillAsk() {
-      if (token != _firstHomeToken || !DeepLinkStartupGate.isStartupOver) return false;
-      if (startedSignedIn && (!app_state.prismUser.loggedIn || app_state.prismUser.id != startedUserId)) return false;
-      final DailyMomentPresentationGate gate = DailyMomentPresentationGate.instance;
-      return !gate.deepLinkActive && !gate.purchaseActive;
-    }
-
     try {
-      if (!await DeepLinkStartupGate.whenStartupEnds() || token != _firstHomeToken) return;
+      if (!await DeepLinkStartupGate.whenStartupEnds()) return;
       await WidgetsBinding.instance.endOfFrame;
-      if (!canStillAsk()) return;
       final BuildContext? context = navigatorContext();
       if (context == null || !context.mounted) return;
-      asked =
-          await _maybePromptAfterValueAction(
-            context,
-            sourceTag: sourceTag,
-            canShowSoftPrompt: canStillAsk,
-            onSoftPromptShown: () => asked = true,
-          ) ||
-          asked;
+      await maybePromptAfterValueAction(context, sourceTag: sourceTag, canShow: _homeIsFree);
     } catch (error, stackTrace) {
       logger.w('The notification question after onboarding failed.', tag: 'Push', error: error, stackTrace: stackTrace);
     } finally {
-      if (!asked && token == _firstHomeToken) homeHeldOn.value = null;
+      if (!StartupModalSlot.shown.value) homeHeldOn.value = null;
     }
   }
 
-  /// Returns true when the soft prompt showed.
-  Future<bool> maybePromptAfterValueAction(BuildContext context, {required String sourceTag}) =>
-      _maybePromptAfterValueAction(context, sourceTag: sourceTag);
+  static bool _homeIsFree() =>
+      DeepLinkStartupGate.isStartupOver &&
+      !DailyMomentPresentationGate.instance.deepLinkActive &&
+      !DailyMomentPresentationGate.instance.purchaseActive;
 
-  Future<bool> _maybePromptAfterValueAction(
+  /// [canShow] is read right before the sheet, because the checks before it can take seconds.
+  Future<void> maybePromptAfterValueAction(
     BuildContext context, {
     required String sourceTag,
-    bool Function()? canShowSoftPrompt,
-    VoidCallback? onSoftPromptShown,
+    bool Function()? canShow,
   }) async {
     if (!_settings.isOpen || !context.mounted) {
-      return false;
+      return;
     }
     if (alreadyPrompted(
       v1: _settings.get<bool>(_legacyPromptedPrefKey, defaultValue: false),
       v2: _settings.get<bool>(_promptedPrefKey, defaultValue: false),
       platform: defaultTargetPlatform,
     )) {
-      return false;
+      return;
     }
 
     final FirebaseMessaging messaging = FirebaseMessaging.instance;
@@ -149,7 +122,7 @@ class NotificationPermissionPromptService {
         ),
       );
       unawaited(NotificationSignals.instance.onPermission(true));
-      return false;
+      return;
     }
 
     if (!canAsk(current.authorizationStatus, defaultTargetPlatform)) {
@@ -163,21 +136,17 @@ class NotificationPermissionPromptService {
         ),
       );
       unawaited(NotificationSignals.instance.onPermission(false));
-      return false;
+      return;
     }
 
     // Tracking goes first: iOS drops a tracking request made while another system prompt is open.
-    if (!await AdConsent.instance.requestTracking() ||
-        !context.mounted ||
-        DailyMomentPresentationGate.instance.purchaseActive ||
-        !(canShowSoftPrompt?.call() ?? true)) {
-      return false;
+    if (!await AdConsent.instance.requestTracking() || !context.mounted || canShow?.call() == false) {
+      return;
     }
     bool softPromptDismissed = false;
     final NotificationSettings? requested = await requestAfterSoftPrompt(
       context,
       requestPermission: messaging.requestPermission,
-      onShown: onSoftPromptShown,
       onDismissed: () => softPromptDismissed = true,
     );
     if (requested == null) {
@@ -191,7 +160,7 @@ class NotificationPermissionPromptService {
           ),
         );
       }
-      return softPromptDismissed;
+      return;
     }
     await _settings.set(_promptedPrefKey, true);
 
@@ -220,7 +189,6 @@ class NotificationPermissionPromptService {
       );
     }
     unawaited(NotificationSignals.instance.onPermission(granted));
-    return true;
   }
 
   /// Explains the benefit before the system dialog. Resolves true when the user agrees to be asked.

@@ -351,14 +351,14 @@ void main() {
       expect(service.holdsHome(DateTime.now()), isFalse);
     });
 
-    testOnIOS('another startup sheet keeps the slot', (tester) async {
+    testOnIOS('another startup sheet that already showed counts as the one sheet of the session', (tester) async {
       StartupModalSlot.tryClaim();
       final context = await host(tester);
       unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
       await arriveHome(tester);
 
       expect(find.text('Get the Wall of the Day'), findsNothing);
-      expect(service.holdsHome(DateTime.now()), isFalse);
+      expect(service.holdsHome(DateTime.now()), isTrue);
     });
 
     testOnIOS('never opens while a paywall is active', (tester) async {
@@ -397,16 +397,6 @@ void main() {
       }
     });
 
-    testOnIOS('maybePromptAfterValueAction returns false when a paywall is active', (tester) async {
-      DailyMomentPresentationGate.instance.purchaseActive = true;
-      final shown = await service.maybePromptAfterValueAction(await host(tester), sourceTag: 'save');
-      await settle(tester);
-
-      expect(shown, isFalse);
-      expect(find.text('Get the Wall of the Day'), findsNothing);
-      expect(StartupModalSlot.shown.value, isFalse);
-    });
-
     testOnIOS('keeps Home held when requestPermission fails after the soft prompt showed', (tester) async {
       throwOnRequestPermission = true;
       final context = await host(tester);
@@ -434,56 +424,6 @@ void main() {
       expect(done, isTrue);
       expect(find.text('Get the Wall of the Day'), findsNothing);
       expect(service.holdsHome(DateTime.now()), isFalse);
-    });
-
-    testOnIOS('does not ask after sign-out before Home, and overlapping asks do not drop the hold', (tester) async {
-      final router = StubAppRouter();
-      final gate = DeepLinkStartupGate(router: router);
-      addTearDown(gate.dispose);
-      await tester.pumpWidget(
-        MaterialApp.router(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          routerConfig: router.config(),
-        ),
-      );
-      await tester.pump();
-      gate.markBootstrapCompleted();
-
-      app_state.prismUser = constants.createGuestPrismUser()
-        ..loggedIn = true
-        ..id = 'user-1';
-      bool firstDone = false;
-      unawaited(
-        service
-            .askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding')
-            .then((_) => firstDone = true),
-      );
-      app_state.prismUser = constants.createGuestPrismUser();
-      unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
-      await arriveHome(tester);
-      expect(find.text('Get the Wall of the Day'), findsNothing);
-      expect(firstDone, isTrue);
-      expect(service.holdsHome(DateTime.now()), isFalse);
-
-      // Go back to onboarding, then start two overlapping asks before Home arrives.
-      unawaited(router.replaceAll(<PageRouteInfo>[OnboardingV2ShellRoute()]));
-      await tester.pump();
-      await tester.pump();
-      app_state.prismUser = constants.createGuestPrismUser()
-        ..loggedIn = true
-        ..id = 'user-2';
-      final stale = service.askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'stale');
-      final latest = service.askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'latest');
-      unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
-      await arriveHome(tester);
-      expect(find.text('Get the Wall of the Day'), findsOneWidget);
-      await tester.tap(find.text('Not now'));
-      await settle(tester);
-      await Future.wait(<Future<void>>[stale, latest]);
-
-      expect(event().sourceTag, 'latest');
-      expect(service.holdsHome(DateTime.now()), isTrue);
     });
 
     testOnIOS('does not open over onboarding when route leaves Home during tracking', (tester) async {

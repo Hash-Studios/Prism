@@ -99,7 +99,6 @@ import 'package:Prism/features/session/domain/entities/session_entity.dart';
 import 'package:Prism/features/session/session.dart';
 import 'package:Prism/features/session/views/widgets/shake_to_report_listener.dart';
 import 'package:Prism/features/share_in/data/shared_inbox.dart';
-import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/startup/services/resume_refresh_policy.dart';
 import 'package:Prism/features/startup/startup.dart';
 import 'package:Prism/features/theme_mode/data/theme_mode_migration.dart';
@@ -1348,7 +1347,6 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
             _deepLinkDispatcher.cancel();
             _shortLinkRetry.dispose();
             _shortLinkRetries.clear();
-            NotificationPermissionPromptService.instance.cancelFirstHomePrompt();
           },
         ),
         BlocListener<SessionBloc, SessionState>(
