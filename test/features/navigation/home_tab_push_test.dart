@@ -549,7 +549,8 @@ void main() {
     when(() => repository.fetchToday()).thenAnswer((_) async => results.removeAt(0));
     getIt.registerSingleton<FetchWallOfTheDayUseCase>(FetchWallOfTheDayUseCase(repository));
     await mount(tester);
-    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+    final OverlayState overlay = tester.state<OverlayState>(find.byType(Overlay).first);
+    toasts.overlayResolver = () => overlay;
     addTearDown(() => toasts.overlayResolver = null);
 
     await messenger.handlePlatformMessage(
@@ -568,6 +569,93 @@ void main() {
     expect(find.text('No Wall of the Day to show right now'), findsOneWidget);
     expect(results, isEmpty);
 
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox());
+  }, variant: _ios);
+
+  testWidgets('two quick Wall of the Day shortcut taps only fetch once', (tester) async {
+    final repository = _WotdRepository();
+    final completer = Completer<Result<WallOfTheDayEntity?>>();
+    when(() => repository.fetchToday()).thenAnswer((_) => completer.future);
+    getIt.registerSingleton<FetchWallOfTheDayUseCase>(FetchWallOfTheDayUseCase(repository));
+    await mount(tester);
+    final OverlayState overlay = tester.state<OverlayState>(find.byType(Overlay).first);
+    toasts.overlayResolver = () => overlay;
+    addTearDown(() => toasts.overlayResolver = null);
+
+    Future<void> launchShortcut() => messenger.handlePlatformMessage(
+      _quickActions.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('launch', 'Wall_of_the_Day')),
+      (_) {},
+    );
+    await launchShortcut();
+    await launchShortcut();
+    verify(() => repository.fetchToday()).called(1);
+
+    completer.complete(Result.success(null));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('No Wall of the Day to show right now'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox());
+  }, variant: _ios);
+
+  testWidgets('tapping Wall of the Day retry after HomeTabPage is disposed does not fetch again', (tester) async {
+    final repository = _WotdRepository();
+    when(() => repository.fetchToday()).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+    getIt.registerSingleton<FetchWallOfTheDayUseCase>(FetchWallOfTheDayUseCase(repository));
+    final GlobalKey<OverlayState> hostOverlay = GlobalKey<OverlayState>();
+    bool showHome = true;
+    late StateSetter setHostState;
+    toasts.overlayResolver = () => hostOverlay.currentState;
+    addTearDown(() => toasts.overlayResolver = null);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Overlay(
+          key: hostOverlay,
+          initialEntries: <OverlayEntry>[
+            OverlayEntry(
+              builder: (_) => MultiBlocProvider(
+                providers: [
+                  BlocProvider<AdsBloc>.value(value: ads),
+                  BlocProvider<InAppNotificationsBloc>.value(value: notifications),
+                  BlocProvider<FavouriteWallsBloc>.value(value: favourites),
+                  BlocProvider<WotdBloc>.value(value: wotd),
+                ],
+                child: StatefulBuilder(
+                  builder: (_, setState) {
+                    setHostState = setState;
+                    return showHome ? const HomeTabPage() : const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await messenger.handlePlatformMessage(
+      _quickActions.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('launch', 'Wall_of_the_Day')),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Couldn't load the Wall of the Day"), findsOneWidget);
+    verify(() => repository.fetchToday()).called(1);
+
+    setHostState(() => showHome = false);
+    await tester.pump();
+    await tester.tap(find.text('Try again').last);
+    await tester.pump();
+
+    verifyNever(() => repository.fetchToday());
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpWidget(const SizedBox());
   }, variant: _ios);

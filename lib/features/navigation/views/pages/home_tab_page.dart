@@ -128,6 +128,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
   bool _isOnline = true;
   bool _hasHandledQuickActionInvocation = false;
   bool _shortcutUpdateInFlight = false;
+  bool _openingWallOfTheDay = false;
   String? _shortcutLocale;
   StreamSubscription<String>? _fcmTokenSubscription;
   StreamSubscription<bool>? _connectivitySubscription;
@@ -236,23 +237,34 @@ class _HomeTabPageState extends State<HomeTabPage> {
   }
 
   Future<void> _openWallOfTheDay() async {
-    final Result<WallOfTheDayEntity?> result = await getIt<FetchWallOfTheDayUseCase>()(const NoParams());
-    if (!mounted) return;
-    final WallOfTheDayEntity? entity = result.data;
-    if (entity == null) {
-      final AppLocalizations l10n = context.l10n;
-      if (result.isSuccess) {
-        toasts.info(l10n.wallpaperWotdNoneNow);
-      } else {
-        toasts.error(
-          l10n.wallpaperWotdLoadError,
-          action: (label: l10n.wallpaperTryAgain, onPressed: () => unawaited(_openWallOfTheDay())),
-        );
+    if (!mounted || _openingWallOfTheDay) return;
+    _openingWallOfTheDay = true;
+    try {
+      final Result<WallOfTheDayEntity?> result = await getIt<FetchWallOfTheDayUseCase>()(const NoParams());
+      if (!mounted) return;
+      final WallOfTheDayEntity? entity = result.data;
+      if (entity == null) {
+        final AppLocalizations l10n = context.l10n;
+        if (result.isSuccess) {
+          toasts.info(l10n.wallpaperWotdNoneNow);
+        } else {
+          toasts.error(
+            l10n.wallpaperWotdLoadError,
+            action: (
+              label: l10n.wallpaperTryAgain,
+              onPressed: () {
+                if (mounted) unawaited(_openWallOfTheDay());
+              },
+            ),
+          );
+        }
+        return;
       }
-      return;
+      context.router.root.popUntilRouteWithName(DashboardRoute.name);
+      unawaited(context.router.push(wallOfTheDayRoute(entity)));
+    } finally {
+      _openingWallOfTheDay = false;
     }
-    context.router.root.popUntilRouteWithName(DashboardRoute.name);
-    unawaited(context.router.push(wallOfTheDayRoute(entity)));
   }
 
   Future<void> checkConnection() async {
