@@ -104,8 +104,17 @@ test("a buyer whose marker was refunded is locked out again", async (t) => {
   assert.equal("requiredCoins" in result && result.requiredCoins, 40);
 });
 
+test("a buyer gets the original back when an admin approves a held wall again", async (t) => {
+  // The approval sets only `review`. The hold flag stays on the wall.
+  const store = setup(t, {}, {review: true, heldForReview: true});
+  store.set(MARKER, markerDoc());
+  const result = await resolveOriginalAccess.run(request("user"));
+  assert.equal(result.status, "granted");
+  assert.equal("basis" in result && result.basis, "creator");
+});
+
 test("a wall held for review cannot deliver a previously unlocked creator original", async (t) => {
-  const store = setup(t, {}, {heldForReview: true});
+  const store = setup(t, {}, {review: false, heldForReview: true});
   store.set(MARKER, markerDoc());
 
   await assert.rejects(() => resolveOriginalAccess.run(request("user")), {code: "failed-precondition"});

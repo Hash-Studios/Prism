@@ -76,7 +76,8 @@ function originalUpload(wall: admin.firestore.DocumentData): boolean {
   return str(wall.wallpaper_provider).toLowerCase() === "prism" && wall.origin !== "studio" &&
     wall.byStudio !== true && wall.email !== STUDIO_ACCOUNT.email && !wall.studioRunId && !wall.studioCandidateId &&
     wall.isAiGenerated !== true && !wall.aiGenerationId && !hasAiMetadata && !wall.remixOf && wall.kind !== "live" &&
-    wall.is_streak_exclusive !== true && wall.dropReserved !== true && !wall.dropWeek && wall.heldForReview !== true &&
+    wall.is_streak_exclusive !== true && wall.dropReserved !== true && !wall.dropWeek &&
+    !(wall.heldForReview === true && wall.review !== true) &&
     wall.wallpaper_url === "";
 }
 

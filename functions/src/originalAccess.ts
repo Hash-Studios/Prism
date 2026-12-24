@@ -150,7 +150,8 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         const owned = manifest.data();
         const original = owned?.original;
         const objectId = original?.objectId;
-        if (walls.size !== 1 || wall?.review !== true || wall.heldForReview === true || wall.originalProtected !== true ||
+        // A hold sets review to false. An admin approval sets it back to true and leaves heldForReview on the wall.
+        if (walls.size !== 1 || wall?.review !== true || wall.originalProtected !== true ||
             typeof objectId !== "string" || !/^[a-f0-9]{64}$/.test(objectId) || wall.originalObjectId !== objectId ||
             owned?.status !== "ready" || (delivery && !desktop && objectId !== delivery.objectId) ||
             !wallSnap.createTime || owned.canonicalPath !== wallSnap.ref.path ||
