@@ -465,7 +465,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
               child: PopScope(
                 canPop: false,
                 onPopInvokedWithResult: (didPop, result) {
-                  if (_signingOut) return;
+                  if (didPop || _signingOut) return;
                   _bloc.add(const OnboardingV2Event.stepBack());
                 },
                 child: MediaQuery.withClampedTextScaling(

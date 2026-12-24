@@ -3,11 +3,16 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/router/auth_navigation_continuation.dart';
+import 'package:Prism/core/router/route_guards.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
@@ -30,6 +35,28 @@ import '../../support/in_memory_local_store.dart';
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
 
 class _MockStackRouter extends Mock implements StackRouter {}
+
+class _PushedOnboardingRouter extends RootStackRouter {
+  @override
+  List<AutoRouteGuard> get guards => const <AutoRouteGuard>[PlatformAccountGuard()];
+
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[
+    AutoRoute(
+      path: '/dashboard',
+      initial: true,
+      page: PageInfo(DashboardRoute.name, builder: (_) => const Text('Dashboard screen')),
+    ),
+    AutoRoute(
+      path: '/shop',
+      page: PageInfo(ShopRoute.name, builder: (_) => const Text('Shop screen')),
+    ),
+    AutoRoute(
+      path: '/onboarding/v2',
+      page: PageInfo(OnboardingV2ShellRoute.name, builder: (_) => const OnboardingV2Shell()),
+    ),
+  ];
+}
 
 class _FakeUrlLauncher extends UrlLauncherPlatform {
   final List<String> launched = <String>[];
@@ -224,15 +251,85 @@ void main() {
         await emit(tester, initial.copyWith(navRequest: OnboardingV2NavRequest.exitApp));
 
         if (pushed) {
-        verify(() => router.pop()).called(1);
-      } else {
-        verifyNever(() => router.pop());
-      }
+          verify(() => router.pop()).called(1);
+        } else {
+          verifyNever(() => router.pop());
+        }
         expect(platformCalls.contains('SystemNavigator.pop'), !pushed);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
+
+  testWidgets(
+    'system Back on a pushed welcome page pops once, does not exit the app, and cancels pending auth navigation',
+    (tester) async {
+      final List<String> platformCalls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        platformCalls.add(call.method);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+      final OnboardingV2State initial = OnboardingV2State.initial();
+      int stepBackCalls = 0;
+      whenListen(bloc, states.stream, initialState: initial);
+      when(() => bloc.add(const OnboardingV2Event.stepBack())).thenAnswer((_) {
+        stepBackCalls++;
+        // Matches real OnboardingV2Bloc._onStepBack: emits exitApp and resets navRequest to null.
+        states.add(initial.copyWith(navRequest: OnboardingV2NavRequest.exitApp));
+        states.add(initial.copyWith(navRequest: null));
+      });
+
+      final _PushedOnboardingRouter router = _PushedOnboardingRouter();
+      final AuthNavigationContinuation continuation = AuthNavigationContinuation.of(router)..markBootstrapCompleted();
+      addTearDown(() {
+        continuation.dispose();
+        router.dispose();
+      });
+
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dashboard screen'), findsOneWidget);
+
+      unawaited(router.pushPath('/shop'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(router.current.name, OnboardingV2ShellRoute.name);
+      final Future<bool> pendingOutcome = continuation.pendingNavigation!;
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(stepBackCalls, 1);
+      expect(router.current.name, DashboardRoute.name);
+      expect(find.text('Dashboard screen'), findsOneWidget);
+      expect(platformCalls, isNot(contains('SystemNavigator.pop')));
+      expect(await pendingOutcome, isFalse);
+      expect(continuation.pendingNavigation, isNull);
+
+      // A later unrelated sign-in must not reopen the cancelled Shop destination.
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'u1'
+        ..loggedIn = true;
+      await tester.pumpAndSettle();
+      expect(router.current.name, DashboardRoute.name);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   group('AI step copy', () {
     testWidgets('no longer tells the user to tap a button that does not exist', (tester) async {
