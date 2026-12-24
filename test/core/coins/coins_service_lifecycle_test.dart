@@ -435,15 +435,30 @@ void main() {
       ]);
     });
 
-    test('a daily limit notice that an account switch hid is shown when the person comes back', () async {
+    _HookStore useHookStore() {
       final SettingsLocalDataSource original = getIt<SettingsLocalDataSource>();
-      final store = _ReadHookStore();
+      final store = _HookStore();
       getIt.unregister<SettingsLocalDataSource>();
       getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(store));
       addTearDown(() {
         getIt.unregister<SettingsLocalDataSource>();
         getIt.registerSingleton<SettingsLocalDataSource>(original);
       });
+      return store;
+    }
+
+    test('a daily limit notice that the device cannot record keeps the claim result', () async {
+      useHookStore().onWrite = (key) {
+        if (key.contains('referralWaitShownFor')) throw StateError('The device did not save the local data.');
+      };
+      answer('referral_inviter_daily_limit');
+      final result = await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(result.reason, 'referral_inviter_daily_limit');
+      expect(messages, hasLength(1));
+    });
+
+    test('a daily limit notice that an account switch hid is shown when the person comes back', () async {
+      final store = useHookStore();
       void signIn(String uid) {
         app_state.prismUser = app_constants.createGuestPrismUser()
           ..id = uid
@@ -1199,12 +1214,19 @@ void main() {
   });
 }
 
-class _ReadHookStore extends InMemoryLocalStore {
+class _HookStore extends InMemoryLocalStore {
   void Function(String key)? onRead;
+  void Function(String key)? onWrite;
 
   @override
   Object? get(String key) {
     onRead?.call(key);
     return super.get(key);
+  }
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    onWrite?.call(key);
+    await super.set(key, value);
   }
 }

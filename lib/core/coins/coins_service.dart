@@ -2509,7 +2509,13 @@ class CoinsService with WidgetsBindingObserver {
       _ => null,
     };
     if (message != null) toasts.info(message);
-    if (isDailyLimit) await _settings.set(_referralWaitShownPrefKey, waitKey);
+    if (!isDailyLimit) return;
+    try {
+      await _settings.set(_referralWaitShownPrefKey, waitKey);
+    } catch (error) {
+      // The claim is already done. Sign-in also waits for it, so a failed save must not stop it.
+      logger.w('Referral notice not recorded (${error.runtimeType}).', tag: 'Coins');
+    }
   }
 
   Future<CoinMutationResult> _awardFixed(

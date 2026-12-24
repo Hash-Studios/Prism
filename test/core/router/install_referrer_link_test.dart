@@ -141,6 +141,18 @@ void main() {
       });
     }
 
+    for (final (String path, int opens) in <(String, int)>[('/refer/uid1', 2), ('/wallpaper/C2SV', 1)]) {
+      test('$path that failed opens $opens times across starts', () async {
+        answer = () async => _referrer(path);
+        dispatcher.result = DeepLinkDispatchResult.failure;
+        await start();
+        dispatcher.result = DeepLinkDispatchResult.navigated;
+        await start();
+        await start();
+        expect(dispatcher.opened, hasLength(opens));
+      });
+    }
+
     test('a retry that the device cannot save does not throw', () async {
       await expectLater(
         recordInstallReferrerRetry(

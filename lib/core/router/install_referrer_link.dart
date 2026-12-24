@@ -52,6 +52,8 @@ Future<void> openInstallReferrerLink({
     if (link != null) {
       final DeepLinkDispatchResult result = await dispatcher.openUri(link, source: DeepLinkSourceValue.installReferrer);
       if (result == DeepLinkDispatchResult.cancelled || result == DeepLinkDispatchResult.deferred) return;
+      // An invite always has a page to open, so a failure means that the inviter was not saved.
+      if (result == DeepLinkDispatchResult.failure && const DeepLinkParser().parse(link) is ReferLinkIntent) return;
     }
     await settings.set(_handledKey, true);
   } catch (error) {
