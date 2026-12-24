@@ -838,6 +838,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountDeletingYourAccount => 'Deleting your account';
 
   @override
+  String get accountDeletingKeepOpen => 'This can take a few minutes. Keep Prism open until it finishes.';
+
+  @override
+  String get accountDeletingKeepUsing => 'Keep using Prism';
+
+  @override
+  String get accountDeletionRunning => 'Your account is still being deleted. Keep Prism open.';
+
+  @override
+  String get accountDeletionFailed => 'Couldn\'t delete your account. Try again.';
+
+  @override
+  String get accountDeletionDone => 'Your account was deleted.';
+
+  @override
   String get accountDepthEffect => 'Depth Effect';
 
   @override
@@ -12393,6 +12408,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportTopicOther => 'Other';
 
   @override
+  String get reportPickTopic => 'Pick what went wrong to send your report.';
+
+  @override
   String get reportNoteHint => 'What happened? What did you expect?';
 
   @override
@@ -12415,6 +12433,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'Include device info & recent logs';
+
+  @override
+  String get reportDestination => 'Reports go to Sentry, the service Prism uses to track errors.';
 
   @override
   String get reportShowDiagnostics => 'Show what\'s included';
@@ -12456,6 +12477,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountShowAiWallpapersFootnote => 'Hiding AI wallpapers never hides your own uploads or favourites.';
+
+  @override
+  String get accountContentDeviceOnly => 'These choices are saved on this device only.';
 
   @override
   String get wallpaperFeedHideAi => 'Hide AI';

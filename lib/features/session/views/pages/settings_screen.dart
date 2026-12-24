@@ -33,6 +33,8 @@ import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart'
 import 'package:Prism/features/creator_directory/views/widgets/creator_directory_opt_out_row.dart';
 import 'package:Prism/features/day_night/day_night_support.dart';
 import 'package:Prism/features/day_night/views/pages/day_night_screen.dart';
+import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/favourite_walls/views/export_favourites.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
 import 'package:Prism/features/followed_topics/views/widgets/followed_topics_sheet.dart';
 import 'package:Prism/features/hints/views/hint_settings_rows.dart';
@@ -51,6 +53,7 @@ import 'package:Prism/features/session/biz/bloc/session_bloc.j.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart' show ReportTrigger;
 import 'package:Prism/features/session/data/shake_to_report.dart';
+import 'package:Prism/features/session/views/widgets/deleting_account_sheet.dart';
 import 'package:Prism/features/session/views/widgets/report_problem_sheet.dart';
 import 'package:Prism/features/session/views/widgets/settings_account_card.dart';
 import 'package:Prism/features/theme_mode/views/widgets/diwali_decor.dart';
@@ -162,6 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _saveViewingHistory = getIt<RecentlyViewedStore>().enabled;
   bool _savingViewingHistory = false;
   bool _restoring = false;
+  bool _exporting = false;
   bool _adPrivacyChoices = false;
   bool _iosShortcuts = false;
   bool _dayNight = false;
@@ -1003,12 +1007,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
       icon: Icons.file_download_outlined,
       title: context.l10n.accountExportFavourites,
       subtitle: context.l10n.accountSaveFavouritesAsFile,
-      onTap: _tap(() {
-        _trackRow('export_favourites');
-        context.router.push(LibraryRoute());
-      }),
+      showChevron: false,
+      onTap: _exporting ? null : _tap(_exportFavourites),
     ),
   ];
+
+  Future<void> _exportFavourites() async {
+    _trackRow('export_favourites');
+    if (!await requireSignedInAction(context) || !mounted) return;
+    final AppLocalizations l10n = context.l10n;
+    setState(() => _exporting = true);
+    List<FavouriteWallEntity>? walls;
+    try {
+      walls = await context.favouriteWallsAdapter(listen: false).getDataBase();
+    } catch (error, stackTrace) {
+      logger.w('Loading favourites for the export failed.', error: error, stackTrace: stackTrace);
+    }
+    if (!mounted) return;
+    if (walls == null) {
+      toasts.error(l10n.wallpaperFavouriteExportError);
+    } else {
+      await exportFavourites(context, walls);
+    }
+    if (mounted) setState(() => _exporting = false);
+  }
 
   Future<void> _openLink(String url, String row) async {
     final AppLocalizations l10n = context.l10n;
@@ -1182,6 +1204,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _confirmDeleteAccount() async {
     final String? userId = authenticatedUserId;
     if (userId == null) return;
+    if (DeleteAccountService.instance.isDeleting(userId)) {
+      toasts.info(context.l10n.accountDeletionRunning);
+      return;
+    }
     final bool premium = app_state.prismUser.premium;
     unawaited(analytics.track(AccountDeleteStartedEvent(isPremium: premium)));
     final bool? ok = await showPrismSheet<bool>(
@@ -1242,6 +1268,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _deleteAccount(String userId) async {
     final AppLocalizations l10n = context.l10n;
     final NavigatorState rootNavigator = Navigator.of(context, rootNavigator: true);
+    ModalRoute<Object?>? progress;
     unawaited(
       showPrismSheet<void>(
         context,
@@ -1249,24 +1276,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
         barrierDismissible: false,
         swipeDismissible: false,
         useRootNavigator: true,
-        builder: (_) => PopScope(
-          canPop: false,
-          child: PrismSheetBody(
-            mood: GlintMood.curious,
-            centered: true,
-            title: l10n.accountDeletingYourAccount,
-            showCloseButton: false,
-            showHandle: false,
-          ),
-        ),
+        builder: (sheetContext) {
+          progress = ModalRoute.of(sheetContext);
+          return const DeletingAccountSheet();
+        },
       ),
     );
+    bool closeProgressIfOpen() {
+      final ModalRoute<Object?>? route = progress;
+      if (route == null || route.isCurrent) {
+        rootNavigator.pop();
+        return true;
+      }
+      if (!route.isActive) return false;
+      rootNavigator.removeRoute(route);
+      return true;
+    }
+
     try {
       final bool deleted = await DeleteAccountService.instance.deleteAccount(expectedUserId: userId);
-      rootNavigator.pop();
-      if (deleted && rootNavigator.mounted) main.RestartWidget.restartApp(rootNavigator.context);
+      final bool wasOpen = closeProgressIfOpen();
+      if (!deleted) return;
+      final bool otherAccount = app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
+      if (!otherAccount && rootNavigator.mounted) main.RestartWidget.restartApp(rootNavigator.context);
+      // After the frame, so the toast lands on the restarted app.
+      if (!wasOpen) {
+        WidgetsBinding.instance
+          ..addPostFrameCallback((_) => toasts.success(l10n.accountDeletionDone))
+          ..ensureVisualUpdate();
+      }
     } catch (error) {
-      rootNavigator.pop();
+      closeProgressIfOpen();
       if (isReauthCancelled(error)) return;
       if (error is WrongAccountException) {
         logger.w('Delete account cancelled: wrong account selected.', error: error);
@@ -1276,7 +1316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       logger.e('Delete account failed.', error: error);
       final String message = error.toString().contains('requires-recent-login')
           ? l10n.accountSignInAgainToDelete
-          : l10n.accountSomethingWentWrongTryAgain;
+          : l10n.accountDeletionFailed;
       toasts.error(message);
     }
   }
@@ -1295,14 +1335,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onSignIn: _signIn,
                 onOpenProfile: _tap(() => context.router.push(ProfileRoute(profileIdentifier: app_state.prismUser.id))),
               ),
-              if (loggedIn) _group(context.l10n.accountAccount, _accountRows()),
+              if (loggedIn) _group(context.l10n.accountAccount, <Widget>[..._accountRows(), ..._sessionRows()]),
               _group(context.l10n.accountAppearance, _appearanceRows()),
               if (_isAndroid || _iosShortcuts || _iosWidgets)
                 _group(context.l10n.accountPersonalise, _personaliseRows()),
               _group(
                 context.l10n.accountContent,
                 _contentRows(),
-                footnote: context.l10n.accountShowAiWallpapersFootnote,
+                footnote: '${context.l10n.accountShowAiWallpapersFootnote}\n${context.l10n.accountContentDeviceOnly}',
               ),
               _group(context.l10n.accountNotifications, _notificationRows()),
               _group(context.l10n.accountStorage, _storageRows()),
@@ -1317,7 +1357,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _group(context.l10n.accountPrivacyAndData, _privacyRows()),
               if (app_state.isAdminUser()) _group(context.l10n.accountAdmin, _adminRows()),
               _group(context.l10n.accountHelp, _helpRows()),
-              if (loggedIn) ...<Widget>[const SizedBox(height: PrismSpace.xl), PrismGroup(children: _sessionRows())],
             ],
           ),
           const Positioned(top: 0, right: 0, child: SpookyWeb(right: true)),

@@ -11,6 +11,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/logger/logger.dart';
@@ -40,6 +41,10 @@ class DeleteAccountService {
   final _Step _deleteOnServer;
   final Future<bool> Function() _signOut;
   final Future<void> Function(String userId) _clearLocalData;
+  final Set<String> _deleting = <String>{};
+
+  /// True from the Google or Apple prompt until this device is cleared.
+  bool isDeleting(String userId) => _deleting.contains(userId);
 
   /// Performs a full account deletion:
   ///   1. Re-authenticates (required before the server will act on this account)
@@ -48,8 +53,15 @@ class DeleteAccountService {
   ///   3. Signs out of the Google SDK and clears local persistence
   Future<bool> deleteAccount({String? expectedUserId}) async {
     final String? userId = authenticatedUserId;
-    if (userId == null || (expectedUserId != null && expectedUserId != userId)) return false;
+    if (userId == null || (expectedUserId != null && expectedUserId != userId) || !_deleting.add(userId)) return false;
+    try {
+      return await _delete(userId);
+    } finally {
+      _deleting.remove(userId);
+    }
+  }
 
+  Future<bool> _delete(String userId) async {
     logger.i('[DeleteAccount] Starting deletion for userId=$userId', tag: 'DeleteAccount');
     final Stopwatch stopwatch = Stopwatch()..start();
 
@@ -82,7 +94,7 @@ class DeleteAccountService {
     );
 
     // Sign out from Google SDK so silent re-auth doesn't recreate the account.
-    await _signOut();
+    if (!_otherAccountSignedIn(userId)) await _signOut();
     await _clearLocalData(userId);
 
     logger.i('[DeleteAccount] Done', tag: 'DeleteAccount');
@@ -117,9 +129,14 @@ class DeleteAccountService {
         .call<dynamic>();
   }
 
+  /// The user can leave the progress sheet, so another account can be signed in by the time the server is done.
+  static bool _otherAccountSignedIn(String userId) => app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
+
   static Future<void> _clearLocalAccountData(String userId) async {
-    await resetOnboardingLocalState(getIt<SettingsLocalDataSource>());
-    await getIt<SessionLocalDataSource>().clearCurrentUser();
+    if (!_otherAccountSignedIn(userId)) {
+      await resetOnboardingLocalState(getIt<SettingsLocalDataSource>());
+      await getIt<SessionLocalDataSource>().clearCurrentUser();
+    }
     await LocalAccountDataCleaner().clearForUser(userId);
   }
 }

@@ -832,6 +832,21 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountDeletingYourAccount => 'Menghapus akun Anda';
 
   @override
+  String get accountDeletingKeepOpen => 'Ini bisa memakan waktu beberapa menit. Biarkan Prism terbuka sampai selesai.';
+
+  @override
+  String get accountDeletingKeepUsing => 'Lanjut memakai Prism';
+
+  @override
+  String get accountDeletionRunning => 'Akun Anda masih dihapus. Biarkan Prism terbuka.';
+
+  @override
+  String get accountDeletionFailed => 'Tidak dapat menghapus akun Anda. Coba lagi.';
+
+  @override
+  String get accountDeletionDone => 'Akun Anda telah dihapus.';
+
+  @override
   String get accountDepthEffect => 'Efek Kedalaman';
 
   @override
@@ -12462,6 +12477,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportTopicOther => 'Lainnya';
 
   @override
+  String get reportPickTopic => 'Pilih apa yang salah untuk mengirim laporan Anda.';
+
+  @override
   String get reportNoteHint => 'Apa yang terjadi? Apa yang Anda harapkan?';
 
   @override
@@ -12484,6 +12502,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'Sertakan info perangkat dan log terbaru';
+
+  @override
+  String get reportDestination => 'Laporan dikirim ke Sentry, layanan yang digunakan Prism untuk melacak kesalahan.';
 
   @override
   String get reportShowDiagnostics => 'Tampilkan yang disertakan';
@@ -12526,6 +12547,9 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get accountShowAiWallpapersFootnote =>
       'Menyembunyikan wallpaper AI tidak pernah menyembunyikan unggahan dan favorit Anda.';
+
+  @override
+  String get accountContentDeviceOnly => 'Pilihan ini hanya disimpan di perangkat ini.';
 
   @override
   String get wallpaperFeedHideAi => 'Sembunyikan AI';

@@ -1413,6 +1413,36 @@ abstract class AppLocalizations {
   /// **'Deleting your account'**
   String get accountDeletingYourAccount;
 
+  /// Text on the sheet shown while an account is deleted. Says how long it can take.
+  ///
+  /// In en, this message translates to:
+  /// **'This can take a few minutes. Keep Prism open until it finishes.'**
+  String get accountDeletingKeepOpen;
+
+  /// Button that closes the sheet while the account deletion keeps running.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep using Prism'**
+  String get accountDeletingKeepUsing;
+
+  /// Message when the user taps Delete account while the deletion is already running.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is still being deleted. Keep Prism open.'**
+  String get accountDeletionRunning;
+
+  /// Error shown when the account could not be deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete your account. Try again.'**
+  String get accountDeletionFailed;
+
+  /// Message after the account was deleted while the user was elsewhere in the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account was deleted.'**
+  String get accountDeletionDone;
+
   /// Depth Effect feature label.
   ///
   /// In en, this message translates to:
@@ -19873,6 +19903,12 @@ abstract class AppLocalizations {
   /// **'Other'**
   String get reportTopicOther;
 
+  /// Hint under the report topic chips until one is picked. Send stays off until then.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick what went wrong to send your report.'**
+  String get reportPickTopic;
+
   /// Hint text of the note field in the report sheet.
   ///
   /// In en, this message translates to:
@@ -19920,6 +19956,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Include device info & recent logs'**
   String get reportIncludeDiagnostics;
+
+  /// Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports go to Sentry, the service Prism uses to track errors.'**
+  String get reportDestination;
 
   /// Button to expand the list of included diagnostics.
   ///
@@ -19998,6 +20040,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hiding AI wallpapers never hides your own uploads or favourites.'**
   String get accountShowAiWallpapersFootnote;
+
+  /// Footnote under the content switches in Settings. The switches do not follow the account to another device.
+  ///
+  /// In en, this message translates to:
+  /// **'These choices are saved on this device only.'**
+  String get accountContentDeviceOnly;
 
   /// Chip in the Tune your feed sheet that hides AI-generated walls. Same setting as the Settings switch.
   ///

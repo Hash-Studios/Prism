@@ -851,6 +851,22 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accountDeletingYourAccount => 'Dein Konto wird gelöscht';
 
   @override
+  String get accountDeletingKeepOpen =>
+      'Das kann einige Minuten dauern. Lass Prism geöffnet, bis der Vorgang abgeschlossen ist.';
+
+  @override
+  String get accountDeletingKeepUsing => 'Prism weiter nutzen';
+
+  @override
+  String get accountDeletionRunning => 'Dein Konto wird noch gelöscht. Lass Prism geöffnet.';
+
+  @override
+  String get accountDeletionFailed => 'Dein Konto konnte nicht gelöscht werden. Versuche es erneut.';
+
+  @override
+  String get accountDeletionDone => 'Dein Konto wurde gelöscht.';
+
+  @override
   String get accountDepthEffect => 'Tiefeneffekt';
 
   @override
@@ -12591,6 +12607,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get reportTopicOther => 'Sonstiges';
 
   @override
+  String get reportPickTopic => 'Wähle aus, was schiefgelaufen ist, um deinen Bericht zu senden.';
+
+  @override
   String get reportNoteHint => 'Was ist passiert? Was hast du erwartet?';
 
   @override
@@ -12613,6 +12632,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'Geräteinfos und aktuelle Protokolle einschließen';
+
+  @override
+  String get reportDestination => 'Berichte gehen an Sentry, den Dienst, mit dem Prism Fehler erfasst.';
 
   @override
   String get reportShowDiagnostics => 'Zeigen, was enthalten ist';
@@ -12656,6 +12678,9 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get accountShowAiWallpapersFootnote =>
       'Wenn du KI-Hintergrundbilder ausblendest, bleiben deine eigenen Uploads und Favoriten sichtbar.';
+
+  @override
+  String get accountContentDeviceOnly => 'Diese Auswahl wird nur auf diesem Gerät gespeichert.';
 
   @override
   String get wallpaperFeedHideAi => 'KI ausblenden';

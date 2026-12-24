@@ -1000,6 +1000,26 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "This can take a few minutes. Keep Prism open until it finishes.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Keep using Prism",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Your account is still being deleted. Keep Prism open.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Couldn't delete your account. Try again.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionDone": "Your account was deleted.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Depth Effect",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -11981,6 +12001,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Pick what went wrong to send your report.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "What happened? What did you expect?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -12012,6 +12036,10 @@
   "reportIncludeDiagnostics": "Include device info & recent logs",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Reports go to Sentry, the service Prism uses to track errors.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Show what's included",
   "@reportShowDiagnostics": {
@@ -12069,6 +12097,10 @@
   "accountShowAiWallpapersFootnote": "Hiding AI wallpapers never hides your own uploads or favourites.",
   "@accountShowAiWallpapersFootnote": {
     "description": "Footnote under the AI-generated wallpapers switch. Says what still shows when the switch is off."
+  },
+  "accountContentDeviceOnly": "These choices are saved on this device only.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
   },
   "wallpaperFeedHideAi": "Hide AI",
   "@wallpaperFeedHideAi": {
