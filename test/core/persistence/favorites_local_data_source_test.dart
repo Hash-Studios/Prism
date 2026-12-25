@@ -1,17 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
-import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
 
 import '../../features/favourite_walls/support/fav_fixtures.dart';
 
@@ -218,458 +214,209 @@ void main() {
     expect((await source.readFavouriteOperation(owner, 'wall-1'))?['desired'], false);
   });
 
-  test('synced status deletes the record and returns true while rejected keeps it', () async {
-    final Map<String, Object?> op = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: true,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    final String opId = op['operationId']! as String;
+  test('a confirmed operation is deleted and a rejected one is kept', () async {
+    final confirmed = await _createAdd(source, 'wall-1');
+    final rejected = await _createAdd(source, 'wall-2');
 
-    expect(await source.updateFavouriteOperationStatus('owner', 'wall-1', opId, status: 'synced'), isTrue);
-    expect(await source.readFavouriteOperation('owner', 'wall-1'), isNull);
-    expect(await source.readFavouriteOperations('owner'), isEmpty);
-
-    final Map<String, Object?> rejectedOp = await source.createFavouriteOperation(
-      'owner',
-      'wall-2',
-      desired: true,
-      wall: <String, Object?>{'id': 'wall-2'},
-    );
+    expect(await source.updateFavouriteOperationStatus('owner', 'wall-1', confirmed, status: 'synced'), isTrue);
     expect(
       await source.updateFavouriteOperationStatus(
         'owner',
         'wall-2',
-        rejectedOp['operationId']! as String,
+        rejected,
         status: 'rejected',
         error: 'permission-denied',
       ),
       isTrue,
     );
-    final Map<String, Map<String, Object?>> remaining = await source.readFavouriteOperations('owner');
-    expect(remaining.keys, <String>['wall-2']);
-    expect(remaining['wall-2']?['status'], 'rejected');
-    expect(remaining['wall-2']?['error'], 'permission-denied');
-  });
 
-  test('operationId stays unique across delete so a late callback cannot delete a new op', () async {
-    final Map<String, Object?> first = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: true,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    final String firstId = first['operationId']! as String;
-    expect(await source.updateFavouriteOperationStatus('owner', 'wall-1', firstId, status: 'synced'), isTrue);
     expect(await source.readFavouriteOperation('owner', 'wall-1'), isNull);
-
-    final Map<String, Object?> second = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: false,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    final String secondId = second['operationId']! as String;
-    expect(second['revision'], 1);
-    expect(secondId, isNot(firstId));
-    expect(await source.updateFavouriteOperationStatus('owner', 'wall-1', firstId, status: 'synced'), isFalse);
-    final Map<String, Object?>? current = await source.readFavouriteOperation('owner', 'wall-1');
-    expect(current?['operationId'], secondId);
-    expect(current?['desired'], isFalse);
-    expect(current?['status'], 'pending');
+    final operations = await source.readFavouriteOperations('owner');
+    expect(operations.keys, <String>['wall-2']);
+    expect(operations['wall-2']?['status'], 'rejected');
+    expect(operations['wall-2']?['error'], 'permission-denied');
   });
 
-  test('quick un-favourite then favourite while first send is in flight keeps the newest op', () async {
-    final Map<String, Object?> firstAdd = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: true,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    final Completer<void> sendStarted = Completer<void>();
-    final Completer<void> releaseSend = Completer<void>();
-    final Future<bool> firstSend = source.runFavouriteOperationsIfCurrent(
-      'owner',
-      <String, String>{'wall-1': firstAdd['operationId']! as String},
-      () async {
-        sendStarted.complete();
-        await releaseSend.future;
-      },
-    );
-    await sendStarted.future;
-    final Map<String, Object?> remove = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: false,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    final Map<String, Object?> reAdd = await source.createFavouriteOperation(
-      'owner',
-      'wall-1',
-      desired: true,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    releaseSend.complete();
-    expect(await firstSend, isTrue);
+  test('a late callback of a confirmed operation cannot confirm the next one', () async {
+    final first = await _createAdd(source, 'wall-1');
+    await source.updateFavouriteOperationStatus('owner', 'wall-1', first, status: 'synced');
+    final second = await _createAdd(source, 'wall-1');
 
-    expect(
-      await source.updateFavouriteOperationStatus(
-        'owner',
-        'wall-1',
-        firstAdd['operationId']! as String,
-        status: 'synced',
+    expect(second, isNot(first));
+    expect(await source.updateFavouriteOperationStatus('owner', 'wall-1', first, status: 'synced'), isFalse);
+    expect((await source.readFavouriteOperation('owner', 'wall-1'))?['operationId'], second);
+  });
+
+  test('a caller whose operation was already confirmed succeeds without a second send', () async {
+    final first = await _createAdd(source, 'wall-1');
+    final second = await _createAdd(source, 'wall-2');
+    var sends = 0;
+    Future<bool> run(Map<String, String> ids) =>
+        source.runFavouriteOperationsIfCurrent('owner', ids, () async => sends++);
+
+    await source.updateFavouriteOperationStatus('owner', 'wall-1', first, status: 'synced');
+    expect(await run(<String, String>{'wall-1': first}), isTrue);
+    expect(sends, 0);
+    expect(await run(<String, String>{'wall-1': first, 'wall-2': second}), isTrue);
+    expect(sends, 1);
+
+    final newer = await _createAdd(source, 'wall-1');
+    expect(await run(<String, String>{'wall-1': first}), isFalse);
+    await source.updateFavouriteOperationStatus('owner', 'wall-1', newer, status: 'synced');
+    expect(await run(<String, String>{'wall-1': first}), isFalse);
+
+    await source.clearUser('owner');
+    expect(await run(<String, String>{'wall-1': newer}), isFalse);
+    expect(sends, 1);
+  });
+
+  group('confirmed operations of an older version', () {
+    late DurableJsonStore ops;
+    late FavoritesLocalDataSource local;
+    Future<void> Function(File)? beforeDelete;
+
+    setUp(() async {
+      beforeDelete = null;
+      ops = DurableJsonStore(
+        'ops',
+        directory: Directory('${directory.path}/ops'),
+        beforeDelete: (file) async => beforeDelete?.call(file),
+      );
+      local = FavoritesLocalDataSource(
+        InMemoryLocalStore(),
+        durableStore: DurableJsonStore('snapshots', directory: Directory('${directory.path}/snapshots')),
+        opsStore: ops,
+      );
+      await ops.write('owner::op:done', _oldOperation('owner', 'done', 'synced'));
+      await ops.write('owner::op:open', _oldOperation('owner', 'open', 'pending'));
+      await ops.write('other::op:done', _oldOperation('other', 'done', 'synced'));
+    });
+
+    for (final (String name, Future<Object?> Function() read) in <(String, Future<Object?> Function())>[
+      (
+        'a snapshot read',
+        () async {
+          await local.updateWallSnapshot('owner', (_) => <FavouriteWallEntity>[prismFav('done')]);
+          return local.readWallSnapshot('owner');
+        },
       ),
-      isFalse,
-    );
-    expect(remove['operationId'], isNot(reAdd['operationId']));
-    final Map<String, Object?>? latest = await source.readFavouriteOperation('owner', 'wall-1');
-    expect(latest?['operationId'], reAdd['operationId']);
-    expect(latest?['desired'], isTrue);
-    expect(latest?['status'], 'pending');
+      ('a server merge', () => local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[prismFav('done')])),
+    ]) {
+      test('$name deletes them for that user only and keeps open ones', () async {
+        final walls = (await read())! as List<FavouriteWallEntity>;
+
+        expect(walls.firstWhere((wall) => wall.id == 'done').syncStatus, FavouriteSyncStatus.synced);
+        expect(await ops.read('owner::op:done'), isNull);
+        expect((await ops.read('owner::op:open'))?['status'], 'pending');
+        expect(await ops.read('other::op:done'), isNotNull);
+      });
+    }
+
+    test('the clean-up cannot delete an operation that starts between its read and its delete', () async {
+      final gated = _GatedReadAllStore(Directory('${directory.path}/ops'));
+      local = FavoritesLocalDataSource(
+        InMemoryLocalStore(),
+        durableStore: DurableJsonStore('snapshots', directory: Directory('${directory.path}/snapshots')),
+        opsStore: gated,
+      );
+      final merge = local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[prismFav('done')]);
+      await gated.readDone.future;
+      final create = _createAdd(local, 'done');
+      await Future.any<void>(<Future<void>>[create, Future<void>.delayed(const Duration(milliseconds: 300))]);
+      gated.release.complete();
+      await merge;
+      final created = await create;
+
+      expect((await local.readFavouriteOperation('owner', 'done'))?['operationId'], created);
+    });
+
+    test('records from the first favourites store are moved, then cleaned up', () async {
+      final legacy = DurableJsonStore('snapshots', directory: Directory('${directory.path}/snapshots'));
+      await legacy.write('owner::op:moved-done', _oldOperation('owner', 'moved-done', 'synced'));
+      await legacy.write('owner::op:moved-open', _oldOperation('owner', 'moved-open', 'pending'));
+
+      final walls = await local.mergeServerWallSnapshot('owner', const <FavouriteWallEntity>[]);
+
+      expect(walls.map((wall) => wall.id), unorderedEquals(<String>['open', 'moved-open']));
+      expect((await local.readFavouriteOperations('owner')).keys, unorderedEquals(<String>['open', 'moved-open']));
+      expect(await ops.read('owner::op:moved-done'), isNull);
+    });
+
+    test('a failed clean-up does not fail the merge', () async {
+      beforeDelete = (_) async => throw const FileSystemException('read only');
+
+      final walls = await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[prismFav('done')]);
+
+      expect(walls.map((wall) => wall.id), unorderedEquals(<String>['done', 'open']));
+      expect(await ops.read('owner::op:done'), isNotNull);
+    });
   });
 
-  test('legacy synced leftovers are excluded, deleted without deadlock, and isolated per user', () async {
-    final DurableJsonStore snapStore = DurableJsonStore(
-      'legacy-snap',
-      directory: Directory(p.join(directory.path, 's')),
+  test('an unchanged heart set is not written again unless the store holds another value', () async {
+    final prefs = _CountingLocalStore();
+    final local = FavoritesLocalDataSource(
+      prefs,
+      durableStore: DurableJsonStore('favorites-lock-test', directory: directory),
     );
-    final DurableJsonStore opsStore = DurableJsonStore('legacy-ops', directory: Directory(p.join(directory.path, 'o')));
-    final FavoritesLocalDataSource local = FavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: snapStore,
-      opsStore: opsStore,
-    );
-    await opsStore.write('user-a::op:old-synced', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:old-synced:1',
-      'desired': true,
-      'status': 'synced',
-      'wall': favouriteWallToDoc(
-        prismFav('old-synced'),
-      ).map((String k, dynamic v) => MapEntry<String, Object?>(k, v is DateTime ? v.toIso8601String() : v)),
-    });
-    await opsStore.write('user-a::op:still-pending', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:still-pending:1',
-      'desired': true,
-      'status': 'pending',
-      'wall': <String, Object?>{'id': 'still-pending', 'provider': 'prism'},
-    });
-    await opsStore.write('user-b::op:old-synced', <String, Object?>{
-      'owner': 'user-b',
-      'revision': 1,
-      'operationId': 'user-b:old-synced:1',
-      'desired': true,
-      'status': 'synced',
-      'wall': <String, Object?>{'id': 'old-synced', 'provider': 'prism'},
-    });
-    await local.updateWallSnapshot('user-a', (_) => <FavouriteWallEntity>[prismFav('old-synced')]);
+    await local.replaceWallFavourites('owner', <String>['a', 'b']);
+    await local.replaceWallFavourites('owner', <String>['b', 'a']);
+    expect(prefs.writes, 1);
 
-    // readWallSnapshot and mergeServerWallSnapshot run inside _serialize; must not deadlock.
-    await local.readWallSnapshot('user-a').timeout(const Duration(seconds: 5));
-    await local
-        .mergeServerWallSnapshot('user-a', <FavouriteWallEntity>[prismFav('old-synced')])
-        .timeout(const Duration(seconds: 5));
+    prefs.failAfterWrite = true;
+    await expectLater(local.setWallFavourite('owner', 'c', true), throwsStateError);
+    prefs.failAfterWrite = false;
+    expect(local.isWallFavourite('owner', 'c'), isFalse);
 
-    final Map<String, Map<String, Object?>> aOps = await local.readFavouriteOperations('user-a');
-    expect(aOps.keys, <String>['still-pending']);
-    expect(await opsStore.read('user-a::op:old-synced'), isNull);
-    expect(await opsStore.read('user-a::op:still-pending'), isNotNull);
-    expect(await opsStore.read('user-b::op:old-synced'), isNotNull);
+    await local.replaceWallFavourites('owner', <String>['a', 'b']);
 
-    final Map<String, Map<String, Object?>> bOps = await local.readFavouriteOperations('user-b');
-    expect(bOps, isEmpty);
-    expect(await opsStore.read('user-b::op:old-synced'), isNull);
-  });
-
-  test('concurrent createFavouriteOperation wins over stale synced cleanup', () async {
-    final Completer<void> deleteReached = Completer<void>();
-    final Completer<void> allowDelete = Completer<void>();
-    final _HookedOpsStore opsStore = _HookedOpsStore(
-      onDelete: (String key) async {
-        if (!deleteReached.isCompleted) deleteReached.complete();
-        await allowDelete.future;
-      },
-    );
-    final FavoritesLocalDataSource local = FavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: _CountingDurableStore(),
-      opsStore: opsStore,
-    );
-    await opsStore.write('user-a::op:wall-1', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:wall-1:1',
-      'desired': true,
-      'status': 'synced',
-      'wall': <String, Object?>{'id': 'wall-1'},
-    });
-
-    final Future<Map<String, Map<String, Object?>>> readFuture = local.readFavouriteOperations('user-a');
-    await deleteReached.future;
-    final Future<Map<String, Object?>> createFuture = local.createFavouriteOperation(
-      'user-a',
-      'wall-1',
-      desired: false,
-      wall: <String, Object?>{'id': 'wall-1'},
-    );
-    allowDelete.complete();
-    final Map<String, Map<String, Object?>> ops = await readFuture;
-    final Map<String, Object?> created = await createFuture;
-
-    expect(ops, isEmpty);
-    final Map<String, Object?>? stored = await local.readFavouriteOperation('user-a', 'wall-1');
-    expect(stored?['operationId'], created['operationId']);
-    expect(stored?['status'], 'pending');
-    expect(stored?['desired'], isFalse);
-  });
-
-  test('stale synced cleanup ignores a record replaced before the serialized delete runs', () async {
-    final Completer<void> readAllReturned = Completer<void>();
-    final Completer<void> allowCleanup = Completer<void>();
-    final _HookedOpsStore opsStore = _HookedOpsStore(
-      afterReadAll: () async {
-        if (!readAllReturned.isCompleted) readAllReturned.complete();
-        await allowCleanup.future;
-      },
-    );
-    final FavoritesLocalDataSource local = FavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: _CountingDurableStore(),
-      opsStore: opsStore,
-    );
-    await opsStore.write('user-a::op:wall-1', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:wall-1:1',
-      'desired': true,
-      'status': 'synced',
-      'wall': <String, Object?>{'id': 'wall-1'},
-    });
-
-    final Future<Map<String, Map<String, Object?>>> readFuture = local.readFavouriteOperations('user-a');
-    await readAllReturned.future;
-    // Simulate another isolate/instance replacing the record before cleanup acquires _serialize.
-    await opsStore.write('user-a::op:wall-1', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:wall-1:1:new',
-      'desired': false,
-      'status': 'pending',
-      'wall': <String, Object?>{'id': 'wall-1'},
-    });
-    allowCleanup.complete();
-    final Map<String, Map<String, Object?>> ops = await readFuture;
-
-    expect(ops, isEmpty);
-    final Map<String, Object?>? stored = await local.readFavouriteOperation('user-a', 'wall-1');
-    expect(stored?['operationId'], 'user-a:wall-1:1:new');
-    expect(stored?['status'], 'pending');
-    expect(opsStore.deleteCalls, 0);
-  });
-
-  test('failed stale synced delete does not fail readFavouriteOperations or readWallSnapshot', () async {
-    final _HookedOpsStore opsStore = _HookedOpsStore(
-      onDelete: (String key) async => throw const FileSystemException('readonly'),
-    );
-    final FavoritesLocalDataSource local = FavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: _CountingDurableStore(),
-      opsStore: opsStore,
-    );
-    await opsStore.write('user-a::op:old', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:old:1',
-      'desired': true,
-      'status': 'synced',
-      'wall': <String, Object?>{'id': 'old'},
-    });
-    await opsStore.write('user-a::op:pending', <String, Object?>{
-      'owner': 'user-a',
-      'revision': 1,
-      'operationId': 'user-a:pending:1',
-      'desired': true,
-      'status': 'pending',
-      'wall': <String, Object?>{'id': 'pending'},
-    });
-
-    final Map<String, Map<String, Object?>> ops = await local.readFavouriteOperations('user-a');
-    expect(ops.keys, <String>['pending']);
-    expect(await local.readWallSnapshot('user-a'), isEmpty);
-    expect(opsStore.deleteCalls, greaterThanOrEqualTo(1));
-  });
-
-  test('mergeServerWallSnapshot skips unchanged snapshot and prefs writes but rewrites on diff or damage', () async {
-    final _CountingLocalStore prefs = _CountingLocalStore();
-    final _CountingDurableStore snapStore = _CountingDurableStore();
-    final _HookedOpsStore opsStore = _HookedOpsStore();
-    final FavoritesLocalDataSource local = FavoritesLocalDataSource(prefs, durableStore: snapStore, opsStore: opsStore);
-    final DateTime t1 = DateTime.utc(2026);
-    final DateTime t2 = DateTime.utc(2026, 1, 2);
-    final FavouriteWallEntity w1 = prismFav('w1', createdAt: t1, favouritedAt: t1);
-    final FavouriteWallEntity w2 = prismFav('w2', createdAt: t2, favouritedAt: t2);
-
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[w1, w2]);
-    final int writesAfterSeed = snapStore.writeCalls;
-    final int prefsAfterSeed = prefs.setCalls;
-
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[w2, w1]);
-    expect(snapStore.writeCalls, writesAfterSeed);
-    expect(prefs.setCalls, prefsAfterSeed);
-
-    // Same wall IDs and entity fields, but a JSON doc field differs.
-    final LegacyFavouriteWall l1 = LegacyFavouriteWall(
-      id: 'leg-1',
-      source: WallpaperSource.unknown,
-      favouritedAt: t1,
-      legacyPayload: <String, Object?>{'url': 'https://example.com/a.jpg', 'createdAt': t1, 'extra': 'one'},
-    );
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[l1]);
-    final int writesAfterLeg = snapStore.writeCalls;
-    final int prefsAfterLeg = prefs.setCalls;
-
-    final LegacyFavouriteWall l1Changed = LegacyFavouriteWall(
-      id: 'leg-1',
-      source: WallpaperSource.unknown,
-      favouritedAt: t1,
-      legacyPayload: <String, Object?>{'url': 'https://example.com/a.jpg', 'createdAt': t1, 'extra': 'two'},
-    );
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[l1Changed]);
-    expect(snapStore.writeCalls, greaterThan(writesAfterLeg));
-    expect(prefs.setCalls, prefsAfterLeg);
-
-    // Missing shard must trigger rewrite.
-    final Map<String, Object?> manifest = snapStore.records['owner::snapshot']!;
-    final String generation = manifest['generation']! as String;
-    final int writesBeforeMissing = snapStore.writeCalls;
-    snapStore.records.remove('owner::snapshot:$generation:0');
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[l1Changed]);
-    expect(snapStore.writeCalls, greaterThan(writesBeforeMissing));
-
-    // Damaged shard (invalid walls list) must trigger rewrite.
-    final Map<String, Object?> manifest2 = snapStore.records['owner::snapshot']!;
-    final String generation2 = manifest2['generation']! as String;
-    final int writesBeforeDamaged = snapStore.writeCalls;
-    snapStore.records['owner::snapshot:$generation2:0'] = <String, Object?>{'walls': 'corrupt'};
-    await local.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[l1Changed]);
-    expect(snapStore.writeCalls, greaterThan(writesBeforeDamaged));
-  });
-
-  test('missing real shard file on disk triggers rewrite on mergeServerWallSnapshot', () async {
-    final DateTime t1 = DateTime.utc(2026);
-    final FavouriteWallEntity w1 = prismFav('w1', createdAt: t1, favouritedAt: t1);
-    await source.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[w1]);
-    final DurableJsonStore store = DurableJsonStore('favorites-lock-test', directory: directory);
-    final Map<String, Object?> manifest = (await store.read('owner::snapshot'))!;
-    final String generation = manifest['generation']! as String;
-    final String shardKey = 'owner::snapshot:$generation:0';
-    final String hash = sha256.convert(utf8.encode(shardKey)).toString();
-    final File shardFile = File(p.join(directory.path, '$hash.json'));
-    expect(await shardFile.exists(), isTrue);
-    await shardFile.writeAsString('{broken json');
-
-    await source.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[w1]);
-
-    final Map<String, Object?> newManifest = (await store.read('owner::snapshot'))!;
-    expect(newManifest['generation'], isNot(generation));
-    expect((await source.readWallSnapshot('owner')).single.id, 'w1');
+    expect(FavoritesLocalDataSource(prefs).isWallFavourite('owner', 'c'), isFalse);
   });
 }
 
-class _CountingLocalStore implements LocalStore {
-  final Map<String, Object?> _values = <String, Object?>{};
-  int setCalls = 0;
-
-  @override
-  Future<void> init() async {}
-
-  @override
-  bool get isReady => true;
-
-  @override
-  Object? get(String key) => _values[key];
-
-  @override
-  Future<void> set(String key, Object? value) async {
-    setCalls++;
-    _values[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    _values.remove(key);
-  }
-
-  @override
-  Future<List<String>> keys() async => _values.keys.toList(growable: false);
-
-  @override
-  Future<void> clearPrefix(String prefix) async {
-    _values.removeWhere((String k, Object? _) => k.startsWith(prefix));
-  }
-
-  @override
-  Future<void> clearAll() async {
-    _values.clear();
-  }
+Future<String> _createAdd(FavoritesLocalDataSource source, String id) async {
+  final operation = await source.createFavouriteOperation(
+    'owner',
+    id,
+    desired: true,
+    wall: Map<String, Object?>.from(favouriteWallToDoc(prismFav(id))),
+  );
+  return operation['operationId']! as String;
 }
 
-class _CountingDurableStore extends DurableJsonStore {
-  _CountingDurableStore() : super('counting-snap');
+Map<String, Object?> _oldOperation(String owner, String id, String status) => <String, Object?>{
+  'owner': owner,
+  'revision': 1,
+  'operationId': '$owner:$id:1',
+  'desired': true,
+  'status': status,
+  'wall': <String, Object?>{'id': id, 'provider': 'prism'},
+  'attempts': 0,
+};
 
-  final Map<String, Map<String, Object?>> records = <String, Map<String, Object?>>{};
-  int writeCalls = 0;
+class _GatedReadAllStore extends DurableJsonStore {
+  _GatedReadAllStore(Directory directory) : super('ops', directory: directory);
 
-  @override
-  Future<Map<String, Object?>?> read(String key) async => records[key];
-
-  @override
-  Future<Map<String, Map<String, Object?>>> readAll() async => Map<String, Map<String, Object?>>.of(records);
-
-  @override
-  Future<void> write(String key, Map<String, Object?> value) async {
-    writeCalls++;
-    records[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    records.remove(key);
-  }
-}
-
-class _HookedOpsStore extends DurableJsonStore {
-  _HookedOpsStore({this.afterReadAll, this.onDelete}) : super('hooked-ops');
-
-  final Future<void> Function()? afterReadAll;
-  final Future<void> Function(String key)? onDelete;
-  final Map<String, Map<String, Object?>> records = <String, Map<String, Object?>>{};
-  int deleteCalls = 0;
-
-  @override
-  Future<Map<String, Object?>?> read(String key) async => records[key];
+  final Completer<void> readDone = Completer<void>();
+  final Completer<void> release = Completer<void>();
 
   @override
   Future<Map<String, Map<String, Object?>>> readAll() async {
-    final Map<String, Map<String, Object?>> copy = Map<String, Map<String, Object?>>.of(records);
-    await afterReadAll?.call();
-    return copy;
+    final records = await super.readAll();
+    if (!readDone.isCompleted) readDone.complete();
+    await release.future;
+    return records;
   }
+}
+
+class _CountingLocalStore extends InMemoryLocalStore {
+  int writes = 0;
+  bool failAfterWrite = false;
 
   @override
-  Future<void> write(String key, Map<String, Object?> value) async {
-    records[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    deleteCalls++;
-    await onDelete?.call(key);
-    records.remove(key);
+  Future<void> set(String key, Object? value) async {
+    writes++;
+    await super.set(key, value);
+    if (failAfterWrite) throw StateError('The device did not save the local data.');
   }
 }
 

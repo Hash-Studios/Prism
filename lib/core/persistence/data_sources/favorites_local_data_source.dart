@@ -30,6 +30,10 @@ class FavoritesLocalDataSource {
   final Map<String, Future<void>> _opsMigrationInFlight = <String, Future<void>>{};
   final Map<String, Future<void>> _writeTails = <String, Future<void>>{};
   final Map<String, Future<void>> _sendTails = <String, Future<void>>{};
+
+  /// Record key to the ID of its last confirmed operation. The record is gone by then, and a caller that still waits to
+  /// send the same operation must not take it for a replaced one.
+  final Map<String, String> _confirmedOperationIds = <String, String>{};
   static int _snapshotGeneration = 0;
   static int _operationSequence = 0;
   static const int _snapshotChunkBytes = 512 * 1024;
@@ -42,23 +46,17 @@ class FavoritesLocalDataSource {
     return trimmed.isEmpty ? defaultUserScope : trimmed;
   }
 
-  Set<String> _wallSet(String scope) {
-    final Set<String>? cached = _wallSetCache[scope];
-    if (cached != null) return cached;
+  Set<String> _wallSet(String scope) => _wallSetCache[scope] ??= _storedWallSet(scope);
+
+  Set<String> _storedWallSet(String scope) {
     final Object? raw = _store.get(PersistenceKeys.favoritesWallSet(scope));
-    Set<String> loaded;
-    try {
-      loaded = Set<String>.from((raw! as Iterable<Object?>).whereType<String>());
-    } catch (_) {
-      loaded = <String>{};
-    }
-    _wallSetCache[scope] = loaded;
-    return loaded;
+    return raw is Iterable<Object?> ? raw.whereType<String>().toSet() : <String>{};
   }
 
   Future<void> _saveWallSet(String scope, Set<String> ids) async {
     final Set<String> previous = Set<String>.of(_wallSet(scope));
-    if (setEquals(previous, ids)) return;
+    // A failed write can leave another value in the store than in the cache.
+    if (setEquals(previous, ids) && setEquals(_storedWallSet(scope), ids)) return;
     final Set<String> normalized = Set<String>.of(ids);
     _wallSetCache[scope] = normalized;
     try {
@@ -345,13 +343,7 @@ class FavoritesLocalDataSource {
   Future<Map<String, Map<String, Object?>>> _takeFavouriteOperations(String scope) async {
     final (:open, :syncedKeys) = await _readOperations(scope);
     try {
-      if (_opsDurable.runtimeType == DurableJsonStore) {
-        if (syncedKeys.isNotEmpty) await _opsDurable.deleteBatch(syncedKeys);
-      } else {
-        for (final key in syncedKeys) {
-          await _opsDurable.delete(key);
-        }
-      }
+      await _opsDurable.deleteBatch(syncedKeys);
     } catch (error, stackTrace) {
       logger.w(
         'Old favourite operations could not be deleted.',
@@ -363,6 +355,8 @@ class FavoritesLocalDataSource {
     return open;
   }
 
+  /// Runs [send] unless a newer operation replaced one of [operationIds]. Returns true without a send when the server
+  /// confirmed all of them while this call waited.
   Future<bool> runFavouriteOperationsIfCurrent(
     String userId,
     Map<String, String> operationIds,
@@ -370,16 +364,20 @@ class FavoritesLocalDataSource {
   ) {
     final String scope = _scope(userId);
     return _serializeSend<bool>(scope, () async {
+      var needsSend = operationIds.isEmpty;
       final bool isCurrent = await _serialize(scope, () async {
         await _ensureLegacyOpsMigrated(scope);
         for (final entry in operationIds.entries) {
-          final current = await _opsDurable.read('$scope::op:${entry.key}');
+          final key = '$scope::op:${entry.key}';
+          final current = await _opsDurable.read(key);
+          if (current == null && _confirmedOperationIds[key] == entry.value) continue;
           if (current?['operationId'] != entry.value || current?['owner'] != scope) return false;
+          needsSend = true;
         }
         return true;
       });
       if (!isCurrent) return false;
-      await send();
+      if (needsSend) await send();
       return true;
     });
   }
@@ -434,6 +432,7 @@ class FavoritesLocalDataSource {
       if (current?['operationId'] != operationId) return;
       if (status == 'synced') {
         await _opsDurable.delete('$scope::op:$wallId');
+        _confirmedOperationIds['$scope::op:$wallId'] = operationId;
       } else {
         await _opsDurable.write('$scope::op:$wallId', <String, Object?>{
           ...current!,
@@ -468,6 +467,7 @@ class FavoritesLocalDataSource {
           await _opsDurable.delete(key);
         }
       }
+      _confirmedOperationIds.removeWhere((key, _) => key.startsWith(opPrefix));
       _migratedOpsScopes.remove(scope);
       await _saveWallSet(scope, <String>{});
     });

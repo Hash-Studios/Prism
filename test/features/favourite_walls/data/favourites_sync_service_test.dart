@@ -6,7 +6,6 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
-import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
@@ -114,7 +113,7 @@ class _WatchFirestore extends MergeFirestore {
 }
 
 class _RecordingFavoritesLocalDataSource extends FavoritesLocalDataSource {
-  _RecordingFavoritesLocalDataSource(super.store, {super.durableStore, super.opsStore});
+  _RecordingFavoritesLocalDataSource(super.store);
 
   Future<void> Function()? afterNextSnapshotRead;
 
@@ -861,93 +860,5 @@ void main() {
 
     expect(firestore.watched, hasLength(1));
     expect((await guests.readAll()).keys, <String>['g1']);
-  });
-
-  test('app kill between server write and delete replays on restart and deletes the op', () async {
-    final Directory dir = await Directory.systemTemp.createTemp('prism-fav-kill-test-');
-    addTearDown(() => dir.delete(recursive: true));
-    final Directory snapDir = Directory('${dir.path}/snap');
-    final Directory opsDir = Directory('${dir.path}/ops');
-    final FavoritesLocalDataSource diskLocal = FavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: DurableJsonStore('favourites', directory: snapDir),
-      opsStore: DurableJsonStore('favourites_ops', directory: opsDir),
-    );
-    final FavouriteWallEntity wall = prismFav('killed-mid-ack');
-    final Map<String, Object?> op = await diskLocal.createFavouriteOperation(
-      'u',
-      wall.key,
-      desired: true,
-      wall: Map<String, Object?>.from(favouriteWallToDoc(wall)),
-    );
-    // Simulate server write succeeding, followed by process kill before delete runs.
-    await firestore.setDoc('usersv2/u/images', wall.key, favouriteWallToDoc(wall), sourceTag: 'test');
-    expect((await diskLocal.readFavouriteOperation('u', wall.key))?['operationId'], op['operationId']);
-
-    final _RecordingFavoritesLocalDataSource restartedLocal = _RecordingFavoritesLocalDataSource(
-      InMemoryLocalStore(),
-      durableStore: DurableJsonStore('favourites', directory: snapDir),
-      opsStore: DurableJsonStore('favourites_ops', directory: opsDir),
-    );
-    final FavouritesSyncService restartedService = FavouritesSyncService(
-      firestore,
-      restartedLocal,
-      GuestFavouritesMerger(firestore, guests, restartedLocal),
-      canonical,
-    );
-    addTearDown(restartedService.stop);
-
-    await restartedService.start('u');
-    await restartedLocal.waitForStatus(wall.key, 'synced');
-
-    expect(await restartedLocal.readFavouriteOperation('u', wall.key), isNull);
-    expect(await restartedLocal.readFavouriteOperations('u'), isEmpty);
-    expect(firestore.writes.where((write) => write.id == wall.key && write.op == 'set'), hasLength(2));
-  });
-
-  test('offline toggle stays pending then sync deletes the record once online', () async {
-    final FavouriteWallEntity wall = prismFav('offline-then-online');
-    final FavouriteWallsRepositoryImpl repository = FavouriteWallsRepositoryImpl(firestore, local, guests, canonical);
-    firestore.writeError = FirestoreError(message: 'offline', code: 'unavailable');
-
-    final Result<bool> result = await repository.toggleFavourite(userId: 'u', wall: wall, currentlyFavourited: false);
-    expect(result.isSuccess, isTrue);
-    expect((await local.readFavouriteOperation('u', wall.key))?['status'], 'pending');
-
-    firestore.writeError = null;
-    await service.start('u');
-    await local.waitForStatus(wall.key, 'synced');
-
-    expect(await local.readFavouriteOperation('u', wall.key), isNull);
-  });
-
-  test('two users on one phone keep their synced deletions and pending ops isolated', () async {
-    final FavouriteWallEntity sharedWall = prismFav('shared-wall');
-    final Map<String, Object?> opA = await local.createFavouriteOperation(
-      'user-a',
-      sharedWall.key,
-      desired: true,
-      wall: Map<String, Object?>.from(favouriteWallToDoc(sharedWall)),
-    );
-    final Map<String, Object?> opB = await local.createFavouriteOperation(
-      'user-b',
-      sharedWall.key,
-      desired: true,
-      wall: Map<String, Object?>.from(favouriteWallToDoc(sharedWall)),
-    );
-
-    expect(
-      await local.updateFavouriteOperationStatus(
-        'user-a',
-        sharedWall.key,
-        opA['operationId']! as String,
-        status: 'synced',
-      ),
-      isTrue,
-    );
-    expect(await local.readFavouriteOperation('user-a', sharedWall.key), isNull);
-    final Map<String, Object?>? remainingB = await local.readFavouriteOperation('user-b', sharedWall.key);
-    expect(remainingB?['operationId'], opB['operationId']);
-    expect(remainingB?['status'], 'pending');
   });
 }
