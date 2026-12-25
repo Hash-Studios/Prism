@@ -16,7 +16,9 @@ const pkg = JSON.parse(readFileSync(join(functionsDir, "package.json"), "utf8"))
 function makeProject() {
   const dir = mkdtempSync(join(tmpdir(), "prism-functions-build-"));
   mkdirSync(join(dir, "src", "sub"), {recursive: true});
-  writeFileSync(join(dir, "tsconfig.json"), readFileSync(join(functionsDir, "tsconfig.json"), "utf8"));
+  for (const name of ["tsconfig.json", "build.cjs"]) {
+    writeFileSync(join(dir, name), readFileSync(join(functionsDir, name), "utf8"));
+  }
   const env = {
     ...process.env,
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
