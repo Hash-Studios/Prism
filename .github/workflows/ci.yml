@@ -157,10 +157,9 @@ jobs:
           node-version: '24'
 
       - name: Run static CI gate
-        run: make ci-static CI=true
-      - name: Exercise missing-channel regression fixture
-        if: needs.changes.outputs.notification_contract == 'true' || needs.changes.outputs.workflow == 'true'
-        run: make notification-contract-fixture-test CI=true
+        run: >-
+          make ci-static-parallel CI=true
+          STATIC_EXTRA=${{ (needs.changes.outputs.notification_contract == 'true' || needs.changes.outputs.workflow == 'true') && 'notification-contract-fixture-test' || '' }}
 
   flutter_tests:
     name: Flutter tests (${{ matrix.shard }})
