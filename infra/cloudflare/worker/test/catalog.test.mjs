@@ -1982,3 +1982,14 @@ test('Get the app goes to /download from the header and the footer, on phones to
   const css = await (await h.get(body.match(/href="(\/api\/catalog\/style\.[^"]+)"/)[1])).text();
   assert.doesNotMatch(css, /a\.get\{display:none\}/);
 });
+
+test('catalogue pages use sized favicon icons instead of the 1024px ios.png', async (t) => {
+  const h = setup(t);
+  for (const path of ['/wallpapers', '/wallpaper/W1', '/folder/F1', '/wallpapers/not/a/page']) {
+    const body = await (await h.get(path)).text();
+    assert.ok(body.includes('<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">'), path);
+    assert.ok(body.includes('<link rel="icon" href="/assets/ios-192.png" sizes="192x192" type="image/png">'), path);
+    assert.ok(body.includes('<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180" type="image/png">'), path);
+    assert.ok(!body.includes('/assets/ios.png'), path);
+  }
+});
