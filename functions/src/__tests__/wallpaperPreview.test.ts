@@ -638,6 +638,10 @@ test("verifyStoredUpload checks the registry and stored object together, prefers
   await assert.rejects(verifyStoredUpload(original, undefined, true), {message: "registry boom"});
   assert.equal(get.mock.callCount(), 0);
   regMock.mock.restore();
+  head.mock.resetCalls();
+  await assert.rejects(verifyStoredUpload({...original, objectId: "not-an-object-id"}),
+    {message: "Retained upload identity is invalid"});
+  assert.equal(head.mock.callCount(), 0);
 });
 
 async function request(thumb: string, headers: Record<string, string> = {}) {

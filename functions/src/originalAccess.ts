@@ -169,45 +169,53 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         objectId: string;
         companionSnap?: admin.firestore.DocumentSnapshot;
       }[] = [];
+      // The old code finished the first wall before it read the second, so a refusal of the first wall must win.
+      let secondRefusal: unknown;
       for (let index = 0; index < items.length; index++) {
-        const {assetId, action: originalAction} = items[index];
-        const delivery = deliveries[index];
-        if (delivery && delivery.expiresAt <= Date.now() + 1_000) {
-          throw new HttpsError("unavailable", "Original delivery expired. Retry with the same requestId.");
+        try {
+          const {assetId, action: originalAction} = items[index];
+          const delivery = deliveries[index];
+          if (delivery && delivery.expiresAt <= Date.now() + 1_000) {
+            throw new HttpsError("unavailable", "Original delivery expired. Retry with the same requestId.");
+          }
+          const walls = wallSnaps[index];
+          const manifest = manifestSnaps[index];
+          const wallSnap = walls.docs[0];
+          const wall = wallSnap?.data();
+          const owned = manifest.data();
+          const original = owned?.original;
+          const objectId = original?.objectId;
+          // A hold sets review to false. An admin approval sets it back to true and leaves heldForReview on the wall.
+          if (walls.size !== 1 || wall?.review !== true || wall.originalProtected !== true ||
+              typeof objectId !== "string" || !/^[a-f0-9]{64}$/.test(objectId) || wall.originalObjectId !== objectId ||
+              owned?.status !== "ready" || (delivery && !desktop && objectId !== delivery.objectId) ||
+              !wallSnap.createTime || owned.canonicalPath !== wallSnap.ref.path ||
+              owned.incarnation !== wallSnap.createTime.toMillis() ||
+              owned.incarnationNanos !== wallSnap.createTime.nanoseconds || wall.wallpaper_url !== "" ||
+              !stored(original) || !stored(owned.thumb) ||
+              original.previewObjectId !== undefined || !owned.thumb.previewObjectId ||
+              original.objectId === owned.thumb.objectId || original.object === owned.thumb.object ||
+              wall.wallpaper_thumb !== ownedThumbnailUrl(owned.thumb) ||
+              wall.wallpaper_path !== "" || wall.wallpaper_sha !== "" ||
+              wall.thumb_path !== "" || wall.thumb_sha !== "") {
+            throw new HttpsError("failed-precondition", "Protected original is unavailable or has changed.");
+          }
+          prepared.push({
+            assetId,
+            originalAction,
+            delivery,
+            wallSnap,
+            wall,
+            original,
+            thumb: owned.thumb,
+            objectId,
+            ...(desktop ? {companionSnap: companionSnaps[index]} : {}),
+          });
+        } catch (error) {
+          if (index === 0) throw error;
+          secondRefusal = error;
+          break;
         }
-        const walls = wallSnaps[index];
-        const manifest = manifestSnaps[index];
-        const wallSnap = walls.docs[0];
-        const wall = wallSnap?.data();
-        const owned = manifest.data();
-        const original = owned?.original;
-        const objectId = original?.objectId;
-        // A hold sets review to false. An admin approval sets it back to true and leaves heldForReview on the wall.
-        if (walls.size !== 1 || wall?.review !== true || wall.originalProtected !== true ||
-            typeof objectId !== "string" || !/^[a-f0-9]{64}$/.test(objectId) || wall.originalObjectId !== objectId ||
-            owned?.status !== "ready" || (delivery && !desktop && objectId !== delivery.objectId) ||
-            !wallSnap.createTime || owned.canonicalPath !== wallSnap.ref.path ||
-            owned.incarnation !== wallSnap.createTime.toMillis() ||
-            owned.incarnationNanos !== wallSnap.createTime.nanoseconds || wall.wallpaper_url !== "" ||
-            !stored(original) || !stored(owned.thumb) ||
-            original.previewObjectId !== undefined || !owned.thumb.previewObjectId ||
-            original.objectId === owned.thumb.objectId || original.object === owned.thumb.object ||
-            wall.wallpaper_thumb !== ownedThumbnailUrl(owned.thumb) ||
-            wall.wallpaper_path !== "" || wall.wallpaper_sha !== "" ||
-            wall.thumb_path !== "" || wall.thumb_sha !== "") {
-          throw new HttpsError("failed-precondition", "Protected original is unavailable or has changed.");
-        }
-        prepared.push({
-          assetId,
-          originalAction,
-          delivery,
-          wallSnap,
-          wall,
-          original,
-          thumb: owned.thumb,
-          objectId,
-          ...(desktop ? {companionSnap: companionSnaps[index]} : {}),
-        });
       }
       const unlockRefs = prepared.map((item) => unlockRef(uid, item.wallSnap.id));
       const registryRefs = new Map<string, admin.firestore.DocumentReference>();
@@ -281,6 +289,7 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         checked.push({assetId, originalAction, objectId: grantedObjectId, ...(desktop ? {variant: "desktop" as const} : {}),
           isPremium, basis, cost});
       }
+      if (secondRefusal) throw secondRefusal;
       const cost = checked.reduce((total, item) => total + item.cost, 0);
       const basis = checked.every((item) => item.basis === checked[0].basis) ? checked[0].basis : "mixed";
       const first = checked[0];

@@ -275,6 +275,8 @@ export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: Fireb
 }
 export async function verifyStoredUpload(asset: StoredUpload, expectedSize?: number, verifyBytes = false,
   tx?: FirebaseFirestore.Transaction): Promise<void> {
+  // No storage request for an identity that is not a stored upload, as before the two checks ran together.
+  if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
   const [registryResult, objectResult] = await Promise.allSettled([
     verifyStoredUploadRegistry(asset, tx),
     verifyStoredUploadObject(asset, expectedSize),

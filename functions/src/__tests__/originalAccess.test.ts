@@ -106,6 +106,22 @@ test("pair insufficient balance, changed price, missing asset and second signer 
   await assert.rejects(() => resolveOriginalAccess.run(pairRequest({mode: "quote"})), {code: "failed-precondition"});
 });
 
+test("a pair reports the first wall's refusal before a broken second wall", async (t) => {
+  const store = setupPair(t);
+  store.delete("ownedAssets/second");
+  const before = structuredClone([...store.entries()]);
+  const firstWall = store.get("walls/document-not-asset");
+  store.set("walls/document-not-asset", {...firstWall, is_streak_exclusive: true});
+  await assert.rejects(() => resolveOriginalAccess.run(pairRequest()), {code: "permission-denied"});
+  store.set("walls/document-not-asset", {...firstWall, creatorPrice: 50, creatorUid: "someone"});
+  const locked = await resolveOriginalAccess.run(pairRequest());
+  assert.equal(locked.status, "creator_locked");
+  store.set("walls/document-not-asset", firstWall as Record<string, unknown>);
+  await assert.rejects(() => resolveOriginalAccess.run(pairRequest()),
+    {code: "failed-precondition", message: "Protected original is unavailable or has changed."});
+  assert.deepEqual([...store.entries()], before);
+});
+
 test("pair validates shape and actions strictly", async (t) => {
   setupPair(t);
   for (const assets of [[], null, [{assetId: "asset", action: "download"}],
