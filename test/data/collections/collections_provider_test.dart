@@ -8,6 +8,7 @@ import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/data/collections/provider/collections_without_provider.dart';
 import 'package:Prism/data/offline/offline_snapshot_codec.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_feed_cache_local_data_source.dart';
@@ -264,6 +265,25 @@ void main() {
       expect(firestore.querySpecs, hasLength(1));
       expect(firestore.querySpecs.single.limit, 100);
     });
+  });
+
+  test('the list and an open collection are saved when their documents have dates', () async {
+    final Timestamp date = Timestamp.fromDate(DateTime.utc(2026, 12));
+    firestore.onQuery = (spec) => <FakeDocRow>[
+      for (final String id in <String>['one', 'two'])
+        (id: id, data: <String, dynamic>{'id': id, 'name': id, 'createdAt': date, 'lastEditTime': date}),
+    ];
+    await getCollections();
+    await getCollectionWithName('space');
+
+    firestore.onQuery = (_) => throw StateError('offline');
+    collections = <Map<String, dynamic>>[];
+    anyCollectionWalls = <Map<String, dynamic>>[];
+    await getCollections();
+    await getCollectionWithName('space');
+
+    expect(collections.map((row) => row['name']), <String>['one', 'two']);
+    expect(anyCollectionWalls.map((wall) => wall['id']), <String>['one', 'two']);
   });
 
   group('refreshCollectionWithName', () {

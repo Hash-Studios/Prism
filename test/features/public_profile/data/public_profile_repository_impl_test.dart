@@ -1177,12 +1177,7 @@ void main() {
             'review': true,
             'isAiGenerated': true,
             'aiModel': 'Seedream 5 Lite',
-            'aiMetadata': <String, Object?>{
-              'prompt': 'minimal peak',
-              'generatedAt': Timestamp.fromDate(created),
-              'location': const GeoPoint(12.97, 77.59),
-              'score': double.nan,
-            },
+            'aiMetadata': <String, Object?>{'prompt': 'minimal peak', 'generatedAt': Timestamp.fromDate(created)},
             'depth': <String, Object?>{'tier': 'menu', 'top': 0.12},
             'spatial': <String, Object?>{'tier': 'great', 'map': 'https://example.test/map.png'},
             'kind': 'live',

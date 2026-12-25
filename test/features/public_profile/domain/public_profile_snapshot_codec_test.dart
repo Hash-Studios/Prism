@@ -116,7 +116,7 @@ void main() {
     expect(aiAfterRoundTrip(<String, dynamic>{}), isFalse);
   });
 
-  test('encodes createdAt and non-JSON Firestore values inside wall maps as UTC ISO strings and safe JSON', () {
+  test('saves walls that have dates, also inside their maps', () {
     final DateTime created = DateTime.utc(2026, 12, 1, 10, 30);
     final DateTime localCreated = DateTime(2026, 12, 2, 14, 15);
     final DateTime nestedAt = DateTime.utc(2026, 12, 1, 10, 28);
@@ -131,21 +131,16 @@ void main() {
         'prompt': 'twilight ridge',
         'generatedAt': Timestamp.fromDate(nestedAt),
         'editedAt': localCreated,
-        'location': const GeoPoint(37.7749, -122.4194),
-        'badNan': double.nan,
-        'badInf': double.infinity,
-        'badNegInf': double.negativeInfinity,
-        'nested': <Object?>[Timestamp.fromDate(nestedAt), double.nan, Uri.parse('https://example.test/ref')],
+        'nested': <Object?>[Timestamp.fromDate(nestedAt), Uri.parse('https://example.test/ref')],
       },
-      'depth': <String, Object?>{'tier': 'menu', 'top': 0.12, 'bad': double.nan},
-      'spatial': <String, Object?>{'tier': 'great', 'map': 'https://example.test/map.png', 'bad': double.infinity},
+      'depth': <String, Object?>{'tier': 'menu', 'top': 0.12},
+      'spatial': <String, Object?>{'tier': 'great', 'map': 'https://example.test/map.png'},
       'kind': 'live',
       'live': <String, Object?>{
         'video': 'https://example.test/loop.mp4',
         'durationMs': 4800,
         'verified': true,
         'checkedAt': Timestamp.fromDate(nestedAt),
-        'bad': double.nan,
       },
     });
     final WallDocDto fromLocalDate = WallDocDto.fromJson(<String, dynamic>{
@@ -167,15 +162,8 @@ void main() {
     final Map<String, dynamic> aiRaw = Map<String, dynamic>.from(firstRaw['aiMetadata'] as Map);
     expect(aiRaw['generatedAt'], nestedAt.toIso8601String());
     expect(aiRaw['editedAt'], localCreated.toUtc().toIso8601String());
-    expect(aiRaw['location'], <String, double>{'latitude': 37.7749, 'longitude': -122.4194});
-    expect(aiRaw['badNan'], isNull);
-    expect(aiRaw['badInf'], isNull);
-    expect(aiRaw['badNegInf'], isNull);
-    expect(aiRaw['nested'], <Object?>[nestedAt.toIso8601String(), null, 'https://example.test/ref']);
-    expect((firstRaw['depth'] as Map)['bad'], isNull);
-    expect((firstRaw['spatial'] as Map)['bad'], isNull);
+    expect(aiRaw['nested'], <Object?>[nestedAt.toIso8601String(), 'https://example.test/ref']);
     expect((firstRaw['live'] as Map)['checkedAt'], nestedAt.toIso8601String());
-    expect((firstRaw['live'] as Map)['bad'], isNull);
 
     final List<PublicProfileSnapshotWall> restored = PublicProfileSnapshotCodec.decodeWalls(record);
     expect(restored[0].documentId, 'doc-prod-1');

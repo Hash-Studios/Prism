@@ -88,7 +88,7 @@ class OfflineSnapshotCodec {
             jsonEncode(<String, Object?>{
               'cachedAtUtc': DateTime.now().toUtc().toIso8601String(),
               'ttlHours': ttlHours,
-              'payload': payload,
+              'payload': toJsonSafe(payload),
             }),
           )
           .length <=
