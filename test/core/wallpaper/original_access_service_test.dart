@@ -1013,166 +1013,124 @@ void main() {
   });
 
   group('warmUp', () {
-    final Uri expectedUri = Uri.https('us-central1-prism-wallpapers.cloudfunctions.net', '/resolveOriginalAccess');
+    late List<http.BaseRequest> requests;
+    late List<int> sentBytes;
+    late Future<http.Response> Function() reply;
+    late DateTime clock;
 
-    test('warmUpUriForProject uses app region and skips empty or demo-prism projects', () {
-      expect(OriginalAccessService.warmUpUriForProject('prism-wallpapers'), expectedUri);
-      expect(OriginalAccessService.warmUpUriForProject(null), isNull);
-      expect(OriginalAccessService.warmUpUriForProject(''), isNull);
-      expect(OriginalAccessService.warmUpUriForProject('   '), isNull);
-      expect(OriginalAccessService.warmUpUriForProject('demo-prism'), isNull);
-    });
-
-    test('sends one OPTIONS request with no auth header, user ID, wall ID or body', () async {
-      final List<http.Request> requests = <http.Request>[];
-      PrismHttpClient.clientForTesting = MockClient((http.Request request) async {
-        requests.add(request);
-        return http.Response('', 204);
-      });
-      addTearDown(PrismHttpClient.resetForTesting);
-
-      final OriginalAccessService service = OriginalAccessService(owner: () => 'alice', warmUpUri: () => expectedUri);
-      service.warmUp(
-        url: 'https://example.com/w1.jpg',
-        wallpaperId: 'wall-secret',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      await pumpEventQueue();
-
-      expect(requests, hasLength(1));
-      final http.Request request = requests.single;
-      expect(request.method, 'OPTIONS');
-      expect(request.url, expectedUri);
-      expect(request.headers.keys.map((String k) => k.toLowerCase()), isNot(contains('authorization')));
-      expect(request.body, isEmpty);
-      expect(request.url.toString(), isNot(contains('alice')));
-      expect(request.url.toString(), isNot(contains('wall-secret')));
-    });
-
-    test('skips guests, starter walls, Drop walls, Place walls and non-Prism walls', () async {
+    setUp(() {
+      requests = <http.BaseRequest>[];
+      sentBytes = <int>[];
+      reply = () async => http.Response('', 204);
+      clock = DateTime.utc(2026, 1, 1, 12);
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..id = 'alice'
         ..loggedIn = true;
+      PrismHttpClient.clientForTesting = MockClient.streaming((http.BaseRequest request, http.ByteStream body) async {
+        requests.add(request);
+        sentBytes.addAll(await body.toBytes());
+        final http.Response response = await reply();
+        return http.StreamedResponse(http.ByteStream.fromBytes(response.bodyBytes), response.statusCode);
+      });
+      addTearDown(() {
+        PrismHttpClient.resetForTesting();
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+    });
+
+    OriginalAccessService build([String? project = 'prism-test']) =>
+        OriginalAccessService(now: () => clock, projectId: () => project);
+
+    Future<void> open(OriginalAccessService service, [String id = 'wall-secret']) =>
+        service.warmUp(url: 'https://example.com/$id.jpg', wallpaperId: id, wallpaperSource: WallpaperSource.prism);
+
+    test('sends one bare OPTIONS request to the app region', () async {
+      await open(build());
+
+      final http.BaseRequest request = requests.single;
+      expect(request.method, 'OPTIONS');
+      expect(request.url.toString(), 'https://us-central1-prism-test.cloudfunctions.net/resolveOriginalAccess');
+      expect(request.headers, isEmpty);
+      expect(sentBytes, isEmpty);
+    });
+
+    test('sends nothing for the emulator project or without Firebase', () async {
+      await open(build('demo-prism'));
+      await open(build(null));
+
+      expect(requests, isEmpty);
+    });
+
+    test('sends nothing for guests or walls that need no grant', () async {
       CoinsService.instance.setDropUnlocksForTest(const <String, DropUnlock>{
         'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W43', url: 'https://example.com/drop.jpg'),
       });
-      addTearDown(() {
-        CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{};
-        app_state.prismUser = app_constants.createGuestPrismUser();
-      });
+      addTearDown(() => CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{});
+      final OriginalAccessService service = build();
+      for (final (String url, String id, WallpaperSource source) in <(String, String, WallpaperSource)>[
+        ('https://example.com/starter.jpg', 'starter-prism', WallpaperSource.prism),
+        ('https://example.com/drop.jpg', 'drop-1', WallpaperSource.prism),
+        ('https://img.prismwalls.com/place/wall.png', 'placewall:2027-W01', WallpaperSource.prism),
+        ('https://images.pexels.com/photos/1.jpg', '1', WallpaperSource.pexels),
+        ('https://wallhaven.cc/w/1', 'wh1', WallpaperSource.wallhaven),
+      ]) {
+        await service.warmUp(url: url, wallpaperId: id, wallpaperSource: source);
+      }
+      // A signed-out session can keep an old id.
+      app_state.prismUser.loggedIn = false;
+      await open(service);
 
-      int calls = 0;
-      final OriginalAccessService signedInService = OriginalAccessService(
-        warmUpUri: () => expectedUri,
-        sendWarmUp: (_) async {
-          calls++;
-          return 204;
-        },
-      );
-      final OriginalAccessService guestService = OriginalAccessService(
-        owner: () => '',
-        warmUpUri: () => expectedUri,
-        sendWarmUp: (_) async {
-          calls++;
-          return 204;
-        },
-      );
-
-      guestService.warmUp(url: 'https://example.com/w.jpg', wallpaperId: 'w', wallpaperSource: WallpaperSource.prism);
-      signedInService.warmUp(
-        url: 'https://example.com/starter.jpg',
-        wallpaperId: 'starter-prism',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      signedInService.warmUp(
-        url: 'https://example.com/drop.jpg',
-        wallpaperId: 'drop-1',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      signedInService.warmUp(
-        url: 'https://img.prismwalls.com/place/2027-W01/wall.png',
-        wallpaperId: 'placewall:2027-W01',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      signedInService.warmUp(
-        url: 'https://images.pexels.com/photos/1.jpg',
-        wallpaperId: '1',
-        wallpaperSource: WallpaperSource.pexels,
-      );
-      signedInService.warmUp(
-        url: 'https://wallhaven.cc/w/1',
-        wallpaperId: 'wh1',
-        wallpaperSource: WallpaperSource.wallhaven,
-      );
-
-      app_state.prismUser = app_constants.createGuestPrismUser()
-        ..id = 'stale-id'
-        ..loggedIn = false;
-      signedInService.warmUp(
-        url: 'https://example.com/w.jpg',
-        wallpaperId: 'w',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      await pumpEventQueue();
-
-      expect(calls, 0);
+      expect(requests, isEmpty);
     });
 
-    test('limits warm-ups to once per 10 minutes and deduplicates in-flight requests', () async {
-      DateTime clock = DateTime.utc(2026, 1, 1, 12);
-      final List<Completer<int>> pending = <Completer<int>>[];
-      final OriginalAccessService service = OriginalAccessService(
-        owner: () => 'alice',
-        now: () => clock,
-        warmUpUri: () => expectedUri,
-        sendWarmUp: (_) {
-          final Completer<int> completer = Completer<int>();
-          pending.add(completer);
-          return completer.future;
-        },
-      );
-
-      service.warmUp(url: 'https://example.com/1.jpg', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism);
-      service.warmUp(url: 'https://example.com/2.jpg', wallpaperId: 'w2', wallpaperSource: WallpaperSource.prism);
-      expect(pending, hasLength(1));
-
-      pending.single.complete(204);
-      await pumpEventQueue();
+    test('sends at most one request every 10 minutes, also while one is open', () async {
+      final Completer<http.Response> slow = Completer<http.Response>();
+      reply = () => slow.future;
+      final OriginalAccessService service = build();
+      final Future<void> first = open(service, 'w1');
+      await open(service, 'w2');
+      slow.complete(http.Response('', 204));
+      await first;
 
       clock = clock.add(const Duration(minutes: 9, seconds: 59));
-      service.warmUp(url: 'https://example.com/3.jpg', wallpaperId: 'w3', wallpaperSource: WallpaperSource.prism);
-      expect(pending, hasLength(1));
+      await open(service, 'w3');
+      expect(requests, hasLength(1));
 
       clock = clock.add(const Duration(seconds: 1));
-      service.warmUp(url: 'https://example.com/4.jpg', wallpaperId: 'w4', wallpaperSource: WallpaperSource.prism);
-      expect(pending, hasLength(2));
-      pending.last.complete(204);
-      await pumpEventQueue();
+      await open(service, 'w4');
+      expect(requests, hasLength(2));
     });
 
-    test('allows retrying on the next wall after an error or non-2xx response', () async {
-      int attempt = 0;
-      final OriginalAccessService service = OriginalAccessService(
-        owner: () => 'alice',
-        warmUpUri: () => expectedUri,
-        sendWarmUp: (_) async {
-          attempt++;
-          if (attempt == 1) throw Exception('offline');
-          if (attempt == 2) return 503;
-          return 204;
-        },
-      );
+    test('tries again on the next wall after an error or a server fault', () async {
+      final OriginalAccessService service = build();
+      reply = () async => throw const SocketException('offline');
+      await open(service, 'w1');
+      reply = () async => http.Response('', 503);
+      await open(service, 'w2');
+      reply = () async => http.Response('', 204);
+      await open(service, 'w3');
+      await open(service, 'w4');
 
-      service.warmUp(url: 'https://example.com/1.jpg', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism);
-      await pumpEventQueue();
-      service.warmUp(url: 'https://example.com/2.jpg', wallpaperId: 'w2', wallpaperSource: WallpaperSource.prism);
-      await pumpEventQueue();
-      service.warmUp(url: 'https://example.com/3.jpg', wallpaperId: 'w3', wallpaperSource: WallpaperSource.prism);
-      await pumpEventQueue();
-      service.warmUp(url: 'https://example.com/4.jpg', wallpaperId: 'w4', wallpaperSource: WallpaperSource.prism);
-      await pumpEventQueue();
+      expect(requests, hasLength(3));
+    });
 
-      expect(attempt, 3);
+    testWidgets('closes a request that hangs, and only then allows another', (WidgetTester tester) async {
+      reply = () async {
+        await (requests.last as http.Abortable).abortTrigger;
+        throw http.RequestAbortedException();
+      };
+      final OriginalAccessService service = build();
+      unawaited(open(service, 'w1'));
+      await tester.pump(const Duration(seconds: 9));
+      unawaited(open(service, 'w2'));
+      await tester.pump();
+      expect(requests, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 1));
+      unawaited(open(service, 'w3'));
+      await tester.pump();
+      expect(requests, hasLength(2));
+      await tester.pump(const Duration(seconds: 10));
     });
   });
 }

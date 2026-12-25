@@ -367,10 +367,12 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
       return;
     }
 
-    _originalAccess.warmUp(
-      url: currentState.entity.fullUrl,
-      wallpaperId: currentState.entity.id,
-      wallpaperSource: currentState.entity.source,
+    unawaited(
+      _originalAccess.warmUp(
+        url: currentState.entity.fullUrl,
+        wallpaperId: currentState.entity.id,
+        wallpaperSource: currentState.entity.source,
+      ),
     );
 
     final String wallId = currentState.entity.id;
