@@ -846,6 +846,21 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountDeletingYourAccount => 'Eliminando tu cuenta';
 
   @override
+  String get accountDeletingKeepOpen => 'Esto puede tardar unos minutos. Mantén Prism abierto hasta que termine.';
+
+  @override
+  String get accountDeletingKeepUsing => 'Seguir usando Prism';
+
+  @override
+  String get accountDeletionRunning => 'Tu cuenta aún se está eliminando. Mantén Prism abierto.';
+
+  @override
+  String get accountDeletionFailed => 'No se pudo eliminar tu cuenta. Inténtalo de nuevo.';
+
+  @override
+  String get accountDeletionDone => 'Tu cuenta se ha eliminado.';
+
+  @override
   String get accountDepthEffect => 'Efecto de profundidad';
 
   @override
@@ -12740,6 +12755,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get reportTopicOther => 'Otro';
 
   @override
+  String get reportPickTopic => 'Elige qué salió mal para enviar tu informe.';
+
+  @override
   String get reportNoteHint => '¿Qué pasó? ¿Qué esperabas que pasara?';
 
   @override
@@ -12762,6 +12780,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'Incluir datos del dispositivo y registros recientes';
+
+  @override
+  String get reportDestination => 'Los informes se envían a Sentry, el servicio que Prism usa para registrar errores.';
 
   @override
   String get reportShowDiagnostics => 'Mostrar qué se incluye';
@@ -12804,6 +12825,9 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get accountShowAiWallpapersFootnote =>
       'Ocultar los fondos de IA nunca oculta tus propias subidas ni tus favoritos.';
+
+  @override
+  String get accountContentDeviceOnly => 'Estas opciones se guardan solo en este dispositivo.';
 
   @override
   String get wallpaperFeedHideAi => 'Ocultar IA';

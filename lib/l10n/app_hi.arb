@@ -1014,6 +1014,26 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "इसमें कुछ मिनट लग सकते हैं। पूरा होने तक Prism खुला रखें।",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Prism का इस्तेमाल जारी रखें",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "आपका खाता अभी हटाया जा रहा है। Prism खुला रखें।",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "आपका खाता नहीं हटाया जा सका। फिर कोशिश करें।",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionDone": "आपका खाता हटा दिया गया।",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "डेप्थ इफ़ेक्ट",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -12315,6 +12335,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "रिपोर्ट भेजने के लिए चुनें कि क्या गड़बड़ हुई।",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "क्या हुआ? आपको क्या उम्मीद थी?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -12346,6 +12370,10 @@
   "reportIncludeDiagnostics": "डिवाइस जानकारी और हाल के लॉग शामिल करें",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "रिपोर्ट Sentry को जाती हैं। Prism गड़बड़ियाँ ट्रैक करने के लिए इसी सेवा का इस्तेमाल करता है।",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "क्या शामिल है, दिखाएं",
   "@reportShowDiagnostics": {
@@ -12403,6 +12431,10 @@
   "accountShowAiWallpapersFootnote": "AI वॉलपेपर छिपाने पर भी आपके अपलोड और पसंदीदा कभी नहीं छिपते।",
   "@accountShowAiWallpapersFootnote": {
     "description": "Footnote under the AI-generated wallpapers switch. Says what still shows when the switch is off."
+  },
+  "accountContentDeviceOnly": "ये विकल्प सिर्फ़ इसी डिवाइस पर सेव होते हैं।",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
   },
   "wallpaperFeedHideAi": "AI छिपाएँ",
   "@wallpaperFeedHideAi": {

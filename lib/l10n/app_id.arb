@@ -1116,6 +1116,26 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "Ini bisa memakan waktu beberapa menit. Biarkan Prism terbuka sampai selesai.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Lanjut memakai Prism",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Akun Anda masih dihapus. Biarkan Prism terbuka.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Tidak dapat menghapus akun Anda. Coba lagi.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionDone": "Akun Anda telah dihapus.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Efek Kedalaman",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -11950,6 +11970,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Pilih apa yang salah untuk mengirim laporan Anda.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "Apa yang terjadi? Apa yang Anda harapkan?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -11981,6 +12005,10 @@
   "reportIncludeDiagnostics": "Sertakan info perangkat dan log terbaru",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Laporan dikirim ke Sentry, layanan yang digunakan Prism untuk melacak kesalahan.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Tampilkan yang disertakan",
   "@reportShowDiagnostics": {
@@ -12030,6 +12058,10 @@
   "accountShowAiWallpapers": "Tampilkan wallpaper buatan AI",
   "accountShowAiWallpapersSubtitle": "Matikan untuk melihat wallpaper buatan manusia saja",
   "accountShowAiWallpapersFootnote": "Menyembunyikan wallpaper AI tidak pernah menyembunyikan unggahan dan favorit Anda.",
+  "accountContentDeviceOnly": "Pilihan ini hanya disimpan di perangkat ini.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
+  },
   "wallpaperFeedHideAi": "Sembunyikan AI",
   "wallpaperAiGenerated": "Buatan AI",
   "wallpaperAiMadeWith": "Dibuat dengan {model}",

@@ -833,6 +833,21 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountDeletingYourAccount => 'आपका खाता हटाया जा रहा है';
 
   @override
+  String get accountDeletingKeepOpen => 'इसमें कुछ मिनट लग सकते हैं। पूरा होने तक Prism खुला रखें।';
+
+  @override
+  String get accountDeletingKeepUsing => 'Prism का इस्तेमाल जारी रखें';
+
+  @override
+  String get accountDeletionRunning => 'आपका खाता अभी हटाया जा रहा है। Prism खुला रखें।';
+
+  @override
+  String get accountDeletionFailed => 'आपका खाता नहीं हटाया जा सका। फिर कोशिश करें।';
+
+  @override
+  String get accountDeletionDone => 'आपका खाता हटा दिया गया।';
+
+  @override
   String get accountDepthEffect => 'डेप्थ इफ़ेक्ट';
 
   @override
@@ -12719,6 +12734,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get reportTopicOther => 'अन्य';
 
   @override
+  String get reportPickTopic => 'रिपोर्ट भेजने के लिए चुनें कि क्या गड़बड़ हुई।';
+
+  @override
   String get reportNoteHint => 'क्या हुआ? आपको क्या उम्मीद थी?';
 
   @override
@@ -12741,6 +12759,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'डिवाइस जानकारी और हाल के लॉग शामिल करें';
+
+  @override
+  String get reportDestination =>
+      'रिपोर्ट Sentry को जाती हैं। Prism गड़बड़ियाँ ट्रैक करने के लिए इसी सेवा का इस्तेमाल करता है।';
 
   @override
   String get reportShowDiagnostics => 'क्या शामिल है, दिखाएं';
@@ -12783,6 +12805,9 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get accountShowAiWallpapersFootnote => 'AI वॉलपेपर छिपाने पर भी आपके अपलोड और पसंदीदा कभी नहीं छिपते।';
+
+  @override
+  String get accountContentDeviceOnly => 'ये विकल्प सिर्फ़ इसी डिवाइस पर सेव होते हैं।';
 
   @override
   String get wallpaperFeedHideAi => 'AI छिपाएँ';

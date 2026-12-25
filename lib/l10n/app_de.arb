@@ -890,6 +890,26 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "Das kann einige Minuten dauern. Lass Prism geöffnet, bis der Vorgang abgeschlossen ist.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Prism weiter nutzen",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Dein Konto wird noch gelöscht. Lass Prism geöffnet.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Dein Konto konnte nicht gelöscht werden. Versuche es erneut.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionDone": "Dein Konto wurde gelöscht.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Tiefeneffekt",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -11953,6 +11973,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Wähle aus, was schiefgelaufen ist, um deinen Bericht zu senden.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "Was ist passiert? Was hast du erwartet?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -11984,6 +12008,10 @@
   "reportIncludeDiagnostics": "Geräteinfos und aktuelle Protokolle einschließen",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Berichte gehen an Sentry, den Dienst, mit dem Prism Fehler erfasst.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Zeigen, was enthalten ist",
   "@reportShowDiagnostics": {
@@ -12033,6 +12061,10 @@
   "accountShowAiWallpapers": "KI-generierte Hintergrundbilder anzeigen",
   "accountShowAiWallpapersSubtitle": "Ausschalten, um nur von Menschen gemachte Walls zu sehen",
   "accountShowAiWallpapersFootnote": "Wenn du KI-Hintergrundbilder ausblendest, bleiben deine eigenen Uploads und Favoriten sichtbar.",
+  "accountContentDeviceOnly": "Diese Auswahl wird nur auf diesem Gerät gespeichert.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
+  },
   "wallpaperFeedHideAi": "KI ausblenden",
   "wallpaperAiGenerated": "KI-generiert",
   "wallpaperAiMadeWith": "Erstellt mit {model}",
