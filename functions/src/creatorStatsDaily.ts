@@ -353,7 +353,7 @@ export async function processCreatorStatsDailyQueue(now?: number, clock: () => n
   }
 }
 
-export const processCreatorStatsDailyQueueScheduled = onSchedule({schedule: "every 1 minutes", timeZone: "UTC",
+export const processCreatorStatsDailyQueueScheduled = onSchedule({schedule: "every 5 minutes", timeZone: "UTC",
   region: US_REGION, timeoutSeconds: 540, retryCount: 0}, async () => processCreatorStatsDailyQueue());
 
 export const onCreatorStatsDailyWritten = onDocumentWritten(

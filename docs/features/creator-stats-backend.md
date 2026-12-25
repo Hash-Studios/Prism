@@ -17,6 +17,7 @@
 - Each lookup reads and locks only the walls that match, 30 IDs per `in` query.
 - Nothing sets a processor cooldown now. A stored `notBefore` still ends normally.
 - Production event volume, latency, lock contention and billing are not measured. Local emulator runs are not production proof.
+- The daily queue runs every 5 minutes. Most runs find nothing to do: on 2026-12-25, 1,167 one-minute runs served 296 source writes.
 - Pending queue items do not count as Monday activity. A creator can miss a week if projection lags. No catch-up policy exists. A rerun for the original schedule time can deliver it.
 - The Monday scan can need partitioning for very large walls collections.
 - Legacy folder triggers have no durable queue. Recovery after a lost event depends on a later source event.

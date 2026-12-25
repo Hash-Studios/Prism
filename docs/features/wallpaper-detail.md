@@ -4,6 +4,7 @@
 
 - **Set** and **Download** have the coin or ad gate (`set-wallpaper.md`). The Position studio is free. Only Prism wallpapers can be premium.
 - The action row shrinks to 44 point targets at most (`WallpaperActionBar`). When it needs more room (large text, a price, a long language), Download and Set or Save move to a second line.
+- When a signed-in user opens a Prism wall that needs a grant, the app sends one empty `OPTIONS` request to `resolveOriginalAccess`, at most every 10 minutes. It wakes the server before the first tap. In the server logs, these 204 rows are not saves.
 - A streak-only wall (`isStreakExclusive`) has no server path that grants its original, not even to a streak holder. The detail shows one line in place of Set, Save, Download, Edit, Watch set, Desktop and Make it live. A copy that is already on the phone still works. When the server gets a grant for streak holders, change `_withheld` in `wallpaper_detail_screen.dart`.
 - The app never shows an email as the creator. A title that is empty or looks like an email reads "Wallpaper by Prism creator". Raw error text never shows on a load error.
 - "Set N times" shows from 5 sets on and is hidden when the read fails.
