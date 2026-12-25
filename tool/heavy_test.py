@@ -16,7 +16,8 @@ class HeavyTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-        self.env = {**os.environ, 'PRISM_HEAVY_LOCK': str(self.dir / 'lock'), 'PRISM_HEAVY_MIN_FREE': '0'}
+        self.env = {**os.environ, 'PRISM_HEAVY_LOCK': str(self.dir / 'lock'), 'PRISM_HEAVY_MIN_FREE': '0',
+                    'PRISM_HEAVY_STOP_SECONDS': '1'}
         for name in ('CI', 'PRISM_HEAVY'):
             self.env.pop(name, None)
 
@@ -85,9 +86,8 @@ class HeavyTest(unittest.TestCase):
                 child_pid = int((self.dir / 'child.pid').read_text().strip())
                 process.send_signal(signal.SIGTERM)
                 process.communicate(timeout=10)
-                self.assertEqual(process.returncode, 128 + signal.SIGTERM)
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(child_pid, 0)
+                self.assertEqual(process.returncode, -signal.SIGTERM)
+                self.assertEqual(child_pid, process.pid)
 
     def test_sigkill_crash_does_not_leave_a_stale_lock(self):
         hold_with_pid = (
@@ -151,25 +151,52 @@ class HeavyTest(unittest.TestCase):
 
     def test_a_signal_stops_the_whole_command_before_the_lock_is_free(self):
         # The shell dies at once. Its child ignores SIGTERM, so only the group kill ends it.
-        stubborn = ('import os,pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
-                    'd=pathlib.Path(sys.argv[1]); (d/"child.pid").write_text(str(os.getpid())); '
-                    '(d/"held").touch(); time.sleep(60)')
         first = subprocess.Popen([sys.executable, str(HEAVY), '--', '/bin/sh', '-c', '"$0" -c "$1" "$2"; true',
-                                  sys.executable, stubborn, str(self.dir)],
+                                  sys.executable, self.STUBBORN, str(self.dir)],
                                  env=self.env, stderr=subprocess.PIPE, text=True)
         self.wait_for('held')
         first.send_signal(signal.SIGTERM)
         first.communicate(timeout=30)
         self.assertEqual(first.returncode, 128 + signal.SIGTERM)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(int((self.dir / 'child.pid').read_text()), 0)
+        self.assert_gone(int((self.dir / 'child.pid').read_text()))
 
-    def test_a_stale_marker_still_takes_the_free_lock(self):
-        marker = str((self.dir / 'lock').resolve())
-        first = self.start(self.HOLD, PRISM_HEAVY_HELD=marker)
+    STUBBORN = ('import os,pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+                'd=pathlib.Path(sys.argv[1]); (d/"child.pid").write_text(str(os.getpid())); '
+                '(d/"held").touch(); time.sleep(60)')
+
+    def assert_gone(self, pid):
+        # The process is dead, but its new parent may need a moment to collect it.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+            if not state or state.startswith('Z'):
+                return
+            time.sleep(0.1)
+        self.fail(f'process {pid} still runs')
+
+    def test_a_command_that_ignores_sigterm_is_killed(self):
+        first = self.start(self.STUBBORN)
         self.wait_for('held')
-        second = self.start(self.TOUCH)
+        first.send_signal(signal.SIGTERM)
+        first.communicate(timeout=30)
+        self.assertEqual(first.returncode, 128 + signal.SIGKILL)
+
+    def test_a_signal_also_stops_a_nested_command(self):
+        first = subprocess.Popen(
+            [sys.executable, str(HEAVY), '--', '/bin/sh', '-c', '"$0" "$1" -- "$0" -c "$2" "$3"; true',
+             sys.executable, str(HEAVY), self.STUBBORN, str(self.dir)],
+            env=self.env, stderr=subprocess.PIPE, text=True)
+        self.wait_for('held')
+        first.send_signal(signal.SIGTERM)
+        first.communicate(timeout=30)
+        self.assert_gone(int((self.dir / 'child.pid').read_text()))
+
+    def test_a_marker_from_an_earlier_owner_does_not_skip_the_queue(self):
+        first = self.start(self.HOLD)
+        self.wait_for('held')
+        second = self.start(self.TOUCH, PRISM_HEAVY_HELD='1-1')
         self.assertIn('waiting for pid', second.stderr.readline())
+        self.assertFalse((self.dir / 'second').exists())
         for process in (first, second):
             process.terminate()
             process.communicate(timeout=20)

@@ -6,6 +6,9 @@
 Full test runs and native builds from parallel agent sessions took this project's Mac to a load of 392 on 18 cores.
 A second command waits for the first one. On macOS it also waits for free memory.
 
+Ctrl-C or SIGTERM stops the whole command before the next one starts. SIGKILL on this process does not: it frees the
+lock, but the command keeps running.
+
 CI runs the command at once. PRISM_HEAVY=0 does the same on a developer machine.
 PRISM_HEAVY_MIN_FREE sets the free memory to wait for, in percent (default 35, 0 turns the check off).
 """
@@ -20,7 +23,7 @@ import sys
 import time
 
 MEMORY_WAIT_SECONDS = 600
-STOP_SECONDS = 10
+STOP_SECONDS = float(os.environ.get('PRISM_HEAVY_STOP_SECONDS') or 10)
 HELD_ENV = 'PRISM_HEAVY_HELD'
 
 
@@ -43,7 +46,7 @@ def free_memory_percent():
 
 
 def wait_for_lock(lock, held):
-    """Returns False when a parent command holds the lock."""
+    """Returns False when one of the commands in held, a parent of this one, holds the lock."""
     import fcntl  # Not on Windows, where main() does not call this.
     waited = 0
     while True:
@@ -52,11 +55,12 @@ def wait_for_lock(lock, held):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
         except BlockingIOError:
-            if held:
+            lock.seek(0)
+            owner, _, description = lock.read().strip().partition(' ')
+            if owner in held:
                 return False
             if waited % 60 == 0:
-                lock.seek(0)
-                say(f'waiting for {lock.read().strip() or "another command"} ({waited} s)')
+                say(f'waiting for {description or "another command"} ({waited} s)')
             time.sleep(2)
             waited += 2
 
@@ -86,17 +90,20 @@ def signal_group(group, number):
         return False
 
 
-def run(command, env=None):
+def replace_process(command):
+    """Becomes the command, so it keeps its process group, signals and exit code."""
     if os.name == 'nt':
-        resolved = shutil.which(command[0])
-        if resolved:
-            command = [resolved, *command[1:]]
-        return subprocess.run(command, env=env).returncode
+        sys.exit(subprocess.run([shutil.which(command[0]) or command[0], *command[1:]]).returncode)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, and the command would inherit that.
+    os.execvp(command[0], command)
+
+
+def run(command, env):
     # Python opens files as non-inheritable, so a Gradle daemon that outlives the command does not keep the lock.
     child, received = None, []
 
     def forward(number, _frame):
-        received.append(number)
+        received.append((number, time.monotonic()))
         if child:
             signal_group(child.pid, number)
 
@@ -104,15 +111,19 @@ def run(command, env=None):
         signal.signal(name, forward)
     # A session of its own, so that a signal reaches everything the command started, and not only a shell in between.
     child = subprocess.Popen(command, env=env, start_new_session=True)
-    for number in received:
+    for number, _ in received:
         signal_group(child.pid, number)
+    # After a signal, keep the lock until everything is gone, and kill what is left after STOP_SECONDS.
+    killed = False
+    while child.poll() is None or (received and signal_group(child.pid, 0)):
+        if received:
+            waited = time.monotonic() - received[0][1]
+            if waited > STOP_SECONDS and not killed:
+                killed = signal_group(child.pid, signal.SIGKILL)
+            elif waited > 2 * STOP_SECONDS:
+                break
+        time.sleep(0.1)
     status = child.wait()
-    if received:
-        # Keep the lock until the rest of the command is gone too.
-        deadline = time.monotonic() + STOP_SECONDS
-        while signal_group(child.pid, 0) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        signal_group(child.pid, signal.SIGKILL)
     return 128 - status if status < 0 else status
 
 
@@ -123,23 +134,22 @@ def main():
     if not command:
         sys.exit(__doc__)
     if os.environ.get('CI') == 'true' or os.environ.get('PRISM_HEAVY') == '0' or os.name == 'nt':
-        sys.exit(run(command))
+        replace_process(command)
     path = lock_path()
-    lock_id = str(path.resolve())
+    owner = f'{os.getpid()}-{time.time_ns()}'
     held = [entry for entry in os.environ.get(HELD_ENV, '').split(os.pathsep) if entry]
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(path, 'a+') as lock:
-            # A process that outlived its queued parent still has the marker, but then the lock is free to take.
-            if not wait_for_lock(lock, lock_id in held):
-                sys.exit(run(command))
+            if not wait_for_lock(lock, held):
+                replace_process(command)
             lock.truncate(0)
-            lock.write(f'pid {os.getpid()} in {os.getcwd()}: {" ".join(command)[:200]}\n')
+            lock.write(f'{owner} pid {os.getpid()} in {os.getcwd()}: {" ".join(command)[:200]}\n')
             lock.flush()
             if not wait_for_memory():
                 sys.exit(75)
-            child_env = {**os.environ, HELD_ENV: os.pathsep.join([*held, lock_id])}
-            sys.exit(run(command, env=child_env))
+            child_env = {**os.environ, HELD_ENV: os.pathsep.join([*held, owner])}
+            sys.exit(run(command, child_env))
     except KeyboardInterrupt:
         sys.exit(128 + signal.SIGINT)
 
