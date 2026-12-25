@@ -787,13 +787,8 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
   return {walls: walls.size, pages: pages.size, written};
 }
 
-/** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
-export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
-  const state = (await buildRef().get()).data() as BuildState | undefined;
-  const age = webCatalogDeps.now().getTime() - Date.parse(state?.startedAt ?? "");
-  // The owner creates webCatalogState/alwaysBuild to make every run a full build again.
-  if (!state?.inputs || state.revision !== revision() || !(age >= 0 && age < FULL_REBUILD_MS) ||
-    (await db.collection(STATE).doc("alwaysBuild").get()).exists) return rebuildWebCatalog();
+/** The same hash as the last build made, from what the inputs are now. */
+async function inputsNow(state: BuildState): Promise<string> {
   const [counts, premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
     countsNow(),
     webCatalogDeps.premium(),
@@ -804,10 +799,23 @@ export async function runScheduledWebCatalog(): Promise<{walls: number; pages: n
     profilesOf(state.profileUids),
     db.collection(WEB_WALLS).where("updatedAt", ">=", syncedSince(state.startedAt)).select("updatedAt").get(),
   ]);
-  const inputs = hashInputs({
+  return hashInputs({
     counts, premium, popularIds: popularIdsOf(popularDoc.data()), discover: discoverOf(discoverDoc.data()),
     folders: folderDocs.docs, discoverPage: discoverPage.data(), profiles,
     synced: synced.docs.map((doc) => [doc.id, str(doc.data().updatedAt)]),
+  });
+}
+
+/** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
+export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
+  const state = (await buildRef().get()).data() as BuildState | undefined;
+  const age = webCatalogDeps.now().getTime() - Date.parse(state?.startedAt ?? "");
+  // The owner creates webCatalogState/alwaysBuild to make every run a full build again.
+  if (!state?.inputs || state.revision !== revision() || !(age >= 0 && age < FULL_REBUILD_MS) ||
+    (await db.collection(STATE).doc("alwaysBuild").get()).exists) return rebuildWebCatalog();
+  const inputs = await inputsNow(state).catch((error) => {
+    logger.warn("webCatalog: could not check for changes, so the pages are built.", {error: String(error)});
+    return "";
   });
   if (inputs !== state.inputs) return rebuildWebCatalog();
   logger.info("webCatalog: skipped (no changes).");

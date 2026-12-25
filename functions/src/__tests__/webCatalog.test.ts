@@ -1791,6 +1791,25 @@ test("a failed count makes each run build the pages, and does not stop the build
   assert.equal((await runScheduledWebCatalog()).skipped, true);
 });
 
+test("runScheduledWebCatalog builds when the query for changed wall copies fails", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  await runScheduledWebCatalog();
+  store.set("walls/d1", liveWall({title: "Changed"}));
+  await syncWebWall("W1");
+  const collection = db.collection.bind(db);
+  t.mock.method(db, "collection", ((name: string) => {
+    const found = collection(name);
+    if (name !== "webWalls") return found;
+    return Object.assign(found, {where: () => ({select: () => ({get: async () => {
+      throw new Error("query down");
+    }})})});
+  }) as typeof db.collection);
+
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Changed");
+});
+
 test("runScheduledWebCatalog throws instead of skipping when Remote Config fails", async (t) => {
   let clock = new Date(NOW);
   let failPremium = false;
