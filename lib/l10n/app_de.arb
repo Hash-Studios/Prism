@@ -1101,6 +1101,7 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "Ich habe eine Einladung",
   "accountInviteFriends": "Freunde einladen",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1109,6 +1110,8 @@
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
   },
+  "accountInviteLimits": "Zählt für Freunde, die neu bei Prism sind. Bis zu {perDay} pro Tag und {total} insgesamt.",
+  "accountInvitePasteEmpty": "Kopiere zuerst den Einladungslink und tippe dann noch einmal hier.",
   "accountInviteRewardHeadline": "Verschenke {coins}, erhalte {coins}",
   "@accountInviteRewardHeadline": {
     "description": "Referral reward headline.",
@@ -2827,12 +2830,12 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Etwas ist schiefgelaufen. Bitte versuch es erneut!",
-  "coreGoHome": "Zur Startseite",
   "coreGooglePlayServicesSignInError": "Du kannst dich mit Google Play-Diensten auf diesem Gerät nicht anmelden.",
   "coreGoogleSignInNetworkError": "Die Google-Anmeldung ist fehlgeschlagen. Prüfe deine Verbindung und versuch es erneut.",
   "coreHomeScreen": "Startbildschirm",
   "coreHomeScreenSetupUnavailable": "Einrichtungen für den Startbildschirm sind nicht mehr verfügbar.",
-  "coreInvalidLinkBody": "Der geöffnete Link ist ungültig oder nicht mehr verfügbar.",
+  "coreLinkNotWorking": "Dieser Link funktioniert nicht",
+  "coreInvalidLinkBody": "Er ist möglicherweise abgelaufen oder wurde entfernt.",
   "coreInvitedToPrismTitle": "{name} hat dich zu Prism eingeladen",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -2899,6 +2902,13 @@
   "corePreviousWallpaperRestored": "Vorheriges Hintergrundbild wiederhergestellt",
   "coreProfileSaveFailed": "Dein Profil konnte nicht gespeichert werden. Bitte versuch es erneut.",
   "coreProfileUpdated": "Profil aktualisiert",
+  "coreReferralAlreadyUsed": "Dieses Konto hat bereits eine Einladung verwendet.",
+  "coreReferralClaimed": "Deine Einladung hat dir {coins} Coins gebracht.",
+  "coreReferralFriendDailyLimit": "Dein Freund hat das heutige Einladungslimit erreicht. Öffne Prism morgen, um es erneut zu versuchen.",
+  "coreReferralFriendJoinedLater": "Dein Freund ist nach dir zu Prism gekommen. Diese Einladung bringt keine Coins.",
+  "coreReferralFriendLimit": "Dein Freund hat alle Einladungen aufgebraucht. Diese bringt keine Coins.",
+  "coreReferralNewAccountsOnly": "Einladungs-Coins gibt es nur für neue Konten.",
+  "coreReferralOwnLink": "Das ist dein eigener Einladungslink. Schick ihn einem Freund.",
   "coreReferralSaved": "Empfehlung gespeichert. Melde dich an, um +{coins} Coins zu erhalten.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3192,7 +3202,6 @@
   "winterAnnouncementTitle": "Neu: das Winter-Theme ❄️",
   "winterAnnouncementBody": "Kühles Blau und sanfter Schnee für die Feiertage. Es ist kostenlos. Tippen zum Ausprobieren.",
   "winterNewYearGreeting": "Frohes neues Jahr",
-  "coreThisPageDoesNotExist": "Diese Seite gibt es nicht",
   "coreTryAgain": "Erneut versuchen",
   "coreUndo": "Rückgängig",
   "coreUp": "+{coins}",

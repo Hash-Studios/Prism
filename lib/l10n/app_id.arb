@@ -1327,6 +1327,7 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "Saya punya undangan",
   "accountInviteFriends": "Undang teman",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1335,6 +1336,8 @@
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
   },
+  "accountInviteLimits": "Berlaku untuk teman yang baru di Prism. Maksimal {perDay} per hari dan {total} secara total.",
+  "accountInvitePasteEmpty": "Salin tautan undangan dulu, lalu ketuk di sini lagi.",
   "accountInviteRewardHeadline": "Berikan {coins}, dapatkan {coins}",
   "@accountInviteRewardHeadline": {
     "description": "Referral reward headline.",
@@ -3053,12 +3056,12 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Terjadi kesalahan. Silakan coba lagi!",
-  "coreGoHome": "Ke beranda",
   "coreGooglePlayServicesSignInError": "Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.",
   "coreGoogleSignInNetworkError": "Gagal masuk dengan Google. Periksa koneksi Anda, lalu coba lagi.",
   "coreHomeScreen": "layar utama",
   "coreHomeScreenSetupUnavailable": "Pengaturan layar utama sudah tidak tersedia.",
-  "coreInvalidLinkBody": "Tautan yang Anda buka tidak valid atau sudah tidak tersedia.",
+  "coreLinkNotWorking": "Tautan ini tidak berfungsi",
+  "coreInvalidLinkBody": "Mungkin sudah kedaluwarsa atau dihapus.",
   "coreInvitedToPrismTitle": "{name} mengundang Anda ke Prism",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3125,6 +3128,13 @@
   "corePreviousWallpaperRestored": "Wallpaper sebelumnya dipulihkan",
   "coreProfileSaveFailed": "Profil Anda tidak dapat disimpan. Silakan coba lagi.",
   "coreProfileUpdated": "Profil diperbarui",
+  "coreReferralAlreadyUsed": "Akun ini sudah pernah memakai undangan.",
+  "coreReferralClaimed": "Undangan Anda menambah {coins} koin.",
+  "coreReferralFriendDailyLimit": "Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.",
+  "coreReferralFriendJoinedLater": "Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.",
+  "coreReferralFriendLimit": "Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.",
+  "coreReferralNewAccountsOnly": "Koin undangan hanya untuk akun baru.",
+  "coreReferralOwnLink": "Ini tautan undangan Anda sendiri. Kirimkan ke teman.",
   "coreReferralSaved": "Referensi disimpan. Masuk untuk mengklaim +{coins} koin.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3418,7 +3428,6 @@
   "winterAnnouncementTitle": "Baru: tema Musim Dingin ❄️",
   "winterAnnouncementBody": "Biru sejuk dan salju lembut untuk liburan. Gratis. Ketuk untuk mencoba.",
   "winterNewYearGreeting": "Selamat Tahun Baru",
-  "coreThisPageDoesNotExist": "Halaman ini tidak ada",
   "coreTryAgain": "Coba lagi",
   "coreUndo": "Urungkan",
   "coreUp": "naik {coins}",

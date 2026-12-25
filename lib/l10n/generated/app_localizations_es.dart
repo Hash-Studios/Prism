@@ -1011,10 +1011,26 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountHomeScreen => 'Pantalla de inicio';
 
   @override
+  String get accountHaveInvite => 'Tengo una invitación';
+
+  @override
   String get accountInviteFriends => 'Invitar a amigos';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'No se pudo crear tu enlace de invitación.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Cuenta para amigos nuevos en Prism. Hasta $perDayString al día y $totalString en total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Primero copia el enlace de invitación y luego toca aquí otra vez.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -2891,9 +2907,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreGenericSignInError => 'Se produjo un error. ¡Inténtalo de nuevo!';
 
   @override
-  String get coreGoHome => 'Ir al inicio';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'No se puede iniciar sesión con Google Play Services en este dispositivo.';
 
@@ -2908,7 +2921,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'Las configuraciones de la pantalla de inicio ya no están disponibles.';
 
   @override
-  String get coreInvalidLinkBody => 'El enlace que abriste no es válido o ya no está disponible.';
+  String get coreLinkNotWorking => 'Este enlace no funciona';
+
+  @override
+  String get coreInvalidLinkBody => 'Puede que haya caducado o se haya eliminado.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -3020,6 +3036,34 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Perfil actualizado';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Esta cuenta ya usó una invitación.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Tu invitación te dio $coinsString monedas.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Tu amigo alcanzó el límite de invitaciones de hoy. Abre Prism mañana para intentarlo de nuevo.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Tu amigo se unió a Prism después que tú, así que esta invitación no da monedas.';
+
+  @override
+  String get coreReferralFriendLimit => 'Tu amigo ya usó todas sus invitaciones, así que esta no da monedas.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'Las monedas por invitación son solo para cuentas nuevas.';
+
+  @override
+  String get coreReferralOwnLink => 'Este es tu propio enlace de invitación. Envíaselo a un amigo.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3429,9 +3473,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Feliz Año Nuevo';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Esta página no existe';
 
   @override
   String get coreTryAgain => 'Volver a intentar';

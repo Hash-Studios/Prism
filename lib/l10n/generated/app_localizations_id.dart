@@ -997,10 +997,26 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountHomeScreen => 'Layar utama';
 
   @override
+  String get accountHaveInvite => 'Saya punya undangan';
+
+  @override
   String get accountInviteFriends => 'Undang teman';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'Tautan undangan Anda tidak dapat dibuat.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Berlaku untuk teman yang baru di Prism. Maksimal $perDayString per hari dan $totalString secara total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Salin tautan undangan dulu, lalu ketuk di sini lagi.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -2872,9 +2888,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreGenericSignInError => 'Terjadi kesalahan. Silakan coba lagi!';
 
   @override
-  String get coreGoHome => 'Ke beranda';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.';
 
@@ -2888,7 +2901,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'Pengaturan layar utama sudah tidak tersedia.';
 
   @override
-  String get coreInvalidLinkBody => 'Tautan yang Anda buka tidak valid atau sudah tidak tersedia.';
+  String get coreLinkNotWorking => 'Tautan ini tidak berfungsi';
+
+  @override
+  String get coreInvalidLinkBody => 'Mungkin sudah kedaluwarsa atau dihapus.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -2999,6 +3015,35 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Profil diperbarui';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Akun ini sudah pernah memakai undangan.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Undangan Anda menambah $coinsString koin.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralFriendLimit =>
+      'Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'Koin undangan hanya untuk akun baru.';
+
+  @override
+  String get coreReferralOwnLink => 'Ini tautan undangan Anda sendiri. Kirimkan ke teman.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3410,9 +3455,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Selamat Tahun Baru';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Halaman ini tidak ada';
 
   @override
   String get coreTryAgain => 'Coba lagi';

@@ -1659,6 +1659,12 @@ abstract class AppLocalizations {
   /// **'Home screen'**
   String get accountHomeScreen;
 
+  /// Button that opens the invite link the person copied.
+  ///
+  /// In en, this message translates to:
+  /// **'I have an invite'**
+  String get accountHaveInvite;
+
   /// Invite friends page title.
   ///
   /// In en, this message translates to:
@@ -1670,6 +1676,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not create your invite link.'**
   String get accountInviteLinkCouldNotCreate;
+
+  /// Who an invite counts for and how many invites pay coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Counts for friends who are new to Prism. Up to {perDay} a day and {total} in total.'**
+  String accountInviteLimits(int perDay, int total);
+
+  /// Toast when the clipboard has no Prism link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the invite link first, then tap here again.'**
+  String get accountInvitePasteEmpty;
 
   /// Referral reward headline.
   ///
@@ -5001,12 +5019,6 @@ abstract class AppLocalizations {
   /// **'Something went wrong, please try again!'**
   String get coreGenericSignInError;
 
-  /// No description provided for @coreGoHome.
-  ///
-  /// In en, this message translates to:
-  /// **'Go home'**
-  String get coreGoHome;
-
   /// No description provided for @coreGooglePlayServicesSignInError.
   ///
   /// In en, this message translates to:
@@ -5031,10 +5043,16 @@ abstract class AppLocalizations {
   /// **'Home screen setups are no longer available.'**
   String get coreHomeScreenSetupUnavailable;
 
+  /// Title of the page for a link that leads nowhere.
+  ///
+  /// In en, this message translates to:
+  /// **'This link does not work'**
+  String get coreLinkNotWorking;
+
   /// No description provided for @coreInvalidLinkBody.
   ///
   /// In en, this message translates to:
-  /// **'The link you opened is invalid or no longer available.'**
+  /// **'It may have expired or been removed.'**
   String get coreInvalidLinkBody;
 
   /// Referral link preview title.
@@ -5246,6 +5264,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Profile updated'**
   String get coreProfileUpdated;
+
+  /// Toast when this account already used an invite.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has already used an invite.'**
+  String get coreReferralAlreadyUsed;
+
+  /// Toast after an invite paid coins to the new account.
+  ///
+  /// In en, this message translates to:
+  /// **'Your invite added {coins} coins.'**
+  String coreReferralClaimed(int coins);
+
+  /// Toast when the inviter reached the daily invite limit. The app tries again later.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend reached today\'s invite limit. Open Prism tomorrow to try again.'**
+  String get coreReferralFriendDailyLimit;
+
+  /// Toast when the inviter joined Prism after the invited person.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend joined Prism after you, so this invite adds no coins.'**
+  String get coreReferralFriendJoinedLater;
+
+  /// Toast when the inviter reached the total invite limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend has used all their invites, so this one adds no coins.'**
+  String get coreReferralFriendLimit;
+
+  /// Toast when the account is too old for an invite reward.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite coins are for new accounts only.'**
+  String get coreReferralNewAccountsOnly;
+
+  /// Toast when a person opens their own invite link.
+  ///
+  /// In en, this message translates to:
+  /// **'This is your own invite link. Send it to a friend.'**
+  String get coreReferralOwnLink;
 
   /// Toast after a referral is recorded for a signed-out user.
   ///
@@ -5870,12 +5930,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Happy New Year'**
   String get winterNewYearGreeting;
-
-  /// No description provided for @coreThisPageDoesNotExist.
-  ///
-  /// In en, this message translates to:
-  /// **'This page does not exist'**
-  String get coreThisPageDoesNotExist;
 
   /// No description provided for @coreTryAgain.
   ///

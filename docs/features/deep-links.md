@@ -12,6 +12,7 @@
 - The invite page reads the coin amount from `economyConfig/current`. If the read fails, or the server would not pay that amount, it names no amount.
 - Admin links never grant admin access. The guard rejects unauthorized users.
 - Android restart trap: Android can stop Prism in the background and keep its task in Recents. A later widget, tile or link tap then re-creates the old Activity from its first intent, and sends the new link with `onNewIntent` before the router listens. `LaunchLinkBuffer` keeps these links, and a kept link replaces the old first intent.
+- Play Store links on Prism's web pages carry `referrer=`. Its decoded value is `prism_path=<URL-encoded path and query on prismwalls.com>`, at most 512 bytes. `install_referrer_link.dart` reads it on a fresh Android install, checks it with `DeepLinkParser` and opens it once through the dispatcher. An updated app ignores it. iPhone has no referrer: people tap the link again, or use "I have an invite" on the Invite friends page. Prism reads the clipboard only after that tap.
 
 ## Website and release checks
 

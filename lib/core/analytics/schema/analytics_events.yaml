@@ -456,6 +456,7 @@ enums:
       - app_links
       - push
       - in_app
+      - install_referrer
   - name: widget_kind
     dart_type: WidgetKindValue
     values:

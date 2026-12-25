@@ -54,6 +54,7 @@ import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/router/install_referrer_link.dart';
 import 'package:Prism/core/router/launch_link_buffer.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
@@ -1043,8 +1044,10 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
   }
 
   Future<DeepLink> _routerDeepLinkBuilder(PlatformDeepLink platformDeepLink) async {
-    if (platformDeepLink.initial && !_launchLinks.claimInitialLink(platformDeepLink.uri)) {
-      return DeepLink.defaultPath;
+    if (platformDeepLink.initial) {
+      if (!_launchLinks.claimInitialLink(platformDeepLink.uri)) return DeepLink.defaultPath;
+    } else {
+      _launchLinks.markLinkReceived();
     }
     if (defaultTargetPlatform == TargetPlatform.iOS && _isShareIn(platformDeepLink.uri)) {
       AnalyticsSessionManager.instance.setEntrySource(SessionEntrySourceValue.shareIn);
@@ -1159,13 +1162,31 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       AnalyticsSessionManager.instance.setEntrySource(_entrySourceOf(link));
       unawaited(_deepLinkDispatcher.openUri(link, source: DeepLinkSourceValue.appLinks));
     });
+    unawaited(
+      openInstallReferrerLink(
+        settings: getIt<SettingsLocalDataSource>(),
+        dispatcher: _deepLinkDispatcher,
+        hasLaunchLink: () =>
+            _launchLinks.hasLaunchLink(defaultRouteName: WidgetsBinding.instance.platformDispatcher.defaultRouteName),
+      ),
+    );
     _shortLinkRetry = ShortLinkRetryScheduler(
       onlineChanges: () => getIt<ConnectivityService>().onConnectionChange,
       hasConnection: () => getIt<ConnectivityService>().hasConnection(),
       retry: (String ticket) {
         final request = _shortLinkRetries.remove(ticket);
         if (request == null) return;
-        unawaited(_deepLinkDispatcher.openAction(request.$1, source: request.$2, isRetry: true));
+        unawaited(
+          _deepLinkDispatcher
+              .openAction(request.$1, source: request.$2, isRetry: true)
+              .then(
+                (result) => recordInstallReferrerRetry(
+                  settings: getIt<SettingsLocalDataSource>(),
+                  source: request.$2,
+                  result: result,
+                ),
+              ),
+        );
       },
     );
     NotificationRouteMapper.onMeasuredTap = NotificationSignals.instance.onTap;

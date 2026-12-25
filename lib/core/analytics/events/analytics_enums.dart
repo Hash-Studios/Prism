@@ -453,7 +453,8 @@ enum NotificationPreferenceValue {
 enum DeepLinkSourceValue {
   appLinks,
   push,
-  inApp;
+  inApp,
+  installReferrer;
 
   String get wireValue => _snakeCase(name);
 }

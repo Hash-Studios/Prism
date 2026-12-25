@@ -1225,6 +1225,10 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "मेरे पास निमंत्रण है",
+  "@accountHaveInvite": {
+    "description": "Button that opens the invite link the person copied."
+  },
   "accountInviteFriends": "दोस्तों को आमंत्रित करें",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1232,6 +1236,24 @@
   "accountInviteLinkCouldNotCreate": "आपका आमंत्रण लिंक नहीं बन सका।",
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
+  },
+  "accountInviteLimits": "यह Prism पर नए दोस्तों के लिए है। एक दिन में ज़्यादा से ज़्यादा {perDay} और कुल {total}।",
+  "@accountInviteLimits": {
+    "description": "Who an invite counts for and how many invites pay coins.",
+    "placeholders": {
+      "perDay": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "accountInvitePasteEmpty": "पहले निमंत्रण लिंक कॉपी करें, फिर यहाँ दोबारा टैप करें।",
+  "@accountInvitePasteEmpty": {
+    "description": "Toast when the clipboard has no Prism link."
   },
   "accountInviteRewardHeadline": "{coins} दें, {coins} पाएँ",
   "@accountInviteRewardHeadline": {
@@ -2952,12 +2974,15 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "कुछ गड़बड़ हुई। कृपया फिर से कोशिश करें!",
-  "coreGoHome": "होम पर जाएँ",
   "coreGooglePlayServicesSignInError": "इस डिवाइस पर Google Play services से साइन इन नहीं हो सकता।",
   "coreGoogleSignInNetworkError": "Google से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
   "coreHomeScreen": "होम स्क्रीन",
   "coreHomeScreenSetupUnavailable": "होम स्क्रीन सेटअप अब उपलब्ध नहीं हैं।",
-  "coreInvalidLinkBody": "आपने जो लिंक खोला है, वह अमान्य है या अब उपलब्ध नहीं है।",
+  "coreLinkNotWorking": "यह लिंक काम नहीं कर रहा है",
+  "@coreLinkNotWorking": {
+    "description": "Title of the page for a link that leads nowhere."
+  },
+  "coreInvalidLinkBody": "हो सकता है कि इसकी समय सीमा खत्म हो गई हो या इसे हटा दिया गया हो।",
   "coreInvitedToPrismTitle": "{name} ने आपको Prism पर आमंत्रित किया है",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3024,6 +3049,40 @@
   "corePreviousWallpaperRestored": "पिछला वॉलपेपर बहाल किया गया",
   "coreProfileSaveFailed": "आपकी प्रोफ़ाइल सेव नहीं हो सकी। कृपया फिर कोशिश करें।",
   "coreProfileUpdated": "प्रोफ़ाइल अपडेट की गई",
+  "coreReferralAlreadyUsed": "यह अकाउंट पहले ही एक निमंत्रण इस्तेमाल कर चुका है।",
+  "@coreReferralAlreadyUsed": {
+    "description": "Toast when this account already used an invite."
+  },
+  "coreReferralClaimed": "आपके निमंत्रण से {coins} कॉइन मिले।",
+  "@coreReferralClaimed": {
+    "description": "Toast after an invite paid coins to the new account.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "coreReferralFriendDailyLimit": "आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। फिर से कोशिश करने के लिए कल Prism खोलें।",
+  "@coreReferralFriendDailyLimit": {
+    "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendJoinedLater": "आपके दोस्त आपके बाद Prism से जुड़े, इसलिए इस निमंत्रण से कॉइन नहीं मिलेंगे।",
+  "@coreReferralFriendJoinedLater": {
+    "description": "Toast when the inviter joined Prism after the invited person."
+  },
+  "coreReferralFriendLimit": "आपके दोस्त के सभी निमंत्रण इस्तेमाल हो चुके हैं, इसलिए इससे कॉइन नहीं मिलेंगे।",
+  "@coreReferralFriendLimit": {
+    "description": "Toast when the inviter reached the total invite limit."
+  },
+  "coreReferralNewAccountsOnly": "निमंत्रण के कॉइन सिर्फ़ नए अकाउंट के लिए हैं।",
+  "@coreReferralNewAccountsOnly": {
+    "description": "Toast when the account is too old for an invite reward."
+  },
+  "coreReferralOwnLink": "यह आपका अपना निमंत्रण लिंक है। इसे किसी दोस्त को भेजें।",
+  "@coreReferralOwnLink": {
+    "description": "Toast when a person opens their own invite link."
+  },
   "coreReferralSaved": "रेफ़रल सेव हुआ। +{coins} कॉइन पाने के लिए साइन इन करें।",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3323,7 +3382,6 @@
   "winterAnnouncementTitle": "नया: विंटर थीम ❄️",
   "winterAnnouncementBody": "छुट्टियों के लिए ठंडे नीले रंग और हल्की बर्फ़। यह मुफ़्त है। आज़माने के लिए टैप करें।",
   "winterNewYearGreeting": "नया साल मुबारक",
-  "coreThisPageDoesNotExist": "यह पेज मौजूद नहीं है",
   "coreTryAgain": "फिर कोशिश करें",
   "coreUndo": "वापस लें",
   "coreUp": "{coins} ज़्यादा",
