@@ -101,8 +101,9 @@ export const refreshCollections = onSchedule(
     cpu: "gcf_gen1",
   },
   async () => {
-    const [changed, moods] = await Promise.all([refreshCollectionCovers(), refreshMoods()]);
+    const changed = await refreshCollectionCovers();
     logger.info("refreshCollections: covers refreshed.", {changed});
+    const moods = await refreshMoods();
     logger.info("refreshCollections: moods written.", {moods});
   },
 );

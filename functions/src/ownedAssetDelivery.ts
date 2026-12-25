@@ -892,7 +892,7 @@ export async function sweepR2Tombstones(nowMs = Date.now()): Promise<number> {
   return cleaned;
 }
 export const onR2TombstoneCleanup = onSchedule(
-  {schedule: "every 24 hours", region: REGION, secrets: r2Secrets, cpu: "gcf_gen1"},
+  {schedule: "every 24 hours", region: REGION, secrets: r2Secrets, cpu: "gcf_gen1", timeoutSeconds: 180},
   async () => {
     await sweepR2Tombstones();
   });
