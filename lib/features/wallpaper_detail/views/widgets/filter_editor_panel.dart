@@ -9,7 +9,7 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -26,7 +26,6 @@ class FilterEditorPanel extends StatelessWidget {
     required this.thumbProvider,
     required this.stack,
     required this.adjustments,
-    this.adjustmentsListenable,
     required this.effectsAvailable,
     required this.kernelThumbFilters,
     required this.onClear,
@@ -46,10 +45,9 @@ class FilterEditorPanel extends StatelessWidget {
 
   /// The filters in use, in the order they were picked.
   final List<WallpaperFilter> stack;
-  final WallpaperAdjustments adjustments;
 
-  /// Optional live adjustments source so slider drags rebuild only the row whose value changed.
-  final ValueListenable<WallpaperAdjustments>? adjustmentsListenable;
+  /// A change rebuilds only the slider row whose value moved.
+  final ValueListenable<WallpaperAdjustments> adjustments;
   final bool effectsAvailable;
 
   /// Filters for the effect thumbnails. Filled as tiles are built, so they are not rebuilt on every frame.
@@ -307,7 +305,9 @@ class FilterEditorPanel extends StatelessWidget {
   }
 
   Widget _buildAdjustTab(BuildContext context, ColorScheme cs) {
-    final WallpaperAdjustments a = adjustmentsListenable?.value ?? adjustments;
+    final NumberFormat numberFormat = NumberFormat.decimalPattern(context.l10n.localeName);
+    String localizedNumber(double value) => numberFormat.format(value.round());
+    String signed(double value) => value.round() > 0 ? '+${localizedNumber(value)}' : localizedNumber(value);
     // Every track starts at the same x, and a thumb at either end sits flush with it.
     return SliderTheme(
       data: SliderTheme.of(context).copyWith(trackShape: const _FlushTrackShape()),
@@ -317,16 +317,15 @@ class FilterEditorPanel extends StatelessWidget {
         children: [
           if (!effectsAvailable)
             Text(context.l10n.wallpaperFilterLightnessUnavailable, style: PrismTextStyles.caption(context)),
-          _AdjustSliderRow(
+          _adjustRow(
+            context,
+            cs,
             icon: Icons.blur_on_rounded,
             label: context.l10n.wallpaperFilterBlur,
-            value: a.blur * 100,
-            adjustmentsListenable: adjustmentsListenable,
-            selector: (adj) => adj.blur * 100,
+            valueOf: (a) => a.blur * 100,
             min: 0,
             max: 100,
-            signed: false,
-            suffix: '',
+            text: localizedNumber,
             onChanged: (v) => onAdjust((current) => current.copyWith(blur: v / 100)),
             onChangeEnd: (v) {
               final int bucket = (v.round() ~/ 10) * 10;
@@ -342,56 +341,52 @@ class FilterEditorPanel extends StatelessWidget {
             },
             onReset: () => onAdjust((current) => current.copyWith(blur: 0)),
           ),
-          _AdjustSliderRow(
+          _adjustRow(
+            context,
+            cs,
             icon: Icons.palette_outlined,
             label: context.l10n.wallpaperFilterHue,
-            value: a.hue,
-            adjustmentsListenable: adjustmentsListenable,
-            selector: (adj) => adj.hue,
+            valueOf: (a) => a.hue,
             min: -180,
             max: 180,
-            signed: false,
-            suffix: '°',
+            text: (v) => '${localizedNumber(v)}°',
             onChanged: (v) => onAdjust((current) => current.copyWith(hue: v)),
             onReset: () => onAdjust((current) => current.copyWith(hue: 0)),
           ),
-          _AdjustSliderRow(
+          _adjustRow(
+            context,
+            cs,
             icon: Icons.water_drop_outlined,
             label: context.l10n.wallpaperFilterSaturation,
-            value: a.saturation * 100,
-            adjustmentsListenable: adjustmentsListenable,
-            selector: (adj) => adj.saturation * 100,
+            valueOf: (a) => a.saturation * 100,
             min: -100,
             max: 100,
-            signed: true,
-            suffix: '',
+            text: signed,
             onChanged: (v) => onAdjust((current) => current.copyWith(saturation: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(saturation: 0)),
           ),
-          _AdjustSliderRow(
+          _adjustRow(
+            context,
+            cs,
             icon: Icons.light_mode_outlined,
             label: context.l10n.wallpaperFilterLightness,
-            value: a.lightness * 100,
-            adjustmentsListenable: adjustmentsListenable,
-            selector: (adj) => adj.lightness * 100,
+            valueOf: (a) => a.lightness * 100,
             min: -100,
             max: 100,
-            signed: true,
-            suffix: '',
+            text: signed,
             enabled: effectsAvailable,
             onChanged: (v) => onAdjust((current) => current.copyWith(lightness: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(lightness: 0)),
           ),
-          _AdjustSliderRow(
+          _adjustRow(
+            context,
+            cs,
             icon: Icons.brightness_6_outlined,
             label: context.l10n.wallpaperFilterBrightness,
-            value: a.brightness * 100,
-            adjustmentsListenable: adjustmentsListenable,
-            selector: (adj) => adj.brightness * 100,
+            valueOf: (a) => a.brightness * 100,
             min: -100,
             max: 100,
-            signed: true,
-            suffix: '',
+            text: signed,
             onChanged: (v) => onAdjust((current) => current.copyWith(brightness: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(brightness: 0)),
           ),
@@ -399,111 +394,34 @@ class FilterEditorPanel extends StatelessWidget {
       ),
     );
   }
-}
 
-class _AdjustSliderRow extends StatefulWidget {
-  const _AdjustSliderRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.adjustmentsListenable,
-    required this.selector,
-    required this.min,
-    required this.max,
-    required this.signed,
-    required this.suffix,
-    this.enabled = true,
-    required this.onChanged,
-    this.onChangeEnd,
-    required this.onReset,
-  });
-
-  final IconData icon;
-  final String label;
-  final double value;
-  final ValueListenable<WallpaperAdjustments>? adjustmentsListenable;
-  final double Function(WallpaperAdjustments) selector;
-  final double min;
-  final double max;
-  final bool signed;
-  final String suffix;
-  final bool enabled;
-  final ValueChanged<double> onChanged;
-  final ValueChanged<double>? onChangeEnd;
-  final VoidCallback onReset;
-
-  @override
-  State<_AdjustSliderRow> createState() => _AdjustSliderRowState();
-}
-
-class _AdjustSliderRowState extends State<_AdjustSliderRow> {
-  late double _value;
-  NumberFormat? _numberFormat;
-  String? _localeName;
-
-  double _currentValue() =>
-      widget.adjustmentsListenable != null ? widget.selector(widget.adjustmentsListenable!.value) : widget.value;
-
-  @override
-  void initState() {
-    super.initState();
-    _value = _currentValue();
-    widget.adjustmentsListenable?.addListener(_onAdjustmentsChanged);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final String localeName = context.l10n.localeName;
-    if (_localeName != localeName) {
-      _localeName = localeName;
-      _numberFormat = NumberFormat.decimalPattern(localeName);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _AdjustSliderRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.adjustmentsListenable != widget.adjustmentsListenable) {
-      oldWidget.adjustmentsListenable?.removeListener(_onAdjustmentsChanged);
-      widget.adjustmentsListenable?.addListener(_onAdjustmentsChanged);
-    }
-    _value = _currentValue();
-  }
-
-  void _onAdjustmentsChanged() {
-    final double next = _currentValue();
-    if (next == _value) return;
-    setState(() => _value = next);
-  }
-
-  @override
-  void dispose() {
-    widget.adjustmentsListenable?.removeListener(_onAdjustmentsChanged);
-    super.dispose();
-  }
-
-  String _formatNumber(double value) =>
-      (_numberFormat ??= NumberFormat.decimalPattern(context.l10n.localeName)).format(value.round());
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final String formatted = _formatNumber(_value);
-    final String text = widget.signed && _value.round() > 0 ? '+$formatted' : '$formatted${widget.suffix}';
-    return Row(
+  Widget _adjustRow(
+    BuildContext context,
+    ColorScheme cs, {
+    required IconData icon,
+    required String label,
+    required double Function(WallpaperAdjustments) valueOf,
+    required double min,
+    required double max,
+    required String Function(double) text,
+    bool enabled = true,
+    required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
+    required VoidCallback onReset,
+  }) {
+    Widget row(double value) => Row(
       children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onDoubleTap: widget.onReset,
+          onDoubleTap: onReset,
           child: Row(
             children: [
-              Icon(widget.icon, size: 24, color: cs.onSurface),
+              Icon(icon, size: 24, color: cs.onSurface),
               SizedBox(
                 width: 84,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(start: PrismSpace.xs),
-                  child: Text(widget.label, style: PrismTextStyles.rowTitle(context)),
+                  child: Text(label, style: PrismTextStyles.rowTitle(context)),
                 ),
               ),
             ],
@@ -511,16 +429,16 @@ class _AdjustSliderRowState extends State<_AdjustSliderRow> {
         ),
         Expanded(
           child: Semantics(
-            label: widget.label,
+            label: label,
             child: PrismSlider(
-              value: _value.clamp(widget.min, widget.max),
-              min: widget.min,
-              max: widget.max,
-              semanticFormatterCallback: _formatNumber,
-              onChanged: widget.enabled ? widget.onChanged : null,
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              semanticFormatterCallback: (v) => NumberFormat.decimalPattern(context.l10n.localeName).format(v.round()),
+              onChanged: enabled ? onChanged : null,
               onChangeEnd: (v) {
                 PrismHaptics.selection();
-                widget.onChangeEnd?.call(v);
+                onChangeEnd?.call(v);
               },
             ),
           ),
@@ -528,12 +446,24 @@ class _AdjustSliderRowState extends State<_AdjustSliderRow> {
         SizedBox(
           width: 44,
           child: Text(
-            text,
+            text(value),
             textAlign: TextAlign.end,
             style: PrismTextStyles.body(context).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ),
       ],
+    );
+
+    double? shown;
+    Widget? current;
+    return ValueListenableBuilder<WallpaperAdjustments>(
+      valueListenable: adjustments,
+      builder: (_, adjustments, _) {
+        final double value = valueOf(adjustments);
+        if (value != shown) current = row(shown = value);
+        // The same widget again makes Flutter skip the row.
+        return current!;
+      },
     );
   }
 }

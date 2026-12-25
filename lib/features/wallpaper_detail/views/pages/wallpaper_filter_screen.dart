@@ -81,7 +81,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   final List<File> _sharedFiles = <File>[];
   final Set<String> _ownedExportDirectories = <String>{};
   final List<WallpaperFilter> _stack = <WallpaperFilter>[];
-  ValueNotifier<WallpaperAdjustments> _adjustments = ValueNotifier<WallpaperAdjustments>(WallpaperAdjustments.none);
+
+  /// The preview and the slider rows listen to this, so a drag step does not rebuild the screen.
+  final ValueNotifier<WallpaperAdjustments> _adjustments = ValueNotifier(WallpaperAdjustments.none);
   final Map<KernelEffect, ui.ImageFilter> _kernelThumbFilters = <KernelEffect, ui.ImageFilter>{};
   final Set<int> _sourceDecodeWidths = <int>{};
   ImageProvider get _thumbProvider => ResizeImage(FileImage(File(widget.filePath)), width: 160);
@@ -162,11 +164,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       _previewLoaded = false;
       _previewPixelsPerSourcePixel = null;
       _stack.clear();
-      if (!_adjustments.value.isNone) {
-        final ValueNotifier<WallpaperAdjustments> previous = _adjustments;
-        _adjustments = ValueNotifier<WallpaperAdjustments>(WallpaperAdjustments.none);
-        WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
-      }
+      _adjustments.value = WallpaperAdjustments.none;
       _comparing = false;
     });
     unawaited(_readImageSize());
@@ -243,30 +241,17 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
 
   void _reset() {
     _resetCrop();
-    if (!_adjustments.value.isNone) {
+    setState(() {
+      _stack.clear();
       _adjustments.value = WallpaperAdjustments.none;
-    }
-    setState(_stack.clear);
+    });
   }
 
-  static bool _sameAdjustments(WallpaperAdjustments a, WallpaperAdjustments b) =>
-      a.blur == b.blur &&
-      a.hue == b.hue &&
-      a.saturation == b.saturation &&
-      a.lightness == b.lightness &&
-      a.brightness == b.brightness;
-
-  void _applyAdjustment(WallpaperAdjustments Function(WallpaperAdjustments) update) {
-    if (!mounted) return;
-    final WallpaperAdjustments previous = _adjustments.value;
-    final WallpaperAdjustments next = update(previous);
-    if (_sameAdjustments(previous, next)) return;
-    final bool wasFiltered = _isFiltered;
-    final bool wasEdited = _isEdited;
-    _adjustments.value = next;
-    if (_isFiltered != wasFiltered || _isEdited != wasEdited) {
-      setState(() {});
-    }
+  void _adjust(WallpaperAdjustments Function(WallpaperAdjustments) update) {
+    final bool wasNone = _adjustments.value.isNone;
+    _adjustments.value = update(_adjustments.value);
+    // The Reset button and the compare hint change only here.
+    if (_adjustments.value.isNone != wasNone) setState(() {});
   }
 
   void _resetCrop() {
@@ -946,13 +931,12 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                       controller: _tabs,
                       thumbProvider: _thumbProvider,
                       stack: _stack,
-                      adjustments: _adjustments.value,
-                      adjustmentsListenable: _adjustments,
+                      adjustments: _adjustments,
                       effectsAvailable: _effectsAvailable,
                       kernelThumbFilters: _kernelThumbFilters,
                       onClear: () => setState(_stack.clear),
                       onToggle: _toggleFilter,
-                      onAdjust: _applyAdjustment,
+                      onAdjust: _adjust,
                       crop: _crop,
                       onCropPreset: _pickCropPreset,
                       onRotate: _rotateCrop,
@@ -1042,24 +1026,28 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     );
   }
 
+  /// [image] with the filters and adjustments on it, or alone when [shortSide] is 0.
+  Widget _filtered(Widget image, double shortSide) => ValueListenableBuilder<WallpaperAdjustments>(
+    valueListenable: _adjustments,
+    child: image,
+    builder: (_, adjustments, child) {
+      final ui.ImageFilter? filter = shortSide > 0 ? buildEditFilter(_stack, adjustments, shortSide) : null;
+      return filter == null ? child! : ImageFiltered(imageFilter: filter, child: child);
+    },
+  );
+
   Widget _buildCropFrame(CropSpec crop, double dpr) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final double scale = CropFrameView.fitScale(crop, constraints.biggest);
         _notePreviewScale(scale * dpr);
-        Widget image = _sourceImage(crop, crop.sourceWidth * scale * dpr);
+        final Widget image = _sourceImage(crop, crop.sourceWidth * scale * dpr);
         final double shortSide = math.min(crop.viewWidth, crop.viewHeight) * scale;
-        if (shortSide > 0) {
-          image = ValueListenableBuilder<WallpaperAdjustments>(
-            valueListenable: _adjustments,
-            child: image,
-            builder: (context, adjustments, child) {
-              final ui.ImageFilter? filter = buildEditFilter(_stack, adjustments, shortSide);
-              return filter == null ? child! : ImageFiltered(imageFilter: filter, child: child);
-            },
-          );
-        }
-        return CropFrameView(spec: crop, image: image, onChanged: (next) => setState(() => _crop = next));
+        return CropFrameView(
+          spec: crop,
+          image: _filtered(image, shortSide),
+          onChanged: (next) => setState(() => _crop = next),
+        );
       },
     );
   }
@@ -1075,7 +1063,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
               final double scale = constraints.maxWidth / crop.outputWidth;
               _notePreviewScale(scale * dpr);
               final double shortSide = constraints.biggest.shortestSide;
-              Widget image = ClipRect(
+              final Widget image = ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topLeft,
                   minWidth: 0,
@@ -1095,16 +1083,6 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                   ),
                 ),
               );
-              if (!_comparing) {
-                image = ValueListenableBuilder<WallpaperAdjustments>(
-                  valueListenable: _adjustments,
-                  child: image,
-                  builder: (context, adjustments, child) {
-                    final ui.ImageFilter? filter = buildEditFilter(_stack, adjustments, shortSide);
-                    return filter == null ? child! : ImageFiltered(imageFilter: filter, child: child);
-                  },
-                );
-              }
               return GestureDetector(
                 onLongPressStart: (_) => setState(() => _comparing = true),
                 onLongPressEnd: (_) => setState(() => _comparing = false),
@@ -1113,7 +1091,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      image,
+                      _filtered(image, _comparing ? 0 : shortSide),
                       if (_comparing)
                         PositionedDirectional(
                           start: PrismSpace.sm,

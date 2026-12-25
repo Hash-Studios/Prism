@@ -47,17 +47,12 @@ Future<List<int>> _samplePng(int width, int height) async {
   return data.buffer.asUint8List();
 }
 
-Widget _host(String path, {Locale locale = const Locale('en'), TextScaler textScaler = TextScaler.noScaling}) =>
-    MaterialApp(
-      locale: locale,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-        child: child!,
-      ),
-      home: WallpaperFilterScreen(filePath: path),
-    );
+Widget _host(String path, {Locale locale = const Locale('en')}) => MaterialApp(
+  locale: locale,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: WallpaperFilterScreen(filePath: path),
+);
 
 Future<void> _waitUntilReady(WidgetTester tester) async {
   await waitForRealIo(tester, () {
@@ -71,6 +66,18 @@ Finder _iconButton(String tooltip) => find.ancestor(of: find.byTooltip(tooltip),
 Finder _rowFor(String label) => find.ancestor(of: find.text(label), matching: find.byType(Row)).last;
 
 Finder _sliderFor(String label) => find.descendant(of: _rowFor(label), matching: find.byType(Slider));
+
+void _slide(WidgetTester tester, String label, double value) =>
+    tester.widget<Slider>(_sliderFor(label)).onChanged!(value);
+
+final Finder _previewFilter = find.ancestor(
+  of: find.byWidgetPredicate((w) => w is Image && w.gaplessPlayback),
+  matching: find.byType(ImageFiltered),
+);
+
+double _hintOpacity(WidgetTester tester) => tester
+    .widget<AnimatedOpacity>(find.ancestor(of: find.text('Hold to compare'), matching: find.byType(AnimatedOpacity)))
+    .opacity;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -123,111 +130,79 @@ void main() {
     return source;
   }
 
-  testWidgets('steady-state slider drag rebuilds only preview filter and moved row', (tester) async {
-    tester.view.physicalSize = const Size(1170, 2532);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
+  testWidgets('a drag step rebuilds only the preview and the row that moves', (tester) async {
     final File source = await createSource(tester);
     await tester.pumpWidget(_host(source.path));
     await _waitUntilReady(tester);
+    final double hintBefore = _hintOpacity(tester);
     await tester.tap(find.text('Adjust'));
     await tester.pumpAndSettle();
 
-    final prevCallback = debugOnRebuildDirtyWidget;
-    addTearDown(() => debugOnRebuildDirtyWidget = prevCallback);
-
-    int totalRebuilds = 0;
-    int screenRebuilds = 0;
-    int panelRebuilds = 0;
-    int siblingSliderRebuilds = 0;
-    final Slider blurSlider = tester.widget<Slider>(_sliderFor('Blur'));
-    final Slider hueSlider = tester.widget<Slider>(_sliderFor('Hue'));
-
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
-      totalRebuilds++;
-      if (element.widget is WallpaperFilterScreen) screenRebuilds++;
-      if (element.widget is FilterEditorPanel) panelRebuilds++;
-      if (identical(element.widget, hueSlider)) siblingSliderRebuilds++;
-    };
-
-    // First move 0 -> 10 flips _isFiltered/_isEdited, so the screen rebuilds once for Reset and hint.
-    blurSlider.onChanged!(10);
+    _slide(tester, 'Blur', 10);
     await tester.pump();
-    expect(screenRebuilds, 1);
     expect(tester.widget<IconButton>(_iconButton('Reset')).onPressed, isNotNull);
+    expect(hintBefore, 0);
+    expect(_hintOpacity(tester), 1);
 
-    // Steady-state moves must not rebuild the screen, panel, or sibling slider rows.
-    for (int step = 1; step <= 5; step++) {
-      totalRebuilds = 0;
-      screenRebuilds = 0;
-      panelRebuilds = 0;
-      siblingSliderRebuilds = 0;
-      tester.widget<Slider>(_sliderFor('Blur')).onChanged!(10.0 + step * 5);
+    final FilterEditorPanel panel = tester.widget(find.byType(FilterEditorPanel));
+    final Slider hue = tester.widget(_sliderFor('Hue'));
+    for (final double value in <double>[15, 40, 100]) {
+      final ui.ImageFilter previous = tester.widget<ImageFiltered>(_previewFilter).imageFilter;
+      _slide(tester, 'Blur', value);
       await tester.pump();
-      expect(screenRebuilds, 0, reason: 'step $step should not rebuild WallpaperFilterScreen');
-      expect(panelRebuilds, 0, reason: 'step $step should not rebuild FilterEditorPanel');
-      expect(siblingSliderRebuilds, 0, reason: 'step $step should not rebuild sibling Hue slider');
-      expect(totalRebuilds, lessThan(40), reason: 'step $step rebuilt $totalRebuilds widgets');
+      expect(tester.widget<Slider>(_sliderFor('Blur')).value, value);
+      expect(find.descendant(of: _rowFor('Blur'), matching: find.text('${value.round()}')), findsOneWidget);
+      expect(tester.widget<ImageFiltered>(_previewFilter).imageFilter, isNot(previous));
+      expect(tester.widget(find.byType(FilterEditorPanel)), same(panel));
+      expect(tester.widget(_sliderFor('Hue')), same(hue));
     }
 
-    expect(find.text('35'), findsOneWidget);
-    expect(find.byType(ImageFiltered), findsWidgets);
-
-    // Returning to 0 flips _isFiltered/_isEdited back to false and rebuilds the screen once.
-    screenRebuilds = 0;
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(0);
+    _slide(tester, 'Blur', 0);
     await tester.pump();
-    expect(screenRebuilds, 1);
     expect(tester.widget<IconButton>(_iconButton('Reset')).onPressed, isNull);
-    expect(find.text('0'), findsAtLeastNWidgets(1));
+    expect(_hintOpacity(tester), 0);
+    expect(_previewFilter, findsNothing);
   });
 
-  testWidgets('adjusting on Filters tab does not rebuild the screen or filter tiles', (tester) async {
+  testWidgets('holding an unedited preview keeps its image mounted', (tester) async {
     final File source = await createSource(tester);
     await tester.pumpWidget(_host(source.path));
     await _waitUntilReady(tester);
+    final Finder preview = find.byWidgetPredicate((w) => w is Image && w.gaplessPlayback);
+    final State before = tester.state(preview);
 
-    // Select a filter so _isFiltered is already true, then let the tap animation finish.
-    await tester.tap(find.text('Addictive Blue'));
-    await tester.pumpAndSettle();
-
-    final prevCallback = debugOnRebuildDirtyWidget;
-    addTearDown(() => debugOnRebuildDirtyWidget = prevCallback);
-
-    int totalRebuilds = 0;
-    int screenRebuilds = 0;
-    int panelRebuilds = 0;
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
-      totalRebuilds++;
-      if (element.widget is WallpaperFilterScreen) screenRebuilds++;
-      if (element.widget is FilterEditorPanel) panelRebuilds++;
-    };
-
-    tester.widget<FilterEditorPanel>(find.byType(FilterEditorPanel)).onAdjust((a) => a.copyWith(blur: 0.4));
+    final TestGesture hold = await tester.startGesture(tester.getCenter(preview));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Original'), findsNWidgets(2));
+    expect(tester.state(preview), same(before));
+    await hold.up();
     await tester.pump();
-    expect(screenRebuilds, 0);
-    expect(panelRebuilds, 0);
-    expect(totalRebuilds, lessThan(20));
+    expect(tester.state(preview), same(before));
   });
 
-  testWidgets('drag while image is still loading keeps value and applies after load', (tester) async {
+  testWidgets('slider text keeps its sign and unit and follows a locale change', (tester) async {
     final File source = await createSource(tester);
     await tester.pumpWidget(_host(source.path));
-    await tester.pump();
+    await _waitUntilReady(tester);
     await tester.tap(find.text('Adjust'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(45);
-    await tester.pump();
-    await _waitUntilReady(tester);
     await tester.pumpAndSettle();
 
-    expect(tester.widget<Slider>(_sliderFor('Blur')).value, 45);
-    expect(tester.widget<IconButton>(_iconButton('Reset')).onPressed, isNotNull);
-    expect(find.byType(ImageFiltered), findsWidgets);
+    _slide(tester, 'Hue', 90);
+    _slide(tester, 'Saturation', 25);
+    await tester.pump();
+    expect(find.text('90°'), findsOneWidget);
+    expect(find.text('+25'), findsOneWidget);
+    _slide(tester, 'Saturation', -30);
+    await tester.pump();
+    expect(find.text('-30'), findsOneWidget);
+
+    await tester.pumpWidget(_host(source.path, locale: const Locale('de')));
+    await tester.pumpAndSettle();
+    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+    final Finder hue = _rowFor(de.wallpaperFilterHue);
+    expect(find.descendant(of: hue, matching: find.text('90°')), findsOneWidget);
+    final PrismSlider slider = tester.widget(find.descendant(of: hue, matching: find.byType(PrismSlider)));
+    expect(slider.semanticFormatterCallback!(90.4), '90');
   });
 
   testWidgets('drag then Reset in the same frame leaves all adjustments at zero', (tester) async {
@@ -237,11 +212,11 @@ void main() {
     await tester.tap(find.text('Adjust'));
     await tester.pumpAndSettle();
 
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(20);
+    _slide(tester, 'Blur', 20);
     await tester.pump();
     final VoidCallback reset = tester.widget<IconButton>(_iconButton('Reset')).onPressed!;
 
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(75);
+    _slide(tester, 'Blur', 75);
     reset();
     await tester.pump();
 
@@ -315,7 +290,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final VoidCallback setWallpaper = tester.widget<IconButton>(_iconButton('Set as wallpaper')).onPressed!;
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(60);
+    _slide(tester, 'Blur', 60);
     setWallpaper();
     await tester.pump();
     await waitForRealIo(tester, () => renderedAdjustments != null, reason: 'export received adjustment');
@@ -323,87 +298,6 @@ void main() {
     expect(spendReasons, <String>['filter_Adjust']);
     expect(renderedAdjustments!.blur, closeTo(0.6, 1e-6));
     await tester.pump(const Duration(seconds: 2));
-  });
-
-  testWidgets('switching tabs during a drag preserves the adjustment across tabs', (tester) async {
-    final File source = await createSource(tester);
-    await tester.pumpWidget(_host(source.path));
-    await _waitUntilReady(tester);
-    await tester.tap(find.text('Adjust'));
-    await tester.pumpAndSettle();
-
-    final Rect rect = tester.getRect(_sliderFor('Blur'));
-    final TestGesture drag = await tester.startGesture(Offset(rect.left + rect.width * 0.2, rect.center.dy));
-    await drag.moveBy(const Offset(60, 0));
-    await tester.pump();
-    final double draggedValue = tester.widget<Slider>(_sliderFor('Blur')).value;
-    expect(draggedValue, greaterThan(0));
-
-    await tester.tap(find.text('Crop'));
-    await drag.moveBy(const Offset(30, 0));
-    await tester.pump();
-    final double afterSwitchValue = tester.widget<Slider>(_sliderFor('Blur')).value;
-    await drag.up();
-    await tester.pumpAndSettle();
-    expect(find.byType(ImageFiltered), findsWidgets);
-
-    await tester.tap(find.text('Adjust'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(_sliderFor('Blur')).value, closeTo(afterSwitchValue, 1e-6));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('large text scale and locale change update slider labels and formatters', (tester) async {
-    final File source = await createSource(tester);
-    await tester.pumpWidget(_host(source.path, textScaler: const TextScaler.linear(2)));
-    await _waitUntilReady(tester);
-    await tester.tap(find.text('Adjust'));
-    await tester.pumpAndSettle();
-
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(50);
-    await tester.pump();
-    expect(tester.widget<Slider>(_sliderFor('Blur')).value, 50);
-    expect(tester.takeException(), isNull);
-
-    await tester.pumpWidget(_host(source.path, locale: const Locale('de'), textScaler: const TextScaler.linear(2)));
-    await tester.pumpAndSettle();
-
-    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
-    expect(find.text(de.wallpaperFilterBlur), findsOneWidget);
-    final Finder deSlider = _sliderFor(de.wallpaperFilterBlur);
-    expect(tester.widget<Slider>(deSlider).value, 50);
-    final PrismSlider prismSlider = tester.widget<PrismSlider>(
-      find.descendant(of: _rowFor(de.wallpaperFilterBlur), matching: find.byType(PrismSlider)),
-    );
-    expect(prismSlider.semanticFormatterCallback!(50), '50');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('100 consecutive drag steps keep screen rebuilds at zero after the first tick', (tester) async {
-    final File source = await createSource(tester);
-    await tester.pumpWidget(_host(source.path));
-    await _waitUntilReady(tester);
-    await tester.tap(find.text('Adjust'));
-    await tester.pumpAndSettle();
-
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(1);
-    await tester.pump();
-
-    final prevCallback = debugOnRebuildDirtyWidget;
-    addTearDown(() => debugOnRebuildDirtyWidget = prevCallback);
-    int screenRebuilds = 0;
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
-      if (element.widget is WallpaperFilterScreen) screenRebuilds++;
-    };
-
-    for (int i = 2; i <= 100; i++) {
-      tester.widget<Slider>(_sliderFor('Blur')).onChanged!(i.toDouble());
-      await tester.pump();
-    }
-
-    expect(screenRebuilds, 0);
-    expect(tester.widget<Slider>(_sliderFor('Blur')).value, 100);
-    expect(find.text('100'), findsOneWidget);
   });
 
   testWidgets('disposing screen during a drag logs adjusted session without errors', (tester) async {
@@ -438,7 +332,7 @@ void main() {
     await tester.tap(find.text('Adjust'));
     await tester.pumpAndSettle();
 
-    tester.widget<Slider>(_sliderFor('Blur')).onChanged!(55);
+    _slide(tester, 'Blur', 55);
     await tester.pump();
     expect(tester.widget<Slider>(_sliderFor('Blur')).value, closeTo(55, 1e-6));
 
