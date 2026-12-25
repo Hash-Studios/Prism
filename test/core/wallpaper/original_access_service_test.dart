@@ -606,6 +606,63 @@ void main() {
     await expectLater(balance(), throwsStateError, reason: 'the account changed while the balance was read');
   });
 
+  test('a balance that changes while the debt is read wins over the read', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true;
+    addTearDown(() async {
+      CoinsService.instance.balanceNotifier.value = 0;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await getIt.reset();
+    });
+    int? read = -20;
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      readCoins: (_) async {
+        CoinsService.instance.applyServerBalance(80, ownerId: 'alice');
+        return read;
+      },
+      call: (input) async {
+        final grant = {
+          'url': 'https://signed.example/original',
+          'expiresAt': now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        };
+        return {
+          'status': input['mode'] == 'quote' ? 'quoted' : 'granted',
+          'requiredCoins': 10,
+          'currentBalance': 0,
+          'chargedCoins': 0,
+          if (input.containsKey('assets'))
+            'grants': [
+              for (final id in ['home', 'lock']) {'assetId': id, ...grant},
+            ]
+          else
+            ...grant,
+        };
+      },
+    );
+    void owe() => CoinsService.instance.applyServerBalance(-20, ownerId: 'alice');
+
+    for (read in <int?>[-20, null]) {
+      owe();
+      expect((await service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set)).currentBalance, 80);
+      owe();
+      await service.resolve(
+        url: '',
+        wallpaperId: 'wall',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+        maxCoins: 0,
+      );
+      expect(CoinsService.instance.balanceNotifier.value, 80);
+      owe();
+      await service.resolvePair(['home', 'lock'], maxCoins: 0);
+      expect(CoinsService.instance.balanceNotifier.value, 80);
+    }
+  });
+
   test('a debt that cannot be confirmed is not used', () async {
     addTearDown(() => CoinsService.instance.balanceNotifier.value = 0);
     CoinsService.instance.balanceNotifier.value = -20;

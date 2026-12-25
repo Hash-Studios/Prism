@@ -25,6 +25,7 @@ import 'package:Prism/features/navigation/views/widgets/offline_banner.dart';
 import 'package:Prism/features/navigation/views/widgets/personalized_feed_settings_bottom_sheet.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/features/personalized_feed/views/pages/personalized_feed_screen.dart';
+import 'package:Prism/features/quests/views/quest_destination.dart';
 import 'package:Prism/features/theme_mode/data/seasonal_announcement.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/theme_mode/views/widgets/diwali_decor.dart';
@@ -231,7 +232,10 @@ class _HomeTabPageState extends State<HomeTabPage> {
     final int? tabIndex = quickActionTabIndex(shortcutType);
     if (tabIndex == null) return;
     // The shortcut is labelled For you, so it opens that tab, not the remembered one.
-    if (tabIndex == _homeTabIndex) unawaited(getIt<LayoutPrefsStore>().setFeedTab(HomeFeedChip.forYou));
+    if (tabIndex == _homeTabIndex) {
+      cancelTrendingRequest();
+      unawaited(getIt<LayoutPrefsStore>().setFeedTab(HomeFeedChip.forYou));
+    }
     context.router.root.popUntilRouteWithName(DashboardRoute.name);
     context.tabsRouter.setActiveIndex(tabIndex);
   }

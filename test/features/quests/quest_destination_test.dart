@@ -5,6 +5,8 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart';
+import 'package:Prism/core/router/deep_link_catalog_resolver.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
@@ -362,7 +364,7 @@ void main() {
     expect(events, isEmpty);
   });
 
-  testWidgets('a modal dialog over Home blocks trending quest reporting', (tester) async {
+  testWidgets('trending waits for a sheet over Home to close, and stops when the user leaves Home', (tester) async {
     final CoinsTestBackend backend = CoinsTestBackend();
     await backend.install();
     addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
@@ -381,6 +383,59 @@ void main() {
     for (int i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
+    // Times out if the wait keeps drawing frames.
+    await tester.pumpAndSettle();
+    expect(events, isEmpty);
+
+    router.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(events.where((e) => e == 'view_trending'), hasLength(1));
+
+    events.clear();
+    router.navigate(const DashboardRoute(children: <PageRouteInfo>[RewardsTabRoute()]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.economyQuestTrending));
+    showDialog<void>(
+      context: router.navigatorKey.currentContext!,
+      builder: (_) => const AlertDialog(content: Text('Blocking dialog')),
+    );
+    await tester.pumpAndSettle();
+    router.navigatorKey.currentState!.pop();
+    router.navigate(const DashboardRoute(children: <PageRouteInfo>[SearchTabRoute()]));
+    await tester.pumpAndSettle();
+    router.navigate(const DashboardRoute(children: <PageRouteInfo>[HomeTabRoute()]));
+    await tester.pumpAndSettle();
+    expect(events, isEmpty);
+  });
+
+  testWidgets('a link that names a feed tab beats a trending tap that still waits under a sheet', (tester) async {
+    final CoinsTestBackend backend = CoinsTestBackend();
+    await backend.install();
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final List<String?> events = <String?>[];
+    backend.onCall = (name, payload) async {
+      if (name == 'progressQuest') events.add(payload['event'] as String?);
+      return <String, Object>{'success': true};
+    };
+    final LayoutPrefsStore prefs = LayoutPrefsStore(
+      SettingsLocalDataSource(InMemoryLocalStore()),
+      CoinsTestFirestore(),
+    );
+    getIt.registerSingleton<LayoutPrefsStore>(prefs);
+
+    final _Router router = await pumpRewards(tester, <QuestItem>[questItem('trending_view', QuestEvent.viewTrending)]);
+    await tester.tap(find.text(l10n.economyQuestTrending));
+    showDialog<void>(
+      context: router.navigatorKey.currentContext!,
+      builder: (_) => const AlertDialog(content: Text('Blocking dialog')),
+    );
+    await tester.pumpAndSettle();
+    const String link = '/dashboard/home?feed=forYou';
+    await routeForPageLink(const PageLinkIntent(path: link, rawUri: link));
+    router.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text(HomeTabRoute.name), findsOneWidget);
+    expect(prefs.value.feedTab, HomeFeedChip.forYou);
     expect(events, isEmpty);
   });
 

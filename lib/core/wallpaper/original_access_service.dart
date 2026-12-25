@@ -172,7 +172,8 @@ class OriginalAccessService {
   /// balance, so the price sheet asks for enough coins and a paid debt does not stay.
   Future<int> _confirmedBalance(num reported, String owner) async {
     if (_owner() != owner) throw StateError('Original access unavailable');
-    if (reported != 0 || CoinsService.instance.balanceNotifier.value >= 0) return reported.toInt();
+    final int debt = CoinsService.instance.balanceNotifier.value;
+    if (reported != 0 || debt >= 0) return reported.toInt();
     int? coins;
     try {
       coins = await _readCoins(owner);
@@ -180,7 +181,9 @@ class OriginalAccessService {
       logger.w('Could not confirm the coin balance', error: error, stackTrace: stackTrace);
     }
     if (_owner() != owner) throw StateError('Original access unavailable');
-    return coins ?? 0;
+    // An award or refund that finished during the read is newer than the read.
+    final int latest = CoinsService.instance.balanceNotifier.value;
+    return latest != debt ? latest : coins ?? 0;
   }
 
   static Future<int?> _fetchCoins(String userId) => firestoreClient.getFromServer<int?>(
