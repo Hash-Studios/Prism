@@ -714,23 +714,160 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  testWidgets('a streak-only wall whose original is on the phone keeps Set and Download', (tester) async {
+  for (final bool onPhone in <bool>[true, false]) {
+    testWidgets(
+      'a streak-only wall whose saved original is ${onPhone ? 'on the phone keeps' : 'deleted loses'} Set and Download',
+      (tester) async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'test-user'
+          ..loggedIn = true;
+        addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+        final String saved = offlineAssets.createImageSync('prism-1.jpg').path;
+        if (!onPhone) File(saved).deleteSync();
+        const BasicMessageChannel<Object?> downloads = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.Prism.PrismMediaHostApi.listDownloads',
+          PrismMediaHostApi.pigeonChannelCodec,
+        );
+        tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+          downloads,
+          (_) async => <Object?>[
+            DownloadItemsResult(success: true, items: <String>[saved]),
+          ],
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloads, null));
+        await downloaded.remember(
+          link: 'prism-1.jpg',
+          id: 'prism-1',
+          source: WallpaperSource.prism,
+          ownerId: 'test-user',
+        );
+        await pumpDetail(
+          tester,
+          const WallpaperDetailLoaded(
+            recommendations: RecommendationState.exhausted(),
+            entity: _streakWall,
+            paletteLoading: false,
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(SetWallpaperButton), onPhone ? findsOneWidget : findsNothing);
+        expect(find.byType(DownloadButton), onPhone ? findsOneWidget : findsNothing);
+        expect(find.text("Streak exclusive. You can't save or set this one."), onPhone ? findsNothing : findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets('the row under a remixable wall does not jump on a 320 wide Android screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final _MockUserBlockRepository blocks = _MockUserBlockRepository();
+    when(() => blocks.watchBlockedCreators()).thenAnswer((_) => const Stream<BlockedCreators>.empty());
+    when(() => blocks.loadBlockedCreators()).thenAnswer((_) async => KnownBlockedCreators(const <String>{}));
+    when(() => blocks.blockedCreators).thenAnswer((_) => KnownBlockedCreators(const <String>{}));
+    const PrismWallpaper wall = PrismWallpaper(
+      core: WallpaperCore(
+        id: 'ai-wall',
+        source: WallpaperSource.prism,
+        fullUrl: 'https://img.test/full.jpg',
+        thumbnailUrl: 'https://img.test/thumb.jpg',
+        authorName: 'Ana',
+        authorUid: 'creator-uid',
+      ),
+      review: true,
+      firestoreDocumentId: 'ai-wall-doc',
+      aiSource: WallAiSource(prompt: 'a koi pond'),
+    );
+    const FeedItemEntity entity = FeedItemEntity.prism(id: 'ai-wall', wallpaper: wall);
+    getIt.registerSingleton<WallRemixRepository>(_RemixScreenRepository(blocks, wall, const <PrismWallpaper>[]));
+    getIt.registerFactory<RemixesCubit>(() => RemixesCubit(getIt<WallRemixRepository>()));
+    getIt.registerFactory<RemixCreditCubit>(() => RemixCreditCubit(getIt<WallRemixRepository>()));
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>();
+    addTearDown(states.close);
+    final _MockWallpaperDetailBloc bloc = _MockWallpaperDetailBloc();
+    whenListen(bloc, states.stream, initialState: const WallpaperDetailLoading());
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: entity),
+        ),
+      ),
+    );
+    await tester.pump();
+    final double nameTop = tester.getRect(find.text('Ana')).top;
+
+    states.add(
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: entity,
+        paletteLoading: false,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(RemixActionButton), findsOneWidget);
+    expect(tester.getRect(find.text('Ana')).top, nameTop);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a streak-only wall re-checks its saved original after the index clears and remembers again', (
+    tester,
+  ) async {
     app_state.prismUser = app_constants.createGuestPrismUser()
       ..id = 'test-user'
       ..loggedIn = true;
     addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final String saved = offlineAssets.createImageSync('prism-1.jpg').path;
+    const BasicMessageChannel<Object?> downloads = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.Prism.PrismMediaHostApi.listDownloads',
+      PrismMediaHostApi.pigeonChannelCodec,
+    );
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      downloads,
+      (_) async => <Object?>[
+        DownloadItemsResult(success: true, items: <String>[saved]),
+      ],
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloads, null));
     await downloaded.remember(link: 'prism-1.jpg', id: 'prism-1', source: WallpaperSource.prism, ownerId: 'test-user');
-    await pumpDetail(
-      tester,
-      const WallpaperDetailLoaded(
-        recommendations: RecommendationState.exhausted(),
-        entity: _streakWall,
-        paletteLoading: false,
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>();
+    addTearDown(states.close);
+    final _MockWallpaperDetailBloc bloc = _MockWallpaperDetailBloc();
+    const WallpaperDetailLoaded loaded = WallpaperDetailLoaded(
+      recommendations: RecommendationState.exhausted(),
+      entity: _streakWall,
+      paletteLoading: false,
+    );
+    whenListen(bloc, states.stream, initialState: loaded);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: _streakWall),
+        ),
       ),
     );
-
+    await tester.pump();
+    await tester.pump();
     expect(find.byType(SetWallpaperButton), findsOneWidget);
-    expect(find.byType(DownloadButton), findsOneWidget);
+
+    File(saved).deleteSync();
+    await downloaded.clear();
+    await downloaded.remember(link: 'prism-1.jpg', id: 'prism-1', source: WallpaperSource.prism, ownerId: 'test-user');
+    states.add(const WallpaperDetailLoaded(recommendations: RecommendationState.exhausted(), entity: _streakWall));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    expect(find.text("Streak exclusive. You can't save or set this one."), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('a streak-only wall with a creator price still hides Unlock and shows the streak note', (tester) async {

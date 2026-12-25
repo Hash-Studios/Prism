@@ -32,7 +32,10 @@ void main() {
     return captured;
   }
 
-  setUp(() => IosWallpaperGuideSession.shown = false);
+  setUp(() {
+    IosWallpaperGuideSession.shown = false;
+    IosWallpaperGuideSession.duoShown = false;
+  });
 
   void platformTest(String name, TargetPlatform platform, Future<void> Function(WidgetTester) body) {
     testWidgets(name, (tester) async {
@@ -105,6 +108,43 @@ void main() {
     );
     expect(savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.none), savedWithNextStep);
     expect(savedWallpaperMessage(l10n: l10n), savedWithNextStep);
+  });
+
+  platformTest('each guide turns on the steps for its own kind of wall', TargetPlatform.iOS, (_) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(savedWallpaperMessage(l10n: l10n, duoReveal: true), savedWithNextStep);
+    expect(savedWallpaperMessage(l10n: l10n), l10n.coreWallpaperSavedPhotos);
+  });
+
+  platformTest('a Duo wall omits Depth Effect and Spatial Scene tips in its saved toast', TargetPlatform.iOS, (
+    _,
+  ) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(
+      savedWallpaperMessage(
+        l10n: l10n,
+        duoReveal: true,
+        depthTier: WallDepthTier.menu,
+        spatialTier: WallSpatialTier.great,
+      ),
+      savedWithNextStep,
+    );
+  });
+
+  platformTest('a Duo wall has no iOS steps on Android', TargetPlatform.android, (_) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(
+      savedWallpaperMessage(
+        l10n: l10n,
+        duoReveal: true,
+        depthTier: WallDepthTier.menu,
+        spatialTier: WallSpatialTier.great,
+      ),
+      l10n.coreWallpaperDownloadedPictures,
+    );
   });
 
   platformTest('the saved message has no Depth Effect step on Android', TargetPlatform.android, (_) async {

@@ -3729,8 +3729,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.';
 
   @override
-  String get coreIosWallpaperNextStep =>
-      'Zum Festlegen in Fotos öffnen, auf „Teilen“ und dann auf „Als Hintergrundbild verwenden“ tippen.';
+  String get coreIosWallpaperNextStep => 'In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.';
 
   @override
   String get coreWallpaperSavedPhotos => 'In Fotos gespeichert.';

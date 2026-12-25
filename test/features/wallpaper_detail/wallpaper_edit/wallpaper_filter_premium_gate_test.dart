@@ -11,6 +11,7 @@ import 'package:Prism/core/coins/economy_snapshot_store.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -65,6 +66,26 @@ Widget _screenHost(String sourcePath, {AdsBloc? adsBloc}) => MaterialApp(
           child: WallpaperFilterScreen(filePath: sourcePath),
         ),
 );
+
+/// The account changes while the export loads. [fails] or [timesOut] then breaks that load.
+class _SwitchAccountStore extends OfflineAssetStore {
+  _SwitchAccountStore({required super.directory, required this.fails, this.timesOut = false});
+
+  final bool fails;
+  final bool timesOut;
+  bool switched = false;
+
+  @override
+  Future<File> resolve(String source, {bool allowNetwork = true}) async {
+    switched = true;
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'other-account'
+      ..loggedIn = true;
+    if (timesOut) throw TimeoutException('The export timed out');
+    if (fails) throw FileSystemException('The export is gone', source);
+    return File(source);
+  }
+}
 
 class _MockCreateRewardedAdUseCase extends Mock implements CreateRewardedAdUseCase {}
 
@@ -828,6 +849,203 @@ void main() {
     expect(getIt<SettingsLocalDataSource>().get<String>('pendingAiRefunds', defaultValue: ''), isEmpty);
     await tester.pump(const Duration(seconds: 2));
     expect(tester.takeException(), isNull);
+  });
+
+  group('a paid filter Set', () {
+    late int spendCalls;
+    late List<String> refundUsers;
+    late List<String> toastMessages;
+    late int setCalls;
+
+    Future<void> pressSet(
+      WidgetTester tester, {
+      required SetWallpaperChoice? choice,
+      OfflineAssetStore? store,
+      Future<ByteData?> Function(ByteData? message)? onSetChannel,
+    }) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final Directory directory = Directory.systemTemp.createTempSync('wallpaper_filter_paid_set_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final File source = File('${directory.path}/source.png');
+      source.writeAsBytesSync((await tester.runAsync(_smallPng))!);
+      app_state.prismUser.coins = 20;
+      CoinsService.instance.balanceNotifier.value = 20;
+      final originalOpener = SetWallpaperFlow.screenOpener;
+      SetWallpaperFlow.screenOpener = (_, _) async => choice;
+      addTearDown(() => SetWallpaperFlow.screenOpener = originalOpener);
+      OfflineAssetStore.testOverride = store;
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      spendCalls = 0;
+      setCalls = 0;
+      refundUsers = <String>[];
+      toastMessages = <String>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_toastChannel, (call) async {
+        if (call.method == 'showToast') toastMessages.add((call.arguments as Map<Object?, Object?>)['msg']! as String);
+        return true;
+      });
+      messenger.setMockMethodCallHandler(_pathProviderChannel, (_) async => directory.path);
+      messenger.setMockMessageHandler(_functionsChannel, (message) async {
+        final Map<Object?, Object?> call =
+            (_codec.decodeMessage(message)! as List<Object?>).single! as Map<Object?, Object?>;
+        final bool spend = call['functionName'] == 'spendCoins';
+        if (spend) {
+          spendCalls++;
+        } else {
+          final Map<Object?, Object?> parameters = call['parameters']! as Map<Object?, Object?>;
+          expect(parameters['action'], 'refund');
+          expect(parameters['transactionId'], 'paid-filter-set');
+          refundUsers.add(app_state.prismUser.id);
+        }
+        return _codec.encodeMessage(<Object?>[
+          <String, Object?>{
+            'success': true,
+            'changed': true,
+            'previousBalance': spend ? 20 : 15,
+            'currentBalance': spend ? 15 : 20,
+            'delta': spend ? -CoinPolicy.premiumFilter : CoinPolicy.premiumFilter,
+            if (spend) 'transactionId': 'paid-filter-set',
+          },
+        ]);
+      });
+      messenger.setMockMessageHandler(
+        _setWallpaperChannel,
+        onSetChannel ??
+            (_) async {
+              setCalls++;
+              return wallpaper_api.WallpaperApi.pigeonChannelCodec.encodeMessage(<Object?>[
+                wallpaper_api.OperationResultData(
+                  status: wallpaper_api.OperationStatusData.cancelled,
+                  requestedTarget: wallpaper_api.WallpaperTargetData.home,
+                ),
+              ]);
+            },
+      );
+      await tester.pumpWidget(_screenHost(source.path));
+      await _waitForEditorReady(tester);
+      await _tapInvert(tester);
+      await tester.tap(_iconButton('Set as wallpaper'));
+    }
+
+    String queuedRefunds() => getIt<SettingsLocalDataSource>().get<String>('pendingAiRefunds', defaultValue: '');
+
+    for (final bool loadFails in <bool>[true, false]) {
+      testWidgets(
+        'is refunded to the payer when the account changes and ${loadFails ? 'the load fails' : 'the image loaded'}',
+        (tester) async {
+          final _SwitchAccountStore store = _SwitchAccountStore(directory: economyDirectory, fails: loadFails);
+          await pressSet(tester, choice: const SetWallpaperChoice(WallpaperTarget.home), store: store);
+          await waitForRealIo(tester, () => store.switched, reason: 'the account changes during the load');
+          await waitForRealIo(
+            tester,
+            () => queuedRefunds().contains('paid-filter-set'),
+            reason: 'refund queued for the payer',
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(spendCalls, 1);
+          expect(setCalls, 0, reason: 'nothing is set for the account that left');
+          expect(refundUsers, isEmpty);
+          final AppLocalizationsEn l10n = AppLocalizationsEn();
+          expect(toastMessages, isNot(contains(l10n.coreWallpaperErrorGeneric)));
+          expect(find.text(l10n.coreWallpaperErrorGeneric), findsNothing);
+
+          app_state.prismUser = app_constants.createGuestPrismUser()
+            ..id = 'test'
+            ..loggedIn = true;
+          await tester.runAsync(() => CoinsService.instance.retryPendingRefunds());
+          expect(refundUsers, <String>['test']);
+          expect(queuedRefunds(), isEmpty);
+          await tester.pump(const Duration(seconds: 2));
+        },
+      );
+    }
+
+    for (final (String name, SetWallpaperChoice? choice, int native) in <(String, SetWallpaperChoice?, int)>[
+      ('the target picker', null, 0),
+      ('the phone wallpaper screen', const SetWallpaperChoice(WallpaperTarget.home), 1),
+    ]) {
+      testWidgets('is not a failure when the user closes $name', (tester) async {
+        await pressSet(tester, choice: choice);
+        await waitForRealIo(tester, () => spendCalls == 1 && setCalls == native, reason: 'paid Set runs');
+        await _waitForEditorReady(tester);
+
+        expect(refundUsers, isEmpty);
+        expect(queuedRefunds(), isEmpty);
+        expect(CoinsService.instance.balanceNotifier.value, 15);
+        await tester.pump(const Duration(seconds: 2));
+      });
+    }
+
+    testWidgets('is refunded silently when the account changes and the load times out', (tester) async {
+      final _SwitchAccountStore store = _SwitchAccountStore(directory: economyDirectory, fails: false, timesOut: true);
+      await pressSet(tester, choice: const SetWallpaperChoice(WallpaperTarget.home), store: store);
+      await waitForRealIo(tester, () => store.switched, reason: 'the account changes during the load');
+      await waitForRealIo(
+        tester,
+        () => queuedRefunds().contains('paid-filter-set'),
+        reason: 'refund queued for the payer',
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(spendCalls, 1);
+      expect(setCalls, 0);
+      final AppLocalizationsEn l10n = AppLocalizationsEn();
+      expect(toastMessages, isNot(contains(l10n.coreWallpaperErrorTimeout)));
+      expect(find.text(l10n.coreWallpaperErrorTimeout), findsNothing);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'test'
+        ..loggedIn = true;
+      await tester.runAsync(() => CoinsService.instance.retryPendingRefunds());
+      expect(refundUsers, <String>['test']);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets(
+      'keeps the charge without messaging, popping, or unlocking for the new account when apply finishes after switch',
+      (tester) async {
+        final Completer<void> applyGate = Completer<void>();
+        final Completer<void> applyStarted = Completer<void>();
+        await pressSet(
+          tester,
+          choice: const SetWallpaperChoice(WallpaperTarget.home),
+          onSetChannel: (_) async {
+            setCalls++;
+            if (!applyStarted.isCompleted) applyStarted.complete();
+            await applyGate.future;
+            return wallpaper_api.WallpaperApi.pigeonChannelCodec.encodeMessage(<Object?>[
+              wallpaper_api.OperationResultData(
+                status: wallpaper_api.OperationStatusData.applied,
+                requestedTarget: wallpaper_api.WallpaperTargetData.home,
+                home: wallpaper_api.TargetResultData(status: wallpaper_api.TargetStatusData.applied),
+              ),
+            ]);
+          },
+        );
+        await waitForRealIo(tester, () => applyStarted.isCompleted, reason: 'native apply started');
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'other-account'
+          ..loggedIn = true
+          ..coins = 20;
+        CoinsService.instance.balanceNotifier.value = 20;
+        applyGate.complete();
+        await _waitForEditorReady(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final AppLocalizationsEn l10n = AppLocalizationsEn();
+        expect(spendCalls, 1);
+        expect(refundUsers, isEmpty);
+        expect(queuedRefunds(), isEmpty);
+        expect(toastMessages, isNot(contains(l10n.coreWallpaperApplied)));
+        expect(find.byType(WallpaperFilterScreen), findsOneWidget);
+
+        await tester.tap(_iconButton('Set as wallpaper'));
+        await waitForRealIo(tester, () => spendCalls == 2, reason: 'new account is charged rather than unlocked');
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
   });
 
   testWidgets('keeps filter retry tags extended after an ad credit is still insufficient', (tester) async {

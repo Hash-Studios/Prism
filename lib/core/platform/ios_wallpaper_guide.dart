@@ -59,22 +59,27 @@ Future<void> showSpatialSceneGuide(
   await showPrismSheet<void>(context, builder: (_) => const SpatialSceneGuideSheet());
 }
 
-/// The toast after a save. Once the guide has shown this session, the toast says how to set the wallpaper, then the Depth
-/// Effect step, or the Spatial Scene step when the wall has no Depth Effect.
-String savedWallpaperMessage({required AppLocalizations l10n, WallDepthTier? depthTier, WallSpatialTier? spatialTier}) {
-  final String? depthTip = IosWallpaperGuideSession.shown && showDepthEffectUi
-      ? switch (depthTier) {
-          WallDepthTier.auto => l10n.coreDepthEffectAutoTip,
-          WallDepthTier.menu => l10n.coreDepthEffectMenuTip,
-          WallDepthTier.none || null => null,
-        }
-      : null;
-  final String? tip =
-      depthTip ?? (IosWallpaperGuideSession.shown && _suitsSpatialScene(spatialTier) ? l10n.coreSpatialSceneTip : null);
-  final String saved = hideSetWallpaperUi && IosWallpaperGuideSession.shown
-      ? l10n.coreWallpaperSavedWithTip(wallpaperSavedMessage(l10n), l10n.coreIosWallpaperNextStep)
-      : wallpaperSavedMessage(l10n);
-  return tip == null ? saved : l10n.coreWallpaperSavedWithTip(saved, tip);
+/// The toast after a save. Once the guide for this kind of wall has shown this session ([duoReveal] has its own), the
+/// toast says how to set the wallpaper, then the Depth Effect step, or the Spatial Scene step when the wall has no Depth
+/// Effect. The tip comes last, so very large text cuts the tip and not the steps.
+String savedWallpaperMessage({
+  required AppLocalizations l10n,
+  WallDepthTier? depthTier,
+  WallSpatialTier? spatialTier,
+  bool duoReveal = false,
+}) {
+  final String saved = wallpaperSavedMessage(l10n);
+  final bool guided = duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown;
+  if (!hideSetWallpaperUi || !guided) return saved;
+  final String steps = l10n.coreWallpaperSavedWithTip(saved, l10n.coreIosWallpaperNextStep);
+  final String? tip = duoReveal
+      ? null
+      : switch (depthTier) {
+          WallDepthTier.auto when showDepthEffectUi => l10n.coreDepthEffectAutoTip,
+          WallDepthTier.menu when showDepthEffectUi => l10n.coreDepthEffectMenuTip,
+          _ => _suitsSpatialScene(spatialTier) ? l10n.coreSpatialSceneTip : null,
+        };
+  return tip == null ? steps : l10n.coreWallpaperSavedWithTip(steps, tip);
 }
 
 /// Shows a snackbar with an Open settings action after iOS refused access to Photos.

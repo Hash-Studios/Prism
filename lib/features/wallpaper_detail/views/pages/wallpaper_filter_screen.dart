@@ -365,8 +365,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       useSystemCropper: placed == null && choice.useSystemCropper,
       recordHistory: false,
     );
+    final bool sameOwner = app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
     // A cancelled set changed nothing.
-    if (!result.isFailure && !result.isSilent) {
+    if (sameOwner && !result.isFailure && !result.isSilent) {
       _applied = true;
       _completedAction = 'set';
       _trackCropApplied();
@@ -384,7 +385,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       ),
     );
-    if (mounted) {
+    if (mounted && sameOwner) {
       try {
         reportWallpaperSetResult(
           context,
@@ -464,7 +465,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
 
     final CoinGateResult result = await CoinGate.forContext(context).run(spec(sourceTag));
     // A failed or refunded export must not leave the filter unlocked for the session.
-    if (result == CoinGateResult.performed) {
+    if (result == CoinGateResult.performed && app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
       _premiumFilterUnlockedForSession = true;
     }
   }
@@ -642,7 +643,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           const WallpaperFilterActionOutcomeEvent(action: 'set', result: EventResultValue.failure, reason: 'timed_out'),
         ),
       );
-      toasts.error(l10n.wallpaperExportTimedOut);
+      if (app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
+        toasts.error(l10n.wallpaperExportTimedOut);
+      }
       return false;
     } catch (e) {
       unawaited(
@@ -651,7 +654,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       );
       logger.e('Unexpected filter render failure', error: e);
-      toasts.error(l10n.wallpaperGenericError);
+      if (app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
+        toasts.error(l10n.wallpaperGenericError);
+      }
       return false;
     }
     if (!mounted ||
@@ -693,16 +698,18 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         return true;
       }
       final WallpaperSetResult result = await _setWallpaper(path, choice);
+      final bool sameOwner = app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
       // The phone's own wallpaper screen needs the edit after this returns, so it stays until the editor closes.
       if (mounted &&
+          sameOwner &&
           offersPhoneWallpaperScreen(result, choice.target) &&
           _ownedExportDirectories.contains(imageFile.parent.path)) {
         _sharedFiles.add(imageFile);
       }
-      if (result.isSuccess || result.isInfo) {
+      if (sameOwner && (result.isSuccess || result.isInfo)) {
         if (mounted) Navigator.of(context).pop();
       }
-      return !result.isFailure;
+      return !result.isFailure && !result.accountChanged;
     } finally {
       await choice?.placed?.discard();
       if (!_sharedFiles.contains(imageFile)) await _deleteEditedFile(imageFile);
@@ -739,8 +746,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
             const SetWallpaperChoice(WallpaperTarget.lock, useSystemCropper: true),
             offerPhoneScreen: false,
           );
-          if ((result.isSuccess || result.isInfo) && mounted) Navigator.of(context).pop();
-          return !result.isFailure;
+          if ((result.isSuccess || result.isInfo) && isCurrent() && mounted) Navigator.of(context).pop();
+          return !result.isFailure && !result.accountChanged;
         },
         sourceTag: 'coins.filter.set',
         filterLabel: filterLabel,

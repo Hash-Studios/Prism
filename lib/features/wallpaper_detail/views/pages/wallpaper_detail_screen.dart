@@ -832,8 +832,46 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         entity.wallpaper.isStreakExclusive &&
         _localFileFor(state) == null &&
         OriginalAccessService.requiresGrant(entity.fullUrl, entity.id, entity.source) &&
-        !(getIt.isRegistered<DownloadedWallIndex>() &&
-            getIt<DownloadedWallIndex>().hasOriginal(id: entity.id, source: entity.source));
+        !_savedOriginalOnPhone(entity);
+  }
+
+  /// The account, wall and index version whose saved original was looked for, and whether the file was there.
+  (String, String, WallpaperSource, int)? _savedOriginalKey;
+  bool _savedOriginalFound = false;
+
+  /// The index still lists an original that the user deleted outside the app, so this looks for the file. False until
+  /// the file is found.
+  bool _savedOriginalOnPhone(FeedItemEntity entity) {
+    if (!getIt.isRegistered<DownloadedWallIndex>()) {
+      _savedOriginalKey = null;
+      _savedOriginalFound = false;
+      return false;
+    }
+    final DownloadedWallIndex index = getIt<DownloadedWallIndex>();
+    if (!index.hasOriginal(id: entity.id, source: entity.source)) {
+      _savedOriginalKey = null;
+      _savedOriginalFound = false;
+      return false;
+    }
+    final (String, String, WallpaperSource, int) key = (
+      app_state.prismUser.id.trim(),
+      entity.id,
+      entity.source,
+      DownloadedWallIndex.changes.value,
+    );
+    if (_savedOriginalKey != key) {
+      _savedOriginalKey = key;
+      _savedOriginalFound = false;
+      unawaited(
+        index.localFileForIdentity(id: entity.id, source: entity.source).then((File? file) {
+          if (!mounted || file == null || _savedOriginalKey != key || app_state.prismUser.id.trim() != key.$1) {
+            return;
+          }
+          setState(() => _savedOriginalFound = true);
+        }, onError: (Object _, StackTrace _) {}),
+      );
+    }
+    return _savedOriginalFound;
   }
 
   bool _noOriginal(WallpaperDetailLoaded state) => _creatorLocked(state) || _withheld(state);
@@ -1385,6 +1423,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     _scroll.addListener(_onDiscoveryScroll);
     _watchBlockedCreators();
     CreatorWallUnlocks.instance.changes.addListener(_onUnlocksChanged);
+    if (widget.localFile == null) {
+      if (widget.entity case final PrismFeedItem item
+          when item.wallpaper.isStreakExclusive &&
+              OriginalAccessService.requiresGrant(item.fullUrl, item.id, item.source)) {
+        _savedOriginalOnPhone(item);
+      }
+    }
   }
 
   /// The header and the phone preview pick their action outside the [CreatorWallGate]s.
@@ -2286,7 +2331,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                                       _settle(
                                         canonicalLoading,
                                         canonicalLoading
-                                            ? _buildPendingActionBar(context, state.entity)
+                                            ? _buildPendingActionBar(context, state)
                                             : _landed(_buildActionBar(context, state)),
                                       ),
                                     ),
@@ -2723,13 +2768,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   /// The action bar while Prism confirms the wall: the heart and its known count, and bones for the actions that wait
   /// on the wall's access. As tall as [WallpaperActionBar], so the rows under it stay put when it crossfades.
-  Widget _buildPendingActionBar(BuildContext context, FeedItemEntity entity) {
+  Widget _buildPendingActionBar(BuildContext context, WallpaperDetailLoaded state) {
+    final FeedItemEntity entity = state.entity;
     final Color muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38);
     WallpaperBarAction icon(IconData icon) => WallpaperBarAction(
       label: '',
       child: SizedBox.square(dimension: 50, child: Icon(icon, size: 24, color: muted)),
     );
-    // About the room Edit, Download and the button take, so the bar gets its second line at the same text sizes.
+    // About the room Edit, Download and the button take, so the bar gets its second line on the same screens.
     final double end =
         (hideSetWallpaperUi ? 50 : 100) + 40 + MediaQuery.textScalerOf(context).scale(hideSetWallpaperUi ? 105 : 26);
     // The icons are known from the tile, so they show muted where the real ones land. Only Save waits.
@@ -2750,6 +2796,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           ),
           if (_commentsWall(entity) != null) icon(Icons.chat_bubble_outline_rounded),
           icon(JamIcons.share_alt),
+          if (_remixSeedOf(state) != null) icon(Icons.auto_awesome_rounded),
         ],
         primary: WallpaperBarAction(
           label: '',

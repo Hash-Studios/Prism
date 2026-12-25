@@ -3353,7 +3353,7 @@
   "coreWallpaperPreviewDescription": "Sieh dir dieses tolle Hintergrundbild von Prism an.",
   "coreWallpaperPreviewTitle": "Hintergrundbild auf Prism",
   "coreWallpaperSaveFailed": "Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.",
-  "coreIosWallpaperNextStep": "Zum Festlegen in Fotos öffnen, auf „Teilen“ und dann auf „Als Hintergrundbild verwenden“ tippen.",
+  "coreIosWallpaperNextStep": "In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "In Fotos gespeichert.",
   "coreWallpaperSavedToast": "Deine Werbe-Belohnung wurde gutgeschrieben.",

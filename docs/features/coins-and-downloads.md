@@ -8,6 +8,7 @@
 - One save opens at most one sheet. The iOS guide goes first. The notification ask and the rate card wait for a later save.
 - The app never loses a reward for an ad the user watched. It adds the coins later.
 - After a failed save, the toast tells apart no connection, a wallpaper the server does not give, and any other fault (`originalFailure`). `download_result` gets the reason `offline` or `not_available`.
+- A set that stops because the account changed is silent, but it counts as failed (`WallpaperSetResult.accountChanged`), so a paid filter goes back to the payer. A user who closes the target picker or the phone's own wallpaper screen is not refunded.
 - A second download of a saved wallpaper always costs the full price. There is no free re-download.
 - A guest never gets an ad for a Pro wallpaper. The sheet offers Sign in or Get Pro.
 - The third watched ad opens the Pro paywall, at most once in 24 hours.

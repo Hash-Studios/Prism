@@ -1334,7 +1334,14 @@ class _DownloadButtonState extends State<DownloadButton> {
       // This async save may finish after the owning page is disposed. Keep the
       // localized copy captured before the first await for the global toast.
       if (set == null) {
-        toasts.success(savedWallpaperMessage(l10n: l10n, depthTier: tap.depthTier, spatialTier: tap.spatialTier));
+        toasts.success(
+          savedWallpaperMessage(
+            l10n: l10n,
+            depthTier: tap.depthTier,
+            spatialTier: tap.spatialTier,
+            duoReveal: tap.duoReveal,
+          ),
+        );
       }
     } catch (e, stackTrace) {
       logger.w('Download toast failed after media was saved', error: e, stackTrace: stackTrace);

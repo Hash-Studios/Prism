@@ -556,7 +556,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (sessionGeneration != _sessionGeneration) return;
     _reportBackgroundWorkerError(status, config.source);
     final AutoRotateState nextState = _snapshot(config, status: status, isPro: isPro, loaded: true);
-    emit(accountChanged ? nextState.copyWith(sourceStop: null) : nextState);
+    emit(accountChanged ? nextState.copyWith(sourceStop: null, folderStop: null, proLapsed: false) : nextState);
     final bool somethingToStop = config.enabled || status.isRunning || status.lastError != null;
     if (!isPro || accountChanged) {
       if (somethingToStop) {
@@ -981,6 +981,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     AutoRotateStopReason? folderStop,
     bool announce = true,
   }) async {
+    final int sessionGeneration = _sessionGeneration;
     final bool wasEnabled = state.config.enabled;
     final bool wasRunning = state.status.isRunning;
     bool stopped = false;
@@ -1001,15 +1002,21 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
             nextRunEpochMs: latestStatus.isRunning ? latestStatus.nextRunEpochMs : state.status.nextRunEpochMs,
             lastError: latestStatus.lastError ?? 'Failed to stop wallpaper rotation.',
           );
-    final AutoRotateSourceStop? nextSourceStop =
-        announce &&
-            wasEnabled &&
-            stopped &&
-            folderStop == null &&
-            !startFailed &&
-            (reason == AutomationDisableReasonValue.tooFewWalls ||
-                reason == AutomationDisableReasonValue.workerError ||
-                reason == AutomationDisableReasonValue.unsafeSource)
+    // A stop for a signed-out session or an account that changed has no one to tell.
+    final bool sameAccount =
+        sessionGeneration == _sessionGeneration &&
+        (_userId == null || _userId == _requestedUserId) &&
+        _requestedUserId != '';
+    final AutoRotateSourceStop? nextSourceStop = !sameAccount
+        ? null
+        : announce &&
+              wasEnabled &&
+              stopped &&
+              folderStop == null &&
+              !startFailed &&
+              (reason == AutomationDisableReasonValue.tooFewWalls ||
+                  reason == AutomationDisableReasonValue.workerError ||
+                  reason == AutomationDisableReasonValue.unsafeSource)
         ? (
             // A list that could not load also counts as empty here, but the source is not short.
             tooFew: reason == AutomationDisableReasonValue.tooFewWalls && !(_isRemote(next.source) && _remoteFailed),
@@ -1023,7 +1030,12 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         status: status,
         startFailed: startFailed,
         starting: false,
-        folderStop: folderStop == null ? state.folderStop : (reason: folderStop, folderName: next.folderName),
+        proLapsed: sameAccount && state.proLapsed,
+        folderStop: !sameAccount
+            ? null
+            : folderStop == null
+            ? state.folderStop
+            : (reason: folderStop, folderName: next.folderName),
         sourceStop: nextSourceStop,
       ),
     );
