@@ -122,7 +122,9 @@ void main() {
         expect(singleCalls, limit == 1 ? 1 : 0);
         expect(multiLimits, limit > 1 ? [limit] : isEmpty);
         await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(seconds: 2));
+        // At the weekly limit the paywall opens. Let its load timeout run out.
+        await tester.pump(const Duration(seconds: 11));
+        await tester.pump(const Duration(seconds: 1));
       });
     }
   }

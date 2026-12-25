@@ -59,6 +59,9 @@ class _EditWallScreenState extends State<EditWallScreen> {
   EditCropRatio cropRatio = EditCropRatio.r9x18;
   bool _transformed = false;
   bool _saving = false;
+  bool _confirmingDiscard = false;
+  bool _openedUpload = false;
+  bool _left = false;
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
 
   @override
@@ -81,6 +84,8 @@ class _EditWallScreenState extends State<EditWallScreen> {
       );
     }
     _dwell.dispose();
+    // The upload screen takes over the batch. Every other way out ends it.
+    if (!_openedUpload) widget.batch?.close();
     super.dispose();
   }
 
@@ -104,7 +109,65 @@ class _EditWallScreenState extends State<EditWallScreen> {
     });
   }
 
+  /// Leaving a batch keeps the photos that wait, unless the person throws them away here.
+  Future<void> _confirmLeaveBatch(UploadBatch batch) async {
+    final AppLocalizations l10n = context.l10n;
+    final ({int saved, int lost}) waiting = await batch.waiting(from: batch.index);
+    if (!mounted || _saving) return;
+    final bool? keep = await showPrismSheet<bool>(
+      context,
+      routeName: 'upload_exit_sheet',
+      builder: (sheetContext) => PrismSheetBody(
+        title: l10n.wallpaperUploadLeaveTitle,
+        message: <String>[
+          if (_dirty) l10n.wallpaperUploadDiscardEditsBody,
+          if (waiting.saved > 0) l10n.wallpaperUploadBatchWaiting(waiting.saved),
+          if (waiting.lost > 0) l10n.wallpaperUploadBatchLost(waiting.lost),
+        ].join('\n'),
+        actions: <Widget>[
+          if (waiting.saved > 0)
+            PrismButton(
+              label: l10n.wallpaperUploadKeepDraft,
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(true),
+            ),
+          PrismButton(
+            label: l10n.wallpaperDiscard,
+            expand: true,
+            variant: PrismButtonVariant.danger,
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+          PrismButton(
+            label: l10n.actionCancel,
+            expand: true,
+            variant: PrismButtonVariant.ghost,
+            onPressed: () => Navigator.of(sheetContext).pop(),
+          ),
+        ],
+      ),
+    );
+    if (keep == false) {
+      try {
+        await batch.discardUnsent();
+      } catch (_) {
+        if (mounted) toasts.error(l10n.wallpaperUploadDiscardError);
+        return;
+      }
+    }
+    unawaited(
+      analytics.track(
+        EditWallActionEvent(
+          action: keep == null ? 'discard_cancelled' : 'discard_confirmed',
+          isBatch: true,
+          durationMs: keep == null ? _dwell.elapsedMs : _dwell.finish(),
+        ),
+      ),
+    );
+    if (keep != null && mounted) Navigator.pop(context);
+  }
+
   Future<void> _confirmDiscard() async {
+    if (widget.batch case final batch?) return _confirmLeaveBatch(batch);
     final bool discard = await showPrismConfirm(
       context,
       title: context.l10n.wallpaperUploadDiscardEditsTitle,
@@ -127,9 +190,13 @@ class _EditWallScreenState extends State<EditWallScreen> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_dirty || _saving,
+      canPop: _saving || !_dirty && widget.batch == null,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _confirmDiscard();
+        if (didPop) _left = true;
+        if (!didPop && !_confirmingDiscard) {
+          _confirmingDiscard = true;
+          unawaited(_confirmDiscard().whenComplete(() => _confirmingDiscard = false));
+        }
       },
       child: PrismPage(
         title: widget.batch?.isMulti == true
@@ -254,13 +321,17 @@ class _EditWallScreenState extends State<EditWallScreen> {
 
     try {
       final Uint8List? result = await ImageEditor.editImage(image: img, imageEditorOption: option);
-      if (!mounted) return;
+      // Back works while the edit runs. The screen stays mounted until its exit animation ends.
+      if (!mounted || _left) return;
       if (result == null) {
         unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
         toasts.error(context.l10n.wallpaperUploadEditSaveError);
         return;
       }
 
+      // The saved copy of this photo must be complete before the edit replaces the file.
+      if (widget.batch case final batch?) await batch.waiting(from: batch.index);
+      if (!mounted || _left) return;
       widget.image.writeAsBytesSync(result);
       unawaited(
         analytics.track(
@@ -272,8 +343,10 @@ class _EditWallScreenState extends State<EditWallScreen> {
           ),
         ),
       );
+      _openedUpload = true;
       await context.router.replace(UploadWallRoute(image: widget.image, batch: widget.batch));
     } catch (_) {
+      _openedUpload = false;
       unawaited(analytics.track(EditWallActionEvent(action: 'save_error', isBatch: widget.batch != null)));
       if (mounted) toasts.error(context.l10n.wallpaperUploadEditSaveError);
     } finally {

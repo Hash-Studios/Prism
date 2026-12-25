@@ -9730,6 +9730,40 @@
   "@wallpaperUploadContinueDraft": {
     "description": "Subtitle for resuming a saved wallpaper upload."
   },
+  "wallpaperUploadResumeBatch": "Resume your batch",
+  "@wallpaperUploadResumeBatch": {
+    "description": "Create sheet row that reopens a batch of photos picked together."
+  },
+  "wallpaperUploadBatchWaiting": "{count, plural, one{{count} photo not sent yet} other{{count} photos not sent yet}}",
+  "@wallpaperUploadBatchWaiting": {
+    "description": "How many photos of a saved batch were not submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchKept": "{count, plural, one{The next photo stays saved. Resume it from Create.} other{The next {count} photos stay saved. Resume them from Create.}}",
+  "@wallpaperUploadBatchKept": {
+    "description": "Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchLost": "{count, plural, one{{count} waiting photo is not saved. If you leave, you have to pick it again.} other{{count} waiting photos are not saved. If you leave, you have to pick them again.}}",
+  "@wallpaperUploadBatchLost": {
+    "description": "Exit warning: the waiting photos of the batch could not be saved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "wallpaperUploadContrast": "Contrast",
   "@wallpaperUploadContrast": {
     "description": "Label for the contrast adjustment slider."
@@ -9883,6 +9917,19 @@
   "wallpaperUploadOriginalContentGuideline": "Only upload original, high-quality wallpapers. Do not upload content from other apps.",
   "@wallpaperUploadOriginalContentGuideline": {
     "description": "Guideline shown before a user submits a wallpaper upload."
+  },
+  "uploadPhotoSizeLimit": "Each photo can be up to {mb} MB.",
+  "@uploadPhotoSizeLimit": {
+    "description": "Largest photo file the upload accepts, shown before the user picks one.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "uploadQuotaResetNote": "Free uploads come back on Monday. Prism Pro has no weekly limit.",
+  "@uploadQuotaResetNote": {
+    "description": "Shown when no free uploads are left this week."
   },
   "wallpaperUploadPrepareCheckActive": "Preparing your image and a smaller preview",
   "@wallpaperUploadPrepareCheckActive": {
@@ -12043,11 +12090,37 @@
   "wallUploadWithdraw": "Withdraw upload",
   "wallUploadWithdrawTitle": "Withdraw this upload?",
   "wallUploadWithdrawBody": "This removes the upload from review and deletes its uploaded files.",
+  "wallUploadWithdrawSlotBack": "You get this weekly upload back.",
+  "@wallUploadWithdrawSlotBack": {
+    "description": "Added to the withdraw question when the weekly free upload is returned."
+  },
   "wallUploadWithdrawn": "Upload withdrawn",
   "wallUploadDeleteHistory": "Delete from history",
   "wallMetadataInvalid": "Check the text and tags, then try again.",
   "wallUploadOwnerChanged": "Your account changed. Open this upload again.",
-  "wallResubmitLimit": "This wallpaper has reached its three linked resubmissions.",
+  "wallResubmitLimit": "You already sent this wallpaper again 3 times. Upload a new wallpaper instead.",
+  "wallResubmitAttempt": "Attempt {attempt} of {total}",
+  "@wallResubmitAttempt": {
+    "description": "Which resubmission of a rejected wallpaper this is.",
+    "placeholders": {
+      "attempt": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallResubmitNoneLeft": "No attempts left",
+  "@wallResubmitNoneLeft": {
+    "description": "Title when a rejected wallpaper cannot be resubmitted again."
+  },
+  "wallResubmitUploadNew": "Upload a new wallpaper",
+  "@wallResubmitUploadNew": {
+    "description": "Button that opens the upload sheet after the last resubmission."
+  },
   "wallResubmitUnsupported": "Choose the original image again. AI source details cannot be reused.",
   "wallResubmitUnavailable": "Unable to load this rejected upload. Try again.",
   "wallMetadataEditDetails": "Edit details",
@@ -12386,7 +12459,7 @@
     }
   },
   "challengeTitle": "Weekly challenge",
-  "challengeRules": "Up to 3 entries, each reviewed before appearing.",
+  "challengeRules": "Up to 3 entries, each reviewed before appearing. Rejected or withdrawn entries still count.",
   "challengeVotingRules": "Vote for other creators until {date}.",
   "@challengeVotingRules": {
     "placeholders": {
@@ -12536,6 +12609,20 @@
   "challengeVoteError": "Your vote could not be saved. Try again.",
   "challengeSignIn": "Sign in to enter or vote.",
   "challengeLimit": "You have entered 3 wallpapers in this challenge.",
+  "challengePlacesUsed": "You have used {used} of {total} entries.",
+  "@challengePlacesUsed": {
+    "description": "How many of the allowed challenge entries this user has used.",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "challengeRetry": "Try again",
   "challengeOwnEntry": "You cannot vote for your own entry.",
   "challengeDailyLimit": "Your daily voting limit is reached.",

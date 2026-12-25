@@ -10148,6 +10148,44 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'Lanjutkan mengedit wallpaper yang tersimpan';
 
   @override
+  String get wallpaperUploadResumeBatch => 'Lanjutkan kumpulan foto';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$countString foto belum dikirim');
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString foto berikutnya tetap tersimpan. Lanjutkan dari Buat.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString foto yang menunggu tidak tersimpan. Jika keluar, Anda harus memilihnya lagi.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'Kontras';
 
   @override
@@ -10266,6 +10304,15 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'Unggah hanya wallpaper orisinal berkualitas tinggi. Jangan unggah konten dari aplikasi lain.';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'Ukuran setiap foto maksimal $mb MB.';
+  }
+
+  @override
+  String get uploadQuotaResetNote =>
+      'Unggahan gratis tersedia lagi pada hari Senin. Prism Pro tidak memiliki batas mingguan.';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'Menyiapkan gambar dan pratinjau berukuran lebih kecil';
@@ -12437,6 +12484,9 @@ class AppLocalizationsId extends AppLocalizations {
       'Tindakan ini menghapus unggahan dari peninjauan dan menghapus file yang diunggah.';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'Jatah unggahan mingguan ini akan dikembalikan.';
+
+  @override
   String get wallUploadWithdrawn => 'Unggahan ditarik';
 
   @override
@@ -12449,7 +12499,23 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallUploadOwnerChanged => 'Akun Anda berubah. Buka unggahan ini lagi.';
 
   @override
-  String get wallResubmitLimit => 'Wallpaper ini telah mencapai tiga pengiriman ulang yang ditautkan.';
+  String get wallResubmitLimit => 'Anda sudah mengirim ulang wallpaper ini 3 kali. Unggah wallpaper baru.';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Percobaan $attemptString dari $totalString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'Tidak ada percobaan tersisa';
+
+  @override
+  String get wallResubmitUploadNew => 'Unggah wallpaper baru';
 
   @override
   String get wallResubmitUnsupported => 'Pilih lagi gambar aslinya. Detail sumber AI tidak dapat digunakan kembali.';
@@ -12776,7 +12842,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get challengeTitle => 'Tantangan mingguan';
 
   @override
-  String get challengeRules => 'Maksimal 3 karya, ditinjau sebelum ditampilkan.';
+  String get challengeRules =>
+      'Maksimal 3 karya, ditinjau sebelum ditampilkan. Karya yang ditolak atau ditarik tetap dihitung.';
 
   @override
   String challengeVotingRules(String date) {
@@ -12927,6 +12994,16 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get challengeLimit => 'Anda telah mengirim 3 wallpaper untuk tantangan ini.';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Anda sudah memakai $usedString dari $totalString karya.';
+  }
 
   @override
   String get challengeRetry => 'Coba lagi';

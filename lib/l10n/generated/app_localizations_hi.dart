@@ -10248,6 +10248,51 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'सेव किए गए वॉलपेपर का संपादन जारी रखें';
 
   @override
+  String get wallpaperUploadResumeBatch => 'अपना बैच फिर शुरू करें';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString फ़ोटो अभी नहीं भेजी गईं',
+      one: '$countString फ़ोटो अभी नहीं भेजी गई',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'अगली $countString फ़ोटो सेव रहेंगी। उन्हें “बनाएं” से फिर शुरू करें।',
+      one: 'अगली फ़ोटो सेव रहेगी। उसे “बनाएं” से फिर शुरू करें।',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString बाकी फ़ोटो सेव नहीं हैं। बाहर निकलने पर उन्हें फिर से चुनना होगा।',
+      one: '$countString बाकी फ़ोटो सेव नहीं है। बाहर निकलने पर उसे फिर से चुनना होगा।',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'कंट्रास्ट';
 
   @override
@@ -10365,6 +10410,14 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'केवल अपने बनाए हुए, उच्च गुणवत्ता वाले वॉलपेपर अपलोड करें। दूसरे ऐप्स की सामग्री अपलोड न करें।';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'हर फ़ोटो ज़्यादा से ज़्यादा $mb MB की हो सकती है।';
+  }
+
+  @override
+  String get uploadQuotaResetNote => 'मुफ़्त अपलोड सोमवार को फिर मिलेंगे। Prism Pro में कोई साप्ताहिक सीमा नहीं है।';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'आपकी तस्वीर और उसका छोटा प्रीव्यू तैयार हो रहा है';
@@ -12521,6 +12574,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallUploadWithdrawBody => 'इससे अपलोड समीक्षा से हट जाएगा और उसकी अपलोड की गई फ़ाइलें मिट जाएंगी।';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'यह साप्ताहिक अपलोड आपको वापस मिल जाएगा।';
+
+  @override
   String get wallUploadWithdrawn => 'अपलोड वापस लिया गया';
 
   @override
@@ -12533,7 +12589,23 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallUploadOwnerChanged => 'आपका खाता बदल गया है। यह अपलोड फिर से खोलें।';
 
   @override
-  String get wallResubmitLimit => 'इस वॉलपेपर के लिए तीन जुड़े हुए पुनः सबमिशन पूरे हो गए हैं।';
+  String get wallResubmitLimit => 'आप यह वॉलपेपर पहले ही 3 बार फिर से भेज चुके हैं। इसकी जगह नया वॉलपेपर अपलोड करें।';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$totalString में से कोशिश $attemptString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'कोई कोशिश बाकी नहीं';
+
+  @override
+  String get wallResubmitUploadNew => 'नया वॉलपेपर अपलोड करें';
 
   @override
   String get wallResubmitUnsupported => 'मूल चित्र फिर से चुनें। AI स्रोत की जानकारी दोबारा इस्तेमाल नहीं की जा सकती।';
@@ -12871,7 +12943,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String get challengeTitle => 'साप्ताहिक चुनौती';
 
   @override
-  String get challengeRules => 'अधिकतम 3 प्रविष्टियाँ, दिखाने से पहले समीक्षा होगी।';
+  String get challengeRules =>
+      'अधिकतम 3 प्रविष्टियाँ, दिखाने से पहले समीक्षा होगी। अस्वीकार की गई या वापस ली गई प्रविष्टियाँ भी गिनी जाती हैं।';
 
   @override
   String challengeVotingRules(String date) {
@@ -13029,6 +13102,16 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get challengeLimit => 'आपने इस चुनौती में 3 वॉलपेपर जमा किए हैं।';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'आपने $totalString में से $usedString प्रविष्टियाँ इस्तेमाल की हैं।';
+  }
 
   @override
   String get challengeRetry => 'फिर कोशिश करें';

@@ -30,7 +30,7 @@ const identityFields = ["id", "creatorUid", "email", "wallpaper_url", "wallpaper
   "thumb_path", "thumb_sha", "wallpaper_source_kind", "thumb_source_kind", "resubmitOf", "originalProtected", "originalObjectId"];
 const identityOf = (data: admin.firestore.DocumentData): admin.firestore.DocumentData =>
   Object.fromEntries(identityFields.filter((key) => key in data).map((key) => [key, data[key]]));
-const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
+export const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
 
 const rejectionNoticeRef = (wallDocId: string, op: string) =>
   db.collection("notifications").doc(`wall_rejected_${digest(`${wallDocId}\0${op}`)}`);

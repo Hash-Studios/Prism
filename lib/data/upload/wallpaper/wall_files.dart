@@ -15,6 +15,13 @@ class WallFileFields {
   static const String thumbSourceKind = 'thumb_source_kind';
 }
 
+/// False for a wall saved before file details were stored. Withdrawing it deletes no files and keeps its weekly slot.
+bool hasWallFiles(Map<String, dynamic> wallData) {
+  final Object? path = wallData[WallFileFields.thumbPath];
+  final Object? sha = wallData[WallFileFields.thumbSha];
+  return wallData['originalProtected'] == true || path is String && path.isNotEmpty && sha is String && sha.isNotEmpty;
+}
+
 /// Deletes the repo files of a pending wall. A file the doc has no path and sha for (older walls) is skipped, and a
 /// failed delete is logged and does not stop the next one. Returns how many files were deleted.
 Future<int> deleteWallFiles(

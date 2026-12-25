@@ -10423,6 +10423,51 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'Continue editando seu papel de parede salvo';
 
   @override
+  String get wallpaperUploadResumeBatch => 'Retomar seu lote';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString fotos ainda não enviadas',
+      one: '$countString foto ainda não enviada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'As próximas $countString fotos continuam salvas. Retome em Criar.',
+      one: 'A próxima foto continua salva. Retome em Criar.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString fotos em espera não estão salvas. Se sair, você terá que escolhê-las de novo.',
+      one: '$countString foto em espera não está salva. Se sair, você terá que escolhê-la de novo.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'Contraste';
 
   @override
@@ -10541,6 +10586,14 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'Envie apenas papéis de parede originais e de alta qualidade. Não envie conteúdo de outros aplicativos.';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'Cada foto pode ter até $mb MB.';
+  }
+
+  @override
+  String get uploadQuotaResetNote => 'Os envios gratuitos voltam na segunda-feira. O Prism Pro não tem limite semanal.';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'Preparando sua imagem e uma visualização menor';
@@ -12721,6 +12774,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallUploadWithdrawBody => 'Isso remove o envio da análise e exclui os arquivos enviados.';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'Você recupera este envio semanal.';
+
+  @override
   String get wallUploadWithdrawn => 'Envio retirado';
 
   @override
@@ -12733,7 +12789,23 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallUploadOwnerChanged => 'Sua conta mudou. Abra este envio novamente.';
 
   @override
-  String get wallResubmitLimit => 'Este papel de parede atingiu os três reenvios vinculados.';
+  String get wallResubmitLimit => 'Você já reenviou este papel de parede 3 vezes. Envie um novo.';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Tentativa $attemptString de $totalString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'Nenhuma tentativa restante';
+
+  @override
+  String get wallResubmitUploadNew => 'Enviar um novo papel de parede';
 
   @override
   String get wallResubmitUnsupported =>
@@ -13071,7 +13143,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get challengeTitle => 'Desafio semanal';
 
   @override
-  String get challengeRules => 'Até 3 criações, revisadas antes de aparecerem.';
+  String get challengeRules =>
+      'Até 3 criações, revisadas antes de aparecerem. As recusadas ou retiradas também contam.';
 
   @override
   String challengeVotingRules(String date) {
@@ -13230,6 +13303,16 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get challengeLimit => 'Você já enviou 3 wallpapers para este desafio.';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Você usou $usedString de $totalString criações.';
+  }
 
   @override
   String get challengeRetry => 'Tentar novamente';
@@ -27361,6 +27444,51 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperUploadContinueDraft => 'Continue editando seu papel de parede salvo';
 
   @override
+  String get wallpaperUploadResumeBatch => 'Retomar seu lote';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString fotos ainda não enviadas',
+      one: '$countString foto ainda não enviada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'As próximas $countString fotos continuam salvas. Retome em Criar.',
+      one: 'A próxima foto continua salva. Retome em Criar.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString fotos em espera não estão salvas. Se sair, você terá que escolhê-las de novo.',
+      one: '$countString foto em espera não está salva. Se sair, você terá que escolhê-la de novo.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'Contraste';
 
   @override
@@ -27479,6 +27607,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'Envie apenas papéis de parede originais e de alta qualidade. Não envie conteúdo de outros aplicativos.';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'Cada foto pode ter até $mb MB.';
+  }
+
+  @override
+  String get uploadQuotaResetNote => 'Os envios gratuitos voltam na segunda-feira. O Prism Pro não tem limite semanal.';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'Preparando sua imagem e uma visualização menor';
@@ -29659,6 +29795,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallUploadWithdrawBody => 'Isso remove o envio da análise e exclui os arquivos enviados.';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'Você recupera este envio semanal.';
+
+  @override
   String get wallUploadWithdrawn => 'Envio retirado';
 
   @override
@@ -29671,7 +29810,23 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallUploadOwnerChanged => 'Sua conta mudou. Abra este envio novamente.';
 
   @override
-  String get wallResubmitLimit => 'Este papel de parede atingiu os três reenvios vinculados.';
+  String get wallResubmitLimit => 'Você já reenviou este papel de parede 3 vezes. Envie um novo.';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Tentativa $attemptString de $totalString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'Nenhuma tentativa restante';
+
+  @override
+  String get wallResubmitUploadNew => 'Enviar um novo papel de parede';
 
   @override
   String get wallResubmitUnsupported =>
@@ -30009,7 +30164,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get challengeTitle => 'Desafio semanal';
 
   @override
-  String get challengeRules => 'Até 3 criações, revisadas antes de aparecerem.';
+  String get challengeRules =>
+      'Até 3 criações, revisadas antes de aparecerem. As recusadas ou retiradas também contam.';
 
   @override
   String challengeVotingRules(String date) {
@@ -30168,6 +30324,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get challengeLimit => 'Você já enviou 3 wallpapers para este desafio.';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Você usou $usedString de $totalString criações.';
+  }
 
   @override
   String get challengeRetry => 'Tentar novamente';
