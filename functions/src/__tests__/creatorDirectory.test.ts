@@ -5,6 +5,7 @@ import {db} from "../common";
 import {syncPublicProfile} from "../profiles";
 import test, {type TestContext} from "node:test";
 import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
 import {
   creatorDirectoryDeps,
   FOLLOWING_SCAN_CAP,
@@ -560,4 +561,24 @@ test("rebuildCreatorDirectory caps each listed creator follower query at floor(2
     limits.sort((x, y) => x.uid.localeCompare(y.uid)),
     ["a", "b", "c"].map((uid) => ({uid, limit: Math.floor(20_000 / 3), order: "createdAt:desc"})),
   );
+});
+
+test("rebuildCreatorDirectory warns once per run however many creators reach the follower cap", async (t) => {
+  stubSeams(t);
+  const cap = Math.floor(20_000 / 3);
+  const followers: Seed = {};
+  for (const uid of ["a", "b"]) {
+    for (let i = 0; i < cap; i++) followers[`profiles/${uid}/followers/f${i}`] = {createdAt: ts(NOW - 30 * DAY - i)};
+  }
+  installFakeDb(t, seedOf(
+    walls("A", "a", [10, 11, 12]), creator("a"),
+    walls("B", "b", [10, 11, 12]), creator("b"),
+    walls("C", "c", [10, 11, 12]), creator("c"),
+    followers,
+  ));
+  const warn = t.mock.method(logger, "warn", () => undefined);
+
+  await rebuildCreatorDirectory(NOW);
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments),
+    [["rebuildCreatorDirectory: follower edges hit the read cap.", {creators: 2, cap}]]);
 });

@@ -279,6 +279,7 @@ export async function rebuildCreatorDirectory(nowMs = Date.now()): Promise<{list
   const similarEdges: FollowEdge[] = [];
   if (listed.length >= 2 && listed.length <= MAX_FOLLOW_EDGES) {
     const followerCap = Math.floor(MAX_FOLLOW_EDGES / listed.length);
+    let capped = 0;
     for (let i = 0; i < listed.length; i += CHUNK) {
       const batch = listed.slice(i, i + CHUNK).map(({candidate}) => candidate.uid);
       const snaps = await Promise.all(batch.map((uid) =>
@@ -286,9 +287,7 @@ export async function rebuildCreatorDirectory(nowMs = Date.now()): Promise<{list
           .orderBy("createdAt", "desc").select("createdAt").limit(followerCap).get()));
       snaps.forEach((snap, j) => {
         const targetUid = batch[j];
-        if (snap.size >= followerCap) {
-          logger.warn("rebuildCreatorDirectory: follower edges hit the read cap.", {uid: targetUid, cap: followerCap});
-        }
+        if (snap.size >= followerCap) capped++;
         for (const doc of snap.docs) {
           const created = doc.data().createdAt;
           similarEdges.push({
@@ -298,6 +297,9 @@ export async function rebuildCreatorDirectory(nowMs = Date.now()): Promise<{list
           });
         }
       });
+    }
+    if (capped) {
+      logger.warn("rebuildCreatorDirectory: follower edges hit the read cap.", {creators: capped, cap: followerCap});
     }
   }
   const similar = similarCreators(listed.map(({candidate}) => candidate), similarEdges);
