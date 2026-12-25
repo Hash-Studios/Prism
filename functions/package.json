@@ -2,8 +2,8 @@
   "name": "functions",
   "scripts": {
     "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ --ext .js,.ts .",
-    "build": "tsc --incremental",
-    "build:full": "tsc",
+    "build": "tsc --incremental && node -e \"const fs=require('fs'),p=require('path'),cp=require('child_process');const src=new Set(fs.readdirSync('src',{recursive:true}).filter(f=>f.endsWith('.ts')&&!f.endsWith('.d.ts')).map(f=>f.slice(0,-3)));if(fs.existsSync('lib'))for(const f of fs.readdirSync('lib',{recursive:true})){if((f.endsWith('.js')&&!src.has(f.slice(0,-3)))||(f.endsWith('.js.map')&&!src.has(f.slice(0,-7))))fs.rmSync(p.join('lib',f),{force:true});}if([...src].some(s=>!fs.existsSync(p.join('lib',s+'.js'))||!fs.existsSync(p.join('lib',s+'.js.map')))){fs.rmSync('lib/tsconfig.tsbuildinfo',{force:true});cp.execFileSync(process.execPath,[require.resolve('typescript/bin/tsc'),'--incremental'],{stdio:'inherit'});}\"",
+    "build:full": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc",
     "test": "npm run build && npm run lint && node --test lib/__tests__/*.test.js",
     "build:watch": "tsc --watch",
     "export:usersv2-emails": "npm run build && node lib/scripts/exportUsersV2Emails.js --all-emails",
