@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
@@ -7,6 +6,7 @@ import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
@@ -31,10 +31,8 @@ class FavoritesLocalDataSource {
   final Map<String, Future<void>> _writeTails = <String, Future<void>>{};
   final Map<String, Future<void>> _sendTails = <String, Future<void>>{};
   static int _snapshotGeneration = 0;
-  static int _operationNonce = 0;
-  static final math.Random _random = math.Random.secure();
+  static int _operationSequence = 0;
   static const int _snapshotChunkBytes = 512 * 1024;
-  static const int _cleanupBatchSize = 16;
 
   static const String defaultUserScope = '__global';
 
@@ -59,9 +57,8 @@ class FavoritesLocalDataSource {
   }
 
   Future<void> _saveWallSet(String scope, Set<String> ids) async {
-    final Set<String> current = _wallSet(scope);
-    if (current.length == ids.length && current.containsAll(ids)) return;
-    final Set<String> previous = Set<String>.of(current);
+    final Set<String> previous = Set<String>.of(_wallSet(scope));
+    if (setEquals(previous, ids)) return;
     final Set<String> normalized = Set<String>.of(ids);
     _wallSetCache[scope] = normalized;
     try {
@@ -119,56 +116,31 @@ class FavoritesLocalDataSource {
     return _serialize(scope, () => _readWallSnapshot(scope));
   }
 
-  Future<({List<Map<String, Object?>> docs, bool isComplete})?> _readRawWallSnapshot(String scope) async {
-    final Map<String, Object?>? record = await _durable.read('$scope::snapshot');
-    if (record == null) return null;
+  Future<List<FavouriteWallEntity>> _readWallSnapshot(String scope) async {
+    final record = await _durable.read('$scope::snapshot');
+    if (record == null) return <FavouriteWallEntity>[];
+    final walls = <FavouriteWallEntity>[];
     final String? generation = record['generation'] as String?;
     final int shardCount = record['shardCount'] as int? ?? 0;
-    final List<Map<String, Object?>> docs = <Map<String, Object?>>[];
-    if (generation != null) {
-      if (shardCount < 0) return (docs: docs, isComplete: false);
-      if (shardCount == 0) return (docs: docs, isComplete: true);
-      bool isComplete = true;
+    final List<Object?> rawWalls = <Object?>[];
+    if (generation != null && shardCount > 0) {
       final List<Map<String, Object?>?> shards = await Future.wait<Map<String, Object?>?>(
         <Future<Map<String, Object?>?>>[
           for (int index = 0; index < shardCount; index++) _durable.read('$scope::snapshot:$generation:$index'),
         ],
       );
       for (final Map<String, Object?>? shard in shards) {
-        final Object? walls = shard?['walls'];
-        if (shard == null || walls is! List) {
-          isComplete = false;
-          continue;
-        }
-        for (final Object? raw in walls) {
-          if (raw is! Map) {
-            isComplete = false;
-            continue;
-          }
-          docs.add(Map<String, Object?>.from(raw));
-        }
+        if (shard != null) rawWalls.addAll(shard['walls'] as List? ?? const <Object?>[]);
       }
-      return (docs: docs, isComplete: isComplete);
+    } else if (generation == null) {
+      rawWalls.addAll(record['walls'] as List? ?? const <Object?>[]);
     }
-    final Object? legacyWalls = record['walls'];
-    if (legacyWalls is List) {
-      for (final Object? raw in legacyWalls) {
-        if (raw is! Map) continue;
-        docs.add(Map<String, Object?>.from(raw));
-      }
-    }
-    return (docs: docs, isComplete: false);
-  }
-
-  Future<List<FavouriteWallEntity>> _readWallSnapshot(String scope) async {
-    final ({List<Map<String, Object?>> docs, bool isComplete})? stored = await _readRawWallSnapshot(scope);
-    if (stored == null) return <FavouriteWallEntity>[];
-    final walls = <FavouriteWallEntity>[];
-    for (final Map<String, Object?> data in stored.docs) {
-      final dto = FavouriteWallDocDto.fromJson(Map<String, dynamic>.from(data));
+    for (final raw in rawWalls) {
+      final data = Map<String, dynamic>.from(raw! as Map);
+      final dto = FavouriteWallDocDto.fromJson(data);
       walls.add(mapFavouriteWallDoc(dto, dto.id));
     }
-    final operations = await _readFavouriteOperations(scope, serialized: true);
+    final operations = await _takeFavouriteOperations(scope);
     final withStatus = walls.map((wall) {
       final Map<String, Object?>? operation = _matchingOperation(operations[wall.key] ?? operations[wall.id], wall);
       final FavouriteSyncStatus status = switch (operation?['status']) {
@@ -209,7 +181,7 @@ class FavoritesLocalDataSource {
       final Map<String, FavouriteWallEntity> desired = <String, FavouriteWallEntity>{
         for (final wall in serverWalls) wall.key: wall,
       };
-      final operations = await _readFavouriteOperations(scope, serialized: true);
+      final operations = await _takeFavouriteOperations(scope);
       for (final entry in operations.entries) {
         final operation = entry.value;
         final status = operation['status'];
@@ -236,30 +208,18 @@ class FavoritesLocalDataSource {
       }
       final List<FavouriteWallEntity> merged = desired.values.toList()..sort(compareByCreatedAtDesc);
       await _saveWallSet(scope, merged.map((wall) => wall.key).toSet());
-      final List<Map<String, Object?>> docs = _snapshotDocs(merged);
-      final ({List<Map<String, Object?>> docs, bool isComplete})? stored = await _readRawWallSnapshot(scope);
-      if (stored != null && stored.isComplete && _jsonDocsEqual(stored.docs, docs)) {
-        return merged;
-      }
-      await _writeWallSnapshotDocs(scope, docs);
+      await _writeWallSnapshot(scope, merged);
       return merged;
     });
   }
 
-  List<Map<String, Object?>> _snapshotDocs(Iterable<FavouriteWallEntity> walls) {
+  Future<void> _writeWallSnapshot(String scope, Iterable<FavouriteWallEntity> walls) async {
     final docs = <Map<String, Object?>>[];
     final Set<String> seen = <String>{};
     for (final wall in walls) {
       if (wall.id.isEmpty || !seen.add(wall.key)) continue;
       docs.add(_jsonFavouriteDoc(wall));
     }
-    return docs;
-  }
-
-  Future<void> _writeWallSnapshot(String scope, Iterable<FavouriteWallEntity> walls) =>
-      _writeWallSnapshotDocs(scope, _snapshotDocs(walls));
-
-  Future<void> _writeWallSnapshotDocs(String scope, List<Map<String, Object?>> docs) async {
     final chunks = await _chunkDocs(docs);
 
     final Map<String, Object?>? previousRecord = await _durable.read('$scope::snapshot');
@@ -359,74 +319,48 @@ class FavoritesLocalDataSource {
     return _opsDurable.read('$scope::op:$wallId');
   }
 
-  Future<Map<String, Map<String, Object?>>> readFavouriteOperations(String userId) {
-    return _readFavouriteOperations(_scope(userId), serialized: false);
-  }
+  /// The operations that the server has not confirmed yet.
+  Future<Map<String, Map<String, Object?>>> readFavouriteOperations(String userId) async =>
+      (await _readOperations(_scope(userId))).open;
 
-  Future<Map<String, Map<String, Object?>>> _readFavouriteOperations(String scope, {required bool serialized}) async {
+  Future<({Map<String, Map<String, Object?>> open, List<String> syncedKeys})> _readOperations(String scope) async {
     await _ensureLegacyOpsMigrated(scope);
     final records = await _opsDurable.readAll();
     final prefix = '$scope::op:';
-    final Map<String, Map<String, Object?>> active = <String, Map<String, Object?>>{};
-    final List<({String key, Object? operationId, Object? revision})> staleSynced =
-        <({String key, Object? operationId, Object? revision})>[];
-    for (final MapEntry<String, Map<String, Object?>> entry in records.entries) {
+    final open = <String, Map<String, Object?>>{};
+    final syncedKeys = <String>[];
+    for (final entry in records.entries) {
       if (!entry.key.startsWith(prefix)) continue;
-      final Map<String, Object?> value = entry.value;
-      if (value['status'] == 'synced') {
-        staleSynced.add((key: entry.key, operationId: value['operationId'], revision: value['revision']));
-        continue;
-      }
-      active[entry.key.substring(prefix.length)] = value;
-    }
-    if (staleSynced.isNotEmpty) {
-      if (serialized) {
-        await _deleteStaleSyncedOperations(scope, staleSynced);
+      if (entry.value['status'] == 'synced') {
+        syncedKeys.add(entry.key);
       } else {
-        await _serialize(scope, () => _deleteStaleSyncedOperations(scope, staleSynced));
+        open[entry.key.substring(prefix.length)] = entry.value;
       }
     }
-    return active;
+    return (open: open, syncedKeys: syncedKeys);
   }
 
-  Future<void> _deleteStaleSyncedOperations(
-    String scope,
-    List<({String key, Object? operationId, Object? revision})> candidates,
-  ) async {
-    final List<String> confirmed = <String>[];
-    for (int offset = 0; offset < candidates.length; offset += _cleanupBatchSize) {
-      final int end = math.min(offset + _cleanupBatchSize, candidates.length);
-      final List<String?> matched = await Future.wait<String?>(
-        candidates.sublist(offset, end).map((candidate) async {
-          try {
-            final Map<String, Object?>? current = await _opsDurable.read(candidate.key);
-            if (current == null || current['status'] != 'synced') return null;
-            if (current['operationId'] != candidate.operationId) return null;
-            if (current['revision'] != candidate.revision) return null;
-            final Object? owner = current['owner'];
-            if (owner != null && owner != scope) return null;
-            return candidate.key;
-          } catch (_) {
-            return null;
-          }
-        }),
-      );
-      for (final String? key in matched) {
-        if (key != null) confirmed.add(key);
+  /// Reads the open operations and deletes the confirmed ones that older app versions kept. Call it only inside
+  /// [_serialize], so no new operation for the same wall can start between the read and the delete.
+  Future<Map<String, Map<String, Object?>>> _takeFavouriteOperations(String scope) async {
+    final (:open, :syncedKeys) = await _readOperations(scope);
+    try {
+      if (_opsDurable.runtimeType == DurableJsonStore) {
+        if (syncedKeys.isNotEmpty) await _opsDurable.deleteBatch(syncedKeys);
+      } else {
+        for (final key in syncedKeys) {
+          await _opsDurable.delete(key);
+        }
       }
+    } catch (error, stackTrace) {
+      logger.w(
+        'Old favourite operations could not be deleted.',
+        tag: 'Favourites',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
-    if (confirmed.isEmpty) return;
-    if (_opsDurable.runtimeType == DurableJsonStore) {
-      try {
-        await _opsDurable.deleteBatch(confirmed);
-      } catch (_) {}
-      return;
-    }
-    for (final String key in confirmed) {
-      try {
-        await _opsDurable.delete(key);
-      } catch (_) {}
-    }
+    return open;
   }
 
   Future<bool> runFavouriteOperationsIfCurrent(
@@ -465,7 +399,8 @@ class FavoritesLocalDataSource {
       operation = <String, Object?>{
         'owner': scope,
         'revision': revision,
-        'operationId': _newOperationId(scope, wallId, revision),
+        // The revision starts again after a confirmed operation is deleted, so it cannot tell two operations apart.
+        'operationId': '$scope:$wallId:${DateTime.now().microsecondsSinceEpoch}-${_operationSequence++}',
         'desired': desired,
         'status': 'pending',
         'wall': _jsonDateValues(wall),
@@ -536,45 +471,6 @@ class FavoritesLocalDataSource {
       _migratedOpsScopes.remove(scope);
       await _saveWallSet(scope, <String>{});
     });
-  }
-
-  static String _newOperationId(String scope, String wallId, int revision) {
-    final int micros = DateTime.now().microsecondsSinceEpoch;
-    final int hi = _random.nextInt(0x10000);
-    final int lo = _random.nextInt(0x10000);
-    final String salt = '${hi.toRadixString(16).padLeft(4, '0')}${lo.toRadixString(16).padLeft(4, '0')}';
-    return '$scope:$wallId:$revision:$micros-${_operationNonce++}-$salt';
-  }
-
-  static bool _jsonDocsEqual(List<Map<String, Object?>> left, List<Map<String, Object?>> right) {
-    if (left.length != right.length) return false;
-    for (int i = 0; i < left.length; i++) {
-      if (!_jsonValuesEqual(left[i], right[i])) return false;
-    }
-    return true;
-  }
-
-  static bool _jsonValuesEqual(Object? left, Object? right) {
-    if (identical(left, right)) return true;
-    if (left is num && right is num) {
-      if ((left is int) != (right is int)) return false;
-      return left == right;
-    }
-    if (left is List && right is List) {
-      if (left.length != right.length) return false;
-      for (int i = 0; i < left.length; i++) {
-        if (!_jsonValuesEqual(left[i], right[i])) return false;
-      }
-      return true;
-    }
-    if (left is Map && right is Map) {
-      if (left.length != right.length) return false;
-      for (final MapEntry<Object?, Object?> entry in left.entries) {
-        if (!right.containsKey(entry.key) || !_jsonValuesEqual(entry.value, right[entry.key])) return false;
-      }
-      return true;
-    }
-    return left == right;
   }
 
   Future<T> _serialize<T>(String scope, Future<T> Function() action) {
