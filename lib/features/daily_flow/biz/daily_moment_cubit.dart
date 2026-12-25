@@ -79,6 +79,10 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
     if (!_active || _prefetch != null || StreakRescueOffer.fromClaim(claim) != null) return;
     final String today = _utcDay;
     late final Future<bool> flight;
+    // The reply carries a balance but no order. Startup can pay a badge or a referral during this call, so an older
+    // reply could take those coins off the screen. A sync pays nothing itself: if the balance moved, read it again.
+    bool balanceMoved = false;
+    final StreamSubscription<int> balances = repository.watchBalance().listen((_) => balanceMoved = true);
     flight = () async {
       try {
         await repository.refresh();
@@ -92,6 +96,10 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
         return false;
       } finally {
         if (_prefetch == flight) _prefetch = null;
+        unawaited(balances.cancel());
+        if (balanceMoved && repository.accountId == _owner) {
+          unawaited(repository.refreshBalance().catchError((Object _) {}));
+        }
       }
     }();
     if (_active) _prefetch = flight;

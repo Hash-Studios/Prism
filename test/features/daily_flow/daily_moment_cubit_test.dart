@@ -418,6 +418,59 @@ void main() {
       expect(disposedCubit.dayChanged, isTrue);
     });
 
+    for (final bool closed in <bool>[false, true]) {
+      test('an older reply does not keep coins off the balance, sheet closed: $closed', () async {
+        final gate = Completer<void>();
+        final repository = FakeDailyMomentRepository()..pendingRefresh = gate;
+        final cubit = DailyMomentCubit(repository);
+        addTearDown(cubit.close);
+        await cubit.start();
+        if (closed) {
+          cubit.stop();
+          await cubit.close();
+        }
+
+        // A badge pays 25 while the call runs, then the older reply puts 100 back.
+        repository
+          ..serverBalance = 125
+          ..balance = 125
+          ..balance = 100;
+        await Future<void>.delayed(Duration.zero);
+        gate.complete();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(repository.balance, 125);
+        if (!closed) expect(cubit.state.balance, 125);
+      });
+    }
+
+    test('an account switch during prefetch does not read the balance of the next account', () async {
+      final gate = Completer<void>();
+      final repository = FakeDailyMomentRepository()
+        ..pendingRefresh = gate
+        ..serverBalance = 999;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository
+        ..accountId = 'other'
+        ..balance = 5;
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.balance, 5);
+    });
+
+    test('a prefetch with a still balance does not read the balance again', () async {
+      final repository = FakeDailyMomentRepository()..serverBalance = 999;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.dayChanged, isFalse);
+      expect(repository.balance, 100);
+    });
+
     test('a rescue offer skips prefetch and loads on Continue', () async {
       final repository = FakeDailyMomentRepository()..pendingReceipt = brokenClaim(7);
       final cubit = DailyMomentCubit(repository);
