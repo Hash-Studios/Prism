@@ -131,7 +131,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   // motion. Rebuilt when that setting changes.
   TabController? _tabsOrNull;
   TabController get _tabs => _tabsOrNull!;
-  final ScrollController _scrollController = ScrollController();
+  final _FeedScrollController _scrollController = _FeedScrollController();
+
+  /// Where the user left each tab. A tab without an entry opens at the top.
+  final Map<HomeFeedChip, double> _tabOffsets = <HomeFeedChip, double>{};
+  final GlobalKey _headerKey = GlobalKey();
+  int _restoreGeneration = 0;
+  bool _notifyingRestore = false;
+  int? _lastCrossAxisCount;
+  String _lastUserId = app_state.prismUser.id;
   LatestFeedBloc? _latest;
   FollowingFeedBloc? _following;
   PopularFeedBloc? _popular;
@@ -142,7 +150,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     clock: widget.dwellClock,
     onLifecycle: _onChipDwellLifecycle,
   );
-  final ScrollMilestoneTracker _scrollMilestoneTracker = ScrollMilestoneTracker();
+  final Map<HomeFeedChip, ScrollMilestoneTracker> _scrollMilestones = <HomeFeedChip, ScrollMilestoneTracker>{
+    for (final HomeFeedChip chip in HomeFeedChip.values) chip: ScrollMilestoneTracker(),
+  };
   int _chipItemsOpened = 0;
   int? _chipTtfoMs;
   bool _isChipVisible = false;
@@ -269,6 +279,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   void _onFeedSettingsChanged() {
     if (mounted) {
+      _tabOffsets.clear();
       _reloadMoodRows(resetImpressions: true);
       _bloc.add(const PersonalizedFeedEvent.settingsChanged());
       _trending.add(const TrendingEvent.refreshRequested());
@@ -367,12 +378,11 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     );
   }
 
-  /// Shows the new tab from the top at once. With motion on, a picture of the old content slides away from the new
-  /// tab and fades out over the new content, which slides in from the new tab's side and fades in.
+  /// Shows the new tab at once, where the user left it. With motion on, a picture of the old content slides away from
+  /// the new tab and fades out over the new content, which slides in from the new tab's side and fades in.
   void _switchTab(HomeFeedChip to) {
     if (to != _shownChip) {
       _flushChipDwell(_shownChip);
-      _scrollMilestoneTracker.reset();
       if (_isChipVisible && _chipDwell.isResumed) {
         _chipDwell.start();
       }
@@ -426,11 +436,53 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     });
   }
 
+  void _syncUserOffsets() {
+    final String userId = app_state.prismUser.id;
+    if (userId == _lastUserId) return;
+    _lastUserId = userId;
+    _tabOffsets.clear();
+  }
+
   void _showChip(HomeFeedChip chip) {
-    if (_scrollController.hasClients && _scrollController.offset > 0) {
-      _scrollController.jumpTo(0);
+    _syncUserOffsets();
+    if (_showsSignIn(chip)) _tabOffsets.remove(chip);
+    if (_scrollController.hasClients && _scrollController.position.hasContentDimensions) {
+      final ScrollPosition position = _scrollController.position;
+      if (!_showsSignIn(_shownChip)) {
+        _tabOffsets[_shownChip] = position.pixels.clamp(position.minScrollExtent, position.maxScrollExtent);
+      }
+      final double offset = _showsSignIn(chip) ? 0 : (_tabOffsets[chip] ?? 0);
+      if (offset > 0 || position.pixels != 0 || position.isScrollingNotifier.value) {
+        _restoreOffset(position, offset);
+      }
     }
     setState(() => _shownChip = chip);
+  }
+
+  /// Moves to [offset] in the content that the next layout shows. A jump would measure it against the old tab.
+  void _restoreOffset(ScrollPosition position, double offset) {
+    if (position is _FeedScrollPosition) {
+      position.restoreTo(offset);
+    } else {
+      position
+        ..jumpTo(position.pixels)
+        ..correctPixels(offset);
+    }
+    final RenderObject? header = _headerKey.currentContext?.findRenderObject();
+    if (header is _RenderSliverHeaderReveal) header.revealOnNextLayout();
+    final int generation = ++_restoreGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _restoreGeneration || !_scrollController.hasClients) return;
+      _notifyingRestore = true;
+      try {
+        // Not an update: the bottom bar would take the new offset for a scroll down and hide.
+        _scrollController.position
+          ..didStartScroll()
+          ..didEndScroll();
+      } finally {
+        _notifyingRestore = false;
+      }
+    });
   }
 
   bool _showsSignIn(HomeFeedChip chip) => chip == HomeFeedChip.following && !app_state.prismUser.loggedIn;
@@ -439,7 +491,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     if (metrics.maxScrollExtent <= 0 || !isNearFeedEnd(metrics)) {
       return;
     }
-    final HomeFeedChip chip = _bloc.state.chip;
+    final HomeFeedChip chip = _shownChip;
     if (chip == HomeFeedChip.forYou) {
       final state = _bloc.state;
       if (!state.isFetchingMore &&
@@ -469,7 +521,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final int refreshVersion = ++_refreshVersion;
     final WallpaperImpressionSession impressions = _impressions;
     final HomeFeedChip chip = _bloc.state.chip;
-    _scrollMilestoneTracker.reset();
+    _scrollMilestones[chip]!.reset();
     if (fromPull) {
       unawaited(
         analytics.track(
@@ -582,7 +634,14 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   }
 
   Widget _buildFeed(BuildContext context) {
+    _syncUserOffsets();
     final int crossAxisCount = PrismWallGrid.columns(context);
+    if (_lastCrossAxisCount != null && _lastCrossAxisCount != crossAxisCount) {
+      final double ratio = _lastCrossAxisCount! / crossAxisCount;
+      final double factor = ratio * ratio;
+      _tabOffsets.updateAll((_, double offset) => offset * factor);
+    }
+    _lastCrossAxisCount = crossAxisCount;
     final int tileMemCacheHeight = gridTileDecodeHeight(context, crossAxisCount: crossAxisCount);
     final ColorScheme cs = Theme.of(context).colorScheme;
     return BlocProvider.value(
@@ -594,7 +653,10 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             listenWhen: (prev, curr) =>
                 prev.isRefreshing && !curr.isRefreshing && prev.items.firstOrNull?.id != curr.items.firstOrNull?.id,
             listener: (context, state) {
-              if (_scrollController.hasClients && _scrollController.offset > 0) {
+              _scrollMilestones[HomeFeedChip.forYou]!.reset();
+              if (_shownChip != HomeFeedChip.forYou) {
+                _tabOffsets.remove(HomeFeedChip.forYou);
+              } else if (_scrollController.hasClients && _scrollController.offset > 0) {
                 _scrollController.jumpTo(0);
               }
             },
@@ -657,23 +719,25 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (notification) {
                               if (notification.depth == 0) {
-                                final HomeFeedChip activeChip = _bloc.state.chip;
-                                _scrollMilestoneTracker.onScroll(
-                                  metrics: notification.metrics,
-                                  itemCount: _visibleItemCountForChip(activeChip),
-                                  onMilestoneReached: (depth, {required int itemCount}) async {
-                                    await analytics.track(
-                                      ScrollMilestoneReachedEvent(
-                                        surface: _surfaceForChip(activeChip),
-                                        listName: _listNameForChip(activeChip),
-                                        depth: depth,
-                                        sourceContext: 'home_chip_${activeChip.name}_scroll',
-                                        itemCount: itemCount,
-                                      ),
-                                    );
-                                  },
-                                );
-                                _maybeFetchMore(notification.metrics);
+                                final HomeFeedChip activeChip = _shownChip;
+                                if (!_notifyingRestore) {
+                                  _scrollMilestones[activeChip]!.onScroll(
+                                    metrics: notification.metrics,
+                                    itemCount: _visibleItemCountForChip(activeChip),
+                                    onMilestoneReached: (depth, {required int itemCount}) async {
+                                      await analytics.track(
+                                        ScrollMilestoneReachedEvent(
+                                          surface: _surfaceForChip(activeChip),
+                                          listName: _listNameForChip(activeChip),
+                                          depth: depth,
+                                          sourceContext: 'home_chip_${activeChip.name}_scroll',
+                                          itemCount: itemCount,
+                                        ),
+                                      );
+                                    },
+                                  );
+                                }
+                                if (notification is! ScrollStartNotification) _maybeFetchMore(notification.metrics);
                               }
                               return false;
                             },
@@ -687,28 +751,31 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                                   scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
                                   physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                                   slivers: [
-                                    SliverAppBar(
-                                      primary: false,
-                                      floating: true,
-                                      snap: true,
-                                      automaticallyImplyLeading: false,
-                                      centerTitle: false,
-                                      toolbarHeight: PrismTopAppBar.height,
-                                      titleSpacing: 0,
-                                      backgroundColor: cs.surface,
-                                      surfaceTintColor: Colors.transparent,
-                                      elevation: 0,
-                                      scrolledUnderElevation: 0,
-                                      title: const PrismTopAppBar(),
-                                      bottom: HomeFeedTabBar(
-                                        controller: _tabs,
-                                        selected: state.chip,
-                                        onSelected: (chip) {
-                                          setState(() => _impressions = WallpaperImpressionSession());
-                                          _bloc.add(PersonalizedFeedEvent.chipSelected(chip));
-                                        },
-                                        onTuneTap: widget.onTuneTap,
-                                        isRefreshing: state.isRefreshing,
+                                    _SliverHeaderReveal(
+                                      key: _headerKey,
+                                      sliver: SliverAppBar(
+                                        primary: false,
+                                        floating: true,
+                                        snap: true,
+                                        automaticallyImplyLeading: false,
+                                        centerTitle: false,
+                                        toolbarHeight: PrismTopAppBar.height,
+                                        titleSpacing: 0,
+                                        backgroundColor: cs.surface,
+                                        surfaceTintColor: Colors.transparent,
+                                        elevation: 0,
+                                        scrolledUnderElevation: 0,
+                                        title: const PrismTopAppBar(),
+                                        bottom: HomeFeedTabBar(
+                                          controller: _tabs,
+                                          selected: state.chip,
+                                          onSelected: (chip) {
+                                            setState(() => _impressions = WallpaperImpressionSession());
+                                            _bloc.add(PersonalizedFeedEvent.chipSelected(chip));
+                                          },
+                                          onTuneTap: widget.onTuneTap,
+                                          isRefreshing: state.isRefreshing,
+                                        ),
                                       ),
                                     ),
                                     AnimatedBuilder(
@@ -1163,6 +1230,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   Widget _bottomState(BuildContext context, PersonalizedFeedState state, int columns) {
     if (state.items.isEmpty) {
+      // The repository drops AI walls before the page gets here, so the setting is the only sign of them.
+      if (!_showAi) return const AiHiddenFeedState(chip: HomeFeedChip.forYou);
       return GlintState(
         kind: GlintStateKind.empty,
         title: context.l10n.wallpaperFeedEmptyTitle,
@@ -1310,6 +1379,108 @@ class _RenderSliverShift extends RenderProxySliver {
     required double mainAxisPosition,
     required double crossAxisPosition,
   }) => super.hitTestChildren(result, mainAxisPosition: mainAxisPosition, crossAxisPosition: crossAxisPosition - _dx);
+}
+
+class _FeedScrollController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _FeedScrollPosition(
+        physics: physics,
+        context: context,
+        initialPixels: initialScrollOffset,
+        keepScrollOffset: keepScrollOffset,
+        oldPosition: oldPosition,
+        debugLabel: debugLabel,
+      );
+}
+
+class _FeedScrollPosition extends ScrollPositionWithSingleContext {
+  _FeedScrollPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+  });
+
+  bool _clampNextDimensions = false;
+
+  /// Stops any active scroll and moves to [offset] on the next layout, clamped to the new tab's bounds before paint.
+  void restoreTo(double offset) {
+    if (!hasPixels) return;
+    goIdle();
+    _clampNextDimensions = true;
+    // Flag the position as corrected so applyContentDimensions runs even when the new tab has the same scroll extent,
+    // then write [offset] directly to avoid float drift from `pixels + (offset - pixels)`.
+    correctBy(0);
+    correctPixels(offset);
+  }
+
+  @override
+  bool correctForNewDimensions(ScrollMetrics oldPosition, ScrollMetrics newPosition) {
+    if (_clampNextDimensions) {
+      final double clamped = pixels.clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent);
+      if (clamped != pixels) {
+        correctPixels(clamped);
+        return false;
+      }
+      return true;
+    }
+    return super.correctForNewDimensions(oldPosition, newPosition);
+  }
+
+  @override
+  void applyNewDimensions() {
+    _clampNextDimensions = false;
+    super.applyNewDimensions();
+  }
+}
+
+/// Keeps a floating header on screen when a tab change moves the list down. The header takes the new offset for a
+/// scroll down and would hide, together with the tab the user just tapped.
+class _SliverHeaderReveal extends SingleChildRenderObjectWidget {
+  const _SliverHeaderReveal({super.key, required Widget sliver}) : super(child: sliver);
+
+  @override
+  _RenderSliverHeaderReveal createRenderObject(BuildContext context) => _RenderSliverHeaderReveal();
+}
+
+class _RenderSliverHeaderReveal extends RenderProxySliver {
+  bool _reveal = false;
+
+  void revealOnNextLayout() {
+    _reveal = true;
+    markNeedsLayout();
+  }
+
+  static void _stopSnap(RenderObject node) {
+    if (node is RenderSliverFloatingPersistentHeader) {
+      node.maybeStopSnapAnimation(ScrollDirection.forward);
+      return;
+    }
+    node.visitChildren(_stopSnap);
+  }
+
+  @override
+  void performLayout() {
+    if (_reveal) {
+      _reveal = false;
+      final RenderSliver? header = child;
+      if (header != null) {
+        _stopSnap(header);
+        // A floating header shows again only on a scroll towards the top, so lay it out as one: from its own height
+        // further down to here.
+        final double? height = header.geometry?.scrollExtent;
+        if (height != null && height > 0) {
+          header
+            ..layout(constraints.copyWith(scrollOffset: constraints.scrollOffset + height), parentUsesSize: true)
+            ..layout(constraints.copyWith(userScrollDirection: ScrollDirection.forward), parentUsesSize: true);
+        }
+      }
+    }
+    super.performLayout();
+  }
 }
 
 /// The old tab's content as a picture, and where it showed in the content stack.

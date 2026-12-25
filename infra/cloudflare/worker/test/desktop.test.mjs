@@ -249,7 +249,7 @@ test('wall page links the phone, desktop and 16:9 downloads and both stores', as
   assert.ok(body.includes('href="/api/catalog/download/LIVE1/desktop.jpg"'));
   assert.ok(body.includes('href="/api/catalog/download/LIVE1/desktop-16x9.jpg"'));
   assert.ok(body.includes('Full quality is in Prism'));
-  assert.ok(body.includes(`href="${PLAY_STORE_URL}"`));
+  assert.ok(body.includes(`href="${PLAY_STORE_URL}&amp;referrer=prism_path%3D%252Fwallpaper%252FLIVE1"`));
   assert.ok(body.includes(`href="${APP_STORE_URL}"`));
   assert.ok(body.includes('1152 × 2560'));
 });

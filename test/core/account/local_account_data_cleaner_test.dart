@@ -185,6 +185,47 @@ void main() {
     verify(feed.clearAllFeedCaches).called(1);
   });
 
+  test('a cleanup after the user logged out keeps the guest favourites and history of the current session', () async {
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final history = WallpaperHistoryStore(settings);
+    final recentlyViewed = RecentlyViewedStore(settings);
+    final syncedHistory = SyncedHistoryStore(settings, FakeFirestoreClient(), ownerId: () => '');
+    final guest = _MockGuestFavouritesStore();
+    when(guest.clear).thenAnswer((_) async {});
+    getIt
+      ..registerSingleton<SettingsLocalDataSource>(settings)
+      ..registerSingleton<WallpaperHistoryStore>(history)
+      ..registerSingleton<RecentlyViewedStore>(recentlyViewed)
+      ..registerSingleton<SyncedHistoryStore>(syncedHistory)
+      ..registerSingleton<GuestFavouritesStore>(guest);
+    final HistoryWall wall = HistoryWall.tryCreate(
+      id: 'wall-1',
+      source: WallpaperSource.wallhaven,
+      thumbnailUrl: 'https://th.wallhaven.cc/small/ab/wall-1.jpg',
+      action: HistoryAction.set,
+      at: DateTime.utc(2026, 10, 20, 12),
+    )!;
+    await recentlyViewed.record(wall);
+    await syncedHistory.record(wall);
+    await history.record(
+      AppliedWallpaper(
+        id: 'wall-1',
+        source: 'prism',
+        thumbnailUrl: 't',
+        fullUrl: 'f',
+        target: 'home',
+        appliedAt: DateTime.utc(2026),
+      ),
+    );
+
+    await LocalAccountDataCleaner(ownsSession: false).clearForUser('user-1');
+
+    verifyNever(guest.clear);
+    expect(history.items(), hasLength(1));
+    expect(recentlyViewed.items(), hasLength(1));
+    expect(syncedHistory.items(), hasLength(1));
+  });
+
   test('account deletion clears only its auto-rotate pass record', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);

@@ -9,6 +9,8 @@
 ## Decisions
 
 - Topic digests, folder digests and the follow digest are single daily pushes at fixed local times: folder 13:00, topic 16:00, win-back 18:00, follow 19:00. So one person never gets two at once.
+- The day 2 win-back push goes out only when a wall that a free user can open went public after the person's last open. It names up to 3 picked interests and opens the category page of the first one. Without a match it opens Latest. Gaming and Pastel open Latest too, because builds before 3.20.0 have no page for them and show another category. Walls tagged `anime` never count, because the app hides them by default and the server cannot read that setting. With no new wall it sends nothing and tries again the next evening. One person gets it at most once in 7 days, because each open restarts the sequence.
+- The day 2 push reuses shipped copy keys, so it needs no app release. The interest names are English in every language.
 - Gallery push cap: at most 1 gallery push a day from Wall of the Day and Drop. On the UTC day a drop goes live, the Drop push is the gallery and Wall of the Day keeps a single image (`dropOwnsGallery`). The follow digest always uses a single image. The topic digest is a personal opt-in push with its own gallery, so a user who follows topics can get 2 gallery pushes on one day.
 - Gallery pushes show only approved walls a free user can open. The Drop live push is the exception: it shows the walls of that drop.
 - Follow digest replaced per-upload posts topics for builds that have it. Older builds keep the per-upload topic pushes from `onWallApproved` (unchanged). Scoreboard 2026-10-17 to 2026-10-28: `post` had 13,194 sends and 0 taps (all on 2026-10-20 and 21). `wotd` had 1,916 sends and 13 taps. Topic sends count once per message, not per device. The data does not show that per-upload pushes work better for users who follow one creator, so every build with the digest gets it.
@@ -30,6 +32,15 @@
 - Wall of the Day: the 09:00 local push goes to bucket topics. Devices east of about +05:30 get the previous day's pick (their 09:00 is before 03:30 UTC). The bucket job accepts a pick up to 30 hours old (`MAX_PICK_AGE_MS`). This follows from the code and was not confirmed on a live device. The legacy topic `wall_of_the_day` still gets the 03:30 UTC send for old clients, and only that send writes an inbox doc.
 - Win-back: deploy the `usersv2` index on `appOpenTimezoneOffsetMinutes` + `lastAppOpenAt` before it, or the job fails.
 - Topic digest cost at 10,000 followers (an estimate, not a measurement): worst case about 155,000 reads a day. A test runs 10,000 users in one offset on the fake database. The real time limit is not measured. To watch the job on the Firestore emulator, run `firebase emulators:exec --only firestore --project demo-prism "node tool/qa_topic_digest.mjs /tmp/topic-qa"` after `cd functions && npm run build`. The second run must send nothing.
+
+## Creator news (rejection, undo, hidden comment)
+
+- `rejectWallForReview`, `undoWallRejection` and `setCommentState` write the inbox entry in their own transaction (`queuedNotificationDocument`). `onNotificationCreated` claims it and pushes once. If an undo deletes the entry before the claim, no push goes out. If the push has gone out, the undo writes a `wallRestored` entry with the same collapse key, which replaces the banner.
+- A phone that already synced the rejection keeps that row in its local inbox until a full refresh. The `wallRestored` row above it explains the change.
+- Admin apps from 3.18.0 to 3.41.0 also write their own "Wallpaper Rejected" entry. `onNotificationCreated` deletes an entry with `push_kind: rejection` and no `message`. It keeps and pushes the entry when the archived wall has no `rejectionOperationId`: an app older than 3.18.0 rejected it without the callable, so no other notice exists. Remove these rules when no admin uses such builds.
+- The hidden comment notice names no reporter and leaves out the comment text.
+- `sendReviewQueueSummary` (04:30 UTC) sends each admin one count of the creator walls that wait. Prism Studio walls, Drop walls and approved scheduled walls do not count. Pro walls still get their own ping on upload. A wall held after reports counts its wait from the hold.
+- Deploy `rejectWallForReview`, `undoWallRejection`, `setCommentHidden`, `onContentReportCreated` and `sendReviewQueueSummary` first, then `onNotificationCreated`, all before the app release. In the other order, `onNotificationCreated` deletes the admin app's entry while the old callable writes none, so a rejection in that gap reaches nobody. In this order the worst case is two messages. The new admin app writes no rejection entry of its own.
 
 ## iOS Notification Service Extension
 
@@ -57,6 +68,7 @@ Topic digest order:
 
 ## Limits
 
+- Win-back pushes reach only signed-in accounts, because only a signed-in open writes `lastAppOpenAt`.
 - An inbox row of a gallery push opens the lead wall, not the gallery page.
 - Pushes that open as a deep link (a `url` in the payload) are counted by `push_opened` only when the app calls `trackPushOpened` for them.
 - Tombstones and the clear time are local to one device. A second device shows the item again. After 500 deletes the oldest tombstones drop, so a forced or first sync (30-day backfill) can bring back an old item.

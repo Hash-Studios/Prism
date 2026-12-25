@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
+import '../../support/test_firebase_auth.dart';
 
 Map<String, Object?> _paid({int before = 100, int after = 75}) => <String, Object?>{
   'success': true,
@@ -125,6 +126,16 @@ void main() {
     expect(find.text('Your balance: 100 coins'), findsOneWidget);
     expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Tip 25 coins')).onPressed, isNotNull);
     expect(analytics.events.map((AnalyticsEvent e) => e.eventName), contains('tip_sheet_opened'));
+  });
+
+  testWidgets('a new account sees when tips open and cannot tap Tip', (WidgetTester tester) async {
+    TestFirebaseAuth.instance.createdAt = DateTime.now().subtract(const Duration(days: 2));
+    service.balanceNotifier.value = 5;
+    await pumpSheet(tester);
+
+    expect(find.textContaining('You can send tips 7 days after you join Prism. For you, that is '), findsOneWidget);
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Tip 25 coins')).onPressed, isNull);
+    expect(find.text('Earn coins'), findsNothing);
   });
 
   testWidgets('picking an amount changes the cost', (WidgetTester tester) async {

@@ -6,7 +6,7 @@ import {isAdminCaller} from "./adminConfig";
 import {isValidRequestId} from "./coinsCallables";
 import {CALLABLE_REGIONS, db, int, str, utcDateString, ADMIN_CALLABLE} from "./common";
 import {notificationCopyPayload} from "./notificationCatalog";
-import {isLoggedOut, type PersonalPayload, type PushRecipient, sendToUser} from "./notificationHelper";
+import {isLoggedOut, type PersonalPayload, type PushRecipient, queuedNotificationDocument, sendToUser} from "./notificationHelper";
 import {hasBlockedWord, HIDDEN_CHARACTERS, TEXT_SEGMENTER} from "./textSafety";
 import {normalizeId, WALLPAPER_STATS} from "./viewStats";
 
@@ -325,9 +325,28 @@ export const addComment = onCall({region: CALLABLE_REGIONS, cors: true},
     return response;
   });
 
+/** The author's notice. It leaves out the comment text, because a delivered push cannot be taken back. */
+async function hiddenNotice(tx: admin.firestore.Transaction, wallId: string, comment: admin.firestore.DocumentData | undefined,
+  wall: admin.firestore.DocumentData | undefined, by: string) {
+  const uid = str(comment?.authorUid);
+  if (!uid || uid === by) return null;
+  const [author, barrier] = await Promise.all([
+    tx.get(db.collection("usersv2").doc(uid)), tx.get(db.collection("creatorDeletionState").doc(uid)),
+  ]);
+  const email = str(author.data()?.email);
+  if (!email || author.data()?.deleted === true || barrier.data()?.closed === true) return null;
+  return queuedNotificationDocument({
+    ...notificationCopyPayload({kind: "commentHidden", wallTitle: commentPreview(str(wall?.title), 60, 240)}),
+    data: {route: "wall", wall_id: wallId, push_kind: "rejection", notification_kind: "comment_hidden"},
+    modifier: email,
+    channelId: "posts",
+  });
+}
+
 /**
  * Moves a comment between visible and hidden, and keeps the count equal to the visible comments.
- * Returns false when the comment is gone or already in that state, so a retry changes nothing.
+ * Returns false when the comment is gone or already in that state, so a retry changes nothing. Hiding tells the author
+ * once, without saying who asked for it. Showing the comment again removes that notice from the inbox.
  */
 export async function setCommentState(wallId: string, commentId: string, state: CommentState, by: string, reportId?: string):
   Promise<boolean> {
@@ -336,11 +355,18 @@ export async function setCommentState(wallId: string, commentId: string, state: 
   return db.runTransaction(async (tx) => {
     const reportRef = reportId ? db.collection("contentReports").doc(reportId) : null;
     const [comment, wall, report] = await Promise.all([tx.get(ref), tx.get(wallRef), reportRef ? tx.get(reportRef) : null]);
+    const noticeRef = db.collection("notifications").doc(`comment_hidden_${commentId}`);
+    const notice = state === "hidden" ? await hiddenNotice(tx, wallId, comment.data(), wall.data(), by) : null;
     if (reportRef) {
       if (!report?.exists || report.data()?.status !== "open" || report.data()?.moderationApplied === true) return false;
       tx.update(reportRef, {moderationApplied: true});
     }
     if (!comment.exists || (comment.data()?.state === "visible") === (state === "visible")) return false;
+    if (state === "hidden") {
+      if (notice) tx.set(noticeRef, notice);
+    } else {
+      tx.delete(noticeRef);
+    }
     tx.update(ref, state === "hidden" ?
       {state, hiddenBy: by, hiddenAt: admin.firestore.FieldValue.serverTimestamp()} :
       {state, hiddenBy: admin.firestore.FieldValue.delete(), hiddenAt: admin.firestore.FieldValue.delete()});

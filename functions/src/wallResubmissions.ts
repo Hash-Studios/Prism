@@ -4,7 +4,11 @@ import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/ht
 import {validReleaseAt} from "./wallRelease";
 import {isDeepStrictEqual} from "node:util";
 import {isAdminCaller} from "./adminConfig";
-import {CALLABLE_REGIONS, db, ADMIN_CALLABLE} from "./common";
+import {commentPreview} from "./comments";
+import {CALLABLE_REGIONS, db, str, ADMIN_CALLABLE} from "./common";
+import {notificationCopyPayload} from "./notificationCatalog";
+import {queuedNotificationDocument} from "./notificationHelper";
+import {STUDIO_ACCOUNT} from "./studio/account";
 import {activeWallOwner, digest, expectedRevision, openAccount, revisionOf, sameTimestamp, signedIn, stableJson} from "./wallEditingCommon";
 import {boundedDisplayText, boundedText, exactKeys, operationId, parseWallText, wallDocumentId} from "./wallMetadataValidation";
 import {parseFileReference, proveCompletedWallUpload} from "./completedWallUpload";
@@ -26,7 +30,31 @@ const identityFields = ["id", "creatorUid", "email", "wallpaper_url", "wallpaper
   "thumb_path", "thumb_sha", "wallpaper_source_kind", "thumb_source_kind", "resubmitOf", "originalProtected", "originalObjectId"];
 const identityOf = (data: admin.firestore.DocumentData): admin.firestore.DocumentData =>
   Object.fromEntries(identityFields.filter((key) => key in data).map((key) => [key, data[key]]));
-const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
+export const rootRefFor = (docId: string) => db.collection(RESUBMISSION_ROOTS).doc(digest(docId));
+
+const rejectionNoticeRef = (wallDocId: string, op: string) =>
+  db.collection("notifications").doc(`wall_rejected_${digest(`${wallDocId}\0${op}`)}`);
+
+/** What a rejection, or its undo, tells the creator. Null for a wall nobody waits for: no email, or Prism Studio. */
+function creatorNotice(id: string, wall: admin.firestore.DocumentData, outcome: {reason: string} | "restored") {
+  const email = str(wall.email);
+  if (!email || email === STUDIO_ACCOUNT.email) return null;
+  const wallTitle = commentPreview(str(wall.title), 60, 240);
+  const restored = outcome === "restored";
+  return queuedNotificationDocument({
+    ...notificationCopyPayload(restored ? {kind: "wallRestored", wallTitle} :
+      {kind: "wallRejected", wallTitle, reason: commentPreview(outcome.reason, 300, 600)}),
+    data: {
+      ...(restored && wall.review === true ? {route: "wall", wall_id: id} : {route: "/review"}),
+      push_kind: "rejection",
+      notification_kind: restored ? "wall_restored" : "wall_rejected",
+    },
+    imageUrl: str(wall.wallpaper_thumb) || undefined,
+    modifier: email,
+    channelId: "posts",
+    collapseKey: `rejected_${digest(id).slice(0, 32)}`,
+  });
+}
 
 async function matchesIdentity(tx: admin.firestore.Transaction, data: admin.firestore.DocumentData,
   identity: admin.firestore.DocumentData, canonicalPath: string, incarnation: admin.firestore.Timestamp): Promise<boolean> {
@@ -200,7 +228,10 @@ export const getWallResubmissionContext = onCall(adminOptions, async (request: C
   return {contexts: Object.fromEntries(entries)};
 });
 
-/** Admin undo is a continuation, not another admission. It cannot race or hide an already admitted child. */
+/**
+ * Admin undo is a continuation, not another admission. It cannot race or hide an already admitted child. It also takes
+ * back the rejection notice, and corrects it when its push has already gone out.
+ */
 export const undoWallRejection = onCall(adminOptions, async (request: CallableRequest<unknown>) => {
   const uid = await adminUid(request);
   const input = exactKeys(request.data, ["wallDocId", "expectedRejectionRevision", "operationId"]);
@@ -258,7 +289,12 @@ export const undoWallRejection = onCall(adminOptions, async (request: CallableRe
       retiredManifest = manifestRef;
     }
     for (const key of ["rejectedAt", "rejectionReason", "rejectionOperationId", "sourceWallCreateTime"]) delete restored[key];
+    const noticeRef = rejectionNoticeRef(id, str(archive.data()!.rejectionOperationId));
+    const notice = (await tx.get(noticeRef)).data();
     const at = admin.firestore.FieldValue.serverTimestamp();
+    if (notice) tx.delete(noticeRef);
+    const correction = notice?.pushHandled === true ? creatorNotice(id, restored, "restored") : null;
+    if (correction) tx.set(db.collection("notifications").doc(`wall_restored_${opRef.id}`), correction);
     tx.create(wallRef, restored);
     tx.delete(archiveRef);
     if (retiredManifest) tx.delete(retiredManifest);
@@ -300,6 +336,8 @@ export const rejectWallForReview = onCall(adminOptions, async (request: Callable
       rejectionReason: reason, rejectionOperationId: op,
       sourceWallCreateTime: wall.createTime, rejectedAt: at});
     tx.delete(wallRef);
+    const notice = creatorNotice(id, wall.data()!, {reason});
+    if (notice) tx.set(rejectionNoticeRef(id, op), notice);
     tx.create(opRef, {ownerUid, actorUid: uid, kind: "reject", digest: hash, operationId: op, result, createdAt: at});
     return result;
   });

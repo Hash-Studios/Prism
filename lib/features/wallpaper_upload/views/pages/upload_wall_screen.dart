@@ -18,6 +18,7 @@ import 'package:Prism/data/upload/upload_image_encoder.dart';
 import 'package:Prism/data/upload/wallpaper/wallfirestore.dart' as wall_store;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/creator_walls/creator_walls.dart';
+import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wallpaper_upload/biz/live_upload_input.dart';
 import 'package:Prism/features/wallpaper_upload/biz/live_upload_limits.dart';
@@ -32,6 +33,7 @@ import 'package:Prism/features/wallpaper_upload/data/last_submission_defaults_st
 import 'package:Prism/features/wallpaper_upload/data/live_video_preparer.dart';
 import 'package:Prism/features/wallpaper_upload/data/resubmission_repository.dart';
 import 'package:Prism/features/wallpaper_upload/data/upload_draft_store.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/domain/entities/wall_submission_result.dart';
 import 'package:Prism/features/wallpaper_upload/domain/usecases/submit_resubmission.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/fills_request_row.dart';
@@ -179,6 +181,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   String? _fileName;
   String? _wallDocId;
   int _creatorPrice = 0;
+  bool _sellerChecked = false;
+  bool? _canSell;
+  Future<void>? _sellerCheck;
+  bool _resubmissionLimit = false;
   bool _oversize = false;
   int? _imageWidth;
   int? _imageHeight;
@@ -191,7 +197,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   bool _submissionAttempted = false;
   bool _submissionUnresolved = false;
   bool _discarding = false;
+  bool _confirmingExit = false;
   bool _leaving = false;
+  bool _openedNext = false;
+  bool _draftDropped = false;
   GitHubContent? _liveVideo;
   final List<GitHubContent> _liveFrames = <GitHubContent>[];
   final LifecycleDwellSession _dwell = LifecycleDwellSession();
@@ -201,7 +210,9 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       _stage == _UploadStage.uploading ||
       _stage == _UploadStage.saving ||
       _discarding;
+  bool get _confirmsExit => _hasStagedFiles || _draftId != null || widget.batch?.hasNext == true;
   bool get _hasStagedFiles => wallpaperSha != null || thumbSha != null;
+  bool get _showsPrice => CreatorWallsFlag.sellingEnabled && widget.live == null && _rejectedDocId.isEmpty;
   File get _selectedImage => _draftImage ?? widget.image;
   // A live wall is never saved as a draft, so a draft of the same poster cannot drop its video.
   bool get _draftsEnabled => widget.live == null;
@@ -228,6 +239,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     if (!_leaving && !_submitted && !_submissionAttempted && !_isBusy && _hasStagedFiles) {
       unawaited(_deleteFile());
     }
+    // The next photo's editor takes over the batch. Every other way out ends it.
+    if (!_openedNext) widget.batch?.close();
     super.dispose();
   }
 
@@ -292,6 +305,15 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       ),
     );
     unawaited(_prepareImage());
+    if (_showsPrice) _sellerCheck = _checkSeller();
+  }
+
+  /// Asks before the upload, because the server refuses the price only after the wall is already submitted.
+  Future<void> _checkSeller() async {
+    final UploadLimits? limits = await UploadLimits.load(seller: true);
+    _sellerChecked = true;
+    _canSell = limits?.canSell;
+    if (mounted) setState(() {});
   }
 
   void _restoreDraft(UploadDraft draft) {
@@ -345,7 +367,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   void _restoreMetadata(SubmissionMetadata restored) {
     final seed = widget.batch?.challengeSeed ?? widget.challengeSeed;
     _challengeRemoved = _challengeRemoved || restored.challengeRemoved;
-    if (_challengeRemoved) widget.batch?.challengeSeed = null;
+    if (_challengeRemoved) widget.batch?.removeChallenge();
     _metadata = _challengeRemoved
         ? restored.copyWith(challengeId: '', challengeTheme: '', challengeRemoved: true)
         : seed == null
@@ -402,8 +424,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         }
         return;
       }
-      final Uint8List imgList = await widget.image.readAsBytes();
-      if (imgList.length > maxUploadBytes) {
+      if (await widget.image.length() > maxUploadBytes) {
         if (!mounted) return;
         setState(() {
           _oversize = true;
@@ -413,6 +434,11 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         _trackFailure('oversize');
         return;
       }
+      final Uint8List imgList = await widget.image.readAsBytes();
+      final decodedImage = await decodeImageFromList(imgList);
+      final int width = decodedImage.width;
+      final int height = decodedImage.height;
+      decodedImage.dispose();
       if (_draftsEnabled) {
         _draftId ??= _idForImage(imgList);
         final UploadDraft? restoredDraft = await _draftStore.read(owner: _draftOwner, draftId: _draftId!);
@@ -421,11 +447,9 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         }
       }
       final File selectedImage = _selectedImage;
-      final decodedImage = await decodeImageFromList(imgList);
-      final resolution = '${decodedImage.width}x${decodedImage.height}';
-      _imageWidth = decodedImage.width;
-      _imageHeight = decodedImage.height;
-      decodedImage.dispose();
+      final resolution = '${width}x$height';
+      _imageWidth = width;
+      _imageHeight = height;
       imageBytes = imgList;
       imageBytesThumb = await _compressFile(selectedImage);
       final size = await selectedImage.length();
@@ -703,7 +727,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   }
 
   Future<void> _retryUpload() async {
-    if (_stage == _UploadStage.failedProcessing) {
+    if (_stage == _UploadStage.failedProcessing && !_discarding && !_openedNext && !_leaving) {
       unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_upload', detail: 'processing')));
       await _prepareImage();
     }
@@ -741,7 +765,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   }
 
   Future<void> _retrySubmit() async {
-    if (_stage != _UploadStage.failedSubmission || _submitted || _leaving) return;
+    if (_stage != _UploadStage.failedSubmission || _submitted || _discarding || _leaving) return;
     unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_submit')));
     await _saveRecord();
   }
@@ -842,10 +866,22 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     } on ResubmissionLimitException {
       _submissionUnresolved = false;
       _submissionAttempted = false;
+      // No later try of this wall can pass. Deleting the files also gives the weekly upload back.
+      final bool deleted = await _deleteFile();
+      if (!deleted) {
+        // The draft keeps the paths and SHAs, so a later try can still delete the files.
+        await _persistDraft();
+      } else if (_draftId case final draftId?) {
+        await _draftStore
+            .discard(owner: _draftOwner, draftId: draftId)
+            .catchError((Object error) => logger.w('Refused resubmission draft could not be cleared: $error'));
+        _draftId = null;
+      }
       if (!mounted) return;
       setState(() {
+        _resubmissionLimit = true;
         _stage = _UploadStage.quotaExceeded;
-        _errorMessage = context.l10n.wallResubmitLimit;
+        _errorMessage = deleted ? context.l10n.wallResubmitLimit : context.l10n.wallpaperUploadQuotaCleanupFailed;
       });
       _trackFailure('resubmission_limit');
       return;
@@ -880,8 +916,13 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       }
     }
     _submitted = true;
-    if (_creatorPrice > 0) {
-      await _applyCreatorPrice(_wallDocId ?? 'wall_${_fileName ?? id}', _creatorPrice);
+    // Also when this screen is already closed, or the sent photo would come back as one that waits.
+    widget.batch?.releaseCurrent().ignore();
+    if (_showsPrice && _creatorPrice > 0) {
+      await _sellerCheck;
+      if (_canSell != false) {
+        await _applyCreatorPrice(_wallDocId ?? 'wall_${_fileName ?? id}', _creatorPrice);
+      }
     }
     try {
       if (_activeDraftOwner == _draftOwner) await _defaultsStore.save(_draftOwner, _metadata);
@@ -970,7 +1011,9 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   Future<void> _goToNextOrFinish() async {
     final batch = widget.batch;
     final router = context.router;
+    batch?.releaseCurrent().ignore();
     if (batch != null && batch.hasNext) {
+      _openedNext = true;
       batch.advance();
       unawaited(router.replace(EditWallRoute(image: batch.current, batch: batch)));
       return;
@@ -1006,16 +1049,32 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
 
   Future<void> _skip() async {
     final batch = widget.batch;
-    if (batch == null || _isBusy || _submitted || _leaving) return;
+    if (batch == null || _isBusy || _submitted || _leaving || _openedNext) return;
     final failed =
         _stage == _UploadStage.failedProcessing ||
         _stage == _UploadStage.failedUpload ||
         _stage == _UploadStage.failedSubmission;
+    // Holds back a second Skip, and a Try again that would send this photo after the next one opened.
+    setState(() => _discarding = true);
+    String? error;
     if (_hasStagedFiles && !_submissionAttempted && !await _deleteFile()) {
-      if (mounted) toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
+      if (!mounted) return;
+      error = context.l10n.wallpaperUploadFilesRemoveError;
+    } else {
+      try {
+        await batch.releaseCurrent();
+      } catch (_) {
+        // The batch logged it. Without this stop, Create would offer the skipped photo again.
+        if (!mounted) return;
+        error = context.l10n.wallpaperUploadDiscardError;
+      }
+    }
+    if (!mounted || _leaving) return;
+    if (error != null) {
+      setState(() => _discarding = false);
+      toasts.error(error);
       return;
     }
-    if (!mounted) return;
     unawaited(
       analytics.track(
         UploadFlowExitedEvent(outcome: 'skipped', stage: _stage.name, durationMs: _dwell.finish(), isBatch: true),
@@ -1033,13 +1092,18 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   Future<void> _confirmExit() async {
     final AppLocalizations l10n = context.l10n;
     final String? draftId = _draftId;
+    final UploadBatch? batch = widget.batch;
+    final String batchNote = batch == null
+        ? ''
+        : UploadBatch.leaveNote(l10n, await batch.waiting(from: batch.index + 1));
+    if (!mounted || _isBusy || _submitted || _leaving) return;
     if (draftId != null) {
       final _UploadExitChoice? choice = await showPrismSheet<_UploadExitChoice>(
         context,
         routeName: 'upload_exit_sheet',
         builder: (sheetContext) => PrismSheetBody(
           title: context.l10n.wallpaperUploadLeaveTitle,
-          message: context.l10n.wallpaperUploadLeaveBody,
+          message: '${context.l10n.wallpaperUploadLeaveBody} $batchNote'.trim(),
           actions: <Widget>[
             PrismButton(
               label: context.l10n.wallpaperUploadKeepDraft,
@@ -1096,8 +1160,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     } else {
       final bool discard = await showPrismConfirm(
         context,
-        title: context.l10n.wallpaperUploadDiscardTitle,
-        message: context.l10n.wallpaperUploadDiscardBody,
+        title: _hasStagedFiles ? l10n.wallpaperUploadDiscardTitle : l10n.wallpaperUploadLeaveTitle,
+        message: _hasStagedFiles ? '${l10n.wallpaperUploadDiscardBody} $batchNote'.trim() : batchNote,
         confirmLabel: context.l10n.wallpaperDiscard,
         destructive: true,
       );
@@ -1120,15 +1184,17 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       toasts.error(context.l10n.wallpaperUploadFilesRemoveError);
       return;
     }
-    if (_draftId case final draftId?) {
-      try {
-        await _draftStore.discard(owner: _draftOwner, draftId: draftId);
-      } catch (error, stackTrace) {
-        logger.w('Upload draft could not be discarded', error: error, stackTrace: stackTrace);
-        setState(() => _discarding = false);
-        toasts.error(l10n.wallpaperUploadDiscardError);
-        return;
-      }
+    _draftDropped = true;
+    try {
+      await batch?.releaseCurrent();
+      if (_draftId case final draftId?) await _draftStore.discard(owner: _draftOwner, draftId: draftId);
+    } catch (error, stackTrace) {
+      logger.w('Upload draft could not be discarded', error: error, stackTrace: stackTrace);
+      _draftDropped = false;
+      if (!mounted) return;
+      setState(() => _discarding = false);
+      toasts.error(l10n.wallpaperUploadDiscardError);
+      return;
     }
     if (!mounted) return;
     unawaited(
@@ -1144,14 +1210,21 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     Navigator.pop(context);
   }
 
+  /// The draft was sent or thrown away, or the account changed, so a late save must not bring it back.
+  bool get _draftOver => _submitted || _draftDropped || _activeDraftOwner != _draftOwner;
+
   Future<bool> _persistDraft() async {
     if (!_draftsEnabled) return true;
     final String? draftId = _draftId;
-    if (draftId == null || _submitted || _activeDraftOwner != _draftOwner) return false;
+    // After the next photo opens, the batch points at that one, and a save here would drop its waiting copy.
+    if (draftId == null || _draftOver || _openedNext) return false;
     final int generation = ++_draftSaveGeneration;
     final String owner = _draftOwner;
-    try {
-      final UploadDraft draft = await _draftStore.save(
+    Future<UploadDraft> save(String? replacedDraftId) {
+      // A batch can hold this back until its photos are saved. The upload can be over by then.
+      if (_draftOver) throw StateError('The upload is over or its owner changed.');
+      return _draftStore.save(
+        replacedDraftId: replacedDraftId,
         owner: owner,
         draftId: draftId,
         selectedFile: _selectedImage,
@@ -1177,6 +1250,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
               : GitHubContent(downloadUrl: wallpaperThumb, path: thumbPath, sha: thumbSha, sourceKind: thumbSourceKind),
         ),
       );
+    }
+
+    try {
+      final UploadDraft draft = await (widget.batch?.replaceCurrent(save) ?? save(null));
       if (mounted && generation == _draftSaveGeneration && owner == _draftOwner && owner == _activeDraftOwner) {
         setState(() {
           _draftImage = draft.file;
@@ -1215,6 +1292,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     _UploadStage.failedProcessing => context.l10n.wallpaperUploadStagePrepareFailed,
     _UploadStage.failedUpload => context.l10n.wallpaperUploadStageUploadFailed,
     _UploadStage.failedSubmission => context.l10n.wallpaperUploadStageSubmissionFailed,
+    _UploadStage.quotaExceeded when _resubmissionLimit => context.l10n.wallResubmitNoneLeft,
     _UploadStage.quotaExceeded => context.l10n.wallpaperUploadStageQuotaReached,
   };
 
@@ -1277,6 +1355,11 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     _UploadStage.failedProcessing => _oversize ? () => Navigator.maybePop(context) : _retryUpload,
     _UploadStage.failedUpload => () => unawaited(_submit()),
     _UploadStage.failedSubmission => () => unawaited(_retrySubmit()),
+    _UploadStage.quotaExceeded when _resubmissionLimit => () => showPrismSheet<void>(
+      context,
+      routeName: 'upload_bottom_panel',
+      builder: (_) => const UploadBottomPanel(),
+    ),
     _UploadStage.quotaExceeded => () => Navigator.maybePop(context),
     _ => null,
   };
@@ -1284,6 +1367,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   String get _failureActionLabel => switch (_stage) {
     _UploadStage.failedProcessing when _oversize => context.l10n.wallpaperUploadChooseAnotherImage,
     _UploadStage.failedSubmission => context.l10n.wallpaperUploadRetrySubmit,
+    _UploadStage.quotaExceeded when _resubmissionLimit => context.l10n.wallResubmitUploadNew,
     _UploadStage.quotaExceeded => context.l10n.wallpaperBack,
     _ => context.l10n.wallpaperTryAgain,
   };
@@ -1310,11 +1394,12 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         ),
     ];
     return PopScope(
-      canPop: !_isBusy && (!_hasStagedFiles || _submissionAttempted) && (_draftId == null || _submissionAttempted),
+      canPop: !_isBusy && (_submissionAttempted || !_confirmsExit),
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) _onPop();
-        if (!didPop && (_hasStagedFiles || _draftId != null) && !_submissionAttempted && !_isBusy) {
-          unawaited(_confirmExit());
+        if (!didPop && _confirmsExit && !_submissionAttempted && !_isBusy && !_confirmingExit) {
+          _confirmingExit = true;
+          unawaited(_confirmExit().whenComplete(() => _confirmingExit = false));
         }
       },
       child: PrismPage(
@@ -1393,6 +1478,8 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                       variant: PrismButtonVariant.ghost,
                       size: PrismButtonSize.compact,
                       onPressed: () {
+                        // A Skip that still runs would replace the review page instead of this one.
+                        if (_discarding) return;
                         unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'check_review_status')));
                         unawaited(
                           context.router.push(
@@ -1438,17 +1525,26 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                     unawaited(_persistDraft().then<void>((_) {}));
                   },
                 ),
-                if (CreatorWallsFlag.sellingEnabled && widget.live == null && _rejectedDocId.isEmpty) ...<Widget>[
+                if (_showsPrice && _canSell == false) ...<Widget>[
+                  const SizedBox(height: PrismSpace.md),
+                  Text(context.l10n.creatorWallPriceTitle, style: PrismTextStyles.cardTitle(context)),
+                  const SizedBox(height: PrismSpace.xxs),
+                  Text(context.l10n.creatorWallPriceIneligible, style: PrismTextStyles.body(context)),
+                ] else if (_showsPrice) ...<Widget>[
                   const SizedBox(height: PrismSpace.md),
                   CreatorPricePicker(
                     value: _creatorPrice,
-                    onChanged: _isBusy
+                    onChanged: _isBusy || !_sellerChecked
                         ? null
                         : (int price) {
                             setState(() => _creatorPrice = price);
                             unawaited(_persistDraft().then<void>((_) {}));
                           },
                   ),
+                  if (_sellerChecked && _canSell == null) ...<Widget>[
+                    const SizedBox(height: PrismSpace.xs),
+                    Text(context.l10n.creatorWallPriceIneligible, style: PrismTextStyles.caption(context)),
+                  ],
                 ],
                 const SizedBox(height: PrismSpace.md),
                 if (_metadata.challengeSeed case final seed?)
@@ -1459,7 +1555,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                       setState(() {
                         _challengeRemoved = true;
                         _metadata = _metadata.copyWith(challengeId: '', challengeTheme: '', challengeRemoved: true);
-                        widget.batch?.challengeSeed = null;
+                        widget.batch?.removeChallenge();
                       });
                       unawaited(_persistDraft().then<void>((_) {}));
                     },
