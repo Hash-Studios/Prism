@@ -35,7 +35,6 @@ Future<void> getCollections({bool forceRefresh = false}) async {
   final ({List<Map<String, dynamic>> items, bool isFresh})? cached = await _readCollectionIndex();
   if (generation != _indexGeneration) return;
   if (cached != null) collections = cached.items;
-  if (!forceRefresh && cached != null && cached.isFresh) return;
   final bool hasSnapshot = cached != null || collections.isNotEmpty;
   try {
     final Future<List<Map<String, dynamic>>> request = firestoreClient.query<Map<String, dynamic>>(
@@ -49,14 +48,16 @@ Future<void> getCollections({bool forceRefresh = false}) async {
       ),
       (data, _) => data,
     );
+    // Nobody waits for this answer, so it does not move the cards on screen. It is there at the next open.
+    void saveForNextOpen() => request.then((late) async {
+      if (generation == _indexGeneration) await _writeCollectionIndex(late);
+    }).ignore();
+    if (!forceRefresh && cached != null && cached.isFresh) return saveForNextOpen();
     final List<Map<String, dynamic>> fresh = hasSnapshot
         ? await request.timeout(
             _offlineQueryTimeout,
             onTimeout: () {
-              // The late answer is saved for the next open, so a slow network does not keep the old list for good.
-              request.then((late) async {
-                if (generation == _indexGeneration) await _writeCollectionIndex(late);
-              }).ignore();
+              saveForNextOpen();
               throw TimeoutException('collections');
             },
           )

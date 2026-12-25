@@ -249,7 +249,7 @@ void main() {
       expect(collections.map((row) => row['name']), <String>['saved']);
     });
 
-    test('honors fresh 24h cache without querying Firestore, and caps remote index queries with limit', () async {
+    test('shows a fresh saved list at once, and has the current list at the next open', () async {
       final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
       cache.snapshots['collections/index'] = FeedSnapshot(
         payload: OfflineSnapshotCodec.encodeCollectionIndex(<Map<String, dynamic>>[
@@ -266,12 +266,13 @@ void main() {
 
       await getCollections();
       expect(collections.map((row) => row['name']), <String>['cached-fresh']);
-      expect(firestore.querySpecs, isEmpty);
-
-      await getCollections(forceRefresh: true);
-      expect(collections.map((row) => row['name']), <String>['remote']);
+      await pumpEventQueue();
+      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
       expect(firestore.querySpecs, hasLength(1));
-      expect(firestore.querySpecs.single.limit, 100);
+
+      await getCollections();
+      expect(collections.map((row) => row['name']), <String>['remote']);
+      expect(firestore.querySpecs.last.limit, 100);
     });
   });
 
