@@ -2559,14 +2559,36 @@ test("socialPublish with a disabled config does nothing and skips lease writes",
   assert.deepEqual(tgCalls, []);
 });
 
-test("two concurrent socialPublish runs post only once", async (t) => {
+test("an idle socialPublish run still fails when storage is not configured or a read fails", async (t) => {
+  const seed = {"socialConfig/current": {...config()}, [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 180 * MIN)})};
+  await t.test("storage", async (t) => {
+    const {observed, run} = setupPublish(t, seed);
+    delete process.env.R2_ACCOUNT_ID;
+    await assert.rejects(async () => run(), /R2 storage configuration is incomplete/);
+    assert.equal(observed.writes, 0);
+  });
+  await t.test("read", async (t) => {
+    const {run} = setupPublish(t, seed);
+    const collection = db.collection.bind(db);
+    const failed = {get: async () => {
+      throw new Error("firestore down");
+    }};
+    t.mock.method(db, "collection", (name: string) =>
+      name === "socialPosts" ? {where: () => ({...failed, limit: () => failed})} : collection(name));
+    await assert.rejects(async () => run(), /firestore down/);
+  });
+});
+
+test("two concurrent socialPublish runs post and preview only once", async (t) => {
   let release!: () => void;
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const {store, xCalls, run} = setupPublish(t, {
+  const {store, xCalls, tgCalls, run} = setupPublish(t, {
     "socialConfig/current": {...config()},
     [PATH]: postDoc({replyText: ""}),
+    // The post itself is also guarded by its own transaction. Only the lease stops a second preview.
+    "socialPosts/2026-11-12_noon": postDoc({slot: "noon", scheduledAt: ts(NOW.getTime() + 30 * MIN)}),
   }, [], () => hold);
   const first = run();
   const second = run();
@@ -2575,4 +2597,5 @@ test("two concurrent socialPublish runs post only once", async (t) => {
   await Promise.all([first, second]);
   assert.equal(xCalls.filter((c) => c === "create").length, 1);
   assert.equal(store.get(PATH)?.status, "posted");
+  assert.deepEqual(tgCalls, ["sendPhoto", "sendMessage"]);
 });

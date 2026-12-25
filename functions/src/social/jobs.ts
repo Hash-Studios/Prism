@@ -587,6 +587,8 @@ async function reconcileReply(deps: SocialDeps, x: XClient, ref: admin.firestore
 const ms = (value: unknown) => (value as admin.firestore.Timestamp | undefined)?.toMillis?.() ?? 0;
 
 type PublishCheck = {now: number; config: SocialConfig; hasTelegram: boolean; hasX: boolean};
+const publishCheck = (deps: SocialDeps): PublishCheck =>
+  ({now: deps.now.getTime(), config: deps.config, hasTelegram: deps.telegram !== null, hasX: deps.x !== null});
 
 const needsPreview = (post: admin.firestore.DocumentData, {now, config, hasTelegram}: PublishCheck) => {
   const due = ms(post.scheduledAt);
@@ -620,17 +622,19 @@ const readPublishQueue = (now: number) => Promise.all([
   db.collection(SOCIAL_POSTS).where("postedAt", ">=", admin.firestore.Timestamp.fromMillis(now - REPLY_WINDOW_MS)).get(),
 ]);
 
-/** Cheap read-only pre-check so idle runs skip the lease writes. */
-async function hasWorkToPublish(now: Date): Promise<boolean> {
-  const msNow = now.getTime();
-  const [config, [open, recent], waiting] = await Promise.all([
-    loadSocialConfig(),
-    readPublishQueue(msNow),
+/**
+ * Cheap read-only pre-check so idle runs skip the lease writes. It builds the same deps as a real run, so a broken
+ * storage setup still fails every run and not only the first one with a post to send.
+ */
+async function hasWorkToPublish(): Promise<boolean> {
+  const [deps, [open, recent], waiting] = await Promise.all([
+    liveDeps(true, true),
+    readPublishQueue(Date.now()),
     db.collection(SOCIAL_POSTS).where("ownerAlert", ">", "").limit(1).get(),
   ]);
-  if (!config.enabled) return false;
+  if (!deps.config.enabled) return false;
   if (!waiting.empty) return true;
-  const check: PublishCheck = {now: msNow, config, hasTelegram: true, hasX: !config.dryRun};
+  const check = publishCheck(deps);
   const docs = [...open.docs, ...recent.docs.filter((doc) => doc.data().status === "posted")];
   return docs.some((doc) => hasPublishAction(doc.data(), check));
 }
@@ -640,7 +644,7 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
   if (!deps.config.enabled) return;
   const now = deps.now.getTime();
   const deadline = Date.now() + 210_000;
-  const check: PublishCheck = {now, config: deps.config, hasTelegram: deps.telegram !== null, hasX: deps.x !== null};
+  const check = publishCheck(deps);
   const [open, recent] = await readPublishQueue(now);
   const posts = {docs: [...open.docs, ...recent.docs.filter((doc) => doc.data().status === "posted")]};
   let sentMain = false;
@@ -817,7 +821,7 @@ export const socialTelegramWebhook = onRequest({region: REGION, invoker: "public
 
 export const socialPublish = onSchedule({schedule: "every 5 minutes", region: REGION, memory: "512MiB",
   timeoutSeconds: 300, secrets: [...xSecrets, ...socialTelegramSecrets, ...r2Secrets]}, async () => {
-  if (!await hasWorkToPublish(new Date())) return;
+  if (!await hasWorkToPublish()) return;
   await withLease("publish", 6 * 60_000, async () => publishDue(await liveDeps(true, true)));
 });
 
