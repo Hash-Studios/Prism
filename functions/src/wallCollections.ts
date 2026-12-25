@@ -85,9 +85,7 @@ export async function refreshCollectionCovers(): Promise<string[]> {
       await doc.ref.update({thumb1: thumb, lastEditTime: createdAt});
       return name;
     }));
-    for (const name of names) {
-      if (name !== null) changed.push(name);
-    }
+    changed.push(...names.filter((name) => name !== null));
   }
   return changed;
 }

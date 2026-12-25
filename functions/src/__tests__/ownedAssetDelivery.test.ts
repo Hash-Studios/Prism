@@ -680,68 +680,50 @@ function makeTombstoneRow(index: number, overrides: Record<string, unknown> = {}
   };
 }
 
-test("tombstone sweep runs chunks of 10 concurrently and writes the cursor once per chunk", async (t) => {
+test("tombstone sweep deletes 10 files at a time and never moves the cursor past an unfinished file", async (t) => {
   const previous = {...process.env};
   t.after(() => {
     process.env = previous;
   });
   configured();
   const rows = Array.from({length: 25}, (_, i) => makeTombstoneRow(i));
-  const seed: Record<string, Record<string, unknown>> = {};
-  for (const row of rows) seed[`r2ObjectRegistry/${row.objectId}`] = row.doc;
-  const store = installFakeDb(t, seed);
-  let cursorWrites = 0;
-  const origCollection = db.collection.bind(db);
-  t.mock.method(db, "collection", (name: string) => {
-    const col = origCollection(name);
-    if (name !== "r2ObjectRegistryState") return col;
-    return {
-      ...col,
-      doc: (id?: string) => {
-        const ref = id ? col.doc(id) : col.doc();
-        return {
-          ...ref,
-          set: async (data: Record<string, unknown>, options?: {merge?: boolean}) => {
-            cursorWrites++;
-            return options ? ref.set(data, options) : ref.set(data);
-          },
-        };
-      },
-    };
-  });
+  const ids = rows.map((row) => row.objectId).sort();
+  const store = installFakeDb(t, Object.fromEntries(rows.map((row) => [`r2ObjectRegistry/${row.objectId}`, row.doc])));
+  const cursor = () => store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId;
   let inFlight = 0;
   let peakInFlight = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    inFlight++;
-    peakInFlight = Math.max(peakInFlight, inFlight);
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const index = ids.indexOf(new URL(String(input)).pathname.split("/").pop()!.replace(/\.img$/, ""));
+    peakInFlight = Math.max(peakInFlight, ++inFlight);
     await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(cursor(), ids[Math.floor(index / 10) * 10 - 1], "a timeout here resumes at the start of this chunk");
     inFlight--;
     return new Response(null, {status: 204});
   });
 
   assert.equal(await sweepR2Tombstones(10), 25);
-  assert.ok(peakInFlight >= 2 && peakInFlight <= 10, `expected bounded concurrency 2..10, got ${peakInFlight}`);
-  assert.equal(cursorWrites, 3, "writes cursor once per completed non-final chunk plus final reset");
-  assert.deepEqual(store.get("r2ObjectRegistryState/tombstoneSweep"), {cursorId: ""});
+  assert.equal(peakInFlight, 10);
+  assert.equal(cursor(), "");
 });
 
-test("tombstone sweep pages across more than 100 rows using the chunk cursor", async (t) => {
-  const previous = {...process.env};
-  t.after(() => {
-    process.env = previous;
+for (const count of [100, 105]) {
+  test(`tombstone sweep handles ${count} rows in two runs, then starts again`, async (t) => {
+    const previous = {...process.env};
+    t.after(() => {
+      process.env = previous;
+    });
+    configured();
+    const rows = Array.from({length: count}, (_, i) => makeTombstoneRow(i));
+    const ids = rows.map((row) => row.objectId).sort();
+    const store = installFakeDb(t, Object.fromEntries(rows.map((row) => [`r2ObjectRegistry/${row.objectId}`, row.doc])));
+    t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 204}));
+
+    assert.equal(await sweepR2Tombstones(10), 100);
+    assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, ids[99]);
+    assert.equal(await sweepR2Tombstones(10), count - 100);
+    assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, "");
   });
-  configured();
-  const rows = Array.from({length: 105}, (_, i) => makeTombstoneRow(i)).sort((a, b) => a.objectId.localeCompare(b.objectId));
-  const seed: Record<string, Record<string, unknown>> = {};
-  for (const row of rows) seed[`r2ObjectRegistry/${row.objectId}`] = row.doc;
-  const store = installFakeDb(t, seed);
-  t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 204}));
-
-  assert.equal(await sweepR2Tombstones(10), 100);
-  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, rows[99].objectId);
-  assert.equal(await sweepR2Tombstones(10), 5);
-  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, "");
-});
+}
 
 test("tombstone sweep finishes its chunk on R2 failure, keeps cursor before the failed row, and resumes", async (t) => {
   const previous = {...process.env};

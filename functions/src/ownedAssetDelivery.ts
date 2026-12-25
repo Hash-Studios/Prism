@@ -881,12 +881,8 @@ export async function sweepR2Tombstones(nowMs = Date.now()): Promise<number> {
       if (firstFailure > 0) await stateRef.set({cursorId: chunk[firstFailure - 1].id}, {merge: true});
       throw (results[firstFailure] as PromiseRejectedResult).reason;
     }
-    for (const result of results) {
-      if (result.status === "fulfilled" && result.value) cleaned++;
-    }
-    if (i + chunk.length < rows.docs.length || rows.size >= 100) {
-      await stateRef.set({cursorId: chunk[chunk.length - 1].id}, {merge: true});
-    }
+    cleaned += results.filter((result) => result.status === "fulfilled" && result.value).length;
+    await stateRef.set({cursorId: chunk[chunk.length - 1].id}, {merge: true});
   }
   if (rows.size < 100) await stateRef.set({cursorId: ""}, {merge: true});
   return cleaned;
