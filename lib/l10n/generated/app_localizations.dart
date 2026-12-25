@@ -19249,10 +19249,10 @@ abstract class AppLocalizations {
   /// **'Auto-rotate is off because the folder {folder} was deleted.'**
   String wallpaperAutoRotateStoppedFolderDeleted(String folder);
 
-  /// Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.
+  /// Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.
   ///
   /// In en, this message translates to:
-  /// **'Auto-rotate is off: fewer than 2 wallpapers in {source}.'**
+  /// **'Auto-rotate is off: fewer than 2 wallpapers in {source} can rotate.'**
   String wallpaperAutoRotateStoppedTooFew(String source);
 
   /// Toast when auto-rotate stopped because changing the wallpaper failed in the background.

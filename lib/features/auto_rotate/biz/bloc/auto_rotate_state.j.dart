@@ -24,6 +24,9 @@ abstract class AutoRotateState with _$AutoRotateState {
 
     /// Any other rotation the app turned off, until the user has seen why.
     AutoRotateSourceStop? sourceStop,
+
+    /// The account session that the notices above are for.
+    @Default(0) int noticeSession,
   }) = _AutoRotateState;
 
   const AutoRotateState._();

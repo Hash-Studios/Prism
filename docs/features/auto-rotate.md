@@ -9,7 +9,7 @@
 - Category, Wall of the Day and History playlists are snapshots. They refresh when the user opens the screen, not in the background.
 - The plugin downloads every source at full size and caps the playlist at 100. Keep lists short (Category 40, Wall of the Day 30).
 - A failed list load keeps the old source and the running rotation.
-- When auto-rotate turns itself off, a toast says why once: a folder stop, a source with fewer than 2 wallpapers, a failed change, or the end of Pro or the pass. A short source that the user picks on the screen shows its note there instead. The reason is not stored: if the app closes before the toast, only the switched off state stays.
+- When auto-rotate turns itself off, a toast says why once: a folder stop, a source with fewer than 2 wallpapers that can rotate, a failed change, a restart by the app that fails, or the end of Pro or the pass. The Auto-rotate screen shows its own error or note, so there is no toast for a start or a change that the user makes there, or for a failed restart while the screen is on top. A notice belongs to one account session (`noticeSession`): after an account switch it no longer shows. The reason is not stored: if the app closes before the toast, only the switched off state stays.
 - The hold menu holds at most 6 actions, so Day and night is one action that opens a sheet. The Set screen "More" menu has no Day and night item.
 - Day and night has no route path, so no deep link.
 - Folder source: own private folders only. Followed public folders are not a source. A Prism original reaches the native rotation only if the user downloaded it. Only local files, Wallhaven and Pexels URLs go to native rotation.

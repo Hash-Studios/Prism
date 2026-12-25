@@ -83,6 +83,7 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
           listener: (context, state) {
             _announce(
               context,
+              state,
               (AppLocalizations messages) => messages.wallpaperAutoRotateOffEnded,
               const AutoRotateEvent.proLapseAcknowledged(),
             );
@@ -94,6 +95,7 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
             final AutoRotateFolderStop stop = state.folderStop!;
             _announce(
               context,
+              state,
               (AppLocalizations messages) => switch (stop.reason) {
                 AutoRotateStopReason.folderDeleted => messages.wallpaperAutoRotateStoppedFolderDeleted(stop.folderName),
                 AutoRotateStopReason.folderEmpty => messages.wallpaperAutoRotateStoppedFolderEmpty(stop.folderName),
@@ -108,6 +110,7 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
             final AutoRotateSourceStop stop = state.sourceStop!;
             _announce(
               context,
+              state,
               (AppLocalizations messages) => stop.tooFew
                   ? messages.wallpaperAutoRotateStoppedTooFew(
                       stop.source == AutoRotateSource.category
@@ -166,15 +169,18 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
 
   void _announce(
     BuildContext context,
+    AutoRotateState notice,
     String Function(AppLocalizations messages) text,
     AutoRotateEvent acknowledge, {
     bool Function(AutoRotateState state)? stillPending,
   }) {
-    unawaited(_showAnnouncement(context, text, acknowledge, stillPending: stillPending));
+    unawaited(_showAnnouncement(context, notice, text, acknowledge, stillPending: stillPending));
   }
 
+  /// Shows the notice that [notice] published, unless its account left or the screen shows the same failure itself.
   Future<void> _showAnnouncement(
     BuildContext context,
+    AutoRotateState notice,
     String Function(AppLocalizations messages) text,
     AutoRotateEvent acknowledge, {
     bool Function(AutoRotateState state)? stillPending,
@@ -182,8 +188,8 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
     final AppLocalizations messages = await localizationsFor(context);
     if (!context.mounted) return;
     final AutoRotateBloc bloc = context.read<AutoRotateBloc>();
-    if (stillPending != null && !stillPending(bloc.state)) return;
-    toasts.info(text(messages));
+    if (!bloc.ownsNotices(notice) || (stillPending != null && !stillPending(bloc.state))) return;
+    if (!AutoRotateScreen.showsStartError(bloc.state)) toasts.info(text(messages));
     bloc.add(acknowledge);
   }
 
