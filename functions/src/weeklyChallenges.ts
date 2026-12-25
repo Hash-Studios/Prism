@@ -550,8 +550,13 @@ export async function runChallengeLifecycle(slot: number, recoverAward: (now: nu
         const r = current.data();
         if (r?.state !== "reserved") return;
         const challenge = await tx.get(challenges().doc(r.challengeId));
+        const c = challenge.data();
         tx.update(row.ref, {state: "missed"});
-        if (challenge.exists) tx.update(challenge.ref, {state: "archived", awardOutcome: "missed", revision: int(challenge.data()?.revision) + 1});
+        // A winner picked before winnerNoticePending existed is only found by state, which this archive changes.
+        if (c) {
+          tx.update(challenge.ref, {state: "archived", awardOutcome: "missed", revision: int(c.revision) + 1,
+            ...(c.winnerEntryId && c.winnerNoticePending === undefined ? {winnerNoticePending: true} : {})});
+        }
       }));
     }
   });
@@ -606,7 +611,10 @@ export async function notifyChallengeWinner(challengeId: string): Promise<void> 
     return;
   }
   const entry = (await entryRef(challengeId, c.winnerEntryId).get()).data();
-  if (!entry) return;
+  if (!entry) {
+    await clearNoticePending(c.winnerEntryId);
+    return;
+  }
   const uid = entry.creatorUid;
   const marker = db.doc(`challengeNotices/winner_${challengeId}_${uid}`);
   const recipient = await db.runTransaction(async (tx) => {
@@ -614,14 +622,16 @@ export async function notifyChallengeWinner(challengeId: string): Promise<void> 
     const user = await account(tx, uid);
     const session = await tx.get(db.doc(`usersv2/${uid}/private/session`));
     const wall = await visible(tx, entry);
-    if (existing.data()?.sent) return "already_sent" as const;
-    if (!user || !wall) return null;
+    if (existing.data()?.sent) return "done" as const;
+    // A closed account or a deleted wall never comes back. A wall held for review can, so its notice stays pending.
+    if (!user || !wall && !sameIncarnation(await tx.get(db.doc(`walls/${entry.wallId}`)), entry)) return "done" as const;
+    if (!wall) return null;
     if (existing.data()?.leaseUntil && millis(existing.data()?.leaseUntil) > Date.now()) return null;
     tx.set(marker, {uid, leaseUntil: stamp(Date.now() + 5 * 60_000), sent: false,
       inboxWritten: existing.data()?.inboxWritten === true, pushState: "sending"});
     return {user, session: session.data()};
   });
-  if (recipient === "already_sent") {
+  if (recipient === "done") {
     if (c.winnerNoticePending !== false) await clearNoticePending(c.winnerEntryId);
     return;
   }

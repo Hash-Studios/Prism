@@ -958,3 +958,70 @@ test("past reserved reservations are marked missed while future ones remain rese
   assert.equal(store.get("challengeWotdReservations/2026-11-04")?.state, "reserved");
   assert.equal(store.get("challengeWotdReservations/2026-10-30")?.state, "consumed");
 });
+
+for (const [name, remove] of [
+  ["deleted wall", async () => {
+    await db.doc("walls/w1").delete();
+  }],
+  ["recreated wall", async () => {
+    await db.doc("walls/w1").delete();
+    await db.doc("walls/w1").set(wall({review: true}));
+  }],
+  ["closed account", async () => {
+    await db.doc("creatorDeletionState/maker").set({closed: true});
+  }],
+] as const) {
+  test(`a winner with a ${name} stops the notice checks`, async (t) => {
+    const store = setup(t, {"walls/w1": wall()});
+    const key = await approved();
+    store.set(`weeklyChallenges/${CH}`, challenge({state: "archived", sealed: true, winnerEntryId: key, winnerNoticePending: true}));
+    await remove();
+    let sends = 0;
+    t.mock.method(challengeIo, "send", async () => {
+      sends++;
+      return true;
+    });
+    const day = OPEN + WEEK + 86_400_000;
+    await runChallengeSchedule(day, day);
+    assert.equal(sends, 0);
+    assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+  });
+}
+
+test("a winner whose wall is held for review gets the notice after a new approval", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  const key = await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "archived", sealed: true, winnerEntryId: key, winnerNoticePending: true}));
+  let sends = 0;
+  t.mock.method(challengeIo, "send", async () => {
+    sends++;
+    return true;
+  });
+  const day = OPEN + WEEK + 86_400_000;
+  await db.doc("walls/w1").update({review: false});
+  await runChallengeSchedule(day, day);
+  assert.equal(sends, 0);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+  await db.doc("walls/w1").update({review: true});
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.equal(sends, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
+
+test("a missed reservation keeps the notice of a winner picked before winnerNoticePending existed", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  const key = await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "winner_picked", sealed: true, winnerEntryId: key}));
+  store.set("challengeWotdReservations/2026-11-10", {challengeId: CH, entryId: key, state: "reserved"});
+  let sends = 0;
+  t.mock.method(challengeIo, "send", async () => {
+    sends++;
+    return true;
+  });
+  const day = Date.parse("2026-11-11T12:00:00Z");
+  await runChallengeSchedule(day, day);
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.awardOutcome, "missed");
+  assert.equal(sends, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
