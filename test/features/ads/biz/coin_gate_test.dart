@@ -1,6 +1,7 @@
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/features/ads/biz/coin_gate.dart';
+import 'package:Prism/features/ads/biz/coin_gate_port.dart';
 import 'package:Prism/features/ads/domain/entities/ads_entity.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +33,9 @@ void main() {
     performResult = true;
     choice = CoinGateChoice.cancel;
     prompts = <CoinGatePrompt>[];
+    CoinGate.lastNoFillAt = null;
   });
+  tearDown(() => CoinGate.lastNoFillAt = null);
 
   test('coin shortfall copy keeps singular, plural, and number grouping', () {
     final AppLocalizationsEn english = AppLocalizationsEn();
@@ -524,7 +527,234 @@ void main() {
     port.awardUnknownOutcome = 'award_u_r';
     expect(await CoinGate(port).run(spec()), CoinGateResult.cancelled);
     expect(port.errors, isEmpty);
+    expect(port.infos, <String>[
+      AppLocalizationsEn().economyAdConfirming,
+      AppLocalizationsEn().economyAdConfirmingSlow,
+    ]);
+    expect(performed, 0);
+  });
+
+  test('a late ad confirmation finishes the paid action by itself, with one charge', () async {
+    port.balance = 1;
+    choice = CoinGateChoice.watchAd;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
+    expect(await CoinGate(port).run(spec()), CoinGateResult.performed);
+    expect(performed, 1);
+    expect(prompts, hasLength(1));
+    expect(port.infos, <String>[AppLocalizationsEn().economyAdConfirming]);
+    expect(port.log.where((entry) => entry == 'await:session-1'), hasLength(1));
+    expect(port.log.where((entry) => entry.startsWith('spend:')).last, 'spend:x.retry.spend');
+    expect(port.balance, 1 + port.awardAmount - CoinSpendAction.premiumFilter.cost());
+  });
+
+  test('leaving the page while the ad is confirmed charges nothing', () async {
+    port.balance = 1;
+    choice = CoinGateChoice.watchAd;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
+    bool mounted = true;
+    port.duringPendingWait = () async => mounted = false;
+    final CoinGateResult result = await CoinGate(port).run(
+      CoinGateSpec(
+        action: CoinSpendAction.wallpaperDownload,
+        tags: _tags,
+        upsellSource: 'upsell',
+        upgradeSource: 'upgrade',
+        isMounted: () => mounted,
+        perform: () async => true,
+        choose: (_) async => CoinGateChoice.watchAd,
+        precheckBalance: true,
+      ),
+    );
+    expect(result, CoinGateResult.cancelled);
+    expect(port.log.where((entry) => entry.startsWith('spend:')), isEmpty);
+  });
+
+  test('opening another page during the ad wait charges nothing, unless the flow started below an overlay', () async {
+    for (final (bool startsOnTop, CoinGateResult expected) in <(bool, CoinGateResult)>[
+      (true, CoinGateResult.cancelled),
+      (false, CoinGateResult.performed),
+    ]) {
+      port.balance = 1;
+      port.log.clear();
+      port.isPageOnTop = startsOnTop;
+      port.awardChanges = false;
+      port.awardUnknownOutcome = 'session-1';
+      port.pendingRewardArrives = true;
+      port.duringPendingWait = () async => port.isPageOnTop = false;
+      choice = CoinGateChoice.watchAd;
+      expect(await CoinGate(port).run(spec()), expected);
+      expect(port.log.where((entry) => entry == 'spend:x.retry.spend'), hasLength(startsOnTop ? 0 : 1));
+    }
+  });
+
+  test('switching accounts during late ad confirmation charges nothing', () async {
+    port.balance = 1;
+    choice = CoinGateChoice.watchAd;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
+    port.duringPendingWait = () async => port.userId = 'other-user';
+    final CoinGateResult result = await CoinGate(port).run(
+      CoinGateSpec(
+        action: CoinSpendAction.wallpaperDownload,
+        tags: _tags,
+        upsellSource: 'upsell',
+        upgradeSource: 'upgrade',
+        isMounted: () => true,
+        perform: () async => true,
+        choose: (_) async => CoinGateChoice.watchAd,
+        precheckBalance: true,
+      ),
+    );
+    expect(result, CoinGateResult.cancelled);
+    expect(port.log.where((entry) => entry.startsWith('spend:')), isEmpty);
+  });
+
+  test('a resolved cost above action cost re-prompts after an ad that still leaves a shortfall', () async {
+    port.balance = 0;
+    port.awardAmount = CoinSpendAction.wallpaperDownload.cost();
+    final List<CoinGatePrompt> seen = <CoinGatePrompt>[];
+    final CoinGateResult result = await CoinGate(port).run(
+      CoinGateSpec(
+        action: CoinSpendAction.wallpaperDownload,
+        tags: _tags,
+        upsellSource: 'upsell',
+        upgradeSource: 'upgrade',
+        isMounted: () => true,
+        perform: () async => true,
+        confirmFirst: true,
+        resolvePrompt: (prompt) => CoinGatePrompt(
+          phase: prompt.phase,
+          cost: CoinSpendAction.wallpaperDownload.cost() * 2,
+          balance: port.balance,
+          adsAllowed: prompt.adsAllowed,
+          adsRemaining: prompt.adsRemaining,
+          noFill: prompt.noFill,
+        ),
+        choose: (prompt) async {
+          seen.add(prompt);
+          return seen.length == 1 ? CoinGateChoice.watchAd : CoinGateChoice.cancel;
+        },
+      ),
+    );
+    expect(result, CoinGateResult.cancelled);
+    expect(seen, hasLength(2));
+    expect(seen.last.phase, CoinGatePhase.insufficient);
+    expect(port.log.where((entry) => entry.startsWith('spend:')), isEmpty);
+  });
+
+  test('a price that rose while the ad was confirmed asks again before it charges', () async {
+    port.balance = 0;
+    port.awardAmount = 20;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = 'session-1';
+    port.pendingRewardArrives = true;
+    int price = 10;
+    final List<CoinGatePrompt> seen = <CoinGatePrompt>[];
+    final List<int> agreedPrices = <int>[];
+    final CoinGateResult result = await CoinGate(port).run(
+      CoinGateSpec(
+        action: CoinSpendAction.wallpaperDownload,
+        tags: _tags,
+        upsellSource: 'upsell',
+        upgradeSource: 'upgrade',
+        isMounted: () => true,
+        perform: () async => true,
+        confirmFirst: true,
+        repromptOnNudgeSpendInsufficient: false,
+        resolvePrompt: (prompt) => CoinGatePrompt(phase: prompt.phase, cost: price, balance: port.balance),
+        spend: (_) async {
+          final bool refused = price == 10;
+          if (refused) price = 15;
+          if (!refused) agreedPrices.add(price);
+          return CoinMutationResult(
+            success: !refused,
+            changed: false,
+            previousBalance: port.balance,
+            currentBalance: port.balance,
+            delta: 0,
+            insufficientBalance: refused,
+          );
+        },
+        choose: (prompt) async {
+          seen.add(prompt);
+          return seen.length == 1 ? CoinGateChoice.watchAd : CoinGateChoice.spend;
+        },
+      ),
+    );
+    expect(seen.map((prompt) => prompt.cost), <int>[10, 15]);
+    expect(agreedPrices, <int>[15]);
+    expect(port.log, contains('await:session-1'));
+    expect(result, CoinGateResult.performed);
+  });
+
+  test('a pending ad with no known session is not waited for and shows the standard pending message', () async {
+    port.balance = 1;
+    choice = CoinGateChoice.watchAd;
+    port.awardChanges = false;
+    port.awardUnknownOutcome = unknownRewardSession;
+    port.pendingRewardArrives = true;
+    expect(await CoinGate(port).run(spec()), CoinGateResult.cancelled);
+    expect(port.log.where((entry) => entry.startsWith('await:')), isEmpty);
     expect(port.infos, <String>[rewardPendingMessage(AppLocalizationsEn())]);
+  });
+
+  test('after no ad fills, the next prompt hides the ad until the cooldown ends', () async {
+    port.balance = 1;
+    choice = CoinGateChoice.watchAd;
+    port.adCompletes = false;
+    port.adFailure = AdFailureReason.noFill;
+    await CoinGate(port).run(spec());
+    expect(prompts.last.canWatchAd, isTrue);
+
+    choice = CoinGateChoice.cancel;
+    await CoinGate(port).run(spec());
+    expect(prompts.last.noFill, isTrue);
+    expect(prompts.last.canWatchAd, isFalse);
+
+    // A backwards clock jump never locks ads out indefinitely.
+    CoinGate.lastNoFillAt = DateTime.now().add(const Duration(minutes: 5));
+    expect(CoinGate.noFillRecently, isFalse);
+
+    CoinGate.lastNoFillAt = DateTime.now().subtract(CoinGate.noFillCooldown);
+    await CoinGate(port).run(spec());
+    expect(prompts.last.canWatchAd, isTrue);
+  });
+
+  test('non-no-fill failures never start the no-fill cooldown', () async {
+    for (final AdFailureReason reason in <AdFailureReason>[
+      AdFailureReason.consent,
+      AdFailureReason.offline,
+      AdFailureReason.timeout,
+      AdFailureReason.other,
+    ]) {
+      CoinGate.lastNoFillAt = null;
+      port.balance = 1;
+      choice = CoinGateChoice.watchAd;
+      port.adCompletes = false;
+      port.adFailure = reason;
+      await CoinGate(port).run(spec());
+      expect(CoinGate.noFillRecently, isFalse, reason: 'failure $reason should not trigger no-fill cooldown');
+    }
+    for (final String serverReason in <String>['ad_cooldown', 'rewarded_ad_limit']) {
+      CoinGate.lastNoFillAt = null;
+      port.balance = 1;
+      port.adCompletes = true;
+      port.awardChanges = false;
+      port.awardReason = serverReason;
+      port.awardUnknownOutcome = '';
+      choice = CoinGateChoice.watchAd;
+      await CoinGate(port).run(spec());
+      expect(
+        CoinGate.noFillRecently,
+        isFalse,
+        reason: 'server reason $serverReason should not trigger no-fill cooldown',
+      );
+    }
   });
 
   test('the spend carries the ledger label and the download marker link', () async {

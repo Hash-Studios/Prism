@@ -13,6 +13,7 @@ class PrimaryActionPill extends StatelessWidget {
     required this.semanticLabel,
     required this.isLoading,
     this.cost,
+    this.note,
   });
 
   final String label;
@@ -21,6 +22,9 @@ class PrimaryActionPill extends StatelessWidget {
 
   /// Coins the action spends, shown after the label with a coin icon.
   final int? cost;
+
+  /// A short second line, such as the free saves left.
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -43,22 +47,36 @@ class PrimaryActionPill extends StatelessWidget {
           shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(PrismRadius.md))),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: note == null ? 13 : 6),
           child: Stack(
             alignment: Alignment.center,
             children: <Widget>[
               Opacity(
                 opacity: isLoading ? 0 : 1,
-                child: Row(
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Flexible(child: Text(label, style: style)),
-                    if (cost case final int cost) ...<Widget>[
-                      const SizedBox(width: PrismSpace.xs),
-                      const PrismCoinIcon(size: 14),
-                      const SizedBox(width: PrismSpace.xxs),
-                      Text('$cost', style: style),
-                    ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(label, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                        if (cost case final int cost) ...<Widget>[
+                          const SizedBox(width: PrismSpace.xs),
+                          const PrismCoinIcon(size: 14),
+                          const SizedBox(width: PrismSpace.xxs),
+                          Text('$cost', style: style, maxLines: 1, softWrap: false),
+                        ],
+                      ],
+                    ),
+                    if (note case final String note)
+                      Text(
+                        note,
+                        style: style.copyWith(fontSize: 12, height: 1.2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                   ],
                 ),
               ),

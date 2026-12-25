@@ -52,6 +52,37 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count grátis',
+      one: 'Resta 1 grátis',
+      zero: '$count grátis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count moedas',
+      one: '1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Custa $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Nenhuma pasta ainda';
 
   @override
@@ -5648,6 +5679,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Os anúncios estão desativados. Mude isso em Configurações > Privacidade.',
       'limit': ' Limite diário atingido. Volte amanhã.',
+      'noFill': ' Nenhum anúncio agora. Tente de novo em alguns minutos.',
       'other': '',
     });
     return 'Você precisa de mais $missingString moedas para salvar este papel de parede.$_temp0$_temp1';
@@ -17153,6 +17185,37 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count grátis',
+      one: 'Resta 1 grátis',
+      zero: '$count grátis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count moedas',
+      one: '1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Custa $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Nenhuma pasta ainda';
 
   @override
@@ -22749,6 +22812,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Os anúncios estão desativados. Mude isso em Configurações > Privacidade.',
       'limit': ' Limite diário atingido. Volte amanhã.',
+      'noFill': ' Nenhum anúncio agora. Tente de novo em alguns minutos.',
       'other': '',
     });
     return 'Você precisa de mais $missingString moedas para salvar este papel de parede.$_temp0$_temp1';

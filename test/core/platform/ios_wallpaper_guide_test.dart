@@ -153,15 +153,17 @@ void main() {
   platformTest('shows once per session', TargetPlatform.iOS, (tester) async {
     final BuildContext context = await pumpHost(tester);
 
-    unawaited(showIosSetWallpaperGuide(context));
+    final Future<bool> first = showIosSetWallpaperGuide(context);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+    expect(await first, isTrue);
 
-    unawaited(showIosSetWallpaperGuide(context));
+    final Future<bool> second = showIosSetWallpaperGuide(context);
     await tester.pumpAndSettle();
     expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+    expect(await second, isFalse);
   });
 
   platformTest('does nothing on Android', TargetPlatform.android, (tester) async {

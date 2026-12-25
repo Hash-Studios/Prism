@@ -2,7 +2,12 @@
 
 ## Decisions
 
-- Set is free for all users. The set path has no premium or coin gate. The Position studio and its Dim control are free too.
+- For a Prism wall, Set costs the same as Download. The server prices both (`functions/src/originalAccess.ts`). The Position studio and its Dim control add no cost.
+  - A Prism wall uses one of the account's free saves (`award.graceDownloads`), then costs `spend.wallpaperDownload` coins. Download and Set share the free saves.
+  - A premium wall never uses a free save. It costs `spend.premiumWallpaperDownload` coins, or nothing with a Premium pass.
+  - Set charges nothing for Pro, an unlocked creator wall, an unlocked Drop wall, a wall whose original is saved on the phone, and Wallhaven, Pexels and local images. Download still charges for Wallhaven and Pexels images.
+- Edit and Make it live cost the same coins, but they never use a free save.
+- The Set, Download and Edit buttons show this before the tap: the free saves left, then the coins. A paid Set repeats the price on the Set screen. `originalTapPrice` works it out on the phone only to show it. The server still decides.
 - iOS does not let apps change the wallpaper. The app saves to Photos and shows a short guide.
 - Undo knows only the wallpapers that Prism set and recorded. It never promises to restore the system wallpaper.
 - Some phones (Xiaomi, MIUI) let only the phone's own wallpaper screen set the lock screen (#545). The app offers **Set with phone** there.
@@ -13,6 +18,8 @@
 
 ## Limits
 
+- The button trusts the Downloads index. If the user deleted the saved file outside Prism, the button shows no price, and the coin sheet shows it before any charge.
+- Make it live shows its price only in the coin sheet.
 - The plugin decides which apply strategies work on a given Android version. Device tests are needed to confirm the automatic retry.
 - Some phone makers may reset the other screen when one screen changes. Not confirmed on a device, so the pair flow is not proven there.
 - The iOS guide on a real iPhone is not confirmed by an automated test.

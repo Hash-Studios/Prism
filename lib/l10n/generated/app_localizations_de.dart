@@ -52,6 +52,31 @@ class AppLocalizationsDe extends AppLocalizations {
       'Deine Anzeigenbelohnung wird geprüft. Nach der Bestätigung erscheinen die Münzen.';
 
   @override
+  String get economyAdConfirming =>
+      'Deine Anzeigenbelohnung wird bestätigt. Sobald die Coins da sind, geht es von selbst weiter.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gratis übrig',
+      one: '1 gratis übrig',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count Coins', one: '1 Coin');
+    return 'Kostet $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Noch keine Ordner';
 
   @override
@@ -5594,6 +5619,7 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.',
       'limit': ' Tageslimit erreicht. Morgen geht\'s weiter.',
+      'noFill': ' Gerade gibt es keine Werbung. Versuch es in ein paar Minuten noch einmal.',
       'other': '',
     });
     return 'Du brauchst noch $missingString Coins, um dieses Hintergrundbild zu speichern.$_temp0$_temp1';

@@ -27,15 +27,16 @@ bool _suitsSpatialScene(WallSpatialTier? tier) => showSpatialSceneUi && (tier?.s
 
 /// Tells iOS users how to use a saved image as wallpaper. Shows at most once per session. For a wall that works with
 /// the Depth Effect ([depthTier]) or a Spatial Scene ([spatialTier]), it ends with the steps that turn them on.
-Future<void> showIosSetWallpaperGuide(
+/// Returns true when it opened, so the caller opens no second sheet for the same save.
+Future<bool> showIosSetWallpaperGuide(
   BuildContext context, {
   WallDepthTier? depthTier,
   WallSpatialTier? spatialTier,
   bool duoReveal = false,
 }) async {
-  if (!hideSetWallpaperUi) return;
-  if (duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown) return;
-  if (!context.mounted) return;
+  if (!hideSetWallpaperUi) return false;
+  if (duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown) return false;
+  if (!context.mounted) return false;
   if (duoReveal) {
     IosWallpaperGuideSession.duoShown = true;
   } else {
@@ -45,6 +46,7 @@ Future<void> showIosSetWallpaperGuide(
     context,
     builder: (_) => IosWallpaperGuideSheet(depthTier: depthTier, spatialTier: spatialTier, duoReveal: duoReveal),
   );
+  return true;
 }
 
 /// Opens the Spatial Scene guide from the detail row. Unlike the save guide, it opens every time.

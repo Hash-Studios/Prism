@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of the shop's automatic purchase after a credited ad."},
   "economyAdVerificationPending": "आपके विज्ञापन इनाम की पुष्टि बाकी है। पुष्टि होने पर सिक्के दिखेंगे।",
   "@economyAdVerificationPending": {"description": "A completed ad reward is awaiting server verification."},
+  "economyAdConfirming": "आपके विज्ञापन इनाम की पुष्टि हो रही है। कॉइन आते ही यह अपने आप आगे बढ़ेगा।",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "आपके विज्ञापन इनाम की पुष्टि अभी बाकी है। कॉइन आने पर पूरा करने के लिए फिर से टैप करें।",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{{count} मुफ़्त बाकी} other{{count} मुफ़्त बाकी}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "कीमत {count, plural, one{{count} कॉइन} other{{count} कॉइन}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "अभी कोई फ़ोल्डर नहीं",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -4843,7 +4865,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "पहले से डाउनलोड में है",
-  "economyDownloadCoinsNeeded": "इस वॉलपेपर को सेव करने के लिए आपको {missing} और कॉइन चाहिए।{watch, select, true{ हर विज्ञापन से {reward} मिलते हैं।} other{}}{adState, select, disabled{ विज्ञापन बंद हैं। इसे सेटिंग > गोपनीयता में बदलें।} limit{ आज की सीमा पूरी हुई। कल फिर कोशिश करें।} other{}}",
+  "economyDownloadCoinsNeeded": "इस वॉलपेपर को सेव करने के लिए आपको {missing} और कॉइन चाहिए।{watch, select, true{ हर विज्ञापन से {reward} मिलते हैं।} other{}}{adState, select, disabled{ विज्ञापन बंद हैं। इसे सेटिंग > गोपनीयता में बदलें।} limit{ आज की सीमा पूरी हुई। कल फिर कोशिश करें।} noFill{ अभी कोई विज्ञापन नहीं है। कुछ मिनट बाद फिर कोशिश करें।} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {
