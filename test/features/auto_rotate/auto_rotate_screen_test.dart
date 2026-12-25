@@ -17,6 +17,7 @@ import 'package:Prism/features/session/domain/entities/session_entity.dart';
 import 'package:Prism/features/startup/domain/entities/startup_config_entity.dart';
 import 'package:Prism/features/startup/domain/repositories/startup_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,7 +26,10 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
 
-class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {}
+class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {
+  @override
+  bool ownsNotices(AutoRotateState state) => true;
+}
 
 class _MockFavouriteWallsBloc extends MockBloc<FavouriteWallsEvent, FavouriteWallsState>
     implements FavouriteWallsBloc {}
@@ -88,18 +92,18 @@ void main() {
   });
 
   Future<void> pumpScreen(WidgetTester tester) => tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-
-      home: MultiBlocProvider(
-        providers: [
-          BlocProvider<AutoRotateBloc>.value(value: autoRotateBloc),
-          BlocProvider<FavouriteWallsBloc>.value(value: favouriteWallsBloc),
-          BlocProvider<SessionBloc>.value(value: sessionBloc),
-          BlocProvider<FoldersBloc>.value(value: foldersBloc),
-        ],
-        child: const AutoRotateSessionListener(child: AutoRotateScreen()),
+    MultiBlocProvider(
+      providers: [
+        BlocProvider<AutoRotateBloc>.value(value: autoRotateBloc),
+        BlocProvider<FavouriteWallsBloc>.value(value: favouriteWallsBloc),
+        BlocProvider<SessionBloc>.value(value: sessionBloc),
+        BlocProvider<FoldersBloc>.value(value: foldersBloc),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => AutoRotateSessionListener(child: child ?? const SizedBox.shrink()),
+        home: const AutoRotateScreen(),
       ),
     ),
   );
@@ -114,6 +118,118 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.started(favouriteUrls: <String>[], isPro: false)));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final bool covered in <bool>[false, true]) {
+    testWidgets(
+      covered
+          ? 'a failed restart shows its toast when another page covers the screen'
+          : 'a failed restart shows its error on the screen and no toast',
+      (tester) async {
+        final AutoRotateState on = AutoRotateState.initial().copyWith(loaded: true, isPro: true);
+        final StreamController<AutoRotateState> states = StreamController<AutoRotateState>();
+        whenListen(autoRotateBloc, states.stream, initialState: on);
+        await pumpScreen(tester);
+        toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+        addTearDown(() => toasts.overlayResolver = null);
+        await tester.pump();
+        if (covered) {
+          unawaited(
+            tester
+                .state<NavigatorState>(find.byType(Navigator).first)
+                .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Another page')))),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final AutoRotateState failed = on.copyWith(
+          startFailed: true,
+          sourceStop: (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'),
+        );
+        when(() => autoRotateBloc.state).thenReturn(failed);
+        states.add(failed);
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          find.textContaining('Auto-rotate is off because it could not change'),
+          covered ? findsOneWidget : findsNothing,
+        );
+        if (!covered) expect(find.text('Could not start wallpaper rotation.'), findsOneWidget);
+        verify(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged())).called(1);
+        await tester.pump(const Duration(seconds: 20));
+        await tester.pumpWidget(const SizedBox());
+        await states.close();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets('a failed restart stays silent on the first screen after a second instance pops', (tester) async {
+    final AutoRotateState on = AutoRotateState.initial().copyWith(loaded: true, isPro: true);
+    final StreamController<AutoRotateState> states = StreamController<AutoRotateState>.broadcast();
+    whenListen(autoRotateBloc, states.stream, initialState: on);
+    await pumpScreen(tester);
+    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+    addTearDown(() => toasts.overlayResolver = null);
+    await tester.pump();
+
+    final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const AutoRotateScreen())));
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    final AutoRotateState failed = on.copyWith(
+      startFailed: true,
+      sourceStop: (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'),
+    );
+    when(() => autoRotateBloc.state).thenReturn(failed);
+    states.add(failed);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('Auto-rotate is off because it could not change'), findsNothing);
+    expect(find.text('Could not start wallpaper rotation.'), findsOneWidget);
+    verify(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged())).called(1);
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpWidget(const SizedBox());
+    await states.close();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final (String name, AutoRotateState initial, bool initFails) in <(String, AutoRotateState, bool)>[
+    ('Pro prompt', AutoRotateState.initial().copyWith(loaded: true, isPro: false), false),
+    ('loading state', AutoRotateState.initial().copyWith(loaded: false, isPro: true), false),
+    ('load error', AutoRotateState.initial().copyWith(loaded: true, isPro: true), true),
+  ]) {
+    testWidgets('a failed restart shows its toast when the screen shows the $name', (tester) async {
+      if (initFails) {
+        when(
+          () => favouriteWallsBloc.state,
+        ).thenReturn(FavouriteWallsState.initial().copyWith(status: LoadStatus.failure));
+      }
+      final StreamController<AutoRotateState> states = StreamController<AutoRotateState>.broadcast();
+      whenListen(autoRotateBloc, states.stream, initialState: initial);
+      await pumpScreen(tester);
+      toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+      addTearDown(() => toasts.overlayResolver = null);
+      await tester.pump();
+
+      final AutoRotateState failed = initial.copyWith(
+        startFailed: true,
+        sourceStop: (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'),
+      );
+      when(() => autoRotateBloc.state).thenReturn(failed);
+      states.add(failed);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('Auto-rotate is off because it could not change'), findsOneWidget);
+      verify(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged())).called(1);
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpWidget(const SizedBox());
+      await states.close();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 
   testWidgets('does not start Android rotation on unsupported platforms', (tester) async {
     await pumpScreen(tester);

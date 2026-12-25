@@ -12321,7 +12321,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'Automatischer Wechsel ist aus: weniger als 2 Hintergrundbilder in $source.';
+    return 'Automatischer Wechsel ist aus: Weniger als 2 Hintergrundbilder in $source können wechseln.';
   }
 
   @override

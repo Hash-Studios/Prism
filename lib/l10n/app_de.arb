@@ -11476,8 +11476,8 @@
       }
     }
   },
-  "wallpaperAutoRotateStoppedTooFew": "Automatischer Wechsel ist aus: weniger als 2 Hintergrundbilder in {source}.",
-  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedTooFew": "Automatischer Wechsel ist aus: Weniger als 2 Hintergrundbilder in {source} können wechseln.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
   "wallpaperAutoRotateStoppedError": "Automatischer Wechsel ist aus, weil dein Hintergrundbild nicht geändert werden konnte. Schalte ihn ein, um es erneut zu versuchen.",
   "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Automatischer Wechsel ist aus, weil der Ordner {folder} weniger als 2 Hintergrundbilder hat.",

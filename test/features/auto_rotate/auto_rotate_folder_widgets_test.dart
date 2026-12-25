@@ -32,7 +32,10 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
 
-class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {}
+class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {
+  @override
+  bool ownsNotices(AutoRotateState state) => true;
+}
 
 class _MockDayNightBloc extends MockBloc<DayNightEvent, DayNightState> implements DayNightBloc {}
 

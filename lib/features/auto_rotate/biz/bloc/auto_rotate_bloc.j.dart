@@ -339,6 +339,9 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     super.add(event);
   }
 
+  /// False once the account that the notices in [state] are for has left, also when it came back since.
+  bool ownsNotices(AutoRotateState state) => state.noticeSession == _sessionGeneration;
+
   /// The entitlement and pass end to act on. A pass the app already stored still counts while the live passes are
   /// unknown, for example before they load at launch, but never for another account.
   (bool, DateTime?) _entitlement(
@@ -556,7 +559,11 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (sessionGeneration != _sessionGeneration) return;
     _reportBackgroundWorkerError(status, config.source);
     final AutoRotateState nextState = _snapshot(config, status: status, isPro: isPro, loaded: true);
-    emit(accountChanged ? nextState.copyWith(sourceStop: null, folderStop: null, proLapsed: false) : nextState);
+    emit(
+      state.noticeSession == sessionGeneration
+          ? nextState
+          : nextState.copyWith(sourceStop: null, folderStop: null, proLapsed: false, startFailed: false),
+    );
     final bool somethingToStop = config.enabled || status.isRunning || status.lastError != null;
     if (!isPro || accountChanged) {
       if (somethingToStop) {
@@ -565,8 +572,13 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
           reason: accountChanged ? AutomationDisableReasonValue.accountChanged : AutomationDisableReasonValue.proLapsed,
         );
       }
-      if (!isPro && !accountChanged && event.userId.isNotEmpty && (config.enabled || status.isRunning)) {
-        emit(state.copyWith(proLapsed: true));
+      if (!isPro &&
+          !accountChanged &&
+          event.userId.isNotEmpty &&
+          (config.enabled || status.isRunning) &&
+          !state.status.isRunning &&
+          sessionGeneration == _sessionGeneration) {
+        emit(state.copyWith(proLapsed: true, noticeSession: sessionGeneration));
       }
     } else if (await _dropMissingFolder(emit)) {
       return;
@@ -650,7 +662,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         emit(_snapshot(state.config));
       }
       if (!_canRotate || (state.config.enabled && state.status.isRunning)) return;
-      await _start(state.config.copyWith(enabled: true), emit, userInitiated: true);
+      await _start(state.config.copyWith(enabled: true), emit, userInitiated: true, announceFailure: false);
     } else {
       _failedSourceConfig = null;
       if (!state.config.enabled && !state.status.isRunning && state.status.lastError == null) return;
@@ -812,7 +824,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     if (!_canRotate) {
       await _disable(emit, reason: _cannotRotateReason(_folderTooFew), announce: false);
     } else if (!state.status.isRunning || _rotationChanged(previous, next)) {
-      await _start(next, emit);
+      await _start(next, emit, announceFailure: false);
     }
   }
 
@@ -876,22 +888,35 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     _appliedUrls = const <String>[];
   }
 
-  Future<void> _start(AutoRotateConfig config, Emitter<AutoRotateState> emit, {bool userInitiated = false}) async {
+  /// [announceFailure] is false when the user asked for this start on the screen, which shows the error itself.
+  Future<void> _start(
+    AutoRotateConfig config,
+    Emitter<AutoRotateState> emit, {
+    bool userInitiated = false,
+    bool announceFailure = true,
+  }) async {
     if (_userId != _requestedUserId) return;
     final int sessionGeneration = _sessionGeneration;
     final bool wasRunning = state.status.isRunning;
     final List<String> sourceUrls = _activeUrls(config);
     _pollsLeft = _maxStatusPolls;
     emit(state.copyWith(starting: true, startFailed: false));
+    Future<void> failed(AutomationDisableReasonValue reason) => _disable(
+      emit,
+      reason: reason,
+      startFailed: true,
+      announce: announceFailure,
+      sessionGeneration: sessionGeneration,
+    );
     try {
       final List<String> urls = await _repository.resolveSources(sourceUrls);
       if (sessionGeneration != _sessionGeneration) return;
       if (urls.length < minWallpapers) {
-        await _disable(emit, reason: AutomationDisableReasonValue.tooFewWalls, startFailed: true);
+        await failed(AutomationDisableReasonValue.tooFewWalls);
         return;
       }
       if (!await _repository.start(config, urls)) {
-        await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
+        await failed(AutomationDisableReasonValue.startFailed);
         return;
       }
       if (sessionGeneration != _sessionGeneration) {
@@ -904,7 +929,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         return;
       }
       if (!status.isRunning) {
-        await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
+        await failed(AutomationDisableReasonValue.startFailed);
         return;
       }
       await _repository.saveConfig(config, ownerId: _userId);
@@ -968,7 +993,7 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
         );
       }
     } on PlatformException {
-      await _disable(emit, reason: AutomationDisableReasonValue.startFailed, startFailed: true);
+      await failed(AutomationDisableReasonValue.startFailed);
     } finally {
       if (state.starting) emit(state.copyWith(starting: false));
     }
@@ -980,8 +1005,9 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
     bool startFailed = false,
     AutoRotateStopReason? folderStop,
     bool announce = true,
+    int? sessionGeneration,
   }) async {
-    final int sessionGeneration = _sessionGeneration;
+    final int generation = sessionGeneration ?? _sessionGeneration;
     final bool wasEnabled = state.config.enabled;
     final bool wasRunning = state.status.isRunning;
     bool stopped = false;
@@ -1004,17 +1030,16 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
           );
     // A stop for a signed-out session or an account that changed has no one to tell.
     final bool sameAccount =
-        sessionGeneration == _sessionGeneration &&
-        (_userId == null || _userId == _requestedUserId) &&
-        _requestedUserId != '';
+        generation == _sessionGeneration && (_userId == null || _userId == _requestedUserId) && _requestedUserId != '';
+    final bool keepExistingNotices = sameAccount && state.noticeSession == generation;
     final AutoRotateSourceStop? nextSourceStop = !sameAccount
         ? null
         : announce &&
               wasEnabled &&
               stopped &&
               folderStop == null &&
-              !startFailed &&
               (reason == AutomationDisableReasonValue.tooFewWalls ||
+                  reason == AutomationDisableReasonValue.startFailed ||
                   reason == AutomationDisableReasonValue.workerError ||
                   reason == AutomationDisableReasonValue.unsafeSource)
         ? (
@@ -1023,20 +1048,25 @@ class AutoRotateBloc extends Bloc<AutoRotateEvent, AutoRotateState> {
             source: next.source,
             categoryName: next.categoryName,
           )
-        : state.sourceStop;
+        : keepExistingNotices
+        ? state.sourceStop
+        : null;
     emit(
       state.copyWith(
         config: next,
         status: status,
-        startFailed: startFailed,
+        startFailed: sameAccount && startFailed,
         starting: false,
-        proLapsed: sameAccount && state.proLapsed,
+        proLapsed: keepExistingNotices && state.proLapsed,
         folderStop: !sameAccount
             ? null
-            : folderStop == null
+            : folderStop != null
+            ? (reason: folderStop, folderName: next.folderName)
+            : keepExistingNotices
             ? state.folderStop
-            : (reason: folderStop, folderName: next.folderName),
+            : null,
         sourceStop: nextSourceStop,
+        noticeSession: generation,
       ),
     );
     if (startFailed) {
