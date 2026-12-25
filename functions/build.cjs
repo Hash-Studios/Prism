@@ -4,6 +4,9 @@ const {execFileSync} = require("node:child_process");
 const {existsSync, readdirSync, rmSync} = require("node:fs");
 const {join} = require("node:path");
 
+// The deletes below use relative paths, and the repo root has its own lib/ (the Flutter app).
+process.chdir(__dirname);
+
 const tsc = (...args) => {
   try {
     execFileSync(process.execPath, [require.resolve("typescript/bin/tsc"), ...args], {stdio: "inherit"});

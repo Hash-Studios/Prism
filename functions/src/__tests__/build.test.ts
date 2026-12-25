@@ -78,6 +78,31 @@ test("build:full cleans deleted outputs and cannot leave stale tsbuildinfo behin
   }
 });
 
+test("a build started from another folder leaves that folder's lib alone", () => {
+  const {dir} = makeProject();
+  const outer = mkdtempSync(join(tmpdir(), "prism-functions-outer-"));
+  try {
+    writeFileSync(join(dir, "src", "a.ts"), "export const a = 1;\n");
+    mkdirSync(join(outer, "lib"));
+    mkdirSync(join(outer, "src"));
+    for (const name of ["main.dart", "app.js"]) writeFileSync(join(outer, "lib", name), "keep");
+    const env = {...process.env, NODE_PATH: nodeModulesDir};
+
+    for (const args of [["--full"], []]) {
+      try {
+        execFileSync(process.execPath, [join(dir, "build.cjs"), ...args], {cwd: outer, env, stdio: "pipe"});
+      } finally {
+        assert.equal(existsSync(join(outer, "lib", "main.dart")), true);
+        assert.equal(existsSync(join(outer, "lib", "app.js")), true);
+      }
+      assert.equal(existsSync(join(dir, "lib", "a.js")), true);
+    }
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+    rmSync(outer, {recursive: true, force: true});
+  }
+});
+
 test("firebase.json ignores nested tsbuildinfo and no enabled eslint rule requires type info", () => {
   const firebase = JSON.parse(readFileSync(join(repoRoot, "firebase.json"), "utf8")) as {
     functions: Array<{ignore: string[]; predeploy: string[]}>;
