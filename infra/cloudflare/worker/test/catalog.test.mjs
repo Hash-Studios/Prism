@@ -1235,6 +1235,10 @@ test('preview stale refresh reuses the live check read and refreshes the cache',
   assert.equal(h.state.reads.length, 2, 'stale hit reads webWalls once, not twice');
   assert.equal(h.state.previewCalls.length, 2);
   assert.equal(new URL(h.state.previewCalls[1]).searchParams.get('thumb'), nextThumb);
+
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  await h.flush();
+  assert.equal(h.state.previewCalls.length, 2, 'the refreshed entry is stored, so the next view is a fresh hit');
 });
 
 test('preview stops serving a cached image once the wall is no longer live', async (t) => {
