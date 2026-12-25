@@ -402,7 +402,8 @@ void main() {
     await tester.pumpAndSettle();
     router.navigatorKey.currentState!.pop();
     router.navigate(const DashboardRoute(children: <PageRouteInfo>[SearchTabRoute()]));
-    await tester.pumpAndSettle();
+    // One frame away from Home is enough to drop the tap.
+    await tester.pump();
     router.navigate(const DashboardRoute(children: <PageRouteInfo>[HomeTabRoute()]));
     await tester.pumpAndSettle();
     expect(events, isEmpty);

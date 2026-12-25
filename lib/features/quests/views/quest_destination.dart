@@ -47,16 +47,20 @@ Future<void> _openTrending(BuildContext context) async {
   // Home reports the quest only when its tab changes, and it can already be on Trending. Wait until Home is really
   // on screen before switching the feed tab or reporting.
   int frames = 0;
+  bool waitedForSheet = false;
   while (frames < 10) {
     await WidgetsBinding.instance.endOfFrame;
     if (request != _trendingRequest) return;
     if (router.topRoute.name != HomeTabRoute.name) {
+      // Home was reached before, so the user left it.
+      if (waitedForSheet) return;
       frames++;
       continue;
     }
     if (owner != (app_state.prismUser.id, app_state.prismUser.loggedIn, CoinsService.instance.economySession)) return;
     // A sheet, such as What's new after an update, can cover Home for as long as the user reads it.
     if (router.hasPagelessTopRoute) {
+      waitedForSheet = true;
       await _nextRouteChange(router);
       continue;
     }
