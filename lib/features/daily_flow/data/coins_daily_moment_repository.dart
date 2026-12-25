@@ -88,7 +88,10 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
   }
 
   @override
-  Future<void> refreshBalance() => _coins.refreshBalance();
+  Future<void> refreshBalance() async {
+    // Returned as it is, the Future<int> makes a void catchError handler throw.
+    await _coins.refreshBalance();
+  }
 
   @override
   bool get streakAheadOfChest => _coins.streakNotifier.value.lastClaimDate.compareTo(economyDayKey(now())) > 0;
