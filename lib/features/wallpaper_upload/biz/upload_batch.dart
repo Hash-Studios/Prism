@@ -103,7 +103,7 @@ class UploadBatch {
     _queue(_dropSavedChallenge).ignore();
   }
 
-  /// A photo that fails keeps [_savedWithChallenge] set, so [waiting] tries again before the person can leave.
+  /// A photo that fails keeps [_savedWithChallenge] set, so the next [waiting] call tries again.
   Future<void> _dropSavedChallenge() async {
     bool failed = false;
     for (final String id in _savedIds.skip(index).whereType<String>()) {
