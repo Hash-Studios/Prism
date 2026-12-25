@@ -9,6 +9,8 @@
 ## Decisions
 
 - Topic digests, folder digests and the follow digest are single daily pushes at fixed local times: folder 13:00, topic 16:00, win-back 18:00, follow 19:00. So one person never gets two at once.
+- The day 2 win-back push goes out only when a wall that a free user can open went public after the person's last open. It names up to 3 picked interests and opens the category page of the first one. Without a match it opens Latest. Gaming and Pastel open Latest too, because builds before 3.20.0 have no page for them and show another category. Walls tagged `anime` never count, because the app hides them by default and the server cannot read that setting. With no new wall it sends nothing and tries again the next evening. One person gets it at most once in 7 days, because each open restarts the sequence.
+- The day 2 push reuses shipped copy keys, so it needs no app release. The interest names are English in every language.
 - Gallery push cap: at most 1 gallery push a day from Wall of the Day and Drop. On the UTC day a drop goes live, the Drop push is the gallery and Wall of the Day keeps a single image (`dropOwnsGallery`). The follow digest always uses a single image. The topic digest is a personal opt-in push with its own gallery, so a user who follows topics can get 2 gallery pushes on one day.
 - Gallery pushes show only approved walls a free user can open. The Drop live push is the exception: it shows the walls of that drop.
 - Follow digest replaced per-upload posts topics for builds that have it. Older builds keep the per-upload topic pushes from `onWallApproved` (unchanged). Scoreboard 2026-10-17 to 2026-10-28: `post` had 13,194 sends and 0 taps (all on 2026-10-20 and 21). `wotd` had 1,916 sends and 13 taps. Topic sends count once per message, not per device. The data does not show that per-upload pushes work better for users who follow one creator, so every build with the digest gets it.
@@ -57,6 +59,7 @@ Topic digest order:
 
 ## Limits
 
+- Win-back pushes reach only signed-in accounts, because only a signed-in open writes `lastAppOpenAt`.
 - An inbox row of a gallery push opens the lead wall, not the gallery page.
 - Pushes that open as a deep link (a `url` in the payload) are counted by `push_opened` only when the app calls `trackPushOpened` for them.
 - Tombstones and the clear time are local to one device. A second device shows the item again. After 500 deletes the oldest tombstones drop, so a forced or first sync (30-day backfill) can bring back an old item.

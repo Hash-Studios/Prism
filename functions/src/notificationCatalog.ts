@@ -16,6 +16,7 @@ export type NotificationCopy =
   | { kind: "streakReminder" }
   | { kind: "wotdForCreator" }
   | { kind: "wotdForAudience"; wallTitle: string }
+  | { kind: "winBack2"; interests: string }
   | { kind: "winBack7" }
   | { kind: "winBack14" }
   | { kind: "winBack30" }
@@ -176,6 +177,13 @@ export function renderNotificationCopy(
       args: {year: copy.year},
       title: `Your ${copy.year} in Prism is here`,
       body: "See the walls you saved, your colours and your creators.",
+    };
+  case "winBack2":
+    return {
+      kind: copy.kind,
+      args: {interests: copy.interests},
+      title: "New walls are waiting",
+      body: copy.interests || "Fresh wallpapers landed while you were away.",
     };
   case "winBack7":
     return {
@@ -528,6 +536,13 @@ export function nativeNotificationLocalization(
         bodyArgs: [stringArg("tags")]} :
       {titleKey: "notif_push_drop_live_title", titleArgs: [], bodyKey: "notif_push_drop_live_body",
         bodyArgs: [String(Number(message.args.wallCount ?? 0))]};
+  case "winBack2":
+    // Installed builds have no notif_push_win_back2_* resources, so this kind uses shipped ones: the day 14 title, the
+    // pass-through body of the Wall of the Day push for the interests, and the day 7 body when there are none.
+    return stringArg("interests") ?
+      {titleKey: "notif_push_win_back14_title", titleArgs: [], bodyKey: "notif_push_wotd_for_audience_body",
+        bodyArgs: [stringArg("interests")]} :
+      {titleKey: "notif_push_win_back14_title", titleArgs: [], bodyKey: "notif_push_win_back7_body", bodyArgs: []};
   case "followDigest": {
     const creators = Number(message.args.creatorCount ?? 0);
     const walls = String(Number(message.args.wallCount ?? 0));
