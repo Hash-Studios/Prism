@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -23,6 +26,8 @@ import 'package:Prism/features/rewards/views/widgets/creator_progress_card.dart'
 import 'package:Prism/features/rewards/views/widgets/freeze_card.dart';
 import 'package:Prism/features/rewards/views/widgets/rank_progress_card.dart';
 import 'package:Prism/features/rewards/views/widgets/rewards_hero.dart';
+import 'package:Prism/features/session/domain/entities/session_entity.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/streak/bloc/streak_shop_bloc.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -37,6 +42,22 @@ import 'package:material_wavy_progress_indicator/material_wavy_progress_indicato
 import '../../support/coins_test_backend.dart';
 import '../../support/favourite_test_scope.dart';
 import '../quests/fake_quests_repository.dart';
+
+class _Session extends Fake implements SessionRepository {
+  _Session(this.currentUser);
+
+  final StreamController<PrismUsersV2> changes = StreamController<PrismUsersV2>.broadcast();
+
+  @override
+  PrismUsersV2 currentUser;
+
+  @override
+  Stream<PrismUsersV2> watchCurrentUser() => changes.stream;
+
+  @override
+  Future<Result<SessionEntity>> replaceCurrentUser(PrismUsersV2 user) async =>
+      Result.error(const CacheFailure('not needed'));
+}
 
 class _MockBadgesBloc extends MockBloc<BadgesEvent, BadgesState> implements BadgesBloc {}
 
@@ -656,7 +677,7 @@ void main() {
     });
     await tester.pump();
     expect(
-      find.text('9 more coins to your next wallpaper'),
+      find.text('9 more coins to your next standard wallpaper'),
       findsOneWidget,
       reason: 'the server price, not a constant',
     );
@@ -664,7 +685,7 @@ void main() {
 
     svc.balanceNotifier.value = 25;
     await tester.pump();
-    expect(find.text('Enough for 2 wallpapers'), findsOneWidget);
+    expect(find.text('Enough for 2 standard wallpapers'), findsOneWidget);
 
     svc.balanceNotifier.value = -20;
     await tester.pump();
@@ -694,7 +715,32 @@ void main() {
 
     await svc.refreshBalance();
     await tester.pump();
-    expect(find.text('7 more coins to your next wallpaper'), findsOneWidget);
+    expect(find.text('7 more coins to your next standard wallpaper'), findsOneWidget);
+  });
+
+  testWidgets('the goal goes away as soon as Pro turns on, with no coin change, and cancels its stream on dispose', (
+    tester,
+  ) async {
+    final _Session session = _Session(
+      app_constants.createGuestPrismUser()
+        ..id = 'pro-soon'
+        ..loggedIn = true,
+    );
+    addTearDown(session.changes.close);
+    getIt.registerSingleton<SessionRepository>(session);
+    svc.balanceNotifier.value = 40;
+    await _pump(tester, kLightTheme, const BalanceCard());
+    expect(session.changes.hasListener, isTrue);
+    expect(find.textContaining('standard wallpaper'), findsOneWidget);
+
+    session.currentUser.premium = true;
+    session.changes.add(session.currentUser);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('standard wallpaper'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(session.changes.hasListener, isFalse);
   });
 
   testWidgets('Earn coins from FreezeCard inside More scrolls up to the earn section', (tester) async {

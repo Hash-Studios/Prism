@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -15,6 +17,7 @@ import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/rewards/domain/coin_goal.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
@@ -106,11 +109,24 @@ class BalanceCard extends StatelessWidget {
   }
 }
 
-class _Goal extends StatelessWidget {
+class _Goal extends StatefulWidget {
   const _Goal();
 
   @override
-  Widget build(BuildContext context) {
+  State<_Goal> createState() => _GoalState();
+}
+
+class _GoalState extends State<_Goal> {
+  /// Pro and the account change with no coin change.
+  final Stream<PrismUsersV2>? _session = getIt.isRegistered<SessionRepository>()
+      ? getIt<SessionRepository>().watchCurrentUser()
+      : null;
+
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<PrismUsersV2>(stream: _session, builder: (BuildContext context, _) => _buildGoal(context));
+
+  Widget _buildGoal(BuildContext context) {
     // Free saves have no notifier. They change with the private economy state, or on another screen, so the line
     // rebuilds when that state loads and when the page shows again.
     TickerMode.valuesOf(context);

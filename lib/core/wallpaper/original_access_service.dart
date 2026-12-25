@@ -4,6 +4,9 @@ import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_runtime.dart';
+import 'package:Prism/core/firestore/firestore_server_read.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -44,16 +47,19 @@ class OriginalAccessService {
     String Function()? owner,
     DateTime Function()? now,
     CreatorWallUnlocks? creatorWallUnlocks,
+    Future<int?> Function(String userId)? readCoins,
   }) : _call = call ?? _resolve,
        _owner = owner ?? (() => app_state.prismUser.id),
        _now = now ?? DateTime.now,
-       _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance;
+       _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance,
+       _readCoins = readCoins ?? _fetchCoins;
 
   static final OriginalAccessService instance = OriginalAccessService();
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) _call;
   final String Function() _owner;
   final DateTime Function() _now;
   final CreatorWallUnlocks _creatorWallUnlocks;
+  final Future<int?> Function(String userId) _readCoins;
   String get ownerId => _owner();
   final Map<String, String> _pending = {};
   final Map<String, int> _pendingUntil = {};
@@ -155,22 +161,42 @@ class OriginalAccessService {
       key,
       action,
     );
+    if (_owner() != owner) throw StateError('Original access unavailable');
     _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: <String>[wallpaperId]);
     _throwIfCreatorLocked(reply);
-    if (_owner() != owner ||
-        reply['status'] != 'quoted' ||
-        reply['requiredCoins'] is! num ||
-        reply['currentBalance'] is! num) {
+    if (reply['status'] != 'quoted' || reply['requiredCoins'] is! num || reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), _quotedBalance(reply['currentBalance'] as num));
+    return OriginalAccessQuote(
+      (reply['requiredCoins'] as num).toInt(),
+      await _confirmedBalance(reply['currentBalance'] as num, owner),
+    );
   }
 
-  /// The server reports a balance below zero as 0. Keep the real one, so the price sheet asks for enough coins.
-  static int _quotedBalance(num quoted) {
-    final int known = CoinsService.instance.balanceNotifier.value;
-    return quoted.toInt() == 0 && known < 0 ? known : quoted.toInt();
+  /// The server reports a balance below zero as 0. When the app remembers a debt, this reads the account's real
+  /// balance, so the price sheet asks for enough coins and a paid debt does not stay.
+  Future<int> _confirmedBalance(num reported, String owner) async {
+    if (_owner() != owner) throw StateError('Original access unavailable');
+    final int debt = CoinsService.instance.balanceNotifier.value;
+    if (reported != 0 || debt >= 0) return reported.toInt();
+    int? coins;
+    try {
+      coins = await _readCoins(owner);
+    } catch (error, stackTrace) {
+      logger.w('Could not confirm the coin balance', error: error, stackTrace: stackTrace);
+    }
+    if (_owner() != owner) throw StateError('Original access unavailable');
+    // An award or refund that finished during the read is newer than the read.
+    final int latest = CoinsService.instance.balanceNotifier.value;
+    return latest != debt ? latest : coins ?? 0;
   }
+
+  static Future<int?> _fetchCoins(String userId) => firestoreClient.getFromServer<int?>(
+    FirebaseCollections.usersV2,
+    userId,
+    (data, _) => (data['coins'] as num?)?.toInt(),
+    sourceTag: 'original_access.debt',
+  );
 
   static void _throwIfCreatorLocked(Map<String, dynamic> reply) {
     final Object? price = reply['requiredCoins'];
@@ -215,15 +241,16 @@ class OriginalAccessService {
       _pairId(assetIds),
       OriginalAccessAction.set,
     );
+    if (owner != _owner()) throw StateError('Original access unavailable');
     _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: assetIds);
     _throwIfCreatorLocked(reply);
-    if (owner != _owner() ||
-        reply['status'] != 'quoted' ||
-        reply['requiredCoins'] is! num ||
-        reply['currentBalance'] is! num) {
+    if (reply['status'] != 'quoted' || reply['requiredCoins'] is! num || reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), _quotedBalance(reply['currentBalance'] as num));
+    return OriginalAccessQuote(
+      (reply['requiredCoins'] as num).toInt(),
+      await _confirmedBalance(reply['currentBalance'] as num, owner),
+    );
   }
 
   Future<Map<String, String>> resolvePair(List<String> assetIds, {required int maxCoins}) async {
@@ -271,17 +298,18 @@ class OriginalAccessService {
     if (reply['status'] == 'creator_locked') {
       _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: assetIds);
       await completePair(assetIds, owner: owner);
+      if (owner != _owner()) throw StateError('Original access unavailable');
     }
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await completePair(assetIds, owner: owner);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        _quotedBalance(reply['currentBalance'] as num),
+        await _confirmedBalance(reply['currentBalance'] as num, owner),
       );
     }
     final grants = reply['grants'];
-    final balance = _grantBalance(reply);
+    final int granted = _grantBalance(reply);
     if (reply['status'] != 'granted' || grants is! List || grants.length != assetIds.length) {
       throw StateError('Original access unavailable');
     }
@@ -299,6 +327,7 @@ class OriginalAccessService {
       result[grant['assetId'] as String] = grant['url'] as String;
     }
     if (result.length != assetIds.length) throw StateError('Original access unavailable');
+    final int balance = reply['chargedCoins'] == 0 ? await _confirmedBalance(granted, owner) : granted;
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
     _refreshFreeSaves(reply);
     return {...local, ...result};
@@ -320,7 +349,7 @@ class OriginalAccessService {
     if (balance is! num || !balance.isFinite || balance < 0 || balance != balance.truncate()) {
       throw StateError('Original access unavailable');
     }
-    return reply['chargedCoins'] == 0 ? _quotedBalance(balance) : balance.toInt();
+    return balance.toInt();
   }
 
   Future<void> completePair(List<String> assetIds, {String? owner}) async {
@@ -404,17 +433,18 @@ class OriginalAccessService {
     if (reply['status'] == 'creator_locked') {
       _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: <String>[wallpaperId]);
       await complete(owner: owner, wallpaperId: key, action: action);
+      if (_owner() != owner) throw StateError('Original access unavailable');
     }
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await complete(owner: owner, wallpaperId: key, action: action);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        _quotedBalance(reply['currentBalance'] as num),
+        await _confirmedBalance(reply['currentBalance'] as num, owner),
       );
     }
     final grantedUrl = reply['url'];
-    final balance = _grantBalance(reply);
+    final int granted = _grantBalance(reply);
     final expiresAt = reply['expiresAt'];
     final uri = grantedUrl is String ? Uri.tryParse(grantedUrl) : null;
     if (_owner() != owner ||
@@ -426,6 +456,7 @@ class OriginalAccessService {
         expiresAt <= _now().millisecondsSinceEpoch) {
       throw StateError('Original access unavailable');
     }
+    final int balance = reply['chargedCoins'] == 0 ? await _confirmedBalance(granted, owner) : granted;
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
     _refreshFreeSaves(reply);
     return grantedUrl as String;

@@ -11,30 +11,35 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 
-/// Counts a finished share of a Prism wall and says so when it completes the "Share a wallpaper" quest.
-Future<void> reportWallShare(String id, WallpaperSource source, AppLocalizations l10n) async {
+/// The account and session that started a share.
+typedef ShareStarter = ({String userId, int session});
+
+ShareStarter currentShareStarter() =>
+    (userId: app_state.prismUser.loggedIn ? app_state.prismUser.id : '', session: CoinsService.instance.economySession);
+
+/// Counts a finished share of a Prism wall and says so when it completes the "Share a wallpaper" quest. Only the account
+/// that started the share gets it.
+Future<void> reportWallShare(
+  String id,
+  WallpaperSource source,
+  AppLocalizations l10n, {
+  required ShareStarter starter,
+}) async {
   if (source != WallpaperSource.prism ||
       id.isEmpty ||
       BundledWallpapers.isStarterIdentity(id, source) ||
-      !app_state.prismUser.loggedIn ||
+      starter.userId.isEmpty ||
+      starter != currentShareStarter() ||
       !getIt.isRegistered<RecordWallpaperActionUseCase>()) {
     return;
   }
-  final String owner = app_state.prismUser.id;
-  final int session = CoinsService.instance.economySession;
   try {
     final WallpaperActionReceipt? receipt = (await getIt<RecordWallpaperActionUseCase>()(
       id,
       WallpaperAction.share,
     )).data;
-    if (receipt == null ||
-        receipt.coins <= 0 ||
-        !app_state.prismUser.loggedIn ||
-        owner != app_state.prismUser.id ||
-        session != CoinsService.instance.economySession) {
-      return;
-    }
-    toasts.success(l10n.economyQuestDoneMessage(receipt.coins, 0));
+    if (receipt == null || receipt.coins <= 0 || starter != currentShareStarter()) return;
+    toasts.success(l10n.economyQuestDoneMessage(receipt.coins, receipt.xp));
     unawaited(CoinsService.instance.refreshBalance().catchError((Object _) => app_state.prismUser.coins));
   } catch (error, stackTrace) {
     logger.w('Share action record failed', error: error, stackTrace: stackTrace);

@@ -11392,19 +11392,19 @@ abstract class AppLocalizations {
   /// Leads the Rewards page. count is the coins still missing for one wallpaper.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}'**
+  /// **'{count, plural, one{1 more coin to your next standard wallpaper} other{{count} more coins to your next standard wallpaper}}'**
   String economyGoalNextWallpaper(int count);
 
   /// Leads the Rewards page. count is how many wallpapers the balance pays for.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}'**
+  /// **'{count, plural, one{Enough for 1 standard wallpaper} other{Enough for {count} standard wallpapers}}'**
   String economyGoalCanAfford(int count);
 
   /// Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.'**
+  /// **'{count, plural, one{1 free standard wallpaper left} other{{count} free standard wallpapers left}}. After that, each costs {price} coins.'**
   String economyGoalFreeSaves(int count, int price);
 
   /// Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.
