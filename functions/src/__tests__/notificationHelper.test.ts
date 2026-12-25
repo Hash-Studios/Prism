@@ -20,6 +20,7 @@ import {
   isLoggedOut,
   pickFcmToken,
   sendNotification,
+  sendNotificationWithOutcome,
   sendToUser,
   sendToUserByEmail,
   userIdToTopic,
@@ -1684,4 +1685,48 @@ test("sendToUser writes one topic digest inbox entry and sends once to the bound
   assert.ok(message);
   assert.equal("token" in message, true);
   assert.equal("token" in message && message.token, "T");
+});
+
+test("sendNotificationWithOutcome distinguishes unregistered tokens and sendNotification keeps returning a boolean", async (t) => {
+  const info = t.mock.method(logger, "info", () => undefined);
+  const error = t.mock.method(logger, "error", () => undefined);
+  const tokenPayload = {
+    ...personal,
+    modifier: "sam@example.com",
+    fcmTarget: {token: "secret-fcm-token"},
+    pushOnly: true,
+  };
+
+  let sendBehavior: () => Promise<string> = async () => "msg-1";
+  t.mock.method(admin.messaging(), "send", () => sendBehavior());
+
+  assert.equal(await sendNotificationWithOutcome(tokenPayload), "sent");
+  assert.equal(await sendNotification(tokenPayload), true);
+
+  sendBehavior = async () => {
+    throw Object.assign(new Error("not registered"), {code: "messaging/registration-token-not-registered"});
+  };
+  info.mock.resetCalls();
+  error.mock.resetCalls();
+  assert.equal(await sendNotificationWithOutcome(tokenPayload), "unregistered");
+  assert.equal(await sendNotification(tokenPayload), false);
+  assert.equal(error.mock.callCount(), 0);
+  assert.equal(info.mock.callCount(), 2);
+  for (const call of info.mock.calls) {
+    assert.ok(!JSON.stringify(call.arguments).includes("secret-fcm-token"));
+  }
+
+  for (const err of [
+    new Error("fcm down"),
+    Object.assign(new Error("unavailable"), {code: "messaging/unavailable"}),
+    Object.assign(new Error("invalid"), {code: "messaging/invalid-registration-token"}),
+  ]) {
+    sendBehavior = async () => {
+      throw err;
+    };
+    error.mock.resetCalls();
+    assert.equal(await sendNotificationWithOutcome(tokenPayload), "failed");
+    assert.equal(await sendNotification(tokenPayload), false);
+    assert.equal(error.mock.callCount(), 2);
+  }
 });

@@ -87,9 +87,19 @@ export function queuedNotificationDocument(payload: PersonalPayload) {
  * The Firestore document schema matches what InAppNotif.fromSnapshot()
  * expects in the Flutter client.
  */
+export type PushOutcome = "sent" | "unregistered" | "failed";
+
+const UNREGISTERED_TOKEN_CODE = "messaging/registration-token-not-registered";
+
 export async function sendNotification(
   payload: NotificationPayload,
 ): Promise<boolean> {
+  return (await sendNotificationWithOutcome(payload)) === "sent";
+}
+
+export async function sendNotificationWithOutcome(
+  payload: NotificationPayload,
+): Promise<PushOutcome> {
   const db = admin.firestore();
 
   if (!payload.pushOnly) {
@@ -111,7 +121,7 @@ export async function sendNotification(
   }
 
   if (!payload.fcmTarget) {
-    return true;
+    return "sent";
   }
 
   if (
@@ -124,7 +134,9 @@ export async function sendNotification(
       {topic: nativeLocalizationTopic(payload.fcmTarget.topic)},
     );
     const results = await Promise.all([legacy, localized]);
-    return results.some(Boolean);
+    return results.includes("sent") ? "sent" :
+      results.includes("failed") ? "failed" :
+        "unregistered";
   }
   return sendPush(payload, payload.fcmTarget);
 }
@@ -132,13 +144,13 @@ export async function sendNotification(
 async function sendPush(
   payload: NotificationPayload,
   fcmTarget: NonNullable<NotificationPayload["fcmTarget"]>,
-): Promise<boolean> {
+): Promise<PushOutcome> {
   const messaging = admin.messaging();
   if ("topic" in fcmTarget && fcmTarget.topic.startsWith("u_")) {
     logger.warn("Refusing to send a personal notification to a UID topic.", {
       route: payload.data.route,
     });
-    return false;
+    return "failed";
   }
   if (
     "condition" in fcmTarget &&
@@ -147,7 +159,7 @@ async function sendPush(
     logger.warn("Refusing a personal or UID-topic condition target.", {
       route: payload.data.route,
     });
-    return false;
+    return "failed";
   }
   if ("topic" in fcmTarget && payload.modifier.includes("@")) {
     const legacyTopic = isNativeLocalizationTopic(fcmTarget.topic) ?
@@ -159,18 +171,18 @@ async function sendPush(
         "Refusing to push a personal notification to an audience topic.",
         {route: payload.data.route},
       );
-      return true;
+      return "sent";
     }
     if (!payload.pushOnly) {
       try {
         const user = await findUserByEmail(payload.modifier);
-        if (isLoggedOut(user?.data())) return true;
+        if (isLoggedOut(user?.data())) return "sent";
       } catch (err) {
         logger.error("Failed to resolve the personal notification recipient.", {
           err,
           route: payload.data.route,
         });
-        return false;
+        return "failed";
       }
     }
   }
@@ -188,11 +200,20 @@ async function sendPush(
       kind,
       targetType: "token" in fcmTarget ? "token" : "topic" in fcmTarget ? "topic" : "condition",
     });
-    return true;
+    return "sent";
   } catch (err) {
     if (kind) await recordPushOutcome(kind, "fails", new Date(), gallery);
+    const code = (err as {code?: unknown} | null)?.code;
+    if (code === UNREGISTERED_TOKEN_CODE) {
+      logger.info("FCM push skipped: token is not registered.", {
+        route: payload.data.route,
+        kind,
+        code,
+      });
+      return "unregistered";
+    }
     logger.error("Failed to send FCM push.", {err, route: payload.data.route, kind});
-    return false;
+    return "failed";
   }
 }
 
