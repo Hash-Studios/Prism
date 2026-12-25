@@ -89,6 +89,7 @@ const SHARE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const FOLDER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const USERNAME = /^[A-Za-z0-9._-]{1,40}$/;
 const SLUG = /^[a-z0-9-]{1,40}$/;
+const DESKTOP_VERSION = /^[a-f0-9]{16}$/;
 const PAGE_PARAM = /^[1-9]\d{0,3}$/;
 const RELATED_COUNT = 12;
 // parseEconomy in functions/src/economy.ts ignores a larger award and pays its default.
@@ -182,10 +183,8 @@ export async function handleCatalogRequest(
       const fields = route.kind === 'desktop-image' ? DESKTOP_IMAGE_WALL_FIELDS : PREVIEW_WALL_FIELDS;
       const wallDoc = await readDoc<unknown>(env, `webWalls/${route.id}`, FIRESTORE_TIMEOUT_MS, fields);
       const wall = wallDoc == null ? null : parseWall(wallDoc, env);
-      const allowed = route.kind === 'desktop-image'
-        ? wall?.state === 'live' && Boolean(wall.thumb) && Boolean(wall.desktop) && route.version === wall.desktop.v
-        : wall?.state === 'live' && Boolean(wall.thumb);
-      if (!allowed || wall == null) {
+      if (wall?.state !== 'live' || !wall.thumb
+        || (route.kind === 'desktop-image' && (!wall.desktop || route.version !== wall.desktop.v))) {
         try {
           await edgeCache()?.delete(new Request(`${SITE}/__catalog/v1/${key}`));
         } catch {
@@ -240,7 +239,11 @@ function matchRoute(url: URL): Route | null {
   const style = /^\/api\/catalog\/style\.([a-f0-9]{8,32})\.css$/.exec(path);
   if (style) return { kind: 'style', hash: style[1] };
   const desktopImage = /^\/api\/catalog\/desktop\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
-  if (desktopImage) return { kind: 'desktop-image', id: desktopImage[1], version: url.searchParams.get('v') };
+  if (desktopImage) {
+    // The version is part of the cache key, so a value such as "../../wall/ID" must not reach it.
+    const version = url.searchParams.get('v') ?? '';
+    return { kind: 'desktop-image', id: desktopImage[1], version: DESKTOP_VERSION.test(version) ? version : null };
+  }
   const download = /^\/api\/catalog\/download\/([A-Za-z0-9_-]{1,200})\/(phone|desktop|desktop-16x9)\.jpg$/.exec(path);
   if (download) return { kind: 'download', id: download[1], file: download[2] as DownloadKind };
 
@@ -612,7 +615,7 @@ function parseWall(value: unknown, env: CatalogEnv): WebWall {
     const item = record(source.desktop);
     const v = requiredString(item, 'v');
     const desktopThumb = requiredString(item, 'thumb');
-    if (/^[a-f0-9]{16}$/.test(v) && publicThumb(desktopThumb, env.R2_PREVIEW_BASE_URL)
+    if (DESKTOP_VERSION.test(v) && publicThumb(desktopThumb, env.R2_PREVIEW_BASE_URL)
       && item.width === DESKTOP_WIDTH && item.height === DESKTOP_HEIGHT) {
       desktop = { v, thumb: desktopThumb, width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT };
     }
@@ -1250,8 +1253,9 @@ async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | u
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
   const response = await fetchRendition(id, wall, 'desktop', env);
-  return response
-    ? new Response(response.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
+  const bytes = await response?.arrayBuffer().catch(() => null);
+  return bytes?.byteLength
+    ? new Response(bytes, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
     : unavailable();
 }
 

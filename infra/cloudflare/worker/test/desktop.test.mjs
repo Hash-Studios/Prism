@@ -656,3 +656,57 @@ test('desktop rendition handles new version, origin 500 or timeout, Firestore ou
   assert.equal(new URL(h.state.previewCalls.at(-1)).searchParams.get('v'), NEXT_DESKTOP_V);
   assert.ok(h.cache.entries.has(v2Key));
 });
+
+test('a desktop version from the URL cannot delete the cache entry of another page', async (t) => {
+  const h = setup(t);
+  await (await h.get('/wallpaper/LIVE1')).text();
+  await h.flush();
+  const pageKey = 'https://prismwalls.com/__catalog/v1/wall/LIVE1';
+  assert.ok(h.cache.entries.has(pageKey));
+  const response = await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${encodeURIComponent('../../wall/LIVE1')}`);
+  assert.equal(response.status, 404);
+  assert.ok(h.cache.entries.has(pageKey));
+});
+
+test('a desktop download that breaks off or is empty answers 503 and is never cached', async (t) => {
+  const h = setup(t);
+  const fakeFetch = globalThis.fetch;
+  let body;
+  globalThis.fetch = (input, init) => `${input}`.startsWith(PREVIEW_PREFIX)
+    ? Promise.resolve(new Response(body, { headers: { 'content-type': 'image/jpeg' } }))
+    : fakeFetch(input, init);
+  const broken = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array([1, 2])); },
+    pull(controller) { controller.error(new Error('connection lost')); },
+  });
+  for (body of [broken, '']) {
+    const response = await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`);
+    await h.flush();
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(h.cache.entries.size, 0);
+  }
+});
+
+test('desktop bytes stored after a wall is gated are not served, and If-None-Match does not skip the check', async (t) => {
+  const h = setup(t);
+  const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  let release;
+  h.state.previewGate = new Promise((resolve) => { release = resolve; });
+  const slow = h.get(url);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  h.state.docs['webWalls/LIVE1'] = liveWall({ state: 'gated' });
+  release();
+  const etag = (await slow).headers.get('etag');
+  await h.flush();
+  assert.equal(h.cache.entries.size, 1, 'the slow request stored its bytes late');
+
+  h.state.docs['webWalls/LIVE1'] = liveWall();
+  const same = await h.get(url, { 'if-none-match': etag });
+  assert.equal(same.status, 304);
+  assert.equal(same.headers.get('cache-control'), 'no-store');
+
+  h.state.docs['webWalls/LIVE1'] = liveWall({ state: 'gated' });
+  assert.equal((await h.get(url, { 'if-none-match': etag })).status, 404);
+  assert.equal(h.cache.entries.size, 0);
+});
