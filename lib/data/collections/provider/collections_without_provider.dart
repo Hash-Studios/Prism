@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -22,15 +21,8 @@ bool collectionHasMore = true;
 String? _lastCollectionCursorDocId;
 String? _currentCollectionName;
 int _indexGeneration = 0;
-int _savedIndexGeneration = 0;
 int _collectionGeneration = 0;
 int? _activeCollectionLoadGeneration;
-
-/// The newest load that saved each collection. The late answer of an older one must not save over it.
-final Map<String, int> _savedLoadByCollection = <String, int>{};
-
-/// The load that saves each collection now. It counts as saved until its write fails.
-final Map<String, int> _savingLoadByCollection = <String, int>{};
 bool _hasCollectionSnapshot = false;
 FeedCacheLocalDataSource? _fallbackCache;
 
@@ -62,13 +54,17 @@ Future<void> getCollections({bool forceRefresh = false}) async {
             _offlineQueryTimeout,
             onTimeout: () {
               // The late answer is saved for the next open, so a slow network does not keep the old list for good.
-              request.then((late) => _saveCollectionIndex(generation, late)).ignore();
+              request.then((late) async {
+                if (generation == _indexGeneration) await _writeCollectionIndex(collections = late);
+              }).ignore();
               throw TimeoutException('collections');
             },
           )
         : await request;
+    if (generation != _indexGeneration) return;
+    collections = fresh;
     try {
-      await _saveCollectionIndex(generation, fresh);
+      await _writeCollectionIndex(fresh);
     } catch (_) {}
   } catch (_) {
     if (generation != _indexGeneration) return;
@@ -193,17 +189,18 @@ Future<void> _loadCollectionPage({
   _lastCollectionCursorDocId = lastDocId;
   collectionHasMore = hasMore;
   _hasCollectionSnapshot = true;
-  try {
-    await _writeCollectionWalls(
-      name,
-      generation: generation,
-      blocked: filteredPage.blocked,
-      items: items,
-      lastDocId: lastDocId,
-      hasMore: hasMore,
-      preserveLastItemsCount: pageItems.length,
-    );
-  } catch (_) {}
+  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
+  if (filteredPage.blocked is KnownBlockedCreators && blocks?.blockedCreators == filteredPage.blocked) {
+    try {
+      await _writeCollectionWalls(
+        name,
+        items: items,
+        lastDocId: lastDocId,
+        hasMore: hasMore,
+        preserveLastItemsCount: pageItems.length,
+      );
+    } catch (_) {}
+  }
 }
 
 Future<void> _saveLateCollectionPage(
@@ -212,13 +209,10 @@ Future<void> _saveLateCollectionPage(
   List<({String docId, Map<String, dynamic> data})> rows,
 ) async {
   final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
-  // Another collection may be open by now, and a newer load may have failed. Only newer saved walls make this one old.
-  // A next page has the generation of its first page, so an equal generation is newer too.
-  if (math.max(_savedLoadByCollection[name] ?? 0, _savingLoadByCollection[name] ?? 0) >= generation) return;
+  // Any newer load makes this answer old. That load, or the next open, saves the walls.
+  if (page.blocked is! KnownBlockedCreators || generation != _collectionGeneration) return;
   await _writeCollectionWalls(
     name,
-    generation: generation,
-    blocked: page.blocked,
     items: page.walls,
     lastDocId: rows.isEmpty ? null : rows.last.docId,
     hasMore: rows.length == _pageSize,
@@ -236,10 +230,7 @@ Future<({List<Map<String, dynamic>> items, bool isFresh})?> _readCollectionIndex
   }
 }
 
-Future<void> _saveCollectionIndex(int generation, List<Map<String, dynamic>> items) async {
-  if (generation < _savedIndexGeneration) return;
-  _savedIndexGeneration = generation;
-  collections = items;
+Future<void> _writeCollectionIndex(List<Map<String, dynamic>> items) async {
   await _feedCacheLocal.write(
     source: 'collections',
     scope: 'index',
@@ -274,41 +265,29 @@ Future<({List<Map<String, dynamic>> walls, BlockedCreators blocked})> _filterBlo
   );
 }
 
-/// Saves nothing when the block list is unknown or changed after [items] were filtered with [blocked].
 Future<void> _writeCollectionWalls(
   String name, {
-  required int generation,
-  required BlockedCreators blocked,
   required List<Map<String, dynamic>> items,
   required String? lastDocId,
   required bool hasMore,
   required int preserveLastItemsCount,
 }) async {
-  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
-  if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
-  _savingLoadByCollection[name] = generation;
   final Map<String, Map<String, dynamic>> unique = <String, Map<String, dynamic>>{
     for (final Map<String, dynamic> wall in items)
       (wall['id']?.toString().trim().isNotEmpty == true ? wall['id'].toString() : wall['wallpaper_url'].toString()):
           wall,
   };
-  try {
-    await _feedCacheLocal.write(
-      source: 'collections',
-      scope: 'walls.$name',
-      ttlHours: 24,
-      payload: toJsonMap(
-        OfflineSnapshotCodec.encodeCollectionWalls(
-          items: unique.values.toList(growable: false),
-          lastDocId: lastDocId,
-          hasMore: hasMore,
-          preserveLastItemsCount: preserveLastItemsCount,
-        ),
+  await _feedCacheLocal.write(
+    source: 'collections',
+    scope: 'walls.$name',
+    ttlHours: 24,
+    payload: toJsonMap(
+      OfflineSnapshotCodec.encodeCollectionWalls(
+        items: unique.values.toList(growable: false),
+        lastDocId: lastDocId,
+        hasMore: hasMore,
+        preserveLastItemsCount: preserveLastItemsCount,
       ),
-    );
-    _savedLoadByCollection[name] = math.max(_savedLoadByCollection[name] ?? 0, generation);
-  } finally {
-    // After a failed write nothing was saved, so an older late answer may still be saved.
-    if (_savingLoadByCollection[name] == generation) _savingLoadByCollection.remove(name);
-  }
+    ),
+  );
 }
