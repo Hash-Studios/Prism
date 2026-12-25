@@ -6,10 +6,12 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/view_stats/view_stats_repository.dart';
+import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -31,6 +33,8 @@ import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_views_usecase.dart';
 import 'package:Prism/features/wallpaper_upload/domain/entities/wall_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockPrismRepository extends Mock implements PrismWallpaperRepository {}
@@ -863,5 +867,50 @@ void main() {
 
     expect((bloc.state as WallpaperDetailLoaded).entity.wallpaperCore.authorName, 'CachedUploader');
     verifyNever(() => wallhaven.fetchById(any()));
+  });
+
+  test('a protected wall wakes original access once and does not wait for it', () async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true;
+    final Completer<http.Response> slow = Completer<http.Response>();
+    int calls = 0;
+    PrismHttpClient.clientForTesting = MockClient((_) {
+      calls++;
+      return slow.future;
+    });
+    addTearDown(() {
+      PrismHttpClient.resetForTesting();
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    final WallpaperDetailBloc target = WallpaperDetailBloc(
+      prism,
+      wallhaven,
+      _MockPexelsRepository(),
+      views,
+      palette,
+      setCount,
+      OfflineWallpaperCatalog(store: DurableJsonStore('catalog-warmup', directory: catalogDirectory)),
+      null,
+      null,
+      OriginalAccessService(projectId: () => 'prism-test'),
+    );
+    addTearDown(target.close);
+
+    target.add(
+      const LoadFromEntity(
+        entity: PrismFeedItem(id: 'abc', wallpaper: _wallpaper),
+      ),
+    );
+    await settle();
+
+    expect(calls, 1);
+    final WallpaperDetailLoaded shown = target.state as WallpaperDetailLoaded;
+    expect(shown.views, '7');
+    expect(shown.viewsLoading, isFalse);
+
+    slow.completeError(Exception('offline'));
+    await settle();
+    expect(target.state, shown);
   });
 }

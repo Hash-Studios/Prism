@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -236,6 +237,79 @@ flutter.chmod(0o755)
         self.assertEqual([call['cmd'] for call in calls], ['git'])
         self.assertEqual(paths, [])
         self.assertEqual(envs, [])
+
+    def test_every_functions_part_runs_its_steps_and_the_test_shards_cover_the_suite(self):
+        job = self.jobs['functions']
+        self.assertFalse(job['strategy']['fail-fast'])
+        parts = job['strategy']['matrix']['part']
+        shards = [part.removeprefix('tests ') for part in parts if part.startswith('tests ')]
+        self.assertGreaterEqual(len(shards), 2)
+        self.assertEqual(shards, [f'{index + 1}/{len(shards)}' for index in range(len(shards))])
+        others = [part for part in parts if not part.startswith('tests ')]
+        steps = job['steps']
+        names = [step.get('name') for step in steps]
+        build_step = next(step for step in steps if step.get('name') == 'Install and build')
+        self.assertNotIn('if', build_step)
+        self.assertIn('npm ci', build_step['run'])
+        self.assertIn('npm run build', build_step['run'])
+        gated = [step for step in steps if 'if' in step]
+        for step in gated:
+            self.assertLess(names.index('Install and build'), names.index(step['name']))
+            self.assertIn(step['if'], ["startsWith(matrix.part, 'tests ')"] +
+                          [f"matrix.part == '{part}'" for part in others], step['name'])
+        for part in parts:
+            expected_if = "startsWith(matrix.part, 'tests ')" if part.startswith('tests ') else f"matrix.part == '{part}'"
+            self.assertTrue(any(step['if'] == expected_if for step in gated),
+                            f'matrix part {part!r} runs no gated steps')
+        for command, expected_if in (
+            ('--test-shard="${PART#tests }" lib/__tests__/*.test.js', "startsWith(matrix.part, 'tests ')"),
+            ('npm run lint', "matrix.part == 'lint and emulator'"),
+            ('emulators:exec', "matrix.part == 'lint and emulator'"),
+        ):
+            self.assertEqual([step.get('if') for step in steps if command in step.get('run', '')],
+                             [expected_if], command)
+        self.assertIn('functions', self.jobs['ci']['needs'])
+        self.assertIn('needs.functions.result', self.jobs['ci']['steps'][0]['env']['RESULTS'])
+
+    def test_functions_shards_run_every_test_file_once_and_fail_on_errors(self):
+        if shutil.which('node') is None:
+            self.skipTest('node is not installed')
+        job = self.jobs['functions']
+        test_step = next(step for step in job['steps'] if step.get('name') == 'Test')
+        self.assertEqual(test_step['env']['PART'], '${{ matrix.part }}')
+        shard_parts = [part for part in job['strategy']['matrix']['part'] if part.startswith('tests ')]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            tests_dir = work / 'lib/__tests__'
+            tests_dir.mkdir(parents=True)
+            log = work / 'ran.log'
+            expected = [f'case_{i}' for i in range(5)]
+            for name in expected:
+                (tests_dir / f'{name}.test.js').write_text(
+                    "const fs = require('node:fs');\n"
+                    "const test = require('node:test');\n"
+                    f"test({json.dumps(name)}, () => {{ fs.appendFileSync(process.env.RAN_LOG, {json.dumps(name + chr(10))}); }});\n")
+            seen = []
+            for part in shard_parts:
+                before = len(log.read_text().splitlines()) if log.exists() else 0
+                result = subprocess.run(['bash', '-e', '-c', test_step['run']], cwd=work,
+                                        env={**os.environ, 'PART': part, 'RAN_LOG': str(log)},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                after = log.read_text().splitlines()
+                self.assertGreater(len(after), before, f'{part} ran zero tests')
+                seen.extend(after[before:])
+            self.assertEqual(sorted(seen), expected)
+            (tests_dir / 'case_0.test.js').write_text(
+                "const test = require('node:test');\n"
+                "test('boom', () => { throw new Error('expected failure'); });\n")
+            statuses = [
+                subprocess.run(['bash', '-e', '-c', test_step['run']], cwd=work,
+                               env={**os.environ, 'PART': part, 'RAN_LOG': str(log)},
+                               capture_output=True, text=True).returncode
+                for part in shard_parts
+            ]
+            self.assertEqual(sum(code != 0 for code in statuses), 1)
 
     def test_native_cache_reader_and_master_writer_use_the_same_key_and_paths(self):
         reader = next(step for step in self.jobs['android']['steps']
@@ -489,11 +563,56 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(commands[2][0], 'flutter')
         self.assertIn('--dart-define=dart.vm.product=true', commands[2])
 
+    def test_local_test_keeps_quoted_flags_whole(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'test').mkdir()
+            (work / 'test/a_test.dart').touch()
+            (work / 'tool').symlink_to(ROOT / 'tool', target_is_directory=True)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            flutter = work / 'flutter'
+            flutter.write_text('#!/bin/sh\nfor a; do printf "[%s]" "$a"; done; echo\n')
+            flutter.chmod(0o755)
+            # Local make checks that fvm exists. The CI runner has none.
+            (work / 'fvm').symlink_to(flutter)
+            env = {**os.environ, 'PRISM_HEAVY_LOCK': str(work / 'lock'), 'PRISM_HEAVY_MIN_FREE': '0',
+                   'PATH': str(work) + os.pathsep + os.environ['PATH']}
+            env.pop('CI', None)
+            result = subprocess.run(['make', '-s', 'test', f'FLUTTER={flutter}', f'DARTGO={flutter}',
+                                     "TEST_FLAGS=--name='foo bar'"], cwd=work, env=env, capture_output=True, text=True)
+            runs = [line for line in result.stdout.splitlines() if '[test]' in line]
+            self.assertEqual(len(runs), 2, result.stdout + result.stderr)
+            for run in runs:
+                self.assertIn('[--name=foo bar]', run)
+
     def test_dry_run_does_not_start_flutter_processes(self):
         result, commands = self.run_make('test', dry_run=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(commands, [])
         self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
+        self.assertNotIn('heavy.py', result.stdout)
+        self.assertNotIn('test-run', result.stdout)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is POSIX-only')
+    def test_local_dry_run_does_not_run_heavy_queue_or_block_on_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'test').mkdir()
+            (work / 'test/a_test.dart').touch()
+            (work / 'tool').symlink_to(ROOT / 'tool', target_is_directory=True)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            lock_file = work / 'heavy.lock'
+            with open(lock_file, 'a+') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                env = {**os.environ, 'PRISM_HEAVY_LOCK': str(lock_file), 'PRISM_HEAVY_MIN_FREE': '100'}
+                env.pop('CI', None)
+                env.pop('PRISM_HEAVY', None)
+                result = subprocess.run(
+                    ['make', '-n', 'test'], cwd=work, capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
+            self.assertNotIn('waiting for', result.stderr)
 
     def test_gradle_reset_respects_gradle_user_home_passes_java_home_and_clears_active_version(self):
         with tempfile.TemporaryDirectory() as directory:
