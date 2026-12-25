@@ -288,14 +288,17 @@ elif args[:1] != ['format']:
             flutter = work / 'flutter'
             flutter.write_text('''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 with open(os.environ['CAPTURE'], 'a') as output:
-    output.write(json.dumps(sys.argv[1:]) + '\\n')
+    output.write(json.dumps([Path(sys.argv[0]).name] + sys.argv[1:]) + '\\n')
 if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
     sys.exit(23)
 ''')
             flutter.chmod(0o755)
+            dartgo = work / 'dartgo-stub'
+            dartgo.symlink_to(flutter)
             capture = work / 'commands.jsonl'
-            command = ['make', '-s', target, 'CI=true', 'TEST_FLAGS=--concurrency=2']
+            command = ['make', '-s', target, 'CI=true', f'DARTGO={dartgo}', 'TEST_FLAGS=--concurrency=2']
             if dry_run:
                 command.append('-n')
             if index is not None:
@@ -310,14 +313,14 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             with self.subTest(index=index):
                 result, commands = self.run_make('test-shard', index)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(commands[0], ['pub', 'get'])
+                self.assertEqual(commands[0], ['flutter', 'pub', 'get'])
                 expected_files = (['test/a_test.dart', 'test/c_test.dart'] if index == 0
                                   else ['test/b_test.dart', 'test/nested/d_test.dart'])
-                self.assertEqual(commands[1], ['test', '--no-pub', '--concurrency=2'] + expected_files)
+                self.assertEqual(commands[1], ['dartgo-stub', 'test', '--no-pub', '--concurrency=2'] + expected_files)
                 release = commands[2:]
                 self.assertEqual(len(release), 1 if index == 0 else 0)
                 if release:
-                    self.assertEqual(release[0], ['test', '--no-pub', '--concurrency=2',
+                    self.assertEqual(release[0], ['flutter', 'test', '--no-pub', '--concurrency=2',
                         '--dart-define=dart.vm.product=true', '--dart-define=PRISM_PERF_AUTODRIVE=true',
                         'test/core/debug/performance_probe_release_test.dart',
                         'test/core/platform/cloud_functions_perf_test.dart'])
@@ -332,12 +335,13 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             with self.subTest(total=total, index=index):
                 result, commands = self.run_make('test-shard', index, total=total)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(commands, [['pub', 'get']])
+                self.assertEqual(commands, [['flutter', 'pub', 'get']])
 
     def test_local_test_keeps_the_full_suite_and_product_mode_checks(self):
         result, commands = self.run_make('test')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(commands[:2], [['pub', 'get'], ['test', '--no-pub', '--concurrency=2']])
+        self.assertEqual(commands[:2], [['flutter', 'pub', 'get'], ['dartgo-stub', 'test', '--no-pub', '--concurrency=2']])
+        self.assertEqual(commands[2][0], 'flutter')
         self.assertIn('--dart-define=dart.vm.product=true', commands[2])
 
     def test_dry_run_does_not_start_flutter_processes(self):

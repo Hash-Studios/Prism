@@ -171,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
@@ -180,7 +180,7 @@ jobs:
         # A half-hour zone, not UTC, so a test that assumes UTC fails here as it does on a developer machine.
         env:
           TZ: Asia/Kolkata
-        run: make test-shard CI=true TEST_TOTAL_SHARDS=6 TEST_SHARD_INDEX=${{ matrix.shard }}
+        run: make test-shard CI=true TEST_TOTAL_SHARDS=2 TEST_SHARD_INDEX=${{ matrix.shard }}
 
   notification_contract:
     name: Notification-channel contract
