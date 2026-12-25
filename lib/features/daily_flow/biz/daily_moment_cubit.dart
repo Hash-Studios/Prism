@@ -85,9 +85,9 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
     final StreamSubscription<int> balances = repository.watchBalance().listen((_) => balanceMoved = true);
     flight = () async {
       try {
-        await repository.refresh();
+        final bool synced = await repository.refresh();
         if (!_active || _prefetch != flight) return false;
-        if (_utcDay == today) {
+        if (synced && _utcDay == today) {
           _loadedUtcDay = today;
           return true;
         }

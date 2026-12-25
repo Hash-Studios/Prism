@@ -343,6 +343,34 @@ void main() {
       expect(repository.calls, <String>['refresh', 'refresh']);
     });
 
+    test('a failed prefetch with a saved chest loads again on Continue', () async {
+      final repository = FakeDailyMomentRepository()..online = false;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.calls, <String>['refresh']);
+
+      repository
+        ..online = true
+        ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 20);
+      await cubit.primary();
+      expect(repository.calls, <String>['refresh', 'refresh']);
+      expect(cubit.state.chestCost, 0);
+    });
+
+    test('Continue still offline shows the saved chest', () async {
+      final repository = FakeDailyMomentRepository()..online = false;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      await cubit.primary();
+      expect(repository.calls, <String>['refresh', 'refresh']);
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(cubit.state.error, isFalse);
+      expect(cubit.state.chestCost, 20);
+    });
+
     test('a UTC day change after or during prefetch forces a new refresh', () async {
       final repository = FakeDailyMomentRepository()..clock = DateTime.utc(2026, 10, 29, 23, 59);
       final cubit = DailyMomentCubit(repository);
@@ -513,9 +541,10 @@ class _FailFirstRefreshRepository extends FakeDailyMomentRepository {
   int _attempts = 0;
 
   @override
-  Future<void> refresh() async {
+  Future<bool> refresh() async {
     calls.add('refresh');
     _attempts++;
     if (_attempts == 1) throw StateError('offline');
+    return true;
   }
 }

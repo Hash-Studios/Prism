@@ -62,7 +62,7 @@ void main() {
     service.questsNotifier.value = questState(dayKey: '2020-01-01');
     await expectLater(repository.refresh(), throwsStateError);
     service.questsNotifier.value = questState();
-    await repository.refresh();
+    expect(await repository.refresh(), isFalse, reason: 'the call failed and the saved chest shows');
     expect(repository.chest?.opened, isFalse);
   });
 
