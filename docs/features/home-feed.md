@@ -10,7 +10,7 @@
 - The "This or that" quiz does not set the "seeded" flag of `TasteSignalStore`. That flag means the app already read the user's favourites into the signals. The quiz signals and the favourites import add to each other. The retake adds to existing signals and does not clear them.
 - Signals stay on the device only. When the store is full, the oldest `scrolledPast` signals drop first, so they never push out a favourite or a set.
 - An impression counts when a tile is first built, not when its page loads.
-- Popular reads `popular/current`. If the doc is missing or unreadable it falls back to the walls with most views in `wallpaper_stats`. Ids are upper case and must match the wall `id` field. Walls whose `id` is not upper case drop out.
+- Popular reads `popular/current`, which `computeTrending` refreshes once a day (when missing, malformed, empty or at least 23 hours old). If the doc is missing, unreadable or empty it falls back to the walls with most views in `wallpaper_stats`. Ids are upper case and must match the wall `id` field. Walls whose `id` is not upper case drop out.
 - Offline: only page 1 falls back to the cache. A later page that fails shows "Couldn't load more. Try again" and the feed does not say "You're caught up".
 - The offline ranker check is `fvm flutter test test/features/personalized_feed/replay/`. It fails when a metric falls below its floor.
 
