@@ -92,7 +92,13 @@ internal class MyTileService : WallpaperTileService() {
         internal fun categoryWallpaper(retainedCandidates: () -> List<String>, fetchLive: () -> String): String = try {
             fetchLive()
         } catch (error: Exception) {
-            retainedCandidates().randomOrNull() ?: throw error
+            val candidates = try {
+                retainedCandidates()
+            } catch (fallbackError: Exception) {
+                if (fallbackError !== error) error.addSuppressed(fallbackError)
+                throw error
+            }
+            candidates.randomOrNull() ?: throw error
         }
 
         internal fun retainedCategoryUrls(rawUrls: String?, rawPaths: String?, allowedRoots: List<File>): List<String> {

@@ -52,4 +52,16 @@ internal class OfflineTileAssetsTest {
             org.junit.Assert.assertSame(failure, error)
         }
     }
+
+    @Test fun categoryWallpaperPreservesLiveFailureWhenRetainedLookupThrows() {
+        val failure = java.io.IOException("offline")
+        val fallbackFailure = RuntimeException("storage unavailable")
+        try {
+            MyTileService.categoryWallpaper({ throw fallbackFailure }) { throw failure }
+            throw AssertionError("Expected live failure")
+        } catch (error: java.io.IOException) {
+            org.junit.Assert.assertSame(failure, error)
+            org.junit.Assert.assertArrayEquals(arrayOf(fallbackFailure), error.suppressed)
+        }
+    }
 }
