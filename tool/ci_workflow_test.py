@@ -598,7 +598,7 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             # Make splits an include path at spaces, so the checkout path cannot go in the file.
             (work / 'base.mk').symlink_to(ROOT / 'Makefile')
             (work / 'Makefile').write_text('include base.mk\n'
-                                          'bad: ; @echo bad ran; exit 3\ngood: ; @sleep 1; echo good ran\n')
+                                          'bad: ; @echo bad ran; exit 3\ngood: slow ; @echo good ran\nslow: ; @sleep 1\n')
             result = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=bad',
                                      'STATIC_EXTRA=good'], cwd=work, capture_output=True, text=True,
                                     env={**os.environ, 'MAKEFLAGS': ''})
