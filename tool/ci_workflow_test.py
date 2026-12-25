@@ -7,7 +7,9 @@ import re
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
+from tool import run_flutter_test_shard
 from tool.release_workflows_test import scheduled, workflow, yaml_data
 
 
@@ -142,6 +144,8 @@ sys.exit('Unexpected typecheck command')
 
 
 class MakeTestCommandsTest(unittest.TestCase):
+    FAST = '--experimental-faster-testing'
+
     def test_analytics_checks_refresh_dependencies_before_using_packages(self):
         for target in ('analytics-schema-check', 'analytics-check'):
             for fail_get in (False, True):
@@ -186,22 +190,47 @@ elif args[:1] != ['format']:
                         self.assertTrue((work / 'generated').exists())
                         self.assertEqual((work / 'tested').exists(), target == 'analytics-check')
 
-    def run_make(self, target, index=None, fail=False, dry_run=False, total=2):
+    def run_make(self, target, index=None, fail=False, dry_run=False, total=2, sources=(), **env):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             (work / 'test').mkdir()
             for name in ('a_test.dart', 'b_test.dart', 'c_test.dart', 'nested/d_test.dart', 'support.dart'):
                 path = work / 'test' / name
                 path.parent.mkdir(exist_ok=True)
-                path.touch()
+                path.write_text(dict(sources).get(name, ''))
             (work / 'tool').symlink_to(ROOT / 'tool', target_is_directory=True)
             (work / 'Makefile').symlink_to(ROOT / 'Makefile')
             flutter = work / 'flutter'
             flutter.write_text('''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ['pub', 'get']:
+    Path('.dart_tool').mkdir(exist_ok=True)
+    Path('.dart_tool/package_config.json').write_text('{"packages": [{"name": "Prism", "rootUri": "../"}]}')
+report = next((arg.split('json:')[1] for arg in args if arg.startswith('--file-reporter=')), None)
+if report:
+    args = [arg for arg in args if not arg.startswith('--file-reporter=')]
+    events, files = [], [arg for arg in args if arg.endswith('.dart')]
+    for i, name in enumerate(files):
+        # Two tests per file. QUITS ends the program in its second test, RED fails it.
+        events += [{'type': 'suite', 'suite': {'id': i, 'path': os.path.abspath(name)}},
+                   {'type': 'group', 'group': {'suiteID': i, 'parentID': None, 'testCount': 2}}]
+        for test in (2 * i, 2 * i + 1):
+            events.append({'type': 'testStart', 'test': {'id': test, 'suiteID': i}})
+            if test % 2 and name == os.environ.get('QUITS'):
+                break
+            red = test % 2 and name == os.environ.get('RED')
+            events.append({'type': 'testDone', 'testID': test, 'result': 'failure' if red else 'success',
+                           'hidden': False})
+        else:
+            continue
+        break
+    Path(report).write_text('\\n'.join(map(json.dumps, events)) + '\\n{"type": "te')
+    assert json.loads(Path('.dart_tool/package_config.json').read_text())['packages'][0]['rootUri'].startswith('file:')
 with open(os.environ['CAPTURE'], 'a') as output:
-    output.write(json.dumps(sys.argv[1:]) + '\\n')
-if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
+    output.write(json.dumps(args) + '\\n')
+if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv or report and os.environ.get('RED'):
     sys.exit(23)
 ''')
             flutter.chmod(0o755)
@@ -213,7 +242,7 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
                 command += [f'TEST_SHARD_INDEX={index}', f'TEST_TOTAL_SHARDS={total}']
             completed = subprocess.run(command, cwd=work, capture_output=True, text=True,
                                        env={**os.environ, 'PATH': str(work) + os.pathsep + os.environ['PATH'],
-                                            'CAPTURE': str(capture), 'FAIL_SUITE': str(int(fail))})
+                                            'CAPTURE': str(capture), 'FAIL_SUITE': str(int(fail)), **env})
             return completed, [json.loads(line) for line in capture.read_text().splitlines()] if capture.exists() else []
 
     def test_shards_partition_the_suite_and_run_product_mode_checks_only_once(self):
@@ -224,7 +253,7 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
                 self.assertEqual(commands[0], ['pub', 'get'])
                 expected_files = (['test/a_test.dart', 'test/c_test.dart'] if index == 0
                                   else ['test/b_test.dart', 'test/nested/d_test.dart'])
-                self.assertEqual(commands[1], ['test', '--no-pub', '--concurrency=2'] + expected_files)
+                self.assertEqual(commands[1], ['test', '--no-pub', '--concurrency=2', self.FAST] + expected_files)
                 release = commands[2:]
                 self.assertEqual(len(release), 1 if index == 0 else 0)
                 if release:
@@ -232,6 +261,44 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
                         '--dart-define=dart.vm.product=true', '--dart-define=PRISM_PERF_AUTODRIVE=true',
                         'test/core/debug/performance_probe_release_test.dart',
                         'test/core/platform/cloud_functions_perf_test.dart'])
+
+    def test_files_that_load_fonts_or_compare_goldens_run_in_the_default_mode(self):
+        sources = {'a_test.dart': "import 'support.dart';", 'support.dart': 'FontLoader("x")',
+                   'nested/d_test.dart': "matchesGoldenFile('x.png')"}
+        result, commands = self.run_make('test', sources=sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        base = ['test', '--no-pub', '--concurrency=2']
+        self.assertEqual(commands[1:3], [base + [self.FAST, 'test/b_test.dart', 'test/c_test.dart'],
+                                         base + ['test/a_test.dart', 'test/nested/d_test.dart']])
+
+    def test_only_files_without_proof_of_a_pass_run_again_and_that_run_decides(self):
+        base = ['test', '--no-pub', '--concurrency=2']
+        cases = (({'RED': 'test/b_test.dart'}, ['test/b_test.dart']),
+                 ({'QUITS': 'test/b_test.dart'}, ['test/b_test.dart', 'test/c_test.dart', 'test/nested/d_test.dart']))
+        for env, again in cases:
+            with self.subTest(env=env):
+                result, commands = self.run_make('test', **env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(commands[2], base + again)
+                result, commands = self.run_make('test', fail=True, **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(commands[2], base + again)
+
+    def test_many_failures_do_not_run_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'package_config.json'
+            config.write_text('{"packages": []}')
+            files = [f'test/{i}_test.dart' for i in range(run_flutter_test_shard.MAX_RETRIES + 1)]
+            with unittest.mock.patch.object(run_flutter_test_shard, 'PACKAGE_CONFIG', config):
+                self.assertEqual(run_flutter_test_shard.run_fast(['true'], files), 1)
+
+    def test_coverage_and_filters_use_the_default_mode(self):
+        for flag in ('--coverage', '--merge-coverage', '--name=x', '-t', '--fail-fast', '--file-reporter=json:x'):
+            with self.subTest(flag=flag):
+                self.assertTrue(run_flutter_test_shard.DEFAULT_MODE_FLAGS.match(flag))
+        for flag in ('--no-pub', '--concurrency=4', '--dart-define=name=x', '--no-coverage-path'):
+            with self.subTest(flag=flag):
+                self.assertFalse(run_flutter_test_shard.DEFAULT_MODE_FLAGS.match(flag))
 
     def test_failed_shard_fails_make_and_does_not_run_product_mode_checks(self):
         result, commands = self.run_make('test-shard', 0, fail=True)
@@ -248,7 +315,8 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
     def test_local_test_keeps_the_full_suite_and_product_mode_checks(self):
         result, commands = self.run_make('test')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(commands[:2], [['pub', 'get'], ['test', '--no-pub', '--concurrency=2']])
+        self.assertEqual(commands[:2], [['pub', 'get'], ['test', '--no-pub', '--concurrency=2', self.FAST,
+            'test/a_test.dart', 'test/b_test.dart', 'test/c_test.dart', 'test/nested/d_test.dart']])
         self.assertIn('--dart-define=dart.vm.product=true', commands[2])
 
     def test_dry_run_does_not_start_flutter_processes(self):

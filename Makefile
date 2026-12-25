@@ -489,13 +489,13 @@ RELEASE_TEST_COMMAND = $(FLUTTER) test --no-pub $(TEST_FLAGS) --dart-define=dart
 
 test: get
 	@if ls test/*_test.dart >/dev/null 2>&1 || find test -name '*_test.dart' -print -quit | grep -q .; then \
-		$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
+		python3 tool/run_flutter_test_shard.py --total-shards=1 --shard-index=0 --fast -- $(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
 	else \
 		echo "No test files found, skipping."; \
 	fi
 
 test-shard: get
-	@python3 tool/run_flutter_test_shard.py --total-shards=$(TEST_TOTAL_SHARDS) --shard-index=$(TEST_SHARD_INDEX) -- $(FLUTTER) test --no-pub $(TEST_FLAGS)
+	@python3 tool/run_flutter_test_shard.py --total-shards=$(TEST_TOTAL_SHARDS) --shard-index=$(TEST_SHARD_INDEX) --fast -- $(FLUTTER) test --no-pub $(TEST_FLAGS)
 	@if [ "$(TEST_SHARD_INDEX)" = 0 ]; then $(RELEASE_TEST_COMMAND); fi
 
 .PHONY: test-qa-render
