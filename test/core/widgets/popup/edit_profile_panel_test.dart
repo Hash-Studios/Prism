@@ -705,6 +705,31 @@ void main() {
       ]);
     });
 
+    testWidgets('a newer save that sign-out stops gives its fields back when the user signs in again', (tester) async {
+      await saveAndClose(tester);
+      final Completer<Object?> claim = Completer<Object?>();
+      claimResponse = (_) => claim.future;
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Second bio');
+      await tester.enterText(find.widgetWithText(TextField, 'claimed_name'), 'second_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      app_state.prismUser = profileUser(id: 'me', loggedIn: false);
+      claim.complete(<String, Object?>{'username': 'second_name'});
+      await tester.pumpAndSettle();
+      app_state.prismUser = profileUser(id: 'me', username: 'claimed_name', bio: 'Hello');
+      await finishSave(tester);
+
+      expect(firestore.writes.single.data!['bio'], 'New bio');
+      expect(app_state.prismUser.bio, 'New bio');
+    });
+
     testWidgets('an editor opened before the save landed does not send its old links back', (tester) async {
       await saveAndClose(tester);
       await tester.tap(find.text('open'));
@@ -1059,7 +1084,6 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await editAndSave(tester, 'creator_01', 'second_name');
-    await tester.pumpAndSettle();
     first.complete(<String, Object?>{'username': 'first_name'});
     await tester.pumpAndSettle();
     expect(app_state.prismUser.username, 'first_name');
@@ -1253,38 +1277,6 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a newer save aborted during sign-out releases its fields if the user signs back in', (tester) async {
-    final Completer<Object?> firstClaim = Completer<Object?>();
-    final Completer<Object?> secondClaim = Completer<Object?>();
-    claimResponse = (data) => data['username'] == 'first_name' ? firstClaim.future : secondClaim.future;
-
-    await pumpPanel(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'First bio');
-    await editAndSave(tester, 'creator_01', 'first_name');
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Second bio');
-    await editAndSave(tester, 'creator_01', 'second_name');
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
-    // Sign out while the newer save resolves, so it aborts without writing bio.
-    app_state.prismUser = profileUser(id: 'me', loggedIn: false, username: 'guest', bio: 'Guest bio');
-    secondClaim.complete(<String, Object?>{'username': 'second_name'});
-    await tester.pumpAndSettle();
-
-    // Sign back into the same account; the older save continues and should still write its bio.
-    app_state.prismUser = profileUser(id: 'me', username: 'creator_01', bio: 'Hello');
-    firstClaim.complete(<String, Object?>{'username': 'first_name'});
-    await tester.pumpAndSettle();
-    expect(firestore.writes.single.data, <String, Object?>{'bio': 'First bio'});
-    expect(app_state.prismUser.bio, 'First bio');
-    await tester.pump(const Duration(seconds: 5));
-  });
-
   testWidgets('overlapping text save and bio clear that both fail restore the server bio in either order', (
     tester,
   ) async {
@@ -1421,38 +1413,29 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a superseded username-only save tracks no duplicate ProfileSavedEvent', (tester) async {
+  testWidgets('a second username claim waits for the first, so the last name submitted wins', (tester) async {
     final FakeAppAnalytics analytics = FakeAppAnalytics();
     AnalyticsRuntime.reset();
     AnalyticsRuntime.instance = analytics;
     addTearDown(AnalyticsRuntime.reset);
-    final Completer<Object?> firstClaim = Completer<Object?>();
-    claimResponse = (data) {
-      if (data['username'] == 'first_name') return firstClaim.future;
-      return Future<Object?>.value(<String, Object?>{'username': data['username']});
-    };
-
+    final Completer<Object?> first = Completer<Object?>();
+    claimResponse = (data) async =>
+        data['username'] == 'first_name' ? await first.future : <String, Object?>{'username': data['username']};
     await pumpPanel(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'first_name');
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    await tester.tap(find.text('Save'));
-    await tester.pump();
+    await editAndSave(tester, 'creator_01', 'first_name');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'second_name');
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await editAndSave(tester, 'creator_01', 'second_name');
+    await tester.pump(const Duration(seconds: 1));
+    expect(claims.map((claim) => claim['username']), <String>['first_name']);
 
-    firstClaim.complete(<String, Object?>{'username': 'first_name'});
+    first.complete(<String, Object?>{'username': 'first_name'});
     await tester.pumpAndSettle();
+    expect(claims.map((claim) => claim['username']), <String>['first_name', 'second_name']);
     expect(app_state.prismUser.username, 'second_name');
-    expect(analytics.events.whereType<ProfileSavedEvent>(), hasLength(1));
+    expect(analytics.events.whereType<ProfileSavedEvent>(), hasLength(2));
     await tester.pump(const Duration(seconds: 5));
   });
 

@@ -140,6 +140,24 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     }
   }
 
+  /// The username claim that runs now. The next one waits for it, so the last name submitted is the one the server keeps.
+  static Future<void>? _runningClaim;
+
+  static Future<String> _claimUsername(String username, {required bool Function() ownsSession}) async {
+    while (_runningClaim != null) {
+      await _runningClaim;
+    }
+    if (!ownsSession()) throw StateError('The profile session changed before the username claim.');
+    final Completer<void> done = Completer<void>();
+    _runningClaim = done.future;
+    try {
+      return await UsernameService.instance.claim(username, ownsSession: ownsSession);
+    } finally {
+      _runningClaim = null;
+      done.complete();
+    }
+  }
+
   /// The server-held and last locally shown value for each field with a write in flight, by owner and field.
   /// Overlapping saves and removals share it, so rollbacks and late completions never restore a failed write's value.
   static final Map<(String, String), ({int writes, String? saved, String? shown})> _inFlight =
@@ -512,28 +530,22 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
 
     setState(() => isLoading = true);
     try {
-      bool usernameApplied = false;
       if (username != null) {
-        final String claimed = await UsernameService.instance.claim(username, ownsSession: ownsSession);
+        final String claimed = await _claimUsername(username, ownsSession: ownsSession);
         if (!ownsSession()) {
           release();
           return;
         }
-        // The server has this name now, so only a newer claim that also succeeded may keep it out.
-        if (edit > _latestOf('username')) {
-          _latestEdit['username'] = <int>[edit];
-          app_state.prismUser.username = claimed;
-          await app_state.persistPrismUser();
-          if (!ownsSession()) {
-            release();
-            return;
-          }
-          usernameApplied = true;
-          if (mounted) {
-            usernameController.text = claimed;
-            usernameEdit = false;
-            available = null;
-          }
+        app_state.prismUser.username = claimed;
+        await app_state.persistPrismUser();
+        if (!ownsSession()) {
+          release();
+          return;
+        }
+        if (mounted) {
+          usernameController.text = claimed;
+          usernameEdit = false;
+          available = null;
         }
       }
       String? photoUrl;
@@ -564,7 +576,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         if (name != null && isLatest('name')) 'name': name,
         if (latestLinks.isNotEmpty) 'links': latestLinks,
       };
-      fieldsChanged = _fieldsChanged(fields.keys, username: usernameApplied);
+      fieldsChanged = _fieldsChanged(fields.keys, username: username != null);
       if (fields.isNotEmpty) {
         await _writeFields(fields, edit: edit, ownerId: ownerId, ownsSession: ownsSession);
         if (!ownsSession()) return;
