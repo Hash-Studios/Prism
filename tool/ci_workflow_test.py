@@ -256,6 +256,29 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(commands, [])
         self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
+        self.assertNotIn('heavy.py', result.stdout)
+        self.assertNotIn('test-run', result.stdout)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is POSIX-only')
+    def test_local_dry_run_does_not_run_heavy_queue_or_block_on_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'test').mkdir()
+            (work / 'test/a_test.dart').touch()
+            (work / 'tool').symlink_to(ROOT / 'tool', target_is_directory=True)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            lock_file = work / 'heavy.lock'
+            with open(lock_file, 'a+') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                env = {**os.environ, 'PRISM_HEAVY_LOCK': str(lock_file), 'PRISM_HEAVY_MIN_FREE': '100'}
+                env.pop('CI', None)
+                env.pop('PRISM_HEAVY', None)
+                result = subprocess.run(
+                    ['make', '-n', 'test'], cwd=work, capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
+            self.assertNotIn('waiting for', result.stderr)
 
 
 if __name__ == '__main__':

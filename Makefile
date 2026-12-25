@@ -493,13 +493,9 @@ native-ios-check: get ios-strip-test
 
 RELEASE_TEST_COMMAND = $(FLUTTER) test --no-pub $(TEST_FLAGS) --dart-define=dart.vm.product=true --dart-define=PRISM_PERF_AUTODRIVE=true test/core/debug/performance_probe_release_test.dart test/core/platform/cloud_functions_perf_test.dart
 
-.PHONY: test-run
 test: get
-	@$(HEAVY) $(MAKE) test-run
-
-test-run:
 	@if ls test/*_test.dart >/dev/null 2>&1 || find test -name '*_test.dart' -print -quit | grep -q .; then \
-		$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
+		$(if $(HEAVY),$(HEAVY) "$(SHELL)" -c '$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND)',$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND)); \
 	else \
 		echo "No test files found, skipping."; \
 	fi

@@ -62,6 +62,98 @@ class HeavyTest(unittest.TestCase):
         first.terminate()
         first.communicate(timeout=20)
 
+    def test_nested_invocation_with_same_lock_does_not_deadlock(self):
+        process = subprocess.Popen(
+            [sys.executable, str(HEAVY), '--', sys.executable, str(HEAVY), '--',
+             sys.executable, '-c', self.TOUCH, str(self.dir)],
+            env=self.env, stderr=subprocess.PIPE, text=True)
+        _, stderr = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 0, stderr)
+        self.assertTrue((self.dir / 'second').exists())
+
+    def test_bypass_paths_forward_signals_and_preserve_signal_exit_code(self):
+        hold_with_pid = (
+            'import os,pathlib,sys,time; d=pathlib.Path(sys.argv[1]); '
+            '(d/"child.pid").write_text(str(os.getpid())); (d/"held").touch(); time.sleep(60)'
+        )
+        for env in ({'CI': 'true'}, {'PRISM_HEAVY': '0'}):
+            with self.subTest(env=env):
+                (self.dir / 'held').unlink(missing_ok=True)
+                (self.dir / 'child.pid').unlink(missing_ok=True)
+                process = self.start(hold_with_pid, **env)
+                self.wait_for('held')
+                child_pid = int((self.dir / 'child.pid').read_text().strip())
+                process.send_signal(signal.SIGTERM)
+                process.communicate(timeout=10)
+                self.assertEqual(process.returncode, 128 + signal.SIGTERM)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child_pid, 0)
+
+    def test_sigkill_crash_does_not_leave_a_stale_lock(self):
+        hold_with_pid = (
+            'import os,pathlib,sys,time; d=pathlib.Path(sys.argv[1]); '
+            '(d/"child.pid").write_text(str(os.getpid())); (d/"held").touch(); time.sleep(60)'
+        )
+        first = self.start(hold_with_pid)
+        self.wait_for('held')
+        child_pid = int((self.dir / 'child.pid').read_text().strip())
+        try:
+            first.send_signal(signal.SIGKILL)
+            first.wait(timeout=10)
+            first.stderr.close()
+            second = self.start(self.TOUCH)
+            _, stderr = second.communicate(timeout=10)
+            self.assertEqual(second.returncode, 0, stderr)
+            self.assertTrue((self.dir / 'second').exists())
+        finally:
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def test_detached_child_daemon_does_not_inherit_the_lock(self):
+        daemon_pid_file = self.dir / 'daemon.pid'
+        spawn_daemon = (
+            'import pathlib, subprocess, sys; '
+            'p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], '
+            'stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, '
+            'start_new_session=True); '
+            '(pathlib.Path(sys.argv[1]) / "daemon.pid").write_text(str(p.pid))'
+        )
+        first = self.start(spawn_daemon)
+        _, stderr = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 0, stderr)
+        daemon_pid = int(daemon_pid_file.read_text().strip())
+        try:
+            second = self.start(self.TOUCH)
+            _, stderr = second.communicate(timeout=10)
+            self.assertEqual(second.returncode, 0, stderr)
+            self.assertTrue((self.dir / 'second').exists())
+        finally:
+            try:
+                os.kill(daemon_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def test_sigint_while_waiting_exits_130_without_traceback(self):
+        first = self.start(self.HOLD)
+        self.wait_for('held')
+        second = self.start(self.TOUCH)
+        self.assertIn('waiting for pid', second.stderr.readline())
+        second.send_signal(signal.SIGINT)
+        _, stderr = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 128 + signal.SIGINT)
+        self.assertNotIn('Traceback', stderr)
+        first.terminate()
+        first.communicate(timeout=10)
+
+    def test_empty_lock_env_falls_back_to_default_location(self):
+        process = self.start(self.TOUCH, PRISM_HEAVY_LOCK='', HOME=str(self.dir))
+        _, stderr = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 0, stderr)
+        self.assertTrue((self.dir / 'second').exists())
+        self.assertTrue((self.dir / '.cache/prism/heavy.lock').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

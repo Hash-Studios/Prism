@@ -13,13 +13,18 @@ PRISM_HEAVY_MIN_FREE sets the free memory to wait for, in percent (default 35, 0
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 
-LOCK = Path(os.environ.get('PRISM_HEAVY_LOCK', Path.home() / '.cache/prism/heavy.lock'))
 MEMORY_WAIT_SECONDS = 600
+HELD_ENV = 'PRISM_HEAVY_HELD'
+
+
+def lock_path():
+    return Path(os.environ.get('PRISM_HEAVY_LOCK') or Path.home() / '.cache/prism/heavy.lock')
 
 
 def say(text):
@@ -53,23 +58,36 @@ def wait_for_lock(lock):
 
 
 def wait_for_memory():
-    minimum = int(os.environ.get('PRISM_HEAVY_MIN_FREE', '35'))
+    minimum = int(os.environ.get('PRISM_HEAVY_MIN_FREE') or '35')
+    if minimum <= 0:
+        return True
     for waited in range(0, MEMORY_WAIT_SECONDS + 1, 10):
         free = free_memory_percent()
         if free is None or free >= minimum:
             return True
         if waited % 60 == 0:
             say(f'waiting for memory: {free}% free, need {minimum}% ({waited} s)')
-        time.sleep(10)
+        if waited < MEMORY_WAIT_SECONDS:
+            time.sleep(10)
     say(f'memory stayed under {minimum}% free, so nothing ran. Set PRISM_HEAVY_MIN_FREE=0 to run anyway.')
     return False
 
 
-def run(command):
+def run(command, env=None):
+    if os.name == 'nt':
+        resolved = shutil.which(command[0])
+        if resolved:
+            command = [resolved, *command[1:]]
+        return subprocess.run(command, env=env).returncode
     # Python opens files as non-inheritable, so a Gradle daemon that outlives the command does not keep the lock.
-    child = subprocess.Popen(command)
+    child = subprocess.Popen(command, env=env)
+    def forward(number, _frame):
+        try:
+            child.send_signal(number)
+        except ProcessLookupError:
+            pass
     for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(name, lambda number, _: child.send_signal(number))
+        signal.signal(name, forward)
     status = child.wait()
     return 128 - status if status < 0 else status
 
@@ -81,14 +99,25 @@ def main():
     if not command:
         sys.exit(__doc__)
     if os.environ.get('CI') == 'true' or os.environ.get('PRISM_HEAVY') == '0' or os.name == 'nt':
-        sys.exit(subprocess.run(command).returncode)
-    LOCK.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOCK, 'a+') as lock:
-        wait_for_lock(lock)
-        lock.truncate(0)
-        lock.write(f'pid {os.getpid()} in {os.getcwd()}: {" ".join(command)[:200]}\n')
-        lock.flush()
-        sys.exit(run(command) if wait_for_memory() else 75)
+        sys.exit(run(command))
+    path = lock_path()
+    lock_id = str(path.resolve())
+    held = [entry for entry in os.environ.get(HELD_ENV, '').split(os.pathsep) if entry]
+    if lock_id in held:
+        sys.exit(run(command))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(path, 'a+') as lock:
+            wait_for_lock(lock)
+            lock.truncate(0)
+            lock.write(f'pid {os.getpid()} in {os.getcwd()}: {" ".join(command)[:200]}\n')
+            lock.flush()
+            if not wait_for_memory():
+                sys.exit(75)
+            child_env = {**os.environ, HELD_ENV: os.pathsep.join([*held, lock_id])}
+            sys.exit(run(command, env=child_env))
+    except KeyboardInterrupt:
+        sys.exit(128 + signal.SIGINT)
 
 
 if __name__ == '__main__':
