@@ -168,7 +168,9 @@ class SetWallpaperFlow {
     Future<String> Function(String source)? prepareAuthorized,
     Color? previewTint,
   }) async {
-    if (!await requireSignedInAction(context) || !context.mounted) return null;
+    if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !context.mounted) {
+      return null;
+    }
     String owner = app_state.prismUser.id;
     final String? historyOriginalIdentity =
         prepareAuthorized == null &&
@@ -200,7 +202,13 @@ class SetWallpaperFlow {
       try {
         final bool wasLoggedIn = app_state.prismUser.loggedIn;
         final bool requiresSignIn = OriginalAccessService.requiresGrant(url, wallpaperId, wallpaperSource);
-        if (!await signInForOriginal(context, url: url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource) ||
+        if (!await signInForOriginal(
+              context,
+              url: url,
+              wallpaperId: wallpaperId,
+              wallpaperSource: wallpaperSource,
+              action: OriginalAccessAction.set,
+            ) ||
             !context.mounted ||
             (!_isSignedInOwner(owner) && (wasLoggedIn || !requiresSignIn))) {
           return null;
@@ -531,6 +539,7 @@ class SetWallpaperFlow {
           url: candidate.fullUrl,
           wallpaperId: candidate.wallpaperId,
           wallpaperSource: candidate.wallpaperSource,
+          action: OriginalAccessAction.set,
         ) ||
         !context.mounted ||
         (!_isSignedInOwner(owner) && (wasLoggedIn || !candidateRequiresSignIn))) {
@@ -539,7 +548,13 @@ class SetWallpaperFlow {
     owner = app_state.prismUser.id;
     final bool loggedInBeforeHome = app_state.prismUser.loggedIn;
     final bool homeRequiresSignIn = OriginalAccessService.requiresGrant(url, wallpaperId, wallpaperSource);
-    if (!await signInForOriginal(context, url: url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource) ||
+    if (!await signInForOriginal(
+          context,
+          url: url,
+          wallpaperId: wallpaperId,
+          wallpaperSource: wallpaperSource,
+          action: OriginalAccessAction.set,
+        ) ||
         !context.mounted ||
         (!_isSignedInOwner(owner) && (loggedInBeforeHome || !homeRequiresSignIn))) {
       return null;
@@ -979,7 +994,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     final SetWallpaperButton tap = widget;
     final String? url = tap.url;
     if (isLoading || _flowActive || url == null) return;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !mounted) return;
     if (!_sameWallpaper(widget, tap)) return;
     final String owner = app_state.prismUser.id;
     final AppLocalizations l10n = context.l10n;

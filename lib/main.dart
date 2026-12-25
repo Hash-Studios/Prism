@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/post_sign_in.dart' show retryInitialUsername;
 import 'package:Prism/core/analytics/analytics_audience_sync.dart';
 import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
@@ -93,6 +94,7 @@ import 'package:Prism/features/ios_shortcuts/views/widgets/shortcuts_favourites_
 import 'package:Prism/features/ios_shortcuts/views/widgets/shortcuts_folders_listener.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/quick_tiles/data/quick_tile_defaults.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
@@ -176,6 +178,18 @@ Future<void> ensureAdsSdkInitialized({
   if (canRequestAds) {
     unawaited((initializeAds ?? initializeMobileAds)());
   }
+}
+
+/// Starts Google's consent form and the ads SDK. On a first run it waits for [onboardingFinished], so the form does not
+/// cover onboarding. App Tracking Transparency keeps its own timing: docs/development/app-review-att.md.
+@visibleForTesting
+Future<void> startAdsAfterOnboarding({
+  required bool onboarded,
+  required Future<bool> Function() onboardingFinished,
+  required Future<void> Function() startAds,
+}) async {
+  if (!onboarded && !await onboardingFinished()) return;
+  await startAds();
 }
 
 @visibleForTesting
@@ -536,7 +550,6 @@ Future<void> _setIfChanged(SettingsLocalDataSource settings, String key, Object 
 }
 
 Future<void> _deferredStartup({required bool firebaseInitialized}) async {
-  unawaited(ensureAdsSdkInitialized(isPremium: app_state.prismUser.premium));
   await _configureAnalyticsRuntime(firebaseInitialized: firebaseInitialized);
 }
 
@@ -983,6 +996,17 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     getIt<InAppNotificationsBloc>().add(const InAppNotificationsEvent.localReloadRequested());
   }
 
+  Future<void> _startAds() async {
+    if (CreatorStatsEmulator.enabled || Env.localQa) return;
+    await FirebaseInit.readyFuture;
+    if (!mounted) return;
+    await startAdsAfterOnboarding(
+      onboarded: getIt<SettingsLocalDataSource>().get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false),
+      onboardingFinished: _startupGate.whenReady,
+      startAds: () => ensureAdsSdkInitialized(isPremium: app_state.prismUser.premium),
+    );
+  }
+
   Future<void> _syncCoinEconomy({required String sourceTag}) async {
     if (Env.localQa) return;
     if (_coinSyncInFlight) {
@@ -997,6 +1021,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       if (userId == null) return;
       final now = DateTime.now();
       if (_lastCoinSyncAt != null && now.difference(_lastCoinSyncAt!) < _coinSyncCooldown) return;
+      unawaited(retryInitialUsername());
       await CoinsService.instance.bootstrapForCurrentUser();
       if (authenticatedUserId != userId) return;
       _lastCoinSyncAt = now;
@@ -1089,7 +1114,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         router: _appRouter,
         signOut: globalGoogleAuth.signOutGoogle,
         isMounted: () => mounted,
-        showGuestPrompt: () async {
+        showSessionEndedPrompt: () async {
           final BuildContext? context = _appRouter.navigatorKey.currentContext;
           if (context == null || !context.mounted) return;
           await showSessionEndedSheet(context, onSignedIn: () => RestartWidget.restartApp(context));
@@ -1148,6 +1173,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     if (!kReleaseMode && Env.perfAutodrive) PerfAutodrive.start(_appRouter);
     _authContinuation = AuthNavigationContinuation.of(_appRouter);
     _startupGate = DeepLinkStartupGate(router: _appRouter);
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_startAds()));
     _deepLinkDispatcher = DeepLinkDispatcher(
       router: _appRouter,
       whenReady: _startupGate.whenReady,
@@ -1354,10 +1380,8 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         ),
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) => previous.session.premium && !current.session.premium,
-          listener: (context, state) {
-            if (CreatorStatsEmulator.enabled || Env.localQa) return;
-            unawaited(ensureAdsSdkInitialized(isPremium: false));
-          },
+          // Pro can lapse in the middle of onboarding, so this waits like a normal start.
+          listener: (context, state) => unawaited(_startAds()),
         ),
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) =>

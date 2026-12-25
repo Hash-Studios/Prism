@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_auth.dart';
@@ -11,15 +10,17 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/session/data/report_problem_service.dart' show supportEmail;
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Opens the sign-in sheet. [func] runs after a successful sign-in. Completes with true after [func] ran, and with
-/// false when the user leaves the sheet or sign-in does not finish.
-Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String? triggerSource}) {
+/// false when the user leaves the sheet or sign-in does not finish. [title] names what the user wanted to do.
+Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String? triggerSource, String? title}) {
   final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
   final AppLocalizations l10n = context.l10n;
   final Completer<bool> signedIn = Completer<bool>();
@@ -125,13 +126,17 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
     builder: (_) => PrismSheetBody(
       mood: GlintMood.happy,
       centered: true,
-      title: l10n.coreSignInPopupTitle,
+      title: title ?? l10n.coreSignInPopupTitle,
       message: l10n.coreSignInPopupBody,
       actions: <Widget>[
-        if (Platform.isIOS || Platform.isMacOS)
+        if (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS)
           _AppleButton(
             l10n: l10n,
-            onPressed: () => runSignIn(globalAppleAuth.signInWithApple, method: AuthMethodValue.apple),
+            onPressed: () => runSignIn(
+              globalAppleAuth.signInWithApple,
+              method: AuthMethodValue.apple,
+              errorMessage: (error) => appleSignInErrorMessage(error, l10n),
+            ),
           ),
         PrismButton(
           label: l10n.coreContinueWithGoogle,
@@ -151,6 +156,15 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
           onPressed: () => navigator.pop(),
         ),
       ],
+      child: defaultTargetPlatform == TargetPlatform.android
+          ? Builder(
+              builder: (context) => Text(
+                l10n.coreAppleAccountOnAndroid(supportEmail),
+                textAlign: TextAlign.center,
+                style: PrismTextStyles.caption(context),
+              ),
+            )
+          : null,
     ),
   ).then(
     (_) {

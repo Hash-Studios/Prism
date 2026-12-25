@@ -3329,6 +3329,33 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Inicia sesión para tener tus favoritos en todos tus dispositivos';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Inicia sesión para guardar este fondo';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Inicia sesión para establecer este fondo';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Inicia sesión para añadir este fondo a favoritos';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Inicia sesión para compartir este fondo';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Inicia sesión para editar este fondo';
+
+  @override
+  String get coreAppleSignInNetworkError =>
+      'No se pudo iniciar sesión con Apple. Comprueba tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Primero añade una cuenta de Google a este teléfono y vuelve a intentarlo.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return '¿Te registraste con Apple? Esa cuenta solo se abre en iPhone y iPad. Si necesitas ayuda, escribe a $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Iniciando sesión';
 
   @override

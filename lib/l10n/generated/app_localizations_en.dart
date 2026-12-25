@@ -3300,6 +3300,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Sign in to keep your favourites on every device';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Sign in to save this wallpaper';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Sign in to set this wallpaper';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Sign in to add this wallpaper to favourites';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Sign in to share this wallpaper';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Sign in to edit this wallpaper';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Apple sign-in failed. Check your connection and try again.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Add a Google account to this phone first, then try again.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Joined with Apple? That account opens only on iPhone and iPad. For help, write to $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Signing in';
 
   @override

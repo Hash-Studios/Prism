@@ -3322,6 +3322,32 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें';
 
   @override
+  String get coreSignInToSaveWallpaper => 'यह वॉलपेपर सेव करने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToSetWallpaper => 'यह वॉलपेपर लगाने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToShareWallpaper => 'यह वॉलपेपर शेयर करने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToEditWallpaper => 'यह वॉलपेपर एडिट करने के लिए साइन इन करें';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Apple से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'पहले इस फ़ोन में Google खाता जोड़ें, फिर कोशिश करें।';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Apple से जुड़े थे? वह खाता सिर्फ़ iPhone और iPad पर खुलता है। मदद के लिए $email पर लिखें।';
+  }
+
+  @override
   String get coreSigningIn => 'साइन इन हो रहा है';
 
   @override

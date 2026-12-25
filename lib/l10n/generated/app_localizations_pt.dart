@@ -3358,6 +3358,33 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Entre na sua conta para acessar seus favoritos em todos os dispositivos';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Entre para salvar este papel de parede';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Entre para definir este papel de parede';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';
+
+  @override
+  String get coreAppleSignInNetworkError =>
+      'Não foi possível fazer login com a Apple. Verifique sua conexão e tente novamente.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Primeiro adicione uma conta do Google a este celular e tente novamente.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Entrou com a Apple? Essa conta só abre no iPhone e no iPad. Para receber ajuda, escreva para $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Entrando';
 
   @override
@@ -20212,6 +20239,33 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreSignInToSyncFavourites => 'Entre na sua conta para acessar seus favoritos em todos os dispositivos';
+
+  @override
+  String get coreSignInToSaveWallpaper => 'Entre para salvar este papel de parede';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Entre para definir este papel de parede';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';
+
+  @override
+  String get coreAppleSignInNetworkError =>
+      'Não foi possível fazer login com a Apple. Verifique sua conexão e tente novamente.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Primeiro adicione uma conta do Google a este celular e tente novamente.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Entrou com a Apple? Essa conta só abre no iPhone e no iPad. Para receber ajuda, escreva para $email.';
+  }
 
   @override
   String get coreSigningIn => 'Entrando';

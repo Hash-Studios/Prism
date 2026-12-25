@@ -5673,6 +5673,54 @@ abstract class AppLocalizations {
   /// **'Sign in to keep your favourites on every device'**
   String get coreSignInToSyncFavourites;
 
+  /// No description provided for @coreSignInToSaveWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to save this wallpaper'**
+  String get coreSignInToSaveWallpaper;
+
+  /// No description provided for @coreSignInToSetWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to set this wallpaper'**
+  String get coreSignInToSetWallpaper;
+
+  /// No description provided for @coreSignInToFavouriteWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to add this wallpaper to favourites'**
+  String get coreSignInToFavouriteWallpaper;
+
+  /// No description provided for @coreSignInToShareWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to share this wallpaper'**
+  String get coreSignInToShareWallpaper;
+
+  /// No description provided for @coreSignInToEditWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to edit this wallpaper'**
+  String get coreSignInToEditWallpaper;
+
+  /// No description provided for @coreAppleSignInNetworkError.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple sign-in failed. Check your connection and try again.'**
+  String get coreAppleSignInNetworkError;
+
+  /// No description provided for @coreNoGoogleAccountOnPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Google account to this phone first, then try again.'**
+  String get coreNoGoogleAccountOnPhone;
+
+  /// No description provided for @coreAppleAccountOnAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined with Apple? That account opens only on iPhone and iPad. For help, write to {email}.'**
+  String coreAppleAccountOnAndroid(String email);
+
   /// No description provided for @coreSigningIn.
   ///
   /// In en, this message translates to:
