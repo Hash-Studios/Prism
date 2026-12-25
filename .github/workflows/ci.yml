@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 env:
-  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false -Dorg.gradle.caching=true
 
 jobs:
   changes:
@@ -105,6 +105,7 @@ jobs:
               - 'tool/firestore_rules_smoke.mjs'
             android:
               - 'android/**'
+              - 'test/fixtures/streak_rule_cases.csv'
               - '!**/*.md'
               - 'packages/**/android/**'
               - 'packages/**/pubspec.yaml'
@@ -217,11 +218,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
-          key: gradle-native-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
+          key: gradle-native-v3-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
           restore-keys: |
-            gradle-native-v2-${{ runner.os }}-
+            gradle-native-v3-${{ runner.os }}-
       - run: tool/write_firebase_options_stub.sh
       # The build downloads Android engine tools again. Drop them before the SDK cache is saved.
       - run: |
@@ -247,9 +249,8 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.version }}
           channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          # No cache: this SDK copy is 2 GB of the repository's 10 GB, and iOS jobs are rare.
+          cache: false
       # Pods and Xcode's compilation cache (content-keyed, so new file times do not force a
       # rebuild). Only ios_cache_base saves it.
       - uses: actions/cache/restore@v4
@@ -411,9 +412,8 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.version }}
           channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          # No cache: this SDK copy is 2 GB of the repository's 10 GB, and iOS jobs are rare.
+          cache: false
       - if: steps.cached.outputs.cache-hit != 'true'
         run: tool/write_firebase_options_stub.sh
       - if: steps.cached.outputs.cache-hit != 'true'
@@ -456,20 +456,22 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
-          key: gradle-native-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
+          key: gradle-native-v3-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
           lookup-only: true
       - name: Restore previous Gradle dependencies
         if: steps.cached.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: ${{ steps.cached.outputs.cache-primary-key }}
           restore-keys: |
-            gradle-native-v2-${{ runner.os }}-
+            gradle-native-v3-${{ runner.os }}-
       - uses: actions/setup-java@v4
         if: steps.cached.outputs.cache-hit != 'true'
         with:
@@ -488,7 +490,8 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: ${{ steps.cached.outputs.cache-primary-key }}
 

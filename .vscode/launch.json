@@ -29,10 +29,7 @@
         "--dart-define-from-file=.dart_tool/vscode/dart_defines.generated.json",
         "--host-vmservice-port=43000",
         "--dds-port=43001"
-      ],
-      "env": {
-        "GRADLE_USER_HOME": "${workspaceFolder}/.gradle-local"
-      }
+      ]
     },
     {
       "name": "Prism: Build APK (make)",
