@@ -384,6 +384,19 @@ test('wall page renders the public metadata, structured data and related grid', 
   assert.ok(h.state.reads[1].endsWith('/webPages/category~nature~1'));
 });
 
+test('the small thumb is painted behind the preview, so the page is not empty while a first preview renders', async (t) => {
+  const h = setup(t);
+  const body = await (await h.get('/wallpaper/W1')).text();
+  assert.ok(body.includes(`style="background-image: url('${THUMB}')"`));
+});
+
+test('a quote in the thumb URL cannot end the backdrop style', async (t) => {
+  const h = setup(t);
+  h.state.docs['webWalls/W1'].thumb = "https://img.prismwalls.com/previews/a');b.img";
+  const body = await (await h.get('/wallpaper/W1')).text();
+  assert.ok(body.includes(`url('https://img.prismwalls.com/previews/a%27%29;b.img')`));
+});
+
 test('wall description clipping does not split a Unicode surrogate pair', async (t) => {
   const h = setup(t);
   h.state.docs['webWalls/W1'].title = 'x'.repeat(90);

@@ -783,6 +783,7 @@ async function renderWall(id: string, desktopView: boolean, env: CatalogEnv): Pr
     ? `<img class="wall-img" src="${escapeAttribute(previewPath)}" srcset="${escapeAttribute(wall.thumb ?? '')} ${THUMB_WIDTH}w, ${escapeAttribute(previewPath)} ${previewWidth}w"
         sizes="${sideBySide ? '(min-width: 960px) 220px, 40vw' : '(min-width: 960px) 420px, min(100vw - 32px, 480px)'}" width="${width}" height="${height}"
         alt="${escapeAttribute(`${heading}${creatorName ? ` by ${creatorName}` : ''}`)}"${sideBySide ? '' : ' fetchpriority="high"'} decoding="async"
+        ${thumbBackdrop(wall.thumb ?? '')}
         data-fallback="${escapeAttribute(wall.thumb ?? '')}" onerror="this.onerror=null;this.removeAttribute('srcset');this.src=this.dataset.fallback">`
     : `<div class="wall-img gated" role="img" aria-label="${escapeAttribute(`Blurred preview of ${heading}`)}"
         style="aspect-ratio: ${width} / ${height}${wall.blur?.startsWith('data:image/jpeg;base64,') ? `; background-image: url('${escapeAttribute(wall.blur)}')` : ''}">
@@ -904,12 +905,18 @@ function desktopDownloadsHtml(id: string, phoneSize: string): string {
     </section>`;
 }
 
+/** Paints the small public thumb behind an image, because a first preview can take seconds to render. */
+function thumbBackdrop(thumb: string): string {
+  const url = thumb.replace(/['()\\]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
+  return `style="background-image: url('${escapeAttribute(url)}')"`;
+}
+
 function monitorHtml(id: string, desktop: Desktop, alt: string, sizes: string, loading: string): string {
   const src = `/api/catalog/desktop/${escapeAttribute(id)}.jpg?v=${escapeAttribute(desktop.v)}`;
   return `<div class="monitor"><img src="${src}"
         srcset="${escapeAttribute(desktop.thumb)} ${DESKTOP_THUMB_WIDTH}w, ${src} ${DOWNLOADS.desktop.width}w"
         sizes="${sizes}" width="${DOWNLOADS.desktop.width}" height="${DOWNLOADS.desktop.height}"
-        alt="${escapeAttribute(alt)}" ${loading} decoding="async"></div>
+        alt="${escapeAttribute(alt)}" ${loading} decoding="async" ${thumbBackdrop(desktop.thumb)}></div>
       <div class="stand" aria-hidden="true"></div>`;
 }
 
@@ -1610,7 +1617,7 @@ h2{font-size:1.25rem;font-weight:700}
 @media (min-width:600px){.actions .btn.primary{align-self:flex-start;min-width:220px}.stores .btn{flex:0 0 auto}}
 .wall-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;padding-top:8px}
 .wall-figure{margin:0;justify-self:center;width:min(100%,480px,calc(56svh * var(--ar,.5)))}
-.wall-img{width:100%;height:auto;border-radius:24px;background:var(--surface);box-shadow:0 30px 60px -20px rgba(0,0,0,.7)}
+.wall-img{width:100%;height:auto;border-radius:24px;background:var(--surface) center/cover;box-shadow:0 30px 60px -20px rgba(0,0,0,.7)}
 .wall-img.gated{position:relative;display:grid;place-items:center;background-size:cover;background-position:center;overflow:hidden}
 .wall-img.gated::before{content:"";position:absolute;inset:0;backdrop-filter:blur(28px) saturate(1.2);-webkit-backdrop-filter:blur(28px) saturate(1.2);background:rgba(14,14,18,.25)}
 .lock{position:relative;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;background:rgba(14,14,18,.7);font-weight:700}
@@ -1635,7 +1642,7 @@ h2{font-size:1.25rem;font-weight:700}
 .view-tabs button[aria-selected=true]{background:#fff;color:#0e0e12}
 .desktop-figure{margin:0;width:100%}
 .monitor{padding:clamp(6px,1vw,12px);border-radius:clamp(12px,1.6vw,20px);background:#1b1b21;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 30px 60px -24px rgba(0,0,0,.8)}
-.monitor img{width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;border-radius:clamp(6px,.8vw,10px);background:var(--surface)}
+.monitor img{width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;border-radius:clamp(6px,.8vw,10px);background:var(--surface) center/cover}
 .stand{position:relative;width:16%;height:clamp(18px,3vw,40px);margin:0 auto;background:linear-gradient(#24242b,#18181d);clip-path:polygon(22% 0,78% 0,90% 100%,10% 100%)}
 .stand::after{content:"";position:absolute;inset:auto -60% -6px;height:6px;border-radius:6px;background:#24242b}
 .downloads{margin-top:28px;padding:20px;border-radius:var(--radius);background:var(--surface);border:1px solid var(--line)}
