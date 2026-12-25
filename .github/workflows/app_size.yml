@@ -142,7 +142,7 @@ jobs:
           flutter-version: ${{ steps.base_fvm.outputs.version }}
           channel: stable
           cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.base_fvm.outputs.version }}
+          cache-key: flutter-lite-v1-${{ runner.os }}-${{ steps.base_fvm.outputs.version }}
           pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
 
       - name: Build base APK
@@ -172,7 +172,7 @@ jobs:
           flutter-version: ${{ steps.head_fvm.outputs.version }}
           channel: stable
           cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.head_fvm.outputs.version }}
+          cache-key: flutter-lite-v1-${{ runner.os }}-${{ steps.head_fvm.outputs.version }}
           pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
 
       - name: Build head APK

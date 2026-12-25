@@ -1,0 +1,23 @@
+name: Set up Flutter
+description: Install the Flutter version from .fvmrc on Linux, from a cache without the parts CI does not use.
+
+runs:
+  using: composite
+  steps:
+    - name: Read Flutter version from .fvmrc
+      id: fvm
+      shell: bash
+      run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: ${{ steps.fvm.outputs.version }}
+        channel: stable
+        cache: true
+        # Share master's caches on a hit. Misses can still save a PR-scoped copy.
+        cache-key: flutter-lite-v1-${{ runner.os }}-${{ steps.fvm.outputs.version }}
+        pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+    # The cache is saved after the job, so this makes it half as big. An Android build downloads
+    # the 40 MB of engine tools it needs.
+    - name: Drop unused SDK parts
+      shell: bash
+      run: rm -rf "$FLUTTER_ROOT"/bin/cache/artifacts/engine/android-* "$FLUTTER_ROOT"/bin/cache/flutter_web_sdk "$FLUTTER_ROOT"/bin/cache/downloads
