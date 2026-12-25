@@ -14,6 +14,7 @@ import {
   isCatalogChange,
   PAGE_SIZE,
   rebuildWebCatalog,
+  runScheduledWebCatalog,
   sectionGroups,
   syncWebWall,
   webCatalogDeps,
@@ -1167,4 +1168,338 @@ test("rebuildWebCatalog retries a failed manifest commit without deleting an alr
 
   assert.equal(retry.written, 0);
   assert.equal(pageDeletes, pageDeletesBeforeRetry);
+});
+
+test("runScheduledWebCatalog builds when state is missing, then skips quiet runs with minimal reads", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const counts = {reads: 0, writes: 0, outsideWrites: 0};
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(),
+    "profiles/u1": samProfile,
+    "popular/current": {wallIds: ["W1"]},
+    "publicFolders/F1": {ownerId: "u1", name: "Faves", itemCount: 1,
+      updatedAt: admin.firestore.Timestamp.fromMillis(Date.parse(NOW))},
+    "publicFolders/F1/items/i1": {id: "W1"},
+  }, counts);
+
+  const first = await runScheduledWebCatalog();
+  assert.equal(first.skipped, undefined);
+  assert.equal(first.walls, 1);
+  assert.ok(store.has("webCatalogState/build"));
+
+  const readPaths: string[] = [];
+  const origCollection = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => {
+    const col = origCollection(name);
+    const origGet = col.get.bind(col);
+    col.get = async () => {
+      readPaths.push(name);
+      return origGet();
+    };
+    const origDoc = col.doc.bind(col) as (id?: string) => admin.firestore.DocumentReference;
+    col.doc = ((id?: string) => {
+      const ref = origDoc(id);
+      const origRefGet = ref.get.bind(ref);
+      ref.get = async () => {
+        readPaths.push(`${name}/${id ?? ""}`);
+        return origRefGet();
+      };
+      return ref;
+    }) as typeof col.doc;
+    return col;
+  });
+
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  counts.writes = 0;
+  const second = await runScheduledWebCatalog();
+  assert.equal(second.skipped, true);
+  assert.equal(second.written, 0);
+  assert.equal(counts.writes, 0);
+  assert.equal(readPaths.includes("walls"), false);
+  assert.equal(readPaths.includes("webWalls"), false);
+  // 1 build + 8 dirty shards + popular + publicFolders (1) + folderTrending + webPages/folders = 13 reads
+  assert.equal(readPaths.length, 13);
+});
+
+test("runScheduledWebCatalog rebuilds after syncWebWall changes a wall and skips no-op syncs", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+
+  await runScheduledWebCatalog();
+
+  // No-op sync must not mark dirty.
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  await syncWebWall("W1");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // Real change marks dirty and triggers rebuild on next run.
+  store.set("walls/d1", liveWall({title: "Updated Sunset"}));
+  await syncWebWall("W1");
+  const rebuilt = await runScheduledWebCatalog();
+  assert.equal(rebuilt.skipped, undefined);
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Updated Sunset");
+
+  // Following quiet run skips again.
+  clock = new Date(Date.parse(NOW) + 4 * 3600_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog runs a daily full rebuild and heals profile renames", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+
+  await runScheduledWebCatalog();
+  store.set("profiles/u1", {...samProfile, name: "Sam Renamed"});
+
+  clock = new Date(Date.parse(NOW) + 22 * 3600_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+  assert.equal((store.get("webWalls/W1")?.creator as {name: string}).name, "Sam K");
+
+  clock = new Date(Date.parse(NOW) + 23 * 3600_000);
+  const heal = await runScheduledWebCatalog();
+  assert.equal(heal.skipped, undefined);
+  assert.equal((store.get("webWalls/W1")?.creator as {name: string}).name, "Sam Renamed");
+});
+
+test("runScheduledWebCatalog detects direct input changes and ignores timestamp-only or followerCount churn", async (t) => {
+  let clock = new Date(NOW);
+  let premium = ["abstract"];
+  t.mock.method(webCatalogDeps, "premium", async () => premium);
+  t.mock.method(webCatalogDeps, "blur", async () => BLUR);
+  t.mock.method(webCatalogDeps, "now", () => clock);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(),
+    "profiles/u1": samProfile,
+    "popular/current": {wallIds: ["W1"], updatedAt: admin.firestore.Timestamp.fromMillis(Date.parse(NOW))},
+    "folderTrending/current": {trending: [{id: "F1"}], new: [],
+      updatedAt: admin.firestore.Timestamp.fromMillis(Date.parse(NOW))},
+    "publicFolders/F1": {ownerId: "u1", name: "Faves", itemCount: 8, followerCount: 1,
+      updatedAt: admin.firestore.Timestamp.fromMillis(Date.parse(NOW))},
+    "publicFolders/F1/items/i1": {id: "W1"},
+  });
+
+  await runScheduledWebCatalog();
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+
+  // Ignored churn: updatedAt timestamps, followerCount, reordered premium list.
+  store.set("popular/current", {wallIds: ["W1"], updatedAt: admin.firestore.Timestamp.fromMillis(clock.getTime())});
+  store.set("folderTrending/current", {trending: [{id: "F1"}], new: [],
+    updatedAt: admin.firestore.Timestamp.fromMillis(clock.getTime())});
+  store.set("publicFolders/F1", {
+    ...(store.get("publicFolders/F1") as Doc), followerCount: 99,
+  });
+  premium = ["abstract", "minimal"];
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+
+  // Reordering premium list alone must skip.
+  premium = ["minimal", "abstract"];
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // popular/current change triggers rebuild.
+  store.set("popular/current", {wallIds: []});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.deepEqual(store.get("webPages/popular~1")?.items, []);
+
+  // Incremental patch to webPages/folders triggers rebuild.
+  await dropFromDiscovery("F1");
+  store.set("webPages/folders", {
+    kind: "folders", trending: [], new: [], updatedAt: clock.toISOString(),
+  });
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+
+  // publicFolders header change triggers rebuild.
+  store.set("publicFolders/F1", {
+    ...(store.get("publicFolders/F1") as Doc), name: "Renamed Faves",
+    updatedAt: admin.firestore.Timestamp.fromMillis(clock.getTime() + 1000),
+  });
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal(store.get("webPages/folder~F1")?.name, "Renamed Faves");
+
+  // folderTrending/current change triggers rebuild.
+  store.set("folderTrending/current", {trending: [{id: "F2"}], new: []});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal(store.has("webPages/folders"), false);
+});
+
+test("runScheduledWebCatalog detects item changes on legacy public folders missing updatedAt", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall({id: "W1"}),
+    "walls/d2": liveWall({id: "W2", title: "Second"}),
+    "publicFolders/F1": {ownerId: "u1", name: "Legacy"},
+    "publicFolders/F1/items/i1": {id: "W1"},
+  });
+
+  await runScheduledWebCatalog();
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  store.set("publicFolders/F1/items/i2", {id: "W2"});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webPages/folder~F1")?.items as WebCard[]).length, 2);
+});
+
+test("runScheduledWebCatalog stays dirty when a wall changes during a rebuild", async (t) => {
+  let releaseBlur!: () => void;
+  let enteredBlur!: () => void;
+  const blurEntered = new Promise<void>((resolve) => {
+    enteredBlur = resolve;
+  });
+  const blurGate = new Promise<void>((resolve) => {
+    releaseBlur = resolve;
+  });
+  let clock = new Date(NOW);
+  let shouldPause = false;
+  t.mock.method(webCatalogDeps, "premium", async () => ["abstract"]);
+  t.mock.method(webCatalogDeps, "blur", async () => {
+    if (shouldPause) {
+      shouldPause = false;
+      enteredBlur();
+      await blurGate;
+    }
+    return BLUR;
+  });
+  t.mock.method(webCatalogDeps, "now", () => clock);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall({id: "G1", collections: ["abstract"]}),
+    "walls/d2": liveWall({id: "W2", title: "Old Title"}),
+    "profiles/u1": samProfile,
+  });
+
+  // Warm build first so W2 is already projected as Old Title and skipped unless changed.
+  await runScheduledWebCatalog();
+
+  // Force the next run to pause while re-blurring G1, while W2 keeps its pre-existing Old Title projection.
+  store.set("walls/d1", liveWall({id: "G1", collections: ["abstract"], title: "G1 v2"}));
+  await syncWebWall("G1");
+  store.set("webWalls/G1", {...(store.get("webWalls/G1") as Doc), blurKey: "stale"});
+  shouldPause = true;
+
+  clock = new Date(Date.parse(NOW) + 60_000);
+  const firstRun = runScheduledWebCatalog();
+  await blurEntered;
+  store.set("walls/d2", liveWall({id: "W2", title: "New Title During Build"}));
+  await syncWebWall("W2");
+  releaseBlur();
+  await firstRun;
+
+  // The in-flight rebuild saw Old Title for W2; the dirty marker must force the next run to publish the new title.
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Old Title");
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  const followup = await runScheduledWebCatalog();
+  assert.equal(followup.skipped, undefined);
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "New Title During Build");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog stays dirty when a rebuild fails mid-way", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  const storeSet = store.set.bind(store);
+  let failManifest = false;
+  store.set = (path, data) => {
+    if (failManifest && path === "webCatalogState/pages") {
+      failManifest = false;
+      throw new Error("mid-rebuild failure");
+    }
+    return storeSet(path, data);
+  };
+
+  await runScheduledWebCatalog();
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  store.set("walls/d1", liveWall({title: "After Failure"}));
+  await syncWebWall("W1");
+  failManifest = true;
+
+  await assert.rejects(runScheduledWebCatalog(), /mid-rebuild failure/);
+
+  const retry = await runScheduledWebCatalog();
+  assert.equal(retry.skipped, undefined);
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "After Failure");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog stays dirty when a deleted dirty shard mismatches cleanRevs", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+
+  await runScheduledWebCatalog();
+  store.set("walls/d1", liveWall({title: "Changed"}));
+  await syncWebWall("W1");
+  await runScheduledWebCatalog();
+
+  const dirtyKey = [...store.keys()].find((key) => key.startsWith("webCatalogState/dirty~"));
+  assert.ok(dirtyKey);
+  store.delete(dirtyKey);
+
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog does not let an older overlapping rebuild overwrite newer state", async (t) => {
+  let releaseOldBlur!: () => void;
+  let oldEntered!: () => void;
+  const oldBlurStarted = new Promise<void>((resolve) => {
+    oldEntered = resolve;
+  });
+  const oldBlurGate = new Promise<void>((resolve) => {
+    releaseOldBlur = resolve;
+  });
+  let pausedOnce = false;
+  let clock = new Date(NOW);
+  t.mock.method(webCatalogDeps, "premium", async () => ["abstract"]);
+  t.mock.method(webCatalogDeps, "blur", async () => {
+    if (!pausedOnce) {
+      pausedOnce = true;
+      oldEntered();
+      await oldBlurGate;
+    }
+    return BLUR;
+  });
+  t.mock.method(webCatalogDeps, "now", () => clock);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall({id: "G1", collections: ["abstract"]}),
+    "walls/d2": liveWall({id: "W2", title: "v1"}),
+  });
+
+  const olderRun = runScheduledWebCatalog();
+  await oldBlurStarted;
+
+  clock = new Date(Date.parse(NOW) + 10_000);
+  store.set("walls/d2", liveWall({id: "W2", title: "v2"}));
+  await syncWebWall("W2");
+  const newerRun = await runScheduledWebCatalog();
+  assert.equal(newerRun.skipped, undefined);
+  const newerBuild = store.get("webCatalogState/build") as Doc;
+
+  releaseOldBlur();
+  await olderRun;
+
+  assert.deepEqual(store.get("webCatalogState/build"), newerBuild);
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog throws instead of skipping when Remote Config fails", async (t) => {
+  let clock = new Date(NOW);
+  let failPremium = false;
+  t.mock.method(webCatalogDeps, "premium", async () => {
+    if (failPremium) throw new Error("rc down");
+    return ["abstract"];
+  });
+  t.mock.method(webCatalogDeps, "blur", async () => BLUR);
+  t.mock.method(webCatalogDeps, "now", () => clock);
+  installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+
+  await runScheduledWebCatalog();
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  failPremium = true;
+  await assert.rejects(runScheduledWebCatalog(), /rc down/);
 });

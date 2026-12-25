@@ -19,9 +19,10 @@
 
 ## Limits
 
-- A new public folder or a renamed creator appears at the next build, up to 2 hours later.
-- A hub page can show a withdrawn wall until the next build.
-- Read cost: one build reads about 2 documents per approved wall, plus one profile per creator and up to 60 items per folder. At 2,534 approved walls (point in time) and 12 builds a day, wall reads come to about 61,000 a day.
+- A new public folder or an updated `popular/current`, `folderTrending/current`, `webPages/folders` or Remote Config `premiumCollections` appears at the next 2-hour run.
+- Creator profile renames, bios and photos (without a wall edit) and rare out-of-band writes to `webWalls`, `desktopCompanions` status, or partial `publicFolders` item writes without a header update heal at the daily full rebuild, up to 24 hours later.
+- A hub page can show a withdrawn wall until the next build (at most 2 hours).
+- Read cost: `buildWebCatalog` still runs every 2 hours (`20 */2 * * *`), but quiet runs check `webCatalogState/build`, 8 sharded dirty markers (`webCatalogState/dirty~0..7`), `popular/current`, `folderTrending/current`, `webPages/folders` and `publicFolders` headers (about 13 reads in production). A dirty run or the daily healing run (every 23 hours) scans all `walls` and `webWalls` (about 7,200 reads) plus one profile per creator and up to 60 items per folder.
 
 ## Deploy order
 

@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {getRemoteConfig} from "firebase-admin/remote-config";
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
@@ -23,6 +23,11 @@ import {isWotdEligible, parseCollectionList} from "./wallEligibility";
 export const WEB_WALLS = "webWalls";
 export const WEB_PAGES = "webPages";
 const STATE = "webCatalogState";
+const BUILD_STATE_DOC = "build";
+const BUILD_STATE_VERSION = 1;
+// Below 24h so a daily run at the same 2-hour slot does not drift past one cycle on slight scheduler jitter.
+const FULL_REBUILD_INTERVAL_MS = 23 * 60 * 60 * 1000;
+const DIRTY_SHARDS = 8;
 export const PAGE_SIZE = 24;
 const FOLDER_WALLS = 60;
 const CREATOR_FOLDERS = 12;
@@ -295,6 +300,111 @@ async function profilesOf(uids: string[]): Promise<Map<string, PublicProfile>> {
   return found;
 }
 
+function dirtyShardRef(shareId: string) {
+  const shard = createHash("sha256").update(shareId).digest()[0] % DIRTY_SHARDS;
+  return db.collection(STATE).doc(`dirty~${shard}`);
+}
+
+function dirtyShardRefs() {
+  return Array.from({length: DIRTY_SHARDS}, (_, i) => db.collection(STATE).doc(`dirty~${i}`));
+}
+
+async function readDirtyRevs(): Promise<Record<string, string>> {
+  const snaps = await db.getAll(...dirtyShardRefs());
+  return Object.fromEntries(snaps.map((snap, i) => [String(i), str(snap.data()?.rev)]));
+}
+
+function sameRevs(a: Record<string, string>, b: Record<string, string>): boolean {
+  for (let i = 0; i < DIRTY_SHARDS; i++) {
+    const key = String(i);
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+interface BuildState {
+  version: number;
+  startedAt: string;
+  lastFullBuildAt: string;
+  cleanRevs: Record<string, string>;
+  inputsHash: string;
+}
+
+function isBuildState(data: Doc | undefined): data is BuildState {
+  if (!data || data.version !== BUILD_STATE_VERSION) return false;
+  if (typeof data.startedAt !== "string" || typeof data.lastFullBuildAt !== "string") return false;
+  if (!Number.isFinite(Date.parse(data.lastFullBuildAt))) return false;
+  if (typeof data.inputsHash !== "string" || !data.inputsHash) return false;
+  if (!data.cleanRevs || typeof data.cleanRevs !== "object" || Array.isArray(data.cleanRevs)) return false;
+  return Array.from({length: DIRTY_SHARDS}, (_, i) => typeof (data.cleanRevs as Doc)[String(i)] === "string")
+    .every(Boolean);
+}
+
+function hashText(value: unknown): string {
+  return createHash("sha256").update(stableJson(value)).digest("hex").slice(0, 20);
+}
+
+function popularIdsOf(data: Doc | undefined): string[] {
+  return Array.isArray(data?.wallIds) ? (data.wallIds as unknown[]).map(str) : [];
+}
+
+function discoverListIds(list: unknown): string[] {
+  return Array.isArray(list) ? list.map((entry) => str((entry as {id?: unknown})?.id)).filter(Boolean) : [];
+}
+
+function discoverOf(data: Doc | undefined): {trending: string[]; new: string[]} {
+  return {trending: discoverListIds(data?.trending), new: discoverListIds(data?.new)};
+}
+
+function discoverPageKey(doc: Doc | undefined): Record<string, unknown> | null {
+  return doc ? {...doc, updatedAt: ""} : null;
+}
+
+function folderHeaderSnapshot(
+  doc: admin.firestore.QueryDocumentSnapshot,
+  items?: admin.firestore.QueryDocumentSnapshot[],
+): Record<string, unknown> {
+  const data = doc.data();
+  const updatedAt = isoOf(data.updatedAt);
+  return {
+    id: doc.id,
+    name: str(data.name),
+    ownerId: str(data.ownerId),
+    sections: publicFolderSections(data.sections),
+    itemCount: typeof data.itemCount === "number" && Number.isFinite(data.itemCount) ? data.itemCount : null,
+    updatedAt,
+    createTime: isoOf(doc.createTime),
+    discoveryHidden: data.discoveryHidden === true,
+    generation: str(data.generation),
+    lastAddedAt: isoOf(data.lastAddedAt),
+    covers: Array.isArray(data.covers) ? data.covers.map(str) : [],
+    sourceCreatedAt: isoOf(data.sourceCreatedAt),
+    ...(items ? {
+      items: items.map((item) => ({
+        id: str(item.data().id),
+        sectionId: isSectionId(item.data().sectionId) ? str(item.data().sectionId) : "",
+        addedAt: isoOf(item.data().addedAt),
+      })),
+    } : {}),
+  };
+}
+
+function computeInputsHash(input: {
+  premium: string[];
+  popularIds: string[];
+  discover: {trending: string[]; new: string[]};
+  folderSnapshots: Record<string, unknown>[];
+  discoverPage: Record<string, unknown> | null;
+}): string {
+  return hashText({
+    premium: [...new Set(input.premium)].sort(),
+    popularIds: input.popularIds,
+    discover: input.discover,
+    folders: [...input.folderSnapshots].sort((a, b) => str(a.id).localeCompare(str(b.id))),
+    discoverPage: input.discoverPage,
+  });
+}
+
 /**
  * Re-projects one share id from the current walls, not from the event, so retried or late events converge. Two
  * walls with one share id are hidden: the page could not tell which one a link meant.
@@ -323,7 +433,11 @@ export async function syncWebWall(shareId: string): Promise<void> {
     const next = rows.size > 1 ?
       {state: "hidden" as const, updatedAt: webCatalogDeps.now().toISOString()} :
       await projectWall(wall, premium, profile, previous, webCatalogDeps.now(), tx);
-    if (!sameWall(previous, next)) tx.set(ref, next);
+    if (!sameWall(previous, next)) {
+      tx.set(ref, next);
+      // Sharded atomic marker: same transaction guarantees no lost mark on crash or retry, without hot-spotting one doc.
+      tx.set(dirtyShardRef(shareId), {rev: randomUUID()});
+    }
   });
 }
 
@@ -523,8 +637,12 @@ export function sectionGroups(shown: Array<{card: WebCard; sectionId?: string}>,
  * Rebuilds the whole catalogue. It re-projects every wall too, so a missed trigger or a renamed creator heals here.
  * Docs are written only when they change, and a page that no longer exists is deleted.
  */
-export async function rebuildWebCatalog(): Promise<{walls: number; pages: number; written: number}> {
+export async function rebuildWebCatalog(
+  snapshotDirtyRevs?: Record<string, string>,
+): Promise<{walls: number; pages: number; written: number}> {
   const now = webCatalogDeps.now();
+  const startedAt = now.toISOString();
+  const dirtyRevs = snapshotDirtyRevs ?? await readDirtyRevs();
   const premium = await webCatalogDeps.premium();
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
@@ -582,9 +700,11 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
   // Pages keep the same wall order on every run, so their hashes only change when the walls do.
   const walls = new Map(ids.map((id) => [id, projected.get(id) as WebWall]));
 
+  const folderItemsById = new Map<string, admin.firestore.QueryDocumentSnapshot[]>();
   const folders = await Promise.all(folderDocs.docs.map(async (doc) => {
     const data = doc.data();
     const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
+    folderItemsById.set(doc.id, items.docs);
     return {
       id: doc.id,
       name: cleanText(data.name, 50),
@@ -600,11 +720,8 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
         Number(data.itemCount) >= 8,
     };
   }));
-  const popularIds = Array.isArray(popularDoc.data()?.wallIds) ? (popularDoc.data()?.wallIds as unknown[]).map(str) : [];
-  const discoverIds = (list: unknown) => Array.isArray(list) ? list.map((entry) => str(entry?.id)).filter(Boolean) : [];
-  const discover = {
-    trending: discoverIds(discoverDoc.data()?.trending), new: discoverIds(discoverDoc.data()?.new),
-  };
+  const popularIds = popularIdsOf(popularDoc.data());
+  const discover = discoverOf(discoverDoc.data());
   const pages = buildPages(walls, popularIds, folders.filter((f) => f.name), profiles, discover);
   const discoveryHeaders = new Map(folderDocs.docs.map((doc) => {
     const data = doc.data();
@@ -635,16 +752,20 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     // against the desired document on every build so a later unhide can restore identical content.
     if (oldHashes[key] !== hashes[key] || key === DISCOVER_WEB_PAGE) writes.push([key, doc]);
   }
+  let discoverySkipped = false;
   await inChunks(writes, async ([key, doc]) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
+      let skipped = false;
       await db.runTransaction(async (tx) => {
-        if (!(await discoverySnapshotCurrent(tx))) return;
+        skipped = !(await discoverySnapshotCurrent(tx));
+        if (skipped) return;
         const current = await tx.get(ref);
         if (current.exists && stableJson({...current.data(), updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
         tx.set(ref, {...doc, updatedAt: now.toISOString()});
         written++;
       });
+      if (skipped) discoverySkipped = true;
       return;
     }
     const current = (await ref.get()).data();
@@ -658,13 +779,16 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     ...(!pages.has(DISCOVER_WEB_PAGE) ? [DISCOVER_WEB_PAGE] : [])])], async (key) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
+      let skipped = false;
       await db.runTransaction(async (tx) => {
-        if (!(await discoverySnapshotCurrent(tx))) return;
+        skipped = !(await discoverySnapshotCurrent(tx));
+        if (skipped) return;
         const current = await tx.get(ref);
         if (!current.exists) return;
         tx.delete(ref);
         written++;
       });
+      if (skipped) discoverySkipped = true;
       return;
     }
     if (!(await ref.get()).exists) return;
@@ -674,14 +798,73 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
   if (stableJson(oldHashes) !== stableJson(hashes)) {
     await db.collection(STATE).doc("pages").set({hashes, builtAt: now.toISOString()});
   }
+  if (!discoverySkipped) {
+    const folderSnapshots = folderDocs.docs.map((doc) =>
+      folderHeaderSnapshot(doc, isoOf(doc.data().updatedAt) ? undefined : folderItemsById.get(doc.id)));
+    const inputsHash = computeInputsHash({
+      premium,
+      popularIds,
+      discover,
+      folderSnapshots,
+      discoverPage: discoverPageKey(pages.get(DISCOVER_WEB_PAGE)),
+    });
+    const buildRef = db.collection(STATE).doc(BUILD_STATE_DOC);
+    const nextState: BuildState = {
+      version: BUILD_STATE_VERSION,
+      startedAt,
+      lastFullBuildAt: startedAt,
+      cleanRevs: dirtyRevs,
+      inputsHash,
+    };
+    await db.runTransaction(async (tx) => {
+      const current = (await tx.get(buildRef)).data();
+      if (isBuildState(current) && current.startedAt > startedAt) return;
+      if (current && stableJson(current) === stableJson(nextState)) return;
+      tx.set(buildRef, nextState);
+    });
+  }
   logger.info("webCatalog: rebuilt.", {walls: walls.size, pages: pages.size, written});
   return {walls: walls.size, pages: pages.size, written};
+}
+
+/** Runs a full rebuild when dirty, state is missing, or the daily healing window elapsed. */
+export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
+  const now = webCatalogDeps.now();
+  const buildSnap = await db.collection(STATE).doc(BUILD_STATE_DOC).get();
+  const state = buildSnap.data();
+  if (!isBuildState(state) || now.getTime() - Date.parse(state.lastFullBuildAt) >= FULL_REBUILD_INTERVAL_MS) {
+    return rebuildWebCatalog();
+  }
+  const [dirtyRevs, premium, popularDoc, folderDocs, discoverDoc, discoverPageDoc] = await Promise.all([
+    readDirtyRevs(),
+    webCatalogDeps.premium(),
+    db.collection("popular").doc("current").get(),
+    db.collection("publicFolders").get(),
+    db.collection(FOLDER_TRENDING).doc(FOLDER_TRENDING_DOC).get(),
+    db.collection(WEB_PAGES).doc(DISCOVER_WEB_PAGE).get(),
+  ]);
+  if (!sameRevs(state.cleanRevs, dirtyRevs)) return rebuildWebCatalog(dirtyRevs);
+  const folderSnapshots = await Promise.all(folderDocs.docs.map(async (doc) => {
+    if (isoOf(doc.data().updatedAt)) return folderHeaderSnapshot(doc);
+    const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
+    return folderHeaderSnapshot(doc, items.docs);
+  }));
+  const inputsHash = computeInputsHash({
+    premium,
+    popularIds: popularIdsOf(popularDoc.data()),
+    discover: discoverOf(discoverDoc.data()),
+    folderSnapshots,
+    discoverPage: discoverPageDoc.exists ? discoverPageKey(discoverPageDoc.data()) : null,
+  });
+  if (state.inputsHash !== inputsHash) return rebuildWebCatalog(dirtyRevs);
+  logger.info("webCatalog: skipped (no changes).");
+  return {walls: 0, pages: 0, written: 0, skipped: true};
 }
 
 export const buildWebCatalog = onSchedule(
   {schedule: "20 */2 * * *", timeZone: "UTC", region: US_REGION, retryCount: 1, memory: "1GiB", timeoutSeconds: 1800,
     secrets: r2Secrets},
   async () => {
-    await rebuildWebCatalog();
+    await runScheduledWebCatalog();
   },
 );
