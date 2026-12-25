@@ -732,7 +732,7 @@ void main() {
           batch: batch,
           prepareImageForTesting: () {
             prepared++;
-            throw StateError('unreadable');
+            return Future<void>.error(StateError('unreadable'));
           },
           draftStoreForTesting: drafts,
         ),
