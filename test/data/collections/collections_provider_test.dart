@@ -31,6 +31,14 @@ class _HangingFirestoreClient extends FakeFirestoreClient {
       Completer<List<T>>().future;
 }
 
+class _SlowFirestoreClient extends FakeFirestoreClient {
+  final Completer<List<FakeDocRow>> gate = Completer<List<FakeDocRow>>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async =>
+      (await gate.future).map((row) => map(row.data, row.id)).toList();
+}
+
 class _PendingBlockRepository extends FakeUserBlockRepository {
   _PendingBlockRepository() : super.pending();
 
@@ -284,6 +292,36 @@ void main() {
 
     expect(collections.map((row) => row['name']), <String>['one', 'two']);
     expect(anyCollectionWalls.map((wall) => wall['id']), <String>['one', 'two']);
+  });
+
+  test('an answer slower than the limit is saved for the next open', () async {
+    firestore.onQuery = (_) => <FakeDocRow>[
+      (id: 'old', data: <String, dynamic>{'id': 'old', 'name': 'old'}),
+    ];
+    await getCollections();
+    await getCollectionWithName('space');
+    final remote = _SlowFirestoreClient();
+    await getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(remote);
+
+    await Future.wait(<Future<void>>[getCollections(forceRefresh: true), getCollectionWithName('space')]);
+    expect(collections.single['name'], 'old');
+    expect(anyCollectionWalls.single['id'], 'old');
+
+    remote.gate.complete(<FakeDocRow>[
+      (id: 'new', data: <String, dynamic>{'id': 'new', 'name': 'new'}),
+    ]);
+    await pumpEventQueue();
+
+    final cache = getIt<FeedCacheLocalDataSource>();
+    final index = OfflineSnapshotCodec.decodeCollectionIndex(await cache.read(source: 'collections', scope: 'index'));
+    final walls = OfflineSnapshotCodec.decodeCollectionWalls(
+      await cache.read(source: 'collections', scope: 'walls.space'),
+    )!;
+    expect(index.single['name'], 'new');
+    expect(walls.items.single['id'], 'new');
+    expect(walls.lastDocId, 'new');
+    expect(anyCollectionWalls.single['id'], 'old');
   });
 
   group('refreshCollectionWithName', () {

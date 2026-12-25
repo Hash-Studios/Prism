@@ -1213,18 +1213,18 @@ void main() {
       const String owner = 'walls-log-once-owner';
       app_state.prismUser = profileUser(id: owner);
       InMemoryLogSink.instance.clear();
-      // Place a corrupt snapshot on disk so a non-refresh append decode throws inside the snapshot writer.
-      await DurableJsonStore(
-        'public_profiles',
-      ).write('v2::$owner::walls:creator-uid', <String, Object?>{'itemsJson': '{not-json', 'hasMore': false});
-      client.onQuery = (_) => <FakeDocRow>[
-        (id: 'w1', data: <String, dynamic>{'wallpaper_url': 'https://example.test/w1.jpg'}),
-      ];
+      client.onQuery = (_) => wallRows('w', count: 1);
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+      // A directory in place of the record makes every later save fail.
+      final File record = storeDirectory.listSync(recursive: true).whereType<File>().single;
+      record.deleteSync();
+      Directory(record.path).createSync();
 
-      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
-      await repo.flushPendingSnapshotWrites();
-      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
-      await repo.flushPendingSnapshotWrites();
+      for (int i = 0; i < 2; i++) {
+        await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+        await repo.flushPendingSnapshotWrites();
+      }
 
       final int warningCount = InMemoryLogSink.instance.records
           .where((record) => record.message.contains('Could not save profile walls snapshot.'))
@@ -1232,60 +1232,57 @@ void main() {
       expect(warningCount, 1);
     });
 
-    test(
-      'onCached emits memory-cached walls immediately and fresh response replaces removed or updated walls',
-      () async {
-        const String owner = 'walls-swr-memory-owner';
-        app_state.prismUser = profileUser(id: owner);
-        client.onQuery = (_) => <FakeDocRow>[
-          (
-            id: 'doc-1',
-            data: <String, dynamic>{
-              'id': 'w1',
-              'wallpaper_url': 'https://example.test/1.jpg',
-              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
-            },
-          ),
-          (
-            id: 'doc-2',
-            data: <String, dynamic>{
-              'id': 'w2',
-              'wallpaper_url': 'https://example.test/2.jpg',
-              'collections': <String>['Minimal'],
-              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
-            },
-          ),
-        ];
-        await repo.fetchWalls(userId: 'creator-uid', refresh: true);
-        await repo.flushPendingSnapshotWrites();
+    test('onCached emits the saved walls first and the fresh response replaces removed or updated walls', () async {
+      const String owner = 'walls-swr-memory-owner';
+      app_state.prismUser = profileUser(id: owner);
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'doc-1',
+          data: <String, dynamic>{
+            'id': 'w1',
+            'wallpaper_url': 'https://example.test/1.jpg',
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
+          },
+        ),
+        (
+          id: 'doc-2',
+          data: <String, dynamic>{
+            'id': 'w2',
+            'wallpaper_url': 'https://example.test/2.jpg',
+            'collections': <String>['Minimal'],
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
+          },
+        ),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
 
-        final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
-        client.delayedQuery = (_) => network.future;
-        final List<String> cachedIds = <String>[];
-        final refresh = repo.fetchWalls(
-          userId: 'creator-uid',
-          refresh: true,
-          onCached: (cached) => cachedIds.addAll(cached.items.map((w) => w.id)),
-        );
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      client.delayedQuery = (_) => network.future;
+      final Completer<List<String>> cachedIds = Completer<List<String>>();
+      final refresh = repo.fetchWalls(
+        userId: 'creator-uid',
+        refresh: true,
+        onCached: (cached) => cachedIds.complete(cached.items.map((w) => w.id).toList()),
+      );
 
-        expect(cachedIds, <String>['w1', 'w2']);
-        network.complete(<FakeDocRow>[
-          (
-            id: 'doc-2',
-            data: <String, dynamic>{
-              'id': 'w2',
-              'wallpaper_url': 'https://example.test/2.jpg',
-              'collections': <String>['Pro'],
-              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
-            },
-          ),
-        ]);
-        final result = await refresh;
-        expect(result.isSuccess, isTrue);
-        expect(result.data!.items.map((w) => w.id), <String>['w2']);
-        expect(result.data!.items.single.collections, <String>['Pro']);
-      },
-    );
+      expect(await cachedIds.future.timeout(const Duration(seconds: 2)), <String>['w1', 'w2']);
+      network.complete(<FakeDocRow>[
+        (
+          id: 'doc-2',
+          data: <String, dynamic>{
+            'id': 'w2',
+            'wallpaper_url': 'https://example.test/2.jpg',
+            'collections': <String>['Pro'],
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
+          },
+        ),
+      ]);
+      final result = await refresh;
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.items.map((w) => w.id), <String>['w2']);
+      expect(result.data!.items.single.collections, <String>['Pro']);
+    });
 
     test('onCached emits disk-cached walls after restart before a slow refresh fails offline', () async {
       const String owner = 'walls-swr-disk-owner';
@@ -1318,6 +1315,73 @@ void main() {
       final result = await refresh;
       expect(result.isSuccess, isTrue);
       expect(result.data!.items.map((w) => w.id), <String>['w1']);
+    });
+
+    test('onCached shows one page of a longer saved list, so the fresh page does not shrink the grid', () async {
+      client.onQuery = (_) => wallRows('first');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      client.onQuery = (_) => wallRows('second', count: 3);
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      await repo.flushPendingSnapshotWrites();
+
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      final restarted = PublicProfileRepositoryImpl(_WatchingClient()..delayedQuery = (_) => network.future, blocks);
+      final cachedSeen = Completer<({List<String> ids, bool hasMore})>();
+      final refresh = restarted.fetchWalls(
+        userId: 'creator-uid',
+        refresh: true,
+        onCached: (cached) =>
+            cachedSeen.complete((ids: cached.items.map((w) => w.id).toList(), hasMore: cached.hasMore)),
+      );
+      final cached = await cachedSeen.future.timeout(const Duration(seconds: 2));
+      network.complete(wallRows('first'));
+      await refresh;
+
+      expect(cached.ids, List<String>.generate(12, (i) => 'first-$i'));
+      expect(cached.hasMore, isTrue);
+    });
+
+    test('a later page is not saved as the start of the list when the first page is not saved', () async {
+      client.onQuery = (_) => wallRows('first');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      await snapshots.clear();
+
+      client.onQuery = (_) => wallRows('second');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      await repo.flushPendingSnapshotWrites();
+
+      expect(await snapshots.readAll(), isEmpty);
+    });
+
+    test('the saved list stops growing after 120 walls and still has more', () async {
+      for (int page = 0; page < 12; page++) {
+        client.onQuery = (_) => wallRows('p$page');
+        await repo.fetchWalls(userId: 'creator-uid', refresh: page == 0);
+      }
+      await repo.flushPendingSnapshotWrites();
+
+      final offline = PublicProfileRepositoryImpl(_WatchingClient()..queryError = StateError('offline'), blocks);
+      final restored = await offline.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(restored.data!.items, hasLength(120));
+      expect(restored.data!.items.last.id, 'p9-11');
+      expect(restored.data!.hasMore, isTrue);
+    });
+
+    test('a full store starts again, so new creators are saved', () async {
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      await snapshots.writeBatch(<String, Map<String, Object?>>{
+        for (int i = 0; i < DurableJsonStore.maxRecords; i++) 'old-$i': const <String, Object?>{},
+      });
+      client.onQuery = (_) => wallRows('w', count: 1);
+
+      for (int i = 0; i < 2; i++) {
+        await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+        await repo.flushPendingSnapshotWrites();
+      }
+
+      expect(await snapshots.read('v2::__guest::walls:creator-uid'), isNotNull);
     });
 
     test('onCached never emits walls of a blocked creator when blocks load asynchronously', () async {

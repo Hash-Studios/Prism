@@ -163,21 +163,8 @@ class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
         refresh: refresh,
         onCached: emitCached
             ? (cached) {
-                if (_isClosing ||
-                    isClosed ||
-                    emit.isDone ||
-                    generation != _wallGeneration ||
-                    state.profileId != userId) {
-                  return;
-                }
-                emit(
-                  state.copyWith(
-                    status: LoadStatus.loading,
-                    walls: cached.items,
-                    hasMoreWalls: cached.hasMore,
-                    isFetchingMoreWalls: false,
-                  ),
-                );
+                if (_isClosing || isClosed || emit.isDone || generation != _wallGeneration) return;
+                emit(state.copyWith(walls: cached.items, hasMoreWalls: cached.hasMore));
               }
             : null,
       ),

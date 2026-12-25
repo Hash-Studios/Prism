@@ -63,6 +63,10 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   static const int _uidCacheSize = 128;
   static const Duration _wallsMemoryTtl = Duration(minutes: 2);
   static const int _wallsMemoryCacheSize = 32;
+  static const int _wallPageSize = 12;
+
+  /// Each next page rewrites the saved list, so the list stops growing here.
+  static const int _maxSavedWalls = 120;
   static const Duration _relationSearchTtl = Duration(seconds: 60);
   static const int _relationSearchCacheSize = 16;
 
@@ -567,6 +571,22 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     return _profileSnapshots.read(key);
   }
 
+  /// The saved walls of a creator, or null when there are none or they cannot be read.
+  Future<({List<PublicProfileWallEntity> items, bool hasMore})?> _readSavedWalls(String owner, String key) async {
+    try {
+      final Map<String, Object?>? saved = await _readSnapshot(owner, key);
+      if (saved == null) return null;
+      return (
+        items: PublicProfileSnapshotCodec.decodeWalls(saved)
+            .map((w) => PublicProfileSnapshotCodec.wallFromDto(w.doc, w.doc.id, firestoreDocumentId: w.documentId))
+            .toList(growable: false),
+        hasMore: saved['hasMore'] as bool? ?? false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _writeSnapshot(String owner, String key, Map<String, Object?> value) =>
       _serializeSnapshotWrite(owner, () => _profileSnapshots.write(key, value));
 
@@ -580,7 +600,12 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     final Future<void> previous = _sharedSnapshotWriteTails[owner] ?? Future<void>.value();
     final Future<void> next = previous.catchError((Object _) {}).then((_) async {
       if (!allowClearing && _clearingSnapshotOwners.contains(owner)) return;
-      await action();
+      try {
+        await action();
+      } on DurableJsonStoreLimitException {
+        // A full store refuses every new profile. These are copies of server data, so start again.
+        await _profileSnapshots.clear();
+      }
     });
     final Future<void> tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _sharedSnapshotWriteTails[owner] = tail;
@@ -635,29 +660,19 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     // Overlap blocked-creators load with the Firestore walls query.
     final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
     bool queryFinished = false;
-    if (refresh && onCached != null) {
-      final _CachedWalls? memoryWalls = knownBlocked is KnownBlockedCreators && !knownBlocked.blocks(uid)
-          ? _getWallsCache(wallsCacheKey)
-          : null;
-      if (memoryWalls != null && memoryWalls.items.isNotEmpty) {
-        onCached((items: memoryWalls.items, hasMore: memoryWalls.hasMore));
-      } else {
-        final Future<Map<String, Object?>?> diskFuture = _readSnapshot(owner, snapshotKey);
-        unawaited(
-          (() async {
-            final BlockedCreators resolved = knownBlocked is KnownBlockedCreators ? knownBlocked : await blockedFuture;
-            if (queryFinished || !isCurrent() || resolved is! KnownBlockedCreators || resolved.blocks(uid)) return;
-            final Map<String, Object?>? cached = await diskFuture;
-            if (queryFinished || !isCurrent() || cached == null) return;
-            final BlockedCreators latest = _userBlockRepository.blockedCreators;
-            if (latest is! KnownBlockedCreators || latest.blocks(uid)) return;
-            final List<PublicProfileWallEntity> items = PublicProfileSnapshotCodec.decodeWalls(cached)
-                .map((w) => PublicProfileSnapshotCodec.wallFromDto(w.doc, w.doc.id, firestoreDocumentId: w.documentId))
-                .toList(growable: false);
-            if (items.isNotEmpty) onCached((items: items, hasMore: cached['hasMore'] as bool? ?? false));
-          })().catchError((Object _) {}),
-        );
-      }
+    if (onCached != null) {
+      () async {
+        final saved = await _readSavedWalls(owner, snapshotKey);
+        await blockedFuture;
+        final BlockedCreators blocked = _userBlockRepository.blockedCreators;
+        if (queryFinished || !isCurrent() || saved == null || saved.items.isEmpty) return;
+        if (blocked is! KnownBlockedCreators || blocked.blocks(uid)) return;
+        // Only the first page: the fresh page replaces it, so a longer list would shrink under the user's finger.
+        onCached((
+          items: saved.items.take(_wallPageSize).toList(growable: false),
+          hasMore: saved.hasMore || saved.items.length > _wallPageSize,
+        ));
+      }().ignore();
     }
     String? queryError;
     List<_WallRow>? fetchedRows;
@@ -671,7 +686,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               FirestoreFilter(field: 'creatorUid', op: FirestoreFilterOp.isEqualTo, value: uid),
             ],
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-            limit: 12,
+            limit: _wallPageSize,
             startAfterDocId: refresh ? null : _wallCursorByUid[cursorKey],
             cachePolicy: refresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
             dedupeWindowMs: refresh ? 0 : _profileReadDedupeMs,
@@ -699,22 +714,24 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
           .map((row) => PublicProfileSnapshotCodec.wallFromDto(row.doc, row.docId, firestoreDocumentId: row.docId))
           .toList(growable: false);
       if (rows.isNotEmpty) _wallCursorByUid[cursorKey] = rows.last.docId;
-      if (refresh) _putWallsCache(wallsCacheKey, items, hasMore: rows.length == 12);
+      if (refresh) _putWallsCache(wallsCacheKey, items, hasMore: rows.length == _wallPageSize);
 
       // Persist durable snapshot off the critical response path.
       unawaited(
         _serializeSnapshotWrite(owner, () async {
           if (!isCurrent()) return;
-          Map<String, Object?>? previous;
+          List<PublicProfileSnapshotWall> previous = const <PublicProfileSnapshotWall>[];
           if (!refresh) {
             try {
-              previous = await _profileSnapshots.read(snapshotKey);
+              final Map<String, Object?>? saved = await _profileSnapshots.read(snapshotKey);
+              if (saved != null) previous = PublicProfileSnapshotCodec.decodeWalls(saved);
             } catch (_) {}
+            // Without the pages before it, a later page must not become the start of the saved list.
+            if (previous.isEmpty || previous.length >= _maxSavedWalls) return;
           }
           if (!isCurrent()) return;
           final Map<String, PublicProfileSnapshotWall> uniqueRows = <String, PublicProfileSnapshotWall>{
-            if (previous != null)
-              for (final wall in PublicProfileSnapshotCodec.decodeWalls(previous)) wall.doc.id: wall,
+            for (final wall in previous) wall.doc.id: wall,
             for (final row in rows)
               (row.doc.id.isNotEmpty ? row.doc.id : row.docId): (doc: row.doc, documentId: row.docId),
           };
@@ -726,7 +743,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
                     ? (doc: entry.value.doc.copyWith(id: entry.key), documentId: entry.value.documentId)
                     : entry.value,
               ),
-              hasMore: rows.length == 12,
+              hasMore: rows.length == _wallPageSize,
             ),
           );
         }).catchError((Object error, StackTrace stackTrace) {
@@ -736,7 +753,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         }),
       );
 
-      return Result.success((items: items, hasMore: rows.length == 12));
+      return Result.success((items: items, hasMore: rows.length == _wallPageSize));
     }
 
     if (isCurrent()) {
@@ -744,18 +761,8 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
       if (memoryWalls != null) {
         return Result.success((items: memoryWalls.items, hasMore: memoryWalls.hasMore));
       }
-      try {
-        final cached = await _readSnapshot(owner, snapshotKey);
-        if (cached != null && isCurrent()) {
-          final items = PublicProfileSnapshotCodec.decodeWalls(cached)
-              .map(
-                (wall) =>
-                    PublicProfileSnapshotCodec.wallFromDto(wall.doc, wall.doc.id, firestoreDocumentId: wall.documentId),
-              )
-              .toList(growable: false);
-          return Result.success((items: items, hasMore: cached['hasMore'] as bool? ?? false));
-        }
-      } catch (_) {}
+      final saved = await _readSavedWalls(owner, snapshotKey);
+      if (saved != null && isCurrent()) return Result.success(saved);
     }
     return Result.error(ServerFailure('Unable to fetch profile walls: $queryError'));
   }

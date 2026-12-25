@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -47,7 +49,18 @@ Future<void> getCollections({bool forceRefresh = false}) async {
       ),
       (data, _) => data,
     );
-    final List<Map<String, dynamic>> fresh = hasSnapshot ? await request.timeout(_offlineQueryTimeout) : await request;
+    final List<Map<String, dynamic>> fresh = hasSnapshot
+        ? await request.timeout(
+            _offlineQueryTimeout,
+            onTimeout: () {
+              // The late answer is saved for the next open, so a slow network does not keep the old list for good.
+              request.then((late) async {
+                if (generation == _indexGeneration) await _writeCollectionIndex(collections = late);
+              }).ignore();
+              throw TimeoutException('collections');
+            },
+          )
+        : await request;
     if (generation != _indexGeneration) return;
     collections = fresh;
     try {
@@ -156,6 +169,11 @@ Future<void> _loadCollectionPage({
   late final List<({String docId, Map<String, dynamic> data})> rows;
   try {
     rows = hasSnapshot ? await request.timeout(_offlineQueryTimeout) : await request;
+  } on TimeoutException {
+    // The late answer is saved for the next open, so a slow network does not keep the old walls for good.
+    if (replace) request.then((late) => _saveLateCollectionPage(name, late)).ignore();
+    if (generation != _collectionGeneration || replace) return;
+    rethrow;
   } catch (_) {
     if (generation != _collectionGeneration || (hasSnapshot && replace)) return;
     rethrow;
@@ -183,6 +201,18 @@ Future<void> _loadCollectionPage({
       );
     } catch (_) {}
   }
+}
+
+Future<void> _saveLateCollectionPage(String name, List<({String docId, Map<String, dynamic> data})> rows) async {
+  final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
+  if (page.blocked is! KnownBlockedCreators) return;
+  await _writeCollectionWalls(
+    name,
+    items: page.walls,
+    lastDocId: rows.isEmpty ? null : rows.last.docId,
+    hasMore: rows.length == _pageSize,
+    preserveLastItemsCount: page.walls.length,
+  );
 }
 
 Future<({List<Map<String, dynamic>> items, bool isFresh})?> _readCollectionIndex() async {
