@@ -51,6 +51,7 @@ class CiWorkflowTest(unittest.TestCase):
             'packages/cloud_functions/lib/cloud_functions.dart': (False, False),
             'packages/cloud_functions/README.md': (False, False),
             'android/README.md': (False, False),
+            'test/fixtures/streak_rule_cases.csv': (True, False),
             'ios/README.md': (False, False),
             'packages/cloud_functions/pubspec.yaml': (True, True),
             'pigeons/cloud_functions.dart': (True, True),
@@ -104,6 +105,28 @@ class CiWorkflowTest(unittest.TestCase):
                            if step.get('name') == 'Cache Gradle')
         self.assertEqual(size_reader['with'], reader['with'])
         self.assertNotIn('app_size_base', self.jobs)
+
+    def test_caches_stay_small_enough_to_survive_until_the_next_run(self):
+        # GitHub evicts caches above 10 GB. All of ~/.gradle/caches was 4 GB and was gone within an hour.
+        paths = next(step for step in self.jobs['android_cache_base']['steps']
+                     if step.get('name') == 'Save Gradle')['with']['path'].split()
+        self.assertNotIn('~/.gradle/caches', paths)
+        macos_flutter_jobs = (
+            ('ci.yml', 'ios', self.jobs['ios']),
+            ('ci.yml', 'ios_cache_base', self.jobs['ios_cache_base']),
+            ('testflight.yml', 'build-and-upload', workflow('testflight.yml')['jobs']['build-and-upload']),
+            ('shorebird_patch.yml', 'patch', workflow('shorebird_patch.yml')['jobs']['patch']),
+        )
+        for file_name, job_name, job in macos_flutter_jobs:
+            with self.subTest(workflow=file_name, job=job_name):
+                setup = next(step for step in job['steps'] if 'flutter-action' in step.get('uses', ''))
+                self.assertIs(setup['with'].get('cache', False), False)
+                self.assertNotIn('cache-key', setup['with'])
+                self.assertNotIn('pub-cache-key', setup['with'])
+
+    def test_the_build_cache_knows_the_fixture_that_an_android_test_reads(self):
+        self.assertIn("inputs.file(rootProject.file('../test/fixtures/streak_rule_cases.csv'))",
+                      (ROOT / 'android/app/build.gradle').read_text())
 
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):

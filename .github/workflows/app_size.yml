@@ -24,7 +24,7 @@ env:
   APP_SIZE_MAX_DELTA_PERCENT: 5
   APP_SIZE_TARGET_PLATFORM: android-arm64
   APP_SIZE_BUILD_MODE: profile
-  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false -Dorg.gradle.caching=true
 
 jobs:
   request:
@@ -120,11 +120,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
-          key: gradle-native-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
+          key: gradle-native-v3-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
           restore-keys: |
-            gradle-native-v2-${{ runner.os }}-
+            gradle-native-v3-${{ runner.os }}-
 
       - name: Checkout base for build
         if: steps.base_apk.outputs.cache-hit != 'true'
