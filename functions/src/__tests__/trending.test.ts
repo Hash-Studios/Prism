@@ -71,7 +71,85 @@ test("computeTrending writes trending/current and popular/current from the stats
   const trending = store.get("trending/current");
   assert.deepEqual(trending?.wallIds, ["A", "B"]);
   assert.ok(trending?.updatedAt instanceof admin.firestore.Timestamp);
-  assert.deepEqual(store.get("popular/current")?.wallIds, ["Z", "B", "A"]);
+  const popular = store.get("popular/current");
+  assert.deepEqual(popular?.wallIds, ["Z", "B", "A"]);
+  assert.ok(popular?.updatedAt instanceof admin.firestore.Timestamp);
+});
+
+const HOUR_MS = 60 * 60 * 1000;
+
+test("computeTrending skips wallpaper_stats and popular/current write when refreshed 3 hours ago", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: NOW});
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0};
+  const store = installFakeDb(t, {
+    "wallpaper_stats_daily/20260110_A": {wallId: "A", day: "20260110", sets: 2},
+    "wallpaper_stats/A": {views: 5, sets: 2},
+    "wallpaper_stats/B": {views: 50},
+  }, observed);
+
+  await computeTrending.run({jobName: "t", scheduleTime: NOW.toISOString()});
+  const firstPopular = store.get("popular/current");
+  assert.deepEqual(firstPopular?.wallIds, ["B", "A"]);
+  assert.equal(observed.outsideWrites, 1);
+
+  let statsQueried = false;
+  const fakeCollection = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => {
+    if (name === "wallpaper_stats") statsQueried = true;
+    return fakeCollection(name);
+  });
+
+  observed.outsideWrites = 0;
+  const later = new Date(NOW.getTime() + 3 * HOUR_MS);
+  t.mock.timers.setTime(later.getTime());
+  store.set("wallpaper_stats_daily/20260110_C", {wallId: "C", day: "20260110", sets: 5});
+  store.set("wallpaper_stats/C", {views: 500});
+
+  await computeTrending.run({jobName: "t", scheduleTime: later.toISOString()});
+
+  assert.equal(statsQueried, false);
+  assert.equal(observed.outsideWrites, 0);
+  assert.deepEqual(store.get("popular/current"), firstPopular);
+  assert.deepEqual(store.get("trending/current")?.wallIds, ["C", "A"]);
+});
+
+test("computeTrending refreshes popular/current when updatedAt is 23 hours old", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: NOW});
+  const staleAt = admin.firestore.Timestamp.fromMillis(NOW.getTime() - 23 * HOUR_MS);
+  const store = installFakeDb(t, {
+    "popular/current": {wallIds: ["OLD"], updatedAt: staleAt},
+    "wallpaper_stats_daily/20260110_A": {wallId: "A", day: "20260110", sets: 2},
+    "wallpaper_stats/B": {views: 50},
+  });
+
+  await computeTrending.run({jobName: "t", scheduleTime: NOW.toISOString()});
+
+  const popular = store.get("popular/current");
+  assert.deepEqual(popular?.wallIds, ["B"]);
+  assert.deepEqual(popular?.updatedAt, admin.firestore.Timestamp.fromDate(NOW));
+});
+
+test("computeTrending refreshes popular/current when updatedAt is missing or malformed or wallIds is invalid", async (t) => {
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ["missing updatedAt", {wallIds: ["OLD"]}],
+    ["string updatedAt", {wallIds: ["OLD"], updatedAt: NOW.toISOString()}],
+    ["future updatedAt", {wallIds: ["OLD"], updatedAt: admin.firestore.Timestamp.fromMillis(NOW.getTime() + HOUR_MS)}],
+    ["missing wallIds", {updatedAt: admin.firestore.Timestamp.fromDate(NOW)}],
+    ["non-array wallIds", {wallIds: "OLD", updatedAt: admin.firestore.Timestamp.fromDate(NOW)}],
+  ];
+  t.mock.timers.enable({apis: ["Date"], now: NOW});
+  for (const [label, seedDoc] of cases) {
+    await t.test(label, async (st) => {
+      const store = installFakeDb(st, {
+        "popular/current": seedDoc,
+        "wallpaper_stats/B": {views: 50},
+      });
+      await computeTrending.run({jobName: "t", scheduleTime: NOW.toISOString()});
+      const popular = store.get("popular/current");
+      assert.deepEqual(popular?.wallIds, ["B"]);
+      assert.deepEqual(popular?.updatedAt, admin.firestore.Timestamp.fromDate(NOW));
+    });
+  }
 });
 
 test("computeTrending keeps active boosts, newest first, ahead of the scored list", async (t) => {

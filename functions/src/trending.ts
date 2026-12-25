@@ -9,6 +9,7 @@ const DAY_DECAY = 0.8;
 const LIST_SIZE = 100;
 const MAX_BOOSTS = 10;
 const POPULAR_CANDIDATES = 500;
+const POPULAR_MAX_AGE_MS = 23 * 60 * 60 * 1000;
 const MAX_DAILY_DOCS = 50_000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -74,7 +75,8 @@ async function activeBoostIds(tx: admin.firestore.Transaction, nowMs: number): P
 }
 
 /**
- * Every 3 hours: writes `trending/current` (last 7 days, newer days count more) and `popular/current` (all time).
+ * Every 3 hours: writes `trending/current` (last 7 days, newer days count more) and refreshes `popular/current`
+ * (all time) once a day (when missing, malformed or at least 23 hours old).
  * Both hold at most 100 wallpaper ids, the keys of `wallpaper_stats`. The app reads them.
  * Walls with an active boost (up to 10) stay at the front of the trending list.
  */
@@ -88,13 +90,28 @@ export const computeTrending = onSchedule(
     cpu: "gcf_gen1",
   },
   async () => {
-    const days = trendingDays(Date.now());
-    const dailySnap = await db.collection(WALLPAPER_STATS_DAILY).where("day", "in", days).limit(MAX_DAILY_DOCS).get();
+    const nowMs = Date.now();
+    const days = trendingDays(nowMs);
+    const popularRef = db.collection("popular").doc("current");
+    const [dailySnap, popularSnap] = await Promise.all([
+      db.collection(WALLPAPER_STATS_DAILY).where("day", "in", days).limit(MAX_DAILY_DOCS).get(),
+      popularRef.get(),
+    ]);
     if (dailySnap.size >= MAX_DAILY_DOCS) logger.warn("computeTrending: daily docs hit the read cap.", {cap: MAX_DAILY_DOCS});
     const scored = trendingWallIds(dailySnap.docs.map((doc) => doc.data()), days);
 
-    const statsSnap = await db.collection(WALLPAPER_STATS).orderBy("views", "desc").limit(POPULAR_CANDIDATES).get();
-    const popular = popularWallIds(statsSnap.docs.map((doc) => ({id: doc.id, data: doc.data()})));
+    const popularData = popularSnap.exists ? popularSnap.data() : undefined;
+    const popularUpdatedAt = popularData?.updatedAt;
+    const popularAgeMs = popularUpdatedAt instanceof admin.firestore.Timestamp ?
+      nowMs - popularUpdatedAt.toMillis() : NaN;
+    const refreshPopular = !Array.isArray(popularData?.wallIds) ||
+      !Number.isFinite(popularAgeMs) || popularAgeMs < 0 || popularAgeMs >= POPULAR_MAX_AGE_MS;
+
+    let popular: string[] | undefined;
+    if (refreshPopular) {
+      const statsSnap = await db.collection(WALLPAPER_STATS).orderBy("views", "desc").limit(POPULAR_CANDIDATES).get();
+      popular = popularWallIds(statsSnap.docs.map((doc) => ({id: doc.id, data: doc.data()})));
+    }
 
     const updatedAt = admin.firestore.Timestamp.now();
     const trendingRef = db.collection("trending").doc("current");
@@ -106,7 +123,7 @@ export const computeTrending = onSchedule(
       tx.set(trendingRef, {wallIds: ids, updatedAt});
       return ids;
     });
-    await db.collection("popular").doc("current").set({wallIds: popular, updatedAt});
-    logger.info("computeTrending: updated.", {trending: trending.length, popular: popular.length});
+    if (popular !== undefined) await popularRef.set({wallIds: popular, updatedAt});
+    logger.info("computeTrending: updated.", {trending: trending.length, popular: popular?.length ?? null});
   },
 );
