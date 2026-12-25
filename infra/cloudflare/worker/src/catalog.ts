@@ -349,7 +349,7 @@ async function cached(
     }
   }
   try {
-    if (key.startsWith('og/') || key.startsWith('desktop-image/')) {
+    if (key.startsWith('og/')) {
       let inflight = activeOgRenders.get(key);
       if (!inflight) {
         inflight = render().then(withEtag).then((response) => {
@@ -441,7 +441,7 @@ async function render(
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
     case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall);
-    case 'desktop-image': return renderDesktopImage(route.id, route.version, env, checkedWall);
+    case 'desktop-image': return renderDesktopImage(route.id, env, checkedWall);
     default: return renderMissing(404, 'page', env);
   }
 }
@@ -1233,14 +1233,9 @@ async function renderOgImage(
   return (await inflight).clone();
 }
 
-async function renderPreview(
-  id: string, acceptWebp: boolean, env: CatalogEnv, checkedWall?: WebWall,
-): Promise<Response> {
-  const wall = checkedWall ?? await (async () => {
-    const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`, FIRESTORE_TIMEOUT_MS, PREVIEW_WALL_FIELDS);
-    return wallDoc == null ? null : parseWall(wallDoc, env);
-  })();
-  if (wall?.state !== 'live' || !wall.thumb) return new Response('Not found', { status: 404 });
+/** [wall] is the live wall that handleCatalogRequest just checked for this request. */
+async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined): Promise<Response> {
+  if (!wall?.thumb) return new Response('Not found', { status: 404 });
   const response = await fetchRendition(id, wall, 'phone', env, acceptWebp);
   if (!response) return redirect(wall.thumb, 302);
   const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
@@ -1250,14 +1245,8 @@ async function renderPreview(
 }
 
 /** The desktop web rendition, shown in the wall page's desktop mock. Same gate as the phone preview. */
-async function renderDesktopImage(
-  id: string, version: string | null, env: CatalogEnv, checkedWall?: WebWall,
-): Promise<Response> {
-  const wall = checkedWall ?? await (async () => {
-    const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`, FIRESTORE_TIMEOUT_MS, DESKTOP_IMAGE_WALL_FIELDS);
-    return wallDoc == null ? null : parseWall(wallDoc, env);
-  })();
-  if (wall?.state !== 'live' || !wall.thumb || !wall.desktop || version !== wall.desktop.v) {
+async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | undefined): Promise<Response> {
+  if (!wall?.thumb || !wall.desktop) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
   const response = await fetchRendition(id, wall, 'desktop', env);

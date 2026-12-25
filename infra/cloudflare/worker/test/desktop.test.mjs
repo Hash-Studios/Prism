@@ -614,18 +614,18 @@ test('desktop rendition handles new version, origin 500 or timeout, Firestore ou
   assert.equal(await c1.text(), 'JPEGBYTES-desktop');
   assert.equal(await c2.text(), 'JPEGBYTES-desktop');
   assert.equal(h.state.reads.length, 2, 'both concurrent requests run the live check');
-  assert.equal(h.state.previewCalls.length, 1, 'concurrent cold requests share one wallpaperPreview call');
+  assert.equal(h.state.previewCalls.length, 2, 'a request never waits on the download of another request');
 
   h.state.firestoreStatus = 503;
   const fsDown = await h.get(v1Url);
   assert.equal(fsDown.status, 503);
   assert.equal(fsDown.headers.get('cache-control'), 'no-store');
-  assert.equal(h.state.previewCalls.length, 1);
+  assert.equal(h.state.previewCalls.length, 2);
 
   h.state.firestoreStatus = null;
   const recovered = await h.get(v1Url);
   assert.equal(recovered.status, 200);
-  assert.equal(h.state.previewCalls.length, 1, 'cached bytes survive outage and serve after recovery');
+  assert.equal(h.state.previewCalls.length, 2, 'cached bytes survive outage and serve after recovery');
 
   h.state.docs['webWalls/LIVE1'] = liveWall({ desktop: { ...liveWall().desktop, v: NEXT_DESKTOP_V } });
   const staleV1 = await h.get(v1Url);
