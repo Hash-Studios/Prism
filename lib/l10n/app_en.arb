@@ -1170,7 +1170,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} gets premium collections and premium walls until tomorrow. Costs {price} coins.",
+  "accountGiftPassMessage": "{recipientName} gets every premium collection until tomorrow. Walls that creators sell are not included. Costs {price} coins.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1499,9 +1499,13 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "No purchases to restore for this account.",
+  "accountNoPurchasesToRestore": "No purchases for this sign-in. If you bought Pro before, sign in with the account you used then.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
+  },
+  "accountPurchaseOnOtherSignIn": "This purchase belongs to another Prism account. Sign in with the account you bought it with.",
+  "@accountPurchaseOnOtherSignIn": {
+    "description": "Error when the store has the purchase but it belongs to a different Prism account."
   },
   "accountNoResults": "No results",
   "@accountNoResults": {
@@ -7090,9 +7094,75 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Every premium collection and wallpaper",
+  "premiumActiveHeadline": "You have Prism Pro",
+  "@premiumActiveHeadline": {
+    "description": "Headline of the Prism Premium page for a person who already has Pro."
+  },
+  "premiumPlanWeekly": "Weekly plan",
+  "@premiumPlanWeekly": {
+    "description": "Name of the weekly Pro plan."
+  },
+  "premiumPlanMonthly": "Monthly plan",
+  "@premiumPlanMonthly": {
+    "description": "Name of the monthly Pro plan."
+  },
+  "premiumPlanYearly": "Yearly plan",
+  "@premiumPlanYearly": {
+    "description": "Name of the yearly Pro plan."
+  },
+  "premiumPlanLifetime": "Lifetime plan",
+  "@premiumPlanLifetime": {
+    "description": "Name of the Pro plan that is bought once and never ends."
+  },
+  "premiumPlanRenews": "Renews {date}",
+  "@premiumPlanRenews": {
+    "description": "Date on which the Pro plan renews. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumPlanEnds": "Ends {date}. It does not renew.",
+  "@premiumPlanEnds": {
+    "description": "Date on which a Pro plan that does not renew ends. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumBilledByAppStore": "The App Store bills your Pro plan. To change or cancel it, open the App Store on your iPhone or iPad.",
+  "@premiumBilledByAppStore": {
+    "description": "Shown on Android when Pro was bought on an iPhone or iPad."
+  },
+  "premiumBilledByGooglePlay": "Google Play bills your Pro plan. To change or cancel it, open Google Play on your Android phone.",
+  "@premiumBilledByGooglePlay": {
+    "description": "Shown on an iPhone when Pro was bought on Android."
+  },
+  "premiumGuestPlansTitle": "Prism Pro plans",
+  "@premiumGuestPlansTitle": {
+    "description": "Title of the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansMessage": "Pro belongs to your Prism account, so sign in before you buy.",
+  "@premiumGuestPlansMessage": {
+    "description": "Message on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansSignIn": "Sign in to continue",
+  "@premiumGuestPlansSignIn": {
+    "description": "Button on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumTrialPlayRule": "Google Play gives a free trial only to accounts that never had a Prism subscription.",
+  "@premiumTrialPlayRule": {
+    "description": "Android only. Google Play gives the free trial only to accounts that never had a Prism subscription."
+  },
+  "premiumBenefitWalls": "Every premium collection",
   "@premiumBenefitWalls": {
-    "description": "Premium benefit row: premium collections and walls open without coins or a pass."
+    "description": "Premium benefit row: premium collections open without coins or a pass."
+  },
+  "premiumBenefitWallsNote": "Walls that creators sell still cost coins",
+  "@premiumBenefitWallsNote": {
+    "description": "Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins."
   },
   "premiumBenefitFree": "Free downloads and no ads",
   "@premiumBenefitFree": {

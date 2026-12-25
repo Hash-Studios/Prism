@@ -972,7 +972,7 @@ class AppLocalizationsId extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya $priceString koin.';
+    return '$recipientName akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya $priceString koin.';
   }
 
   @override
@@ -1211,7 +1211,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountNoFollowersYet => 'Belum ada pengikut';
 
   @override
-  String get accountNoPurchasesToRestore => 'Tidak ada pembelian untuk dipulihkan di akun ini.';
+  String get accountNoPurchasesToRestore =>
+      'Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.';
 
   @override
   String get accountNoResults => 'Tidak ada hasil';
@@ -8111,7 +8116,56 @@ class AppLocalizationsId extends AppLocalizations {
   String get premiumPageHeadline => 'Seluruh galeri, terbuka';
 
   @override
-  String get premiumBenefitWalls => 'Semua koleksi dan wallpaper premium';
+  String get premiumActiveHeadline => 'Anda punya Prism Pro';
+
+  @override
+  String get premiumPlanWeekly => 'Paket mingguan';
+
+  @override
+  String get premiumPlanMonthly => 'Paket bulanan';
+
+  @override
+  String get premiumPlanYearly => 'Paket tahunan';
+
+  @override
+  String get premiumPlanLifetime => 'Paket seumur hidup';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return 'Diperpanjang $date';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return 'Berakhir $date. Tidak diperpanjang.';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.';
+
+  @override
+  String get premiumGuestPlansTitle => 'Paket Prism Pro';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.';
+
+  @override
+  String get premiumGuestPlansSignIn => 'Masuk untuk melanjutkan';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.';
+
+  @override
+  String get premiumBenefitWalls => 'Semua koleksi premium';
+
+  @override
+  String get premiumBenefitWallsNote => 'Wall yang dijual kreator tetap memerlukan koin';
 
   @override
   String get premiumBenefitFree => 'Unduhan gratis tanpa iklan';

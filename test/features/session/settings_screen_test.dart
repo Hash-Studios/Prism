@@ -455,7 +455,7 @@ void main() {
       final expected = switch (outcome) {
         'confirmed' || 'after_sign_in' => 'Purchases restored.',
         'pending' => 'Purchases restored. Pro can take a minute to unlock.',
-        _ => 'No purchases to restore for this account.',
+        _ => 'No purchases for this sign-in. If you bought Pro before, sign in with the account you used then.',
       };
       expect(restoreCalls, 1);
       expect(messages, <String>['Restoring purchases…', expected]);

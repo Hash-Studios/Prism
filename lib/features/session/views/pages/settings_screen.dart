@@ -19,6 +19,7 @@ import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/purchases/manage_subscription.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/purchases_service.dart';
+import 'package:Prism/core/purchases/restore_message.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -952,7 +953,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       unawaited(analytics.track(const SettingsMaintenanceResultEvent(action: 'restore_purchases', result: 'failure')));
       if (!mounted || !isCurrentAccount()) return;
-      toasts.error(l10n.accountCouldNotRestorePurchases);
+      toasts.error(restoreErrorMessage(l10n, e));
     } finally {
       if (mounted) setState(() => _restoring = false);
     }

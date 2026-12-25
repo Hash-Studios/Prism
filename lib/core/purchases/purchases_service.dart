@@ -10,6 +10,7 @@ import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/active_plan.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:Prism/core/purchases/purchase_analytics.dart';
@@ -110,6 +111,9 @@ class PurchasesService {
 
   /// The free trial in the last CustomerInfo applied for the current user, or null.
   final ValueNotifier<ActiveTrial?> activeTrial = ValueNotifier<ActiveTrial?>(null);
+
+  /// The Pro plan in the last CustomerInfo applied for the current user, or null.
+  final ValueNotifier<ActivePlan?> activePlan = ValueNotifier<ActivePlan?>(null);
 
   /// Keeps the trial reminder and trial analytics in step with each CustomerInfo the app applies.
   final Future<void> Function(CustomerInfo info, {required String userId}) _onCustomerInfo;
@@ -567,6 +571,7 @@ class PurchasesService {
     final bool isPremium = tier.isPaid;
     final String activeEntitlementsKey = _activeEntitlementsKey(info);
     final ActiveTrial? nextTrial = activeTrialFrom(info);
+    final ActivePlan? nextPlan = activePlanFrom(info, tier);
     if (!_matchesSubscriptionIdentity(userId, identityRevision, loggedIn)) {
       return _cachedEntitlementStatus(forceSync);
     }
@@ -610,6 +615,8 @@ class PurchasesService {
         app_state.prismUser.premium == isPremium &&
         app_state.prismUser.subscriptionTier == tier.name &&
         _sameActiveTrial(activeTrial.value, nextTrial)) {
+      // A renewal or a cancellation changes the plan but not the access.
+      activePlan.value = nextPlan;
       return lastApplied.status;
     }
 
@@ -618,6 +625,7 @@ class PurchasesService {
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
     activeTrial.value = nextTrial;
+    activePlan.value = nextPlan;
     if (loggedIn && userId.isNotEmpty) {
       unawaited(
         _onCustomerInfo(info, userId: userId).catchError((Object error, StackTrace stackTrace) {
@@ -707,6 +715,7 @@ class PurchasesService {
 
   Future<void> _clearTrialState({String? keepUserId}) async {
     activeTrial.value = null;
+    activePlan.value = null;
     try {
       await _resetTrialState(keepUserId: keepUserId);
     } catch (error, stackTrace) {

@@ -986,7 +986,7 @@ class AppLocalizationsEs extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName tendrá acceso a las colecciones prémium y a los fondos de pantalla prémium hasta mañana. Cuesta $priceString monedas.';
+    return '$recipientName tendrá acceso a todas las colecciones prémium hasta mañana. No incluye los fondos que venden los creadores. Cuesta $priceString monedas.';
   }
 
   @override
@@ -1225,7 +1225,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountNoFollowersYet => 'Aún no tienes seguidores';
 
   @override
-  String get accountNoPurchasesToRestore => 'No hay compras que restaurar en esta cuenta.';
+  String get accountNoPurchasesToRestore =>
+      'No hay compras con este inicio de sesión. Si ya compraste Pro, inicia sesión con la cuenta que usaste.';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'Esta compra pertenece a otra cuenta de Prism. Inicia sesión con la cuenta con la que compraste.';
 
   @override
   String get accountNoResults => 'No hay resultados';
@@ -8173,7 +8178,56 @@ class AppLocalizationsEs extends AppLocalizations {
   String get premiumPageHeadline => 'Toda la galería, desbloqueada';
 
   @override
-  String get premiumBenefitWalls => 'Todas las colecciones y fondos premium';
+  String get premiumActiveHeadline => 'Tienes Prism Pro';
+
+  @override
+  String get premiumPlanWeekly => 'Plan semanal';
+
+  @override
+  String get premiumPlanMonthly => 'Plan mensual';
+
+  @override
+  String get premiumPlanYearly => 'Plan anual';
+
+  @override
+  String get premiumPlanLifetime => 'Plan de por vida';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return 'Se renueva el $date';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return 'Termina el $date. No se renueva.';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'El App Store cobra tu plan Pro. Para cambiarlo o cancelarlo, abre el App Store en tu iPhone o iPad.';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'Google Play cobra tu plan Pro. Para cambiarlo o cancelarlo, abre Google Play en tu teléfono Android.';
+
+  @override
+  String get premiumGuestPlansTitle => 'Planes de Prism Pro';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro pertenece a tu cuenta de Prism, así que inicia sesión antes de comprar.';
+
+  @override
+  String get premiumGuestPlansSignIn => 'Inicia sesión para continuar';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play solo ofrece la prueba gratis a cuentas que nunca han tenido una suscripción a Prism.';
+
+  @override
+  String get premiumBenefitWalls => 'Todas las colecciones premium';
+
+  @override
+  String get premiumBenefitWallsNote => 'Los fondos que venden los creadores siguen costando monedas';
 
   @override
   String get premiumBenefitFree => 'Descargas gratis y sin anuncios';
