@@ -8,7 +8,9 @@ runs:
       id: fvm
       shell: bash
       run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-    - uses: subosito/flutter-action@v2
+
+    - if: runner.arch == 'X64'
+      uses: subosito/flutter-action@v2
       with:
         flutter-version: ${{ steps.fvm.outputs.version }}
         channel: stable
@@ -18,6 +20,35 @@ runs:
         pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
     # The cache is saved after the job, so this makes it half as big. An Android build downloads
     # the 40 MB of engine tools it needs.
-    - name: Drop unused SDK parts
+    - if: runner.arch == 'X64'
+      name: Drop unused SDK parts
       shell: bash
       run: rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
+
+    # Flutter publishes no archive for Arm Linux, so take the release tag from git.
+    - if: runner.arch == 'ARM64'
+      id: sdk
+      uses: actions/cache@v5
+      with:
+        path: ~/flutter-sdk
+        key: flutter-lite-v1-${{ runner.os }}-arm64-${{ steps.fvm.outputs.version }}
+    - if: runner.arch == 'ARM64'
+      uses: actions/cache@v5
+      with:
+        path: ~/.pub-cache
+        key: pub-arm64-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+    - if: runner.arch == 'ARM64'
+      name: Install Flutter on Arm
+      shell: bash
+      env:
+        VERSION: ${{ steps.fvm.outputs.version }}
+        CACHED: ${{ steps.sdk.outputs.cache-hit }}
+      run: |
+        export PATH="$HOME/flutter-sdk/bin:$PATH"
+        if [ "$CACHED" != true ]; then
+          git clone --quiet --depth 1 --branch "$VERSION" https://github.com/flutter/flutter.git "$HOME/flutter-sdk"
+          flutter precache --linux --no-android --no-ios --no-web
+          rm -rf "$HOME/flutter-sdk/bin/cache/downloads"
+        fi
+        echo "$HOME/flutter-sdk/bin" >> "$GITHUB_PATH"
+        echo "FLUTTER_ROOT=$HOME/flutter-sdk" >> "$GITHUB_ENV"
