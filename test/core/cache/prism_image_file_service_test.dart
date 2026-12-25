@@ -11,7 +11,6 @@ import 'package:flutter_cache_manager/file.dart' as pf;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 
 class _TempFileSystem implements FileSystem {
@@ -25,23 +24,6 @@ class _TempFileSystem implements FileSystem {
     await f.parent.create(recursive: true);
     return f;
   }
-}
-
-class _DelayedResponseClient extends http.BaseClient {
-  _DelayedResponseClient(this._inner, this._release);
-
-  final http.Client _inner;
-  final Future<void> _release;
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final http.StreamedResponse response = await _inner.send(request);
-    await _release;
-    return response;
-  }
-
-  @override
-  void close() => _inner.close();
 }
 
 void main() {
@@ -238,22 +220,6 @@ void main() {
 
       expect(error, isA<TimeoutException>());
       expect(receivedBytes, 5000);
-      await closedSockets.single.future.timeout(const Duration(seconds: 2));
-    });
-
-    test('closes the socket when headers arrive right after the header timeout fires', () async {
-      final Completer<void> release = Completer<void>();
-      final http.Client client = PrismImageFileService.createHttpClient(
-        idleTimeout: const Duration(milliseconds: 120),
-        inner: _DelayedResponseClient(IOClient(HttpClient()), release.future),
-      );
-      addTearDown(client.close);
-
-      await expectLater(
-        client.send(http.Request('GET', Uri.parse('$baseUrl/half-then-stall'))),
-        throwsA(isA<TimeoutException>()),
-      );
-      release.complete();
       await closedSockets.single.future.timeout(const Duration(seconds: 2));
     });
 

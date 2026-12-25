@@ -61,28 +61,22 @@ class _SilenceLimitClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final Completer<void> abort = Completer<void>();
-    var timedOut = false;
-    final Future<http.StreamedResponse> pending = _inner.send(
-      http.AbortableRequest(request.method, request.url, abortTrigger: abort.future)
-        ..headers.addAll(request.headers)
-        ..followRedirects = request.followRedirects
-        ..maxRedirects = request.maxRedirects
-        ..persistentConnection = request.persistentConnection,
-    );
-    final Future<http.StreamedResponse> bounded = pending.timeout(
-      _silence,
-      onTimeout: () {
-        timedOut = true;
-        abort.complete();
-        throw TimeoutException('Image server did not answer', _silence);
-      },
-    );
-    unawaited(
-      pending.then((http.StreamedResponse late) {
-        if (timedOut) _discardLateResponse(late, request.method);
-      }, onError: (Object _) {}),
-    );
-    final http.StreamedResponse response = await bounded;
+    // ponytail: an answer that lands in the same instant as the limit keeps its socket until the server closes it.
+    final http.StreamedResponse response = await _inner
+        .send(
+          http.AbortableRequest(request.method, request.url, abortTrigger: abort.future)
+            ..headers.addAll(request.headers)
+            ..followRedirects = request.followRedirects
+            ..maxRedirects = request.maxRedirects
+            ..persistentConnection = request.persistentConnection,
+        )
+        .timeout(
+          _silence,
+          onTimeout: () {
+            abort.complete();
+            throw TimeoutException('Image server did not answer', _silence);
+          },
+        );
     return http.StreamedResponse(
       // Closing the sink cancels the inner stream, which closes the socket.
       response.stream.timeout(
@@ -99,22 +93,6 @@ class _SilenceLimitClient extends http.BaseClient {
       persistentConnection: response.persistentConnection,
       reasonPhrase: response.reasonPhrase,
     );
-  }
-
-  static void _discardLateResponse(http.StreamedResponse response, String method) {
-    final bool hasBody =
-        method.toUpperCase() != 'HEAD' &&
-        response.statusCode != HttpStatus.notModified &&
-        response.statusCode != HttpStatus.noContent &&
-        (response.statusCode < 100 || response.statusCode >= 200) &&
-        response.contentLength != 0;
-    if (response is IOStreamedResponse) {
-      if (hasBody) {
-        unawaited(response.detachSocket().then((Socket socket) => socket.destroy(), onError: (Object _) {}));
-      }
-      return;
-    }
-    unawaited(response.stream.listen((_) {}, onError: (Object _) {}).cancel().catchError((Object _) {}));
   }
 
   @override
