@@ -36,11 +36,13 @@ PATCH_ARGS ?=
 ALLOW_STORAGE_CHANGES ?=
 ANDROID_JAVA_HOME ?= $(or $(JAVA_HOME),$(shell /usr/libexec/java_home -v 21 2>/dev/null),$(shell [ ! -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ] || printf '%s' '/Applications/Android Studio.app/Contents/jbr/Contents/Home'))
 ifeq ($(OS),Windows_NT)
-  GRADLE_USER_HOME_DIR ?= $(HOME)/.gradle-prism
+  GRADLE_USER_HOME_DIR ?= $(or $(GRADLE_USER_HOME),$(HOME)/.gradle-prism)
 else
-  GRADLE_USER_HOME_DIR ?= $(CURDIR)/.gradle-local
+  # Shared by all worktrees: one copy of the dependencies, and one Gradle daemon instead of one for each worktree.
+  GRADLE_USER_HOME_DIR ?= $(or $(GRADLE_USER_HOME),$(HOME)/.gradle)
 endif
 GRADLE_USER_HOME_DIR_POSIX := $(subst \,/,$(GRADLE_USER_HOME_DIR))
+GRADLE_VERSION = $(shell sed -nE 's/^distributionUrl=.*gradle-([^/]+)-(bin|all)\.zip.*/\1/p' android/gradle/wrapper/gradle-wrapper.properties)
 GRADLE_COMMON_OPTS ?= -Dorg.gradle.vfs.watch=false
 FIREBASE_PROJECT ?= prism-wallpapers
 FIREBASE_ACCOUNT ?=
@@ -373,8 +375,16 @@ deploy-drift: ## Read only: compare master with production and print the deploy 
 
 gradle-reset:
 	@echo "Stopping Gradle daemons and clearing transform cache..."
-	@./android/gradlew --stop >/dev/null 2>&1 || true
-	@rm -rf "$(GRADLE_USER_HOME_DIR_POSIX)/caches/8.14/transforms" "$(GRADLE_USER_HOME_DIR_POSIX)/daemon" "$(GRADLE_USER_HOME_DIR_POSIX)/workers" || true
+	@if [ -n "$(ANDROID_JAVA_HOME)" ]; then \
+		JAVA_HOME="$(ANDROID_JAVA_HOME)" GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)" ./android/gradlew --stop >/dev/null 2>&1 || true; \
+	else \
+		GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)" ./android/gradlew --stop >/dev/null 2>&1 || true; \
+	fi
+	@if [ -z "$(GRADLE_VERSION)" ]; then \
+		echo "Could not parse Gradle version from android/gradle/wrapper/gradle-wrapper.properties" >&2; \
+		exit 1; \
+	fi
+	@rm -rf "$(GRADLE_USER_HOME_DIR_POSIX)/caches/$(GRADLE_VERSION)/transforms" "$(GRADLE_USER_HOME_DIR_POSIX)/daemon" "$(GRADLE_USER_HOME_DIR_POSIX)/workers" || true
 	@echo "Gradle cache reset complete."
 
 size-android: ensure-fvm
