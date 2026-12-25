@@ -211,8 +211,10 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
   @override
   Future<Result<OnboardingUserStatus>> fetchUserCompletionStatus({required String userId}) async {
     try {
-      final (status, follows) = await (
-        _firestoreClient.getById<OnboardingUserStatus>(FirebaseCollections.usersV2, userId, (data, _) {
+      final Future<OnboardingUserStatus?> statusRead = _firestoreClient.getById<OnboardingUserStatus>(
+        FirebaseCollections.usersV2,
+        userId,
+        (data, _) {
           final interests = data['interestCategories'];
           final interestCount = interests is List ? interests.length : 0;
           final onboarding = data['onboardingV2'];
@@ -221,17 +223,22 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
             hasFollows: false,
             completed: onboarding is Map && onboarding['completed'] == true,
           );
-        }, sourceTag: 'onboarding_v2.fetch_user_status'),
-        _firestoreClient.query<String>(
-          FirestoreQuerySpec(
-            collection: FirebaseCollections.profileFollowing(userId),
-            sourceTag: 'onboarding_v2.fetch_user_follows',
-            limit: OnboardingV2Config.minFollows,
-            cachePolicy: FirestoreCachePolicy.memoryFirst,
-          ),
-          (_, docId) => docId,
+        },
+        sourceTag: 'onboarding_v2.fetch_user_status',
+      );
+      final Future<List<String>> followsRead = _firestoreClient.query<String>(
+        FirestoreQuerySpec(
+          collection: FirebaseCollections.profileFollowing(userId),
+          sourceTag: 'onboarding_v2.fetch_user_follows',
+          limit: OnboardingV2Config.minFollows,
+          cachePolicy: FirestoreCachePolicy.memoryFirst,
         ),
-      ).wait;
+        (_, docId) => docId,
+      );
+      // The first failure ends the wait, so a failed read never waits for a slow one.
+      await Future.wait<void>(<Future<void>>[statusRead, followsRead], eagerError: true);
+      final status = await statusRead;
+      final follows = await followsRead;
       final resolved = status ?? const OnboardingUserStatus(hasInterests: false, hasFollows: false);
       return Result.success(
         OnboardingUserStatus(
@@ -241,10 +248,7 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
         ),
       );
     } catch (error) {
-      final Object cause = error is ParallelWaitError<Object?, (AsyncError?, AsyncError?)>
-          ? error.errors.$1?.error ?? error.errors.$2?.error ?? error
-          : error;
-      return Result.error(ServerFailure('Failed to fetch user completion status: $cause'));
+      return Result.error(ServerFailure('Failed to fetch user completion status: $error'));
     }
   }
 

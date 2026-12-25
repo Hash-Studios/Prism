@@ -329,6 +329,16 @@ void main() {
       expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: follows offline');
     });
 
+    test('a failed user doc read does not wait for a slow follows query', () async {
+      final client = _HangingQueryFirestoreClient();
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.fetchUserCompletionStatus(userId: 'u1').timeout(const Duration(seconds: 2));
+
+      expect(client.queryStarted, isTrue);
+      expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: offline');
+    });
+
     test('error in both reads returns the user doc error cleanly', () async {
       final client = _ThrowingFirestoreClient()..queryError = StateError('follows offline');
       final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
@@ -350,6 +360,16 @@ class _ThrowingFirestoreClient extends FakeFirestoreClient {
     required String sourceTag,
     bool preferCacheFirst = false,
   }) => Future<T?>.error(StateError('offline'));
+}
+
+class _HangingQueryFirestoreClient extends _ThrowingFirestoreClient {
+  bool queryStarted = false;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
+    queryStarted = true;
+    return Completer<List<T>>().future;
+  }
 }
 
 class _CountingFirestoreClient extends FakeFirestoreClient {
