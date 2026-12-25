@@ -136,6 +136,8 @@ class HeavyTest(unittest.TestCase):
                 pass
 
     def test_sigint_while_waiting_exits_130_without_traceback(self):
+        # A shell starts background jobs with SIGINT ignored, and child processes inherit that.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         first = self.start(self.HOLD)
         self.wait_for('held')
         second = self.start(self.TOUCH)
