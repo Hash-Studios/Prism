@@ -349,4 +349,18 @@ void main() {
       expect(analytics.events.last, isA<AppSessionEndEvent>());
     });
   });
+
+  test('previousSessionAt is when the user last left, after a cold start and after an idle resume', () {
+    final AnalyticsSessionManager first = createManager()..prepareColdSession(scheduleFallbackEmit: false);
+    expect(first.previousSessionAt, isNull);
+    now = now.add(const Duration(minutes: 5));
+    final DateTime left = now;
+    first.onLifecycleChanged(AppLifecycleState.paused);
+    now = now.add(const Duration(hours: 3));
+
+    final AnalyticsSessionManager cold = createManager()..prepareColdSession(scheduleFallbackEmit: false);
+    expect(cold.previousSessionAt, left);
+    first.onLifecycleChanged(AppLifecycleState.resumed);
+    expect(first.previousSessionAt, left);
+  });
 }

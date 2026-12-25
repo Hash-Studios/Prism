@@ -12973,6 +12973,30 @@ class AppLocalizationsId extends AppLocalizations {
   String get dailyMomentStreakLeft => 'Runtun harian tersedia';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'Peti harian berikutnya dalam $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Wallpaper Hari Ini berikutnya dalam $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wallpaper baru sejak kunjungan terakhir Anda',
+      one: '$count wallpaper baru sejak kunjungan terakhir Anda',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'Lihat wallpaper baru';
+
+  @override
   String get challengeShare => 'Bagikan tantangan';
 
   @override

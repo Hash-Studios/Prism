@@ -13282,6 +13282,31 @@ class AppLocalizationsPt extends AppLocalizations {
   String get dailyMomentStreakLeft => 'Sequência diária disponível';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'Próximo baú diário em $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Próximo papel de parede do dia em $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count papéis de parede novos desde sua última visita',
+      one: '1 papel de parede novo desde sua última visita',
+      zero: '$count papéis de parede novos desde sua última visita',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'Ver papéis de parede novos';
+
+  @override
   String get challengeShare => 'Compartilhar desafio';
 
   @override
@@ -30301,6 +30326,31 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get dailyMomentStreakLeft => 'Sequência diária disponível';
+
+  @override
+  String dailyMomentNextChest(String time) {
+    return 'Próximo baú diário em $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Próximo papel de parede do dia em $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count papéis de parede novos desde sua última visita',
+      one: '1 papel de parede novo desde sua última visita',
+      zero: '$count papéis de parede novos desde sua última visita',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'Ver papéis de parede novos';
 
   @override
   String get challengeShare => 'Compartilhar desafio';

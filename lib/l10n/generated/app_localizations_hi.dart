@@ -13081,6 +13081,31 @@ class AppLocalizationsHi extends AppLocalizations {
   String get dailyMomentStreakLeft => 'रोज़ की स्ट्रीक उपलब्ध है';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'अगला रोज़ का संदूक $time में';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'दिन का अगला वॉलपेपर $time में';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'आपकी पिछली विज़िट के बाद $count नए वॉलपेपर',
+      one: 'आपकी पिछली विज़िट के बाद $count नया वॉलपेपर',
+      zero: 'आपकी पिछली विज़िट के बाद $count नए वॉलपेपर',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'नए वॉलपेपर देखें';
+
+  @override
   String get challengeShare => 'चुनौती साझा करें';
 
   @override

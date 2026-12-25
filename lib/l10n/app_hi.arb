@@ -12716,6 +12716,37 @@
   "@dailyMomentStreakLeft": {
     "description": "Daily moment: StreakLeft."
   },
+  "dailyMomentNextChest": "अगला रोज़ का संदूक {time} में",
+  "@dailyMomentNextChest": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNextWotd": "दिन का अगला वॉलपेपर {time} में",
+  "@dailyMomentNextWotd": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNewWalls": "{count, plural, =0{आपकी पिछली विज़िट के बाद {count} नए वॉलपेपर} one{आपकी पिछली विज़िट के बाद {count} नया वॉलपेपर} other{आपकी पिछली विज़िट के बाद {count} नए वॉलपेपर}}",
+  "@dailyMomentNewWalls": {
+    "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dailyMomentSeeNewWalls": "नए वॉलपेपर देखें",
+  "@dailyMomentSeeNewWalls": {
+    "description": "Button under the new walls count. Opens the Latest tab on Home."
+  },
   "challengeShare": "चुनौती साझा करें",
   "challengeRemove": "चुनौती हटाएँ",
   "challengeContext": "चुनौती · {theme}",

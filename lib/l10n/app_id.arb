@@ -12243,6 +12243,34 @@
   "dailyMomentChestLeft": "Peti harian tersedia",
   "dailyMomentSpinLeft": "Putaran gratis tersedia",
   "dailyMomentStreakLeft": "Runtun harian tersedia",
+  "dailyMomentNextChest": "Peti harian berikutnya dalam {time}",
+  "@dailyMomentNextChest": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNextWotd": "Wallpaper Hari Ini berikutnya dalam {time}",
+  "@dailyMomentNextWotd": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNewWalls": "{count, plural, one{{count} wallpaper baru sejak kunjungan terakhir Anda} other{{count} wallpaper baru sejak kunjungan terakhir Anda}}",
+  "@dailyMomentNewWalls": {
+    "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dailyMomentSeeNewWalls": "Lihat wallpaper baru",
   "challengeShare": "Bagikan tantangan",
   "challengeRemove": "Hapus tantangan",
   "challengeContext": "Tantangan · {theme}",
