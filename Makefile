@@ -141,16 +141,20 @@ format-check: ensure-fvm
 analyze: ensure-fvm env-guard
 	@$(FLUTTER) analyze --no-pub $(ANALYZE_FLAGS)
 
-.PHONY: l10n-gen l10n-check
+.PHONY: l10n-gen l10n-check l10n-gen-check l10n-audit-check
 l10n-gen: get
 	@$(FLUTTER) gen-l10n
 
-l10n-check: ensure-fvm
+l10n-check: l10n-gen-check l10n-audit-check
+	@$(FLUTTER) test --no-pub tool/l10n_audit_test.dart
+
+l10n-gen-check: ensure-fvm
 	@python3 tool/check_l10n.py
 	@$(FLUTTER) gen-l10n
 	@git diff --exit-code -- lib/l10n/generated
+
+l10n-audit-check: ensure-fvm
 	@$(DART) run tool/l10n_audit.dart --check --summary
-	@$(FLUTTER) test --no-pub tool/l10n_audit_test.dart
 
 analytics-gen: ensure-fvm
 	@$(DART) run tool/generate_analytics_schema.dart
@@ -183,7 +187,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.dartgo_test tool.heavy_test tool.check_store_listings_test
+	@MAKEFLAGS= STATIC_EXTRA= python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.dartgo_test tool.heavy_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -472,8 +476,19 @@ duo-check:
 	@node tool/generate_duo_web_copy.mjs --check
 	@node --test tool/generate_duo_reveal.test.mjs tool/generate_duo_web_copy.test.mjs
 
-.PHONY: ci-static test-shard
-ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-test find-unused-ci cloudflare-worker-check
+# These rewrite generated files, so they must finish before a check reads the tree.
+STATIC_WRITERS := get l10n-gen-check analytics-schema-check
+# These only read the tree, so they can run together. A check that writes to the tree belongs above.
+STATIC_READERS := guard-test analyze dart-tool-tests format-check l10n-audit-check env-guard secrets-guard version-guard duo-check no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
+
+.PHONY: ci-static ci-static-parallel ci-static-readers test-shard
+ci-static: $(STATIC_WRITERS) $(STATIC_READERS)
+
+ci-static-readers: $(STATIC_READERS) $(STATIC_EXTRA)
+
+# Hosted CI. Needs GNU make 4 for --output-sync, so macOS keeps ci-static.
+ci-static-parallel: $(STATIC_WRITERS)
+	@$(MAKE) --no-print-directory -j4 --keep-going --output-sync=target ci-static-readers
 
 # Local CI remains complete. Hosted CI runs these three parts in separate jobs.
 # Keep secrets-guard explicit for doppler_guard.sh. Make runs it only once.
@@ -529,9 +544,12 @@ find-unused: ensure-fvm ## Find unreachable files and unused public symbols
 find-unused-html: ensure-fvm ## Find unused code + open HTML visual report
 	@$(DART) tool/find_unused_code.dart --html
 
-.PHONY: find-unused-test
+.PHONY: find-unused-test dart-tool-tests
 find-unused-test: ensure-fvm
 	@$(FLUTTER) test --no-pub tool/find_unused_code_test.dart
+
+dart-tool-tests: ensure-fvm
+	@$(FLUTTER) test --no-pub tool/l10n_audit_test.dart tool/find_unused_code_test.dart
 
 find-unused-ci: ensure-fvm ## Fail if find-unused diverges from allowlist
 	@report=$$(mktemp) && trap 'rm -f "$$report"' EXIT && \
