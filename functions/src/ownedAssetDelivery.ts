@@ -822,6 +822,8 @@ export async function cleanupDeletedOwnedWall(input: {wallId: string; canonicalP
   if (previewObjectId) await new R2Storage().delete("preview", `previews/${previewObjectId}.img`);
 }
 
+const TOMBSTONE_SWEEP_CHUNK_SIZE = 10;
+
 /** Reconciles tombstoned keys after the delete grace period, including a PUT that completed before a crash. */
 export async function sweepR2Tombstones(nowMs = Date.now()): Promise<number> {
   if (!ownedAssetStorageEnabled()) return 0;
@@ -838,45 +840,53 @@ export async function sweepR2Tombstones(nowMs = Date.now()): Promise<number> {
   const rows = await query.get();
   const client = new R2Storage();
   let cleaned = 0;
-  for (const row of rows.docs) {
-    const value = row.data();
-    if (typeof value.cleanupNotBeforeMs === "number" && value.cleanupNotBeforeMs > nowMs) {
-      await stateRef.set({cursorId: row.id}, {merge: true});
-      continue;
-    }
-    const sourceKind = SOURCE_KINDS.includes(value.sourceKind) ? value.sourceKind as SourceKind :
-      value.sourceKind === "github" ? undefined : null;
-    if (sourceKind === null || typeof value.objectId !== "string" || !/^[a-f0-9]{64}$/.test(value.objectId) ||
-      typeof value.uid !== "string" || !validId(value.uid) || typeof value.repo !== "string" ||
-      typeof value.path !== "string" || typeof value.sha !== "string" || !/^[a-f0-9]{40}$/.test(value.sha) ||
-      typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256) ||
-      value.bucket !== r2Env("R2_PRIVATE_BUCKET") ||
-      value.object !== `${objectPrefix(sourceKind)}/${value.objectId}` ||
-      value.objectId !== r2ObjectId({uid: value.uid, repo: value.repo, path: value.path, sha: value.sha,
-        ...(sourceKind ? {sourceKind} : {}),
-        ...(typeof value.uploadId === "string" && value.uploadId !== "imported" ? {uploadId: value.uploadId} : {})}, value.sha256)) {
-      console.warn("Skipping invalid R2 tombstone identity", {registryId: row.id});
-      await stateRef.set({cursorId: row.id}, {merge: true});
-      continue;
-    }
-    const preview = value.previewObjectId;
-    if (preview !== undefined && (preview !== value.objectId || !previewId({repo: value.repo, path: value.path,
-      sha: value.sha, ...(sourceKind ? {sourceKind} : {}),
-      ...(typeof value.uploadId === "string" && value.uploadId !== "imported" ? {uploadId: value.uploadId} : {})}))) {
-      console.warn("Skipping invalid R2 preview tombstone", {registryId: row.id});
-      await stateRef.set({cursorId: row.id}, {merge: true});
-      continue;
-    }
-    await client.delete("private", value.object);
-    if (preview) await client.delete("preview", `previews/${preview}.img`);
-    await db.runTransaction(async (tx) => {
-      const current = await tx.get(row.ref);
-      if (current.data()?.status === "tombstoned" && current.data()?.objectId === value.objectId) {
-        tx.update(row.ref, {lastCleanupAt: admin.firestore.FieldValue.serverTimestamp()});
+  for (let i = 0; i < rows.docs.length; i += TOMBSTONE_SWEEP_CHUNK_SIZE) {
+    const chunk = rows.docs.slice(i, i + TOMBSTONE_SWEEP_CHUNK_SIZE);
+    const results = await Promise.allSettled(chunk.map(async (row) => {
+      const value = row.data();
+      if (typeof value.cleanupNotBeforeMs === "number" && value.cleanupNotBeforeMs > nowMs) return false;
+      const sourceKind = SOURCE_KINDS.includes(value.sourceKind) ? value.sourceKind as SourceKind :
+        value.sourceKind === "github" ? undefined : null;
+      if (sourceKind === null || typeof value.objectId !== "string" || !/^[a-f0-9]{64}$/.test(value.objectId) ||
+        typeof value.uid !== "string" || !validId(value.uid) || typeof value.repo !== "string" ||
+        typeof value.path !== "string" || typeof value.sha !== "string" || !/^[a-f0-9]{40}$/.test(value.sha) ||
+        typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256) ||
+        value.bucket !== r2Env("R2_PRIVATE_BUCKET") ||
+        value.object !== `${objectPrefix(sourceKind)}/${value.objectId}` ||
+        value.objectId !== r2ObjectId({uid: value.uid, repo: value.repo, path: value.path, sha: value.sha,
+          ...(sourceKind ? {sourceKind} : {}),
+          ...(typeof value.uploadId === "string" && value.uploadId !== "imported" ? {uploadId: value.uploadId} : {})}, value.sha256)) {
+        console.warn("Skipping invalid R2 tombstone identity", {registryId: row.id});
+        return false;
       }
-    });
-    await stateRef.set({cursorId: row.id}, {merge: true});
-    cleaned++;
+      const preview = value.previewObjectId;
+      if (preview !== undefined && (preview !== value.objectId || !previewId({repo: value.repo, path: value.path,
+        sha: value.sha, ...(sourceKind ? {sourceKind} : {}),
+        ...(typeof value.uploadId === "string" && value.uploadId !== "imported" ? {uploadId: value.uploadId} : {})}))) {
+        console.warn("Skipping invalid R2 preview tombstone", {registryId: row.id});
+        return false;
+      }
+      await client.delete("private", value.object);
+      if (preview) await client.delete("preview", `previews/${preview}.img`);
+      await db.runTransaction(async (tx) => {
+        const current = await tx.get(row.ref);
+        if (current.data()?.status === "tombstoned" && current.data()?.objectId === value.objectId) {
+          tx.update(row.ref, {lastCleanupAt: admin.firestore.FieldValue.serverTimestamp()});
+        }
+      });
+      return true;
+    }));
+    const firstFailure = results.findIndex((result) => result.status === "rejected");
+    if (firstFailure >= 0) {
+      if (firstFailure > 0) await stateRef.set({cursorId: chunk[firstFailure - 1].id}, {merge: true});
+      throw (results[firstFailure] as PromiseRejectedResult).reason;
+    }
+    for (const result of results) {
+      if (result.status === "fulfilled" && result.value) cleaned++;
+    }
+    if (i + chunk.length < rows.docs.length || rows.size >= 100) {
+      await stateRef.set({cursorId: chunk[chunk.length - 1].id}, {merge: true});
+    }
   }
   if (rows.size < 100) await stateRef.set({cursorId: ""}, {merge: true});
   return cleaned;

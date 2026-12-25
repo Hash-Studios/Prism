@@ -103,3 +103,78 @@ test("a collection takes the cover and time of its newest approved wall when tha
   assert.equal(store.get("collections/c2")?.thumb1, "flat");
   assert.equal(store.get("collections/c3")?.thumb1, "empty");
 });
+
+test("refreshCollectionCovers bounds concurrency to 20 and preserves collection order", async (t) => {
+  const seed: Record<string, Doc> = {};
+  for (let i = 0; i < 28; i++) {
+    const id = `c${String(i).padStart(2, "0")}`;
+    const name = `col_${String(i).padStart(2, "0")}`;
+    seed[`collections/${id}`] = {name, thumb1: "old", lastEditTime: at("2021-01-01T00:00:00Z")};
+    seed[`walls/w${String(i).padStart(2, "0")}`] = {
+      review: true, collections: [name], createdAt: at("2026-10-01T00:00:00Z"), wallpaper_thumb: `t${i}`,
+    };
+  }
+  const observed = {reads: 0, writes: 0, readRounds: 0};
+  installFakeDb(t, seed, observed);
+  const origCollection = db.collection.bind(db);
+  let inFlight = 0;
+  let peakInFlight = 0;
+  t.mock.method(db, "collection", (name: string) => {
+    const col = origCollection(name);
+    if (name !== "walls") return col;
+    const wrap = (q: Record<string, (...args: unknown[]) => unknown>): Record<string, (...args: unknown[]) => unknown> => ({
+      ...q,
+      where: (...args: unknown[]) => wrap(q.where(...args) as Record<string, (...args: unknown[]) => unknown>),
+      orderBy: (...args: unknown[]) => wrap(q.orderBy(...args) as Record<string, (...args: unknown[]) => unknown>),
+      limit: (...args: unknown[]) => wrap(q.limit(...args) as Record<string, (...args: unknown[]) => unknown>),
+      get: async () => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        const delay = inFlight === 1 ? 15 : 2;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        try {
+          return await q.get();
+        } finally {
+          inFlight--;
+        }
+      },
+    });
+    return wrap(col as unknown as Record<string, (...args: unknown[]) => unknown>) as unknown as ReturnType<typeof origCollection>;
+  });
+
+  const changed = await refreshCollectionCovers();
+  assert.equal(changed.length, 28);
+  assert.deepEqual(changed, Array.from({length: 28}, (_, i) => `col_${String(i).padStart(2, "0")}`));
+  assert.ok(peakInFlight >= 2 && peakInFlight <= 20, `expected bounded concurrency 2..20, got ${peakInFlight}`);
+});
+
+test("refreshCollectionCovers returns empty for no collections and throws when a collection is deleted", async (t) => {
+  installFakeDb(t, {});
+  assert.deepEqual(await refreshCollectionCovers(), []);
+  t.mock.restoreAll();
+
+  const store = installFakeDb(t, {
+    "collections/c1": {name: "alpha", thumb1: "old", lastEditTime: at("2021-01-01T00:00:00Z")},
+    "collections/c2": {name: "beta", thumb1: "old", lastEditTime: at("2021-01-01T00:00:00Z")},
+    "walls/w1": {review: true, collections: ["alpha"], createdAt: at("2026-10-01T00:00:00Z"), wallpaper_thumb: "t1"},
+    "walls/w2": {review: true, collections: ["beta"], createdAt: at("2026-10-01T00:00:00Z"), wallpaper_thumb: "t2"},
+  });
+  const origCollection = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => {
+    const col = origCollection(name);
+    if (name !== "walls") return col;
+    const wrap = (q: Record<string, (...args: unknown[]) => unknown>): Record<string, (...args: unknown[]) => unknown> => ({
+      ...q,
+      where: (...args: unknown[]) => wrap(q.where(...args) as Record<string, (...args: unknown[]) => unknown>),
+      orderBy: (...args: unknown[]) => wrap(q.orderBy(...args) as Record<string, (...args: unknown[]) => unknown>),
+      limit: (...args: unknown[]) => wrap(q.limit(...args) as Record<string, (...args: unknown[]) => unknown>),
+      get: async () => {
+        store.delete("collections/c2");
+        return q.get();
+      },
+    });
+    return wrap(col as unknown as Record<string, (...args: unknown[]) => unknown>) as unknown as ReturnType<typeof origCollection>;
+  });
+
+  await assert.rejects(refreshCollectionCovers(), (err: {code?: number}) => err.code === 5);
+});

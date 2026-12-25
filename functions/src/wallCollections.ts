@@ -55,31 +55,39 @@ export async function fileWallInCollection(ref: admin.firestore.DocumentReferenc
   }
 }
 
+const COVER_REFRESH_CONCURRENCY = 20;
+
 /**
  * Gives each collection the cover and sort time of its newest approved wall when that wall is newer than the last
  * edit. A collection with no newer wall keeps its cover. Returns the names of the collections it changed.
  */
 export async function refreshCollectionCovers(): Promise<string[]> {
   const changed: string[] = [];
-  for (const doc of (await db.collection("collections").get()).docs) {
-    const name = str(doc.data()?.name).toLowerCase();
-    if (!name) continue;
-    const [newest] = (await db.collection("walls")
-      .where("collections", "array-contains", name)
-      .where("review", "==", true)
-      .orderBy("createdAt", "desc")
-      .limit(1)
-      .get()).docs;
-    const wall = newest?.data();
-    const createdAt = wall?.createdAt;
-    const thumb = str(wall?.wallpaper_thumb);
-    const lastEditTime = doc.data()?.lastEditTime;
-    if (!(createdAt instanceof admin.firestore.Timestamp) || !thumb ||
-      (lastEditTime instanceof admin.firestore.Timestamp && lastEditTime.toMillis() >= createdAt.toMillis())) {
-      continue;
+  const docs = (await db.collection("collections").get()).docs;
+  for (let i = 0; i < docs.length; i += COVER_REFRESH_CONCURRENCY) {
+    const names = await Promise.all(docs.slice(i, i + COVER_REFRESH_CONCURRENCY).map(async (doc) => {
+      const name = str(doc.data()?.name).toLowerCase();
+      if (!name) return null;
+      const [newest] = (await db.collection("walls")
+        .where("collections", "array-contains", name)
+        .where("review", "==", true)
+        .orderBy("createdAt", "desc")
+        .limit(1)
+        .get()).docs;
+      const wall = newest?.data();
+      const createdAt = wall?.createdAt;
+      const thumb = str(wall?.wallpaper_thumb);
+      const lastEditTime = doc.data()?.lastEditTime;
+      if (!(createdAt instanceof admin.firestore.Timestamp) || !thumb ||
+        (lastEditTime instanceof admin.firestore.Timestamp && lastEditTime.toMillis() >= createdAt.toMillis())) {
+        return null;
+      }
+      await doc.ref.update({thumb1: thumb, lastEditTime: createdAt});
+      return name;
+    }));
+    for (const name of names) {
+      if (name !== null) changed.push(name);
     }
-    await doc.ref.update({thumb1: thumb, lastEditTime: createdAt});
-    changed.push(name);
   }
   return changed;
 }
@@ -93,9 +101,8 @@ export const refreshCollections = onSchedule(
     cpu: "gcf_gen1",
   },
   async () => {
-    const changed = await refreshCollectionCovers();
+    const [changed, moods] = await Promise.all([refreshCollectionCovers(), refreshMoods()]);
     logger.info("refreshCollections: covers refreshed.", {changed});
-    const moods = await refreshMoods();
     logger.info("refreshCollections: moods written.", {moods});
   },
 );
