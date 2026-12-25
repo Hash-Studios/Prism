@@ -329,11 +329,17 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
       );
     }
     if (!LowDataMode.enabled.value && index + 1 < _cards.length) {
-      for (final String url in wrappedCardImages(_cards[index + 1])) {
+      final List<String> nextUrls = wrappedCardImages(_cards[index + 1]);
+      final int cache = (MediaQuery.sizeOf(context).height * MediaQuery.devicePixelRatioOf(context)).round();
+      final int decodeHeight = nextUrls.length > 1 ? cache ~/ 2 : cache;
+      for (final String url in nextUrls) {
         if (url.isNotEmpty) {
           unawaited(
             precacheImage(
-              CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+              ResizeImage(
+                CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+                height: decodeHeight,
+              ),
               context,
               onError: (_, _) {},
             ),

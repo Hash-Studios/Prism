@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/widgets/cover_image.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -446,7 +447,15 @@ class _ScreenshotCard extends StatelessWidget {
                             color: cs.surfaceContainer,
                             child: Icon(Icons.add_photo_alternate_outlined, color: cs.onSurfaceVariant),
                           )
-                        : Image.memory(bytes, key: const Key('report_problem_screenshot'), fit: BoxFit.cover),
+                        : Image(
+                            image: CoverImage(
+                              MemoryImage(bytes),
+                              width: (72 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                              height: (144 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                            ),
+                            key: const Key('report_problem_screenshot'),
+                            fit: BoxFit.cover,
+                          ),
                   ),
                 ),
               ),

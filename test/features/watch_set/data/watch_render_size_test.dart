@@ -260,4 +260,61 @@ void main() {
       }
     });
   });
+
+  group('watchDecodeTarget', () {
+    test('downscales a full 48 MP smart crop to watch resolution while covering both orientations', () {
+      final CropSpec crop = smartWatchCrop(sourceWidth: 6000, sourceHeight: 8000, format: WatchFormat.apple46);
+      final target = watchDecodeTarget(storedWidth: 6000, storedHeight: 8000, crop: crop, format: WatchFormat.apple46);
+      expect(target, isNotNull);
+      expect(target!.width ?? 0, lessThan(1000));
+      final double scale = target.width != null ? target.width! / 6000 : target.height! / 8000;
+      final CropSpec scaled = crop.scaledTo(sourceWidth: (6000 * scale).round(), sourceHeight: (8000 * scale).round());
+      expect(scaled.outputWidth, greaterThanOrEqualTo(WatchFormat.apple46.width));
+      expect(scaled.outputHeight, greaterThanOrEqualTo(WatchFormat.apple46.height));
+    });
+
+    test('keeps at least one source pixel per output pixel for a tight crop', () {
+      final CropSpec tight = smartWatchCrop(
+        sourceWidth: 6000,
+        sourceHeight: 8000,
+        format: WatchFormat.apple46,
+      ).scaled(0.15);
+      final target = watchDecodeTarget(storedWidth: 6000, storedHeight: 8000, crop: tight, format: WatchFormat.apple46);
+      expect(target, isNotNull);
+      final double scale = target!.width != null ? target.width! / 6000 : target.height! / 8000;
+      final CropSpec scaled = tight.scaledTo(sourceWidth: (6000 * scale).round(), sourceHeight: (8000 * scale).round());
+      expect(scaled.outputWidth, greaterThanOrEqualTo(WatchFormat.apple46.width));
+      expect(scaled.outputHeight, greaterThanOrEqualTo(WatchFormat.apple46.height));
+      expect(scaled.outputWidth, greaterThan(410));
+      expect(target.width ?? (6000 * scale).round(), greaterThan(2500));
+    });
+
+    test('keeps enough height for a very wide panorama without decoding at full size', () {
+      final CropSpec pano = smartWatchCrop(sourceWidth: 8000, sourceHeight: 800, format: WatchFormat.apple46);
+      final target = watchDecodeTarget(storedWidth: 8000, storedHeight: 800, crop: pano, format: WatchFormat.apple46);
+      expect(target, isNotNull);
+      expect(target!.width ?? 8000, lessThan(8000));
+      final double scale = target.width != null ? target.width! / 8000 : target.height! / 800;
+      expect((800 * scale).round(), greaterThanOrEqualTo(WatchFormat.apple46.height));
+    });
+
+    test('handles an EXIF 90-degree rotated source by matching the crop orientation', () {
+      final CropSpec portraitCrop = smartWatchCrop(sourceWidth: 3024, sourceHeight: 4032, format: WatchFormat.apple46);
+      final target = watchDecodeTarget(
+        storedWidth: 4032,
+        storedHeight: 3024,
+        crop: portraitCrop,
+        format: WatchFormat.apple46,
+      );
+      expect(target, isNotNull);
+      final double scale = target!.width != null ? target.width! / 4032 : target.height! / 3024;
+      expect((3024 * scale).round(), greaterThanOrEqualTo(WatchFormat.apple46.width));
+      expect((4032 * scale).round(), greaterThanOrEqualTo(WatchFormat.apple46.height));
+    });
+
+    test('never upscales images smaller than the watch format', () {
+      final CropSpec small = smartWatchCrop(sourceWidth: 200, sourceHeight: 300, format: WatchFormat.apple46);
+      expect(watchDecodeTarget(storedWidth: 200, storedHeight: 300, crop: small, format: WatchFormat.apple46), isNull);
+    });
+  });
 }

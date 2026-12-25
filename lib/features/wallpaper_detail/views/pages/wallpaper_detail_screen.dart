@@ -45,6 +45,7 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/animated/shake_once.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
+import 'package:Prism/core/widgets/cover_image.dart';
 import 'package:Prism/core/widgets/depth_tag.dart';
 import 'package:Prism/core/widgets/gesture_hint.dart';
 import 'package:Prism/core/widgets/live_wall_video.dart';
@@ -3078,6 +3079,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final placeholder = color ?? cs.onSurface.withValues(alpha: 0.08);
     final hint = color == null ? null : context.l10n.wallpaperCopyAccentHexHint;
     final BlendMode? blendMode = color == null ? null : BlendMode.hue;
+    final int swatchDecodeSide = (_swatchTarget * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Semantics(
       button: onTap != null,
       selected: isSelected,
@@ -3104,8 +3106,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             ),
             child: ClipOval(
               child: localFile != null
-                  ? Image.file(
-                      localFile,
+                  ? Image(
+                      image: CoverImage(FileImage(localFile), width: swatchDecodeSide, height: swatchDecodeSide),
                       fit: BoxFit.cover,
                       color: color,
                       colorBlendMode: blendMode,

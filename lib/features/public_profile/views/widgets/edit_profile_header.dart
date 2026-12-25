@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/widgets/cover_image.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/public_profile/views/widgets/profile_cover.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -110,11 +111,21 @@ class EditProfileHeader extends StatelessWidget {
                       decoration: BoxDecoration(color: cs.surface, shape: BoxShape.circle),
                       child: avatarFile != null
                           ? ClipOval(
-                              child: Image.file(
-                                avatarFile!,
-                                width: _avatarSize,
-                                height: _avatarSize,
-                                fit: BoxFit.cover,
+                              child: Builder(
+                                builder: (context) {
+                                  final int avatarDecode = (_avatarSize * MediaQuery.devicePixelRatioOf(context))
+                                      .ceil();
+                                  return Image(
+                                    image: CoverImage(
+                                      FileImage(avatarFile!),
+                                      width: avatarDecode,
+                                      height: avatarDecode,
+                                    ),
+                                    width: _avatarSize,
+                                    height: _avatarSize,
+                                    fit: BoxFit.cover,
+                                  );
+                                },
                               ),
                             )
                           : PrismAvatar(url: avatarUrl, name: name, size: _avatarSize),
