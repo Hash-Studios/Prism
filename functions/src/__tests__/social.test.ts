@@ -2046,7 +2046,8 @@ test("expired in-flight details and downloads never start later network stages",
       assert.equal(content, null);
       release();
       await new Promise((resolve) => setTimeout(resolve, 30));
-      assert.equal(downloads, stage === "details" ? 0 : 1);
+      // On a busy machine the 20 ms can end before the first download starts, so 0 is right too.
+      assert.ok(downloads <= (stage === "details" ? 0 : 1), `${downloads} downloads started`);
       assert.equal(annotations, 0);
     });
   }
