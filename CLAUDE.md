@@ -2,7 +2,7 @@
 
 Flutter wallpaper app for Android and iOS in `lib/`, Firebase Cloud Functions in `functions/`, Next.js site in `web/`.
 
-The checks hold the rules. `make ci` is the full local gate, and the Makefile lists every command. Run Flutter through `fvm`. For functions: `cd functions && npm ci && npm test`.
+The checks hold the rules. `make ci` is the full local gate, and the Makefile lists every command. Run Flutter through `fvm`. For tests, `fvm exec sh tool/dartgo.sh test <files>` is a faster `flutter test`. For functions: `cd functions && npm ci && npm test`.
 
 What no check can catch:
 
