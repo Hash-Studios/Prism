@@ -115,9 +115,13 @@ class CiWorkflowTest(unittest.TestCase):
             expected_if = "startsWith(matrix.part, 'tests ')" if part.startswith('tests ') else f"matrix.part == '{part}'"
             self.assertTrue(any(step['if'] == expected_if for step in gated),
                             f'matrix part {part!r} runs no gated steps')
-        commands = '\n'.join(step['run'] for step in gated if 'run' in step)
-        for command in ('--test-shard="${PART#tests }" lib/__tests__/*.test.js', 'npm run lint', 'emulators:exec'):
-            self.assertIn(command, commands)
+        for command, expected_if in (
+            ('--test-shard="${PART#tests }" lib/__tests__/*.test.js', "startsWith(matrix.part, 'tests ')"),
+            ('npm run lint', "matrix.part == 'lint and emulator'"),
+            ('emulators:exec', "matrix.part == 'lint and emulator'"),
+        ):
+            self.assertEqual([step.get('if') for step in steps if command in step.get('run', '')],
+                             [expected_if], command)
         self.assertIn('functions', self.jobs['ci']['needs'])
         self.assertIn('needs.functions.result', self.jobs['ci']['steps'][0]['env']['RESULTS'])
 
@@ -126,6 +130,7 @@ class CiWorkflowTest(unittest.TestCase):
             self.skipTest('node is not installed')
         job = self.jobs['functions']
         test_step = next(step for step in job['steps'] if step.get('name') == 'Test')
+        self.assertEqual(test_step['env']['PART'], '${{ matrix.part }}')
         shard_parts = [part for part in job['strategy']['matrix']['part'] if part.startswith('tests ')]
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
