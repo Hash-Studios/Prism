@@ -591,7 +591,7 @@ test("a duplicate wall id or an old thumbnail is refused for a desktop variant b
   assert.equal(head.mock.callCount(), 0);
 });
 
-test("verifyStoredUpload checks the registry, then the stored object and its size, then the bytes", async (t) => {
+test("verifyStoredUpload checks the registry and stored object together, prefers registry errors, then checks bytes", async (t) => {
   const {store, original, head, get, setOriginalHead, setSourceBytes} = await setup(t);
   const size = 4096;
   setOriginalHead({size});
@@ -605,8 +605,39 @@ test("verifyStoredUpload checks the registry, then the stored object and its siz
   assert.equal(get.mock.callCount(), 0);
   head.mock.resetCalls();
   store.delete(`r2ObjectRegistry/${original.objectId}`);
-  await assert.rejects(verifyStoredUpload(original), {message: "Retained upload registry mismatch"});
-  assert.equal(head.mock.callCount(), 0);
+  await assert.rejects(verifyStoredUpload(original, undefined, true), {message: "Retained upload registry mismatch"});
+  assert.equal(head.mock.callCount(), 1);
+  assert.equal(get.mock.callCount(), 0);
+
+  let releaseRegistry!: () => void;
+  const registryGate = new Promise<void>((resolve) => {
+    releaseRegistry = resolve;
+  });
+  const origCollection = db.collection.bind(db);
+  const regMock = t.mock.method(db, "collection", (name: string) => {
+    const col = origCollection(name);
+    if (name !== "r2ObjectRegistry") return col;
+    return {
+      ...col,
+      doc: (id: string) => {
+        const docRef = col.doc(id);
+        return {
+          ...docRef,
+          get: async () => {
+            await registryGate;
+            throw new Error("registry boom");
+          },
+        };
+      },
+    };
+  });
+  head.mock.mockImplementationOnce(async () => {
+    releaseRegistry();
+    throw new Error("head boom");
+  });
+  await assert.rejects(verifyStoredUpload(original, undefined, true), {message: "registry boom"});
+  assert.equal(get.mock.callCount(), 0);
+  regMock.mock.restore();
 });
 
 async function request(thumb: string, headers: Record<string, string> = {}) {
