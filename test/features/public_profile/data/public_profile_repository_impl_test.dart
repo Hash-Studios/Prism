@@ -1355,6 +1355,22 @@ void main() {
       expect(await snapshots.readAll(), isEmpty);
     });
 
+    test('a page is not saved when the page before it was not saved', () async {
+      client.onQuery = (_) => wallRows('first');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      client.onQuery = (_) => <FakeDocRow>[
+        for (final row in wallRows('second')) (id: row.id, data: <String, dynamic>{...row.data, 'desc': 'x' * 100000}),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      client.onQuery = (_) => wallRows('third');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      await repo.flushPendingSnapshotWrites();
+
+      final offline = PublicProfileRepositoryImpl(_WatchingClient()..queryError = StateError('offline'), blocks);
+      final restored = await offline.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(restored.data!.items.map((w) => w.id), List<String>.generate(12, (i) => 'first-$i'));
+    });
+
     test('the saved list stops growing after 120 walls and still has more', () async {
       for (int page = 0; page < 12; page++) {
         client.onQuery = (_) => wallRows('p$page');

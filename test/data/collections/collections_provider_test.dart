@@ -401,6 +401,19 @@ void main() {
       expect(await savedIds(), <String>['late']);
     });
 
+    test('is saved when the newer walls were too large to save', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      final cache = getIt<FeedCacheLocalDataSource>();
+      await getIt.unregister<FeedCacheLocalDataSource>();
+      getIt.registerSingleton<FeedCacheLocalDataSource>(_ThrowingFeedCache());
+      await refreshCollectionWithName();
+      await getIt.unregister<FeedCacheLocalDataSource>();
+      getIt.registerSingleton<FeedCacheLocalDataSource>(cache);
+      await answer(slow, 'late');
+
+      expect(await savedIds(), <String>['late']);
+    });
+
     test('does not replace the longer list that a next page saved', () async {
       final slow = await loadSlowly(() => getCollectionWithName('a'));
       firestore.onQuery = (_) => <FakeDocRow>[(id: 'next', data: _wall('next'))];

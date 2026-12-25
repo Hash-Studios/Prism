@@ -282,23 +282,30 @@ Future<void> _writeCollectionWalls(
 }) async {
   final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
   if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
+  final int? savedBefore = _savedLoadByCollection[name];
   _savedLoadByCollection[name] = generation;
   final Map<String, Map<String, dynamic>> unique = <String, Map<String, dynamic>>{
     for (final Map<String, dynamic> wall in items)
       (wall['id']?.toString().trim().isNotEmpty == true ? wall['id'].toString() : wall['wallpaper_url'].toString()):
           wall,
   };
-  await _feedCacheLocal.write(
-    source: 'collections',
-    scope: 'walls.$name',
-    ttlHours: 24,
-    payload: toJsonMap(
-      OfflineSnapshotCodec.encodeCollectionWalls(
-        items: unique.values.toList(growable: false),
-        lastDocId: lastDocId,
-        hasMore: hasMore,
-        preserveLastItemsCount: preserveLastItemsCount,
+  try {
+    await _feedCacheLocal.write(
+      source: 'collections',
+      scope: 'walls.$name',
+      ttlHours: 24,
+      payload: toJsonMap(
+        OfflineSnapshotCodec.encodeCollectionWalls(
+          items: unique.values.toList(growable: false),
+          lastDocId: lastDocId,
+          hasMore: hasMore,
+          preserveLastItemsCount: preserveLastItemsCount,
+        ),
       ),
-    ),
-  );
+    );
+  } catch (_) {
+    // Nothing was saved, so an older late answer may still be saved.
+    if (_savedLoadByCollection[name] == generation) _savedLoadByCollection[name] = savedBefore ?? 0;
+    rethrow;
+  }
 }

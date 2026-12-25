@@ -640,6 +640,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     final int generation = (_wallGenerationByUid[cursorKey] ?? 0) + (refresh ? 1 : 0);
     _wallGenerationByUid[cursorKey] = generation;
     if (refresh) _wallCursorByUid.remove(cursorKey);
+    final String? startAfterDocId = _wallCursorByUid[cursorKey];
     bool isCurrent() =>
         _snapshotOwner == owner &&
         CoinsService.instance.economySession == session &&
@@ -690,7 +691,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
             ],
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
             limit: _wallPageSize,
-            startAfterDocId: refresh ? null : _wallCursorByUid[cursorKey],
+            startAfterDocId: startAfterDocId,
             cachePolicy: refresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
             dedupeWindowMs: refresh ? 0 : _profileReadDedupeMs,
           ),
@@ -731,6 +732,12 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
             } catch (_) {}
             // Without the pages before it, a later page must not become the start of the saved list.
             if (previous.isEmpty || previous.length >= _maxSavedWalls) return;
+            // When the page before this one was not saved, this page would leave a gap. Old copies can lack the ids.
+            if (startAfterDocId != null &&
+                previous.last.documentId != null &&
+                !previous.any((wall) => wall.documentId == startAfterDocId)) {
+              return;
+            }
           }
           if (!isCurrent()) return;
           final Map<String, PublicProfileSnapshotWall> uniqueRows = <String, PublicProfileSnapshotWall>{
