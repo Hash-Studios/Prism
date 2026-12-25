@@ -314,6 +314,14 @@ void main() {
       expect(await store.latestBatchForOwner('maker'), isEmpty);
     });
 
+    test('does not hide an older batch while the delete still fails', () async {
+      final String older = UploadDraftStore.idForBatch(0, 0);
+      final File photo = File('${root.path}/older.jpg')..writeAsBytesSync(<int>[6, 7]);
+      await store.save(owner: 'maker', draftId: older, selectedFile: photo, metadata: const SubmissionMetadata());
+
+      expect((await store.latestBatchForOwner('maker')).map((UploadDraft draft) => draft.draftId), <String>[older]);
+    });
+
     test('takes it along at the next read', () async {
       records.undeletable = null;
 

@@ -127,7 +127,8 @@ class UploadDraftStore {
           if (record case {
             'owner': final String recordOwner,
             'draftId': final String id,
-          } when recordOwner == owner && id.startsWith(_batchPrefix))
+            'file': final String file,
+          } when recordOwner == owner && id.startsWith(_batchPrefix) && await _isUsable(await _fileFor(file)))
             id,
       ]..sort();
     });
