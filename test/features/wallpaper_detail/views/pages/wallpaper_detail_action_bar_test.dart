@@ -7,6 +7,7 @@ import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -16,7 +17,9 @@ import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/view_stats/view_stats_repository.dart';
+import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wall_ai_source.dart';
+import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -26,12 +29,16 @@ import 'package:Prism/core/widgets/menu_button/edit_button.dart';
 import 'package:Prism/core/widgets/menu_button/fav_wallpaper_button.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/menu_button/share_button.dart';
+import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
+import 'package:Prism/features/creator_walls/views/widgets/creator_wall_unlock_button.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
+import 'package:Prism/features/live_wallpaper/domain/entities/live_capabilities.dart';
+import 'package:Prism/features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wall_remix/biz/remix_credit_cubit.dart';
 import 'package:Prism/features/wall_remix/biz/remixes_cubit.dart';
@@ -46,6 +53,8 @@ import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart'
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/make_it_live_button.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
 import 'package:Prism/features/watch_set/views/watch_set_row.dart';
@@ -53,6 +62,7 @@ import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -61,6 +71,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../../features/live_wallpaper/fake_live_wallpaper_repository.dart';
 import '../../../../support/coins_test_backend.dart';
 import '../../../../support/favourite_test_scope.dart';
 import '../../../../support/in_memory_local_store.dart';
@@ -103,6 +114,24 @@ class _MockWallpaperDetailBloc extends MockBloc<WallpaperDetailEvent, WallpaperD
 class _MockImageCacheManager extends Mock implements BaseCacheManager {}
 
 class _MockUserBlockRepository extends Mock implements UserBlockRepository {}
+
+class _TestConnectivity extends Fake implements ConnectivityService {
+  _TestConnectivity(this.online);
+
+  final bool online;
+
+  @override
+  Future<bool> hasConnection() async => online;
+}
+
+class _PendingLiveRepository extends FakeLiveWallpaperRepository {
+  _PendingLiveRepository(this._future);
+
+  final Future<LiveCapabilities> _future;
+
+  @override
+  Future<LiveCapabilities> getCapabilities() => _future;
+}
 
 class _RemixScreenRepository implements WallRemixRepository {
   _RemixScreenRepository(this.userBlockRepository, this.original, this.remixes);
@@ -206,6 +235,32 @@ const FeedItemEntity _pricedWall = FeedItemEntity.prism(
     ),
     firestoreDocumentId: 'doc-1',
     creatorPrice: 40,
+  ),
+);
+
+const FeedItemEntity _streakWall = FeedItemEntity.prism(
+  id: 'prism-1',
+  wallpaper: PrismWallpaper(
+    core: WallpaperCore(
+      id: 'prism-1',
+      source: WallpaperSource.prism,
+      fullUrl: '',
+      thumbnailUrl: 'https://img.test/thumb.jpg',
+    ),
+    isStreakExclusive: true,
+  ),
+);
+
+const FeedItemEntity _liveWall = FeedItemEntity.prism(
+  id: 'prism-1',
+  wallpaper: PrismWallpaper(
+    core: WallpaperCore(
+      id: 'prism-1',
+      source: WallpaperSource.prism,
+      fullUrl: '',
+      thumbnailUrl: 'https://img.test/thumb.jpg',
+    ),
+    live: WallLive(videoUrl: 'https://img.test/live.mp4', verified: true),
   ),
 );
 
@@ -630,10 +685,424 @@ void main() {
       ),
     );
 
-    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Save to Photos'), findsOneWidget);
     expect(find.byType(SetWallpaperButton), findsNothing);
     expect(find.byType(DownloadButton), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a streak-only wall says so and offers nothing that would fail', (tester) async {
+      await pumpDetail(
+        tester,
+        const WallpaperDetailLoaded(
+          recommendations: RecommendationState.exhausted(),
+          entity: _streakWall,
+          paletteLoading: false,
+        ),
+      );
+
+      expect(find.text("Streak exclusive. You can't save or set this one."), findsOneWidget);
+      expect(find.byType(SetWallpaperButton, skipOffstage: false), findsNothing);
+      expect(find.byType(DownloadButton, skipOffstage: false), findsNothing);
+      expect(find.byType(EditButton, skipOffstage: false), findsNothing);
+      expect(find.byType(WatchSetRow, skipOffstage: false), findsNothing);
+      expect(find.byType(MakeItLiveChip, skipOffstage: false), findsNothing);
+      expect(find.byType(MakeItLiveButton, skipOffstage: false), findsNothing);
+      expect(find.widgetWithText(PrismButton, 'Set', skipOffstage: false), findsNothing);
+      expect(find.byType(FavouriteWallpaperButton), findsOneWidget);
+      expect(find.byType(ShareButton), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  for (final bool onPhone in <bool>[true, false]) {
+    testWidgets(
+      'a streak-only wall whose saved original is ${onPhone ? 'on the phone keeps' : 'deleted loses'} Set and Download',
+      (tester) async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = 'test-user'
+          ..loggedIn = true;
+        addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+        final String saved = offlineAssets.createImageSync('prism-1.jpg').path;
+        if (!onPhone) File(saved).deleteSync();
+        const BasicMessageChannel<Object?> downloads = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.Prism.PrismMediaHostApi.listDownloads',
+          PrismMediaHostApi.pigeonChannelCodec,
+        );
+        tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+          downloads,
+          (_) async => <Object?>[
+            DownloadItemsResult(success: true, items: <String>[saved]),
+          ],
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloads, null));
+        await downloaded.remember(
+          link: 'prism-1.jpg',
+          id: 'prism-1',
+          source: WallpaperSource.prism,
+          ownerId: 'test-user',
+        );
+        await pumpDetail(
+          tester,
+          const WallpaperDetailLoaded(
+            recommendations: RecommendationState.exhausted(),
+            entity: _streakWall,
+            paletteLoading: false,
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(SetWallpaperButton), onPhone ? findsOneWidget : findsNothing);
+        expect(find.byType(DownloadButton), onPhone ? findsOneWidget : findsNothing);
+        expect(find.text("Streak exclusive. You can't save or set this one."), onPhone ? findsNothing : findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets('the row under a remixable wall does not jump on a 320 wide Android screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final _MockUserBlockRepository blocks = _MockUserBlockRepository();
+    when(() => blocks.watchBlockedCreators()).thenAnswer((_) => const Stream<BlockedCreators>.empty());
+    when(() => blocks.loadBlockedCreators()).thenAnswer((_) async => KnownBlockedCreators(const <String>{}));
+    when(() => blocks.blockedCreators).thenAnswer((_) => KnownBlockedCreators(const <String>{}));
+    const PrismWallpaper wall = PrismWallpaper(
+      core: WallpaperCore(
+        id: 'ai-wall',
+        source: WallpaperSource.prism,
+        fullUrl: 'https://img.test/full.jpg',
+        thumbnailUrl: 'https://img.test/thumb.jpg',
+        authorName: 'Ana',
+        authorUid: 'creator-uid',
+      ),
+      review: true,
+      firestoreDocumentId: 'ai-wall-doc',
+      aiSource: WallAiSource(prompt: 'a koi pond'),
+    );
+    const FeedItemEntity entity = FeedItemEntity.prism(id: 'ai-wall', wallpaper: wall);
+    getIt.registerSingleton<WallRemixRepository>(_RemixScreenRepository(blocks, wall, const <PrismWallpaper>[]));
+    getIt.registerFactory<RemixesCubit>(() => RemixesCubit(getIt<WallRemixRepository>()));
+    getIt.registerFactory<RemixCreditCubit>(() => RemixCreditCubit(getIt<WallRemixRepository>()));
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>();
+    addTearDown(states.close);
+    final _MockWallpaperDetailBloc bloc = _MockWallpaperDetailBloc();
+    whenListen(bloc, states.stream, initialState: const WallpaperDetailLoading());
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: entity),
+        ),
+      ),
+    );
+    await tester.pump();
+    final double nameTop = tester.getRect(find.text('Ana')).top;
+
+    states.add(
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: entity,
+        paletteLoading: false,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(RemixActionButton), findsOneWidget);
+    expect(tester.getRect(find.text('Ana')).top, nameTop);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a streak-only wall re-checks its saved original after the index clears and remembers again', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'test-user'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final String saved = offlineAssets.createImageSync('prism-1.jpg').path;
+    const BasicMessageChannel<Object?> downloads = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.Prism.PrismMediaHostApi.listDownloads',
+      PrismMediaHostApi.pigeonChannelCodec,
+    );
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      downloads,
+      (_) async => <Object?>[
+        DownloadItemsResult(success: true, items: <String>[saved]),
+      ],
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloads, null));
+    await downloaded.remember(link: 'prism-1.jpg', id: 'prism-1', source: WallpaperSource.prism, ownerId: 'test-user');
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>();
+    addTearDown(states.close);
+    final _MockWallpaperDetailBloc bloc = _MockWallpaperDetailBloc();
+    const WallpaperDetailLoaded loaded = WallpaperDetailLoaded(
+      recommendations: RecommendationState.exhausted(),
+      entity: _streakWall,
+      paletteLoading: false,
+    );
+    whenListen(bloc, states.stream, initialState: loaded);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: _streakWall),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SetWallpaperButton), findsOneWidget);
+
+    File(saved).deleteSync();
+    await downloaded.clear();
+    await downloaded.remember(link: 'prism-1.jpg', id: 'prism-1', source: WallpaperSource.prism, ownerId: 'test-user');
+    states.add(const WallpaperDetailLoaded(recommendations: RecommendationState.exhausted(), entity: _streakWall));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    expect(find.text("Streak exclusive. You can't save or set this one."), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a streak-only wall with a creator price still hides Unlock and shows the streak note', (tester) async {
+    const FeedItemEntity streakPriced = FeedItemEntity.prism(
+      id: 'prism-1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'prism-1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://img.test/thumb.jpg',
+          authorUid: 'seller',
+        ),
+        firestoreDocumentId: 'doc-1',
+        isStreakExclusive: true,
+        creatorPrice: 40,
+      ),
+    );
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: streakPriced,
+        paletteLoading: false,
+      ),
+    );
+
+    expect(find.text("Streak exclusive. You can't save or set this one."), findsOneWidget);
+    expect(find.byType(CreatorWallUnlockButton, skipOffstage: false), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('on iOS a streak-only live wall hides Save video and the iOS live save note', (tester) async {
+    const FeedItemEntity streakLive = FeedItemEntity.prism(
+      id: 'prism-1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'prism-1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://img.test/thumb.jpg',
+        ),
+        isStreakExclusive: true,
+        live: WallLive(videoUrl: 'https://img.test/live.mp4', verified: true),
+      ),
+    );
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: streakLive,
+        paletteLoading: false,
+      ),
+    );
+
+    expect(find.text("Streak exclusive. You can't save or set this one."), findsOneWidget);
+    expect(find.byType(LiveSaveVideoButton, skipOffstage: false), findsNothing);
+    expect(find.text(AppLocalizationsEn().liveWallIosBody), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Preview pill on Android opens passive preview for a streak-only wall even when signed out', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: _streakWall,
+        paletteLoading: false,
+      ),
+    );
+
+    await tester.tap(find.byTooltip(AppLocalizationsEn().wallpaperPreviewOnScreen));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(ClockOverlay), findsOneWidget);
+    expect(find.text('Both'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('set-screen-set')), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Make it live while offline reports no connection instead of generic edit load error', (tester) async {
+    const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+    final List<String> toastsShown = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (
+      call,
+    ) async {
+      if (call.method == 'showToast') {
+        toastsShown.add(((call.arguments as Map<Object?, Object?>)['msg'] ?? '').toString());
+      }
+      return true;
+    });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        toastChannel,
+        null,
+      ),
+    );
+    final CoinsTestBackend backend = CoinsTestBackend();
+    await backend.install();
+    backend.onCall = (name, parameters) async => throw FirebaseFunctionsException(code: 'unavailable', message: 'raw');
+    getIt.registerSingleton<ConnectivityService>(_TestConnectivity(false));
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+
+    await pumpDetail(
+      tester,
+      WallpaperDetailLoaded(
+        recommendations: const RecommendationState.exhausted(),
+        entity: _prism(),
+        paletteLoading: false,
+      ),
+    );
+
+    tester.widget<MakeItLiveButton>(find.byType(MakeItLiveButton)).onPressed();
+    for (int i = 0; i < 30 && toastsShown.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+
+    expect(toastsShown, <String>[AppLocalizationsEn().economyAdOffline]);
+    await tester.pump(const Duration(seconds: 2));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final (bool playsVideo, String button, String tooltip) in <(bool, String, String)>[
+    (false, 'Set still image', 'Set still image'),
+    (true, 'Set live wallpaper', 'Set live wallpaper'),
+  ]) {
+    testWidgets('a live wall on a phone that ${playsVideo ? 'plays' : 'cannot play'} video offers "$button"', (
+      tester,
+    ) async {
+      final FakeLiveWallpaperRepository live = FakeLiveWallpaperRepository();
+      live.capabilities = playsVideo ? live.capabilities : LiveCapabilities.none;
+      getIt.registerSingleton<LiveWallpaperRepository>(live);
+      await pumpDetail(
+        tester,
+        const WallpaperDetailLoaded(
+          recommendations: RecommendationState.exhausted(),
+          entity: _liveWall,
+          paletteLoading: false,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text(button), findsOneWidget);
+      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(find.text('This device cannot play a video as a wallpaper.'), playsVideo ? findsNothing : findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
+  testWidgets('while live support probe is pending, Set is offered and Preview opens the Set screen', (tester) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'test-user'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final Completer<LiveCapabilities> pending = Completer<LiveCapabilities>();
+    getIt.registerSingleton<LiveWallpaperRepository>(_PendingLiveRepository(pending.future));
+    final List<SetScreenRequest> opened = <SetScreenRequest>[];
+    final originalOpener = SetWallpaperFlow.screenOpener;
+    SetWallpaperFlow.screenOpener = (context, request) async {
+      opened.add(request);
+      return null;
+    };
+    addTearDown(() => SetWallpaperFlow.screenOpener = originalOpener);
+
+    await pumpDetail(
+      tester,
+      const WallpaperDetailLoaded(
+        recommendations: RecommendationState.exhausted(),
+        entity: _liveWall,
+        paletteLoading: false,
+      ),
+    );
+    expect(find.text('Set'), findsOneWidget);
+    expect(find.byTooltip('Set as wallpaper'), findsOneWidget);
+    expect(find.text('This device cannot play a video as a wallpaper.'), findsNothing);
+
+    await tester.tap(find.byTooltip(AppLocalizationsEn().wallpaperPreviewOnScreen));
+    await tester.pump();
+    expect(opened, hasLength(1));
+    expect(opened.single.notes, isNot(contains(AppLocalizationsEn().wallpaperLiveVideoUnsupported)));
+
+    pending.complete(LiveCapabilities.none);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Set still image'), findsOneWidget);
+    expect(find.text('This device cannot play a video as a wallpaper.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip(AppLocalizationsEn().wallpaperPreviewOnScreen));
+    await tester.pump();
+    expect(opened, hasLength(2));
+    expect(opened.last.notes, contains(AppLocalizationsEn().wallpaperLiveVideoUnsupported));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('starter and Place walls keep Set and Download', (tester) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'test-user'
+      ..loggedIn = true;
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    const FeedItemEntity starter = FeedItemEntity.prism(
+      id: 'starter-sunset',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'starter-sunset',
+          source: WallpaperSource.prism,
+          fullUrl: 'assets/images/onboarding_bg_primary.jpg',
+          thumbnailUrl: 'assets/images/onboarding_bg_primary.jpg',
+        ),
+        isStreakExclusive: true,
+      ),
+    );
+    const FeedItemEntity place = FeedItemEntity.prism(
+      id: '${OriginalAccessService.placeWallIdPrefix}abc',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: '${OriginalAccessService.placeWallIdPrefix}abc',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://img.test/place.jpg',
+          thumbnailUrl: 'https://img.test/place-thumb.jpg',
+        ),
+        isStreakExclusive: true,
+      ),
+    );
+    for (final FeedItemEntity entity in <FeedItemEntity>[starter, place]) {
+      await pumpDetail(
+        tester,
+        WallpaperDetailLoaded(
+          recommendations: const RecommendationState.exhausted(),
+          entity: entity,
+          paletteLoading: false,
+        ),
+      );
+      expect(find.byType(SetWallpaperButton), findsOneWidget, reason: entity.id);
+      expect(find.byType(DownloadButton), findsOneWidget, reason: entity.id);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('the preview action stays bound to its displayed wall when detail state changes underneath it', (
     tester,
@@ -690,7 +1159,8 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('actions sit under the card: icons first, then the labelled primary at the end', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    // Wide enough for one line in the test font, which is wider than Proxima Nova.
+    tester.view.physicalSize = const Size(520, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pumpDetail(

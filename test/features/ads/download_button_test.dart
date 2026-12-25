@@ -861,14 +861,19 @@ void main() {
       expect(find.text('Open Photos'), findsNothing);
       final AppLocalizationsEn l10n = AppLocalizationsEn();
       expect(toastMessages, <String>[
-        l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+        l10n.coreWallpaperSavedWithTip(
+          'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.',
+          l10n.coreDepthEffectMenuTip,
+        ),
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('a wall without the Depth Effect keeps the plain toast after the guide', (tester) async {
+    testWidgets('after the guide, a later save still says how to set the wallpaper', (tester) async {
       await download(tester, OperationResult(success: true), guideShown: true);
 
-      expect(toastMessages, <String>[AppLocalizationsEn().coreWallpaperSavedPhotos]);
+      expect(toastMessages, <String>[
+        'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.',
+      ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('a denied Photos permission offers Open settings', (tester) async {

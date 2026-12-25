@@ -152,6 +152,7 @@ class CoinGateSpec {
     this.refundOnFailure = true,
     this.adErrorMessage,
     this.spendErrorMessage,
+    this.describeSpendError,
     this.failureLabel,
     this.refundReason = 'download_failed_refund',
     this.onAttempt,
@@ -217,6 +218,9 @@ class CoinGateSpec {
   /// Error text for rewarded-ad credit or upsell exceptions. Unchanged credits use the standard credit error.
   final String? adErrorMessage;
   final String? spendErrorMessage;
+
+  /// The message for a spend that failed, with the error if there is one. Null falls back to [spendErrorMessage].
+  final Future<String?> Function(Object? error)? describeSpendError;
   final String? failureLabel;
   final String refundReason;
   final void Function(String spendTag)? onAttempt;
@@ -638,18 +642,14 @@ class CoinGate {
               ));
     } catch (error, stackTrace) {
       _port.logCoinError(sourceTag: tag, error: error, stackTrace: stackTrace);
-      if (spec.isMounted()) {
-        _port.showError(spec.spendErrorMessage ?? _l10n.economyCoinSpendFailed);
-      }
+      await _showSpendError(spec, error);
       return CoinGateResult.spendFailed;
     }
     if (!spent.success) {
       if (spent.insufficientBalance) {
         return CoinGateResult.insufficient;
       }
-      if (spec.isMounted()) {
-        _port.showError(spec.spendErrorMessage ?? _l10n.economyCoinSpendFailed);
-      }
+      await _showSpendError(spec, null);
       return CoinGateResult.spendFailed;
     }
     final String txId = spent.changed ? spent.pendingDownloadTxId : '';
@@ -780,6 +780,19 @@ class CoinGate {
     } catch (error, stackTrace) {
       _port.logCoinError(sourceTag: '$tag.ledger_clear', error: error, stackTrace: stackTrace);
     }
+  }
+
+  Future<void> _showSpendError(CoinGateSpec spec, Object? error) async {
+    if (!spec.isMounted()) return;
+    String? described;
+    if (spec.describeSpendError != null) {
+      try {
+        described = await spec.describeSpendError!(error);
+      } catch (_) {
+        described = null;
+      }
+    }
+    if (spec.isMounted()) _port.showError(described ?? spec.spendErrorMessage ?? _l10n.economyCoinSpendFailed);
   }
 
   Future<void> _release(String tag, String txId) async {

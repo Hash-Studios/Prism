@@ -1,17 +1,24 @@
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
+import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/creator_walls/views/widgets/creator_wall_unlock_button.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/make_it_live_button.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_recommendations.dart';
@@ -25,6 +32,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../support/favourite_test_scope.dart';
+import '../../../../support/in_memory_local_store.dart';
 
 Widget _host(Widget child) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -32,6 +40,38 @@ Widget _host(Widget child) => MaterialApp(
   builder: favouriteTestBuilder,
   home: Scaffold(body: child),
 );
+
+/// The Android row: Favourite, Comments, Share and Edit, then Download and Set.
+Widget _priceRow({required double width, required double scale, required String label, String? note, int? cost}) {
+  WallpaperBarAction icon(String name, IconData glyph, {int? cost}) => WallpaperBarAction(
+    label: name,
+    child: CircularMenuButton(label: name, cost: cost, isLoading: false, child: Icon(glyph)),
+  );
+  return _host(
+    MediaQuery(
+      data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: WallpaperActionBar(
+            actions: <WallpaperBarAction>[
+              icon('Favourite', Icons.favorite),
+              icon('Comments', Icons.chat),
+              icon('Share', Icons.share),
+              icon('Edit', Icons.edit, cost: 10),
+            ],
+            secondary: <WallpaperBarAction>[icon('Download', Icons.download, cost: cost)],
+            primary: WallpaperBarAction(
+              label: label,
+              child: PrimaryActionPill(label: label, semanticLabel: label, isLoading: false, note: note, cost: cost),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 const List<String> _tagThemes = <String>['Frost White', 'Cotton Blue', 'AMOLED'];
 
@@ -220,62 +260,203 @@ void main() {
       expect(costRect.top, greaterThanOrEqualTo(iconRect.bottom - 1));
     });
 
-    testWidgets('large text and long languages fit inside the 60 point bar with no overflow', (tester) async {
-      for (final (String label, String note, int cost) in <(String, String, int)>[
-        ('Festlegen', '3 gratis übrig', 125),
-        ('Establecer', 'Quedan 3 gratis', 25),
-        ('Definir', 'Restam 3 grátis', 25),
+    testWidgets('large text, long languages and prices move Set to a second line and keep every icon full size', (
+      tester,
+    ) async {
+      for (final (String label, String? note, int? cost) in <(String, String?, int?)>[
+        ('Festlegen', '3 gratis übrig', null),
+        ('Festlegen', null, 125),
+        ('Establecer', 'Quedan 3 gratis', null),
+        ('Set', null, 10),
       ]) {
-        await tester.pumpWidget(
-          _host(
-            MediaQuery(
-              data: const MediaQueryData(textScaler: TextScaler.linear(2.5)),
-              child: SizedBox(
-                width: 320,
-                child: WallpaperActionBar(
-                  actions: <WallpaperBarAction>[
-                    const WallpaperBarAction(
-                      label: 'Favourite',
-                      child: CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(Icons.favorite)),
-                    ),
-                    const WallpaperBarAction(
-                      label: 'Share',
-                      child: CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)),
-                    ),
-                    WallpaperBarAction(
-                      label: 'Edit',
-                      child: CircularMenuButton(
-                        label: 'Edit',
-                        cost: cost,
-                        isLoading: false,
-                        child: const Icon(Icons.edit),
+        for (final double scale in <double>[1.35, 2, 3.1]) {
+          await tester.pumpWidget(_priceRow(width: 390, scale: scale, label: label, note: note, cost: cost));
+          final String reason = '$label $note $cost at $scale';
+          expect(tester.takeException(), isNull, reason: reason);
+          final Rect set = tester.getRect(find.byType(PrimaryActionPill));
+          for (final Element button in find.byType(CircularMenuButton).evaluate()) {
+            final Rect rect = tester.getRect(find.byWidget(button.widget));
+            expect(rect.width, greaterThanOrEqualTo(44), reason: reason);
+            expect(rect.overlaps(set), isFalse, reason: reason);
+          }
+          expect(set.left, greaterThanOrEqualTo(0), reason: reason);
+          expect(set.right, lessThanOrEqualTo(390), reason: reason);
+          expect(set.height, greaterThanOrEqualTo(44), reason: reason);
+        }
+      }
+    });
+
+    testWidgets('normal text keeps one 60 point line, with a price too', (tester) async {
+      for (final (String label, String? note, int? cost) in <(String, String?, int?)>[
+        ('Set', '3 free left', null),
+        ('Set', null, 10),
+        ('Festlegen', '3 gratis übrig', null),
+      ]) {
+        // The test font is much wider than Proxima Nova, so this stands for a 390 point phone.
+        await tester.pumpWidget(_priceRow(width: 520, scale: 1, label: label, note: note, cost: cost));
+        expect(tester.getSize(find.byType(WallpaperActionBar)).height, WallpaperActionBar.height, reason: label);
+        expect(
+          tester.getCenter(find.byType(PrimaryActionPill)).dy,
+          moreOrLessEquals(tester.getCenter(find.byIcon(Icons.favorite)).dy, epsilon: 1),
+          reason: label,
+        );
+      }
+    });
+
+    testWidgets(
+      'German action bar never overflows from 320 to 600 wide and 1 to 3.1 text scale, with tune badge, creator unlock, live actions and RTL',
+      (tester) async {
+        final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+        await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+        getIt.registerSingleton<SettingsLocalDataSource>(settings);
+        addTearDown(() => getIt.reset());
+
+        const PrismWallpaper priced = PrismWallpaper(
+          core: WallpaperCore(id: 'w1', source: WallpaperSource.prism, fullUrl: '', thumbnailUrl: ''),
+          creatorPrice: 40,
+        );
+        const WallLive live = WallLive(videoUrl: 'https://img.test/live.mp4', verified: true);
+        WallpaperBarAction icon(String name, IconData glyph, {int? cost}) => WallpaperBarAction(
+          label: name,
+          child: CircularMenuButton(label: name, cost: cost, isLoading: false, child: Icon(glyph)),
+        );
+
+        Future<void> checkCase({
+          required double width,
+          required double scale,
+          required TextDirection direction,
+          required List<WallpaperBarAction> actions,
+          required List<WallpaperBarAction> secondary,
+          required WallpaperBarAction primary,
+          required String tag,
+        }) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: const Locale('de'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: favouriteTestBuilder,
+              home: Scaffold(
+                body: Directionality(
+                  textDirection: direction,
+                  child: MediaQuery(
+                    data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: width,
+                        child: WallpaperActionBar(actions: actions, secondary: secondary, primary: primary),
                       ),
                     ),
-                  ],
-                  secondary: <WallpaperBarAction>[
-                    WallpaperBarAction(
-                      label: 'Download',
-                      child: CircularMenuButton(
-                        label: 'Download',
-                        cost: cost,
-                        isLoading: false,
-                        child: const Icon(Icons.download),
-                      ),
-                    ),
-                  ],
-                  primary: WallpaperBarAction(
-                    label: label,
-                    child: PrimaryActionPill(label: label, semanticLabel: label, isLoading: false, note: note),
                   ),
                 ),
               ),
             ),
+          );
+          final String reason = '$tag w=$width scale=$scale $direction';
+          expect(tester.takeException(), isNull, reason: reason);
+          for (final Element button in find.byType(CircularMenuButton).evaluate()) {
+            expect(tester.getRect(find.byWidget(button.widget)).width, greaterThanOrEqualTo(43.99), reason: reason);
+          }
+        }
+
+        final List<WallpaperBarAction> crowdedActions = <WallpaperBarAction>[
+          const WallpaperBarAction(
+            label: 'Favourite',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(Icons.favorite)),
+                Text('12.3K'),
+              ],
+            ),
           ),
+          icon('Comments', Icons.chat),
+          icon('Share', Icons.share),
+          icon('Remix', Icons.auto_awesome),
+          icon('Edit', Icons.edit, cost: 25),
+        ];
+
+        for (final double width in <double>[320, 390, 600]) {
+          for (final double scale in <double>[1, 2, 3.1]) {
+            for (final TextDirection direction in TextDirection.values) {
+              await checkCase(
+                width: width,
+                scale: scale,
+                direction: direction,
+                actions: crowdedActions,
+                secondary: <WallpaperBarAction>[icon('Download', Icons.download, cost: 125)],
+                primary: const WallpaperBarAction(
+                  label: 'Festlegen',
+                  child: SetWallpaperButton(url: 'https://img.test/w.jpg', label: 'Festlegen'),
+                ),
+                tag: 'tune-badge',
+              );
+              await checkCase(
+                width: width,
+                scale: scale,
+                direction: direction,
+                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
+                secondary: const <WallpaperBarAction>[],
+                primary: const WallpaperBarAction(
+                  label: 'Freischalten',
+                  child: CreatorWallUnlockButton(wall: priced),
+                ),
+                tag: 'creator-unlock',
+              );
+              await checkCase(
+                width: width,
+                scale: scale,
+                direction: direction,
+                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
+                secondary: <WallpaperBarAction>[
+                  const WallpaperBarAction(
+                    label: 'Save video',
+                    child: LiveSaveVideoButton(live: live),
+                  ),
+                ],
+                primary: const WallpaperBarAction(
+                  label: 'Standbild als Hintergrundbild festlegen',
+                  child: PrimaryActionPill(
+                    label: 'Standbild als Hintergrundbild festlegen',
+                    semanticLabel: 'Standbild als Hintergrundbild festlegen',
+                    isLoading: false,
+                  ),
+                ),
+                tag: 'ios-live',
+              );
+              await checkCase(
+                width: width,
+                scale: scale,
+                direction: direction,
+                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
+                secondary: <WallpaperBarAction>[icon('Download', Icons.download)],
+                primary: const WallpaperBarAction(
+                  label: 'Live',
+                  child: LiveSetButton(live: live, wallId: 'w1'),
+                ),
+                tag: 'android-live',
+              );
+            }
+          }
+        }
+
+        // RTL mirrors the bar's start (4) and end (8) padding so the primary action aligns with the end margin.
+        await checkCase(
+          width: 390,
+          scale: 1,
+          direction: TextDirection.rtl,
+          actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite)],
+          secondary: const <WallpaperBarAction>[],
+          primary: const WallpaperBarAction(
+            label: 'Set',
+            child: PrimaryActionPill(label: 'Set', semanticLabel: 'Set', isLoading: false),
+          ),
+          tag: 'rtl-padding',
         );
-        expect(tester.takeException(), isNull, reason: 'overflow for $label / $note');
-        expect(tester.getSize(find.byType(WallpaperActionBar)).height, WallpaperActionBar.height);
-      }
-    });
+        expect(tester.getRect(find.byType(PrimaryActionPill)).left, 8);
+      },
+    );
 
     testWidgets(
       'outside a flat row the round button ignores padding, stays 48 points, and shows its cost when priced',

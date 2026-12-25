@@ -3751,6 +3751,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Não foi possível definir o papel de parede. Tente novamente.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
 
   @override
@@ -10255,6 +10259,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperSave => 'Salvar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de sequência. Você não pode salvar nem definir este.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Salvar em fotos';
 
   @override
@@ -12487,6 +12494,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'A rotação automática está desativada porque a pasta $folder foi excluída.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16710,6 +16726,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get liveWallSaveVideoFailed =>
       'Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.';
+
+  @override
+  String get liveWallSetStill => 'Definir imagem fixa';
 
   @override
   String get liveWallSetPoster => 'Definir o pôster como papel de parede';
@@ -20884,6 +20903,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get coreWallpaperSaveFailed => 'Não foi possível definir o papel de parede. Tente novamente.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
 
   @override
@@ -27388,6 +27411,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperSave => 'Salvar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de sequência. Você não pode salvar nem definir este.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Salvar em fotos';
 
   @override
@@ -29620,6 +29646,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'A rotação automática está desativada porque a pasta $folder foi excluída.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -33843,6 +33878,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get liveWallSaveVideoFailed =>
       'Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.';
+
+  @override
+  String get liveWallSetStill => 'Definir imagem fixa';
 
   @override
   String get liveWallSetPoster => 'Definir o pôster como papel de parede';

@@ -9,6 +9,9 @@ enum AutoRotateStopReason { folderDeleted, folderEmpty }
 /// A folder rotation the app turned off, shown to the user once.
 typedef AutoRotateFolderStop = ({AutoRotateStopReason reason, String folderName});
 
+/// A rotation the app turned off, shown to the user once: the source ran short ([tooFew]), or a change failed.
+typedef AutoRotateSourceStop = ({bool tooFew, AutoRotateSource source, String categoryName});
+
 /// The analytics bucket for a folder's wall count.
 String folderCountBucket(int count) => switch (count) {
   <= 1 => '$count',

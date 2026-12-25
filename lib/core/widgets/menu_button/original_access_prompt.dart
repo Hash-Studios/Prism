@@ -8,6 +8,7 @@ import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -16,6 +17,7 @@ import 'package:Prism/features/ads/ads.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 /// What the next tap on Set or Edit takes: a free save from [freeLeft], or [cost] coins.
@@ -60,6 +62,19 @@ final Listenable originalTapPriceChanges = Listenable.merge(<Listenable>[
   CoinsService.instance.sessionRevisionNotifier,
   DownloadedWallIndex.changes,
 ]);
+
+/// What to tell the user when a Prism original could not be loaded: refused for good, no connection, or [fallback].
+Future<({String message, String? reason})> originalFailure(
+  Object? error,
+  AppLocalizations l10n, {
+  required String fallback,
+}) async {
+  if (error is FirebaseFunctionsException && error.code == 'permission-denied') {
+    return (message: l10n.economyCollectionRequirementsUnmet, reason: 'not_available');
+  }
+  if (await isOfflineFailure(error)) return (message: l10n.economyAdOffline, reason: 'offline');
+  return (message: fallback, reason: null);
+}
 
 bool _isSignedInOwner(String owner) => app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
 

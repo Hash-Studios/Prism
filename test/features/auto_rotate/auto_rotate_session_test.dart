@@ -551,6 +551,30 @@ void main() {
     });
   }
 
+  testWidgets('a category too-few stop shows the English toast once and acknowledges', (tester) async {
+    await _expectAutoRotateToast(
+      tester,
+      sourceStop: (tooFew: true, source: AutoRotateSource.category, categoryName: 'Nature'),
+      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in Nature.',
+    );
+  });
+
+  testWidgets('a history too-few stop shows the English toast once and acknowledges', (tester) async {
+    await _expectAutoRotateToast(
+      tester,
+      sourceStop: (tooFew: true, source: AutoRotateSource.history, categoryName: 'Nature'),
+      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in History.',
+    );
+  });
+
+  testWidgets('a worker error stop shows the English toast once and acknowledges', (tester) async {
+    await _expectAutoRotateToast(
+      tester,
+      sourceStop: (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'),
+      expectedText: 'Auto-rotate is off because it could not change your wallpaper. Turn it on to try again.',
+    );
+  });
+
   testWidgets('resume retries a failed signed-out stop without RevenueCat refresh', (tester) async {
     final _FakeAutoRotateRepository repository = _FakeAutoRotateRepository(
       config: const AutoRotateConfig(enabled: true),
@@ -617,6 +641,8 @@ Future<void> _expectAutoRotateToast(
   List<Locale>? deviceLocales,
   Locale expectedLocale = const Locale('en'),
   AutoRotateFolderStop? folderStop,
+  AutoRotateSourceStop? sourceStop,
+  String? expectedText,
 }) async {
   if (deviceLocales != null) {
     tester.platformDispatcher.localesTestValue = deviceLocales;
@@ -667,8 +693,9 @@ Future<void> _expectAutoRotateToast(
   toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
 
   final AutoRotateState announced = AutoRotateState.initial().copyWith(
-    proLapsed: folderStop == null,
+    proLapsed: folderStop == null && sourceStop == null,
     folderStop: folderStop,
+    sourceStop: sourceStop,
   );
   when(() => autoRotateBloc.state).thenReturn(announced);
   states.add(announced);
@@ -676,23 +703,33 @@ Future<void> _expectAutoRotateToast(
   await tester.pump();
 
   final AppLocalizations messages = lookupAppLocalizations(expectedLocale);
-  final String text = folderStop == null
-      ? messages.wallpaperAutoRotateOffEnded
-      : switch (folderStop.reason) {
-          AutoRotateStopReason.folderDeleted => messages.wallpaperAutoRotateStoppedFolderDeleted(folderStop.folderName),
-          AutoRotateStopReason.folderEmpty => messages.wallpaperAutoRotateStoppedFolderEmpty(folderStop.folderName),
-        };
+  final String text =
+      expectedText ??
+      (folderStop == null
+          ? messages.wallpaperAutoRotateOffEnded
+          : switch (folderStop.reason) {
+              AutoRotateStopReason.folderDeleted => messages.wallpaperAutoRotateStoppedFolderDeleted(
+                folderStop.folderName,
+              ),
+              AutoRotateStopReason.folderEmpty => messages.wallpaperAutoRotateStoppedFolderEmpty(folderStop.folderName),
+            });
   expect(find.text(text), findsOneWidget);
 
   states.add(announced.copyWith(favouriteCount: 1));
   await tester.pump();
   expect(find.text(text), findsOneWidget);
-  if (folderStop == null) {
+  if (sourceStop != null) {
+    verify(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged())).called(1);
+    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.proLapseAcknowledged()));
+    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.folderStopAcknowledged()));
+  } else if (folderStop == null) {
     verify(() => autoRotateBloc.add(const AutoRotateEvent.proLapseAcknowledged())).called(1);
     verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.folderStopAcknowledged()));
+    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged()));
   } else {
     verify(() => autoRotateBloc.add(const AutoRotateEvent.folderStopAcknowledged())).called(1);
     verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.proLapseAcknowledged()));
+    verifyNever(() => autoRotateBloc.add(const AutoRotateEvent.sourceStopAcknowledged()));
   }
 
   // Let the toast release its overlay entry before the next test replaces the app.
