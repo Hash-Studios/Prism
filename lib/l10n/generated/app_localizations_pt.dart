@@ -1004,6 +1004,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'Você poderá enviar presentes quando sua conta tiver 7 dias.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Você poderá enviar presentes quando sua conta tiver 7 dias. No seu caso: $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Resposta tátil';
 
   @override
@@ -4622,6 +4627,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'Esse prompt não é permitido.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'Esse prompt não é permitido. Mude o texto e tente de novo. Nenhuma moeda foi usada.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13726,6 +13735,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tipSenderTooNew => 'Você pode enviar gorjetas 7 dias depois de entrar no Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Você pode enviar gorjetas 7 dias depois de entrar no Prism. No seu caso: $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Entre com uma conta verificada para enviar gorjetas.';
 
   @override
@@ -13951,7 +13965,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'Você já tem o Pro, então este código não é necessário.';
 
   @override
-  String get promoErrorRateLimited => 'Muitas tentativas. Espere uma hora e tente de novo.';
+  String get promoErrorRateLimited =>
+      'Muitas tentativas desta conta ou rede. Seu código ainda pode funcionar. Espere uma hora e tente de novo.';
 
   @override
   String get promoErrorBusy => 'Muita gente está resgatando códigos agora. Tente de novo em instantes.';
@@ -16119,6 +16134,13 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Salvo no seu dispositivo';
+
+  @override
+  String get photoWallWillWatermark => 'Sem o Pro, este papel de parede terá a marca d\'água do Prism.';
+
+  @override
+  String get photoWallWatermarked =>
+      'Este papel de parede tem a marca d\'água do Prism. Os papéis de parede com fotos que você cria com o Pro não têm.';
 
   @override
   String get photoWallStartOver => 'Usar outra foto';
@@ -17896,6 +17918,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get accountGiftsOpenAfterSevenDays => 'Você poderá enviar presentes quando sua conta tiver 7 dias.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Você poderá enviar presentes quando sua conta tiver 7 dias. No seu caso: $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Resposta tátil';
 
   @override
@@ -21514,6 +21541,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyAiPromptBlocked => 'Esse prompt não é permitido.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'Esse prompt não é permitido. Mude o texto e tente de novo. Nenhuma moeda foi usada.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -30618,6 +30649,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get tipSenderTooNew => 'Você pode enviar gorjetas 7 dias depois de entrar no Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Você pode enviar gorjetas 7 dias depois de entrar no Prism. No seu caso: $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Entre com uma conta verificada para enviar gorjetas.';
 
   @override
@@ -30843,7 +30879,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get promoErrorAlreadyPremium => 'Você já tem o Pro, então este código não é necessário.';
 
   @override
-  String get promoErrorRateLimited => 'Muitas tentativas. Espere uma hora e tente de novo.';
+  String get promoErrorRateLimited =>
+      'Muitas tentativas desta conta ou rede. Seu código ainda pode funcionar. Espere uma hora e tente de novo.';
 
   @override
   String get promoErrorBusy => 'Muita gente está resgatando códigos agora. Tente de novo em instantes.';
@@ -33011,6 +33048,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get photoWallSaved => 'Salvo no seu dispositivo';
+
+  @override
+  String get photoWallWillWatermark => 'Sem o Pro, este papel de parede terá a marca d\'água do Prism.';
+
+  @override
+  String get photoWallWatermarked =>
+      'Este papel de parede tem a marca d\'água do Prism. Os papéis de parede com fotos que você cria com o Pro não têm.';
 
   @override
   String get photoWallStartOver => 'Usar outra foto';

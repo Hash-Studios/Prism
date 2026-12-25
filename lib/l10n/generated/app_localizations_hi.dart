@@ -986,6 +986,11 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं।';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं। आपके लिए यह समय है: $date।';
+  }
+
+  @override
   String get accountHapticFeedback => 'हैप्टिक फ़ीडबैक';
 
   @override
@@ -4574,6 +4579,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'यह विवरण स्वीकार्य नहीं है।';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'यह विवरण स्वीकार्य नहीं है। इसे बदलकर फिर कोशिश करें। कोई कॉइन खर्च नहीं हुआ।';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13521,6 +13530,11 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tipSenderTooNew => 'Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं।';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं। आपके लिए यह समय है: $date।';
+  }
+
+  @override
   String get tipSenderIneligible => 'टिप भेजने के लिए सत्यापित खाते से साइन इन करें।';
 
   @override
@@ -13746,7 +13760,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'आपके पास पहले से Pro है, इसलिए यह कोड ज़रूरी नहीं है।';
 
   @override
-  String get promoErrorRateLimited => 'बहुत ज़्यादा कोशिशें हो गईं। एक घंटा रुकें, फिर कोशिश करें।';
+  String get promoErrorRateLimited =>
+      'इस खाते या नेटवर्क से बहुत ज़्यादा कोशिशें हो गईं। आपका कोड अब भी चल सकता है। एक घंटा रुकें, फिर कोशिश करें।';
 
   @override
   String get promoErrorBusy => 'इस समय बहुत लोग कोड रिडीम कर रहे हैं। थोड़ी देर बाद फिर कोशिश करें।';
@@ -15893,6 +15908,13 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'आपके डिवाइस में सहेजा गया';
+
+  @override
+  String get photoWallWillWatermark => 'Pro के बिना, इस वॉलपेपर पर Prism का वॉटरमार्क होगा।';
+
+  @override
+  String get photoWallWatermarked =>
+      'इस वॉलपेपर पर Prism का वॉटरमार्क है। Pro के साथ बनाए गए फ़ोटो वॉलपेपर पर यह नहीं होता।';
 
   @override
   String get photoWallStartOver => 'कोई और फ़ोटो इस्तेमाल करें';

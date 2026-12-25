@@ -1209,6 +1209,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं। आपके लिए यह समय है: {date}।",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "हैप्टिक फ़ीडबैक",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -4002,6 +4004,8 @@
   "economyAiPaymentCheckFailed": "भुगतान की जाँच नहीं हो सकी। आपके कॉइन्स लौटा दिए जाएँगे।",
   "economyAiPreparingShare": "शेयर करने की तैयारी हो रही है",
   "economyAiPromptBlocked": "यह विवरण स्वीकार्य नहीं है।",
+  "economyAiPromptBlockedNoCoins": "यह विवरण स्वीकार्य नहीं है। इसे बदलकर फिर कोशिश करें। कोई कॉइन खर्च नहीं हुआ।",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "विवरण बहुत लंबा है (अधिकतम {maximum} अक्षर)।",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -13355,6 +13359,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं। आपके लिए यह समय है: {date}।",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "टिप भेजने के लिए सत्यापित खाते से साइन इन करें।",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13666,7 +13672,7 @@
   "promoErrorNewUsersOnly": "यह कोड केवल नए खातों के लिए है।",
   "promoErrorPremiumNotOnIos": "Pro कोड iPhone या iPad पर काम नहीं करते। इसके बजाय App Store कोड इस्तेमाल करें।",
   "promoErrorAlreadyPremium": "आपके पास पहले से Pro है, इसलिए यह कोड ज़रूरी नहीं है।",
-  "promoErrorRateLimited": "बहुत ज़्यादा कोशिशें हो गईं। एक घंटा रुकें, फिर कोशिश करें।",
+  "promoErrorRateLimited": "इस खाते या नेटवर्क से बहुत ज़्यादा कोशिशें हो गईं। आपका कोड अब भी चल सकता है। एक घंटा रुकें, फिर कोशिश करें।",
   "promoErrorBusy": "इस समय बहुत लोग कोड रिडीम कर रहे हैं। थोड़ी देर बाद फिर कोशिश करें।",
   "promoErrorSignedOut": "कोड रिडीम करने के लिए साइन इन करें।",
   "promoErrorNetwork": "Prism तक नहीं पहुँच पा रहे। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
@@ -16014,6 +16020,10 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "आपके डिवाइस में सहेजा गया",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Pro के बिना, इस वॉलपेपर पर Prism का वॉटरमार्क होगा।",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "photoWallWatermarked": "इस वॉलपेपर पर Prism का वॉटरमार्क है। Pro के साथ बनाए गए फ़ोटो वॉलपेपर पर यह नहीं होता।",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "कोई और फ़ोटो इस्तेमाल करें",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "यह फ़ोटो इस्तेमाल नहीं की जा सकती। कोई और फ़ोटो चुनें।",

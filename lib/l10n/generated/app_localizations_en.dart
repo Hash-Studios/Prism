@@ -991,6 +991,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'Gifts open when your account is 7 days old.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Gifts open when your account is 7 days old. For you, that is $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Haptic feedback';
 
   @override
@@ -4546,6 +4551,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'That prompt is not allowed.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'That prompt is not allowed. Change it and try again. No coins were used.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13366,6 +13375,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tipSenderTooNew => 'You can send tips 7 days after you join Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'You can send tips 7 days after you join Prism. For you, that is $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Sign in with a verified account to send tips.';
 
   @override
@@ -13590,7 +13604,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'You already have Pro, so this code isn\'t needed.';
 
   @override
-  String get promoErrorRateLimited => 'Too many tries. Wait an hour, then try again.';
+  String get promoErrorRateLimited =>
+      'Too many tries from this account or network. Your code may still work. Wait an hour, then try again.';
 
   @override
   String get promoErrorBusy => 'Lots of people are redeeming right now. Try again in a moment.';
@@ -15733,6 +15748,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Saved to your device';
+
+  @override
+  String get photoWallWillWatermark => 'Without Pro, this wallpaper gets a Prism watermark.';
+
+  @override
+  String get photoWallWatermarked =>
+      'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.';
 
   @override
   String get photoWallStartOver => 'Use another photo';

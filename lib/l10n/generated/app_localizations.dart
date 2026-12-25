@@ -1635,6 +1635,12 @@ abstract class AppLocalizations {
   /// **'Gifts open when your account is 7 days old.'**
   String get accountGiftsOpenAfterSevenDays;
 
+  /// Line above the disabled Send gift button on a new account. The date has a time.
+  ///
+  /// In en, this message translates to:
+  /// **'Gifts open when your account is 7 days old. For you, that is {date}.'**
+  String accountGiftsOpenOn(String date);
+
   /// Settings row for haptic feedback.
   ///
   /// In en, this message translates to:
@@ -7904,6 +7910,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That prompt is not allowed.'**
   String get economyAiPromptBlocked;
+
+  /// Toast when the app refuses an AI prompt before it takes any coins.
+  ///
+  /// In en, this message translates to:
+  /// **'That prompt is not allowed. Change it and try again. No coins were used.'**
+  String get economyAiPromptBlockedNoCoins;
 
   /// No description provided for @economyAiPromptTooLong.
   ///
@@ -21523,6 +21535,12 @@ abstract class AppLocalizations {
   /// **'You can send tips 7 days after you join Prism.'**
   String get tipSenderTooNew;
 
+  /// Line above the disabled Tip button on a new account. The date has a time.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send tips 7 days after you join Prism. For you, that is {date}.'**
+  String tipOpensOn(String date);
+
   /// Toast for guest or unverified accounts
   ///
   /// In en, this message translates to:
@@ -21868,7 +21886,7 @@ abstract class AppLocalizations {
   /// No description provided for @promoErrorRateLimited.
   ///
   /// In en, this message translates to:
-  /// **'Too many tries. Wait an hour, then try again.'**
+  /// **'Too many tries from this account or network. Your code may still work. Wait an hour, then try again.'**
   String get promoErrorRateLimited;
 
   /// No description provided for @promoErrorBusy.
@@ -24978,6 +24996,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved to your device'**
   String get photoWallSaved;
+
+  /// Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later.
+  ///
+  /// In en, this message translates to:
+  /// **'Without Pro, this wallpaper gets a Prism watermark.'**
+  String get photoWallWillWatermark;
+
+  /// Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.'**
+  String get photoWallWatermarked;
 
   /// Result button that returns to the picker.
   ///

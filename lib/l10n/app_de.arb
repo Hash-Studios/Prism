@@ -1085,6 +1085,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Geschenke sind verfügbar, sobald dein Konto 7 Tage alt ist. Bei dir ist das am {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Haptisches Feedback",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3845,6 +3847,8 @@
   "economyAiPaymentCheckFailed": "Zahlung konnte nicht geprüft werden. Deine Coins werden zurückerstattet.",
   "economyAiPreparingShare": "Teilen wird vorbereitet",
   "economyAiPromptBlocked": "Diese Beschreibung ist nicht zulässig.",
+  "economyAiPromptBlockedNoCoins": "Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Die Beschreibung ist zu lang (maximal {maximum} Zeichen).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -12687,6 +12691,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "Du kannst 7 Tage nach deinem Beitritt zu Prism Trinkgeld senden. Bei dir ist das am {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Melde dich mit einem verifizierten Konto an, um Trinkgeld zu senden.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -12998,7 +13004,7 @@
   "promoErrorNewUsersOnly": "Dieser Code ist nur für neue Konten.",
   "promoErrorPremiumNotOnIos": "Pro-Codes funktionieren nicht auf dem iPhone oder iPad. Verwende stattdessen einen App-Store-Code.",
   "promoErrorAlreadyPremium": "Du hast bereits Pro, daher wird dieser Code nicht benötigt.",
-  "promoErrorRateLimited": "Zu viele Versuche. Warte eine Stunde und versuche es dann erneut.",
+  "promoErrorRateLimited": "Zu viele Versuche von diesem Konto oder Netzwerk. Dein Code kann trotzdem gültig sein. Warte eine Stunde und versuche es dann erneut.",
   "promoErrorBusy": "Gerade lösen sehr viele Leute Codes ein. Versuche es gleich noch einmal.",
   "promoErrorSignedOut": "Melde dich an, um einen Code einzulösen.",
   "promoErrorNetwork": "Prism ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
@@ -15137,6 +15143,10 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Auf deinem Gerät gespeichert",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "photoWallWatermarked": "Dieses Hintergrundbild hat ein Prism-Wasserzeichen. Foto-Hintergrundbilder, die du mit Pro erstellst, haben keins.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Anderes Foto verwenden",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "Dieses Foto kann nicht verwendet werden. Wähle ein anderes Foto.",

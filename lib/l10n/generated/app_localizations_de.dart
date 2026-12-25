@@ -1004,6 +1004,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accountGiftsOpenAfterSevenDays => 'Geschenke sind verfügbar, sobald dein Konto 7 Tage alt ist.';
 
   @override
+  String accountGiftsOpenOn(String date) {
+    return 'Geschenke sind verfügbar, sobald dein Konto 7 Tage alt ist. Bei dir ist das am $date.';
+  }
+
+  @override
   String get accountHapticFeedback => 'Haptisches Feedback';
 
   @override
@@ -4605,6 +4610,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'Diese Beschreibung ist nicht zulässig.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -13576,6 +13585,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get tipSenderTooNew => 'Du kannst 7 Tage nach deinem Beitritt zu Prism Trinkgeld senden.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Du kannst 7 Tage nach deinem Beitritt zu Prism Trinkgeld senden. Bei dir ist das am $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Melde dich mit einem verifizierten Konto an, um Trinkgeld zu senden.';
 
   @override
@@ -13802,7 +13816,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'Du hast bereits Pro, daher wird dieser Code nicht benötigt.';
 
   @override
-  String get promoErrorRateLimited => 'Zu viele Versuche. Warte eine Stunde und versuche es dann erneut.';
+  String get promoErrorRateLimited =>
+      'Zu viele Versuche von diesem Konto oder Netzwerk. Dein Code kann trotzdem gültig sein. Warte eine Stunde und versuche es dann erneut.';
 
   @override
   String get promoErrorBusy => 'Gerade lösen sehr viele Leute Codes ein. Versuche es gleich noch einmal.';
@@ -15990,6 +16005,13 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Auf deinem Gerät gespeichert';
+
+  @override
+  String get photoWallWillWatermark => 'Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.';
+
+  @override
+  String get photoWallWatermarked =>
+      'Dieses Hintergrundbild hat ein Prism-Wasserzeichen. Foto-Hintergrundbilder, die du mit Pro erstellst, haben keins.';
 
   @override
   String get photoWallStartOver => 'Anderes Foto verwenden';

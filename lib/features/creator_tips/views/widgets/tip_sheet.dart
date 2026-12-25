@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/coins/coin_send_age.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -14,6 +15,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 /// The fixed tip amounts. The server refuses any other amount.
 const List<int> tipAmounts = <int>[10, 25, 50];
@@ -224,10 +226,12 @@ class _TipSheetState extends State<TipSheet> {
       );
     }
     final bool sending = _stage == _Stage.sending;
+    final DateTime? opensAt = coinSendOpensAt();
     return ValueListenableBuilder<int>(
       valueListenable: CoinsService.instance.balanceNotifier,
       builder: (BuildContext context, int balance, _) {
-        final bool short = balance < _amount;
+        // More coins do not help an account that is too new, so it gets no Buy or Earn button.
+        final bool short = opensAt == null && balance < _amount;
         final TextTheme text = Theme.of(context).textTheme;
         final ColorScheme scheme = Theme.of(context).colorScheme;
         return PopScope(
@@ -240,7 +244,7 @@ class _TipSheetState extends State<TipSheet> {
                 label: l10n.tipSendButton(_amount),
                 expand: true,
                 loading: sending,
-                onPressed: short || sending ? null : _send,
+                onPressed: short || sending || opensAt != null ? null : _send,
               ),
               if (short && CoinPacksFlag.available)
                 PrismButton(
@@ -303,6 +307,14 @@ class _TipSheetState extends State<TipSheet> {
                 ),
                 const SizedBox(height: PrismSpace.md),
                 Text(l10n.tipBalance(balance), style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+                if (opensAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: PrismSpace.xs),
+                    child: Text(
+                      l10n.tipOpensOn(DateFormat.MMMd(l10n.localeName).add_jm().format(opensAt)),
+                      style: text.bodyMedium,
+                    ),
+                  ),
                 if (short)
                   Padding(
                     padding: const EdgeInsets.only(top: PrismSpace.xs),
