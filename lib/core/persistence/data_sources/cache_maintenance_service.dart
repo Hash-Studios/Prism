@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
@@ -17,227 +16,84 @@ import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-const int cacheOrphanCleanupVersionTarget = 1;
-const String _autoRotateAppliedSourcesKey = 'autoRotate.appliedSources';
-
-const Map<String, Duration> prismCacheStalePeriods = <String, Duration>{
-  DefaultCacheManager.key: Duration(days: 30),
-  PrismImageCache.key: PrismImageCache.stalePeriod,
-  PrismFullImageCache.key: PrismFullImageCache.stalePeriod,
-  PrismLiveVideoCache.key: PrismLiveVideoCache.stalePeriod,
-};
-
-const List<String> prismCacheSizeFolders = <String>[
+/// The `flutter_cache_manager` folders under the temp directory. Each has a database with the same name.
+const List<String> prismCacheFolders = <String>[
   DefaultCacheManager.key,
   PrismImageCache.key,
   PrismFullImageCache.key,
   PrismLiveVideoCache.key,
-  tintedWallpaperFolder,
 ];
 
-class OrphanCacheSweepArgs {
-  const OrphanCacheSweepArgs({
-    required this.tempPath,
-    required this.maxAgeMsByFolder,
-    required this.nowMs,
-    this.protectedPaths = const <String>[],
-  });
-
-  final String tempPath;
-  final Map<String, int> maxAgeMsByFolder;
-  final int nowMs;
-  final List<String> protectedPaths;
-}
-
-class OrphanCacheSweepResult {
-  const OrphanCacheSweepResult({required this.deletedFiles, required this.failedFiles, required this.freedBytes});
-
-  final int deletedFiles;
-  final int failedFiles;
-  final int freedBytes;
-}
-
-String? _normalizeLocalPath(String raw) {
-  final String trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  String candidate;
-  if (trimmed.startsWith('file://')) {
-    try {
-      candidate = Uri.parse(trimmed).toFilePath();
-    } catch (_) {
-      return null;
-    }
-  } else if (trimmed.startsWith('/')) {
-    candidate = trimmed;
-  } else {
-    return null;
-  }
-  return path.normalize(candidate.replaceAll('/0//', '/0/'));
-}
-
-Set<String> _expandProtectedPaths(Iterable<String> rawPaths) {
-  final Set<String> protected = <String>{};
-  for (final String raw in rawPaths) {
-    final String? normalized = _normalizeLocalPath(raw);
-    if (normalized == null) continue;
-    protected.add(normalized);
-    try {
-      protected.add(path.normalize(File(normalized).resolveSymbolicLinksSync()));
-    } on FileSystemException {
-      // File may already be missing; keep its normalized path anyway.
-    }
-  }
-  return protected;
-}
-
-List<String> collectProtectedCachePaths(SettingsLocalDataSource settings) {
-  final Set<String> paths = <String>{};
-  void addIfLocal(Object? value) {
-    if (value is! String) return;
-    final String? normalized = _normalizeLocalPath(value);
-    if (normalized != null) paths.add(normalized);
-  }
-
-  try {
-    final String rawHistory = settings.get<String>(PersistenceKeys.wallpaperHistoryItems, defaultValue: '');
-    if (rawHistory.isNotEmpty) {
-      final Object? decoded = jsonDecode(rawHistory);
-      if (decoded is List<Object?>) {
-        for (final Object? entry in decoded) {
-          if (entry is Map<Object?, Object?>) {
-            addIfLocal(entry['fullUrl']);
-            addIfLocal(entry['thumbnailUrl']);
-          }
-        }
-      }
-    }
-  } catch (_) {}
-
-  try {
-    final String rawRotate = settings.get<String>(_autoRotateAppliedSourcesKey, defaultValue: '');
-    if (rawRotate.isNotEmpty) {
-      final Object? decoded = jsonDecode(rawRotate);
-      if (decoded is List<Object?>) {
-        for (final Object? entry in decoded) {
-          addIfLocal(entry);
-        }
-      }
-    }
-  } catch (_) {}
-
-  return paths.toList(growable: false);
-}
+/// A download has no database row until it ends, so a file written this recently is never a leftover.
+const Duration _downloadGrace = Duration(minutes: 10);
 
 int computeImageCacheBytesInIsolate(String tempPath) {
   int total = 0;
-  for (final String name in prismCacheSizeFolders) {
+  for (final String name in const <String>[...prismCacheFolders, tintedWallpaperFolder]) {
     final Directory dir = Directory(path.join(tempPath, name));
-    try {
-      if (FileSystemEntity.typeSync(dir.path, followLinks: false) != FileSystemEntityType.directory) continue;
-      for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
-        if (entry is! File) continue;
-        try {
-          total += entry.lengthSync();
-        } on FileSystemException {
-          continue;
-        }
+    if (!dir.existsSync()) continue;
+    for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
+      if (entry is! File) continue;
+      try {
+        total += entry.lengthSync();
+      } on PathNotFoundException {
+        continue;
       }
-    } on FileSystemException {
-      continue;
     }
   }
   return total;
 }
 
-OrphanCacheSweepResult sweepOrphanedCacheFilesInIsolate(OrphanCacheSweepArgs args) {
-  final Set<String> protected = _expandProtectedPaths(args.protectedPaths);
-  int deletedFiles = 0;
-  int failedFiles = 0;
-  int freedBytes = 0;
+/// Deletes the files in each folder of [keepByFolder] whose name is not kept. Returns how many could not be deleted.
+Future<int> _deleteLeftovers(String tempPath, Map<String, Set<String>> keepByFolder) => compute(
+  _deleteLeftoversInIsolate,
+  (tempPath: tempPath, keepByFolder: keepByFolder, writtenBefore: DateTime.now().subtract(_downloadGrace)),
+);
 
-  for (final MapEntry<String, int> folder in args.maxAgeMsByFolder.entries) {
+int _deleteLeftoversInIsolate(({String tempPath, Map<String, Set<String>> keepByFolder, DateTime writtenBefore}) args) {
+  int failed = 0;
+  for (final MapEntry<String, Set<String>> folder in args.keepByFolder.entries) {
     final Directory dir = Directory(path.join(args.tempPath, folder.key));
-    final DateTime cutoff = DateTime.fromMillisecondsSinceEpoch(args.nowMs - folder.value);
-    try {
-      if (FileSystemEntity.typeSync(dir.path, followLinks: false) != FileSystemEntityType.directory) continue;
-      for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
-        if (entry is! File) continue;
-        final String normalized = path.normalize(entry.path);
-        if (protected.contains(normalized)) continue;
-        if (protected.isNotEmpty) {
-          try {
-            if (protected.contains(path.normalize(entry.resolveSymbolicLinksSync()))) continue;
-          } on FileSystemException {
-            // Fall through to stat/delete handling.
-          }
-        }
-        try {
-          final FileStat stat = entry.statSync();
-          if (stat.type != FileSystemEntityType.file || !stat.modified.isBefore(cutoff)) continue;
-          entry.deleteSync();
-          deletedFiles++;
-          freedBytes += stat.size;
-        } on FileSystemException {
-          failedFiles++;
-        }
+    if (!dir.existsSync()) continue;
+    for (final FileSystemEntity entry in dir.listSync(followLinks: false)) {
+      if (entry is! File || folder.value.contains(path.basename(entry.path))) continue;
+      try {
+        if (entry.lastModifiedSync().isBefore(args.writtenBefore)) entry.deleteSync();
+      } on PathNotFoundException {
+        continue;
+      } on FileSystemException {
+        failed++;
       }
-    } on FileSystemException {
-      failedFiles++;
     }
   }
-  return OrphanCacheSweepResult(deletedFiles: deletedFiles, failedFiles: failedFiles, freedBytes: freedBytes);
+  return failed;
 }
 
-int deleteCacheDirectoryFilesInIsolate(List<String> dirPaths) {
-  int failedFiles = 0;
-  for (final String dirPath in dirPaths) {
-    final Directory dir = Directory(dirPath);
-    try {
-      if (FileSystemEntity.typeSync(dir.path, followLinks: false) != FileSystemEntityType.directory) continue;
-      for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
-        if (entry is! File) continue;
-        try {
-          entry.deleteSync();
-        } on FileSystemException {
-          failedFiles++;
-        }
-      }
-    } on FileSystemException {
-      failedFiles++;
-    }
-  }
-  return failedFiles;
+/// The files the cache [key] still knows. sqflite shares one connection per database, so closing this one would close
+/// the cache manager's too.
+Future<Set<String>> _trackedCacheFiles(String key) async {
+  final CacheObjectProvider rows = CacheObjectProvider(databaseName: key);
+  await rows.open();
+  return <String>{for (final CacheObject row in await rows.getAllObjects()) row.relativePath};
 }
 
-/// Deletes files older than each cache's stale period left behind by `flutter_cache_manager` 3.4.1.
-/// Runs once per [cacheOrphanCleanupVersionTarget] off the main isolate and skips paths referenced
-/// by wallpaper history or auto-rotate.
-Future<OrphanCacheSweepResult?> cleanupOrphanedCacheFilesOnce({
-  required SettingsLocalDataSource settings,
-  Future<Directory> Function()? tempDirectoryProvider,
-  DateTime? now,
-  int targetVersion = cacheOrphanCleanupVersionTarget,
+/// Deletes, once per install, the files that `flutter_cache_manager` 3.4.1 dropped from its database but left on disk.
+Future<void> deleteUntrackedCacheFilesOnce(
+  SettingsLocalDataSource settings, {
+  @visibleForTesting Future<Set<String>> Function(String key) trackedFiles = _trackedCacheFiles,
 }) async {
-  final int doneVersion = settings.get<int>(PersistenceKeys.cacheOrphanCleanupVersion, defaultValue: 0);
-  if (doneVersion >= targetVersion) return null;
+  if (settings.get<bool>(PersistenceKeys.untrackedCacheFilesDeleted, defaultValue: false)) return;
   try {
-    final Directory temp = await (tempDirectoryProvider ?? getTemporaryDirectory)();
-    final List<String> protectedPaths = collectProtectedCachePaths(settings);
-    final OrphanCacheSweepArgs args = OrphanCacheSweepArgs(
-      tempPath: temp.path,
-      maxAgeMsByFolder: <String, int>{
-        for (final MapEntry<String, Duration> entry in prismCacheStalePeriods.entries)
-          entry.key: entry.value.inMilliseconds,
-      },
-      nowMs: (now ?? DateTime.now()).millisecondsSinceEpoch,
-      protectedPaths: protectedPaths,
-    );
-    final OrphanCacheSweepResult result = await compute(sweepOrphanedCacheFilesInIsolate, args);
-    await settings.set(PersistenceKeys.cacheOrphanCleanupVersion, targetVersion);
-    return result;
+    final String temp = (await getTemporaryDirectory()).path;
+    final Map<String, Set<String>> keep = <String, Set<String>>{
+      for (final String key in prismCacheFolders)
+        if (await Directory(path.join(temp, key)).exists()) key: await trackedFiles(key),
+    };
+    final int failed = await _deleteLeftovers(temp, keep);
+    if (failed > 0) logger.w('Could not delete $failed leftover cache file(s)', tag: 'Cache');
+    await settings.set(PersistenceKeys.untrackedCacheFilesDeleted, true);
   } catch (error, stackTrace) {
-    logger.w('Orphaned cache cleanup failed', tag: 'Cache', error: error, stackTrace: stackTrace);
-    return null;
+    logger.w('Leftover cache cleanup failed', tag: 'Cache', error: error, stackTrace: stackTrace);
   }
 }
 
@@ -318,11 +174,10 @@ class CacheMaintenanceService {
     );
 
     try {
-      final Directory temp = await getTemporaryDirectory();
-      final List<String> cacheDirs = <String>[
-        for (final String name in prismCacheStalePeriods.keys) path.join(temp.path, name),
-      ];
-      final int failedFiles = await compute(deleteCacheDirectoryFilesInIsolate, cacheDirs);
+      final String temp = (await getTemporaryDirectory()).path;
+      final int failedFiles = await _deleteLeftovers(temp, <String, Set<String>>{
+        for (final String key in prismCacheFolders) key: const <String>{},
+      });
       if (failedFiles > 0) {
         cleared = false;
         logger.w('Could not delete $failedFiles cached file(s)', tag: 'Cache');

@@ -412,7 +412,7 @@ Future<void> main() async {
         unawaited(AdConsent.instance.requestTracking());
         unawaited(PurchasesService.instance.configureEarly());
         unawaited(MetaAttribution.instance.start());
-        unawaited(cleanupOrphanedCacheFilesOnce(settings: SettingsLocalDataSource(PersistenceRuntime.store)));
+        unawaited(deleteUntrackedCacheFilesOnce(SettingsLocalDataSource(PersistenceRuntime.store)));
         unawaited(
           FirebaseInit.readyFuture.then(
             (firebaseInitialized) => _deferredStartup(firebaseInitialized: firebaseInitialized),

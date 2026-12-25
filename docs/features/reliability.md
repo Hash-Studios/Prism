@@ -44,5 +44,7 @@ How to read them:
 - No automated test covers the iOS badge clear or the push tap try/catch path.
 - The offline banner exists only on the Home tab.
 - The Prism feed repository sets no timeout of its own.
-- `flutter_cache_manager` is pinned to `>=3.4.8 <3.5.0` (3.4.1 resolved `relativePath` without the cache directory, so evicted, expired, and cleared files stayed on disk). Avoid `3.5.0+` until its image resize changes are reviewed.
-- A one-time post-first-frame isolate sweep (`cleanupOrphanedCacheFilesOnce`, stamped by `cache.orphan_cleanup_version = 1`) deletes leftover files without database rows whose last-modified time is older than each cache's stale period (`libCachedImageData`: 30 days, `prism_images`: 14 days, `prism_full`: 7 days, `prism_live_videos`: 3 days). It skips symlinks and paths referenced by wallpaper history or auto-rotate.
+- `flutter_cache_manager` is pinned to `>=3.4.8 <3.5.0`. Version 3.4.1 did not delete evicted, expired or cleared files. Avoid `3.5.0+` until its image resize changes are reviewed.
+- A cached file can be deleted at any time: by the limit of its cache, by age or by Clear cache. Never store a path into `libCachedImageData`, `prism_images`, `prism_full` or `prism_live_videos`. Resolve it again, or copy it (`OfflineAssetStore.retain`).
+- The limit of a cache does not delete files used in the last day, and it deletes at most 100 files in one pass. A day of heavy browsing can go over it.
+- `deleteUntrackedCacheFilesOnce` runs once after the first frame. It deletes the files that 3.4.1 left behind: those without a row in the cache database.
