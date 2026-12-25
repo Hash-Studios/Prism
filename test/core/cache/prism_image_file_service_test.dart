@@ -120,6 +120,17 @@ void main() {
     expect(forwarded.headers['Authorization'], 'Bearer tok');
   });
 
+  test('sets the connect limit on its HttpClient', () {
+    final HttpClient io = HttpClient();
+    final http.Client client = HttpOverrides.runZoned(
+      PrismImageFileService.createHttpClient,
+      createHttpClient: (_) => io,
+    );
+    addTearDown(client.close);
+
+    expect(io.connectionTimeout, PrismImageFileService.connectTimeout);
+  });
+
   group('silence timeouts against a real local HttpServer', () {
     late HttpServer server;
     late String baseUrl;
