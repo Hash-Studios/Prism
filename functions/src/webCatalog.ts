@@ -10,7 +10,7 @@ import {isSectionId, publicFolderName, publicFolderSections, type PublicSection}
 import {DISCOVER_WEB_PAGE, FOLDER_TRENDING, FOLDER_TRENDING_DOC} from "./folderSignals";
 import {hasBlockedWord} from "./textSafety";
 import {r2Secrets} from "./r2Storage";
-import {parseDesktopVariant, readyDesktopCompanion} from "./studio/desktop";
+import {DESKTOP_COMPANIONS, parseDesktopVariant, readyDesktopCompanion} from "./studio/desktop";
 import {PALETTE} from "./wallColors";
 import {isWotdEligible, parseCollectionList} from "./wallEligibility";
 
@@ -27,6 +27,8 @@ const STATE = "webCatalogState";
 const FULL_REBUILD_MS = 23 * 60 * 60 * 1000;
 // A wall copy is stamped before its transaction commits, and Firestore allows a transaction 270 seconds.
 const SYNC_LAG_MS = 10 * 60 * 1000;
+// Some previews never work, so a build tries a missing blur again only while its wall copy is this new.
+const BLUR_RETRY_MS = 6 * 60 * 60 * 1000;
 const PROFILE_FIELDS = ["username", "name", "bio", "profilePhoto"];
 const FOLDER_FIELDS = ["name", "ownerId", "sections", "itemCount", "updatedAt", "discoveryHidden"];
 export const PAGE_SIZE = 24;
@@ -330,9 +332,14 @@ function discoverOf(data: Doc | undefined): {trending: string[]; new: string[]} 
   return {trending: ids(data?.trending), new: ids(data?.new)};
 }
 
+/** Moves when a companion or a creator uid comes or goes, which can leave the wall copy alone. 1 read per 1,000 documents. */
+const countsNow = () => Promise.all([
+  db.collection(DESKTOP_COMPANIONS).where("status", "==", "ready"), db.collection("walls").where("creatorUid", ">", ""),
+].map(async (query) => (await query.count().get()).data().count));
+
 /** Everything the pages are made from. A build hashes what it read, so a change during the build differs next time. */
 function hashInputs(input: {
-  premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
+  counts: number[]; premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
   folders: admin.firestore.QueryDocumentSnapshot[]; discoverPage: Doc | undefined;
   profiles: Map<string, PublicProfile>; synced: Array<[string, string]>;
 }): string {
@@ -600,6 +607,7 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
   // Read every input after the claim. A build that read one before could take over from a newer build with old data.
   const now = webCatalogDeps.now();
   const premium = await webCatalogDeps.premium();
+  const counts = await countsNow();
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
     db.collection(WEB_WALLS).get(),
@@ -664,6 +672,8 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
   }, WALL_CHUNK);
   // Pages keep the same wall order on every run, so their hashes only change when the walls do.
   const walls = new Map(ids.map((id) => [id, projected.get(id) as WebWall]));
+  const retryBlurSince = new Date(now.getTime() - BLUR_RETRY_MS).toISOString();
+  if ([...walls.values()].some((w) => w.state === "gated" && !w.blur && w.updatedAt >= retryBlurSince)) settled = false;
 
   const folders = await Promise.all(folderDocs.docs.map(async (doc) => {
     const data = doc.data();
@@ -756,7 +766,7 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
   const startedAt = now.toISOString();
   const since = syncedSince(startedAt);
   const state: BuildState = {owner, startedAt, revision: revision(), profileUids, inputs: hashInputs({
-    premium, popularIds, discover, folders: folderDocs.docs, discoverPage: pages.get(DISCOVER_WEB_PAGE), profiles,
+    counts, premium, popularIds, discover, folders: folderDocs.docs, discoverPage: pages.get(DISCOVER_WEB_PAGE), profiles,
     synced: [...walls].filter(([, wall]) => wall.updatedAt >= since).map(([id, wall]) => [id, wall.updatedAt]),
   })};
   await whileOwner(async (tx) => {
@@ -772,9 +782,12 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
 /** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
 export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
   const state = (await buildRef().get()).data() as BuildState | undefined;
-  if (!state?.inputs || state.revision !== revision() ||
-    webCatalogDeps.now().getTime() - Date.parse(state.startedAt) >= FULL_REBUILD_MS) return rebuildWebCatalog();
-  const [premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
+  const age = webCatalogDeps.now().getTime() - Date.parse(state?.startedAt ?? "");
+  // The owner creates webCatalogState/alwaysBuild to make every run a full build again.
+  if (!state?.inputs || state.revision !== revision() || age < 0 || age >= FULL_REBUILD_MS ||
+    (await db.collection(STATE).doc("alwaysBuild").get()).exists) return rebuildWebCatalog();
+  const [counts, premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
+    countsNow(),
     webCatalogDeps.premium(),
     db.collection("popular").doc("current").get(),
     db.collection("publicFolders").get(),
@@ -784,7 +797,7 @@ export async function runScheduledWebCatalog(): Promise<{walls: number; pages: n
     db.collection(WEB_WALLS).where("updatedAt", ">=", syncedSince(state.startedAt)).select("updatedAt").get(),
   ]);
   const inputs = hashInputs({
-    premium, popularIds: popularIdsOf(popularDoc.data()), discover: discoverOf(discoverDoc.data()),
+    counts, premium, popularIds: popularIdsOf(popularDoc.data()), discover: discoverOf(discoverDoc.data()),
     folders: folderDocs.docs, discoverPage: discoverPage.data(), profiles,
     synced: synced.docs.map((doc) => [doc.id, str(doc.data().updatedAt)]),
   });

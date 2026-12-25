@@ -1194,8 +1194,9 @@ test("runScheduledWebCatalog builds when state is missing, then a quiet run read
   counts.outsideReads = 0;
   assert.equal((await runScheduledWebCatalog()).skipped, true);
   assert.equal(JSON.stringify([...store]), before);
-  // build, popular, one folder, folderTrending, /folders page, one creator, and the empty query for new wall copies.
-  assert.equal(counts.outsideReads, 7);
+  // build, alwaysBuild, two counts, popular, one folder, folderTrending, /folders page, one creator, and the empty
+  // query for new wall copies.
+  assert.equal(counts.outsideReads, 10);
 });
 
 test("runScheduledWebCatalog rebuilds after syncWebWall changes a wall and skips no-op syncs", async (t) => {
@@ -1675,6 +1676,85 @@ test("a build after one that did not end deletes stored pages that no manifest n
   assert.equal(store.has("webPages/folder~GONE"), false);
   assert.equal(store.has("webPages/latest~1"), true);
   assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog tries a missing blur again for some hours, then leaves it", async (t) => {
+  let clock = new Date(NOW);
+  let works = false;
+  let tries = 0;
+  stubDeps(t, () => clock);
+  t.mock.method(webCatalogDeps, "blur", async () => {
+    tries++;
+    if (!works) throw new Error("thumb 503");
+    return BLUR;
+  });
+  const store = installFakeDb(t, {"walls/d1": liveWall({collections: ["abstract"]}), "profiles/u1": samProfile});
+  const runAt = async (hours: number) => {
+    clock = new Date(Date.parse(NOW) + hours * 3600_000);
+    return (await runScheduledWebCatalog()).skipped;
+  };
+  assert.equal(await runAt(0), undefined);
+  assert.equal(await runAt(2), undefined);
+  assert.equal(await runAt(4), undefined);
+  assert.equal(await runAt(6), undefined);
+  assert.equal(await runAt(8), undefined);
+  const triesBefore = tries;
+  assert.equal(await runAt(10), true);
+  assert.equal(await runAt(12), true);
+  assert.equal(tries, triesBefore);
+
+  store.set("walls/d1", liveWall({collections: ["abstract"], title: "New title"}));
+  await syncWebWall("W1");
+  assert.equal(await runAt(14), undefined);
+  works = true;
+  assert.equal(await runAt(16), undefined);
+  assert.equal(store.get("webWalls/W1")?.blur, BLUR);
+  assert.equal(await runAt(18), true);
+});
+
+test("runScheduledWebCatalog notices a companion that goes away without a change to its wall", async (t) => {
+  stubDeps(t);
+  const object = (sha: string, height: number) =>
+    ({object: `desktop-originals/W1/${sha}.jpg`, sha256: sha, width: 2560, height, bytes: 1});
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall({desktopVariant: {v: "a".repeat(16), width: 2560, height: 1600, wideHeight: 1440, thumb: THUMB}}),
+    "profiles/u1": samProfile,
+    "desktopCompanions/W1": {status: "ready", original: object("a".repeat(64), 1600), wide: object("b".repeat(64), 1440)},
+  });
+  await runScheduledWebCatalog();
+  assert.equal((store.get("webPages/desktop~1")?.items as WebCard[]).length, 1);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+  store.delete("desktopCompanions/W1");
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webPages/desktop~1")?.items as WebCard[]).length, 0);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("runScheduledWebCatalog notices the first profile of a creator uid that was added later", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {"walls/d1": liveWall({creatorUid: undefined})});
+  await runScheduledWebCatalog();
+  store.set("walls/d1", liveWall());
+  await syncWebWall("W1");
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+  store.set("profiles/u1", {...samProfile, name: "Sam"});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal(store.has("webPages/creator~sam~1"), true);
+});
+
+test("runScheduledWebCatalog builds on every run while alwaysBuild exists, and when the clock went back", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  await runScheduledWebCatalog();
+  store.set("webCatalogState/alwaysBuild", {});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  store.delete("webCatalogState/alwaysBuild");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+  clock = new Date(Date.parse(NOW) - 60_000);
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
 });
 
 test("runScheduledWebCatalog throws instead of skipping when Remote Config fails", async (t) => {
