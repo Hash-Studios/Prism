@@ -156,6 +156,25 @@ void main() {
     expect(resumed.total, 3);
   });
 
+  test('a challenge that could not be removed from a waiting photo is removed before the leave question', () async {
+    final _FakeDraftStore drafts = _FakeDraftStore();
+    final batch = UploadBatch(
+      photos,
+      challengeSeed: const ChallengeSeed(id: 'c1', theme: 'Quiet horizons'),
+    )..keepUnsent(drafts, 'maker');
+    await batch.waiting(from: 0);
+    Iterable<String> challenges() => drafts.saved.values.map((UploadDraft draft) => draft.metadata.challengeId);
+
+    drafts.failSave = true;
+    batch.removeChallenge();
+    await pumpEventQueue();
+    expect(challenges(), <String>['c1', 'c1', 'c1']);
+
+    drafts.failSave = false;
+    expect(await batch.waiting(from: 0), (saved: 3, lost: 0));
+    expect(challenges(), <String>['', '', '']);
+  });
+
   test('a new batch leaves an older saved batch alone', () async {
     final older = UploadBatch(photos.sublist(0, 2))..keepUnsent(store, 'maker');
     await older.waiting(from: 0);
@@ -702,6 +721,35 @@ void main() {
       await settle(tester);
       expect(batch.index, 1);
       expect(drafts.saved.keys, <String>[second]);
+    });
+
+    testWidgets('Try again does not prepare a photo that is being skipped', (tester) async {
+      int prepared = 0;
+      await open(
+        tester,
+        upload: () => UploadWallScreen(
+          image: batch.current,
+          batch: batch,
+          prepareImageForTesting: () {
+            prepared++;
+            throw StateError('unreadable');
+          },
+          draftStoreForTesting: drafts,
+        ),
+      );
+      expect(prepared, 1);
+      final Completer<void> skipping = drafts.holdDiscard = Completer<void>();
+      await tester.tap(find.text('Skip this wallpaper'));
+      await tester.pump();
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(prepared, 1);
+
+      skipping.complete();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(batch.index, 1);
     });
 
     testWidgets('a photo sent from a closed screen does not wait any more', (tester) async {

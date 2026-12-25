@@ -727,7 +727,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
   }
 
   Future<void> _retryUpload() async {
-    if (_stage == _UploadStage.failedProcessing) {
+    if (_stage == _UploadStage.failedProcessing && !_discarding && !_openedNext && !_leaving) {
       unawaited(analytics.track(const UploadFlowInteractionEvent(action: 'retry_upload', detail: 'processing')));
       await _prepareImage();
     }

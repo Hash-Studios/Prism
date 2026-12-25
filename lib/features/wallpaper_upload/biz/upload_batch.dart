@@ -69,6 +69,7 @@ class UploadBatch {
   /// Holds the working copies of a resumed batch. Null for a batch that was just picked.
   Directory? _copies;
   Future<void> _storeWork = Future<void>.value();
+  bool _savedWithChallenge = false;
 
   /// Saves the photos on this device, so an app close does not lose the ones that wait. The draft store has a size cap,
   /// so a photo can stay unsaved: [waiting] tells how many.
@@ -98,19 +99,29 @@ class UploadBatch {
   void removeChallenge() {
     if (challengeSeed == null) return;
     challengeSeed = null;
-    final int first = index;
-    _queue(() async {
-      for (final String id in _savedIds.skip(first).whereType<String>()) {
+    _savedWithChallenge = true;
+    _queue(_dropSavedChallenge).ignore();
+  }
+
+  /// A photo that fails keeps [_savedWithChallenge] set, so [waiting] tries again before the person can leave.
+  Future<void> _dropSavedChallenge() async {
+    bool failed = false;
+    for (final String id in _savedIds.skip(index).whereType<String>()) {
+      try {
         final UploadDraft? draft = await _store.read(owner: _owner, draftId: id);
-        if (draft == null) continue;
+        if (draft == null || draft.metadata.challengeId.isEmpty) continue;
         await _store.save(
           owner: _owner,
           draftId: id,
           selectedFile: draft.file,
           metadata: draft.metadata.copyWith(challengeId: '', challengeTheme: ''),
         );
+      } catch (error, stackTrace) {
+        failed = true;
+        logger.w('A waiting photo keeps its challenge', tag: 'Upload', error: error, stackTrace: stackTrace);
       }
-    }).ignore();
+    }
+    _savedWithChallenge = failed;
   }
 
   /// Runs [save], which stores the edited current photo in place of its waiting copy. [save] gets the id of that copy. If
@@ -150,6 +161,7 @@ class UploadBatch {
   /// How many photos from [from] on are saved on this device, and how many would be lost.
   Future<({int saved, int lost})> waiting({required int from}) async {
     await _storeWork;
+    if (_savedWithChallenge) await _queue(_dropSavedChallenge);
     final int saved = _savedIds.skip(from).whereType<String>().length;
     return (saved: saved, lost: total - from - saved);
   }
