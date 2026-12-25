@@ -783,8 +783,8 @@ async function renderWall(id: string, desktopView: boolean, env: CatalogEnv): Pr
     ? `<img class="wall-img" src="${escapeAttribute(previewPath)}" srcset="${escapeAttribute(wall.thumb ?? '')} ${THUMB_WIDTH}w, ${escapeAttribute(previewPath)} ${previewWidth}w"
         sizes="${sideBySide ? '(min-width: 960px) 220px, 40vw' : '(min-width: 960px) 420px, min(100vw - 32px, 480px)'}" width="${width}" height="${height}"
         alt="${escapeAttribute(`${heading}${creatorName ? ` by ${creatorName}` : ''}`)}"${sideBySide ? '' : ' fetchpriority="high"'} decoding="async"
-        ${thumbBackdrop(wall.thumb ?? '')}
-        data-fallback="${escapeAttribute(wall.thumb ?? '')}" ${FALLBACK_ONERROR}>`
+        ${thumbBackdrop(wall.thumb!)}
+        data-fallback="${escapeAttribute(wall.thumb ?? '')}" onerror="this.onerror=null;this.removeAttribute('srcset');this.src=this.dataset.fallback">`
     : `<div class="wall-img gated" role="img" aria-label="${escapeAttribute(`Blurred preview of ${heading}`)}"
         style="aspect-ratio: ${width} / ${height}${wall.blur?.startsWith('data:image/jpeg;base64,') ? `; background-image: url('${escapeAttribute(wall.blur)}')` : ''}">
         <span class="lock">${LOCK_ICON}<span>Only in Prism</span></span>
@@ -816,7 +816,7 @@ async function renderWall(id: string, desktopView: boolean, env: CatalogEnv): Pr
       <button type="button" role="tab" id="tab-desktop" aria-controls="panel-desktop" aria-selected="false" tabindex="-1">Desktop</button>
     </div>
     ${phoneFigure}
-    <figure class="desktop-figure" id="panel-desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden>${monitorHtml(id, desktop, monitorAlt, '(min-width: 960px) 720px, calc(100vw - 52px)', 'loading="lazy"', true)}</figure>
+    <figure class="desktop-figure" id="panel-desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden>${monitorHtml(id, desktop, monitorAlt, '(min-width: 960px) 720px, calc(100vw - 52px)', 'loading="lazy"')}</figure>
   </div>`;
   const downloads = !live ? '<p class="lead">This wallpaper is part of a premium or limited set. Open Prism to see it in full.</p>'
     : sideBySide ? desktopDownloadsHtml(id, phoneSize)
@@ -905,36 +905,18 @@ function desktopDownloadsHtml(id: string, phoneSize: string): string {
     </section>`;
 }
 
-const CLEAR_BACKDROP = `onload="var i=this;i.decode?i.decode().then(function(){i.style.backgroundImage=''},function(){}):i.style.backgroundImage=''"`;
-const FALLBACK_ONERROR = `onerror="this.onerror=null;this.removeAttribute('srcset');this.src=this.dataset.fallback"`;
-
-function backdropUrl(thumb: string): string | null {
-  if (!thumb) return null;
-  try {
-    return new URL(thumb).href.replace(/['()\\]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
-  } catch {
-    return null;
-  }
-}
-
 /** Paints the small public thumb behind an image, because a first preview can take seconds to render. */
-function thumbBackdrop(thumb: string, defer = false): string {
-  const url = backdropUrl(thumb);
-  if (!url) return '';
-  return defer
-    ? `data-backdrop="${escapeAttribute(url)}" ${CLEAR_BACKDROP}`
-    : `style="background-image: url('${escapeAttribute(url)}')" ${CLEAR_BACKDROP}`;
+function thumbBackdrop(thumb: string): string {
+  const url = new URL(thumb).href.replace(/['()\\]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
+  return `style="background-image: url('${escapeAttribute(url)}')"`;
 }
 
-function monitorHtml(
-  id: string, desktop: Desktop, alt: string, sizes: string, loading: string, deferBackdrop = false,
-): string {
+function monitorHtml(id: string, desktop: Desktop, alt: string, sizes: string, loading: string): string {
   const src = `/api/catalog/desktop/${escapeAttribute(id)}.jpg?v=${escapeAttribute(desktop.v)}`;
   return `<div class="monitor"><img src="${src}"
         srcset="${escapeAttribute(desktop.thumb)} ${DESKTOP_THUMB_WIDTH}w, ${src} ${DOWNLOADS.desktop.width}w"
         sizes="${sizes}" width="${DOWNLOADS.desktop.width}" height="${DOWNLOADS.desktop.height}"
-        alt="${escapeAttribute(alt)}" ${loading} decoding="async" ${thumbBackdrop(desktop.thumb, deferBackdrop)}
-        data-fallback="${escapeAttribute(desktop.thumb)}" ${FALLBACK_ONERROR}></div>
+        alt="${escapeAttribute(alt)}" ${loading} decoding="async" ${thumbBackdrop(desktop.thumb)}></div>
       <div class="stand" aria-hidden="true"></div>`;
 }
 
@@ -1585,7 +1567,7 @@ const DESKTOP_HOWTO = `<section class="desktop-howto" aria-labelledby="desktop-h
       </ul>
     </section>`;
 /** Phone and Desktop tabs. Arrow keys move between them, and `#desktop` opens the desktop tab. */
-const TABS_SCRIPT = `(function(){var m=document.querySelector('[data-views]');if(!m)return;var t=[].slice.call(m.querySelectorAll('[role=tab]'));function show(x,f){t.forEach(function(y){var on=y===x,p=document.getElementById(y.getAttribute('aria-controls'));y.setAttribute('aria-selected',on);y.tabIndex=on?0:-1;p.hidden=!on;if(on){var b=p.querySelector('[data-backdrop]');if(b){if(!(b.complete&&b.naturalWidth))b.style.backgroundImage="url('"+b.getAttribute('data-backdrop')+"')";b.removeAttribute('data-backdrop')}}});m.setAttribute('data-view',x.id.slice(4));if(f)x.focus()}t.forEach(function(x,i){x.addEventListener('click',function(){show(x);history.replaceState(null,'',x.id==='tab-desktop'?'#desktop':location.pathname)});x.addEventListener('keydown',function(e){var n=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(n){e.preventDefault();show(t[(i+n+t.length)%t.length],true)}})});if(location.hash==='#desktop')show(t[1])})()`;
+const TABS_SCRIPT = `(function(){var m=document.querySelector('[data-views]');if(!m)return;var t=[].slice.call(m.querySelectorAll('[role=tab]'));function show(x,f){t.forEach(function(y){var on=y===x;y.setAttribute('aria-selected',on);y.tabIndex=on?0:-1;document.getElementById(y.getAttribute('aria-controls')).hidden=!on});m.setAttribute('data-view',x.id.slice(4));if(f)x.focus()}t.forEach(function(x,i){x.addEventListener('click',function(){show(x);history.replaceState(null,'',x.id==='tab-desktop'?'#desktop':location.pathname)});x.addEventListener('keydown',function(e){var n=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(n){e.preventDefault();show(t[(i+n+t.length)%t.length],true)}})});if(location.hash==='#desktop')show(t[1])})()`;
 const LOCK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
 // Matches prismwalls.com: near-black base, the #e57697 accent, pill buttons and 16px cards.
