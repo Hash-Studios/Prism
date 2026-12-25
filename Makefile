@@ -36,11 +36,13 @@ PATCH_ARGS ?=
 ALLOW_STORAGE_CHANGES ?=
 ANDROID_JAVA_HOME ?= $(or $(JAVA_HOME),$(shell /usr/libexec/java_home -v 21 2>/dev/null),$(shell [ ! -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ] || printf '%s' '/Applications/Android Studio.app/Contents/jbr/Contents/Home'))
 ifeq ($(OS),Windows_NT)
-  GRADLE_USER_HOME_DIR ?= $(HOME)/.gradle-prism
+  GRADLE_USER_HOME_DIR ?= $(or $(GRADLE_USER_HOME),$(HOME)/.gradle-prism)
 else
-  GRADLE_USER_HOME_DIR ?= $(CURDIR)/.gradle-local
+  # Shared by all worktrees: one copy of the dependencies, and one Gradle daemon instead of one for each worktree.
+  GRADLE_USER_HOME_DIR ?= $(or $(GRADLE_USER_HOME),$(HOME)/.gradle)
 endif
 GRADLE_USER_HOME_DIR_POSIX := $(subst \,/,$(GRADLE_USER_HOME_DIR))
+GRADLE_VERSION = $(shell sed -nE 's/^distributionUrl=.*gradle-([^/]+)-(bin|all)\.zip.*/\1/p' android/gradle/wrapper/gradle-wrapper.properties)
 GRADLE_COMMON_OPTS ?= -Dorg.gradle.vfs.watch=false
 FIREBASE_PROJECT ?= prism-wallpapers
 FIREBASE_ACCOUNT ?=
@@ -77,12 +79,17 @@ endif
 ifeq ($(CI),true)
   FLUTTER := flutter
   DART := dart
+  DARTGO := sh tool/dartgo.sh
   ANALYZE_FLAGS := --no-fatal-infos
   # flutter test defaults to half the cores; the CI runner is otherwise idle.
   TEST_FLAGS := --concurrency=$(shell getconf _NPROCESSORS_ONLN)
 else
   FLUTTER := fvm flutter
   DART := fvm dart
+  # A faster flutter test and dart format.
+  DARTGO := fvm exec sh tool/dartgo.sh
+  # The default, half the cores, fills the memory next to other sessions.
+  TEST_FLAGS ?= --concurrency=4
   # Same as hosted CI. Info-level findings do not fail the gate.
   ANALYZE_FLAGS := --no-fatal-infos
 endif
@@ -121,12 +128,12 @@ secrets-print:
 	@doppler secrets --only-names $(DOPPLER_ARGS) 2>/dev/null || { echo "Could not list Doppler secret names"; exit 1; }
 
 format: ensure-fvm
-	@$(DART) format --line-length $(DART_FORMAT_LINE_LENGTH) $(DART_FORMAT_PATHS)
+	@$(DARTGO) format --line-length $(DART_FORMAT_LINE_LENGTH) $(DART_FORMAT_PATHS)
 
 fmt: format
 
 format-check: ensure-fvm
-	@$(DART) format --line-length $(DART_FORMAT_LINE_LENGTH) --set-exit-if-changed -o none $(DART_FORMAT_PATHS)
+	@$(DARTGO) format --line-length $(DART_FORMAT_LINE_LENGTH) --set-exit-if-changed -o none $(DART_FORMAT_PATHS)
 
 analyze: ensure-fvm env-guard
 	@$(FLUTTER) analyze --no-pub $(ANALYZE_FLAGS)
@@ -177,7 +184,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@MAKEFLAGS= STATIC_EXTRA= python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.check_store_listings_test
+	@MAKEFLAGS= STATIC_EXTRA= python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.dartgo_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -369,8 +376,16 @@ deploy-drift: ## Read only: compare master with production and print the deploy 
 
 gradle-reset:
 	@echo "Stopping Gradle daemons and clearing transform cache..."
-	@./android/gradlew --stop >/dev/null 2>&1 || true
-	@rm -rf "$(GRADLE_USER_HOME_DIR_POSIX)/caches/8.14/transforms" "$(GRADLE_USER_HOME_DIR_POSIX)/daemon" "$(GRADLE_USER_HOME_DIR_POSIX)/workers" || true
+	@if [ -n "$(ANDROID_JAVA_HOME)" ]; then \
+		JAVA_HOME="$(ANDROID_JAVA_HOME)" GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)" ./android/gradlew --stop >/dev/null 2>&1 || true; \
+	else \
+		GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)" ./android/gradlew --stop >/dev/null 2>&1 || true; \
+	fi
+	@if [ -z "$(GRADLE_VERSION)" ]; then \
+		echo "Could not parse Gradle version from android/gradle/wrapper/gradle-wrapper.properties" >&2; \
+		exit 1; \
+	fi
+	@rm -rf "$(GRADLE_USER_HOME_DIR_POSIX)/caches/$(GRADLE_VERSION)/transforms" "$(GRADLE_USER_HOME_DIR_POSIX)/daemon" "$(GRADLE_USER_HOME_DIR_POSIX)/workers" || true
 	@echo "Gradle cache reset complete."
 
 size-android: ensure-fvm
@@ -504,13 +519,13 @@ RELEASE_TEST_COMMAND = $(FLUTTER) test --no-pub $(TEST_FLAGS) --dart-define=dart
 
 test: get
 	@if ls test/*_test.dart >/dev/null 2>&1 || find test -name '*_test.dart' -print -quit | grep -q .; then \
-		$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
+		$(DARTGO) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
 	else \
 		echo "No test files found, skipping."; \
 	fi
 
 test-shard: get
-	@python3 tool/run_flutter_test_shard.py --total-shards=$(TEST_TOTAL_SHARDS) --shard-index=$(TEST_SHARD_INDEX) -- $(FLUTTER) test --no-pub $(TEST_FLAGS)
+	@python3 tool/run_flutter_test_shard.py --total-shards=$(TEST_TOTAL_SHARDS) --shard-index=$(TEST_SHARD_INDEX) -- $(DARTGO) test --no-pub $(TEST_FLAGS)
 	@if [ "$(TEST_SHARD_INDEX)" = 0 ]; then $(RELEASE_TEST_COMMAND); fi
 
 .PHONY: test-qa-render
