@@ -211,15 +211,15 @@ export async function readCreatorStats(uid: string, input: unknown, now = Date.n
     const walls = await tx.get(db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).limit(MAX_WALLS + 1));
     if (walls.size > MAX_WALLS) throw capacity();
     const [tipsSnap, salesSnap] = await Promise.all([tx.get(db.doc(`creatorTips/${uid}`)), tx.get(db.doc(`creatorSales/${uid}`))]);
-    const lookupIds: string[] = [];
-    for (const wall of walls.docs) {
-      const rawId = wall.data().id;
+    // The stored spelling too, so a wall with an old spelling still finds itself. The normalized ID finds the wall it copies.
+    const identities = await readWallIdentities(tx, walls.docs.flatMap((wall) => {
+      const {id} = wall.data();
       try {
-        lookupIds.push(normalizeId(rawId));
-        if (typeof rawId === "string" && rawId.length > 0) lookupIds.push(rawId);
-      } catch {/* Legacy walls can have no stats ID. */}
-    }
-    const identities = lookupIds.length ? await readWallIdentities(tx, lookupIds) : new Map();
+        return [normalizeId(id), id as string];
+      } catch {
+        return []; // Legacy walls can have no stats ID.
+      }
+    }));
     const results: Awaited<ReturnType<typeof wallStats>>[] = [];
     for (let i = 0; i < walls.size; i += 10) {
       results.push(...await Promise.all(walls.docs.slice(i, i + 10).map((wall) => wallStats(tx, wall, uid, now, identities))));

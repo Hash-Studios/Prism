@@ -311,7 +311,7 @@ async function processBatch(owner: string, observationNow: number | undefined, c
   if (!batch.empty) {
     logger.info("Creator stats daily batch complete", {processed: batch.processed,
       rejected: batch.rejected, blocked: batch.blocked, oldestPendingAgeMs: batch.oldestPendingAgeMs,
-      batchDurationMs: batch.durationMs, capacityStop: false});
+      batchDurationMs: batch.durationMs});
   }
   return batch;
 }
@@ -349,7 +349,7 @@ export async function processCreatorStatsDailyQueue(now?: number, clock: () => n
   } finally {
     await releaseLease(owner, clock());
     logger.info("Creator stats daily queue invocation complete", {processed, coalesced: 0, rejected, blocked,
-      oldestPendingAgeMs, batchDurationMs, capacityStop: false});
+      oldestPendingAgeMs, batchDurationMs});
   }
 }
 

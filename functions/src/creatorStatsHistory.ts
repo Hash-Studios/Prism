@@ -67,44 +67,21 @@ export async function activeOwner(tx: admin.firestore.Transaction, uid: string):
   return user.exists && user.data()?.deleted !== true && barrier.data()?.closed !== true;
 }
 
-const IDENTITY_QUERY_CHUNK = 30;
 const RESUBMITTED_ID = /^RS[0-9A-F]{40}$/;
-export async function readWallIdentities(tx: admin.firestore.Transaction, ids: Iterable<string>) {
-  const expanded = new Set<string>();
-  for (const raw of ids) {
-    if (typeof raw !== "string" || raw.length === 0) continue;
-    expanded.add(raw);
-    let normalized = "";
-    try {
-      normalized = normalizeId(raw);
-    } catch {
-      continue;
-    }
-    if (RESUBMITTED_ID.test(normalized)) {
-      expanded.add(normalized);
-      expanded.add(`RS${normalized.slice(2).toLowerCase()}`);
-    }
-  }
-  const unique = [...expanded];
-  const identities = new Map<string, admin.firestore.QueryDocumentSnapshot | null>();
-  if (!unique.length) return identities;
-  const chunks: string[][] = [];
-  for (let i = 0; i < unique.length; i += IDENTITY_QUERY_CHUNK) chunks.push(unique.slice(i, i + IDENTITY_QUERY_CHUNK));
+/**
+ * The walls that store one of these IDs, by normalized ID. Null means that two walls share it. An `in` query matches
+ * the exact spelling: a resubmitted wall stores `RS` plus lower-case hex, every other server and app ID is normalized.
+ */
+export async function readWallIdentities(tx: admin.firestore.Transaction, ids: string[]) {
+  const stored = [...new Set(ids.flatMap((id) =>
+    RESUBMITTED_ID.test(id) ? [id, `RS${id.slice(2).toLowerCase()}`] : [id]))];
+  const chunks = Array.from({length: Math.ceil(stored.length / 30)}, (_, i) => stored.slice(i * 30, (i + 1) * 30));
   const pages = await Promise.all(chunks.map((chunk) =>
     tx.get(db.collection("walls").where("id", "in", chunk).select("id", "creatorUid", "review"))));
-  const seenPaths = new Set<string>();
-  for (const page of pages) {
-    for (const wall of page.docs) {
-      if (seenPaths.has(wall.ref.path)) continue;
-      seenPaths.add(wall.ref.path);
-      let id: string;
-      try {
-        id = normalizeId(wall.data().id);
-      } catch {
-        continue;
-      }
-      identities.set(id, identities.has(id) ? null : wall);
-    }
+  const identities = new Map<string, admin.firestore.QueryDocumentSnapshot | null>();
+  for (const wall of pages.flatMap((page) => page.docs)) {
+    const id = normalizeId(wall.data().id);
+    identities.set(id, identities.has(id) ? null : wall);
   }
   return identities;
 }
@@ -133,7 +110,7 @@ export async function countFolderCreation(source: admin.firestore.DocumentSnapsh
     const docId = str(item.wallpaperDocumentId);
     if (docId.includes("/")) return;
     const wall = docId ? await tx.get(db.doc(`walls/${docId}`)) :
-      canonicalWall(await readWallIdentities(tx, [id, str(item.id)]), id);
+      canonicalWall(await readWallIdentities(tx, [id, item.id]), id);
     let wallId: string;
     try {
       wallId = normalizeId(wall?.data()?.id);

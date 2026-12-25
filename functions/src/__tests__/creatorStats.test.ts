@@ -457,6 +457,28 @@ test("getCreatorStats includes raw stored id and blocks collision with normalize
   assert.equal((await readCreatorStats("alice", {}, NOW + 1)).totals.views, null);
 });
 
+test("an approved copy of an ID in another case never sees or earns the real wall's numbers", async (t) => {
+  const path = "wallpaper_stats_daily/20261025_WALL";
+  for (const id of ["wall", "WaLl", " WALL "]) {
+    await t.test(JSON.stringify(id), async (st) => {
+      installFakeDb(st, seed({"walls/copy": wall({id, creatorUid: "bob", remixCount: 0}),
+        [path]: {wallId: "WALL", day: "20261025", views: 5}, "folders/f": {ownerId: "carol"},
+        "usersv2/carol": {email: "carol@example.com"},
+        "folders/f/items/copy": {id, ownerId: "carol", provider: "Prism"}}));
+      await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
+      await processCreatorStatsDailyQueue(NOW);
+      await countFolderCreation(await db.doc("folders/f/items/copy").get(), NOW);
+      const [real, copy] = [await readCreatorStats("alice", {}, NOW), await readCreatorStats("bob", {}, NOW)];
+      assert.equal(real.totals.views, 10);
+      assert.equal(real.weeks[6].metrics.views, 5);
+      assert.equal(real.totals.folderAdds, 0);
+      for (const metric of ["views", "saves", "sets", "downloads", "shares"] as const) assert.equal(copy.totals[metric], null);
+      assert.equal(copy.totals.folderAdds, 0);
+      assert.equal((await historyRef(await db.doc("walls/copy").get()).get()).exists, false);
+    });
+  }
+});
+
 test("chunk read error in processCreatorStatsDailyQueue leaves queue intact with no partial history", async (t) => {
   const docs: Record<string, Doc> = {};
   for (let i = 0; i < 40; i++) {
@@ -556,7 +578,7 @@ test("resubmitted lower-case RS wall resolves in daily queue, folder creation, a
   });
 });
 
-test("RS expansion keeps every in-query chunk at most 30 values and ignores duplicate doc paths", async (t) => {
+test("RS expansion keeps every in-query chunk at most 30 values and a wall never collides with itself", async (t) => {
   const docs: Record<string, Doc> = {};
   const ids: string[] = [];
   for (let i = 0; i < 20; i++) {
