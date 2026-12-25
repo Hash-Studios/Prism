@@ -55,7 +55,7 @@ Future<void> getCollections({bool forceRefresh = false}) async {
             onTimeout: () {
               // The late answer is saved for the next open, so a slow network does not keep the old list for good.
               request.then((late) async {
-                if (generation == _indexGeneration) await _writeCollectionIndex(collections = late);
+                if (generation == _indexGeneration) await _writeCollectionIndex(late);
               }).ignore();
               throw TimeoutException('collections');
             },

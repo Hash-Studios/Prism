@@ -322,6 +322,7 @@ void main() {
     expect(walls.items.single['id'], 'new');
     expect(walls.lastDocId, 'new');
     expect(anyCollectionWalls.single['id'], 'old');
+    expect(collections.single['name'], 'old');
   });
 
   group('a late collection answer', () {
