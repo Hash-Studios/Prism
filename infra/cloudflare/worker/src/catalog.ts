@@ -144,6 +144,8 @@ type Route =
 class FirestoreUnavailable extends Error {}
 /** /folders has no list yet. The app landing differs by platform, so it is served per request, never cached. */
 class NoDiscoverList extends Error {}
+/** wallpaperPreview answered that this wall may not be shown, for example after its collection became premium. */
+class RenditionRefused extends Error {}
 
 const activeRefreshes = new WeakMap<Cache, Map<string, Promise<void>>>();
 const activeOgRenders = new Map<string, Promise<Response>>();
@@ -205,6 +207,7 @@ export async function handleCatalogRequest(
     return withMethod(request, response);
   } catch (error) {
     if (error instanceof NoDiscoverList) return withMethod(request, await pathLanding());
+    if (error instanceof RenditionRefused) return withMethod(request, unavailable());
     if (!(error instanceof FirestoreUnavailable)) throw error;
     console.warn('[catalog] firestore_unavailable', { route: route.kind, error: `${error.message}` });
     if (route.kind === 'wall' || route.kind === 'folder' || route.kind === 'folders') {
@@ -321,9 +324,9 @@ async function cached(
       await cache.put(cacheKey, storable(response.clone()));
     }
   };
-  // A list that went empty must not leave its old HTML in the cache.
-  const dropIfEmpty = async (error: unknown) => {
-    if (cache && error instanceof NoDiscoverList) await cache.delete(cacheKey);
+  // A list that went empty, or an image that is now refused, must not leave its old copy in the cache.
+  const dropIfGone = async (error: unknown) => {
+    if (cache && (error instanceof NoDiscoverList || error instanceof RenditionRefused)) await cache.delete(cacheKey);
     throw error;
   };
   if (hit) {
@@ -338,14 +341,14 @@ async function cached(
         }
         let refresh = inFlight.get(key);
         if (!refresh) {
-          refresh = render().then(withEtag).then(store, dropIfEmpty)
+          refresh = render().then(withEtag).then(store, dropIfGone)
             .catch((error) => console.warn('[catalog] revalidate_failed', `${error}`))
             .finally(() => inFlight?.delete(key));
           inFlight.set(key, refresh);
         }
         ctx.waitUntil(refresh);
       } else {
-        ctx.waitUntil(render().then(withEtag).then(store, dropIfEmpty)
+        ctx.waitUntil(render().then(withEtag).then(store, dropIfGone)
           .catch((error) => console.warn('[catalog] revalidate_failed', `${error}`)));
       }
       return forClient(hit, request);
@@ -358,7 +361,7 @@ async function cached(
         inflight = render().then(withEtag).then((response) => {
           ctx.waitUntil(store(response.clone()));
           return response;
-        }, dropIfEmpty).finally(() => {
+        }, dropIfGone).finally(() => {
           activeOgRenders.delete(key);
         });
         activeOgRenders.set(key, inflight);
@@ -370,7 +373,7 @@ async function cached(
     return forClient(response, request);
   } catch (error) {
     if (hit && age <= FRESH_SECONDS + STALE_SECONDS && error instanceof FirestoreUnavailable) return forClient(hit, request);
-    return dropIfEmpty(error);
+    return dropIfGone(error);
   }
 }
 
@@ -1252,16 +1255,19 @@ async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | u
   if (!wall?.thumb || !wall.desktop) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
-  const response = await fetchRendition(id, wall, 'desktop', env);
+  const response = await fetchRendition(id, wall, 'desktop', env, false, true);
   const bytes = await response?.arrayBuffer().catch(() => null);
   return bytes?.byteLength
     ? new Response(bytes, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
     : unavailable();
 }
 
-/** One web rendition from wallpaperPreview, which checks the wall again and never returns an original. */
+/**
+ * One web rendition from wallpaperPreview, which checks the wall again and never returns an original. Null when there
+ * is none. With [throwRefusal], a 403 or 404 throws RenditionRefused, so a refusal differs from an outage.
+ */
 async function fetchRendition(
-  id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv, acceptWebp = false,
+  id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv, acceptWebp = false, throwRefusal = false,
 ): Promise<Response | null> {
   const origin = env.CATALOG_PREVIEW_ORIGIN || `https://us-central1-${env.FIREBASE_PROJECT_ID}.cloudfunctions.net`;
   const url = new URL(`${origin}/wallpaperPreview`);
@@ -1278,7 +1284,9 @@ async function fetchRendition(
     });
     const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
     if (response.ok && (contentType === 'image/jpeg' || (acceptWebp && contentType === 'image/webp'))) return response;
+    if (throwRefusal && (response.status === 403 || response.status === 404)) throw new RenditionRefused(`status ${response.status}`);
   } catch (error) {
+    if (error instanceof RenditionRefused) throw error;
     console.warn('[catalog] rendition_fetch_failed', { file, error: `${error}` });
   }
   return null;

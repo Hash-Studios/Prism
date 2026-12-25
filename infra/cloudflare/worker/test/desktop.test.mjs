@@ -710,3 +710,44 @@ test('desktop bytes stored after a wall is gated are not served, and If-None-Mat
   assert.equal((await h.get(url, { 'if-none-match': etag })).status, 404);
   assert.equal(h.cache.entries.size, 0);
 });
+
+test('a background refresh that wallpaperPreview refuses drops the stored desktop image, and an outage keeps it', async (t) => {
+  const h = setup(t);
+  const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  const view = async () => {
+    const response = await h.get(url);
+    await response.arrayBuffer();
+    await h.flush();
+    return response.status;
+  };
+  assert.equal(await view(), 200);
+  Date.now = () => realNow() + 700_000;
+
+  for (const status of [429, 500, 503]) {
+    h.state.previewStatus = status;
+    assert.equal(await view(), 200);
+    assert.equal(h.cache.entries.size, 1, `${status} keeps the image`);
+  }
+  h.state.previewError = new Error('connection lost');
+  assert.equal(await view(), 200);
+  assert.equal(h.cache.entries.size, 1, 'a network error keeps the image');
+  h.state.previewError = null;
+
+  for (const status of [403, 404]) {
+    h.state.previewStatus = status;
+    assert.equal(await view(), 200, 'the view that starts the refresh still gets the old image');
+    assert.equal(h.cache.entries.size, 0, `${status} drops the image`);
+    const refused = await h.get(url);
+    assert.equal(refused.status, 503);
+    assert.equal(refused.headers.get('cache-control'), 'no-store');
+    await h.flush();
+    assert.equal(h.cache.entries.size, 0);
+
+    h.state.previewStatus = 200;
+    Date.now = realNow;
+    assert.equal(await view(), 200);
+    Date.now = () => realNow() + 700_000;
+  }
+});
