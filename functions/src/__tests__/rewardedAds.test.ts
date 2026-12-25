@@ -292,7 +292,9 @@ test("rewarded calls batch reads in transactions and getRewardedSession is read-
     "coinAdRateDaily/u_2026-10-30",
   ]]);
   assert.equal(observed.reads, 4);
+  assert.equal(observed.writes, 0);
   assert.equal(observed.outsideReads, 0);
+  assert.equal(observed.outsideWrites, 0);
   assert.equal(observed.readRounds, 1);
 
   reset();
