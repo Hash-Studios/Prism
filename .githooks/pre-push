@@ -2,7 +2,7 @@
 # Pre-push hook: run the cheap CI gates locally so a red run never reaches
 # the runner. Install: make hooks
 #
-# Dart changes      -> format-check, env-guard, version-guard, analyze, find-unused-ci
+# Dart changes      -> format check of the changed files, env-guard, version-guard, analyze, find-unused-ci
 # functions/ change -> typecheck + lint + node tests (built into a temp dir)
 # web/ change       -> tsc --noEmit
 # firestore.rules   -> rules smoke test on the emulator (needs Java)
@@ -18,6 +18,8 @@ fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+# git sets these for a push from a linked worktree. fvm then runs git on this repo instead of on the Flutter SDK and stops.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 
 base="$(git merge-base HEAD origin/master 2>/dev/null || true)"
 if [ -z "$base" ]; then
@@ -31,7 +33,14 @@ if grep -qE '^(lib|test|tool)/.*\.dart$|^pubspec\.(yaml|lock)$|^analysis_options
     echo "pre-push: lib/firebase_options.dart is missing; copy it from the main checkout, or run 'make get' to write the stub."
     exit 1
   fi
-  make format-check
+  # Only the changed files. CI checks the format of every file.
+  dart_files=()
+  while IFS= read -r file; do
+    if [ -f "$file" ]; then dart_files+=("$file"); fi
+  done < <(grep -E '^(lib|test)/.*\.dart$' <<<"$changed" || true)
+  if [ "${#dart_files[@]}" -gt 0 ]; then
+    printf '%s\0' "${dart_files[@]}" | xargs -0 fvm dart format --line-length 120 --set-exit-if-changed -o none
+  fi
   make env-guard
   make version-guard
   fvm flutter analyze --no-pub --no-fatal-infos

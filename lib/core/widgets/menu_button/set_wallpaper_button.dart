@@ -7,7 +7,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/offline/offline_asset_store.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -32,6 +32,7 @@ import 'package:Prism/theme/contrast.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 export 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
@@ -229,7 +230,7 @@ class SetWallpaperFlow {
         return authorizedUrl = await runPrepareSource(() => prepareAuthorized(authorized), l10n: l10n);
       } catch (error, stackTrace) {
         if (!_isSignedInOwner(owner)) return null;
-        authorizationFailure = _reportPreparationFailure(error, stackTrace, l10n);
+        authorizationFailure = await _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
         return null;
       } finally {
         onBusy?.call(false);
@@ -308,7 +309,7 @@ class SetWallpaperFlow {
           final PlacedWallpaper? placed = choice.placed;
           if (placed != null) await placed.discard();
           if (!_isSignedInOwner(owner)) return null;
-          return _reportPreparationFailure(error, stackTrace, l10n);
+          return _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
         }
       } else {
         originalHistorySource = original;
@@ -436,8 +437,8 @@ class SetWallpaperFlow {
               action: OriginalAccessAction.set,
               label: l10n.coreSetWallpaper,
               requestId: requestId,
-            ).catchError((Object error, StackTrace stackTrace) {
-              if (_isSignedInOwner(owner)) _reportPreparationFailure(error, stackTrace, l10n);
+            ).catchError((Object error, StackTrace stackTrace) async {
+              if (_isSignedInOwner(owner)) await _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
               return null;
             });
       if (retryUrl == null || !_isSignedInOwner(owner)) return;
@@ -586,7 +587,7 @@ class SetWallpaperFlow {
       }
     } catch (error, stackTrace) {
       if (!_isSignedInOwner(owner)) return null;
-      return _reportPreparationFailure(error, stackTrace, l10n);
+      return _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
     }
     if (!context.mounted || !_isSignedInOwner(owner)) return null;
     return _applyPair(
@@ -734,10 +735,12 @@ class SetWallpaperFlow {
       }
     } catch (error, stackTrace) {
       if (!_isSignedInOwner(owner)) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
+      final WallpaperSetResult failure = await _preparationFailure(error, stackTrace);
+      if (!_isSignedInOwner(owner)) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       if (home == null) {
-        home = _preparationFailure(error, stackTrace);
+        home = failure;
       } else {
-        lock = _preparationFailure(error, stackTrace);
+        lock = failure;
       }
     } finally {
       onBusy?.call(false);
@@ -835,29 +838,40 @@ class SetWallpaperFlow {
   }
 
   /// An error while getting a wall ready, mapped as [WallpaperService.setWallpaper] maps a load error.
-  static WallpaperSetResult _preparationFailure(Object error, StackTrace stackTrace) {
+  static Future<WallpaperSetResult> _preparationFailure(Object error, StackTrace stackTrace) async {
     logger.w('SetWallpaperFlow: could not get the wall ready', error: error, stackTrace: stackTrace);
-    return switch (error) {
-      TimeoutException() => const WallpaperSetResult(
+    if (error is TimeoutException) {
+      return const WallpaperSetResult(WallpaperSetStatus.failed, WallpaperService.timeoutMessage, errorCode: 'timeout');
+    }
+    if (error is FirebaseFunctionsException && error.code == 'permission-denied') {
+      return const WallpaperSetResult(
         WallpaperSetStatus.failed,
-        WallpaperService.timeoutMessage,
-        errorCode: 'timeout',
-      ),
-      OfflineAssetUnavailableException() || SocketException() => const WallpaperSetResult(
+        WallpaperService.failedMessage,
+        errorCode: 'not_available',
+      );
+    }
+    if (await isOfflineFailure(error)) {
+      return const WallpaperSetResult(
         WallpaperSetStatus.failed,
         WallpaperService.offlineUnavailableMessage,
         errorCode: 'offline_unavailable',
-      ),
-      _ => const WallpaperSetResult(
-        WallpaperSetStatus.failed,
-        WallpaperService.failedMessage,
-        errorCode: 'load_failed',
-      ),
-    };
+      );
+    }
+    return const WallpaperSetResult(
+      WallpaperSetStatus.failed,
+      WallpaperService.failedMessage,
+      errorCode: 'load_failed',
+    );
   }
 
-  static WallpaperSetResult _reportPreparationFailure(Object error, StackTrace stackTrace, AppLocalizations l10n) {
-    final WallpaperSetResult failure = _preparationFailure(error, stackTrace);
+  static Future<WallpaperSetResult?> _reportPreparationFailure(
+    Object error,
+    StackTrace stackTrace,
+    AppLocalizations l10n, {
+    required String owner,
+  }) async {
+    final WallpaperSetResult failure = await _preparationFailure(error, stackTrace);
+    if (!_isSignedInOwner(owner)) return null;
     toasts.error(failure.localizedMessage(l10n));
     return failure;
   }
@@ -944,6 +958,10 @@ class SetWallpaperButton extends StatefulWidget {
   /// Sets this screen straight away, without the Set screen or the saved default. Long press still opens it.
   final WallpaperTarget? target;
 
+  /// Prices the tap as the server does: premium walls cost more, and an [owned] creator wall costs nothing.
+  final bool isPremiumContent;
+  final bool owned;
+
   const SetWallpaperButton({
     super.key,
     required this.url,
@@ -965,6 +983,8 @@ class SetWallpaperButton extends StatefulWidget {
     this.target,
     this.duoReveal = false,
     this.allowDuo = false,
+    this.isPremiumContent = false,
+    this.owned = false,
   });
 
   @override
@@ -1011,6 +1031,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     }
     WallpaperSetResult? result;
     if (!_isSignedInOwner(owner)) return;
+    final OriginalTapPrice? price = _price;
     _flowActive = true;
     try {
       result = await SetWallpaperFlow.run(
@@ -1027,7 +1048,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         target: tap.target,
         entryPoint: entryPoint ?? tap.entryPoint,
         requestId: tap.requestId,
-        notes: tap.notes,
+        notes: <String>[...tap.notes, if (price != null && price.cost > 0) l10n.economyCostsCoins(price.cost)],
         onMatchAccent: tap.onMatchAccent,
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
@@ -1059,13 +1080,32 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       current.wallpaperSource == tap.wallpaperSource &&
       current.previewTint == tap.previewTint;
 
+  OriginalTapPrice? get _price => originalTapPrice(
+    url: widget.url,
+    wallpaperId: widget.wallpaperId,
+    wallpaperSource: widget.wallpaperSource,
+    action: OriginalAccessAction.set,
+    premiumContent: widget.isPremiumContent,
+    owned: widget.owned,
+  );
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: originalTapPriceChanges, builder: (context, _) => _buildButton(context));
+
+  Widget _buildButton(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final WallpaperTarget? saved = widget.target ?? SetWallpaperFlow.defaultTarget();
-    final String semanticLabel = saved == null
+    final OriginalTapPrice? price = _price;
+    final int? cost = price == null || price.freeLeft != null ? null : price.cost;
+    final String action = saved == null
         ? context.l10n.coreSetWallpaper
         : context.l10n.coreSetWallpaperOn(_targetLabel(saved, context.l10n));
+    final String semanticLabel = switch (price) {
+      null => action,
+      (cost: _, freeLeft: final int left) => context.l10n.economyDownloadFreeDownloadsLeftSemantics(action, left),
+      (:final int cost, freeLeft: _) => context.l10n.economyDownloadCostSemantics(action, cost),
+    };
     final String? label = widget.label;
     final Widget button = widget.primary
         ? Semantics(
@@ -1084,10 +1124,22 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         ? CircularMenuButton(
             label: semanticLabel,
             caption: widget.labelled ? context.l10n.coreSet : null,
+            cost: cost,
             isLoading: isLoading,
             child: const Icon(JamIcons.picture),
           )
-        : PrimaryActionPill(label: label, semanticLabel: semanticLabel, isLoading: isLoading);
+        : PrimaryActionPill(
+            label: label,
+            semanticLabel: semanticLabel,
+            isLoading: isLoading,
+            cost: cost,
+            note: switch (price?.freeLeft) {
+              final int left => context.l10n.economyFreeSavesLeft(left),
+              // The saved default skips the Set screen, so the button names it.
+              null when saved != null && widget.target == null => _shortTargetLabel(saved, context.l10n),
+              null => null,
+            },
+          );
     final Widget setTarget = GestureDetector(
       behavior: label == null && !widget.primary ? HitTestBehavior.deferToChild : HitTestBehavior.opaque,
       onTap: widget.primary ? null : _start,
@@ -1098,7 +1150,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        setTarget,
+        Flexible(child: setTarget),
         Semantics(
           button: true,
           label: context.l10n.coreChangeWallpaperTarget,
@@ -1124,6 +1176,12 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     );
   }
 }
+
+String _shortTargetLabel(WallpaperTarget target, AppLocalizations l10n) => switch (target) {
+  WallpaperTarget.home => l10n.wallpaperQuickTargetHome,
+  WallpaperTarget.lock => l10n.wallpaperQuickTargetLock,
+  WallpaperTarget.both => l10n.wallpaperQuickTargetBoth,
+};
 
 String _targetLabel(WallpaperTarget target, AppLocalizations l10n) => switch (target) {
   WallpaperTarget.home => l10n.coreHomeScreen,

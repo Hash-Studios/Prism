@@ -444,7 +444,7 @@ void main() {
     });
   });
 
-  testWidgets('LiveIosNote wraps at 2.0 text scale in a 320 wide box without overflow', (tester) async {
+  testWidgets('LiveNote wraps at 2.0 text scale in a 320 wide box without overflow', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -453,8 +453,8 @@ void main() {
           data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
           child: child!,
         ),
-        home: const Scaffold(
-          body: Center(child: SizedBox(width: 320, child: LiveIosNote())),
+        home: Scaffold(
+          body: Center(child: SizedBox(width: 320, child: LiveNote(l10n.liveWallIosBody))),
         ),
       ),
     );

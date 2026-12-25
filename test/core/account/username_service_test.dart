@@ -1,9 +1,12 @@
 import 'package:Prism/core/account/username_service.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 
 void main() {
@@ -95,5 +98,26 @@ void main() {
     expect(isAllCapsUsername('Akshay'), isFalse);
     expect(isAllCapsUsername('akshay'), isFalse);
     expect(isAllCapsUsername('123_456'), isFalse);
+  });
+
+  test('claim tracks analytics only while ownsSession returns true', () async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+
+    final UsernameService ok = UsernameService(request: (_) async => <String, Object?>{'username': 'prism_user'});
+    final UsernameService failing = UsernameService(request: (_) async => throw StateError('taken'));
+
+    expect(await ok.claim('prism_user', ownsSession: () => false), 'prism_user');
+    await expectLater(failing.claim('prism_user', ownsSession: () => false), throwsStateError);
+    expect(analytics.events.whereType<UsernameClaimResultEvent>(), isEmpty);
+
+    expect(await ok.claim('prism_user', ownsSession: () => true), 'prism_user');
+    await expectLater(failing.claim('prism_user', ownsSession: () => true), throwsStateError);
+    expect(analytics.events.whereType<UsernameClaimResultEvent>().map((event) => event.result), <BinaryResultValue>[
+      BinaryResultValue.success,
+      BinaryResultValue.failure,
+    ]);
   });
 }

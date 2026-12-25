@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{Sisa 1 gratis} other{Sisa {count} gratis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Harga {count, plural, one{1 koin} other{{count} koin}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Belum ada folder",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -1131,6 +1153,10 @@
   "accountDeletionFailed": "Tidak dapat menghapus akun Anda. Coba lagi.",
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
   },
   "accountDeletionDone": "Akun Anda telah dihapus.",
   "@accountDeletionDone": {
@@ -3553,6 +3579,8 @@
   "coreWallpaperPreviewDescription": "Lihat wallpaper menarik ini dari Prism.",
   "coreWallpaperPreviewTitle": "Wallpaper di Prism",
   "coreWallpaperSaveFailed": "Wallpaper tidak dapat dipasang. Coba lagi.",
+  "coreIosWallpaperNextStep": "Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Disimpan ke Foto.",
   "coreWallpaperSavedToast": "Hadiah iklan Anda telah ditambahkan.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4902,7 +4930,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Sudah ada di Unduhan",
-  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} other{}}",
+  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} noFill{ Belum ada iklan saat ini. Coba lagi beberapa menit lagi.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {
@@ -9430,6 +9458,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Simpan ke Foto",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11481,6 +11511,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "Putar otomatis nonaktif: kurang dari 2 wallpaper di {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Putar otomatis nonaktif karena folder {folder} memiliki kurang dari 2 wallpaper.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -15830,6 +15864,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "Pasang gambar diam",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Atur poster sebagai wallpaper",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Memeriksa video",

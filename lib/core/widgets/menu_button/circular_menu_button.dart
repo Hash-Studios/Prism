@@ -1,3 +1,4 @@
+import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -35,6 +36,7 @@ class CircularMenuButton extends StatelessWidget {
     this.padding,
     this.selected,
     this.caption,
+    this.cost,
     this.onImage = false,
   });
 
@@ -52,6 +54,9 @@ class CircularMenuButton extends StatelessWidget {
 
   /// Short visible label under the circle.
   final String? caption;
+
+  /// Coins the tap spends, shown small under the icon.
+  final int? cost;
 
   /// For a button that sits on a wallpaper: a dark translucent circle and a white icon on every theme.
   final bool onImage;
@@ -93,21 +98,25 @@ class CircularMenuButton extends StatelessWidget {
         child: face,
       ),
     );
-    final Widget content = caption == null
+    final Widget? costBadge = cost != null && !isLoading ? _costBadge(context, cost!) : null;
+    final Widget content = caption == null && costBadge == null
         ? circle
         : Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               circle,
-              const SizedBox(height: PrismSpace.xxs + 2),
-              ExcludeSemantics(
-                child: Text(
-                  caption!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PrismTextStyles.caption(context),
+              if (caption != null) ...<Widget>[
+                const SizedBox(height: PrismSpace.xxs + 2),
+                ExcludeSemantics(
+                  child: Text(
+                    caption!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: PrismTextStyles.caption(context),
+                  ),
                 ),
-              ),
+              ],
+              if (costBadge != null) ...<Widget>[const SizedBox(height: PrismSpace.xxs), costBadge],
             ],
           );
     return Semantics(
@@ -125,6 +134,7 @@ class CircularMenuButton extends StatelessWidget {
   /// The bare look of the glass action bar, as on the current app.
   Widget _flatButton(BuildContext context, FlatMenuButtons flat) {
     final Widget button = Stack(
+      clipBehavior: Clip.none,
       children: <Widget>[
         Padding(
           padding: padding ?? flat.padding,
@@ -133,6 +143,13 @@ class CircularMenuButton extends StatelessWidget {
             child: child,
           ),
         ),
+        if (cost case final int cost when !isLoading)
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: 0,
+            child: FittedBox(fit: BoxFit.scaleDown, child: _costBadge(context, cost)),
+          ),
         Positioned.fill(
           child: AnimatedSwitcher(
             duration: context.motion(PrismDurations.fast),
@@ -156,4 +173,26 @@ class CircularMenuButton extends StatelessWidget {
             ),
     );
   }
+
+  Widget _costBadge(BuildContext context, int cost) => ExcludeSemantics(
+    child: MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          const PrismCoinIcon(size: 10),
+          const SizedBox(width: 2),
+          Text(
+            '$cost',
+            maxLines: 1,
+            softWrap: false,
+            style: PrismTextStyles.caption(
+              context,
+            ).copyWith(fontSize: 12, height: 1, fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]),
+          ),
+        ],
+      ),
+    ),
+  );
 }

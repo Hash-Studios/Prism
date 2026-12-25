@@ -1,8 +1,9 @@
 {
   "name": "functions",
   "scripts": {
-    "lint": "eslint --ext .js,.ts .",
-    "build": "tsc",
+    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ --ext .js,.ts .",
+    "build": "node build.cjs",
+    "build:full": "node build.cjs --full",
     "test": "npm run build && npm run lint && node --test lib/__tests__/*.test.js",
     "build:watch": "tsc --watch",
     "export:usersv2-emails": "npm run build && node lib/scripts/exportUsersV2Emails.js --all-emails",

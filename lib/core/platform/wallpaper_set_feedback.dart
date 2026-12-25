@@ -128,7 +128,13 @@ void reportWallpaperSetResult(
 
 /// A work profile that forbids wallpapers forbids the phone's screen too. The rest failed while loading the image,
 /// before any apply, so the phone's screen has nothing better to work with and Try again fits.
-const Set<String> _notAppliedCodes = <String>{'wallpaper-not-allowed', 'timeout', 'offline_unavailable', 'load_failed'};
+const Set<String> _notAppliedCodes = <String>{
+  'wallpaper-not-allowed',
+  'not_available',
+  'timeout',
+  'offline_unavailable',
+  'load_failed',
+};
 
 /// True when a lock screen set failed in a way the phone's own wallpaper screen can still do (#545). A work profile
 /// that forbids wallpapers forbids that screen too.

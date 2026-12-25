@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Deine Anzeigenbelohnung wird geprüft. Nach der Bestätigung erscheinen die Münzen.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Deine Anzeigenbelohnung wird bestätigt. Sobald die Coins da sind, geht es von selbst weiter.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{1 gratis übrig} other{{count} gratis übrig}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Kostet {count, plural, one{1 Coin} other{{count} Coins}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Noch keine Ordner",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -905,6 +927,10 @@
   "accountDeletionFailed": "Dein Konto konnte nicht gelöscht werden. Versuche es erneut.",
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Es konnte nicht bestätigt werden, dass dein Konto gelöscht wurde. Prüfe deine Verbindung und versuche es erneut.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
   },
   "accountDeletionDone": "Dein Konto wurde gelöscht.",
   "@accountDeletionDone": {
@@ -3327,6 +3353,8 @@
   "coreWallpaperPreviewDescription": "Sieh dir dieses tolle Hintergrundbild von Prism an.",
   "coreWallpaperPreviewTitle": "Hintergrundbild auf Prism",
   "coreWallpaperSaveFailed": "Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.",
+  "coreIosWallpaperNextStep": "In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "In Fotos gespeichert.",
   "coreWallpaperSavedToast": "Deine Werbe-Belohnung wurde gutgeschrieben.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4676,7 +4704,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Bereits in den Downloads",
-  "economyDownloadCoinsNeeded": "Du brauchst noch {missing} Coins, um dieses Hintergrundbild zu speichern.{watch, select, true{ Pro Werbung erhältst du {reward}.} other{}}{adState, select, disabled{ Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.} limit{ Tageslimit erreicht. Morgen geht's weiter.} other{}}",
+  "economyDownloadCoinsNeeded": "Du brauchst noch {missing} Coins, um dieses Hintergrundbild zu speichern.{watch, select, true{ Pro Werbung erhältst du {reward}.} other{}}{adState, select, disabled{ Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.} limit{ Tageslimit erreicht. Morgen geht's weiter.} noFill{ Gerade gibt es keine Werbung. Versuch es in ein paar Minuten noch einmal.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {
@@ -9169,6 +9197,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "Exklusiv für Serien. Du kannst dieses Bild nicht speichern oder festlegen.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "In Fotos speichern",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11446,6 +11476,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "Automatischer Wechsel ist aus: weniger als 2 Hintergrundbilder in {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "Automatischer Wechsel ist aus, weil dein Hintergrundbild nicht geändert werden konnte. Schalte ihn ein, um es erneut zu versuchen.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Automatischer Wechsel ist aus, weil der Ordner {folder} weniger als 2 Hintergrundbilder hat.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -15640,6 +15674,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Das Video konnte nicht gesichert werden. Erlaube den Zugriff auf Fotos in den Einstellungen und versuche es erneut.",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "Standbild festlegen",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Standbild als Hintergrundbild festlegen",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Video wird geprüft",

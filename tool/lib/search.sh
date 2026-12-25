@@ -14,6 +14,13 @@ require_search_paths() {
   done
 }
 
+# any_of PATTERN... prints one pattern that matches where any of them does, so a
+# guard can search once. Starting a process is slow on Windows.
+any_of() {
+  local IFS='|'
+  printf '%s' "$*"
+}
+
 search() {
   local pattern="$1"
   local search_status=0

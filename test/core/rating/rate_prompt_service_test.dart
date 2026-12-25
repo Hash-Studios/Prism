@@ -65,6 +65,19 @@ void main() {
     expect(h.store[RatePromptService.askVersionKey], '3.4.0');
   });
 
+  test('a moment that already opened a sheet counts the action but does not ask', () async {
+    final h = _Harness();
+
+    await h.actions(2);
+    await h.service.maybePrompt(RatePromptTrigger.download, ask: false);
+    expect(h.store[RatePromptService.actionsKey], 3);
+    expect(h.claims, 0);
+    expect(h.requests, 0);
+
+    await h.service.maybePrompt(RatePromptTrigger.download);
+    expect(h.requests, 1);
+  });
+
   test('does not request the card when the store says it is unavailable', () async {
     final h = _Harness(available: false);
 

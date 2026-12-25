@@ -18,6 +18,11 @@ import 'package:cloud_functions/cloud_functions.dart';
 
 enum OriginalAccessAction { download, set, edit, live }
 
+/// The user left or cancelled before the request was sent. Nothing was charged.
+class OriginalAccessCancelled implements Exception {
+  const OriginalAccessCancelled();
+}
+
 class OriginalAccessInsufficientBalance implements Exception {
   const OriginalAccessInsufficientBalance(this.requiredCoins, this.currentBalance);
   final int requiredCoins;
@@ -380,6 +385,7 @@ class OriginalAccessService {
       source == WallpaperSource.prism &&
       (desktop || (!(id != null && BundledWallpapers.isStarterIdentity(id, source!)) && !isGrantFree(url, id, source)));
 
+  /// [isActive] is read last, right before the request that can charge. False throws and sends nothing.
   Future<String> resolve({
     required String url,
     required String? wallpaperId,
@@ -389,6 +395,7 @@ class OriginalAccessService {
     int? maxCoins,
     bool desktop = false,
     String? desktopVersion,
+    bool Function()? isActive,
   }) async {
     final scheme = Uri.tryParse(url.trim())?.scheme.toLowerCase();
     if ((wallpaperSource == null ||
@@ -409,6 +416,7 @@ class OriginalAccessService {
     }
     final stableRequestId = await _requestId(owner, key, action, requestId);
     if (_owner() != owner) throw StateError('Original access unavailable');
+    if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
     final reply = await _callForOperation(
       {
         'assetId': wallpaperId,

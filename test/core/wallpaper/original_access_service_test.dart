@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -39,6 +40,40 @@ class _LocalDownloadedWallIndex extends DownloadedWallIndex {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final (String basis, int freeUsed) in <(String, int)>[('grace', 2), ('coins', 1)]) {
+    test('a $basis grant ${basis == 'grace' ? 'reads the free saves again' : 'reads nothing'}', () async {
+      final CoinsService coins = CoinsService.instance;
+      final backend = CoinsTestBackend();
+      await backend.install();
+      coins
+        ..resetSession()
+        ..setPassesForTest(Passes.empty);
+      coins.graceDownloadsUsedNotifier.value = 1;
+      final firestore = CoinsTestFirestore()
+        ..userData = <String, dynamic>{'coins': 100}
+        ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{'graceDownloadsUsed': 2};
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      addTearDown(() async {
+        coins.resetSession();
+        await getIt.reset();
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+
+      await OriginalAccessService(
+        call: (_) async => <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.example/original',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'currentBalance': 100,
+          'basis': basis,
+        },
+      ).resolve(url: '', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism, action: OriginalAccessAction.set);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(coins.graceDownloadsUsedNotifier.value, freeUsed);
+    });
+  }
+
   final now = DateTime.utc(2026);
   for (final pair in [false, true]) {
     group(pair ? 'pair retry deadline' : 'single retry deadline', () {
@@ -293,6 +328,28 @@ void main() {
       throwsStateError,
     );
     expect(unlocks.accessFor(_pricedWall('asset', 'doc-asset')), CreatorWallAccess.unlocked);
+  });
+
+  test('a cancel while the request is prepared sends no request', () async {
+    bool active = true;
+    int calls = 0;
+    final OriginalAccessService service = OriginalAccessService(
+      owner: () => 'alice',
+      call: (_) async {
+        calls++;
+        return <String, dynamic>{};
+      },
+    );
+    final Future<String> result = service.resolve(
+      url: 'https://stale.example/original.jpg',
+      wallpaperId: 'wall',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      isActive: () => active,
+    );
+    active = false;
+    await expectLater(result, throwsA(isA<OriginalAccessCancelled>()));
+    expect(calls, 0);
   });
 
   for (final action in OriginalAccessAction.values) {

@@ -52,6 +52,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your ad reward is awaiting verification. Coins will appear once it is confirmed.';
 
   @override
+  String get economyAdConfirming => 'Confirming your ad reward. This continues by itself when the coins arrive.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Your ad reward is still not confirmed. When the coins arrive, tap again to finish.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count free left', one: '1 free left');
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count coins', one: '1 coin');
+    return 'Costs $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'No folders yet';
 
   @override
@@ -848,6 +867,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'Couldn\'t delete your account. Try again.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Couldn\'t confirm that your account was deleted. Check your connection and try again.';
 
   @override
   String get accountDeletionDone => 'Your account was deleted.';
@@ -3650,6 +3673,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Couldn\'t set the wallpaper. Try again.';
 
   @override
+  String get coreIosWallpaperNextStep => 'To set it, open it in Photos, tap Share, then Use as Wallpaper.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Saved to Photos.';
 
   @override
@@ -5533,6 +5559,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Ads are off. Change this in Settings > Privacy.',
       'limit': ' Daily limit reached. Back tomorrow.',
+      'noFill': ' No ads right now. Try again in a few minutes.',
       'other': '',
     });
     return 'You need $missingString more coins to save this wallpaper.$_temp0$_temp1';
@@ -9900,6 +9927,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wallpaperSave => 'Save';
 
   @override
+  String get wallpaperStreakExclusive => 'Streak exclusive. You can\'t save or set this one.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Save to Photos';
 
   @override
@@ -12089,6 +12119,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'Auto-rotate is off because the folder $folder was deleted.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'Auto-rotate is off: fewer than 2 wallpapers in $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'Auto-rotate is off because it could not change your wallpaper. Turn it on to try again.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16276,6 +16315,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liveWallSaveVideoFailed => 'Couldn\'t save the video. Allow Photos access in Settings, then try again.';
+
+  @override
+  String get liveWallSetStill => 'Set still image';
 
   @override
   String get liveWallSetPoster => 'Set poster as wallpaper';

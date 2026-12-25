@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/system_color_schemes.dart';
 import 'package:Prism/core/platform/wallpaper_error_messages.dart';
@@ -60,10 +61,15 @@ class WallpaperSetResult {
 
   bool get isSuccess => status == WallpaperSetStatus.applied;
   bool get isSilent => status == WallpaperSetStatus.cancelled;
+
+  /// The account changed, so the set stopped before it touched a screen. It is silent like a cancel, but the user did
+  /// not choose it: a paid action must count it as failed, or the payer loses the refund.
+  bool get accountChanged => errorCode == WallpaperService.accountChangedCode;
   bool get isInfo => status == WallpaperSetStatus.pending;
   bool get isPartial => appliedTarget != null && failedTarget != null;
   bool get canRetry =>
       (status == WallpaperSetStatus.failed || status == WallpaperSetStatus.foregroundRequired) &&
+      errorCode != 'not_available' &&
       canRetryWallpaperError(errorCode);
   bool get isFailure =>
       status == WallpaperSetStatus.failed ||
@@ -92,6 +98,7 @@ class WallpaperSetResult {
       WallpaperSetStatus.foregroundRequired => l10n.coreKeepPrismOpen,
       WallpaperSetStatus.failed => switch (errorCode) {
         'offline_unavailable' => l10n.coreWallpaperOfflineUnavailable,
+        'not_available' => l10n.economyCollectionRequirementsUnmet,
         'load_failed' || 'exception' => l10n.coreWallpaperErrorGeneric,
         _ => wallpaperErrorMessage(errorCode, l10n, live: live),
       },
@@ -173,6 +180,12 @@ class WallpaperService {
   static const String timeoutMessage = 'timeout';
   static const String stillSettingMessage = 'still-setting';
   static const String offlineUnavailableMessage = 'offline_unavailable';
+  static const String accountChangedCode = 'account_changed';
+  static const WallpaperSetResult _accountChanged = WallpaperSetResult(
+    WallpaperSetStatus.cancelled,
+    '',
+    errorCode: accountChangedCode,
+  );
 
   /// Turns a local file into a content URI. The Android system cropper cannot read a file path.
   static const MethodChannel _cropChannel = MethodChannel('prism/wallpaper_crop');
@@ -196,7 +209,7 @@ class WallpaperService {
     String? wallpaperId,
     WallpaperSource? wallpaperSource,
   }) async {
-    if (!app_state.prismUser.loggedIn) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
+    if (!app_state.prismUser.loggedIn) return _accountChanged;
     final normalizedSource = _normalizeSource(source);
     final int historyWriteGeneration = _historyWriteGeneration;
     final bool historyOwnerLoggedIn = app_state.prismUser.loggedIn;
@@ -205,6 +218,9 @@ class WallpaperService {
         ? getIt<SyncedHistoryStore>()
         : null;
     final (String, int)? historyStoreSession = historyStore?.recordingSession;
+    bool ownerLeft() => !app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim();
+    // A sign-out and sign-in to the same account counts too.
+    bool accountChanged() => historyWriteGeneration != _historyWriteGeneration || ownerLeft();
     final String filePath;
     try {
       filePath = (await resolveToLocalFile(
@@ -213,23 +229,21 @@ class WallpaperService {
         wallpaperSource: wallpaperSource,
       )).path;
     } on TimeoutException {
+      if (accountChanged()) return _accountChanged;
       return const WallpaperSetResult(WallpaperSetStatus.failed, timeoutMessage, errorCode: 'timeout');
-    } on OfflineAssetUnavailableException catch (error, stackTrace) {
-      logger.w('WallpaperService: original is not available offline', error: error, stackTrace: stackTrace);
-      return const WallpaperSetResult(
-        WallpaperSetStatus.failed,
-        offlineUnavailableMessage,
-        errorCode: 'offline_unavailable',
-      );
-    } on SocketException catch (error, stackTrace) {
-      logger.w('WallpaperService: network unavailable while loading the image', error: error, stackTrace: stackTrace);
-      return const WallpaperSetResult(
-        WallpaperSetStatus.failed,
-        offlineUnavailableMessage,
-        errorCode: 'offline_unavailable',
-      );
     } catch (error, stackTrace) {
       logger.w('WallpaperService: could not load the image', error: error, stackTrace: stackTrace);
+      final bool offline = await isOfflineFailure(error);
+      if (accountChanged()) {
+        return _accountChanged;
+      }
+      if (offline) {
+        return const WallpaperSetResult(
+          WallpaperSetStatus.failed,
+          offlineUnavailableMessage,
+          errorCode: 'offline_unavailable',
+        );
+      }
       return const WallpaperSetResult(WallpaperSetStatus.failed, failedMessage, errorCode: 'load_failed');
     }
 
@@ -273,23 +287,22 @@ class WallpaperService {
       final bool isScratch = recordHistory && historyRegistered && await _isScratchFile(recordedSource);
       final bool needsRetain = recordHistory && historyRegistered && originalIdentity != null && isScratch;
       final bool canRecord = recordHistory && historyRegistered && (!isScratch || needsRetain);
-      if (!app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim()) {
-        return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
+      if (accountChanged()) {
+        return _accountChanged;
       }
       final List<AppliedWallpaper?> previous = canRecord ? _previousFor(target) : const <AppliedWallpaper?>[];
       final aw.WallpaperSource platformSource = useSystemCropper
           ? aw.WallpaperSource.contentUri((await _cropChannel.invokeMethod<String>('contentUri', filePath))!)
           : aw.WallpaperSource.filePath(filePath);
-      if (!app_state.prismUser.loggedIn || historyOwnerId != app_state.prismUser.id.trim()) {
-        return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
+      if (accountChanged()) {
+        return _accountChanged;
       }
       // Overlap scratch-original retention with native apply so retain never delays the critical path of _apply().
       final Future<String?>? retainFuture = needsRetain
           ? _retainHistoryOriginal(recordedSource, originalIdentity)
           : null;
       aw.WallpaperOperationResult result = await _apply(platformSource, target, scaleMode, firstStrategy);
-      if (app_state.prismUser.loggedIn &&
-          historyOwnerId == app_state.prismUser.id.trim() &&
+      if (!accountChanged() &&
           !useSystemCropper &&
           result.status == aw.WallpaperOperationStatus.failed &&
           result.errorCode != 'partial-apply' &&
@@ -297,6 +310,9 @@ class WallpaperService {
         result = await _apply(platformSource, target, scaleMode, aw.WallpaperApplyStrategy.automatic);
       }
       final WallpaperSetResult mapped = mapStatus(result);
+      if (accountChanged() && mapped.isFailure && !mapped.isPartial) {
+        return _accountChanged;
+      }
       final WallpaperTarget? recordTarget = mapped.isSuccess ? target : mapped.appliedTarget;
       if (recordTarget != null && getIt.isRegistered<SystemColorSchemesSource>()) {
         unawaited(getIt<SystemColorSchemesSource>().refreshAfterWallpaperSet());
@@ -351,11 +367,13 @@ class WallpaperService {
         historyIds: <String>[id],
       );
     } on TimeoutException {
+      if (ownerLeft()) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       // The phone keeps setting the wallpaper after this wait, and the set can still succeed. A failure here would be
       // false, and Try again would start a second set.
       return const WallpaperSetResult(WallpaperSetStatus.pending, stillSettingMessage, errorCode: stillSettingMessage);
     } catch (error, stackTrace) {
       logger.e('WallpaperService: apply failed', error: error, stackTrace: stackTrace);
+      if (accountChanged()) return _accountChanged;
       return const WallpaperSetResult(WallpaperSetStatus.failed, failedMessage, errorCode: 'exception');
     }
   }

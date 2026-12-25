@@ -21,6 +21,9 @@ abstract class AutoRotateState with _$AutoRotateState {
 
     /// A folder rotation the app turned off, until the user has seen why.
     AutoRotateFolderStop? folderStop,
+
+    /// Any other rotation the app turned off, until the user has seen why.
+    AutoRotateSourceStop? sourceStop,
   }) = _AutoRotateState;
 
   const AutoRotateState._();

@@ -8,6 +8,7 @@ import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/data/collections/provider/collections_without_provider.dart' as collections_data;
+import 'package:Prism/features/ads/biz/coin_gate.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
 import 'package:Prism/features/category_feed/views/widgets/collection_card.dart';
@@ -114,8 +115,13 @@ void main() {
     expect(firestore.reads, 2);
   });
 
-  for (final (int balance, bool offersVideo) in <(int, bool)>[(100, false), (0, true)]) {
-    testWidgets('the preview sheet offers a video only when the balance is short (balance $balance)', (tester) async {
+  for (final (int balance, bool offersVideo) in <(int, bool)>[(100, false), (0, true), (0, false)]) {
+    final bool noFill = balance == 0 && !offersVideo;
+    testWidgets('the preview sheet offers a video only when the balance is short (balance $balance, noFill $noFill)', (
+      tester,
+    ) async {
+      if (noFill) CoinGate.lastNoFillAt = DateTime.now();
+      addTearDown(() => CoinGate.lastNoFillAt = null);
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..id = 'user-1'
         ..loggedIn = true
@@ -146,6 +152,7 @@ void main() {
 
       expect(find.text('Unlock for 24 hours (-${CoinPolicy.premiumPreview24h})'), findsOneWidget);
       expect(find.textContaining('Watch ad for'), offersVideo ? findsOneWidget : findsNothing);
+      expect(find.textContaining('No ad is available right now.'), noFill ? findsOneWidget : findsNothing);
     });
   }
 

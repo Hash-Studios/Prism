@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, =0{{count} grátis} one{Resta 1 grátis} other{Restam {count} grátis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Custa {count, plural, =0{{count} moedas} one{1 moeda} other{{count} moedas}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Nenhuma pasta ainda",
   "foldersLibraryEmptyBody": "Segure o coração em um papel de parede para salvá-lo em uma pasta.",
   "foldersLoadAllError": "Não foi possível carregar suas pastas",
@@ -392,6 +414,7 @@
   "accountDeletingKeepUsing": "Continuar usando o Prism",
   "accountDeletionRunning": "Sua conta ainda está sendo excluída. Mantenha o Prism aberto.",
   "accountDeletionFailed": "Não foi possível excluir sua conta. Tente novamente.",
+  "accountDeletionUnconfirmed": "Não foi possível confirmar se sua conta foi excluída. Verifique sua conexão e tente novamente.",
   "accountDeletionDone": "Sua conta foi excluída.",
   "accountDepthEffect": "Efeito de profundidade",
   "accountDepthEffectClockSemanticLabel": "Efeito de profundidade, elemento principal à frente do relógio",
@@ -1226,6 +1249,8 @@
   "coreWallpaperPreviewDescription": "Veja este papel de parede incrível do Prism.",
   "coreWallpaperPreviewTitle": "Papel de parede no Prism",
   "coreWallpaperSaveFailed": "Não foi possível definir o papel de parede. Tente novamente.",
+  "coreIosWallpaperNextStep": "Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Salvo em Fotos.",
   "coreWallpaperSavedToast": "Sua recompensa do anúncio foi adicionada.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -1706,7 +1731,7 @@
   "economyDownloadAgain": "Baixar novamente",
   "economyDownloadAgainCost": "Baixar novamente (-{cost} moedas)",
   "economyDownloadAlreadyInDownloads": "Já está em Downloads",
-  "economyDownloadCoinsNeeded": "Você precisa de mais {missing} moedas para salvar este papel de parede.{watch, select, true{ Cada anúncio rende {reward}.} other{}}{adState, select, disabled{ Os anúncios estão desativados. Mude isso em Configurações > Privacidade.} limit{ Limite diário atingido. Volte amanhã.} other{}}",
+  "economyDownloadCoinsNeeded": "Você precisa de mais {missing} moedas para salvar este papel de parede.{watch, select, true{ Cada anúncio rende {reward}.} other{}}{adState, select, disabled{ Os anúncios estão desativados. Mude isso em Configurações > Privacidade.} limit{ Limite diário atingido. Volte amanhã.} noFill{ Nenhum anúncio agora. Tente de novo em alguns minutos.} other{}}",
   "economyDownloadCost": "{label} · {cost}",
   "economyDownloadCostSemantics": "{label}. Custa {cost} moedas",
   "economyDownloadFailedLabel": "Falha no download",
@@ -2787,6 +2812,8 @@
   "wallpaperReport": "Denunciar",
   "wallpaperReset": "Reiniciar",
   "wallpaperSave": "Salvar",
+  "wallpaperStreakExclusive": "Exclusivo de sequência. Você não pode salvar nem definir este.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Salvar em fotos",
   "wallpaperSavedOnDevice": "Salvo neste dispositivo",
   "wallpaperSearchTag": "Pesquisar {tag}",
@@ -3388,6 +3415,10 @@
   "wallpaperAutoRotateConfirmFolderBody": "Seu papel de parede muda para um desta pasta, de acordo com a programação abaixo.",
   "wallpaperAutoRotateConfirmFolderAction": "Rotacionar esta pasta",
   "wallpaperAutoRotateStoppedFolderDeleted": "A rotação automática está desativada porque a pasta {folder} foi excluída.",
+  "wallpaperAutoRotateStoppedTooFew": "A rotação automática está desativada: há menos de 2 papéis de parede em {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "A rotação automática está desativada porque a pasta {folder} tem menos de 2 papéis de parede.",
   "foldersRotateThisFolder": "Rotacionar esta pasta",
   "foldersRotating": "Rotacionando",
@@ -4743,6 +4774,8 @@
   "liveWallSaveVideo": "Salvar vídeo em Fotos",
   "liveWallSaveVideoDone": "Vídeo salvo em Fotos.",
   "liveWallSaveVideoFailed": "Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.",
+  "liveWallSetStill": "Definir imagem fixa",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Definir o pôster como papel de parede",
   "adminLiveChecking": "Verificando o vídeo",
   "adminLiveFailed": "O vídeo não passou na verificação do servidor",
