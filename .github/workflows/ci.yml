@@ -294,11 +294,16 @@ jobs:
       - run: make native-ios-check CI=true
 
   functions:
-    name: Functions verify
+    name: Functions verify (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.functions == 'true' || needs.changes.outputs.workflow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The unit tests keep every core busy, so they are split over two runners.
+        part: [tests 1/2, tests 2/2, lint and emulator]
     defaults:
       run:
         working-directory: functions
@@ -311,18 +316,26 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: functions/package-lock.json
-      - name: Install, build, lint, and test
+      - name: Install and build
         run: |
           npm ci
           npm run build
-          npm run lint
-          node --test lib/__tests__/*.test.js
+      - name: Test
+        if: startsWith(matrix.part, 'tests ')
+        env:
+          PART: ${{ matrix.part }}
+        run: node --test --test-shard="${PART#tests }" lib/__tests__/*.test.js
+      - name: Lint
+        if: matrix.part == 'lint and emulator'
+        run: npm run lint
       - name: Setup Java for Firestore emulator
+        if: matrix.part == 'lint and emulator'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - name: Verify real Firestore transactions
+        if: matrix.part == 'lint and emulator'
         working-directory: .
         timeout-minutes: 5
         run: >-

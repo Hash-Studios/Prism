@@ -91,6 +91,21 @@ class CiWorkflowTest(unittest.TestCase):
                                        env={**os.environ, 'RESULTS': f'success skipped {result} skipped'})
             self.assertEqual(completed.returncode, expected, completed.stdout + completed.stderr)
 
+    def test_every_functions_part_runs_its_steps_and_the_test_shards_cover_the_suite(self):
+        job = self.jobs['functions']
+        self.assertFalse(job['strategy']['fail-fast'])
+        parts = job['strategy']['matrix']['part']
+        shards = [part.removeprefix('tests ') for part in parts if part.startswith('tests ')]
+        self.assertEqual(shards, [f'{index + 1}/{len(shards)}' for index in range(len(shards))])
+        others = [part for part in parts if not part.startswith('tests ')]
+        gated = [step for step in job['steps'] if 'if' in step]
+        for step in gated:
+            self.assertIn(step['if'], ["startsWith(matrix.part, 'tests ')"] +
+                          [f"matrix.part == '{part}'" for part in others], step['name'])
+        commands = '\n'.join(step['run'] for step in gated if 'run' in step)
+        for command in ('--test-shard="${PART#tests }" lib/__tests__/*.test.js', 'npm run lint', 'emulators:exec'):
+            self.assertIn(command, commands)
+
     def test_native_cache_reader_and_master_writer_use_the_same_key_and_paths(self):
         reader = next(step for step in self.jobs['android']['steps']
                       if step.get('name') == 'Restore Gradle')
