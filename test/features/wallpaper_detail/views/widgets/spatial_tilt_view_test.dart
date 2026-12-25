@@ -101,6 +101,27 @@ void main() {
     expect(listens, 2);
   });
 
+  testWidgets('stops the sensor under another route or in a hidden tab, and listens again after', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    int active = 0;
+    final Widget view = _view(
+      tiltSource: () => StreamController<Object?>(onListen: () => active++, onCancel: () => active--).stream,
+    );
+    await tester.pumpWidget(_app(home: TickerMode(enabled: true, child: view)));
+    expect(active, 1);
+
+    final NavigatorState navigator = tester.state(find.byType(Navigator));
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+    await tester.pumpAndSettle();
+    expect(active, 0);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(active, 1);
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: false, child: view)));
+    expect(active, 0);
+  });
+
   testWidgets('does not start the sensor when opened before the app resumes', (tester) async {
     int listens = 0;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

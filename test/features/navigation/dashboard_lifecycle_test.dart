@@ -14,6 +14,7 @@ import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart'
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/navigation/views/pages/dashboard_page.dart';
 import 'package:Prism/features/navigation/views/pages/home_tab_page.dart';
+import 'package:Prism/features/navigation/views/pages/search_tab_page.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_fab.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -85,7 +86,7 @@ class _NestedSearchRouter extends AppRouter {
         ),
         AutoRoute(
           path: 'search',
-          page: PageInfo(SearchTabRoute.name, builder: (_) => const AutoRouter()),
+          page: PageInfo(SearchTabRoute.name, builder: (_) => const SearchTabPage()),
           children: <AutoRoute>[
             AutoRoute(
               path: '',
@@ -283,6 +284,8 @@ void main() {
         expect(AnalyticsRouteObserver.activeScreenName, 'dashboard_search');
         tabs.setActiveIndex(0);
         await tester.pumpAndSettle();
+        final Finder hidden = find.text('Search page', skipOffstage: false);
+        expect(TickerMode.valuesOf(tester.element(hidden)).enabled, isFalse, reason: 'a hidden tab draws no frames');
       }
 
       unawaited(
@@ -297,6 +300,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('User search'), findsOneWidget);
+      expect(TickerMode.valuesOf(tester.element(find.text('User search'))).enabled, isTrue);
       expect(AnalyticsRouteObserver.activeScreenName, 'user_search_route');
 
       // The page is still on top of the Search tab after a page over the dashboard closes.
