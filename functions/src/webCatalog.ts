@@ -27,7 +27,12 @@ const BUILD_STATE_DOC = "build";
 const BUILD_STATE_VERSION = 1;
 // Below 24h so a daily run at the same 2-hour slot does not drift past one cycle on slight scheduler jitter.
 const FULL_REBUILD_INTERVAL_MS = 23 * 60 * 60 * 1000;
+// Sharded so Studio batches and backfills writing hundreds of walls at once do not contend on one doc.
 const DIRTY_SHARDS = 8;
+const PROFILE_FIELDS = ["username", "name", "bio", "profilePhoto"];
+// Above this many creators (or byte budget), fall back to full rebuilds instead of bloating the state doc.
+const MAX_TRACKED_PROFILES = 2000;
+const MAX_TRACKED_PROFILE_BYTES = 200_000;
 export const PAGE_SIZE = 24;
 const FOLDER_WALLS = 60;
 const CREATOR_FOLDERS = 12;
@@ -291,12 +296,17 @@ function sameWall(a: WebWall | undefined, b: WebWall): boolean {
 async function profilesOf(uids: string[]): Promise<Map<string, PublicProfile>> {
   const found = new Map<string, PublicProfile>();
   const unique = [...new Set(uids.filter((uid) => uid && !uid.includes("/")))];
-  for (let i = 0; i < unique.length; i += WRITE_CHUNK) {
-    await Promise.all(unique.slice(i, i + WRITE_CHUNK).map(async (uid) => {
-      const profile = publicProfile((await db.collection("profiles").doc(uid).get()).data());
-      if (profile) found.set(uid, profile);
-    }));
-  }
+  if (unique.length === 0) return found;
+  await Promise.all(chunks(unique, WRITE_CHUNK).map(async (part) => {
+    const snaps = await db.getAll(
+      ...part.map((uid) => db.collection("profiles").doc(uid)),
+      {fieldMask: PROFILE_FIELDS},
+    );
+    snaps.forEach((snap, i) => {
+      const profile = publicProfile(snap.data());
+      if (profile) found.set(part[i], profile);
+    });
+  }));
   return found;
 }
 
@@ -327,6 +337,7 @@ interface BuildState {
   startedAt: string;
   lastFullBuildAt: string;
   cleanRevs: Record<string, string>;
+  profileUids: string[];
   inputsHash: string;
 }
 
@@ -335,9 +346,15 @@ function isBuildState(data: Doc | undefined): data is BuildState {
   if (typeof data.startedAt !== "string" || typeof data.lastFullBuildAt !== "string") return false;
   if (!Number.isFinite(Date.parse(data.lastFullBuildAt))) return false;
   if (typeof data.inputsHash !== "string" || !data.inputsHash) return false;
+  if (!Array.isArray(data.profileUids) ||
+    !data.profileUids.every((uid) => typeof uid === "string" && uid && !uid.includes("/"))) return false;
   if (!data.cleanRevs || typeof data.cleanRevs !== "object" || Array.isArray(data.cleanRevs)) return false;
   return Array.from({length: DIRTY_SHARDS}, (_, i) => typeof (data.cleanRevs as Doc)[String(i)] === "string")
     .every(Boolean);
+}
+
+function canTrackProfiles(uids: string[]): boolean {
+  return uids.length <= MAX_TRACKED_PROFILES && Buffer.byteLength(JSON.stringify(uids)) <= MAX_TRACKED_PROFILE_BYTES;
 }
 
 function hashText(value: unknown): string {
@@ -376,9 +393,6 @@ function folderHeaderSnapshot(
     createTime: isoOf(doc.createTime),
     discoveryHidden: data.discoveryHidden === true,
     generation: str(data.generation),
-    lastAddedAt: isoOf(data.lastAddedAt),
-    covers: Array.isArray(data.covers) ? data.covers.map(str) : [],
-    sourceCreatedAt: isoOf(data.sourceCreatedAt),
     ...(items ? {
       items: items.map((item) => ({
         id: str(item.data().id),
@@ -395,6 +409,8 @@ function computeInputsHash(input: {
   discover: {trending: string[]; new: string[]};
   folderSnapshots: Record<string, unknown>[];
   discoverPage: Record<string, unknown> | null;
+  profileUids: string[];
+  profiles: Map<string, PublicProfile>;
 }): string {
   return hashText({
     premium: [...new Set(input.premium)].sort(),
@@ -402,6 +418,7 @@ function computeInputsHash(input: {
     discover: input.discover,
     folders: [...input.folderSnapshots].sort((a, b) => str(a.id).localeCompare(str(b.id))),
     discoverPage: input.discoverPage,
+    profiles: input.profileUids.map((uid) => [uid, input.profiles.get(uid) ?? null]),
   });
 }
 
@@ -659,7 +676,13 @@ export async function rebuildWebCatalog(
     if (SHARE_ID.test(id)) byId.set(id, [...(byId.get(id) ?? []), doc.data()]);
   }
   const ownerIds = folderDocs.docs.map((doc) => str(doc.data().ownerId));
-  const profiles = await profilesOf([...[...byId.values()].flat().map((wall) => str(wall.creatorUid)), ...ownerIds]);
+  const profileUids = [...new Set([
+    ...[...byId.values()]
+      .filter((rows) => rows.length === 1 && rows[0].review === true)
+      .map((rows) => str(rows[0].creatorUid)),
+    ...ownerIds,
+  ].filter((uid) => uid && !uid.includes("/")))].sort();
+  const profiles = await profilesOf(profileUids);
 
   let written = 0;
   const ids = [...new Set([...byId.keys(), ...previous.keys()])];
@@ -799,29 +822,40 @@ export async function rebuildWebCatalog(
     await db.collection(STATE).doc("pages").set({hashes, builtAt: now.toISOString()});
   }
   if (!discoverySkipped) {
-    const folderSnapshots = folderDocs.docs.map((doc) =>
-      folderHeaderSnapshot(doc, isoOf(doc.data().updatedAt) ? undefined : folderItemsById.get(doc.id)));
-    const inputsHash = computeInputsHash({
-      premium,
-      popularIds,
-      discover,
-      folderSnapshots,
-      discoverPage: discoverPageKey(pages.get(DISCOVER_WEB_PAGE)),
-    });
     const buildRef = db.collection(STATE).doc(BUILD_STATE_DOC);
-    const nextState: BuildState = {
-      version: BUILD_STATE_VERSION,
-      startedAt,
-      lastFullBuildAt: startedAt,
-      cleanRevs: dirtyRevs,
-      inputsHash,
-    };
-    await db.runTransaction(async (tx) => {
-      const current = (await tx.get(buildRef)).data();
-      if (isBuildState(current) && current.startedAt > startedAt) return;
-      if (current && stableJson(current) === stableJson(nextState)) return;
-      tx.set(buildRef, nextState);
-    });
+    if (!canTrackProfiles(profileUids)) {
+      await db.runTransaction(async (tx) => {
+        const current = (await tx.get(buildRef)).data();
+        if (isBuildState(current) && current.startedAt > startedAt) return;
+        if (current) tx.delete(buildRef);
+      });
+    } else {
+      const folderSnapshots = folderDocs.docs.map((doc) =>
+        folderHeaderSnapshot(doc, isoOf(doc.data().updatedAt) ? undefined : folderItemsById.get(doc.id)));
+      const inputsHash = computeInputsHash({
+        premium,
+        popularIds,
+        discover,
+        folderSnapshots,
+        discoverPage: discoverPageKey(pages.get(DISCOVER_WEB_PAGE)),
+        profileUids,
+        profiles,
+      });
+      const nextState: BuildState = {
+        version: BUILD_STATE_VERSION,
+        startedAt,
+        lastFullBuildAt: startedAt,
+        cleanRevs: dirtyRevs,
+        profileUids,
+        inputsHash,
+      };
+      await db.runTransaction(async (tx) => {
+        const current = (await tx.get(buildRef)).data();
+        if (isBuildState(current) && current.startedAt > startedAt) return;
+        if (current && stableJson(current) === stableJson(nextState)) return;
+        tx.set(buildRef, nextState);
+      });
+    }
   }
   logger.info("webCatalog: rebuilt.", {walls: walls.size, pages: pages.size, written});
   return {walls: walls.size, pages: pages.size, written};
@@ -832,7 +866,8 @@ export async function runScheduledWebCatalog(): Promise<{walls: number; pages: n
   const now = webCatalogDeps.now();
   const buildSnap = await db.collection(STATE).doc(BUILD_STATE_DOC).get();
   const state = buildSnap.data();
-  if (!isBuildState(state) || now.getTime() - Date.parse(state.lastFullBuildAt) >= FULL_REBUILD_INTERVAL_MS) {
+  if (!isBuildState(state) || !canTrackProfiles(state.profileUids) ||
+    now.getTime() - Date.parse(state.lastFullBuildAt) >= FULL_REBUILD_INTERVAL_MS) {
     return rebuildWebCatalog();
   }
   const [dirtyRevs, premium, popularDoc, folderDocs, discoverDoc, discoverPageDoc] = await Promise.all([
@@ -844,17 +879,22 @@ export async function runScheduledWebCatalog(): Promise<{walls: number; pages: n
     db.collection(WEB_PAGES).doc(DISCOVER_WEB_PAGE).get(),
   ]);
   if (!sameRevs(state.cleanRevs, dirtyRevs)) return rebuildWebCatalog(dirtyRevs);
-  const folderSnapshots = await Promise.all(folderDocs.docs.map(async (doc) => {
-    if (isoOf(doc.data().updatedAt)) return folderHeaderSnapshot(doc);
-    const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
-    return folderHeaderSnapshot(doc, items.docs);
-  }));
+  const [folderSnapshots, profiles] = await Promise.all([
+    Promise.all(folderDocs.docs.map(async (doc) => {
+      if (isoOf(doc.data().updatedAt)) return folderHeaderSnapshot(doc);
+      const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
+      return folderHeaderSnapshot(doc, items.docs);
+    })),
+    profilesOf(state.profileUids),
+  ]);
   const inputsHash = computeInputsHash({
     premium,
     popularIds: popularIdsOf(popularDoc.data()),
     discover: discoverOf(discoverDoc.data()),
     folderSnapshots,
     discoverPage: discoverPageDoc.exists ? discoverPageKey(discoverPageDoc.data()) : null,
+    profileUids: state.profileUids,
+    profiles,
   });
   if (state.inputsHash !== inputsHash) return rebuildWebCatalog(dirtyRevs);
   logger.info("webCatalog: skipped (no changes).");

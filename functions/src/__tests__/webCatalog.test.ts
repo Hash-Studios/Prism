@@ -1218,8 +1218,8 @@ test("runScheduledWebCatalog builds when state is missing, then skips quiet runs
   assert.equal(counts.writes, 0);
   assert.equal(readPaths.includes("walls"), false);
   assert.equal(readPaths.includes("webWalls"), false);
-  // 1 build + 8 dirty shards + popular + publicFolders (1) + folderTrending + webPages/folders = 13 reads
-  assert.equal(readPaths.length, 13);
+  // 1 build + 8 dirty shards + popular + publicFolders (1) + folderTrending + webPages/folders + 1 profile = 14 reads
+  assert.equal(readPaths.length, 14);
 });
 
 test("runScheduledWebCatalog rebuilds after syncWebWall changes a wall and skips no-op syncs", async (t) => {
@@ -1246,22 +1246,98 @@ test("runScheduledWebCatalog rebuilds after syncWebWall changes a wall and skips
   assert.equal((await runScheduledWebCatalog()).skipped, true);
 });
 
-test("runScheduledWebCatalog runs a daily full rebuild and heals profile renames", async (t) => {
+test("runScheduledWebCatalog runs a daily full rebuild and heals out-of-band webWalls edits", async (t) => {
   let clock = new Date(NOW);
   stubDeps(t, () => clock);
   const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
 
   await runScheduledWebCatalog();
-  store.set("profiles/u1", {...samProfile, name: "Sam Renamed"});
+  store.set("webWalls/W1", {...(store.get("webWalls/W1") as Doc), title: "Corrupted"});
 
   clock = new Date(Date.parse(NOW) + 22 * 3600_000);
   assert.equal((await runScheduledWebCatalog()).skipped, true);
-  assert.equal((store.get("webWalls/W1")?.creator as {name: string}).name, "Sam K");
+  assert.equal(store.get("webWalls/W1")?.title, "Corrupted");
 
   clock = new Date(Date.parse(NOW) + 23 * 3600_000);
   const heal = await runScheduledWebCatalog();
   assert.equal(heal.skipped, undefined);
-  assert.equal((store.get("webWalls/W1")?.creator as {name: string}).name, "Sam Renamed");
+  assert.equal(store.get("webWalls/W1")?.title, "Sunset");
+});
+
+test("runScheduledWebCatalog catches creator rename, new photo and deleted profile, and ignores followerCount", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(),
+    "walls/d2": liveWall({id: "W2", review: false, creatorUid: "unapproved_u"}),
+    "profiles/u1": {...samProfile, followerCount: 10},
+    "profiles/unapproved_u": {...samProfile, username: "draft"},
+  });
+  const masks: string[][] = [];
+  const origGetAll = db.getAll.bind(db);
+  t.mock.method(db, "getAll", async (...args: unknown[]) => {
+    const last = args[args.length - 1] as {fieldMask?: string[]} | undefined;
+    if (last?.fieldMask) masks.push(last.fieldMask);
+    return origGetAll(...(args as Parameters<typeof db.getAll>));
+  });
+
+  await runScheduledWebCatalog();
+  // Only creators of approved walls (plus folder owners) are tracked.
+  assert.deepEqual((store.get("webCatalogState/build") as Doc).profileUids, ["u1"]);
+  assert.deepEqual(masks[0], ["username", "name", "bio", "profilePhoto"]);
+
+  // followerCount change must stay quiet.
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  store.set("profiles/u1", {...samProfile, followerCount: 999});
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // Renamed creator (name + username) rebuilds on the next 2-hour run.
+  store.set("profiles/u1", {...samProfile, name: "Sam Renamed", username: "sam2", followerCount: 999});
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webWalls/W1")?.creator as {username: string; name: string}).name, "Sam Renamed");
+  assert.equal((store.get("webWalls/W1")?.creator as {username: string; name: string}).username, "sam2");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // New photo rebuilds on the next 2-hour run.
+  store.set("profiles/u1", {
+    ...samProfile, name: "Sam Renamed", username: "sam2",
+    profilePhoto: "https://lh3.googleusercontent.com/new-photo.jpg",
+  });
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webPages/creator~sam2~1")?.creator as {photo: string}).photo,
+    "https://lh3.googleusercontent.com/new-photo.jpg");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // Deleted profile rebuilds on the next 2-hour run and drops the creator page.
+  store.delete("profiles/u1");
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal(store.get("webWalls/W1")?.creator, null);
+  assert.equal(store.has("webPages/creator~sam2~1"), false);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+
+  // A new creator's first approved wall marks state dirty and joins profileUids.
+  store.set("walls/d2", liveWall({id: "W2", review: true, creatorUid: "unapproved_u"}));
+  await syncWebWall("W2");
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.deepEqual((store.get("webCatalogState/build") as Doc).profileUids, ["u1", "unapproved_u"]);
+});
+
+test("runScheduledWebCatalog falls back to full rebuilds when profile list exceeds cap", async (t) => {
+  let clock = new Date(NOW);
+  stubDeps(t, () => clock);
+  const seed: Record<string, Doc> = {};
+  for (let i = 0; i <= 2000; i++) {
+    const uid = `u${String(i).padStart(4, "0")}`;
+    seed[`walls/w${i}`] = liveWall({id: `W${i}`, creatorUid: uid});
+  }
+  const store = installFakeDb(t, seed);
+
+  await runScheduledWebCatalog();
+  assert.equal(store.has("webCatalogState/build"), false);
+
+  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  const next = await runScheduledWebCatalog();
+  assert.equal(next.skipped, undefined);
 });
 
 test("runScheduledWebCatalog detects direct input changes and ignores timestamp-only or followerCount churn", async (t) => {

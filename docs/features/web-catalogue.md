@@ -19,10 +19,10 @@
 
 ## Limits
 
-- A new public folder or an updated `popular/current`, `folderTrending/current`, `webPages/folders` or Remote Config `premiumCollections` appears at the next 2-hour run.
-- Creator profile renames, bios and photos (without a wall edit) and rare out-of-band writes to `webWalls`, `desktopCompanions` status, or partial `publicFolders` item writes without a header update heal at the daily full rebuild, up to 24 hours later.
+- A new public folder, a creator rename/username/bio/photo change (or profile deletion), or an updated `popular/current`, `folderTrending/current`, `webPages/folders` or Remote Config `premiumCollections` appears at the next 2-hour run.
+- Rare out-of-band writes to `webWalls`, status-only `desktopCompanions` flips without touching `walls`, and partial `publicFolders` item writes whose header update never retried heal at the daily full rebuild, up to 24 hours later.
 - A hub page can show a withdrawn wall until the next build (at most 2 hours).
-- Read cost: `buildWebCatalog` still runs every 2 hours (`20 */2 * * *`), but quiet runs check `webCatalogState/build`, 8 sharded dirty markers (`webCatalogState/dirty~0..7`), `popular/current`, `folderTrending/current`, `webPages/folders` and `publicFolders` headers (about 13 reads in production). A dirty run or the daily healing run (every 23 hours) scans all `walls` and `webWalls` (about 7,200 reads) plus one profile per creator and up to 60 items per folder.
+- Read cost: `buildWebCatalog` still runs every 2 hours (`20 */2 * * *`). Quiet runs check `webCatalogState/build`, 8 sharded dirty markers (`webCatalogState/dirty~0..7`), `popular/current`, `folderTrending/current`, `webPages/folders`, `publicFolders` headers, and the `username`/`name`/`bio`/`profilePhoto` fields of visible creator and folder-owner profiles stored in `build.profileUids` (about 306 reads at 293 visible creators and 1 public folder). Above 2,000 tracked profiles (or 200 KB of UIDs), it omits `build` and falls back to full rebuilds. A dirty run or the daily healing run (every 23 hours) scans all `walls` and `webWalls` (about 7,200 reads) plus visible profiles and up to 60 items per folder.
 
 ## Deploy order
 
