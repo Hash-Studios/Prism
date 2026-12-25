@@ -97,6 +97,52 @@ void main() {
     expect(find.text('136'), findsOneWidget);
     expect(tester.getRect(find.text('Ana')).top, nameTop);
   });
+
+  testWidgets('pending bar does not jump on crossfade at normal text on a 360 wide Android screen with comments', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const FeedItemEntity prismWall = PrismFeedItem(
+      id: 'p1',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'p1',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://p.example/full.jpg',
+          thumbnailUrl: 'https://p.example/thumb.jpg',
+          authorName: 'Ana',
+          width: 1080,
+          height: 1920,
+          favourites: 136,
+        ),
+        review: true,
+        firestoreDocumentId: 'doc-p1',
+      ),
+    );
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>();
+    addTearDown(states.close);
+    final bloc = _DetailBloc();
+    whenListen(bloc, states.stream, initialState: const WallpaperDetailLoading());
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: favouriteTestBuilder,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: prismWall),
+        ),
+      ),
+    );
+    final double nameTop = tester.getRect(find.text('Ana')).top;
+
+    states.add(const WallpaperDetailLoaded(entity: prismWall, paletteLoading: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getRect(find.text('Ana')).top, nameTop);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   for (final direction in TextDirection.values) {
     testWidgets('pending actions fit a narrow screen at large text scale $direction', (tester) async {
       tester.view.physicalSize = const Size(280, 844);

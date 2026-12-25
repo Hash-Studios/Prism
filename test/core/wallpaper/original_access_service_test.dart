@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -13,6 +16,7 @@ import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/coins_test_backend.dart';
 import '../../support/in_memory_local_store.dart';
 
 PrismWallpaper _pricedWall(String id, String docId) => PrismWallpaper(
@@ -36,6 +40,40 @@ class _LocalDownloadedWallIndex extends DownloadedWallIndex {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final (String basis, int freeUsed) in <(String, int)>[('grace', 2), ('coins', 1)]) {
+    test('a $basis grant ${basis == 'grace' ? 'reads the free saves again' : 'reads nothing'}', () async {
+      final CoinsService coins = CoinsService.instance;
+      final backend = CoinsTestBackend();
+      await backend.install();
+      coins
+        ..resetSession()
+        ..setPassesForTest(Passes.empty);
+      coins.graceDownloadsUsedNotifier.value = 1;
+      final firestore = CoinsTestFirestore()
+        ..userData = <String, dynamic>{'coins': 100}
+        ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{'graceDownloadsUsed': 2};
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      addTearDown(() async {
+        coins.resetSession();
+        await getIt.reset();
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+
+      await OriginalAccessService(
+        call: (_) async => <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.example/original',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'currentBalance': 100,
+          'basis': basis,
+        },
+      ).resolve(url: '', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism, action: OriginalAccessAction.set);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(coins.graceDownloadsUsedNotifier.value, freeUsed);
+    });
+  }
+
   final now = DateTime.utc(2026);
   for (final pair in [false, true]) {
     group(pair ? 'pair retry deadline' : 'single retry deadline', () {
@@ -290,6 +328,28 @@ void main() {
       throwsStateError,
     );
     expect(unlocks.accessFor(_pricedWall('asset', 'doc-asset')), CreatorWallAccess.unlocked);
+  });
+
+  test('a cancel while the request is prepared sends no request', () async {
+    bool active = true;
+    int calls = 0;
+    final OriginalAccessService service = OriginalAccessService(
+      owner: () => 'alice',
+      call: (_) async {
+        calls++;
+        return <String, dynamic>{};
+      },
+    );
+    final Future<String> result = service.resolve(
+      url: 'https://stale.example/original.jpg',
+      wallpaperId: 'wall',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      isActive: () => active,
+    );
+    active = false;
+    await expectLater(result, throwsA(isA<OriginalAccessCancelled>()));
+    expect(calls, 0);
   });
 
   for (final action in OriginalAccessAction.values) {
@@ -566,6 +626,380 @@ void main() {
     expect(calls[1].containsKey('assetId'), isFalse);
   });
 
+  test('a quote keeps a debt that the server reports as 0', () async {
+    addTearDown(() => CoinsService.instance.balanceNotifier.value = 0);
+    int quoted = 0;
+    int? real = -20;
+    String owner = 'alice';
+    final reads = <String>[];
+    final service = OriginalAccessService(
+      owner: () => owner,
+      now: () => now,
+      readCoins: (userId) async {
+        reads.add(userId);
+        if (real == null) owner = 'bob';
+        return real;
+      },
+      call: (_) async => {'status': 'quoted', 'requiredCoins': 10, 'currentBalance': quoted},
+    );
+    Future<int> balance() async =>
+        (await service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set)).currentBalance;
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect(await balance(), -20);
+    expect((await service.quotePair(['home', 'lock'])).currentBalance, -20);
+    real = 0;
+    expect(await balance(), 0, reason: 'the debt was paid on another device');
+    expect(reads, <String>['alice', 'alice', 'alice']);
+    quoted = 4;
+    expect(await balance(), 4, reason: 'coins on the server mean the debt is paid');
+    quoted = 0;
+    CoinsService.instance.balanceNotifier.value = 7;
+    expect(await balance(), 0);
+    expect(reads, hasLength(3), reason: 'only a remembered debt needs the read');
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    real = null;
+    await expectLater(balance(), throwsStateError, reason: 'the account changed while the balance was read');
+  });
+
+  test('a balance that changes while the debt is read wins over the read', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true;
+    addTearDown(() async {
+      CoinsService.instance.balanceNotifier.value = 0;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await getIt.reset();
+    });
+    int? read = -20;
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      readCoins: (_) async {
+        CoinsService.instance.applyServerBalance(80, ownerId: 'alice');
+        return read;
+      },
+      call: (input) async {
+        final grant = {
+          'url': 'https://signed.example/original',
+          'expiresAt': now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        };
+        return {
+          'status': input['mode'] == 'quote' ? 'quoted' : 'granted',
+          'requiredCoins': 10,
+          'currentBalance': 0,
+          'chargedCoins': 0,
+          if (input.containsKey('assets'))
+            'grants': [
+              for (final id in ['home', 'lock']) {'assetId': id, ...grant},
+            ]
+          else
+            ...grant,
+        };
+      },
+    );
+    void owe() => CoinsService.instance.applyServerBalance(-20, ownerId: 'alice');
+
+    for (read in <int?>[-20, null]) {
+      owe();
+      expect((await service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set)).currentBalance, 80);
+      owe();
+      await service.resolve(
+        url: '',
+        wallpaperId: 'wall',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+        maxCoins: 0,
+      );
+      expect(CoinsService.instance.balanceNotifier.value, 80);
+      owe();
+      await service.resolvePair(['home', 'lock'], maxCoins: 0);
+      expect(CoinsService.instance.balanceNotifier.value, 80);
+    }
+  });
+
+  test('a debt that cannot be confirmed is not used', () async {
+    addTearDown(() => CoinsService.instance.balanceNotifier.value = 0);
+    CoinsService.instance.balanceNotifier.value = -20;
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      readCoins: (_) async => null,
+      call: (_) async => {'status': 'quoted', 'requiredCoins': 10, 'currentBalance': 0},
+    );
+    expect((await service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set)).currentBalance, 0);
+  });
+
+  test('a grant that used a free save reads the free-save count again', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final backend = CoinsTestBackend();
+    await backend.install();
+    addTearDown(() async {
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      CoinsService.instance.balanceNotifier.value = 0;
+      await getIt.reset();
+    });
+    getIt.registerSingleton<FirestoreClient>(
+      CoinsTestFirestore()
+        ..userData = <String, dynamic>{'coins': 3}
+        ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{'rev': 1, 'graceDownloadsUsed': 2},
+    );
+    final int before = CoinsService.instance.graceDownloadsLeft;
+    String basis = 'coins';
+    final service = OriginalAccessService(
+      now: () => now,
+      call: (_) async => {
+        'status': 'granted',
+        'currentBalance': 3,
+        'chargedCoins': 0,
+        'basis': basis,
+        'url': 'https://signed.example/original',
+        'expiresAt': now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      },
+    );
+    Future<void> save(String id) async {
+      await service.resolve(
+        url: '',
+        wallpaperId: id,
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+        maxCoins: 0,
+      );
+      await pumpEventQueue(times: 50);
+    }
+
+    await save('paid');
+    expect(CoinsService.instance.graceDownloadsLeft, before);
+    basis = 'grace';
+    await save('free');
+    expect(CoinsService.instance.graceDownloadsLeft, CoinPolicy.graceDownloads - 2);
+  });
+
+  test('a free grant keeps a negative balance, a paid grant updates to 0, and insufficient keeps debt', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true
+      ..coins = -20;
+    CoinsService.instance.balanceNotifier.value = -20;
+    addTearDown(() async {
+      CoinsService.instance.balanceNotifier.value = 0;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await getIt.reset();
+    });
+    final grant = {
+      'url': 'https://signed.example/original',
+      'expiresAt': now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+    };
+    int chargedCoins = 0;
+    String status = 'granted';
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      readCoins: (_) async => -20,
+      call: (input) async {
+        if (status == 'insufficient_balance') {
+          return {'status': 'insufficient_balance', 'requiredCoins': 10, 'currentBalance': 0};
+        }
+        return {
+          'status': 'granted',
+          'currentBalance': 0,
+          'chargedCoins': chargedCoins,
+          if (input.containsKey('assets'))
+            'grants': [
+              for (final id in ['home', 'lock']) {'assetId': id, ...grant},
+            ]
+          else
+            ...grant,
+        };
+      },
+    );
+
+    await service.resolve(
+      url: '',
+      wallpaperId: 'wall',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      maxCoins: 0,
+    );
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+    await service.resolvePair(['home', 'lock'], maxCoins: 0);
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+
+    status = 'insufficient_balance';
+    await expectLater(
+      service.resolve(
+        url: '',
+        wallpaperId: 'wall2',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.download,
+        maxCoins: 10,
+      ),
+      throwsA(isA<OriginalAccessInsufficientBalance>().having((e) => e.currentBalance, 'currentBalance', -20)),
+    );
+    await expectLater(
+      service.resolvePair(['home2', 'lock2'], maxCoins: 10),
+      throwsA(isA<OriginalAccessInsufficientBalance>().having((e) => e.currentBalance, 'currentBalance', -20)),
+    );
+
+    status = 'granted';
+    chargedCoins = 10;
+    await service.resolve(
+      url: '',
+      wallpaperId: 'wall3',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      maxCoins: 10,
+    );
+    expect(CoinsService.instance.balanceNotifier.value, 0);
+  });
+
+  test('a free grant never fails because the extra balance read throws or takes time', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true
+      ..coins = -20;
+    addTearDown(() async {
+      CoinsService.instance.balanceNotifier.value = 0;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await getIt.reset();
+    });
+    DateTime clock = now;
+    int reads = 0;
+    bool throwOnRead = true;
+    int expiryOffsetSeconds = 120;
+    String status = 'granted';
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => clock,
+      readCoins: (_) async {
+        reads++;
+        if (throwOnRead) throw StateError('firestore unavailable');
+        clock = clock.add(const Duration(seconds: 10));
+        return -20;
+      },
+      call: (input) async {
+        if (input['mode'] == 'quote') {
+          return {'status': 'quoted', 'requiredCoins': 10, 'currentBalance': 0};
+        }
+        final grant = {
+          'url': 'https://signed.example/original',
+          'expiresAt': clock.add(Duration(seconds: expiryOffsetSeconds)).millisecondsSinceEpoch,
+        };
+        return {
+          'status': status,
+          'currentBalance': 0,
+          'chargedCoins': 0,
+          if (input.containsKey('assets'))
+            'grants': [
+              for (final id in ['home', 'lock']) {'assetId': id, ...grant},
+            ]
+          else
+            ...grant,
+        };
+      },
+    );
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect(
+      await service.resolve(
+        url: '',
+        wallpaperId: 'wall-throw',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.download,
+        maxCoins: 0,
+      ),
+      'https://signed.example/original',
+    );
+    expect(CoinsService.instance.balanceNotifier.value, 0);
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect(await service.resolvePair(['home', 'lock'], maxCoins: 0), {
+      'home': 'https://signed.example/original',
+      'lock': 'https://signed.example/original',
+    });
+    expect(CoinsService.instance.balanceNotifier.value, 0);
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect((await service.quote(wallpaperId: 'wall-q', action: OriginalAccessAction.set)).currentBalance, 0);
+
+    throwOnRead = false;
+    expiryOffsetSeconds = 5;
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect(
+      await service.resolve(
+        url: '',
+        wallpaperId: 'wall-slow',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.download,
+        maxCoins: 0,
+      ),
+      'https://signed.example/original',
+    );
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+
+    expect(await service.resolvePair(['home', 'lock'], maxCoins: 0), {
+      'home': 'https://signed.example/original',
+      'lock': 'https://signed.example/original',
+    });
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+
+    final int readsBeforeInvalid = reads;
+    status = 'unexpected';
+    await expectLater(
+      service.resolve(
+        url: '',
+        wallpaperId: 'wall-bad',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.download,
+        maxCoins: 0,
+      ),
+      throwsStateError,
+    );
+    await expectLater(service.resolvePair(['home', 'lock'], maxCoins: 0), throwsStateError);
+    expect(reads, readsBeforeInvalid, reason: 'invalid replies must not trigger a server balance read');
+  });
+
+  test('switching accounts during a creator_locked quote or resolve throws StateError', () async {
+    String owner = 'alice';
+    bool switchOnCall = true;
+    final store = _SwitchOnDeleteStore(() {
+      if (!switchOnCall) owner = 'bob';
+    });
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(store));
+    addTearDown(getIt.reset);
+    final service = OriginalAccessService(
+      owner: () => owner,
+      now: () => now,
+      call: (_) async {
+        if (switchOnCall) owner = 'bob';
+        return {'status': 'creator_locked', 'assetId': 'wall', 'wallId': 'doc-wall', 'requiredCoins': 50};
+      },
+    );
+
+    await expectLater(service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set), throwsStateError);
+    owner = 'alice';
+    await expectLater(service.quotePair(['home', 'lock']), throwsStateError);
+
+    switchOnCall = false;
+    owner = 'alice';
+    await expectLater(
+      service.resolve(
+        url: '',
+        wallpaperId: 'wall',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+        maxCoins: 50,
+      ),
+      throwsStateError,
+    );
+    owner = 'alice';
+    await expectLater(service.resolvePair(['home', 'lock'], maxCoins: 50), throwsStateError);
+  });
+
   test('a Prism Place wall needs no grant, and only the placewall: id prefix counts', () {
     const String url = 'https://img.prismwalls.com/place/2027-W01/wall.png';
     expect(OriginalAccessService.requiresGrant(url, 'placewall:2027-W01', WallpaperSource.prism), isFalse);
@@ -573,4 +1007,16 @@ void main() {
     expect(OriginalAccessService.requiresGrant(url, 'place_2027-W01', WallpaperSource.prism), isTrue);
     expect(OriginalAccessService.isPlaceWall('placewall:2027-W01', WallpaperSource.wallhaven), isFalse);
   });
+}
+
+class _SwitchOnDeleteStore extends InMemoryLocalStore {
+  _SwitchOnDeleteStore(this.onDelete);
+
+  final void Function() onDelete;
+
+  @override
+  Future<void> delete(String key) async {
+    onDelete();
+    await super.delete(key);
+  }
 }

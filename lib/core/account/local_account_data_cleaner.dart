@@ -36,25 +36,44 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef LocalClearStep = ({String name, Future<void> Function(String userId) run});
 
 class LocalAccountDataCleaner {
-  /// [ownsSession] is false when the user logged out before the cleanup. The stores without an owner then belong to the
-  /// guest or the account that uses the app now, and the log-out already cleared the history in them.
-  LocalAccountDataCleaner({List<LocalClearStep>? steps, bool ownsSession = true})
-    : _ownsSession = ownsSession,
-      _steps = steps ?? _defaultSteps(ownsSession: ownsSession);
+  LocalAccountDataCleaner({List<LocalClearStep>? steps}) : _steps = steps ?? _defaultSteps();
 
-  final bool _ownsSession;
   final List<LocalClearStep> _steps;
 
+  /// Clears the data stored under [userId].
   Future<void> clearForUser(String userId) async {
-    if (_ownsSession) WallpaperService.invalidatePendingHistoryWrites();
     for (final LocalClearStep step in _steps) {
-      try {
-        await step.run(userId);
-      } catch (error, stackTrace) {
-        logger.w('Clearing ${step.name} after account deletion failed.', error: error, stackTrace: stackTrace);
-      }
+      await _run(step, userId);
     }
   }
+
+  /// Clears the stores that name no owner. They belong to whoever uses the app now, so call this before the sign-out.
+  /// It stops as soon as [userId] is no longer signed in.
+  static Future<void> clearSharedForUser(String userId) async {
+    if (!isSignedIn(userId)) return;
+    WallpaperService.invalidatePendingHistoryWrites();
+    for (final LocalClearStep step in _sharedSteps()) {
+      if (!isSignedIn(userId)) return;
+      await _run(step, userId);
+    }
+  }
+
+  static bool isSignedIn(String userId) => app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
+
+  static Future<void> _run(LocalClearStep step, String userId) async {
+    try {
+      await step.run(userId);
+    } catch (error, stackTrace) {
+      logger.w('Clearing ${step.name} after account deletion failed.', error: error, stackTrace: stackTrace);
+    }
+  }
+
+  static List<LocalClearStep> _sharedSteps() => <LocalClearStep>[
+    (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
+    (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
+    (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
+    (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
+  ];
 
   /// Leaves the widget alone when another account signed in before the deleted account's cleanup ran.
   @visibleForTesting
@@ -63,7 +82,7 @@ class LocalAccountDataCleaner {
     await WidgetChannel.clearStreak();
   }
 
-  static List<LocalClearStep> _defaultSteps({required bool ownsSession}) => <LocalClearStep>[
+  static List<LocalClearStep> _defaultSteps() => <LocalClearStep>[
     (
       name: 'Firestore memory cache',
       run: (_) async {
@@ -85,13 +104,7 @@ class LocalAccountDataCleaner {
     (name: 'iOS widget streak', run: clearWidgetStreakForUser),
     (name: 'native favourites paths', run: NativeAssetPathsStore.clearForUser),
     (name: 'Android favourites mirror', run: _clearAndroidFavouritesForUser),
-    if (ownsSession) (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
     (name: 'downloaded wallpaper index', run: (String userId) => getIt<DownloadedWallIndex>().clearOwner(userId)),
-    if (ownsSession) ...<LocalClearStep>[
-      (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
-      (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
-      (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
-    ],
     (name: 'feed cache', run: (_) => getIt<FeedCacheLocalDataSource>().clearAllFeedCaches()),
     (
       name: 'user blocks',

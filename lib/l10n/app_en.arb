@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of the shop's automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Your ad reward is awaiting verification. Coins will appear once it is confirmed.",
   "@economyAdVerificationPending": {"description": "A completed ad reward is awaiting server verification."},
+  "economyAdConfirming": "Confirming your ad reward. This continues by itself when the coins arrive.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Your ad reward is still not confirmed. When the coins arrive, tap again to finish.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{1 free left} other{{count} free left}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Costs {count, plural, one{1 coin} other{{count} coins}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "No folders yet",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -1015,6 +1037,10 @@
   "accountDeletionFailed": "Couldn't delete your account. Try again.",
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Couldn't confirm that your account was deleted. Check your connection and try again.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
   },
   "accountDeletionDone": "Your account was deleted.",
   "@accountDeletionDone": {
@@ -3496,6 +3522,8 @@
   "coreWallpaperPreviewDescription": "Check out this amazing wallpaper from Prism.",
   "coreWallpaperPreviewTitle": "Wallpaper on Prism",
   "coreWallpaperSaveFailed": "Couldn't set the wallpaper. Try again.",
+  "coreIosWallpaperNextStep": "To set it, open it in Photos, tap Share, then Use as Wallpaper.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Saved to Photos.",
   "coreWallpaperSavedToast": "Your ad reward was added.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4851,7 +4879,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Already in Downloads",
-  "economyDownloadCoinsNeeded": "You need {missing} more coins to save this wallpaper.{watch, select, true{ Each ad adds {reward}.} other{}}{adState, select, disabled{ Ads are off. Change this in Settings > Privacy.} limit{ Daily limit reached. Back tomorrow.} other{}}",
+  "economyDownloadCoinsNeeded": "You need {missing} more coins to save this wallpaper.{watch, select, true{ Each ad adds {reward}.} other{}}{adState, select, disabled{ Ads are off. Change this in Settings > Privacy.} limit{ Daily limit reached. Back tomorrow.} noFill{ No ads right now. Try again in a few minutes.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {
@@ -6452,6 +6480,49 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Yesterday",
+  "economyGoalNextWallpaper": "{count, plural, one{1 more coin to your next standard wallpaper} other{{count} more coins to your next standard wallpaper}}",
+  "@economyGoalNextWallpaper": {
+    "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalCanAfford": "{count, plural, one{Enough for 1 standard wallpaper} other{Enough for {count} standard wallpapers}}",
+  "@economyGoalCanAfford": {
+    "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalFreeSaves": "{count, plural, one{1 free standard wallpaper left} other{{count} free standard wallpapers left}}. After that, each costs {price} coins.",
+  "@economyGoalFreeSaves": {
+    "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "economyRefundDebt": "A refund took back coins you had already spent. Get {count, plural, one{1 more coin} other{{count} more coins}} to be back at zero.",
+  "@economyRefundDebt": {
+    "description": "Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyMoreRewards": "Streak, rank, badges and coin history",
+  "@economyMoreRewards": {
+    "description": "Under More on the Rewards page: what the closed section holds."
+  },
   "economyYouHaveCoins": "You have {count} coins",
   "@economyYouHaveCoins": {
     "placeholders": {
@@ -9397,6 +9468,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "Streak exclusive. You can't save or set this one.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Save to Photos",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11599,6 +11672,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "Auto-rotate is off: fewer than 2 wallpapers in {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "Auto-rotate is off because it could not change your wallpaper. Turn it on to try again.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Auto-rotate is off because the folder {folder} has fewer than 2 wallpapers.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -16601,6 +16678,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Couldn't save the video. Allow Photos access in Settings, then try again.",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "Set still image",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Set poster as wallpaper",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Checking the video",

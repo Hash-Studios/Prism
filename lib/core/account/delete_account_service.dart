@@ -30,6 +30,7 @@ class DeleteAccountService {
   }) : _reauthenticate = reauthenticate ?? _reauthenticateWithProvider,
        _deleteOnServer = deleteOnServer ?? _callDeleteAccount,
        _signOut = signOut ?? (() => globalGoogleAuth.signOutGoogle()),
+       _clearSharedData = clearLocalData == null ? LocalAccountDataCleaner.clearSharedForUser : ((_) async {}),
        _clearLocalData = clearLocalData == null
            ? _clearLocalAccountData
            : ((String userId, {required bool ownsSession}) => clearLocalData(userId));
@@ -42,17 +43,23 @@ class DeleteAccountService {
   final _Step _reauthenticate;
   final _Step _deleteOnServer;
   final Future<bool> Function() _signOut;
+  final Future<void> Function(String userId) _clearSharedData;
   final Future<void> Function(String userId, {required bool ownsSession}) _clearLocalData;
   final Set<String> _deleting = <String>{};
 
   /// True from the Google or Apple prompt until this device is cleared.
   bool isDeleting(String userId) => _deleting.contains(userId);
 
+  /// True when the server's answer was lost, so the account may be gone. iOS reports a dropped connection as `unknown`.
+  static bool isUnconfirmed(Object error) =>
+      error is FirebaseFunctionsException &&
+      const <String>{'unavailable', 'deadline-exceeded', 'unknown'}.contains(error.code);
+
   /// Performs a full account deletion:
   ///   1. Re-authenticates (required before the server will act on this account)
   ///   2. Calls the `deleteAccount` callable, which deletes all user data and the
   ///      Firebase Auth user server-side
-  ///   3. Signs out of the Google SDK and clears local persistence
+  ///   3. Clears local persistence and signs out of the Google SDK
   Future<bool> deleteAccount({String? expectedUserId}) async {
     final String? userId = authenticatedUserId;
     if (userId == null || (expectedUserId != null && expectedUserId != userId) || !_deleting.add(userId)) return false;
@@ -96,11 +103,13 @@ class DeleteAccountService {
     );
 
     // The user can leave the progress sheet, so they can be a guest or on another account by now.
-    final bool ownsSession = app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
+    await _cleanUp('Clearing the shared stores', () => _clearSharedData(userId));
+    final bool ownsSession = LocalAccountDataCleaner.isSignedIn(userId);
     // Sign out from Google SDK so silent re-auth doesn't recreate the account.
     if (ownsSession) await _cleanUp('Signing out', _signOut);
-    final bool otherAccount = app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
-    await _cleanUp('Clearing this device', () => _clearLocalData(userId, ownsSession: ownsSession && !otherAccount));
+    // Does nothing after a sign-out. When the sign-out failed, the deleted account can have saved history meanwhile.
+    await _cleanUp('Clearing the shared stores again', () => _clearSharedData(userId));
+    await _cleanUp('Clearing this device', () => _clearLocalData(userId, ownsSession: ownsSession));
 
     logger.i('[DeleteAccount] Done', tag: 'DeleteAccount');
     return true;
@@ -144,9 +153,11 @@ class DeleteAccountService {
   }
 
   static Future<void> _clearLocalAccountData(String userId, {required bool ownsSession}) async {
-    await LocalAccountDataCleaner(ownsSession: ownsSession).clearForUser(userId);
-    if (!ownsSession) return;
+    bool otherAccount() => app_state.prismUser.loggedIn && app_state.prismUser.id != userId;
+    await LocalAccountDataCleaner().clearForUser(userId);
+    if (!ownsSession || otherAccount()) return;
     await getIt<SessionLocalDataSource>().clearCurrentUser();
+    if (otherAccount()) return;
     await resetOnboardingLocalState(getIt<SettingsLocalDataSource>());
   }
 }

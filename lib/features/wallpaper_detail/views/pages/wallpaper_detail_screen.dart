@@ -824,6 +824,58 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         CreatorWallUnlocks.instance.accessFor(entity.wallpaper).locked;
   }
 
+  /// A streak-only wall. The server refuses its original to everyone, so nothing here can save or set it. A copy that
+  /// is already on the phone still works.
+  bool _withheld(WallpaperDetailLoaded state) {
+    final FeedItemEntity entity = state.entity;
+    return entity is PrismFeedItem &&
+        entity.wallpaper.isStreakExclusive &&
+        _localFileFor(state) == null &&
+        OriginalAccessService.requiresGrant(entity.fullUrl, entity.id, entity.source) &&
+        !_savedOriginalOnPhone(entity);
+  }
+
+  /// The account, wall and index version whose saved original was looked for, and whether the file was there.
+  (String, String, WallpaperSource, int)? _savedOriginalKey;
+  bool _savedOriginalFound = false;
+
+  /// The index still lists an original that the user deleted outside the app, so this looks for the file. False until
+  /// the file is found.
+  bool _savedOriginalOnPhone(FeedItemEntity entity) {
+    if (!getIt.isRegistered<DownloadedWallIndex>()) {
+      _savedOriginalKey = null;
+      _savedOriginalFound = false;
+      return false;
+    }
+    final DownloadedWallIndex index = getIt<DownloadedWallIndex>();
+    if (!index.hasOriginal(id: entity.id, source: entity.source)) {
+      _savedOriginalKey = null;
+      _savedOriginalFound = false;
+      return false;
+    }
+    final (String, String, WallpaperSource, int) key = (
+      app_state.prismUser.id.trim(),
+      entity.id,
+      entity.source,
+      DownloadedWallIndex.changes.value,
+    );
+    if (_savedOriginalKey != key) {
+      _savedOriginalKey = key;
+      _savedOriginalFound = false;
+      unawaited(
+        index.localFileForIdentity(id: entity.id, source: entity.source).then((File? file) {
+          if (!mounted || file == null || _savedOriginalKey != key || app_state.prismUser.id.trim() != key.$1) {
+            return;
+          }
+          setState(() => _savedOriginalFound = true);
+        }, onError: (Object _, StackTrace _) {}),
+      );
+    }
+    return _savedOriginalFound;
+  }
+
+  bool _noOriginal(WallpaperDetailLoaded state) => _creatorLocked(state) || _withheld(state);
+
   /// iOS only: builds the compact Save for the solid header.
   Widget Function()? _headerSave;
   static const double _sheetHPad = PrismSpace.md;
@@ -1371,6 +1423,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     _scroll.addListener(_onDiscoveryScroll);
     _watchBlockedCreators();
     CreatorWallUnlocks.instance.changes.addListener(_onUnlocksChanged);
+    if (widget.localFile == null) {
+      if (widget.entity case final PrismFeedItem item
+          when item.wallpaper.isStreakExclusive &&
+              OriginalAccessService.requiresGrant(item.fullUrl, item.id, item.source)) {
+        _savedOriginalOnPhone(item);
+      }
+    }
   }
 
   /// The header and the phone preview pick their action outside the [CreatorWallGate]s.
@@ -2272,7 +2331,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                                       _settle(
                                         canonicalLoading,
                                         canonicalLoading
-                                            ? _buildPendingActionBar(context, state.entity)
+                                            ? _buildPendingActionBar(context, state)
                                             : _landed(_buildActionBar(context, state)),
                                       ),
                                     ),
@@ -2414,7 +2473,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                     _cardShown,
                     header: _headerOver(),
                     headerThumb: _headerThumb(state),
-                    headerAction: canonicalLoading || _creatorLocked(state)
+                    headerAction: canonicalLoading || _noOriginal(state)
                         ? null
                         : _headerSave?.call() ??
                               PrismButton(
@@ -2426,14 +2485,16 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                         ? null
                         : () async {
                             PrismHaptics.tap();
-                            // iOS opens a passive preview; its Save button has its own sign-in guard.
-                            if (!hideSetWallpaperUi && (!await requireSignedInAction(context) || !context.mounted)) {
+                            // iOS opens a passive preview; its Save button has its own sign-in guard. A wall with
+                            // nothing to set opens the same preview on Android.
+                            final bool canSet = !hideSetWallpaperUi && !_noOriginal(state);
+                            if (canSet && (!await requireSignedInAction(context) || !context.mounted)) {
                               return;
                             }
                             final entity = state.entity;
                             _actedOn(entity);
                             _trackAction(state, AnalyticsActionValue.clockOverlayOpened);
-                            if (!hideSetWallpaperUi) {
+                            if (canSet) {
                               unawaited(_openSet('wallpaper_preview'));
                               return;
                             }
@@ -2448,7 +2509,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                               tint: state.tint,
                               saveAction: _saveAction,
                               spatialMapUrl: spatialOf(entity)?.mapUrl,
-                              livePhotoAction: isDuoWallpaper(entity) || _liveOf(entity) != null
+                              livePhotoAction: isDuoWallpaper(entity) || _liveOf(entity) != null || _noOriginal(state)
                                   ? null
                                   : (previewContext, preview) => _openLivePhoto(previewContext, state, preview),
                               duoReveal: isDuoWallpaper(entity),
@@ -2707,41 +2768,44 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   /// The action bar while Prism confirms the wall: the heart and its known count, and bones for the actions that wait
   /// on the wall's access. As tall as [WallpaperActionBar], so the rows under it stay put when it crossfades.
-  Widget _buildPendingActionBar(BuildContext context, FeedItemEntity entity) {
+  Widget _buildPendingActionBar(BuildContext context, WallpaperDetailLoaded state) {
+    final FeedItemEntity entity = state.entity;
     final Color muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38);
-    return SizedBox(
+    WallpaperBarAction icon(IconData icon) => WallpaperBarAction(
+      label: '',
+      child: SizedBox.square(dimension: 50, child: Icon(icon, size: 24, color: muted)),
+    );
+    // About the room Edit, Download and the button take, so the bar gets its second line on the same screens.
+    final double end =
+        (hideSetWallpaperUi ? 50 : 100) + 40 + MediaQuery.textScalerOf(context).scale(hideSetWallpaperUi ? 105 : 26);
+    // The icons are known from the tile, so they show muted where the real ones land. Only Save waits.
+    return Padding(
       key: const ValueKey<String>('detail-pending-actions'),
-      height: WallpaperActionBar.height,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 4, top: 6, end: _sheetHPad),
-        // The icons are known from the tile, so they show muted where the real ones land. Only Save waits.
-        child: LayoutBuilder(
-          builder: (context, constraints) => FittedBox(
-            fit: BoxFit.scaleDown,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox.square(
-                        dimension: 53,
-                        child: Icon(Icons.favorite_border_rounded, size: 28, color: muted),
-                      ),
-                      ..._favouriteCount(context, entity),
-                      if (_commentsWall(entity) != null)
-                        SizedBox.square(
-                          dimension: 50,
-                          child: Icon(Icons.chat_bubble_outline_rounded, size: 24, color: muted),
-                        ),
-                      SizedBox.square(dimension: 50, child: Icon(JamIcons.share_alt, size: 24, color: muted)),
-                    ],
-                  ),
-                  const PrismSkeleton(child: PrismBone(width: 88, height: 40, radius: PrismRadius.md)),
-                ],
-              ),
+      padding: const EdgeInsetsDirectional.only(end: _sheetHPad - 8),
+      child: WallpaperActionBar.layout(
+        actions: [
+          WallpaperBarAction(
+            label: '',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(dimension: 53, child: Icon(Icons.favorite_border_rounded, size: 28, color: muted)),
+                ..._favouriteCount(context, entity),
+              ],
+            ),
+          ),
+          if (_commentsWall(entity) != null) icon(Icons.chat_bubble_outline_rounded),
+          icon(JamIcons.share_alt),
+          if (_remixSeedOf(state) != null) icon(Icons.auto_awesome_rounded),
+        ],
+        primary: WallpaperBarAction(
+          label: '',
+          child: SizedBox(
+            width: end,
+            height: 50,
+            child: const Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: PrismSkeleton(child: PrismBone(width: 88, height: 40, radius: PrismRadius.md)),
             ),
           ),
         ),
@@ -3398,7 +3462,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       return label == null || compact || expand ? button : PressScale(child: button);
     }
 
-    Widget setButton({required String label}) => Column(
+    final bool premiumContent = isPremiumFeedItem(entity, app_state.premiumCollections);
+    // A priced creator wall shows Set and Edit only once it is unlocked, so they are already paid for.
+    final bool ownedWall = creatorWall?.isCreatorPriced ?? false;
+    Widget setButton({required String label, bool stillOnly = false}) => Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         PressScale(
@@ -3417,9 +3484,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             previewTint: tint,
             duoReveal: isDuoWallpaper(entity),
             allowDuo: isLandscapeWallpaper(entity.wallpaperCore),
-            notes: wallpaperResolutionNotes(context.l10n, entity.wallpaperCore, _screenPixels(context)),
+            notes: <String>[
+              if (stillOnly) context.l10n.wallpaperLiveVideoUnsupported,
+              ...wallpaperResolutionNotes(context.l10n, entity.wallpaperCore, _screenPixels(context)),
+            ],
             onMatchAccent: _matchAccentAction(context, state),
             onSet: () => _onWallpaperSet(entity),
+            isPremiumContent: premiumContent,
+            owned: ownedWall,
           ),
         ),
         if (DailyMomentConfig.enabled &&
@@ -3434,17 +3506,21 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
     // A priced creator wall the user has not unlocked shows the unlock button in place of Save, Set and Download.
     final bool pendingCanonical = state.canonicalRefreshing && entity.source == WallpaperSource.prism;
-    final bool creatorLocked = _creatorLocked(state);
-    _saveAction = hideSetWallpaperUi && !creatorLocked && !pendingCanonical
+    final bool noOriginal = _noOriginal(state);
+    final bool withheld = _withheld(state);
+    _saveAction = hideSetWallpaperUi && !noOriginal && !pendingCanonical
         ? (label, fixes) => downloadButton(label: label, expand: true, fixes: fixes)
         : null;
-    _headerSave = hideSetWallpaperUi && !creatorLocked && !pendingCanonical
+    _headerSave = hideSetWallpaperUi && !noOriginal && !pendingCanonical
         ? () => downloadButton(label: context.l10n.wallpaperSave, compact: true)
         : null;
-    final primary = hideSetWallpaperUi
+    final String saveLabel = live == null ? context.l10n.wallpaperSaveToPhotos : context.l10n.liveWallSetPoster;
+    WallpaperBarAction primary(bool? playsLive) => withheld
+        ? WallpaperBarAction(label: '', child: _streakExclusiveNote(context))
+        : hideSetWallpaperUi
         ? WallpaperBarAction(
-            label: live == null ? context.l10n.wallpaperSaveToPhotos : context.l10n.liveWallSetPoster,
-            child: downloadButton(label: live == null ? context.l10n.wallpaperSave : context.l10n.liveWallSetPoster),
+            label: saveLabel,
+            child: downloadButton(label: saveLabel),
           )
         : live == null
         ? WallpaperBarAction(
@@ -3452,13 +3528,17 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             child: setButton(label: context.l10n.wallpaperSet),
           )
         : WallpaperBarAction(
-            label: context.l10n.liveWallSetLive,
-            child: FutureBuilder<bool>(
-              future: _liveVideoSupport ??= _probeLiveVideo(),
-              builder: (_, AsyncSnapshot<bool> snapshot) => snapshot.data == true
-                  ? LiveSetButton(key: _liveSetKey, live: live, wallId: entity.id, onSet: () => _onWallpaperSet(entity))
-                  : setButton(label: context.l10n.wallpaperSet),
-            ),
+            label: switch (playsLive) {
+              true => context.l10n.liveWallSetLive,
+              false => context.l10n.liveWallSetStill,
+              null => context.l10n.wallpaperSetAsWallpaper,
+            },
+            child: playsLive ?? false
+                ? LiveSetButton(key: _liveSetKey, live: live, wallId: entity.id, onSet: () => _onWallpaperSet(entity))
+                : setButton(
+                    label: playsLive == null ? context.l10n.wallpaperSet : context.l10n.liveWallSetStill,
+                    stillOnly: playsLive == false,
+                  ),
           );
     // The bar keeps 8 at its end. This brings Save in to the page margin, in line with the rows under it.
     return Padding(
@@ -3468,108 +3548,148 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         child: AnimatedOpacity(
           duration: context.motion(PrismDurations.fast),
           opacity: pendingCanonical ? 0.55 : 1.0,
-          child: CreatorWallGate(
-            wall: creatorWall,
-            builder: (context, access) => WallpaperActionBar(
-              primary: access.locked
-                  ? WallpaperBarAction(
-                      label: context.l10n.creatorWallUnlockButton(creatorWall!.creatorPrice),
-                      child: CreatorWallUnlockButton(
-                        wall: creatorWall,
-                        checking: access == CreatorWallAccess.checking,
-                        onUnlocked: () {
-                          if (mounted) setState(() {});
-                        },
-                      ),
-                    )
-                  : primary,
-              secondary: [
-                if (!hideSetWallpaperUi && !access.locked)
-                  WallpaperBarAction(label: context.l10n.wallpaperDownload, child: downloadButton()),
-                if (hideSetWallpaperUi && live != null)
+          child: _withLiveSupport(
+            live == null || hideSetWallpaperUi || withheld ? null : _liveVideoSupport ??= _probeLiveVideo(),
+            (playsLive) => CreatorWallGate(
+              wall: creatorWall,
+              builder: (context, access) => WallpaperActionBar(
+                primary: !withheld && access.locked
+                    ? WallpaperBarAction(
+                        label: context.l10n.creatorWallUnlockButton(creatorWall!.creatorPrice),
+                        child: CreatorWallUnlockButton(
+                          wall: creatorWall,
+                          checking: access == CreatorWallAccess.checking,
+                          onUnlocked: () {
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      )
+                    : primary(playsLive),
+                secondary: [
+                  if (!hideSetWallpaperUi && !access.locked && !withheld)
+                    WallpaperBarAction(label: context.l10n.wallpaperDownload, child: downloadButton()),
+                  if (hideSetWallpaperUi && live != null && !access.locked && !withheld)
+                    WallpaperBarAction(
+                      label: context.l10n.liveWallSaveVideo,
+                      child: LiveSaveVideoButton(live: live),
+                    ),
+                ],
+                actions: [
                   WallpaperBarAction(
-                    label: context.l10n.liveWallSaveVideo,
-                    child: LiveSaveVideoButton(live: live),
-                  ),
-              ],
-              actions: [
-                WallpaperBarAction(
-                  label: context.l10n.wallpaperFavourite,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FeatureHint(
-                        id: HintId.folderHold,
-                        enabled: app_state.prismUser.loggedIn,
-                        child: PressScale(
-                          child: FavouriteWallpaperButton(
-                            wall: FavouriteWallEntity.fromFeedItem(entity),
-                            trash: false,
-                            onFavourited: () {
-                              _didFavourite = true;
-                              _recordTaste(TasteAction.favourite, entity);
-                              _actedOn(entity);
-                            },
+                    label: context.l10n.wallpaperFavourite,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FeatureHint(
+                          id: HintId.folderHold,
+                          enabled: app_state.prismUser.loggedIn,
+                          child: PressScale(
+                            child: FavouriteWallpaperButton(
+                              wall: FavouriteWallEntity.fromFeedItem(entity),
+                              trash: false,
+                              onFavourited: () {
+                                _didFavourite = true;
+                                _recordTaste(TasteAction.favourite, entity);
+                                _actedOn(entity);
+                              },
+                            ),
                           ),
                         ),
+                        // The published total sits beside the heart.
+                        ..._favouriteCount(context, entity),
+                      ],
+                    ),
+                  ),
+                  if (_commentsWall(entity) case final CommentsWall wall)
+                    WallpaperBarAction(
+                      label: context.l10n.commentsAction,
+                      child: CommentsButton(wall: wall),
+                    ),
+                  WallpaperBarAction(
+                    label: context.l10n.wallpaperShare,
+                    child: ShareButton(
+                      id: entity.id,
+                      source: entity.source,
+                      url: entity.fullUrl,
+                      thumbUrl: entity.thumbnailUrl,
+                      creator: entity.wallpaperCore.authorName,
+                      palette: _sharePalette(entity),
+                      duoReveal: isDuoWallpaper(entity),
+                      onShareTapped: () {
+                        _didShare = true;
+                        _recordTaste(TasteAction.share, entity);
+                      },
+                      createLink: (id, source, url, thumbUrl) => createDynamicLink(
+                        id,
+                        source,
+                        url,
+                        thumbUrl,
+                        l10n: context.l10n,
+                        title: previewTitle,
+                        core: entity.wallpaperCore,
                       ),
-                      // The published total sits beside the heart.
-                      ..._favouriteCount(context, entity),
-                    ],
-                  ),
-                ),
-                if (_commentsWall(entity) case final CommentsWall wall)
-                  WallpaperBarAction(
-                    label: context.l10n.commentsAction,
-                    child: CommentsButton(wall: wall),
-                  ),
-                WallpaperBarAction(
-                  label: context.l10n.wallpaperShare,
-                  child: ShareButton(
-                    id: entity.id,
-                    source: entity.source,
-                    url: entity.fullUrl,
-                    thumbUrl: entity.thumbnailUrl,
-                    creator: entity.wallpaperCore.authorName,
-                    palette: _sharePalette(entity),
-                    duoReveal: isDuoWallpaper(entity),
-                    onShareTapped: () {
-                      _didShare = true;
-                      _recordTaste(TasteAction.share, entity);
-                    },
-                    createLink: (id, source, url, thumbUrl) => createDynamicLink(
-                      id,
-                      source,
-                      url,
-                      thumbUrl,
-                      l10n: context.l10n,
-                      title: previewTitle,
-                      core: entity.wallpaperCore,
                     ),
                   ),
-                ),
-                if (_remixSeedOf(state) case final AiRemixSeed seed)
-                  WallpaperBarAction(
-                    label: context.l10n.wallRemixActionTooltip,
-                    child: RemixActionButton(seed: seed),
-                  ),
-                if (!access.locked)
-                  WallpaperBarAction(
-                    label: context.l10n.wallpaperEdit,
-                    child: EditButton(
-                      url: source,
-                      wallpaperId: entity.id,
-                      wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
-                      // The editor can save its source as it is, so it gets the lossless copy.
-                      prepareSource: variant?.prepare ?? localSource,
-                      prepareAuthorized: variant?.prepareAuthorized,
-                      onEditTapped: () => _didEdit = true,
+                  if (_remixSeedOf(state) case final AiRemixSeed seed)
+                    WallpaperBarAction(
+                      label: context.l10n.wallRemixActionTooltip,
+                      child: RemixActionButton(seed: seed),
                     ),
-                  ),
-              ],
+                  if (!access.locked && !withheld)
+                    WallpaperBarAction(
+                      label: context.l10n.wallpaperEdit,
+                      child: EditButton(
+                        url: source,
+                        wallpaperId: entity.id,
+                        wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
+                        // The editor can save its source as it is, so it gets the lossless copy.
+                        prepareSource: variant?.prepare ?? localSource,
+                        prepareAuthorized: variant?.prepareAuthorized,
+                        isPremiumContent: premiumContent,
+                        owned: ownedWall,
+                        onEditTapped: () => _didEdit = true,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Builds the action bar with what [support] found: null while it is open or when it does not matter. A live wall that
+  /// this phone cannot play says so under the bar, because its button sets a still image.
+  Widget _withLiveSupport(Future<bool>? support, Widget Function(bool? playsLive) bar) => FutureBuilder<bool>(
+    future: support,
+    builder: (context, snapshot) {
+      final bool? playsLive = support == null ? null : snapshot.data;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          bar(playsLive),
+          if (playsLive == false)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(_sheetHPad, PrismSpace.xxs, 8, PrismSpace.xs),
+              child: LiveNote(context.l10n.wallpaperLiveVideoUnsupported),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _streakExclusiveNote(BuildContext context) {
+    final Color ink = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 13, bottom: PrismSpace.sm),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.lock_rounded, size: 18, color: ink),
+          const SizedBox(width: PrismSpace.xs),
+          Flexible(child: Text(context.l10n.wallpaperStreakExclusive, style: PrismTextStyles.body(context))),
+        ],
       ),
     );
   }
@@ -3611,6 +3731,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// Opens Make it live. The first palette colour seeds its gradients, so they follow this wallpaper.
   Future<void> _openMakeItLive(BuildContext context, WallpaperDetailLoaded state) async {
     final entity = state.entity;
+    final AppLocalizations l10n = context.l10n;
+    final String owner = app_state.prismUser.id;
     String? imageUrl;
     try {
       imageUrl = await resolveOriginalWithConsent(
@@ -3619,10 +3741,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         wallpaperId: entity.id,
         wallpaperSource: _localFileFor(state) == null ? entity.source : WallpaperSource.downloaded,
         action: OriginalAccessAction.live,
-        label: context.l10n.wallpaperMakeItLive,
+        label: l10n.wallpaperMakeItLive,
       );
-    } catch (_) {
-      if (context.mounted) toasts.error(context.l10n.coreCouldNotLoadWallpaperForEditing);
+    } catch (error) {
+      if (!app_state.prismUser.loggedIn || (owner.isNotEmpty && owner != app_state.prismUser.id)) return;
+      final failure = await originalFailure(error, l10n, fallback: l10n.coreCouldNotLoadWallpaperForEditing);
+      if (context.mounted && app_state.prismUser.loggedIn && (owner.isEmpty || owner == app_state.prismUser.id)) {
+        toasts.error(failure.message);
+      }
       return;
     }
     if (context.mounted && imageUrl != null) {
@@ -3936,7 +4062,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       if (depthTier != null && showsDepthEffect(depthTier)) padded(DepthEffectRow(tier: depthTier)),
       if (spatial != null && showsSpatialScene(spatial.tier))
         padded(SpatialSceneRow(tier: spatial.tier, wallId: entity.id)),
-      if (entity case PrismFeedItem(:final wallpaper) when wallpaper.desktop != null)
+      if (entity case PrismFeedItem(:final wallpaper) when wallpaper.desktop != null && !_withheld(state))
         padded(
           DesktopVersionChip(
             wall: wallpaper,
@@ -3944,13 +4070,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           ),
         ),
       // A locked creator wall has no save of any kind. The gate also rebuilds the row when the unlock lands.
-      if (showsWatchSet(entity))
+      if (showsWatchSet(entity) && !_withheld(state))
         CreatorWallGate(
           wall: entity is PrismFeedItem && _localFileFor(state) == null ? entity.wallpaper : null,
           builder: (_, access) => access.locked ? const SizedBox.shrink() : padded(WatchSetRow(entity: entity)),
         ),
-      if (hideSetWallpaperUi && _liveOf(entity) != null) padded(const LiveIosNote()),
+      if (hideSetWallpaperUi && _liveOf(entity) != null && !_noOriginal(state))
+        padded(LiveNote(context.l10n.liveWallIosBody)),
       if (_liveOf(entity) == null &&
+          !_noOriginal(state) &&
           !hideSetWallpaperUi &&
           (entity.fullUrl.trim().isNotEmpty || entity.source == WallpaperSource.prism))
         padded(
@@ -4071,6 +4199,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         ),
         if (!canonicalLoading &&
             !hideSetWallpaperUi &&
+            !_noOriginal(state) &&
             _liveOf(entity) == null &&
             (entity.fullUrl.trim().isNotEmpty || entity.source == WallpaperSource.prism))
           PositionedDirectional(

@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/view_stats/view_stats_repository.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/widgets/menu_button/report_wall_share.dart';
 import 'package:Prism/core/widgets/menu_button/share_button.dart';
 import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/pexels_feed/data/dtos/pexels_dtos.dart';
@@ -16,6 +22,8 @@ import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
 import 'package:Prism/features/prism_feed/data/mappers/prism_wall_doc_mapper.dart';
 import 'package:Prism/features/wallhaven_feed/data/dtos/wallhaven_dtos.dart';
 import 'package:Prism/features/wallhaven_feed/data/mappers/wallhaven_dto_mapper.dart';
+import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
+import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
@@ -25,6 +33,25 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/wait_for_real_io.dart';
+
+const MethodChannel _toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+
+class _ShareStats extends Fake implements ViewStatsRepository {
+  final List<(String, WallpaperAction)> calls = <(String, WallpaperAction)>[];
+  int coins = 2;
+  Object? throwError;
+  Failure? failure;
+  Completer<void>? gate;
+
+  @override
+  Future<Result<WallpaperActionReceipt>> recordWallpaperAction(String wallId, WallpaperAction action) async {
+    calls.add((wallId, action));
+    if (gate != null) await gate!.future;
+    if (throwError != null) throw throwError!;
+    if (failure != null) return Result.error(failure!);
+    return Result.success(WallpaperActionReceipt(counted: true, coins: coins, xp: 25, receiptId: 'receipt'));
+  }
+}
 
 Future<ShareCardContent> _shareContent(
   WidgetTester tester, {
@@ -73,6 +100,150 @@ void main() {
   tearDown(() {
     AnalyticsRuntime.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
+  });
+
+  group('the share quest', () {
+    late _ShareStats stats;
+    late List<String> toasts;
+    setUp(() {
+      stats = _ShareStats();
+      toasts = <String>[];
+      getIt.registerSingleton<RecordWallpaperActionUseCase>(RecordWallpaperActionUseCase(stats));
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_toastChannel, (
+        call,
+      ) async {
+        if (call.method == 'showToast') toasts.add((call.arguments as Map<Object?, Object?>)['msg']! as String);
+        return true;
+      });
+    });
+    tearDown(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_toastChannel, null);
+      await getIt.reset();
+    });
+    final AppLocalizationsEn l10n = AppLocalizationsEn();
+
+    testWidgets('a finished share from the real sheet is counted', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ShareButton(
+              webCatalogueCheck: (_) async => false,
+              id: 'wall-1',
+              source: WallpaperSource.prism,
+              url: '',
+              thumbUrl: '',
+              createLink: (id, source, url, thumbUrl) async => 'https://prismwalls.com/share?id=$id',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.bySemanticsLabel('Share'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(stats.calls, isEmpty, reason: 'opening the sheet is not a share');
+      await tester.tap(find.byKey(const ValueKey<ShareTargetValue>(ShareTargetValue.copyLink)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(stats.calls, <(String, WallpaperAction)>[('wall-1', WallpaperAction.share)]);
+      expect(toasts.last, l10n.economyQuestDoneMessage(2, 25));
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    test('only a signed-in share of a Prism wall counts, and only a paid quest shows a message', () async {
+      stats.coins = 0;
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: currentShareStarter());
+      expect(stats.calls, hasLength(1));
+      expect(toasts, isEmpty);
+      await reportWallShare('wh-1', WallpaperSource.wallhaven, l10n, starter: currentShareStarter());
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: currentShareStarter());
+      expect(stats.calls, hasLength(1));
+    });
+
+    testWidgets('a share finished by another account is not counted', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ShareButton(
+              webCatalogueCheck: (_) async => false,
+              id: 'wall-1',
+              source: WallpaperSource.prism,
+              url: '',
+              thumbUrl: '',
+              createLink: (id, source, url, thumbUrl) async => 'https://prismwalls.com/share?id=$id',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.bySemanticsLabel('Share'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'other-user'
+        ..loggedIn = true;
+      await tester.tap(find.byKey(const ValueKey<ShareTargetValue>(ShareTargetValue.copyLink)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(stats.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    test('failures stay silent and never surface as uncaught errors', () async {
+      stats.throwError = StateError('network failed');
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: currentShareStarter());
+      expect(toasts, isEmpty);
+
+      stats.throwError = null;
+      stats.failure = const ServerFailure('boom');
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: currentShareStarter());
+      expect(toasts, isEmpty);
+
+      await getIt.reset();
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: currentShareStarter());
+      expect(toasts, isEmpty);
+    });
+
+    test('signing out while a share report is in flight suppresses the toast', () async {
+      stats.gate = Completer<void>();
+      final Future<void> pending = reportWallShare(
+        'wall-1',
+        WallpaperSource.prism,
+        l10n,
+        starter: currentShareStarter(),
+      );
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      stats.gate!.complete();
+      await pending;
+      expect(toasts, isEmpty);
+    });
+
+    test('a new session for the same account does not credit a share started before sign-out', () async {
+      final ShareStarter before = currentShareStarter();
+      CoinsService.instance.resetSession();
+      await reportWallShare('wall-1', WallpaperSource.prism, l10n, starter: before);
+      expect(stats.calls, isEmpty);
+      expect(toasts, isEmpty);
+
+      stats.gate = Completer<void>();
+      final Future<void> pending = reportWallShare(
+        'wall-1',
+        WallpaperSource.prism,
+        l10n,
+        starter: currentShareStarter(),
+      );
+      CoinsService.instance.resetSession();
+      stats.gate!.complete();
+      await pending;
+      expect(toasts, isEmpty);
+    });
   });
 
   testWidgets('tapping share runs onShareTapped once', (tester) async {

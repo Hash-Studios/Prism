@@ -34,6 +34,6 @@ Future<void> exportFavourites(BuildContext context, List<FavouriteWallEntity> wa
     unawaited(analytics.track(FavouritesExportedEvent(count: walls.length)));
   } catch (error, stackTrace) {
     logger.e('Could not export favourites', error: error, stackTrace: stackTrace, tag: favouritesExportSourceTag);
-    toasts.error(l10n.wallpaperFavouriteExportError);
+    if (context.mounted && app_state.prismUser.id == userId) toasts.error(l10n.wallpaperFavouriteExportError);
   }
 }

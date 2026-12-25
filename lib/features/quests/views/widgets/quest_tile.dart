@@ -7,12 +7,13 @@ import 'package:flutter/material.dart';
 const List<FontFeature> _tabular = <FontFeature>[FontFeature.tabularFigures()];
 
 /// One quest as a flat row for a [PrismGroup]: icon tile, title, progress bar and the reward.
-/// [endsIn] is the weekly countdown, such as "4d 2h".
+/// [endsIn] is the weekly countdown, such as "4d 2h". [onTap] opens the place where the quest is done.
 class QuestTile extends StatelessWidget {
-  const QuestTile({super.key, required this.quest, this.endsIn});
+  const QuestTile({super.key, required this.quest, this.endsIn, this.onTap});
 
   final QuestTileModel quest;
   final String? endsIn;
+  final VoidCallback? onTap;
 
   bool get _weekly => quest.scope == QuestScope.weekly;
 
@@ -42,64 +43,88 @@ class QuestTile extends StatelessWidget {
     return Semantics(
       container: true,
       label: _semanticsLabel(l10n),
+      button: onTap != null,
+      onTap: onTap,
       excludeSemantics: true,
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.5,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PrismSpace.md, vertical: PrismSpace.sm),
-          child: Row(
-            children: <Widget>[
-              _Leading(icon: quest.info.icon, done: quest.done),
-              const SizedBox(width: PrismSpace.sm),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (_weekly)
-                      Wrap(
-                        spacing: PrismSpace.xs,
-                        runSpacing: PrismSpace.xxs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          title,
-                          PrismTag(label: endsIn == null ? l10n.economyWeekly : l10n.economyWeeklyEndsIn(endsIn!)),
-                        ],
-                      )
-                    else
-                      title,
-                    const SizedBox(height: PrismSpace.xs),
-                    Row(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: PrismSpace.md, vertical: PrismSpace.sm),
+              child: Row(
+                children: <Widget>[
+                  _Leading(icon: quest.info.icon, done: quest.done),
+                  const SizedBox(width: PrismSpace.sm),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Expanded(
-                          child: _ProgressBar(fraction: quest.fraction, done: quest.done),
-                        ),
-                        const SizedBox(width: PrismSpace.xs),
-                        // Min widths keep the bars the same length down the group for short counts and rewards.
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minWidth: 36),
-                          child: Text(
-                            quest.done
-                                ? l10n.actionDone
-                                : '${formatLocalizedNumber(quest.progress, l10n)}/${formatLocalizedNumber(quest.target, l10n)}',
-                            maxLines: 1,
-                            textAlign: TextAlign.start,
-                            style: PrismTextStyles.caption(context).copyWith(fontFeatures: _tabular),
-                          ),
+                        if (_weekly)
+                          Wrap(
+                            spacing: PrismSpace.xs,
+                            runSpacing: PrismSpace.xxs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              title,
+                              PrismTag(label: endsIn == null ? l10n.economyWeekly : l10n.economyWeeklyEndsIn(endsIn!)),
+                            ],
+                          )
+                        else
+                          title,
+                        const SizedBox(height: PrismSpace.xs),
+                        LayoutBuilder(
+                          builder: (BuildContext context, BoxConstraints constraints) {
+                            final double maxLabel = (constraints.maxWidth - PrismSpace.xs).clamp(0.0, double.infinity);
+                            final double minLabel = maxLabel < 36 ? maxLabel : 36;
+                            return Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: _ProgressBar(fraction: quest.fraction, done: quest.done),
+                                ),
+                                const SizedBox(width: PrismSpace.xs),
+                                // Min widths keep the bars the same length down the group for short counts and rewards.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(minWidth: minLabel, maxWidth: maxLabel),
+                                  child: Text(
+                                    quest.done
+                                        ? l10n.actionDone
+                                        : '${formatLocalizedNumber(quest.progress, l10n)}/${formatLocalizedNumber(quest.target, l10n)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.start,
+                                    style: PrismTextStyles.caption(context).copyWith(fontFeatures: _tabular),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ],
                     ),
+                  ),
+                  if (quest.reward.coins > 0 || quest.reward.xp > 0) ...<Widget>[
+                    const SizedBox(width: PrismSpace.sm),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 52),
+                      child: _Reward(reward: quest.reward),
+                    ),
                   ],
-                ),
+                  const SizedBox(width: PrismSpace.xxs),
+                  // A row that opens nothing keeps the space, so the rewards line up down the group.
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: onTap == null
+                        ? Colors.transparent
+                        : Theme.of(context).colorScheme.onSurface.withValues(alpha: PrismInk.iconAlpha),
+                  ),
+                ],
               ),
-              if (quest.reward.coins > 0 || quest.reward.xp > 0) ...<Widget>[
-                const SizedBox(width: PrismSpace.md),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 52),
-                  child: _Reward(reward: quest.reward),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),

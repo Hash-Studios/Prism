@@ -11,6 +11,7 @@ import 'package:Prism/core/share/share_text.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/widgets/menu_button/report_wall_share.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -33,7 +34,9 @@ class ShareButton extends StatefulWidget {
   /// Stored wall colours for the palette dots, most dominant first.
   final List<Color> palette;
   final Future<String?> Function(String id, WallpaperSource source, String? url, String thumbUrl)? createLink;
-  final PendingShareSheetOpen openSheet;
+
+  /// Tests replace the share sheet.
+  final PendingShareSheetOpen? openSheet;
 
   /// Tells whether the public web catalogue shows the wall. Tests replace it.
   final Future<bool> Function(String id) webCatalogueCheck;
@@ -53,7 +56,7 @@ class ShareButton extends StatefulWidget {
     this.creator,
     this.palette = const <Color>[],
     this.createLink,
-    this.openSheet = showPendingShareSheet,
+    this.openSheet,
     this.webCatalogueCheck = isOnWebCatalogue,
     this.labelled = false,
     this.duoReveal = false,
@@ -134,8 +137,21 @@ class _ShareButtonState extends State<ShareButton> {
     final List<Color> palette = widget.palette;
     final bool duoReveal = widget.duoReveal;
     final createLink = widget.createLink;
-    final PendingShareSheetOpen openSheet = widget.openSheet;
     final AppLocalizations l10n = context.l10n;
+    final ShareStarter starter = currentShareStarter();
+    final PendingShareSheetOpen openSheet =
+        widget.openSheet ??
+        (context, draft, ready, sourceContext) => showShareSheet(
+          context,
+          draft,
+          sourceContext,
+          ready: ready,
+          onTargetDone: (target) {
+            if (target != ShareTargetValue.saveImage) {
+              unawaited(reportWallShare(itemId, source, l10n, starter: starter));
+            }
+          },
+        );
     final String canonicalLink = isBundledStarter
         ? l10n.coreShareWallpaperGeneric
         : canonicalWallpaperLink(id: itemId, source: source, url: url, thumbUrl: thumbUrl);

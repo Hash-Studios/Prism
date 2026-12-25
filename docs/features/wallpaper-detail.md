@@ -2,7 +2,9 @@
 
 ## Decisions
 
-- **Set** and the Position studio are free. **Download** has the coin or ad gate. Only Prism wallpapers can be premium.
+- **Set** and **Download** have the coin or ad gate (`set-wallpaper.md`). The Position studio is free. Only Prism wallpapers can be premium.
+- The action row shrinks to 44 point targets at most (`WallpaperActionBar`). When it needs more room (large text, a price, a long language), Download and Set or Save move to a second line.
+- A streak-only wall (`isStreakExclusive`) has no server path that grants its original, not even to a streak holder. The detail shows one line in place of Set, Save, Download, Edit, Watch set, Desktop and Make it live. A copy that is already on the phone still works. When the server gets a grant for streak holders, change `_withheld` in `wallpaper_detail_screen.dart`.
 - The app never shows an email as the creator. A title that is empty or looks like an email reads "Wallpaper by Prism creator". Raw error text never shows on a load error.
 - "Set N times" shows from 5 sets on and is hidden when the read fails.
 - Tinted downloads: each colour is its own purchase. A finished tinted download is remembered under `variant.identityOf(url)`, not under the wallpaper link. The identity is a plain file name `<base>_<key>.png`. Characters outside `A-Z a-z 0-9 . _ -` become `_`, because a decoded `#` or `?` would start a fragment or query when the name is parsed again. The base is cut to stay within the 200 bytes the native side accepts.

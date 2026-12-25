@@ -52,6 +52,25 @@ class AppLocalizationsId extends AppLocalizations {
       'Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.';
 
   @override
+  String get economyAdConfirming => 'Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count gratis', one: 'Sisa 1 gratis');
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count koin', one: '1 koin');
+    return 'Harga $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Belum ada folder';
 
   @override
@@ -842,6 +861,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'Tidak dapat menghapus akun Anda. Coba lagi.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.';
 
   @override
   String get accountDeletionDone => 'Akun Anda telah dihapus.';
@@ -3662,6 +3685,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Wallpaper tidak dapat dipasang. Coba lagi.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Disimpan ke Foto.';
 
   @override
@@ -5554,6 +5581,7 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.',
       'limit': ' Batas harian tercapai. Kembali lagi besok.',
+      'noFill': ' Belum ada iklan saat ini. Coba lagi beberapa menit lagi.',
       'other': '',
     });
     return 'Anda membutuhkan $missingString koin lagi untuk menyimpan wallpaper ini.$_temp0$_temp1';
@@ -7319,6 +7347,37 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyYesterday => 'Kemarin';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count koin lagi untuk wallpaper standar berikutnya',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Cukup untuk $count wallpaper standar');
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count wallpaper standar gratis');
+    return '$_temp0. Setelah itu, masing-masing $price koin.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count koin lagi');
+    return 'Pengembalian dana menarik koin yang sudah Anda pakai. Dapatkan $_temp0 untuk kembali ke nol.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Rangkaian, peringkat, lencana, dan riwayat koin';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -9895,6 +9954,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperSave => 'Simpan';
 
   @override
+  String get wallpaperStreakExclusive => 'Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Simpan ke Foto';
 
   @override
@@ -12109,6 +12171,15 @@ class AppLocalizationsId extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'Putar otomatis nonaktif karena folder $folder telah dihapus.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'Putar otomatis nonaktif: kurang dari 2 wallpaper di $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16296,6 +16367,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get liveWallSaveVideoFailed => 'Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.';
+
+  @override
+  String get liveWallSetStill => 'Pasang gambar diam';
 
   @override
   String get liveWallSetPoster => 'Atur poster sebagai wallpaper';
