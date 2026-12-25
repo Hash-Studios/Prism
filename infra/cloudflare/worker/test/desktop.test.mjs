@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.ts';
@@ -239,6 +240,86 @@ test('wall page shows Phone and Desktop tabs only when the wall has a desktop co
   assert.ok(!gatedBody.includes('Download free'));
   assert.ok(gatedBody.includes('Get it in Prism'));
   assert.ok(!gatedBody.includes('/api/catalog/download/'));
+});
+
+test('hidden desktop tab defers its backdrop until opened, while desktop mode paints it at once and keeps fallback', async (t) => {
+  const h = setup(t);
+  const tabbedBody = await (await h.get('/wallpaper/LIVE1')).text();
+  const desktopPanel = tabbedBody.match(/<figure class="desktop-figure" id="panel-desktop"[\s\S]*?<\/figure>/)?.[0];
+  assert.ok(desktopPanel, 'hidden desktop panel is rendered');
+  assert.ok(!desktopPanel.includes('background-image'), 'hidden desktop tab must not put background-image in initial HTML');
+  assert.ok(desktopPanel.includes(`data-backdrop="${DESKTOP_THUMB}"`));
+  assert.ok(desktopPanel.includes(`data-fallback="${DESKTOP_THUMB}"`));
+  assert.ok(desktopPanel.includes("onerror=\"this.onerror=null;this.removeAttribute('srcset');this.src=this.dataset.fallback\""));
+  assert.ok(desktopPanel.includes('onload="'));
+
+  const scripts = [...tabbedBody.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const tabsScript = scripts.find((s) => s.includes('tab-desktop'));
+  assert.ok(tabsScript, 'tabs script is present');
+
+  const runTabs = (hash, initialImg) => {
+    const attrs = new Map([['data-backdrop', DESKTOP_THUMB]]);
+    const img = {
+      complete: false,
+      naturalWidth: 0,
+      style: { backgroundImage: '' },
+      getAttribute: (k) => attrs.get(k) ?? null,
+      removeAttribute: (k) => { attrs.delete(k); },
+      ...initialImg,
+    };
+    const panels = {
+      'panel-phone': { hidden: false, querySelector: () => null },
+      'panel-desktop': { hidden: true, querySelector: (sel) => (sel === '[data-backdrop]' && attrs.has('data-backdrop') ? img : null) },
+    };
+    const makeTab = (id, controls) => {
+      const listeners = {};
+      return {
+        id,
+        tabIndex: id === 'tab-phone' ? 0 : -1,
+        attrs: { 'aria-controls': controls },
+        getAttribute(k) { return this.attrs[k]; },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        addEventListener(type, fn) { listeners[type] = fn; },
+        click() { listeners.click?.(); },
+        focus() {},
+      };
+    };
+    const tabs = [makeTab('tab-phone', 'panel-phone'), makeTab('tab-desktop', 'panel-desktop')];
+    const main = {
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      querySelectorAll: () => tabs,
+    };
+    vm.runInNewContext(tabsScript, {
+      document: { querySelector: () => main, getElementById: (id) => panels[id] },
+      location: { hash, pathname: '/wallpaper/LIVE1' },
+      history: { replaceState() {} },
+    });
+    return { tabs, panels, img, attrs };
+  };
+
+  const idle = runTabs('', {});
+  assert.equal(idle.panels['panel-desktop'].hidden, true);
+  assert.equal(idle.img.style.backgroundImage, '');
+  idle.tabs[1].click();
+  assert.equal(idle.panels['panel-desktop'].hidden, false);
+  assert.equal(idle.img.style.backgroundImage, `url('${DESKTOP_THUMB}')`);
+  assert.equal(idle.attrs.has('data-backdrop'), false);
+
+  const hashDesktop = runTabs('#desktop', {});
+  assert.equal(hashDesktop.panels['panel-desktop'].hidden, false);
+  assert.equal(hashDesktop.img.style.backgroundImage, `url('${DESKTOP_THUMB}')`);
+
+  const alreadyLoaded = runTabs('#desktop', { complete: true, naturalWidth: 1920 });
+  assert.equal(alreadyLoaded.img.style.backgroundImage, '');
+
+  const desktopModeBody = await (await h.get('/wallpaper/LIVE1?view=desktop')).text();
+  const desktopLead = desktopModeBody.match(/<figure class="desktop-figure desktop-lead"[\s\S]*?<\/figure>/)?.[0];
+  assert.ok(desktopLead, 'desktop mode lead monitor is rendered');
+  assert.ok(desktopLead.includes(`style="background-image: url('${DESKTOP_THUMB}')"`));
+  assert.ok(!desktopLead.includes('data-backdrop='));
+  assert.ok(desktopLead.includes(`data-fallback="${DESKTOP_THUMB}"`));
+  assert.ok(desktopLead.includes('onerror='));
 });
 
 test('wall page links the phone, desktop and 16:9 downloads and both stores', async (t) => {
