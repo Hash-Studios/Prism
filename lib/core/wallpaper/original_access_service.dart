@@ -105,6 +105,7 @@ class OriginalAccessService {
     OriginalAccessAction action,
     String? preferred, {
     bool acquire = true,
+    bool renewExpired = false,
   }) async {
     final key = _key(owner, id, action);
     final settings = _settings;
@@ -112,8 +113,9 @@ class OriginalAccessService {
     final until = _pendingUntil[key] ?? settings?.get<int?>('$key.until', hasDefault: true);
     if (until != null && until <= _now().millisecondsSinceEpoch) {
       await complete(owner: owner, wallpaperId: id, action: action);
-      if (acquire) throw StateError('Previous original access attempt expired. Please try again.');
-      return _requestId(owner, id, action, null, acquire: false);
+      // A request capped at 0 coins cannot charge, so it takes a new id, as a quote before it did.
+      if (acquire && !renewExpired) throw StateError('Previous original access attempt expired. Please try again.');
+      return _requestId(owner, id, action, null, acquire: acquire);
     }
     final value = _pending[key] ?? stored ?? preferred ?? AnalyticsCorrelation.newId();
     final deadline = until ?? (acquire ? _now().add(const Duration(minutes: 5)).millisecondsSinceEpoch : null);
@@ -414,7 +416,7 @@ class OriginalAccessService {
       final local = await _acquiredLocal(wallpaperId);
       if (local != null) return local;
     }
-    final stableRequestId = await _requestId(owner, key, action, requestId);
+    final stableRequestId = await _requestId(owner, key, action, requestId, renewExpired: maxCoins == 0);
     if (_owner() != owner) throw StateError('Original access unavailable');
     if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
     final reply = await _callForOperation(

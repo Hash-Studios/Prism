@@ -3550,6 +3550,27 @@ void main() {
       expect(find.text('Download · 20'), findsNothing);
     });
 
+    testWidgets('an attempt left over from more than five minutes ago does not fail an expected-free download', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalPro = true;
+      app_state.prismUser.premium = true;
+      final String key = 'originalAccess.${app_state.prismUser.id}.wall-1.download';
+      await tester.runAsync(() async {
+        await getIt<SettingsLocalDataSource>().set(key, 'stale-request-1');
+        await getIt<SettingsLocalDataSource>().set('$key.until', 1);
+      });
+
+      await pump(tester, source: WallpaperSource.prism);
+      await tapSave(tester);
+
+      expect(enqueued, hasLength(1));
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls.map((c) => c['requestId']), isNot(contains('stale-request-1')));
+      expect(backend.originalCalls.last['maxCoins'], 0);
+    });
+
     testWidgets('timeout then retry on a free save reuses requestId and spends one free save', (tester) async {
       int serverGrace = 2;
       bool timeoutOnce = true;

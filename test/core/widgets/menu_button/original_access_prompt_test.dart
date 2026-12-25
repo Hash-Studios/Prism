@@ -842,6 +842,32 @@ void main() {
       expect(backend.originalCalls[0]['requestId'], backend.originalCalls[1]['requestId']);
     });
 
+    testWidgets('an attempt left over from more than five minutes ago does not fail an expected-free tap', (
+      tester,
+    ) async {
+      app_state.prismUser.premium = true;
+      final String key = 'originalAccess.${app_state.prismUser.id}.w1.edit';
+      await tester.runAsync(() async {
+        await getIt<SettingsLocalDataSource>().set(key, 'stale-request-1');
+        await getIt<SettingsLocalDataSource>().set('$key.until', 1);
+      });
+      String? resolved;
+      Object? caught;
+      await pumpResolve(
+        tester,
+        action: OriginalAccessAction.edit,
+        onResult: (value) => resolved = value,
+        onError: (error) => caught = error,
+      );
+
+      expect(caught, isNull);
+      expect(resolved, 'https://signed.test/w1');
+      expect(serverDebits, 0);
+      expect(backend.originalCalls.map((c) => c['requestId']), isNot(contains('stale-request-1')));
+      expect(backend.originalCalls.last['maxCoins'], 0);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('initialQuote skips calling quoteProvider', (tester) async {
       int quoteCalls = 0;
       OriginalAccessQuote? result;
