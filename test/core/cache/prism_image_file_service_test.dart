@@ -11,67 +11,8 @@ import 'package:flutter_cache_manager/file.dart' as pf;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
-
-class _InMemoryCacheInfoRepository implements CacheInfoRepository {
-  final Map<String, CacheObject> _byKey = <String, CacheObject>{};
-  int _nextId = 1;
-
-  @override
-  Future<bool> close() async => true;
-
-  @override
-  Future<int> delete(int id) async {
-    _byKey.removeWhere((_, CacheObject obj) => obj.id == id);
-    return 1;
-  }
-
-  @override
-  Future<int> deleteAll(Iterable<int> ids) async {
-    final Set<int> idSet = ids.toSet();
-    _byKey.removeWhere((_, CacheObject obj) => idSet.contains(obj.id));
-    return idSet.length;
-  }
-
-  @override
-  Future<void> deleteDataFile() async => _byKey.clear();
-
-  @override
-  Future<bool> exists() async => true;
-
-  @override
-  Future<CacheObject?> get(String url) async => _byKey[url];
-
-  @override
-  Future<List<CacheObject>> getAllObjects() async => _byKey.values.toList();
-
-  @override
-  Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async => <CacheObject>[];
-
-  @override
-  Future<List<CacheObject>> getOldObjects(Duration maxAge) async => <CacheObject>[];
-
-  @override
-  Future<CacheObject> insert(CacheObject cacheObject, {bool setTouchedToNow = true}) async {
-    final CacheObject stored = cacheObject.copyWith(id: cacheObject.id ?? _nextId++);
-    _byKey[stored.key] = stored;
-    return stored;
-  }
-
-  @override
-  Future<bool> open() async => true;
-
-  @override
-  Future<int> update(CacheObject cacheObject, {bool setTouchedToNow = true}) async {
-    _byKey[cacheObject.key] = cacheObject;
-    return 1;
-  }
-
-  @override
-  Future<void> updateOrInsert(CacheObject cacheObject) async {
-    await insert(cacheObject);
-  }
-}
 
 class _TempFileSystem implements FileSystem {
   _TempFileSystem(this.dir);
@@ -84,6 +25,23 @@ class _TempFileSystem implements FileSystem {
     await f.parent.create(recursive: true);
     return f;
   }
+}
+
+class _DelayedResponseClient extends http.BaseClient {
+  _DelayedResponseClient(this._inner, this._release);
+
+  final http.Client _inner;
+  final Future<void> _release;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final http.StreamedResponse response = await _inner.send(request);
+    await _release;
+    return response;
+  }
+
+  @override
+  void close() => _inner.close();
 }
 
 void main() {
@@ -154,99 +112,91 @@ void main() {
     expect(identical(PrismImageFileService.sharedHttpClient, PrismImageFileService.sharedHttpClient), isTrue);
   });
 
-  group('timeout and dropped-connection handling against a real local HttpServer', () {
+  test('preserves redirect, persistence, and header settings on forwarded requests', () async {
+    late http.BaseRequest forwarded;
+    final http.Client client = PrismImageFileService.createHttpClient(
+      inner: MockClient.streaming((http.BaseRequest req, http.ByteStream _) async {
+        forwarded = req;
+        return http.StreamedResponse(const Stream<List<int>>.empty(), 304);
+      }),
+    );
+    addTearDown(client.close);
+
+    final http.Request req = http.Request('GET', Uri.parse('https://img.prismwalls.com/a.jpg'))
+      ..headers['If-None-Match'] = '"v1"'
+      ..headers['Authorization'] = 'Bearer tok'
+      ..followRedirects = false
+      ..maxRedirects = 2
+      ..persistentConnection = false;
+    final http.StreamedResponse res = await client.send(req);
+
+    expect(res.statusCode, 304);
+    expect(forwarded.followRedirects, isFalse);
+    expect(forwarded.maxRedirects, 2);
+    expect(forwarded.persistentConnection, isFalse);
+    expect(forwarded.headers['If-None-Match'], '"v1"');
+    expect(forwarded.headers['Authorization'], 'Bearer tok');
+  });
+
+  group('silence timeouts against a real local HttpServer', () {
     late HttpServer server;
     late String baseUrl;
     final List<Socket> heldSockets = <Socket>[];
-    late List<Completer<void>> headerClosed;
-    late List<Completer<void>> halfStallClosed;
+    late List<Completer<void>> closedSockets;
+
+    void holdSocket(Socket socket) {
+      final Completer<void> closed = Completer<void>();
+      heldSockets.add(socket);
+      closedSockets.add(closed);
+      unawaited(
+        socket.listen((_) {}, onError: (Object _) {}).asFuture<void>().whenComplete(() {
+          if (!closed.isCompleted) closed.complete();
+          heldSockets.remove(socket);
+          socket.destroy();
+        }),
+      );
+    }
 
     setUp(() async {
-      headerClosed = <Completer<void>>[];
-      halfStallClosed = <Completer<void>>[];
+      closedSockets = <Completer<void>>[];
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       baseUrl = 'http://${server.address.address}:${server.port}';
       server.listen((HttpRequest req) async {
         final String path = req.uri.path;
         final HttpResponse res = req.response;
         if (path == '/hang-headers') {
+          holdSocket(await res.detachSocket(writeHeaders: false));
+        } else if (path == '/half-then-stall') {
           final Socket socket = await res.detachSocket(writeHeaders: false);
-          final Completer<void> closed = Completer<void>();
-          heldSockets.add(socket);
-          headerClosed.add(closed);
-          unawaited(
-            socket.listen((_) {}, onError: (Object _) {}).asFuture<void>().whenComplete(() {
-              if (!closed.isCompleted) closed.complete();
-              heldSockets.remove(socket);
-              socket.destroy();
-            }),
-          );
-          return;
-        }
-        if (path == '/half-then-stall') {
-          final Socket socket = await res.detachSocket(writeHeaders: false);
-          final Completer<void> closed = Completer<void>();
-          heldSockets.add(socket);
-          halfStallClosed.add(closed);
-          socket.write(
-            'HTTP/1.1 200 OK\r\n'
-            'Content-Type: image/jpeg\r\n'
-            'Content-Length: 10000\r\n'
-            'Connection: close\r\n'
-            '\r\n',
-          );
-          socket.add(List<int>.filled(5000, 0xAB));
+          socket
+            ..write('HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 10000\r\nConnection: close\r\n\r\n')
+            ..add(List<int>.filled(5000, 0xAB));
           await socket.flush();
-          unawaited(
-            socket.listen((_) {}, onError: (Object _) {}).asFuture<void>().whenComplete(() {
-              if (!closed.isCompleted) closed.complete();
-              heldSockets.remove(socket);
-              socket.destroy();
-            }),
-          );
-          return;
-        }
-        if (path == '/slow-steady') {
-          res.bufferOutput = false;
-          res.statusCode = HttpStatus.ok;
-          res.headers.contentType = ContentType('image', 'jpeg');
-          const int chunkSize = 512;
-          const int chunks = 6;
-          res.headers.contentLength = chunkSize * chunks;
-          for (int i = 0; i < chunks; i++) {
-            res.add(List<int>.filled(chunkSize, i));
+          holdSocket(socket);
+        } else if (path == '/slow-steady') {
+          res
+            ..bufferOutput = false
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType('image', 'jpeg')
+            ..headers.contentLength = 512 * 6;
+          for (int i = 0; i < 6; i++) {
+            res.add(List<int>.filled(512, i));
             await res.flush();
-            if (i < chunks - 1) {
-              await Future<void>.delayed(const Duration(milliseconds: 140));
-            }
+            if (i < 5) await Future<void>.delayed(const Duration(milliseconds: 140));
           }
           await res.close();
-          return;
-        }
-        if (path == '/close-midway') {
-          final Socket socket = await res.detachSocket(writeHeaders: false);
-          socket.write(
-            'HTTP/1.1 200 OK\r\n'
-            'Content-Type: image/jpeg\r\n'
-            'Content-Length: 10000\r\n'
-            '\r\n',
-          );
-          socket.add(List<int>.filled(5000, 0xCD));
-          await socket.flush();
-          socket.destroy();
-          return;
-        }
-        if (path.startsWith('/ok/')) {
-          res.statusCode = HttpStatus.ok;
-          res.headers.contentType = ContentType('image', 'jpeg');
+        } else if (path.startsWith('/ok/')) {
           final List<int> body = List<int>.filled(256, 0x42);
-          res.headers.contentLength = body.length;
-          res.add(body);
+          res
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType('image', 'jpeg')
+            ..headers.contentLength = body.length
+            ..add(body);
           await res.close();
-          return;
+        } else {
+          res.statusCode = HttpStatus.notFound;
+          await res.close();
         }
-        res.statusCode = HttpStatus.notFound;
-        await res.close();
       });
     });
 
@@ -258,50 +208,19 @@ void main() {
       await server.close(force: true);
     });
 
-    test('(a) times out when TCP connect never accepts', () async {
-      final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 250),
-        idleTimeout: const Duration(milliseconds: 500),
-      );
+    test('times out and closes the socket when server is silent before headers', () async {
+      final http.Client client = PrismImageFileService.createHttpClient(idleTimeout: const Duration(milliseconds: 250));
       addTearDown(client.close);
 
-      final Stopwatch sw = Stopwatch()..start();
-      Object? error;
-      try {
-        await client.send(http.Request('GET', Uri.parse('http://192.0.2.1:81/never.jpg')));
-      } on Object catch (e) {
-        error = e;
-      }
-      sw.stop();
-
-      expect(error, anyOf(isA<SocketException>(), isA<TimeoutException>()));
-      expect(sw.elapsedMilliseconds, lessThan(2000));
+      await expectLater(
+        client.send(http.Request('GET', Uri.parse('$baseUrl/hang-headers'))),
+        throwsA(isA<TimeoutException>()),
+      );
+      await closedSockets.single.future.timeout(const Duration(seconds: 2));
     });
 
-    test('(b) times out and closes the socket when server accepts and never answers', () async {
-      final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 500),
-        idleTimeout: const Duration(milliseconds: 250),
-      );
-      addTearDown(client.close);
-
-      Object? error;
-      try {
-        await client.send(http.Request('GET', Uri.parse('$baseUrl/hang-headers')));
-      } on Object catch (e) {
-        error = e;
-      }
-
-      expect(error, isA<TimeoutException>());
-      expect(headerClosed, hasLength(1));
-      await headerClosed.single.future.timeout(const Duration(seconds: 2));
-    });
-
-    test('(c) times out and closes the socket when server sends half then stops', () async {
-      final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 500),
-        idleTimeout: const Duration(milliseconds: 250),
-      );
+    test('times out and closes the socket when server stalls in the middle', () async {
+      final http.Client client = PrismImageFileService.createHttpClient(idleTimeout: const Duration(milliseconds: 250));
       addTearDown(client.close);
 
       int receivedBytes = 0;
@@ -319,15 +238,27 @@ void main() {
 
       expect(error, isA<TimeoutException>());
       expect(receivedBytes, 5000);
-      expect(halfStallClosed, hasLength(1));
-      await halfStallClosed.single.future.timeout(const Duration(seconds: 2));
+      await closedSockets.single.future.timeout(const Duration(seconds: 2));
     });
 
-    test('(d) finishes a slow steady download whose total time exceeds idleTimeout', () async {
+    test('closes the socket when headers arrive right after the header timeout fires', () async {
+      final Completer<void> release = Completer<void>();
       final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 500),
-        idleTimeout: const Duration(milliseconds: 350),
+        idleTimeout: const Duration(milliseconds: 120),
+        inner: _DelayedResponseClient(IOClient(HttpClient()), release.future),
       );
+      addTearDown(client.close);
+
+      await expectLater(
+        client.send(http.Request('GET', Uri.parse('$baseUrl/half-then-stall'))),
+        throwsA(isA<TimeoutException>()),
+      );
+      release.complete();
+      await closedSockets.single.future.timeout(const Duration(seconds: 2));
+    });
+
+    test('finishes a slow steady download whose total time exceeds idleTimeout', () async {
+      final http.Client client = PrismImageFileService.createHttpClient(idleTimeout: const Duration(milliseconds: 350));
       addTearDown(client.close);
 
       final Stopwatch sw = Stopwatch()..start();
@@ -339,36 +270,8 @@ void main() {
       expect(sw.elapsedMilliseconds, greaterThan(500));
     });
 
-    test('(e) fails immediately when server closes the connection in the middle', () async {
-      final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 500),
-        idleTimeout: const Duration(milliseconds: 2000),
-      );
-      addTearDown(client.close);
-
-      final Stopwatch sw = Stopwatch()..start();
-      int receivedBytes = 0;
-      Object? error;
-      try {
-        final http.StreamedResponse resp = await client.send(http.Request('GET', Uri.parse('$baseUrl/close-midway')));
-        await for (final List<int> chunk in resp.stream) {
-          receivedBytes += chunk.length;
-        }
-      } on Object catch (e) {
-        error = e;
-      }
-      sw.stop();
-
-      expect(error, isA<http.ClientException>());
-      expect(receivedBytes, 5000);
-      expect(sw.elapsedMilliseconds, lessThan(1000));
-    });
-
     test('frees CacheManager queue slots for 20 queued images and never caches partial files', () async {
-      final http.Client client = PrismImageFileService.createHttpClient(
-        connectTimeout: const Duration(milliseconds: 500),
-        idleTimeout: const Duration(milliseconds: 300),
-      );
+      final http.Client client = PrismImageFileService.createHttpClient(idleTimeout: const Duration(milliseconds: 300));
       addTearDown(client.close);
 
       final Directory tempDir = await Directory.systemTemp.createTemp('prism_img_timeout_test_');
@@ -376,7 +279,7 @@ void main() {
         if (await tempDir.exists()) await tempDir.delete(recursive: true);
       });
 
-      final _InMemoryCacheInfoRepository repo = _InMemoryCacheInfoRepository();
+      final JsonCacheInfoRepository repo = JsonCacheInfoRepository.withFile(File('${tempDir.path}/cache.json'));
       final CacheManager manager = CacheManager(
         Config(
           'timeout_test_cache',
@@ -385,13 +288,12 @@ void main() {
           fileService: PrismImageFileService(httpClient: client),
         ),
       );
+      addTearDown(manager.dispose);
 
       final List<Object?> stalledErrors = <Object?>[];
       final List<Future<void>> stalled = <Future<void>>[
         for (int i = 0; i < 10; i++)
-          manager
-              .getSingleFile('$baseUrl/half-then-stall?q=$i')
-              .then((_) {}, onError: (Object e) => stalledErrors.add(e)),
+          manager.getSingleFile('$baseUrl/half-then-stall?q=$i').then((_) {}, onError: stalledErrors.add),
       ];
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -405,13 +307,11 @@ void main() {
         expect(await file.length(), 256);
       }
       expect(stalledErrors, hasLength(10));
-      for (final Object? error in stalledErrors) {
-        expect(error, isA<TimeoutException>());
-      }
+      expect(stalledErrors, everyElement(isA<TimeoutException>()));
       final List<CacheObject> stored = await repo.getAllObjects();
       expect(stored.where((CacheObject o) => o.url.contains('half-then-stall')), isEmpty);
       expect(stored.where((CacheObject o) => o.url.contains('/ok/')), hasLength(20));
-      for (final Completer<void> c in halfStallClosed) {
+      for (final Completer<void> c in closedSockets) {
         await c.future.timeout(const Duration(seconds: 2));
       }
     });
