@@ -42,9 +42,11 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     @ignoreParam OfflineWallpaperCatalog? offlineCatalog,
     @ignoreParam WallpaperRecommendationRepository? recommendations,
     @ignoreParam WallVariantRepository? variants,
+    @ignoreParam OriginalAccessService? originalAccess,
   ]) : _offlineCatalog = offlineCatalog ?? OfflineWallpaperCatalog.instance,
        _recommendations = recommendations ?? WallpaperRecommendationRepositoryImpl.fromGetIt(),
        _variants = variants ?? WallVariantRepositoryImpl(),
+       _originalAccess = originalAccess ?? OriginalAccessService.instance,
        super(const WallpaperDetailInitial()) {
     on<LoadFromEntity>(_onLoadFromEntity);
     on<LoadFromId>(_onLoadFromId);
@@ -71,6 +73,7 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
   final OfflineWallpaperCatalog _offlineCatalog;
   final WallpaperRecommendationRepository _recommendations;
   final WallVariantRepository _variants;
+  final OriginalAccessService _originalAccess;
 
   /// View counts already recorded in this visit, so a colour variant seen twice counts one view.
   final Map<String, String> _views = <String, String>{};
@@ -363,6 +366,12 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     if (currentState.entity.source != WallpaperSource.prism || BundledWallpapers.isStarter(currentState.entity)) {
       return;
     }
+
+    _originalAccess.warmUp(
+      url: currentState.entity.fullUrl,
+      wallpaperId: currentState.entity.id,
+      wallpaperSource: currentState.entity.source,
+    );
 
     final String wallId = currentState.entity.id;
     final String? seen = _views[wallId];

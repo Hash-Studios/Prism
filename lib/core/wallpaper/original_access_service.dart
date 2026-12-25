@@ -7,14 +7,19 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
+import 'package:Prism/env/env.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 enum OriginalAccessAction { download, set, edit, live }
 
@@ -48,21 +53,35 @@ class OriginalAccessService {
     DateTime Function()? now,
     CreatorWallUnlocks? creatorWallUnlocks,
     Future<int?> Function(String userId)? readCoins,
+    Uri? Function()? warmUpUri,
+    Future<int> Function(Uri uri)? sendWarmUp,
   }) : _call = call ?? _resolve,
        _owner = owner ?? (() => app_state.prismUser.id),
+       _isSignedIn = owner == null
+           ? (() => app_state.prismUser.loggedIn && app_state.prismUser.id.trim().isNotEmpty)
+           : (() => owner().trim().isNotEmpty),
        _now = now ?? DateTime.now,
        _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance,
-       _readCoins = readCoins ?? _fetchCoins;
+       _readCoins = readCoins ?? _fetchCoins,
+       _warmUpUri = warmUpUri ?? _defaultWarmUpUri,
+       _sendWarmUp = sendWarmUp ?? _sendOptions;
 
   static final OriginalAccessService instance = OriginalAccessService();
+  static const Duration warmUpInterval = Duration(minutes: 10);
+  static const Duration _warmUpTimeout = Duration(seconds: 5);
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) _call;
   final String Function() _owner;
+  final bool Function() _isSignedIn;
   final DateTime Function() _now;
   final CreatorWallUnlocks _creatorWallUnlocks;
   final Future<int?> Function(String userId) _readCoins;
+  final Uri? Function() _warmUpUri;
+  final Future<int> Function(Uri uri) _sendWarmUp;
   String get ownerId => _owner();
   final Map<String, String> _pending = {};
   final Map<String, int> _pendingUntil = {};
+  DateTime? _lastWarmUpAt;
+  bool _warmUpInFlight = false;
 
   SettingsLocalDataSource? get _settings =>
       getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
@@ -361,6 +380,52 @@ class OriginalAccessService {
   static Future<Map<String, dynamic>> _resolve(Map<String, dynamic> input) async {
     final result = await appFunctions.httpsCallable('resolveOriginalAccess').call<Map<String, dynamic>>(input);
     return result.data;
+  }
+
+  /// Builds the `resolveOriginalAccess` URL for [projectId], or null when unset or pointing at the demo emulator.
+  @visibleForTesting
+  static Uri? warmUpUriForProject(String? projectId) {
+    final String id = projectId?.trim() ?? '';
+    if (id.isEmpty || id == 'demo-prism') return null;
+    return Uri.https('$appFunctionsRegion-$id.cloudfunctions.net', '/resolveOriginalAccess');
+  }
+
+  static Uri? _defaultWarmUpUri() {
+    if (Env.localQa || Env.creatorStatsEmulator || Env.skipFirebaseInit || Firebase.apps.isEmpty) return null;
+    return warmUpUriForProject(Firebase.app().options.projectId);
+  }
+
+  static Future<int> _sendOptions(Uri uri) async {
+    final http.StreamedResponse response = await PrismHttpClient.client.send(http.Request('OPTIONS', uri));
+    await response.stream.drain<void>();
+    return response.statusCode;
+  }
+
+  /// Sends one unauthenticated OPTIONS request to wake `resolveOriginalAccess` before an action tap.
+  /// Never awaits, ignores every error, and retries on the next wall after a failed try.
+  void warmUp({required String url, required String? wallpaperId, required WallpaperSource? wallpaperSource}) {
+    if (!requiresGrant(url, wallpaperId, wallpaperSource) || !_isSignedIn()) return;
+    final DateTime? last = _lastWarmUpAt;
+    if (_warmUpInFlight || (last != null && _now().difference(last) < warmUpInterval)) return;
+    final Uri? uri;
+    try {
+      uri = _warmUpUri();
+    } catch (_) {
+      return;
+    }
+    if (uri == null) return;
+    _warmUpInFlight = true;
+    unawaited(_runWarmUp(uri));
+  }
+
+  Future<void> _runWarmUp(Uri uri) async {
+    try {
+      final int status = await _sendWarmUp(uri).timeout(_warmUpTimeout);
+      if (status >= 200 && status < 300) _lastWarmUpAt = _now();
+    } catch (_) {
+    } finally {
+      _warmUpInFlight = false;
+    }
   }
 
   /// True when [url] is the full url `unlockDrop` gave this account for Prism Drop wall [id]. That wall stays

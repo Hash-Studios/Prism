@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/coins/coin_policy.dart';
@@ -6,6 +7,7 @@ import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -15,6 +17,8 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/in_memory_local_store.dart';
@@ -1006,6 +1010,170 @@ void main() {
     expect(OriginalAccessService.isGrantFree(url, 'placewall:2027-W01', WallpaperSource.prism), isTrue);
     expect(OriginalAccessService.requiresGrant(url, 'place_2027-W01', WallpaperSource.prism), isTrue);
     expect(OriginalAccessService.isPlaceWall('placewall:2027-W01', WallpaperSource.wallhaven), isFalse);
+  });
+
+  group('warmUp', () {
+    final Uri expectedUri = Uri.https('us-central1-prism-wallpapers.cloudfunctions.net', '/resolveOriginalAccess');
+
+    test('warmUpUriForProject uses app region and skips empty or demo-prism projects', () {
+      expect(OriginalAccessService.warmUpUriForProject('prism-wallpapers'), expectedUri);
+      expect(OriginalAccessService.warmUpUriForProject(null), isNull);
+      expect(OriginalAccessService.warmUpUriForProject(''), isNull);
+      expect(OriginalAccessService.warmUpUriForProject('   '), isNull);
+      expect(OriginalAccessService.warmUpUriForProject('demo-prism'), isNull);
+    });
+
+    test('sends one OPTIONS request with no auth header, user ID, wall ID or body', () async {
+      final List<http.Request> requests = <http.Request>[];
+      PrismHttpClient.clientForTesting = MockClient((http.Request request) async {
+        requests.add(request);
+        return http.Response('', 204);
+      });
+      addTearDown(PrismHttpClient.resetForTesting);
+
+      final OriginalAccessService service = OriginalAccessService(owner: () => 'alice', warmUpUri: () => expectedUri);
+      service.warmUp(
+        url: 'https://example.com/w1.jpg',
+        wallpaperId: 'wall-secret',
+        wallpaperSource: WallpaperSource.prism,
+      );
+      await pumpEventQueue();
+
+      expect(requests, hasLength(1));
+      final http.Request request = requests.single;
+      expect(request.method, 'OPTIONS');
+      expect(request.url, expectedUri);
+      expect(request.headers.keys.map((String k) => k.toLowerCase()), isNot(contains('authorization')));
+      expect(request.body, isEmpty);
+      expect(request.url.toString(), isNot(contains('alice')));
+      expect(request.url.toString(), isNot(contains('wall-secret')));
+    });
+
+    test('skips guests, starter walls, Drop walls, Place walls and non-Prism walls', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'alice'
+        ..loggedIn = true;
+      CoinsService.instance.setDropUnlocksForTest(const <String, DropUnlock>{
+        'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W43', url: 'https://example.com/drop.jpg'),
+      });
+      addTearDown(() {
+        CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{};
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+
+      int calls = 0;
+      final OriginalAccessService signedInService = OriginalAccessService(
+        warmUpUri: () => expectedUri,
+        sendWarmUp: (_) async {
+          calls++;
+          return 204;
+        },
+      );
+      final OriginalAccessService guestService = OriginalAccessService(
+        owner: () => '',
+        warmUpUri: () => expectedUri,
+        sendWarmUp: (_) async {
+          calls++;
+          return 204;
+        },
+      );
+
+      guestService.warmUp(url: 'https://example.com/w.jpg', wallpaperId: 'w', wallpaperSource: WallpaperSource.prism);
+      signedInService.warmUp(
+        url: 'https://example.com/starter.jpg',
+        wallpaperId: 'starter-prism',
+        wallpaperSource: WallpaperSource.prism,
+      );
+      signedInService.warmUp(
+        url: 'https://example.com/drop.jpg',
+        wallpaperId: 'drop-1',
+        wallpaperSource: WallpaperSource.prism,
+      );
+      signedInService.warmUp(
+        url: 'https://img.prismwalls.com/place/2027-W01/wall.png',
+        wallpaperId: 'placewall:2027-W01',
+        wallpaperSource: WallpaperSource.prism,
+      );
+      signedInService.warmUp(
+        url: 'https://images.pexels.com/photos/1.jpg',
+        wallpaperId: '1',
+        wallpaperSource: WallpaperSource.pexels,
+      );
+      signedInService.warmUp(
+        url: 'https://wallhaven.cc/w/1',
+        wallpaperId: 'wh1',
+        wallpaperSource: WallpaperSource.wallhaven,
+      );
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'stale-id'
+        ..loggedIn = false;
+      signedInService.warmUp(
+        url: 'https://example.com/w.jpg',
+        wallpaperId: 'w',
+        wallpaperSource: WallpaperSource.prism,
+      );
+      await pumpEventQueue();
+
+      expect(calls, 0);
+    });
+
+    test('limits warm-ups to once per 10 minutes and deduplicates in-flight requests', () async {
+      DateTime clock = DateTime.utc(2026, 1, 1, 12);
+      final List<Completer<int>> pending = <Completer<int>>[];
+      final OriginalAccessService service = OriginalAccessService(
+        owner: () => 'alice',
+        now: () => clock,
+        warmUpUri: () => expectedUri,
+        sendWarmUp: (_) {
+          final Completer<int> completer = Completer<int>();
+          pending.add(completer);
+          return completer.future;
+        },
+      );
+
+      service.warmUp(url: 'https://example.com/1.jpg', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism);
+      service.warmUp(url: 'https://example.com/2.jpg', wallpaperId: 'w2', wallpaperSource: WallpaperSource.prism);
+      expect(pending, hasLength(1));
+
+      pending.single.complete(204);
+      await pumpEventQueue();
+
+      clock = clock.add(const Duration(minutes: 9, seconds: 59));
+      service.warmUp(url: 'https://example.com/3.jpg', wallpaperId: 'w3', wallpaperSource: WallpaperSource.prism);
+      expect(pending, hasLength(1));
+
+      clock = clock.add(const Duration(seconds: 1));
+      service.warmUp(url: 'https://example.com/4.jpg', wallpaperId: 'w4', wallpaperSource: WallpaperSource.prism);
+      expect(pending, hasLength(2));
+      pending.last.complete(204);
+      await pumpEventQueue();
+    });
+
+    test('allows retrying on the next wall after an error or non-2xx response', () async {
+      int attempt = 0;
+      final OriginalAccessService service = OriginalAccessService(
+        owner: () => 'alice',
+        warmUpUri: () => expectedUri,
+        sendWarmUp: (_) async {
+          attempt++;
+          if (attempt == 1) throw Exception('offline');
+          if (attempt == 2) return 503;
+          return 204;
+        },
+      );
+
+      service.warmUp(url: 'https://example.com/1.jpg', wallpaperId: 'w1', wallpaperSource: WallpaperSource.prism);
+      await pumpEventQueue();
+      service.warmUp(url: 'https://example.com/2.jpg', wallpaperId: 'w2', wallpaperSource: WallpaperSource.prism);
+      await pumpEventQueue();
+      service.warmUp(url: 'https://example.com/3.jpg', wallpaperId: 'w3', wallpaperSource: WallpaperSource.prism);
+      await pumpEventQueue();
+      service.warmUp(url: 'https://example.com/4.jpg', wallpaperId: 'w4', wallpaperSource: WallpaperSource.prism);
+      await pumpEventQueue();
+
+      expect(attempt, 3);
+    });
   });
 }
 

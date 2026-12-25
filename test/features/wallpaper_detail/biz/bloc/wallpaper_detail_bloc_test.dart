@@ -10,6 +10,7 @@ import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/view_stats/view_stats_repository.dart';
+import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -863,5 +864,148 @@ void main() {
 
     expect((bloc.state as WallpaperDetailLoaded).entity.wallpaperCore.authorName, 'CachedUploader');
     verifyNever(() => wallhaven.fetchById(any()));
+  });
+
+  group('original access warm-up', () {
+    final Uri warmUpUri = Uri.https('us-central1-prism-wallpapers.cloudfunctions.net', '/resolveOriginalAccess');
+
+    WallpaperDetailBloc buildBloc(OriginalAccessService access) {
+      final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
+        store: DurableJsonStore('catalog-warmup', directory: catalogDirectory),
+      );
+      final WallpaperDetailBloc instance = WallpaperDetailBloc(
+        prism,
+        wallhaven,
+        _MockPexelsRepository(),
+        views,
+        palette,
+        setCount,
+        catalog,
+        null,
+        null,
+        access,
+      );
+      addTearDown(instance.close);
+      return instance;
+    }
+
+    test('warms once for a signed-in user without delaying or changing detail state', () async {
+      final Completer<int> slow = Completer<int>();
+      int calls = 0;
+      final OriginalAccessService access = OriginalAccessService(
+        owner: () => 'alice',
+        warmUpUri: () => warmUpUri,
+        sendWarmUp: (_) {
+          calls++;
+          return slow.future;
+        },
+      );
+      final WallpaperDetailBloc target = buildBloc(access);
+
+      target.add(
+        const LoadFromEntity(
+          entity: PrismFeedItem(id: 'abc', wallpaper: _wallpaper),
+        ),
+      );
+      await settle();
+
+      expect(calls, 1);
+      final WallpaperDetailLoaded beforeComplete = target.state as WallpaperDetailLoaded;
+      expect(beforeComplete.views, '7');
+      expect(beforeComplete.viewsLoading, isFalse);
+
+      slow.completeError(Exception('timeout'));
+      await settle();
+
+      expect(target.state, beforeComplete);
+    });
+
+    test('does not warm for guests, starter walls, Drop walls, Place walls or Wallhaven walls', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'alice'
+        ..loggedIn = true;
+      CoinsService.instance.setDropUnlocksForTest(const <String, DropUnlock>{
+        'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W43', url: 'https://example.com/drop.jpg'),
+      });
+      addTearDown(() {
+        CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{};
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+
+      int calls = 0;
+      final OriginalAccessService signedInAccess = OriginalAccessService(
+        warmUpUri: () => warmUpUri,
+        sendWarmUp: (_) async {
+          calls++;
+          return 204;
+        },
+      );
+      final OriginalAccessService guestAccess = OriginalAccessService(
+        owner: () => '',
+        warmUpUri: () => warmUpUri,
+        sendWarmUp: (_) async {
+          calls++;
+          return 204;
+        },
+      );
+
+      final WallpaperDetailBloc guestBloc = buildBloc(guestAccess);
+      guestBloc.add(
+        const LoadFromEntity(
+          entity: PrismFeedItem(id: 'abc', wallpaper: _wallpaper),
+        ),
+      );
+      await settle();
+
+      final List<FeedItemEntity> nonProtectedWalls = <FeedItemEntity>[
+        const PrismFeedItem(
+          id: 'starter-prism',
+          wallpaper: PrismWallpaper(
+            core: WallpaperCore(id: 'starter-prism', source: WallpaperSource.prism, fullUrl: '', thumbnailUrl: ''),
+          ),
+        ),
+        const PrismFeedItem(
+          id: 'drop-1',
+          wallpaper: PrismWallpaper(
+            core: WallpaperCore(
+              id: 'drop-1',
+              source: WallpaperSource.prism,
+              fullUrl: 'https://example.com/drop.jpg',
+              thumbnailUrl: 'https://example.com/drop-thumb.jpg',
+            ),
+          ),
+        ),
+        const PrismFeedItem(
+          id: 'placewall:2027-W01',
+          wallpaper: PrismWallpaper(
+            core: WallpaperCore(
+              id: 'placewall:2027-W01',
+              source: WallpaperSource.prism,
+              fullUrl: 'https://img.prismwalls.com/place/2027-W01/wall.png',
+              thumbnailUrl: 'https://img.prismwalls.com/place/2027-W01/thumb.png',
+            ),
+          ),
+        ),
+        const WallhavenFeedItem(
+          id: 'wh-1',
+          wallpaper: WallhavenWallpaper(
+            core: WallpaperCore(
+              id: 'wh-1',
+              source: WallpaperSource.wallhaven,
+              fullUrl: 'https://example.com/wh.jpg',
+              thumbnailUrl: '',
+              authorName: 'Uploader',
+            ),
+          ),
+        ),
+      ];
+      for (final FeedItemEntity entity in nonProtectedWalls) {
+        final WallpaperDetailBloc target = buildBloc(signedInAccess);
+        target.add(LoadFromEntity(entity: entity));
+        await settle();
+      }
+
+      expect(calls, 0);
+    });
   });
 }
