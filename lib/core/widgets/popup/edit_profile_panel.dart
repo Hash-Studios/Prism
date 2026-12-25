@@ -106,30 +106,74 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   bool _picking = false;
   Future<void> _fieldMutationTail = Future<void>.value();
 
-  /// The newest edit of each profile field, across panels. A save can outlive its panel, so it checks this before it
-  /// writes and leaves out a field that a reopened panel changed since.
-  static final Map<String, int> _latestEdit = <String, int>{};
+  /// Active and succeeded edits of each profile field, oldest to newest, across panels. A save can outlive its panel,
+  /// so it checks the newest edit before it writes and leaves out a field that a reopened panel changed since.
+  static final Map<String, List<int>> _latestEdit = <String, List<int>>{};
   static int _editCount = 0;
 
-  /// Makes a new edit the newest one of [fields]. When it fails, `release` hands them back to the save it took over.
+  static int _latestOf(String field) => _latestEdit[field]?.lastOrNull ?? 0;
+
+  /// Makes a new edit the newest one of [fields]. When it fails, `release` removes it so any older save that still runs
+  /// can take over again, even when another edit failed before it.
   static ({int edit, VoidCallback release}) _markEdited(Iterable<String> fields) {
     final int edit = ++_editCount;
-    final Map<String, int> previous = <String, int>{for (final String field in fields) field: _latestEdit[field] ?? 0};
-    for (final String field in previous.keys) {
-      _latestEdit[field] = edit;
+    final Set<String> unique = fields.toSet();
+    for (final String field in unique) {
+      (_latestEdit[field] ??= <int>[]).add(edit);
     }
     return (
       edit: edit,
-      release: () => previous.forEach((String field, int older) {
-        if (_latestEdit[field] == edit) _latestEdit[field] = older;
-      }),
+      release: () {
+        for (final String field in unique) {
+          final List<int>? stack = _latestEdit[field];
+          if (stack == null) continue;
+          stack.remove(edit);
+          if (stack.isEmpty) _latestEdit.remove(field);
+        }
+      },
     );
   }
 
-  /// The value the server holds for each field with a write in flight, by owner and field. Overlapping saves share it, so
-  /// a rollback never restores a value that only another failed save had shown.
-  static final Map<(String, String), ({int writes, String? saved})> _inFlight =
-      <(String, String), ({int writes, String? saved})>{};
+  static void _pruneOlderEdits(Iterable<String> fields, int edit) {
+    for (final String field in fields) {
+      _latestEdit[field]?.removeWhere((int id) => id < edit);
+    }
+  }
+
+  /// The server-held and last locally shown value for each field with a write in flight, by owner and field.
+  /// Overlapping saves and removals share it, so rollbacks and late completions never restore a failed write's value.
+  static final Map<(String, String), ({int writes, String? saved, String? shown})> _inFlight =
+      <(String, String), ({int writes, String? saved, String? shown})>{};
+
+  static void _enterFlight(String ownerId, String field, String? before) {
+    final ({int writes, String? saved, String? shown})? other = _inFlight[(ownerId, field)];
+    _inFlight[(ownerId, field)] = (
+      writes: (other?.writes ?? 0) + 1,
+      saved: other == null ? before : other.saved,
+      shown: other == null ? before : other.shown,
+    );
+  }
+
+  static void _updateFlightShown(String ownerId, String field, String? shown) {
+    final ({int writes, String? saved, String? shown})? flight = _inFlight[(ownerId, field)];
+    if (flight != null) {
+      _inFlight[(ownerId, field)] = (writes: flight.writes, saved: flight.saved, shown: shown);
+    }
+  }
+
+  static ({String? prevSaved, String? saved, String? shown}) _settleFlight(
+    String ownerId,
+    String field, {
+    required bool written,
+    String? value,
+  }) {
+    final ({int writes, String? saved, String? shown}) flight = _inFlight.remove((ownerId, field))!;
+    final String? saved = written ? value : flight.saved;
+    if (flight.writes > 1) {
+      _inFlight[(ownerId, field)] = (writes: flight.writes - 1, saved: saved, shown: flight.shown);
+    }
+    return (prevSaved: flight.saved, saved: saved, shown: flight.shown);
+  }
 
   static String _linkField(String name) => 'links.$name';
 
@@ -205,64 +249,102 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     required Map<String, dynamic> Function() buildFirestoreData,
     required String sourceTag,
     required VoidCallback applyOptimistic,
-    required VoidCallback rollback,
+    required void Function(String? saved, bool restoredUser) rollback,
   }) async {
-    final PrismUsersV2 user = app_state.prismUser;
-    final String ownerId = user.id;
+    final String ownerId = _ownerId;
+    bool ownsSession() => ownerId.isNotEmpty && app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
+    if (!ownsSession()) return;
     final AppLocalizations l10n = context.l10n;
     final Future<void> previous = _fieldMutationTail;
     final Completer<void> done = Completer<void>();
     _fieldMutationTail = done.future;
-    final VoidCallback release = _markEdited(<String>[field]).release;
-
-    if (mounted) {
-      setState(applyOptimistic);
-    } else {
-      applyOptimistic();
-    }
-    unawaited(app_state.persistPrismUser());
+    final String? before = _readField(app_state.prismUser, field);
+    final (:int edit, :VoidCallback release) = _markEdited(<String>[field]);
+    _enterFlight(ownerId, field, before);
+    String? after = before;
 
     try {
+      if (mounted) {
+        setState(applyOptimistic);
+      } else {
+        applyOptimistic();
+      }
+      after = _readField(app_state.prismUser, field);
+      _updateFlightShown(ownerId, field, after);
+      unawaited(app_state.persistPrismUser());
+
       await previous;
-      if (!identical(app_state.prismUser, user) || user.id != ownerId) return;
+      if (!ownsSession()) {
+        _settleFlight(ownerId, field, written: false);
+        release();
+        return;
+      }
       await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, buildFirestoreData(), sourceTag: sourceTag);
     } catch (e) {
       logger.d(e.toString());
-      release();
-      if (identical(app_state.prismUser, user) && user.id == ownerId) {
-        if (mounted) {
-          setState(rollback);
-        } else {
-          rollback();
+      final ({String? prevSaved, String? saved, String? shown}) flight = _settleFlight(ownerId, field, written: false);
+      try {
+        if (ownsSession()) {
+          final PrismUsersV2 user = app_state.prismUser;
+          final String? current = _readField(user, field);
+          final bool restoreUser = _latestOf(field) == edit && (current == after || current == flight.shown);
+          void restore() {
+            if (restoreUser) {
+              _writeField(user, field, flight.saved);
+              _updateFlightShown(ownerId, field, flight.saved);
+            }
+            if (mounted) rollback(flight.saved, restoreUser);
+          }
+
+          if (mounted) {
+            setState(restore);
+          } else {
+            restore();
+          }
+          if (restoreUser) unawaited(app_state.persistPrismUser());
+          toasts.error(l10n.coreProfileSaveFailed);
         }
-        unawaited(app_state.persistPrismUser());
-        toasts.error(l10n.coreProfileSaveFailed);
+      } finally {
+        release();
       }
+      return;
     } finally {
       done.complete();
+    }
+    final ({String? prevSaved, String? saved, String? shown}) flight = _settleFlight(
+      ownerId,
+      field,
+      written: true,
+      value: after,
+    );
+    _pruneOlderEdits(<String>[field], edit);
+    if (ownsSession() && _latestOf(field) == edit) {
+      final PrismUsersV2 user = app_state.prismUser;
+      final String? current = _readField(user, field);
+      if (current == before || current == flight.prevSaved || current == flight.shown) {
+        if (current != after) {
+          _writeField(user, field, after);
+          unawaited(app_state.persistPrismUser());
+        }
+        _updateFlightShown(ownerId, field, after);
+      }
     }
   }
 
   /// Puts back the Google account photo, or the placeholder when there is none. Later Google sign-ins keep it current.
   /// The custom photo stays when the write fails.
   Future<void> _removePhoto() {
-    final String previousPhoto = app_state.prismUser.profilePhoto;
     final String photo = photoOrPlaceholder(signedInAccountPhoto());
     return _runOptimisticRemoval(
       field: 'profilePhoto',
       buildFirestoreData: () => <String, dynamic>{'profilePhoto': photo},
       sourceTag: 'profile.edit.removePhoto',
       applyOptimistic: () => app_state.prismUser.profilePhoto = photo,
-      rollback: () {
-        if (app_state.prismUser.profilePhoto == photo) {
-          app_state.prismUser.profilePhoto = previousPhoto;
-        }
-      },
+      rollback: (_, _) {},
     );
   }
 
   Future<void> _removeCover() {
-    final String? previousCover = app_state.prismUser.coverPhoto;
     final File? previousFile = _cover;
     final bool previousEdit = coverEdit;
     return _runOptimisticRemoval(
@@ -274,18 +356,15 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         coverEdit = false;
         app_state.prismUser.coverPhoto = null;
       },
-      rollback: () {
-        if (app_state.prismUser.coverPhoto == null) {
-          _cover = previousFile;
-          coverEdit = previousEdit;
-          app_state.prismUser.coverPhoto = previousCover;
-        }
+      rollback: (_, bool restoredUser) {
+        if (!restoredUser) return;
+        _cover = previousFile;
+        coverEdit = previousEdit;
       },
     );
   }
 
   Future<void> _clearBio() {
-    final String previousBio = app_state.prismUser.bio;
     final String previousText = bioController.text;
     final bool previousEdit = bioEdit;
     return _runOptimisticRemoval(
@@ -297,19 +376,16 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         bioEdit = false;
         app_state.prismUser.bio = '';
       },
-      rollback: () {
-        if (app_state.prismUser.bio.isEmpty) {
-          if (bioController.text.isEmpty) bioController.text = previousText;
-          bioEdit = previousEdit;
-          app_state.prismUser.bio = previousBio;
-        }
+      rollback: (String? saved, bool restoredUser) {
+        if (!restoredUser) return;
+        if (bioController.text.isEmpty) bioController.text = previousEdit ? previousText : (saved ?? '');
+        bioEdit = previousEdit;
       },
     );
   }
 
   Future<void> _removeLink() {
     final String linkName = _link.name;
-    final String? previousSavedLink = app_state.prismUser.links[linkName];
     final bool previousTouched = _touchedLinks.contains(linkName);
     final String previousValue = _linkValues[linkName] ?? '';
     final String? previousInvalid = _invalidLinks[linkName];
@@ -328,18 +404,15 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         app_state.prismUser.links = nextLinks;
         linkEdit = _editedLinks().isNotEmpty;
       },
-      rollback: () {
-        // Restore only this key so concurrent removals of other links stay intact.
-        if (previousSavedLink != null && !app_state.prismUser.links.containsKey(linkName)) {
-          final Map<String, String> restored = Map<String, String>.from(app_state.prismUser.links)
-            ..[linkName] = previousSavedLink;
-          app_state.prismUser.links = restored;
-        }
+      rollback: (String? saved, bool restoredUser) {
+        if (!restoredUser) return;
         if ((_linkValues[linkName] ?? '').isEmpty) {
-          _linkValues[linkName] = previousValue;
+          _linkValues[linkName] = previousTouched ? previousValue : (saved ?? '');
           if (previousTouched) _touchedLinks.add(linkName);
           if (previousInvalid != null) _invalidLinks[linkName] = previousInvalid;
-          if (_link.name == linkName) linkController.text = previousText;
+          if (_link.name == linkName) {
+            linkController.text = previousTouched || previousInvalid != null ? previousText : (saved ?? '');
+          }
         }
         linkEdit = _editedLinks().isNotEmpty;
       },
@@ -420,7 +493,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       return;
     }
 
-    bool isLatest(String field) => _latestEdit[field] == edit;
+    bool isLatest(String field) => _latestOf(field) == edit;
 
     // What this save set out to change. Once [updates] is complete it holds what the save writes instead, because a
     // newer save can take over a field while the username claim and the uploads run.
@@ -437,13 +510,19 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       bool usernameApplied = false;
       if (username != null) {
         final String claimed = await UsernameService.instance.claim(username, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) {
+          release();
+          return;
+        }
         // The server has this name now, so only a newer claim that also succeeded may keep it out.
-        if (edit > (_latestEdit['username'] ?? 0)) {
-          _latestEdit['username'] = edit;
+        if (edit > _latestOf('username')) {
+          _latestEdit['username'] = <int>[edit];
           app_state.prismUser.username = claimed;
           await app_state.persistPrismUser();
-          if (!ownsSession()) return;
+          if (!ownsSession()) {
+            release();
+            return;
+          }
           usernameApplied = true;
           if (mounted) {
             usernameController.text = claimed;
@@ -455,12 +534,18 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       String? photoUrl;
       if (photo != null && isLatest('profilePhoto')) {
         photoUrl = await _uploadImage(photo, minWidth: 400, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) {
+          release();
+          return;
+        }
       }
       String? coverUrl;
       if (cover != null && isLatest('coverPhoto')) {
         coverUrl = await _uploadImage(cover, minWidth: 1080, ownerId: ownerId, ownsSession: ownsSession);
-        if (!ownsSession()) return;
+        if (!ownsSession()) {
+          release();
+          return;
+        }
       }
 
       final Map<String, String> latestLinks = <String, String>{
@@ -492,6 +577,9 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         } else {
           // Everything is saved, so Back must not ask about it when the user returns to the panel.
           pfpEdit = coverEdit = usernameEdit = nameEdit = bioEdit = linkEdit = false;
+          _pfp = _cover = null;
+          available = null;
+          _touchedLinks.clear();
         }
         toasts.success(l10n.coreProfileUpdated);
       }
@@ -576,44 +664,63 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     final Map<String, String?> before = <String, String?>{
       for (final String field in values.keys) field: _readField(app_state.prismUser, field),
     };
-    // A session refresh can replace the user object, so each call reads it again.
-    void replace(Map<String, String?> from, Map<String, String?> to) {
-      final PrismUsersV2 user = app_state.prismUser;
-      for (final String field in values.keys) {
-        if (_latestEdit[field] == edit && _readField(user, field) == from[field]) _writeField(user, field, to[field]);
-      }
-      unawaited(app_state.persistPrismUser());
-    }
-
     for (final String field in values.keys) {
-      final ({int writes, String? saved})? other = _inFlight[(ownerId, field)];
-      _inFlight[(ownerId, field)] = (
-        writes: (other?.writes ?? 0) + 1,
-        saved: other == null ? before[field] : other.saved,
-      );
+      _enterFlight(ownerId, field, before[field]);
     }
-    // Ends this write and returns what the server now holds.
-    Map<String, String?> settle({required bool written}) => values.map((String field, String? value) {
-      final ({int writes, String? saved}) flight = _inFlight.remove((ownerId, field))!;
-      final String? saved = written ? value : flight.saved;
-      if (flight.writes > 1) _inFlight[(ownerId, field)] = (writes: flight.writes - 1, saved: saved);
-      return MapEntry<String, String?>(field, saved);
-    });
+    // A session refresh can replace the user object, so each call reads it again.
+    void applyIf(bool Function(String field, String? current) match, Map<String, String?> to) {
+      final PrismUsersV2 user = app_state.prismUser;
+      bool changed = false;
+      for (final String field in values.keys) {
+        final String? current = _readField(user, field);
+        final String? next = to[field];
+        if (_latestOf(field) == edit && match(field, current)) {
+          if (current != next) {
+            _writeField(user, field, next);
+            changed = true;
+          }
+          _updateFlightShown(ownerId, field, next);
+        }
+      }
+      if (changed) unawaited(app_state.persistPrismUser());
+    }
 
-    replace(before, values);
     try {
+      applyIf((String field, String? current) => current == before[field], values);
       await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, <String, dynamic>{
         ...fields,
         if (fields.containsKey('links')) 'links': <String, String>{...app_state.prismUser.links, ...links},
       }, sourceTag: 'profile.edit.save');
     } catch (_) {
-      final Map<String, String?> saved = settle(written: false);
-      if (ownsSession()) replace(values, saved);
+      final Map<String, ({String? prevSaved, String? saved, String? shown})> settled =
+          <String, ({String? prevSaved, String? saved, String? shown})>{
+            for (final String field in values.keys) field: _settleFlight(ownerId, field, written: false),
+          };
+      if (ownsSession()) {
+        applyIf(
+          (String field, String? current) => current == values[field] || current == settled[field]!.shown,
+          settled.map(
+            (String field, ({String? prevSaved, String? saved, String? shown}) s) =>
+                MapEntry<String, String?>(field, s.saved),
+          ),
+        );
+      }
       rethrow;
     }
-    settle(written: true);
-    // A refresh during the write can bring the old values back.
-    if (ownsSession()) replace(before, values);
+    final Map<String, ({String? prevSaved, String? saved, String? shown})> settled =
+        <String, ({String? prevSaved, String? saved, String? shown})>{
+          for (final MapEntry<String, String?>(:key, :value) in values.entries)
+            key: _settleFlight(ownerId, key, written: true, value: value),
+        };
+    _pruneOlderEdits(values.keys, edit);
+    // A refresh or failed newer write during the write can bring an older value back.
+    if (ownsSession()) {
+      applyIf(
+        (String field, String? current) =>
+            current == before[field] || current == settled[field]!.prevSaved || current == settled[field]!.shown,
+        values,
+      );
+    }
   }
 
   static String? _readField(PrismUsersV2 user, String field) => switch (field) {
