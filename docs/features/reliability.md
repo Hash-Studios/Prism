@@ -44,4 +44,5 @@ How to read them:
 - No automated test covers the iOS badge clear or the push tap try/catch path.
 - The offline banner exists only on the Home tab.
 - The Prism feed repository sets no timeout of its own.
-- The app does not remove expired entries from the thumbnail cache at startup. `flutter_cache_manager` has no public call for that.
+- `flutter_cache_manager` is pinned to `>=3.4.8 <3.5.0` (3.4.1 resolved `relativePath` without the cache directory, so evicted, expired, and cleared files stayed on disk). Avoid `3.5.0+` until its image resize changes are reviewed.
+- A one-time post-first-frame isolate sweep (`cleanupOrphanedCacheFilesOnce`, stamped by `cache.orphan_cleanup_version = 1`) deletes leftover files without database rows whose last-modified time is older than each cache's stale period (`libCachedImageData`: 30 days, `prism_images`: 14 days, `prism_full`: 7 days, `prism_live_videos`: 3 days). It skips symlinks and paths referenced by wallpaper history or auto-rotate.

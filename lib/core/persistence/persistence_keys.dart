@@ -3,6 +3,7 @@ class PersistenceKeys {
 
   static const String schemaVersion = 'schema.version';
   static const String schemaMigratedAtUtc = 'schema.migrated_at_utc';
+  static const String cacheOrphanCleanupVersion = 'cache.orphan_cleanup_version';
 
   static const String sessionCurrentUser = 'session.current_user';
 
