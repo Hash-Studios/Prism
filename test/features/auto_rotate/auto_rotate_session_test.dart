@@ -28,7 +28,10 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/profile_user_fixture.dart';
 
-class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {}
+class _MockAutoRotateBloc extends MockBloc<AutoRotateEvent, AutoRotateState> implements AutoRotateBloc {
+  @override
+  bool ownsNotices(AutoRotateState state) => true;
+}
 
 class _MockSessionBloc extends MockBloc<SessionEvent, SessionState> implements SessionBloc {}
 
@@ -44,6 +47,8 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   bool running = false;
   bool nextStopResult = true;
   int stops = 0;
+
+  String? lastError;
 
   @override
   Future<AutoRotateConfig> loadConfig({String? ownerId}) async => config;
@@ -65,7 +70,7 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   }
 
   @override
-  Future<AutoRotateStatus> status() async => AutoRotateStatus(isRunning: running);
+  Future<AutoRotateStatus> status() async => AutoRotateStatus(isRunning: running, lastError: lastError);
 
   @override
   Future<bool> rotateNow() async => true;
@@ -83,7 +88,8 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   Future<List<String>?> loadRemoteUrls(AutoRotateSource source, {String? category}) async => const <String>[];
 
   @override
-  Future<({bool found, List<String> urls})?> loadFolderUrls(String folderId, {required String userId}) async => null;
+  Future<({bool found, List<String> urls})?> loadFolderUrls(String folderId, {required String userId}) async =>
+      (found: false, urls: const <String>[]);
 
   @override
   Future<Set<WallpaperTarget>> supportedTargets() async => WallpaperTarget.values.toSet();
@@ -555,7 +561,7 @@ void main() {
     await _expectAutoRotateToast(
       tester,
       sourceStop: (tooFew: true, source: AutoRotateSource.category, categoryName: 'Nature'),
-      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in Nature.',
+      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in Nature can rotate.',
     );
   });
 
@@ -563,7 +569,7 @@ void main() {
     await _expectAutoRotateToast(
       tester,
       sourceStop: (tooFew: true, source: AutoRotateSource.history, categoryName: 'Nature'),
-      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in History.',
+      expectedText: 'Auto-rotate is off: fewer than 2 wallpapers in History can rotate.',
     );
   });
 
@@ -574,6 +580,153 @@ void main() {
       expectedText: 'Auto-rotate is off because it could not change your wallpaper. Turn it on to try again.',
     );
   });
+
+  for (final (String name, AutoRotateConfig config, String text) in <(String, AutoRotateConfig, String)>[
+    ('worker error', const AutoRotateConfig(enabled: true), 'Auto-rotate is off because it could not change'),
+    (
+      'folder',
+      const AutoRotateConfig(enabled: true, source: AutoRotateSource.folder, folderId: 'folder-1', folderName: 'Calm'),
+      'Auto-rotate is off because the folder Calm was deleted.',
+    ),
+  ]) {
+    for (final bool switches in <bool>[false, true]) {
+      testWidgets('a published $name stop ${switches ? 'never shows after an account switch' : 'shows'}', (
+        tester,
+      ) async {
+        final _FakeAutoRotateRepository repository = _FakeAutoRotateRepository(config: config)..lastError = 'boom';
+        final AutoRotateBloc bloc = AutoRotateBloc(repository);
+        final _MockSessionBloc sessionBloc = _MockSessionBloc();
+        whenListen(sessionBloc, const Stream<SessionState>.empty(), initialState: SessionState.initial());
+        final _MockFavouriteWallsBloc favourites = _MockFavouriteWallsBloc();
+        whenListen(favourites, const Stream<FavouriteWallsState>.empty(), initialState: FavouriteWallsState.initial());
+        await tester.pumpWidget(_listenerTree(bloc, sessionBloc, favourites));
+        toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+        addTearDown(() => toasts.overlayResolver = null);
+        bool published = false;
+        final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen((AutoRotateState state) {
+          if (published || (state.sourceStop == null && state.folderStop == null)) return;
+          published = true;
+          // The other account arrives after the notice is out and before its toast.
+          if (switches) bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+        });
+
+        bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+        for (int i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+
+        expect(published, isTrue);
+        expect(find.textContaining(text), switches ? findsNothing : findsOneWidget);
+        expect(bloc.state.sourceStop, isNull);
+        expect(bloc.state.folderStop, isNull);
+        await tester.pump(const Duration(seconds: 20));
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(subscription.cancel);
+        await tester.runAsync(bloc.close);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+  }
+
+  for (final (String name, AutoRotateConfig config, bool isPro, String text)
+      in <(String, AutoRotateConfig, bool, String)>[
+        ('worker error', const AutoRotateConfig(enabled: true), true, 'Auto-rotate is off because it could not change'),
+        (
+          'folder',
+          const AutoRotateConfig(
+            enabled: true,
+            source: AutoRotateSource.folder,
+            folderId: 'folder-1',
+            folderName: 'Calm',
+          ),
+          true,
+          'Auto-rotate is off because the folder Calm was deleted.',
+        ),
+        (
+          'pro lapse',
+          const AutoRotateConfig(enabled: true),
+          false,
+          'Auto-rotate is off because your Prism Pro plan or pass ended.',
+        ),
+      ]) {
+    testWidgets('a published $name notice never shows after switching A to B and back to A', (tester) async {
+      final _FakeAutoRotateRepository repository = _FakeAutoRotateRepository(config: config)
+        ..running = !isPro
+        ..lastError = isPro ? 'boom' : null;
+      final AutoRotateBloc bloc = AutoRotateBloc(repository);
+      final _MockSessionBloc sessionBloc = _MockSessionBloc();
+      whenListen(sessionBloc, const Stream<SessionState>.empty(), initialState: SessionState.initial());
+      final _MockFavouriteWallsBloc favourites = _MockFavouriteWallsBloc();
+      whenListen(favourites, const Stream<FavouriteWallsState>.empty(), initialState: FavouriteWallsState.initial());
+      await tester.pumpWidget(_listenerTree(bloc, sessionBloc, favourites));
+      toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+      addTearDown(() => toasts.overlayResolver = null);
+      bool published = false;
+      final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen((AutoRotateState state) {
+        if (published || (state.sourceStop == null && state.folderStop == null && !state.proLapsed)) return;
+        published = true;
+        bloc
+          ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'))
+          ..add(AutoRotateEvent.entitlementChanged(isPro: isPro, userId: 'account-a'));
+      });
+
+      bloc.add(AutoRotateEvent.entitlementChanged(isPro: isPro, userId: 'account-a'));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump();
+      }
+
+      expect(published, isTrue);
+      expect(find.textContaining(text), findsNothing);
+      expect(bloc.state.sourceStop, isNull);
+      expect(bloc.state.folderStop, isNull);
+      expect(bloc.state.proLapsed, isFalse);
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(subscription.cancel);
+      await tester.runAsync(bloc.close);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
+  testWidgets('after suppressing an old account notice, the new account own notice still shows', (tester) async {
+    final _FakeAutoRotateRepository repository = _FakeAutoRotateRepository(
+      config: const AutoRotateConfig(enabled: true),
+    )..lastError = 'boom';
+    final AutoRotateBloc bloc = AutoRotateBloc(repository);
+    final _MockSessionBloc sessionBloc = _MockSessionBloc();
+    whenListen(sessionBloc, const Stream<SessionState>.empty(), initialState: SessionState.initial());
+    final _MockFavouriteWallsBloc favourites = _MockFavouriteWallsBloc();
+    whenListen(favourites, const Stream<FavouriteWallsState>.empty(), initialState: FavouriteWallsState.initial());
+    await tester.pumpWidget(_listenerTree(bloc, sessionBloc, favourites));
+    toasts.overlayResolver = () => tester.state<OverlayState>(find.byType(Overlay).first);
+    addTearDown(() => toasts.overlayResolver = null);
+    bool switched = false;
+    final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen((AutoRotateState state) {
+      if (switched || state.sourceStop == null) return;
+      switched = true;
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+    });
+
+    bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    expect(switched, isTrue);
+    expect(find.textContaining('Auto-rotate is off because it could not change'), findsNothing);
+
+    repository
+      ..config = const AutoRotateConfig(enabled: true)
+      ..lastError = 'boom';
+    bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+
+    expect(find.textContaining('Auto-rotate is off because it could not change'), findsOneWidget);
+    expect(bloc.state.sourceStop, isNull);
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(subscription.cancel);
+    await tester.runAsync(bloc.close);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('resume retries a failed signed-out stop without RevenueCat refresh', (tester) async {
     final _FakeAutoRotateRepository repository = _FakeAutoRotateRepository(

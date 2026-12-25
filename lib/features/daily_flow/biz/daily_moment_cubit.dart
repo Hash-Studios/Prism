@@ -4,6 +4,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/features/daily_flow/domain/daily_moment_repository.dart';
+import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -42,6 +43,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
     _accountSubscription = repository.watchAccount().listen((account) {
       if (account == _owner || isClosed || _closedByUser) return;
       _closedByUser = true;
+      _prefetch = null;
       emit(const DailyMomentState(unavailable: true));
     });
   }
@@ -64,12 +66,44 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       if (!_active) return;
       emit(DailyMomentState(step: DailyMomentStep.streak, receipt: pending, balance: repository.balance));
       onStepDone?.call(DailyMomentStep.streak);
+      _startPrefetch(pending);
       return;
     }
     await _load(requestedStep ?? DailyMomentStep.streak);
   }
 
   String? _loadedUtcDay;
+  Future<bool>? _prefetch;
+
+  void _startPrefetch(StreakClaimResult claim) {
+    if (!_active || _prefetch != null || StreakRescueOffer.fromClaim(claim) != null) return;
+    final String today = _utcDay;
+    late final Future<bool> flight;
+    // The reply carries a balance but no order. Startup can pay a badge or a referral during this call, so an older
+    // reply could take those coins off the screen. A sync pays nothing itself: if the balance moved, read it again.
+    bool balanceMoved = false;
+    final StreamSubscription<int> balances = repository.watchBalance().listen((_) => balanceMoved = true);
+    flight = () async {
+      try {
+        final bool synced = await repository.refresh();
+        if (!_active || _prefetch != flight) return false;
+        if (synced && _utcDay == today) {
+          _loadedUtcDay = today;
+          return true;
+        }
+        return false;
+      } catch (_) {
+        return false;
+      } finally {
+        if (_prefetch == flight) _prefetch = null;
+        unawaited(balances.cancel());
+        if (balanceMoved && repository.accountId == _owner) {
+          unawaited(repository.refreshBalance().catchError((Object _) {}));
+        }
+      }
+    }();
+    if (_active) _prefetch = flight;
+  }
 
   /// A new UTC day brings a new chest, so the price and quests on screen are old.
   bool get dayChanged => _loadedUtcDay != _utcDay;
@@ -86,6 +120,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
           repository.consumeReceipt();
           emit(DailyMomentState(step: step, receipt: result, balance: repository.balance));
           onStepDone?.call(step);
+          _startPrefetch(result);
         } else if (requestedStep == null) {
           await _load(DailyMomentStep.chest);
         } else {
@@ -96,6 +131,11 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       // Reuse the refresh already fetched on this UTC day when advancing/skipping from chest -> spin so we never
       // fire a duplicate sequential progressQuest(null) Cloud Function call.
       // A refresh that crosses the reset loads again, because its reply can still hold the old day.
+      final Future<bool>? prefetch = _prefetch;
+      if (prefetch != null) {
+        await prefetch;
+        if (!_active) return;
+      }
       bool refresh = forceRefresh || dayChanged;
       while (refresh) {
         final String today = _utcDay;
@@ -214,10 +254,14 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
     }
   }
 
-  void stop() => _closedByUser = true;
+  void stop() {
+    _closedByUser = true;
+    _prefetch = null;
+  }
 
   @override
   Future<void> close() async {
+    _prefetch = null;
     await _accountSubscription.cancel();
     await _balanceSubscription.cancel();
     await super.close();

@@ -89,6 +89,13 @@ android {
     }
 }
 
+// StreakWidgetLogicTest reads this file from the repo. Without the input, the build cache returns an old result.
+tasks.withType(Test).configureEach {
+    inputs.file(rootProject.file('../test/fixtures/streak_rule_cases.csv'))
+            .withPropertyName('streakRuleCases')
+            .withPathSensitivity(PathSensitivity.NONE)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

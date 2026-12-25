@@ -12283,7 +12283,7 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'ऑटो-रोटेशन बंद है: $source में 2 से कम वॉलपेपर हैं।';
+    return 'ऑटो-रोटेशन बंद है: $source में 2 से कम वॉलपेपर रोटेट हो सकते हैं।';
   }
 
   @override

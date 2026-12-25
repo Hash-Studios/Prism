@@ -27,6 +27,7 @@ on:
       # ios_cache_base key.
       - 'ios/Podfile.lock'
       - '.github/workflows/ci.yml'
+      - '.github/actions/**'
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -36,7 +37,7 @@ permissions:
   contents: read
 
 env:
-  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx2g -Dorg.gradle.vfs.watch=false -Dorg.gradle.caching=true
 
 jobs:
   changes:
@@ -104,6 +105,7 @@ jobs:
               - 'tool/firestore_rules_smoke.mjs'
             android:
               - 'android/**'
+              - 'test/fixtures/streak_rule_cases.csv'
               - '!**/*.md'
               - 'packages/**/android/**'
               - 'packages/**/pubspec.yaml'
@@ -131,6 +133,7 @@ jobs:
             workflow:
               - '.github/workflows/ci.yml'
               - '.github/workflows/app_size.yml'
+              - '.github/actions/**'
 
   flutter:
     name: Flutter static verify
@@ -142,18 +145,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Read Flutter version from .fvmrc
-        id: fvm
-        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ steps.fvm.outputs.version }}
-          channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      - uses: ./.github/actions/setup-flutter
 
       - name: Generate Firebase options stub for CI
         run: tool/write_firebase_options_stub.sh
@@ -165,33 +157,26 @@ jobs:
           node-version: '24'
 
       - name: Run static CI gate
-        run: make ci-static CI=true
-      - name: Exercise missing-channel regression fixture
-        if: needs.changes.outputs.notification_contract == 'true' || needs.changes.outputs.workflow == 'true'
-        run: make notification-contract-fixture-test CI=true
+        run: >-
+          make ci-static-parallel CI=true
+          STATIC_EXTRA=${{ (needs.changes.outputs.notification_contract == 'true' || needs.changes.outputs.workflow == 'true') && 'notification-contract-fixture-test' || '' }}
 
   flutter_tests:
     name: Flutter tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.flutter == 'true' || needs.changes.outputs.workflow == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Free for public repositories, like the x64 runner, but its 4 cores are real ones. The tests keep them all busy.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
-      - name: Read Flutter version
-        id: fvm
-        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
+      - uses: ./.github/actions/setup-flutter
         with:
-          flutter-version: ${{ steps.fvm.outputs.version }}
-          channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          save-cache: 'false'
       - run: tool/write_firebase_options_stub.sh
       - name: Run test shard
         # A half-hour zone, not UTC, so a test that assumes UTC fails here as it does on a developer machine.
@@ -207,16 +192,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Read Flutter version
-        id: fvm
-        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ steps.fvm.outputs.version }}
-          channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      - uses: ./.github/actions/setup-flutter
       # The test compiles lib/main.dart, which imports the gitignored firebase_options.dart.
       - run: tool/write_firebase_options_stub.sh
       - name: Check notification-channel contract
@@ -236,28 +212,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Read Flutter version
-        id: fvm
-        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ steps.fvm.outputs.version }}
-          channel: stable
-          cache: true
-          # Share master's Flutter caches on a hit. Misses can still save a PR-scoped copy.
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      - uses: ./.github/actions/setup-flutter
       - name: Restore Gradle
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
-          key: gradle-native-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
+          key: gradle-native-v3-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
           restore-keys: |
-            gradle-native-v2-${{ runner.os }}-
+            gradle-native-v3-${{ runner.os }}-
       - run: tool/write_firebase_options_stub.sh
-      - run: make native-android-check CI=true
+      # The build downloads Android engine tools again. Drop them before the SDK cache is saved.
+      - run: |
+          make native-android-check CI=true
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
 
   ios:
     name: iOS native verify
@@ -278,9 +248,8 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.version }}
           channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          # No cache: this SDK copy is 2 GB of the repository's 10 GB, and iOS jobs are rare.
+          cache: false
       # Pods and Xcode's compilation cache (content-keyed, so new file times do not force a
       # rebuild). Only ios_cache_base saves it.
       - uses: actions/cache/restore@v4
@@ -294,11 +263,16 @@ jobs:
       - run: make native-ios-check CI=true
 
   functions:
-    name: Functions verify
+    name: Functions verify (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.functions == 'true' || needs.changes.outputs.workflow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The unit tests keep every core busy, so they are split over two runners.
+        part: [tests 1/2, tests 2/2, lint and emulator]
     defaults:
       run:
         working-directory: functions
@@ -311,18 +285,26 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: functions/package-lock.json
-      - name: Install, build, lint, and test
+      - name: Install and build
         run: |
           npm ci
           npm run build
-          npm run lint
-          node --test lib/__tests__/*.test.js
+      - name: Test
+        if: startsWith(matrix.part, 'tests ')
+        env:
+          PART: ${{ matrix.part }}
+        run: node --test --test-shard="${PART#tests }" lib/__tests__/*.test.js
+      - name: Lint
+        if: matrix.part == 'lint and emulator'
+        run: npm run lint
       - name: Setup Java for Firestore emulator
+        if: matrix.part == 'lint and emulator'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - name: Verify real Firestore transactions
+        if: matrix.part == 'lint and emulator'
         working-directory: .
         timeout-minutes: 5
         run: >-
@@ -442,9 +424,8 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.version }}
           channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          # No cache: this SDK copy is 2 GB of the repository's 10 GB, and iOS jobs are rare.
+          cache: false
       - if: steps.cached.outputs.cache-hit != 'true'
         run: tool/write_firebase_options_stub.sh
       - if: steps.cached.outputs.cache-hit != 'true'
@@ -458,9 +439,26 @@ jobs:
             build/ios/native-tests
           key: ${{ steps.cached.outputs.cache-primary-key }}
 
+  flutter_cache_base:
+    name: Flutter SDK cache (master, ${{ matrix.runner }})
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-flutter
+      # Fills the pub cache that setup-flutter saves on a miss.
+      - run: make get CI=true
+
   android_cache_base:
     name: Android dependency cache (master)
-    if: github.event_name == 'push'
+    needs: flutter_cache_base
+    # Waits for the SDK cache, but still runs if that job fails.
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -470,48 +468,42 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
-          key: gradle-native-v2-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
+          key: gradle-native-v3-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/**/android/**/*.gradle*', 'pubspec.lock', '.fvmrc') }}
           lookup-only: true
       - name: Restore previous Gradle dependencies
         if: steps.cached.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: ${{ steps.cached.outputs.cache-primary-key }}
           restore-keys: |
-            gradle-native-v2-${{ runner.os }}-
+            gradle-native-v3-${{ runner.os }}-
       - uses: actions/setup-java@v4
         if: steps.cached.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: '21'
-      - name: Read Flutter version
-        id: fvm
+      - uses: ./.github/actions/setup-flutter
         if: steps.cached.outputs.cache-hit != 'true'
-        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
-        if: steps.cached.outputs.cache-hit != 'true'
-        with:
-          flutter-version: ${{ steps.fvm.outputs.version }}
-          channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Warm native dependencies
         if: steps.cached.outputs.cache-hit != 'true'
         run: |
           make native-android-check CI=true
           ./android/gradlew --stop
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
       - name: Save Gradle
         if: steps.cached.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: ${{ steps.cached.outputs.cache-primary-key }}
 

@@ -121,6 +121,8 @@ class _EditButtonState extends State<EditButton> {
         wallpaperSource: widget.wallpaperSource,
         action: OriginalAccessAction.edit,
         label: l10n.coreEdit,
+        premiumContent: widget.isPremiumContent,
+        owned: widget.owned,
       );
       if (url == null || !mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         if (mounted) setState(() => isLoading = false);

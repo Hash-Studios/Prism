@@ -55,10 +55,14 @@ class FakeDailyMomentRepository implements DailyMomentRepository {
   Completer<DailyChestResult>? pendingChest;
   Completer<void>? pendingRefresh;
   Completer<void>? pendingBalanceRefresh;
+
+  /// Whether [refresh] reaches the server. When false, the saved chest stays.
+  bool online = true;
   @override
-  Future<void> refresh() async {
+  Future<bool> refresh() async {
     calls.add('refresh');
     if (pendingRefresh != null) await pendingRefresh!.future;
+    return online;
   }
 
   @override

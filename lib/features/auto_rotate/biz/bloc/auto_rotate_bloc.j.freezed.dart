@@ -1492,7 +1492,8 @@ mixin _$AutoRotateState implements DiagnosticableTreeMixin {
 
  bool get loaded; AutoRotateConfig get config; AutoRotateStatus get status; int get favouriteCount; int get downloadCount; int get remoteCount; bool get sourcesCapped; bool get isPro; bool get startFailed; bool get starting; bool get showBatteryTip; bool get loadingSource; bool get sourceLoadFailed; bool get proLapsed; Set<WallpaperTarget> get supportedTargets;/// A folder rotation the app turned off, until the user has seen why.
  AutoRotateFolderStop? get folderStop;/// Any other rotation the app turned off, until the user has seen why.
- AutoRotateSourceStop? get sourceStop;
+ AutoRotateSourceStop? get sourceStop;/// The account session that the notices above are for.
+ int get noticeSession;
 /// Create a copy of AutoRotateState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -1504,21 +1505,21 @@ $AutoRotateStateCopyWith<AutoRotateState> get copyWith => _$AutoRotateStateCopyW
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   properties
     ..add(DiagnosticsProperty('type', 'AutoRotateState'))
-    ..add(DiagnosticsProperty('loaded', loaded))..add(DiagnosticsProperty('config', config))..add(DiagnosticsProperty('status', status))..add(DiagnosticsProperty('favouriteCount', favouriteCount))..add(DiagnosticsProperty('downloadCount', downloadCount))..add(DiagnosticsProperty('remoteCount', remoteCount))..add(DiagnosticsProperty('sourcesCapped', sourcesCapped))..add(DiagnosticsProperty('isPro', isPro))..add(DiagnosticsProperty('startFailed', startFailed))..add(DiagnosticsProperty('starting', starting))..add(DiagnosticsProperty('showBatteryTip', showBatteryTip))..add(DiagnosticsProperty('loadingSource', loadingSource))..add(DiagnosticsProperty('sourceLoadFailed', sourceLoadFailed))..add(DiagnosticsProperty('proLapsed', proLapsed))..add(DiagnosticsProperty('supportedTargets', supportedTargets))..add(DiagnosticsProperty('folderStop', folderStop))..add(DiagnosticsProperty('sourceStop', sourceStop));
+    ..add(DiagnosticsProperty('loaded', loaded))..add(DiagnosticsProperty('config', config))..add(DiagnosticsProperty('status', status))..add(DiagnosticsProperty('favouriteCount', favouriteCount))..add(DiagnosticsProperty('downloadCount', downloadCount))..add(DiagnosticsProperty('remoteCount', remoteCount))..add(DiagnosticsProperty('sourcesCapped', sourcesCapped))..add(DiagnosticsProperty('isPro', isPro))..add(DiagnosticsProperty('startFailed', startFailed))..add(DiagnosticsProperty('starting', starting))..add(DiagnosticsProperty('showBatteryTip', showBatteryTip))..add(DiagnosticsProperty('loadingSource', loadingSource))..add(DiagnosticsProperty('sourceLoadFailed', sourceLoadFailed))..add(DiagnosticsProperty('proLapsed', proLapsed))..add(DiagnosticsProperty('supportedTargets', supportedTargets))..add(DiagnosticsProperty('folderStop', folderStop))..add(DiagnosticsProperty('sourceStop', sourceStop))..add(DiagnosticsProperty('noticeSession', noticeSession));
 }
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AutoRotateState&&(identical(other.loaded, loaded) || other.loaded == loaded)&&(identical(other.config, config) || other.config == config)&&(identical(other.status, status) || other.status == status)&&(identical(other.favouriteCount, favouriteCount) || other.favouriteCount == favouriteCount)&&(identical(other.downloadCount, downloadCount) || other.downloadCount == downloadCount)&&(identical(other.remoteCount, remoteCount) || other.remoteCount == remoteCount)&&(identical(other.sourcesCapped, sourcesCapped) || other.sourcesCapped == sourcesCapped)&&(identical(other.isPro, isPro) || other.isPro == isPro)&&(identical(other.startFailed, startFailed) || other.startFailed == startFailed)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.showBatteryTip, showBatteryTip) || other.showBatteryTip == showBatteryTip)&&(identical(other.loadingSource, loadingSource) || other.loadingSource == loadingSource)&&(identical(other.sourceLoadFailed, sourceLoadFailed) || other.sourceLoadFailed == sourceLoadFailed)&&(identical(other.proLapsed, proLapsed) || other.proLapsed == proLapsed)&&const DeepCollectionEquality().equals(other.supportedTargets, supportedTargets)&&(identical(other.folderStop, folderStop) || other.folderStop == folderStop)&&(identical(other.sourceStop, sourceStop) || other.sourceStop == sourceStop));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AutoRotateState&&(identical(other.loaded, loaded) || other.loaded == loaded)&&(identical(other.config, config) || other.config == config)&&(identical(other.status, status) || other.status == status)&&(identical(other.favouriteCount, favouriteCount) || other.favouriteCount == favouriteCount)&&(identical(other.downloadCount, downloadCount) || other.downloadCount == downloadCount)&&(identical(other.remoteCount, remoteCount) || other.remoteCount == remoteCount)&&(identical(other.sourcesCapped, sourcesCapped) || other.sourcesCapped == sourcesCapped)&&(identical(other.isPro, isPro) || other.isPro == isPro)&&(identical(other.startFailed, startFailed) || other.startFailed == startFailed)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.showBatteryTip, showBatteryTip) || other.showBatteryTip == showBatteryTip)&&(identical(other.loadingSource, loadingSource) || other.loadingSource == loadingSource)&&(identical(other.sourceLoadFailed, sourceLoadFailed) || other.sourceLoadFailed == sourceLoadFailed)&&(identical(other.proLapsed, proLapsed) || other.proLapsed == proLapsed)&&const DeepCollectionEquality().equals(other.supportedTargets, supportedTargets)&&(identical(other.folderStop, folderStop) || other.folderStop == folderStop)&&(identical(other.sourceStop, sourceStop) || other.sourceStop == sourceStop)&&(identical(other.noticeSession, noticeSession) || other.noticeSession == noticeSession));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,loaded,config,status,favouriteCount,downloadCount,remoteCount,sourcesCapped,isPro,startFailed,starting,showBatteryTip,loadingSource,sourceLoadFailed,proLapsed,const DeepCollectionEquality().hash(supportedTargets),folderStop,sourceStop);
+int get hashCode => Object.hash(runtimeType,loaded,config,status,favouriteCount,downloadCount,remoteCount,sourcesCapped,isPro,startFailed,starting,showBatteryTip,loadingSource,sourceLoadFailed,proLapsed,const DeepCollectionEquality().hash(supportedTargets),folderStop,sourceStop,noticeSession);
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'AutoRotateState(loaded: $loaded, config: $config, status: $status, favouriteCount: $favouriteCount, downloadCount: $downloadCount, remoteCount: $remoteCount, sourcesCapped: $sourcesCapped, isPro: $isPro, startFailed: $startFailed, starting: $starting, showBatteryTip: $showBatteryTip, loadingSource: $loadingSource, sourceLoadFailed: $sourceLoadFailed, proLapsed: $proLapsed, supportedTargets: $supportedTargets, folderStop: $folderStop, sourceStop: $sourceStop)';
+  return 'AutoRotateState(loaded: $loaded, config: $config, status: $status, favouriteCount: $favouriteCount, downloadCount: $downloadCount, remoteCount: $remoteCount, sourcesCapped: $sourcesCapped, isPro: $isPro, startFailed: $startFailed, starting: $starting, showBatteryTip: $showBatteryTip, loadingSource: $loadingSource, sourceLoadFailed: $sourceLoadFailed, proLapsed: $proLapsed, supportedTargets: $supportedTargets, folderStop: $folderStop, sourceStop: $sourceStop, noticeSession: $noticeSession)';
 }
 
 
@@ -1529,7 +1530,7 @@ abstract mixin class $AutoRotateStateCopyWith<$Res>  {
   factory $AutoRotateStateCopyWith(AutoRotateState value, $Res Function(AutoRotateState) _then) = _$AutoRotateStateCopyWithImpl;
 @useResult
 $Res call({
- bool loaded, AutoRotateConfig config, AutoRotateStatus status, int favouriteCount, int downloadCount, int remoteCount, bool sourcesCapped, bool isPro, bool startFailed, bool starting, bool showBatteryTip, bool loadingSource, bool sourceLoadFailed, bool proLapsed, Set<WallpaperTarget> supportedTargets, AutoRotateFolderStop? folderStop, AutoRotateSourceStop? sourceStop
+ bool loaded, AutoRotateConfig config, AutoRotateStatus status, int favouriteCount, int downloadCount, int remoteCount, bool sourcesCapped, bool isPro, bool startFailed, bool starting, bool showBatteryTip, bool loadingSource, bool sourceLoadFailed, bool proLapsed, Set<WallpaperTarget> supportedTargets, AutoRotateFolderStop? folderStop, AutoRotateSourceStop? sourceStop, int noticeSession
 });
 
 
@@ -1546,7 +1547,7 @@ class _$AutoRotateStateCopyWithImpl<$Res>
 
 /// Create a copy of AutoRotateState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? loaded = null,Object? config = null,Object? status = null,Object? favouriteCount = null,Object? downloadCount = null,Object? remoteCount = null,Object? sourcesCapped = null,Object? isPro = null,Object? startFailed = null,Object? starting = null,Object? showBatteryTip = null,Object? loadingSource = null,Object? sourceLoadFailed = null,Object? proLapsed = null,Object? supportedTargets = null,Object? folderStop = freezed,Object? sourceStop = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? loaded = null,Object? config = null,Object? status = null,Object? favouriteCount = null,Object? downloadCount = null,Object? remoteCount = null,Object? sourcesCapped = null,Object? isPro = null,Object? startFailed = null,Object? starting = null,Object? showBatteryTip = null,Object? loadingSource = null,Object? sourceLoadFailed = null,Object? proLapsed = null,Object? supportedTargets = null,Object? folderStop = freezed,Object? sourceStop = freezed,Object? noticeSession = null,}) {
   return _then(_self.copyWith(
 loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
 as bool,config: null == config ? _self.config : config // ignore: cast_nullable_to_non_nullable
@@ -1565,7 +1566,8 @@ as bool,proLapsed: null == proLapsed ? _self.proLapsed : proLapsed // ignore: ca
 as bool,supportedTargets: null == supportedTargets ? _self.supportedTargets : supportedTargets // ignore: cast_nullable_to_non_nullable
 as Set<WallpaperTarget>,folderStop: freezed == folderStop ? _self.folderStop : folderStop // ignore: cast_nullable_to_non_nullable
 as AutoRotateFolderStop?,sourceStop: freezed == sourceStop ? _self.sourceStop : sourceStop // ignore: cast_nullable_to_non_nullable
-as AutoRotateSourceStop?,
+as AutoRotateSourceStop?,noticeSession: null == noticeSession ? _self.noticeSession : noticeSession // ignore: cast_nullable_to_non_nullable
+as int,
   ));
 }
 
@@ -1650,10 +1652,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop,  int noticeSession)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _AutoRotateState() when $default != null:
-return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop);case _:
+return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop,_that.noticeSession);case _:
   return orElse();
 
 }
@@ -1671,10 +1673,10 @@ return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop,  int noticeSession)  $default,) {final _that = this;
 switch (_that) {
 case _AutoRotateState():
-return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop);case _:
+return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop,_that.noticeSession);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1691,10 +1693,10 @@ return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool loaded,  AutoRotateConfig config,  AutoRotateStatus status,  int favouriteCount,  int downloadCount,  int remoteCount,  bool sourcesCapped,  bool isPro,  bool startFailed,  bool starting,  bool showBatteryTip,  bool loadingSource,  bool sourceLoadFailed,  bool proLapsed,  Set<WallpaperTarget> supportedTargets,  AutoRotateFolderStop? folderStop,  AutoRotateSourceStop? sourceStop,  int noticeSession)?  $default,) {final _that = this;
 switch (_that) {
 case _AutoRotateState() when $default != null:
-return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop);case _:
+return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_that.downloadCount,_that.remoteCount,_that.sourcesCapped,_that.isPro,_that.startFailed,_that.starting,_that.showBatteryTip,_that.loadingSource,_that.sourceLoadFailed,_that.proLapsed,_that.supportedTargets,_that.folderStop,_that.sourceStop,_that.noticeSession);case _:
   return null;
 
 }
@@ -1706,7 +1708,7 @@ return $default(_that.loaded,_that.config,_that.status,_that.favouriteCount,_tha
 
 
 class _AutoRotateState extends AutoRotateState with DiagnosticableTreeMixin {
-  const _AutoRotateState({required this.loaded, required this.config, required this.status, required this.favouriteCount, required this.downloadCount, required this.remoteCount, required this.sourcesCapped, required this.isPro, required this.startFailed, required this.starting, required this.showBatteryTip, required this.loadingSource, required this.sourceLoadFailed, required this.proLapsed, required final  Set<WallpaperTarget> supportedTargets, this.folderStop, this.sourceStop}): _supportedTargets = supportedTargets,super._();
+  const _AutoRotateState({required this.loaded, required this.config, required this.status, required this.favouriteCount, required this.downloadCount, required this.remoteCount, required this.sourcesCapped, required this.isPro, required this.startFailed, required this.starting, required this.showBatteryTip, required this.loadingSource, required this.sourceLoadFailed, required this.proLapsed, required final  Set<WallpaperTarget> supportedTargets, this.folderStop, this.sourceStop, this.noticeSession = 0}): _supportedTargets = supportedTargets,super._();
   
 
 @override final  bool loaded;
@@ -1734,6 +1736,8 @@ class _AutoRotateState extends AutoRotateState with DiagnosticableTreeMixin {
 @override final  AutoRotateFolderStop? folderStop;
 /// Any other rotation the app turned off, until the user has seen why.
 @override final  AutoRotateSourceStop? sourceStop;
+/// The account session that the notices above are for.
+@override@JsonKey() final  int noticeSession;
 
 /// Create a copy of AutoRotateState
 /// with the given fields replaced by the non-null parameter values.
@@ -1746,21 +1750,21 @@ _$AutoRotateStateCopyWith<_AutoRotateState> get copyWith => __$AutoRotateStateCo
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   properties
     ..add(DiagnosticsProperty('type', 'AutoRotateState'))
-    ..add(DiagnosticsProperty('loaded', loaded))..add(DiagnosticsProperty('config', config))..add(DiagnosticsProperty('status', status))..add(DiagnosticsProperty('favouriteCount', favouriteCount))..add(DiagnosticsProperty('downloadCount', downloadCount))..add(DiagnosticsProperty('remoteCount', remoteCount))..add(DiagnosticsProperty('sourcesCapped', sourcesCapped))..add(DiagnosticsProperty('isPro', isPro))..add(DiagnosticsProperty('startFailed', startFailed))..add(DiagnosticsProperty('starting', starting))..add(DiagnosticsProperty('showBatteryTip', showBatteryTip))..add(DiagnosticsProperty('loadingSource', loadingSource))..add(DiagnosticsProperty('sourceLoadFailed', sourceLoadFailed))..add(DiagnosticsProperty('proLapsed', proLapsed))..add(DiagnosticsProperty('supportedTargets', supportedTargets))..add(DiagnosticsProperty('folderStop', folderStop))..add(DiagnosticsProperty('sourceStop', sourceStop));
+    ..add(DiagnosticsProperty('loaded', loaded))..add(DiagnosticsProperty('config', config))..add(DiagnosticsProperty('status', status))..add(DiagnosticsProperty('favouriteCount', favouriteCount))..add(DiagnosticsProperty('downloadCount', downloadCount))..add(DiagnosticsProperty('remoteCount', remoteCount))..add(DiagnosticsProperty('sourcesCapped', sourcesCapped))..add(DiagnosticsProperty('isPro', isPro))..add(DiagnosticsProperty('startFailed', startFailed))..add(DiagnosticsProperty('starting', starting))..add(DiagnosticsProperty('showBatteryTip', showBatteryTip))..add(DiagnosticsProperty('loadingSource', loadingSource))..add(DiagnosticsProperty('sourceLoadFailed', sourceLoadFailed))..add(DiagnosticsProperty('proLapsed', proLapsed))..add(DiagnosticsProperty('supportedTargets', supportedTargets))..add(DiagnosticsProperty('folderStop', folderStop))..add(DiagnosticsProperty('sourceStop', sourceStop))..add(DiagnosticsProperty('noticeSession', noticeSession));
 }
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AutoRotateState&&(identical(other.loaded, loaded) || other.loaded == loaded)&&(identical(other.config, config) || other.config == config)&&(identical(other.status, status) || other.status == status)&&(identical(other.favouriteCount, favouriteCount) || other.favouriteCount == favouriteCount)&&(identical(other.downloadCount, downloadCount) || other.downloadCount == downloadCount)&&(identical(other.remoteCount, remoteCount) || other.remoteCount == remoteCount)&&(identical(other.sourcesCapped, sourcesCapped) || other.sourcesCapped == sourcesCapped)&&(identical(other.isPro, isPro) || other.isPro == isPro)&&(identical(other.startFailed, startFailed) || other.startFailed == startFailed)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.showBatteryTip, showBatteryTip) || other.showBatteryTip == showBatteryTip)&&(identical(other.loadingSource, loadingSource) || other.loadingSource == loadingSource)&&(identical(other.sourceLoadFailed, sourceLoadFailed) || other.sourceLoadFailed == sourceLoadFailed)&&(identical(other.proLapsed, proLapsed) || other.proLapsed == proLapsed)&&const DeepCollectionEquality().equals(other._supportedTargets, _supportedTargets)&&(identical(other.folderStop, folderStop) || other.folderStop == folderStop)&&(identical(other.sourceStop, sourceStop) || other.sourceStop == sourceStop));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AutoRotateState&&(identical(other.loaded, loaded) || other.loaded == loaded)&&(identical(other.config, config) || other.config == config)&&(identical(other.status, status) || other.status == status)&&(identical(other.favouriteCount, favouriteCount) || other.favouriteCount == favouriteCount)&&(identical(other.downloadCount, downloadCount) || other.downloadCount == downloadCount)&&(identical(other.remoteCount, remoteCount) || other.remoteCount == remoteCount)&&(identical(other.sourcesCapped, sourcesCapped) || other.sourcesCapped == sourcesCapped)&&(identical(other.isPro, isPro) || other.isPro == isPro)&&(identical(other.startFailed, startFailed) || other.startFailed == startFailed)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.showBatteryTip, showBatteryTip) || other.showBatteryTip == showBatteryTip)&&(identical(other.loadingSource, loadingSource) || other.loadingSource == loadingSource)&&(identical(other.sourceLoadFailed, sourceLoadFailed) || other.sourceLoadFailed == sourceLoadFailed)&&(identical(other.proLapsed, proLapsed) || other.proLapsed == proLapsed)&&const DeepCollectionEquality().equals(other._supportedTargets, _supportedTargets)&&(identical(other.folderStop, folderStop) || other.folderStop == folderStop)&&(identical(other.sourceStop, sourceStop) || other.sourceStop == sourceStop)&&(identical(other.noticeSession, noticeSession) || other.noticeSession == noticeSession));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,loaded,config,status,favouriteCount,downloadCount,remoteCount,sourcesCapped,isPro,startFailed,starting,showBatteryTip,loadingSource,sourceLoadFailed,proLapsed,const DeepCollectionEquality().hash(_supportedTargets),folderStop,sourceStop);
+int get hashCode => Object.hash(runtimeType,loaded,config,status,favouriteCount,downloadCount,remoteCount,sourcesCapped,isPro,startFailed,starting,showBatteryTip,loadingSource,sourceLoadFailed,proLapsed,const DeepCollectionEquality().hash(_supportedTargets),folderStop,sourceStop,noticeSession);
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'AutoRotateState(loaded: $loaded, config: $config, status: $status, favouriteCount: $favouriteCount, downloadCount: $downloadCount, remoteCount: $remoteCount, sourcesCapped: $sourcesCapped, isPro: $isPro, startFailed: $startFailed, starting: $starting, showBatteryTip: $showBatteryTip, loadingSource: $loadingSource, sourceLoadFailed: $sourceLoadFailed, proLapsed: $proLapsed, supportedTargets: $supportedTargets, folderStop: $folderStop, sourceStop: $sourceStop)';
+  return 'AutoRotateState(loaded: $loaded, config: $config, status: $status, favouriteCount: $favouriteCount, downloadCount: $downloadCount, remoteCount: $remoteCount, sourcesCapped: $sourcesCapped, isPro: $isPro, startFailed: $startFailed, starting: $starting, showBatteryTip: $showBatteryTip, loadingSource: $loadingSource, sourceLoadFailed: $sourceLoadFailed, proLapsed: $proLapsed, supportedTargets: $supportedTargets, folderStop: $folderStop, sourceStop: $sourceStop, noticeSession: $noticeSession)';
 }
 
 
@@ -1771,7 +1775,7 @@ abstract mixin class _$AutoRotateStateCopyWith<$Res> implements $AutoRotateState
   factory _$AutoRotateStateCopyWith(_AutoRotateState value, $Res Function(_AutoRotateState) _then) = __$AutoRotateStateCopyWithImpl;
 @override @useResult
 $Res call({
- bool loaded, AutoRotateConfig config, AutoRotateStatus status, int favouriteCount, int downloadCount, int remoteCount, bool sourcesCapped, bool isPro, bool startFailed, bool starting, bool showBatteryTip, bool loadingSource, bool sourceLoadFailed, bool proLapsed, Set<WallpaperTarget> supportedTargets, AutoRotateFolderStop? folderStop, AutoRotateSourceStop? sourceStop
+ bool loaded, AutoRotateConfig config, AutoRotateStatus status, int favouriteCount, int downloadCount, int remoteCount, bool sourcesCapped, bool isPro, bool startFailed, bool starting, bool showBatteryTip, bool loadingSource, bool sourceLoadFailed, bool proLapsed, Set<WallpaperTarget> supportedTargets, AutoRotateFolderStop? folderStop, AutoRotateSourceStop? sourceStop, int noticeSession
 });
 
 
@@ -1788,7 +1792,7 @@ class __$AutoRotateStateCopyWithImpl<$Res>
 
 /// Create a copy of AutoRotateState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? loaded = null,Object? config = null,Object? status = null,Object? favouriteCount = null,Object? downloadCount = null,Object? remoteCount = null,Object? sourcesCapped = null,Object? isPro = null,Object? startFailed = null,Object? starting = null,Object? showBatteryTip = null,Object? loadingSource = null,Object? sourceLoadFailed = null,Object? proLapsed = null,Object? supportedTargets = null,Object? folderStop = freezed,Object? sourceStop = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? loaded = null,Object? config = null,Object? status = null,Object? favouriteCount = null,Object? downloadCount = null,Object? remoteCount = null,Object? sourcesCapped = null,Object? isPro = null,Object? startFailed = null,Object? starting = null,Object? showBatteryTip = null,Object? loadingSource = null,Object? sourceLoadFailed = null,Object? proLapsed = null,Object? supportedTargets = null,Object? folderStop = freezed,Object? sourceStop = freezed,Object? noticeSession = null,}) {
   return _then(_AutoRotateState(
 loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
 as bool,config: null == config ? _self.config : config // ignore: cast_nullable_to_non_nullable
@@ -1807,7 +1811,8 @@ as bool,proLapsed: null == proLapsed ? _self.proLapsed : proLapsed // ignore: ca
 as bool,supportedTargets: null == supportedTargets ? _self._supportedTargets : supportedTargets // ignore: cast_nullable_to_non_nullable
 as Set<WallpaperTarget>,folderStop: freezed == folderStop ? _self.folderStop : folderStop // ignore: cast_nullable_to_non_nullable
 as AutoRotateFolderStop?,sourceStop: freezed == sourceStop ? _self.sourceStop : sourceStop // ignore: cast_nullable_to_non_nullable
-as AutoRotateSourceStop?,
+as AutoRotateSourceStop?,noticeSession: null == noticeSession ? _self.noticeSession : noticeSession // ignore: cast_nullable_to_non_nullable
+as int,
   ));
 }
 

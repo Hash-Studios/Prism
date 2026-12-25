@@ -7,6 +7,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -15,6 +16,8 @@ import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:http/http.dart' as http;
 
 enum OriginalAccessAction { download, set, edit, live }
 
@@ -48,21 +51,27 @@ class OriginalAccessService {
     DateTime Function()? now,
     CreatorWallUnlocks? creatorWallUnlocks,
     Future<int?> Function(String userId)? readCoins,
+    String? Function()? projectId,
   }) : _call = call ?? _resolve,
        _owner = owner ?? (() => app_state.prismUser.id),
        _now = now ?? DateTime.now,
        _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance,
-       _readCoins = readCoins ?? _fetchCoins;
+       _readCoins = readCoins ?? _fetchCoins,
+       _projectId = projectId ?? (() => Firebase.apps.isEmpty ? null : Firebase.app().options.projectId);
 
   static final OriginalAccessService instance = OriginalAccessService();
+  static const Duration _warmUpInterval = Duration(minutes: 10);
+  static const Duration _warmUpTimeout = Duration(seconds: 10);
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) _call;
   final String Function() _owner;
   final DateTime Function() _now;
   final CreatorWallUnlocks _creatorWallUnlocks;
   final Future<int?> Function(String userId) _readCoins;
+  final String? Function() _projectId;
   String get ownerId => _owner();
   final Map<String, String> _pending = {};
   final Map<String, int> _pendingUntil = {};
+  DateTime? _warmedAt;
 
   SettingsLocalDataSource? get _settings =>
       getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
@@ -105,6 +114,7 @@ class OriginalAccessService {
     OriginalAccessAction action,
     String? preferred, {
     bool acquire = true,
+    bool renewExpired = false,
   }) async {
     final key = _key(owner, id, action);
     final settings = _settings;
@@ -112,8 +122,9 @@ class OriginalAccessService {
     final until = _pendingUntil[key] ?? settings?.get<int?>('$key.until', hasDefault: true);
     if (until != null && until <= _now().millisecondsSinceEpoch) {
       await complete(owner: owner, wallpaperId: id, action: action);
-      if (acquire) throw StateError('Previous original access attempt expired. Please try again.');
-      return _requestId(owner, id, action, null, acquire: false);
+      // A request capped at 0 coins cannot charge, so it takes a new id, as a quote before it did.
+      if (acquire && !renewExpired) throw StateError('Previous original access attempt expired. Please try again.');
+      return _requestId(owner, id, action, null, acquire: acquire);
     }
     final value = _pending[key] ?? stored ?? preferred ?? AnalyticsCorrelation.newId();
     final deadline = until ?? (acquire ? _now().add(const Duration(minutes: 5)).millisecondsSinceEpoch : null);
@@ -363,6 +374,35 @@ class OriginalAccessService {
     return result.data;
   }
 
+  /// Wakes `resolveOriginalAccess` before an action tap. OPTIONS starts the server but never runs the handler.
+  /// Sends no account or wall data and never throws. One request at a time; a failed one may run again on the next wall.
+  Future<void> warmUp({
+    required String url,
+    required String? wallpaperId,
+    required WallpaperSource? wallpaperSource,
+  }) async {
+    if (!app_state.prismUser.loggedIn || !requiresGrant(url, wallpaperId, wallpaperSource)) return;
+    final DateTime now = _now();
+    final DateTime? last = _warmedAt;
+    if (last != null && now.difference(last) < _warmUpInterval) return;
+    try {
+      final String? project = _projectId();
+      // Both emulator setups refuse any other project, so a QA run never reaches production.
+      if (project == null || project == 'demo-prism') return;
+      _warmedAt = now;
+      final http.StreamedResponse response = await PrismHttpClient.client.send(
+        http.AbortableRequest(
+          'OPTIONS',
+          Uri.https('$appFunctionsRegion-$project.cloudfunctions.net', '/resolveOriginalAccess'),
+          abortTrigger: Future<void>.delayed(_warmUpTimeout),
+        ),
+      );
+      await response.stream.drain<void>();
+      if (response.statusCode ~/ 100 == 2) return;
+    } catch (_) {}
+    _warmedAt = null;
+  }
+
   /// True when [url] is the full url `unlockDrop` gave this account for Prism Drop wall [id]. That wall stays
   /// unreviewed and unprotected until its Drop is released, so neither the canonical lookup nor a grant can serve it.
   static bool isUnlockedDropUrl(String url, String? id, WallpaperSource? source) =>
@@ -414,7 +454,7 @@ class OriginalAccessService {
       final local = await _acquiredLocal(wallpaperId);
       if (local != null) return local;
     }
-    final stableRequestId = await _requestId(owner, key, action, requestId);
+    final stableRequestId = await _requestId(owner, key, action, requestId, renewExpired: maxCoins == 0);
     if (_owner() != owner) throw StateError('Original access unavailable');
     if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
     final reply = await _callForOperation(

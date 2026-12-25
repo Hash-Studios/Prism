@@ -12122,7 +12122,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'Auto-rotate is off: fewer than 2 wallpapers in $source.';
+    return 'Auto-rotate is off: fewer than 2 wallpapers in $source can rotate.';
   }
 
   @override

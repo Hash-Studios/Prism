@@ -12497,7 +12497,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+    return 'A rotação automática está desativada: menos de 2 papéis de parede em $source podem ser alternados.';
   }
 
   @override
@@ -29649,7 +29649,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+    return 'A rotação automática está desativada: menos de 2 papéis de parede em $source podem ser alternados.';
   }
 
   @override

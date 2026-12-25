@@ -1,5 +1,14 @@
 ## Changelog
 
+### v3.42.0
+- See the price, or your free saves, before you set, download or edit a wallpaper
+- Creators hear what happened to each upload, and see the upload rules before they start
+- Search in your own language, and Home keeps your place when you switch tabs
+- Invites and shared wallpapers still open after you install Prism
+- The daily moment explains broken streaks, chest costs and what comes next
+- Pro members see their plan, and sign-in errors say what went wrong
+- Security and stability fixes
+
 ### v3.41.0
 - Edited, tinted and live wallpapers are set faster
 - Security and stability fixes

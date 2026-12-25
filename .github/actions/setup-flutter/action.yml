@@ -1,0 +1,91 @@
+name: Set up Flutter
+description: Install the Flutter version from .fvmrc on Linux, from a cache without the parts CI does not use.
+
+inputs:
+  save-cache:
+    description: Save the Arm SDK and pub caches on a miss. Set to false for read-only callers such as test shards.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Check supported runner
+      if: runner.os != 'Linux' || (runner.arch != 'X64' && runner.arch != 'ARM64')
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: |
+        echo "setup-flutter supports Linux X64 and Linux ARM64 only (got $RUNNER_OS/$RUNNER_ARCH)." >&2
+        exit 1
+
+    - name: Read Flutter version from .fvmrc
+      id: fvm
+      shell: bash
+      run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
+
+    - if: runner.arch == 'X64'
+      uses: subosito/flutter-action@v2
+      with:
+        flutter-version: ${{ steps.fvm.outputs.version }}
+        channel: stable
+        cache: true
+        # Share master's caches on a hit. Misses can still save a PR-scoped copy.
+        cache-key: flutter-lite-v1-${{ runner.os }}-${{ steps.fvm.outputs.version }}
+        pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+    # The cache is saved after the job, so this makes it half as big. An Android build downloads
+    # the 40 MB of engine tools it needs.
+    - if: runner.arch == 'X64'
+      name: Drop unused SDK parts
+      shell: bash
+      run: rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
+
+    # Flutter publishes no archive for Arm Linux, so take the release tag from git.
+    # Read-only callers restore without saving so matrix shards do not race or bloat PR caches.
+    - if: runner.arch == 'ARM64' && inputs.save-cache == 'true'
+      id: sdk
+      uses: actions/cache@v5
+      with:
+        path: ~/flutter-sdk
+        key: flutter-lite-v1-${{ runner.os }}-arm64-${{ steps.fvm.outputs.version }}
+    - if: runner.arch == 'ARM64' && inputs.save-cache == 'true'
+      id: pub
+      uses: actions/cache@v5
+      with:
+        path: ~/.pub-cache
+        key: pub-arm64-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+    - if: runner.arch == 'ARM64' && inputs.save-cache != 'true'
+      id: sdk-restore
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/flutter-sdk
+        key: flutter-lite-v1-${{ runner.os }}-arm64-${{ steps.fvm.outputs.version }}
+    - if: runner.arch == 'ARM64' && inputs.save-cache != 'true'
+      id: pub-restore
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.pub-cache
+        key: pub-arm64-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+    - if: runner.arch == 'ARM64'
+      name: Install Flutter on Arm
+      shell: bash
+      env:
+        VERSION: ${{ steps.fvm.outputs.version }}
+        CACHED: ${{ steps.sdk.outputs.cache-hit || steps.sdk-restore.outputs.cache-hit }}
+      run: |
+        export PATH="$HOME/flutter-sdk/bin:$PATH"
+        export PUB_CACHE="$HOME/.pub-cache"
+        if [ "$CACHED" != true ]; then
+          if [ -z "$VERSION" ] || [ "$VERSION" = null ]; then
+            echo "Missing Flutter version in .fvmrc." >&2
+            exit 1
+          fi
+          rm -rf "$HOME/flutter-sdk"
+          git clone --quiet --depth 1 --branch "$VERSION" https://github.com/flutter/flutter.git "$HOME/flutter-sdk"
+          flutter precache --linux --no-android --no-ios --no-web
+          rm -rf "$HOME/flutter-sdk/bin/cache/downloads"
+        fi
+        echo "$HOME/flutter-sdk/bin" >> "$GITHUB_PATH"
+        echo "FLUTTER_ROOT=$HOME/flutter-sdk" >> "$GITHUB_ENV"
+        echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"

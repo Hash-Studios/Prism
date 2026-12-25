@@ -252,7 +252,11 @@ Future<void> completeSignIn({
   await app_state.persistPrismUser();
   operation.requireCurrent();
   try {
-    await getIt<OnboardingV2Repository>().syncLocalInterests(userId: user.uid);
+    final Object? rawInterests = existing?['interestCategories'];
+    final List<String> accountInterests = rawInterests is List
+        ? rawInterests.map((e) => e.toString()).toList(growable: false)
+        : const <String>[];
+    await getIt<OnboardingV2Repository>().syncLocalInterests(userId: user.uid, accountInterests: accountInterests);
   } catch (error, stackTrace) {
     logger.w('Guest interests did not sync.', tag: 'Auth', error: error, stackTrace: stackTrace);
   }

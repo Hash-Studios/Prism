@@ -55,11 +55,13 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
   }
 
   @override
-  Future<void> refresh() async {
+  Future<bool> refresh() async {
     final bool ok = await _coins.refreshQuests();
     _coins.refreshSpinWheelStatus();
     // Without today's quests the chest looks used up, so a failed call must not pass for a finished day.
     if (!ok && chest == null) throw StateError('Daily quests could not be loaded.');
+    // A dropped older reply, or one for the day before a UTC reset, also succeeds but brings no chest for today.
+    return ok && chest != null;
   }
 
   @override
@@ -88,7 +90,10 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
   }
 
   @override
-  Future<void> refreshBalance() => _coins.refreshBalance();
+  Future<void> refreshBalance() async {
+    // Returned as it is, the Future<int> makes a void catchError handler throw.
+    await _coins.refreshBalance();
+  }
 
   @override
   bool get streakAheadOfChest => _coins.streakNotifier.value.lastClaimDate.compareTo(economyDayKey(now())) > 0;

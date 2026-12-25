@@ -12288,7 +12288,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'La rotación automática está desactivada: hay menos de 2 fondos de pantalla en $source.';
+    return 'La rotación automática está desactivada: menos de 2 fondos de pantalla en $source pueden rotar.';
   }
 
   @override

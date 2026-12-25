@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo_impl.dart';
@@ -213,6 +216,138 @@ void main() {
 
       expect(result.isFailure, isTrue);
     });
+
+    test('given fewer than 3 account interests makes no read and writes guest picks', () async {
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      final client = _CountingFirestoreClient();
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.syncLocalInterests(userId: 'u1', accountInterests: const <String>['Space']);
+
+      expect(result.isSuccess, isTrue);
+      expect(client.getByIdCalls, 0);
+      final write = client.writes.single;
+      expect(write.id, 'u1');
+      expect(write.data?['interestCategories'], <String>['Nature', 'Anime', 'Minimal']);
+      expect(write.data?['onboardingV2.selectedInterests'], <String>['Nature', 'Anime', 'Minimal']);
+    });
+
+    test('given empty account interests makes no read and writes guest picks', () async {
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      final client = _CountingFirestoreClient();
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.syncLocalInterests(userId: 'u1', accountInterests: const <String>[]);
+
+      expect(result.isSuccess, isTrue);
+      expect(client.getByIdCalls, 0);
+      expect(client.writes.single.data?['interestCategories'], <String>['Nature', 'Anime', 'Minimal']);
+    });
+
+    test('given 3 or more account interests makes no read and takes the account picks', () async {
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      final client = _CountingFirestoreClient();
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.syncLocalInterests(
+        userId: 'u1',
+        accountInterests: const <String>['Space', 'Cars', 'Art'],
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(client.getByIdCalls, 0);
+      expect(client.writes, isEmpty);
+      expect(settings.get<String>(OnboardingV2Keys.selectedInterests, defaultValue: ''), 'Space,Cars,Art');
+    });
+  });
+
+  group('fetchUserCompletionStatus', () {
+    test('starts user doc read and follows query together', () async {
+      final Completer<void> userReadGate = Completer<void>();
+      final Completer<void> userReadStarted = Completer<void>();
+      final Completer<void> followsQueryStarted = Completer<void>();
+      final client = _GatedFirestoreClient(
+        userReadStarted: userReadStarted,
+        userReadGate: userReadGate,
+        followsQueryStarted: followsQueryStarted,
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          FirebaseCollections.usersV2: <String, Map<String, dynamic>>{
+            'u1': <String, dynamic>{
+              'interestCategories': <String>['a', 'b', 'c'],
+              'onboardingV2': <String, dynamic>{'completed': true},
+            },
+          },
+        },
+        onQuery: (spec) => const <FakeDocRow>[
+          (id: 'c1', data: <String, dynamic>{}),
+          (id: 'c2', data: <String, dynamic>{}),
+          (id: 'c3', data: <String, dynamic>{}),
+        ],
+      );
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final pending = repo.fetchUserCompletionStatus(userId: 'u1');
+      await userReadStarted.future;
+      await followsQueryStarted.future;
+      userReadGate.complete();
+
+      final status = (await pending).data!;
+      expect(status.hasInterests, isTrue);
+      expect(status.hasFollows, isTrue);
+      expect(status.completed, isTrue);
+    });
+
+    test('missing user doc still reports follows count', () async {
+      firestore.onQuery = (_) => const <FakeDocRow>[
+        (id: 'c1', data: <String, dynamic>{}),
+        (id: 'c2', data: <String, dynamic>{}),
+        (id: 'c3', data: <String, dynamic>{}),
+      ];
+
+      final status = (await repository.fetchUserCompletionStatus(userId: 'u1')).data!;
+
+      expect(status.hasInterests, isFalse);
+      expect(status.hasFollows, isTrue);
+      expect(status.completed, isFalse);
+    });
+
+    test('error in user doc read returns failure with the original error', () async {
+      final repo = OnboardingV2RepositoryImpl(_ThrowingFirestoreClient(), settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.fetchUserCompletionStatus(userId: 'u1');
+
+      expect(result.isFailure, isTrue);
+      expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: offline');
+    });
+
+    test('error in follows query returns failure with the original error', () async {
+      firestore.queryError = StateError('follows offline');
+
+      final result = await repository.fetchUserCompletionStatus(userId: 'u1');
+
+      expect(result.isFailure, isTrue);
+      expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: follows offline');
+    });
+
+    test('a failed user doc read does not wait for a slow follows query', () async {
+      final client = _HangingQueryFirestoreClient();
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.fetchUserCompletionStatus(userId: 'u1').timeout(const Duration(seconds: 2));
+
+      expect(client.queryStarted, isTrue);
+      expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: offline');
+    });
+
+    test('error in both reads returns the user doc error cleanly', () async {
+      final client = _ThrowingFirestoreClient()..queryError = StateError('follows offline');
+      final repo = OnboardingV2RepositoryImpl(client, settings, remoteConfig: _MockRemoteConfig());
+
+      final result = await repo.fetchUserCompletionStatus(userId: 'u1');
+
+      expect(result.isFailure, isTrue);
+      expect(result.failure!.message, 'Failed to fetch user completion status: Bad state: offline');
+    });
   });
 }
 
@@ -224,5 +359,64 @@ class _ThrowingFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
-  }) => throw StateError('offline');
+  }) => Future<T?>.error(StateError('offline'));
+}
+
+class _HangingQueryFirestoreClient extends _ThrowingFirestoreClient {
+  bool queryStarted = false;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
+    queryStarted = true;
+    return Completer<List<T>>().future;
+  }
+}
+
+class _CountingFirestoreClient extends FakeFirestoreClient {
+  int getByIdCalls = 0;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) {
+    getByIdCalls++;
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
+}
+
+class _GatedFirestoreClient extends FakeFirestoreClient {
+  _GatedFirestoreClient({
+    required this.userReadStarted,
+    required this.userReadGate,
+    required this.followsQueryStarted,
+    super.docs,
+    super.onQuery,
+  });
+
+  final Completer<void> userReadStarted;
+  final Completer<void> userReadGate;
+  final Completer<void> followsQueryStarted;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) async {
+    if (!userReadStarted.isCompleted) userReadStarted.complete();
+    await userReadGate.future;
+    return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
+  }
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
+    if (!followsQueryStarted.isCompleted) followsQueryStarted.complete();
+    return super.query(spec, map);
+  }
 }
