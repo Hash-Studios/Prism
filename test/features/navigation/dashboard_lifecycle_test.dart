@@ -4,14 +4,19 @@ import 'package:Prism/core/analytics/analytics_route_observer.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/updates/code_push_updater.dart';
 import 'package:Prism/core/updates/ota_update_controller.dart';
+import 'package:Prism/data/collections/provider/collections_without_provider.dart' as collections_data;
 import 'package:Prism/features/badges/domain/repositories/badge_repository.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
+import 'package:Prism/features/category_feed/views/pages/collection_screen.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
+import 'package:Prism/features/navigation/views/pages/collection_tab_page.dart';
 import 'package:Prism/features/navigation/views/pages/dashboard_page.dart';
 import 'package:Prism/features/navigation/views/pages/home_tab_page.dart';
 import 'package:Prism/features/navigation/views/pages/search_tab_page.dart';
@@ -25,6 +30,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/fake_feed_cache_local_data_source.dart';
+import '../../support/fake_firestore_client.dart';
 import '../../support/in_memory_local_store.dart';
 
 class _Notifications extends MockBloc<InAppNotificationsEvent, InAppNotificationsState>
@@ -101,7 +108,11 @@ class _NestedSearchRouter extends AppRouter {
         for (final String route in <String>[RewardsTabRoute.name, CollectionTabRoute.name])
           AutoRoute(
             path: route,
-            page: PageInfo(route, builder: (_) => Scaffold(body: Text(route))),
+            page: PageInfo(
+              route,
+              builder: (_) =>
+                  route == CollectionTabRoute.name ? const CollectionTabPage() : Scaffold(body: Text(route)),
+            ),
           ),
       ],
     ),
@@ -358,4 +369,176 @@ void main() {
       }
     });
   }
+
+  testWidgets('a route pushed into the hidden search tab finishes its transition once the tab opens', (tester) async {
+    final notifications = _Notifications();
+    final categories = _Categories();
+    final badges = _Badges();
+    final unseen = ValueNotifier<List<EarnedBadge>>(<EarnedBadge>[]);
+    when(() => notifications.state).thenReturn(InAppNotificationsState.initial());
+    when(() => categories.state).thenReturn(CategoryFeedState.initial());
+    when(() => badges.unseen).thenReturn(unseen);
+    getIt.registerSingleton<InAppNotificationsBloc>(notifications);
+    getIt.registerSingleton<BadgeRepository>(badges);
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    getIt.registerSingleton<OtaUpdateController>(
+      OtaUpdateController(
+        updater: ShorebirdCodePushUpdater(track: () => 'stable'),
+        settings: settings,
+        analytics: FakeAppAnalytics(),
+        release: () => (version: '3.14.0', build: '353'),
+      ),
+    );
+    app_state.prismUser = constants.createGuestPrismUser()
+      ..id = 'test-user'
+      ..loggedIn = true;
+    final router = _NestedSearchRouter();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      router.dispose();
+      unseen.dispose();
+      await getIt.reset();
+      app_state.prismUser = constants.createGuestPrismUser();
+    });
+
+    await tester.pumpWidget(
+      BlocProvider<CategoryFeedBloc>.value(
+        value: categories,
+        child: MaterialApp.router(
+          routerConfig: router.config(navigatorObservers: AnalyticsRuntime.buildNavigatorObservers),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TabsRouter tabs = AutoTabsRouter.of(tester.element(find.text('Home page')));
+    tabs.setActiveIndex(1);
+    await tester.pumpAndSettle();
+    tabs.setActiveIndex(0);
+    await tester.pumpAndSettle();
+
+    final StackRouter searchRouter = tabs.innerRouterOf<StackRouter>(SearchTabRoute.name)!;
+    unawaited(searchRouter.push(const UserSearchRoute()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    tabs.setActiveIndex(1);
+    await tester.pumpAndSettle();
+
+    expect(find.text('User search'), findsOneWidget);
+    final ModalRoute<dynamic> route = ModalRoute.of(tester.element(find.text('User search')))!;
+    expect(route.animation?.status, AnimationStatus.completed);
+    expect(TickerMode.valuesOf(tester.element(find.text('User search'))).enabled, isTrue);
+  });
+
+  testWidgets('CollectionTabPage pauses tickers while hidden without rebuilding its scaffold on other tab switches', (
+    tester,
+  ) async {
+    collections_data.collections = <Map<String, dynamic>>[];
+    final FakeFirestoreClient firestore = FakeFirestoreClient()..queryError = Exception('offline');
+    final notifications = _Notifications();
+    final categories = _Categories();
+    final badges = _Badges();
+    final unseen = ValueNotifier<List<EarnedBadge>>(<EarnedBadge>[]);
+    when(() => notifications.state).thenReturn(InAppNotificationsState.initial());
+    when(() => categories.state).thenReturn(CategoryFeedState.initial());
+    when(() => badges.unseen).thenReturn(unseen);
+    getIt.registerSingleton<FirestoreClient>(firestore);
+    getIt.registerSingleton<FeedCacheLocalDataSource>(FakeFeedCacheLocalDataSource());
+    getIt.registerSingleton<InAppNotificationsBloc>(notifications);
+    getIt.registerSingleton<BadgeRepository>(badges);
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    getIt.registerSingleton<OtaUpdateController>(
+      OtaUpdateController(
+        updater: ShorebirdCodePushUpdater(track: () => 'stable'),
+        settings: settings,
+        analytics: FakeAppAnalytics(),
+        release: () => (version: '3.14.0', build: '353'),
+      ),
+    );
+    AnalyticsRuntime.instance = FakeAppAnalytics();
+    app_state.prismUser = constants.createGuestPrismUser()
+      ..id = 'test-user'
+      ..loggedIn = true;
+    final router = _NestedSearchRouter();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      router.dispose();
+      unseen.dispose();
+      AnalyticsRuntime.reset();
+      await getIt.reset();
+      app_state.prismUser = constants.createGuestPrismUser();
+    });
+
+    await tester.pumpWidget(
+      BlocProvider<CategoryFeedBloc>.value(
+        value: categories,
+        child: MaterialApp.router(
+          routerConfig: router.config(navigatorObservers: AnalyticsRuntime.buildNavigatorObservers),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TabsRouter tabs = AutoTabsRouter.of(tester.element(find.text('Home page')));
+    tabs.setActiveIndex(3);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CollectionScreen), findsOneWidget);
+    expect(TickerMode.valuesOf(tester.element(find.byType(CollectionScreen))).enabled, isTrue);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    tabs.setActiveIndex(0);
+    await tester.pumpAndSettle();
+    final Finder hiddenCollection = find.byType(CollectionScreen, skipOffstage: false);
+    expect(TickerMode.valuesOf(tester.element(hiddenCollection)).enabled, isFalse);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    final Finder hiddenScaffold = find.descendant(
+      of: find.byType(CollectionTabPage, skipOffstage: false),
+      matching: find.byType(Scaffold, skipOffstage: false),
+    );
+    final Scaffold scaffoldBefore = tester.widget<Scaffold>(hiddenScaffold);
+    tabs.setActiveIndex(1);
+    await tester.pump();
+    expect(tester.widget<Scaffold>(hiddenScaffold), same(scaffoldBefore));
+
+    tabs.setActiveIndex(3);
+    await tester.pump();
+    expect(TickerMode.valuesOf(tester.element(find.byType(CollectionScreen))).enabled, isTrue);
+  });
+
+  testWidgets('CollectionTabPage keeps tickers enabled outside a tabs router', (tester) async {
+    collections_data.collections = <Map<String, dynamic>>[];
+    getIt.registerSingleton<FirestoreClient>(FakeFirestoreClient(onQuery: (_) => const <FakeDocRow>[]));
+    getIt.registerSingleton<FeedCacheLocalDataSource>(FakeFeedCacheLocalDataSource());
+    AnalyticsRuntime.instance = FakeAppAnalytics();
+    final categories = _Categories();
+    when(() => categories.state).thenReturn(CategoryFeedState.initial());
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      AnalyticsRuntime.reset();
+      await getIt.reset();
+    });
+
+    await tester.pumpWidget(
+      BlocProvider<CategoryFeedBloc>.value(
+        value: categories,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CollectionTabPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(TickerMode.valuesOf(tester.element(find.byType(CollectionScreen))).enabled, isTrue);
+  });
 }

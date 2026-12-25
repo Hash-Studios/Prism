@@ -12,9 +12,15 @@ class CollectionTabPage extends StatelessWidget {
   Widget build(BuildContext context) {
     // A hidden tab stays alive, so without this its loading and offline states draw a frame 60 times a second.
     final TabsRouter? tabs = TabsRouterScope.of(context, watch: true)?.controller;
-    return TickerMode(
-      enabled: tabs == null || tabs.activeIndex == _tabIndex,
-      child: Scaffold(backgroundColor: Theme.of(context).colorScheme.surface, body: const CollectionScreen()),
-    );
+    return TickerMode(enabled: tabs == null || tabs.activeIndex == _tabIndex, child: const _CollectionTabScaffold());
+  }
+}
+
+class _CollectionTabScaffold extends StatelessWidget {
+  const _CollectionTabScaffold();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(backgroundColor: Theme.of(context).colorScheme.surface, body: const CollectionScreen());
   }
 }

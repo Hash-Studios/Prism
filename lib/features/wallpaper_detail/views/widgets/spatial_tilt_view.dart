@@ -191,7 +191,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
       unawaited(_sensor!.cancel());
       _sensor = null;
     }
-    if (_mode == SpatialTiltMode.drag || _noSensor) _report(SpatialTiltMode.drag);
+    if (_shown && (_mode == SpatialTiltMode.drag || _noSensor)) _report(SpatialTiltMode.drag);
   }
 
   void _report(SpatialTiltMode mode) {
