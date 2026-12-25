@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
+import '../../support/in_memory_local_store.dart';
+import '../quests/fake_quests_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +54,17 @@ void main() {
     expect(spin['maxCost'], 0);
     expect(spin['sourceTag'], 'coins.spin_wheel');
   });
+  test("a failed refresh is an error only while today's chest is unknown", () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    final repository = CoinsDailyMomentRepository(coins: service);
+    await repository.claimStreak();
+    service.questsNotifier.value = questState(dayKey: '2020-01-01');
+    await expectLater(repository.refresh(), throwsStateError);
+    service.questsNotifier.value = questState();
+    await repository.refresh();
+    expect(repository.chest?.opened, isFalse);
+  });
+
   test('publishes settled server balances and removes its listener on cancellation', () async {
     final repository = CoinsDailyMomentRepository(coins: service);
     final balances = <int>[];
@@ -63,5 +76,47 @@ void main() {
     service.applyServerBalance(135, ownerId: app_state.prismUser.id);
     await Future<void>.delayed(Duration.zero);
     expect(balances, [123]);
+  });
+
+  test('opens once a day, and once more on a later visit while the chest left after the streak still waits', () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    int session = 7;
+    final repository = CoinsDailyMomentRepository(coins: service, store: InMemoryLocalStore(), session: () => session);
+    final String id = repository.accountId;
+    service.questsNotifier.value = questState();
+    expect(repository.canAutoShow, isTrue);
+    await repository.markShown(id, repository.now());
+    expect(repository.canAutoShow, isFalse);
+
+    await repository.markUnfinished(id, repository.now());
+    expect(repository.canAutoShow, isFalse, reason: 'the same visit');
+    session++;
+    expect(repository.canAutoShow, isTrue);
+    service.questsNotifier.value = questState(chestOpened: true);
+    expect(repository.canAutoShow, isFalse, reason: 'nothing is left');
+
+    service.questsNotifier.value = questState();
+    await repository.markShown(id, repository.now());
+    session++;
+    expect(repository.canAutoShow, isFalse, reason: 'it already opened again');
+  });
+
+  test('later visit still auto-opens when today quests are not loaded or still on yesterday', () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    int session = 1;
+    final repository = CoinsDailyMomentRepository(coins: service, store: InMemoryLocalStore(), session: () => session);
+    final String id = repository.accountId;
+    await repository.markShown(id, repository.now());
+    await repository.markUnfinished(id, repository.now());
+    session++;
+
+    service.questsNotifier.value = null;
+    expect(repository.canAutoShow, isTrue, reason: 'quests not fetched yet on cold start');
+
+    service.questsNotifier.value = questState(dayKey: '2020-01-01', chestOpened: true);
+    expect(repository.canAutoShow, isTrue, reason: 'yesterday opened chest does not block today');
+
+    service.questsNotifier.value = questState(chestOpened: true);
+    expect(repository.canAutoShow, isFalse, reason: 'today chest already opened');
   });
 }

@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
+import 'package:Prism/core/coins/coin_send_age.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
@@ -11,6 +12,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 /// Confirms a 24 hour Pro pass for another user and sends it.
 class GiftPassSheet extends StatefulWidget {
@@ -123,10 +125,13 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
   @override
   Widget build(BuildContext context) {
     final int price = CoinPolicy.giftPremiumPass;
+    final AppLocalizations l10n = context.l10n;
+    final DateTime? opensAt = coinSendOpensAt();
     return ValueListenableBuilder<int>(
       valueListenable: CoinsService.instance.balanceNotifier,
       builder: (BuildContext context, int balance, _) {
-        final bool short = balance < price;
+        // More coins do not help an account that is too new, so it gets no Buy or Earn button.
+        final bool short = opensAt == null && balance < price;
         return PopScope(
           canPop: !_sending,
           child: PrismSheetBody(
@@ -137,7 +142,7 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
                 label: context.l10n.accountSendGift,
                 expand: true,
                 loading: _sending,
-                onPressed: short ? null : _send,
+                onPressed: short || opensAt != null ? null : _send,
               ),
               if (short && CoinPacksFlag.available)
                 PrismButton(
@@ -168,6 +173,12 @@ class _GiftPassSheetState extends State<GiftPassSheet> {
                   onPressed: _earnCoins,
                 ),
             ],
+            child: opensAt == null
+                ? null
+                : Text(
+                    l10n.accountGiftsOpenOn(DateFormat.MMMd(l10n.localeName).add_jm().format(opensAt)),
+                    style: PrismTextStyles.body(context),
+                  ),
           ),
         );
       },

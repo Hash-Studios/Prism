@@ -453,7 +453,8 @@ enum NotificationPreferenceValue {
 enum DeepLinkSourceValue {
   appLinks,
   push,
-  inApp;
+  inApp,
+  installReferrer;
 
   String get wireValue => _snakeCase(name);
 }
@@ -785,7 +786,8 @@ enum TrialTimelineActionValue {
 
 enum ManageSubscriptionResultValue {
   opened,
-  failed;
+  failed,
+  otherStore;
 
   String get wireValue => _snakeCase(name);
 }

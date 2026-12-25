@@ -36,12 +36,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef LocalClearStep = ({String name, Future<void> Function(String userId) run});
 
 class LocalAccountDataCleaner {
-  LocalAccountDataCleaner({List<LocalClearStep>? steps}) : _steps = steps ?? _defaultSteps();
+  /// [ownsSession] is false when the user logged out before the cleanup. The stores without an owner then belong to the
+  /// guest or the account that uses the app now, and the log-out already cleared the history in them.
+  LocalAccountDataCleaner({List<LocalClearStep>? steps, bool ownsSession = true})
+    : _ownsSession = ownsSession,
+      _steps = steps ?? _defaultSteps(ownsSession: ownsSession);
 
+  final bool _ownsSession;
   final List<LocalClearStep> _steps;
 
   Future<void> clearForUser(String userId) async {
-    WallpaperService.invalidatePendingHistoryWrites();
+    if (_ownsSession) WallpaperService.invalidatePendingHistoryWrites();
     for (final LocalClearStep step in _steps) {
       try {
         await step.run(userId);
@@ -58,7 +63,7 @@ class LocalAccountDataCleaner {
     await WidgetChannel.clearStreak();
   }
 
-  static List<LocalClearStep> _defaultSteps() => <LocalClearStep>[
+  static List<LocalClearStep> _defaultSteps({required bool ownsSession}) => <LocalClearStep>[
     (
       name: 'Firestore memory cache',
       run: (_) async {
@@ -80,11 +85,13 @@ class LocalAccountDataCleaner {
     (name: 'iOS widget streak', run: clearWidgetStreakForUser),
     (name: 'native favourites paths', run: NativeAssetPathsStore.clearForUser),
     (name: 'Android favourites mirror', run: _clearAndroidFavouritesForUser),
-    (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
+    if (ownsSession) (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
     (name: 'downloaded wallpaper index', run: (String userId) => getIt<DownloadedWallIndex>().clearOwner(userId)),
-    (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
-    (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
-    (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
+    if (ownsSession) ...<LocalClearStep>[
+      (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
+      (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
+      (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
+    ],
     (name: 'feed cache', run: (_) => getIt<FeedCacheLocalDataSource>().clearAllFeedCaches()),
     (
       name: 'user blocks',

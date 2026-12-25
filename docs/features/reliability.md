@@ -8,7 +8,8 @@
 - Remote Config: the splash waits at most 3 s. If the last fetch worked and is under 24 h old, it does not wait.
 - A tab re-tap does not scroll to the top. The bottom bar sits above the tab pages, so it cannot reach their scroll controllers.
 - A short link that fails for network reasons retries once. Any other failure opens the Not found screen. The app never opens the link host in the browser.
-- Session ended: if the app starts with no Firebase user while the saved state says signed in, it resets to a guest without a sheet.
+- Session ended: if the app starts with no Firebase user while the saved state says signed in, it resets to a guest without a sheet. If the session ends while the app runs, both platforms show the session ended sheet. Android shows it over the welcome screen.
+- First username: sign-in waits 8 s for it at most. If the claim fails or is slow, the user stays signed in with no username, and the app asks again at the next start or resume. It reads the profile first and keeps a name it finds there. The server also names a new account by itself. Only a refused account (`failed-precondition`, `unauthenticated`) stops sign-in.
 - Notification channel importance changes reach new installs only. Android keeps the importance of an existing channel.
 - Notification pre-prompt: "Not now" does not mark the prompt as done. Only one startup sheet shows per session.
 - Non-fatal handlers track `app_error`, not `AppCrashFatalEvent`.
@@ -18,6 +19,7 @@
 - iOS shows the ATT prompt only while the app is active and no other system prompt is open. It shows it once.
 - The app asks on every scene or app activation while the status is `notDetermined`. A request made too early is dropped by iOS, so the app waits for the scene to be `foregroundActive` and never asks on top of an alert.
 - Ads, UMP, Analytics ad consent and the push prompt wait for the final answer. Without it, no ad loads and the next ad tries again.
+- Google's consent form (UMP) waits until a first run leaves onboarding. ATT does not wait: the App Review note promises that it shows a moment after the first launch.
 - Without consent, ad requests set `nonPersonalizedAds: true`. Android has no ATT.
 - Info.plist turns off Analytics ad storage, ad user data and ad personalization by default. A later change in Settings applies on the next launch.
 - The App Review note is in `docs/development/app-review-att.md`.

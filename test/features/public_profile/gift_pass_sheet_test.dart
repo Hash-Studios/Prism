@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
+import '../../support/test_firebase_auth.dart';
 
 void main() {
   final backend = CoinsTestBackend();
@@ -93,6 +94,29 @@ void main() {
     expect(send().onPressed, isNotNull);
     expect(find.text('Earn coins'), findsNothing);
   });
+
+  testWidgets('a new account sees when gifts open and cannot tap Send gift', (tester) async {
+    TestFirebaseAuth.instance.createdAt = DateTime.now().subtract(const Duration(days: 6, hours: 23));
+    CoinsService.instance.balanceNotifier.value = CoinPolicy.giftPremiumPass - 1;
+    await open(tester);
+
+    expect(find.textContaining('Gifts open when your account is 7 days old. For you, that is '), findsOneWidget);
+    expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Send gift')).onPressed, isNull);
+    expect(find.text('Earn coins'), findsNothing);
+  });
+
+  for (final (String name, Duration age) in <(String, Duration)>[
+    ('a 7 day old account', const Duration(days: 7)),
+    ('a device clock from before the account existed', const Duration(days: -30)),
+  ]) {
+    testWidgets('$name can tap Send gift', (tester) async {
+      TestFirebaseAuth.instance.createdAt = DateTime.now().subtract(age);
+      await open(tester);
+
+      expect(find.textContaining('Gifts open'), findsNothing);
+      expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Send gift')).onPressed, isNotNull);
+    });
+  }
 
   for (final refusal in <String, String>{
     'gift_daily_limit': 'Gift limit reached for now. Try again tomorrow.',

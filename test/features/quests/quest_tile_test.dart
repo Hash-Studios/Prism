@@ -3,8 +3,8 @@ import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/quests/domain/quest_board.dart';
 import 'package:Prism/features/quests/domain/quest_catalog.dart';
 import 'package:Prism/features/quests/views/widgets/quest_tile.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
+import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -65,6 +65,30 @@ Future<void> _pump(
 );
 
 void main() {
+  testWidgets('a row with a place to go is a button, and a row without one is not', (WidgetTester tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    int taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: QuestTile(quest: _daily(), onTap: () => taps++),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(QuestTile));
+    expect(taps, 1);
+    final SemanticsNode row = tester.getSemantics(find.byType(QuestTile));
+    expect(row, isSemantics(isButton: true, hasTapAction: true));
+    row.owner!.performAction(row.id, SemanticsAction.tap);
+    expect(taps, 2);
+
+    await _pump(tester, _daily(done: true));
+    expect(tester.getSemantics(find.byType(QuestTile)), isSemantics(isButton: false, hasTapAction: false));
+    handle.dispose();
+  });
+
   group('semantics', () {
     testWidgets('reads the count for a quest in progress', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
@@ -324,13 +348,13 @@ void main() {
       expect(tester.getSize(find.byType(QuestTile)), capped);
     });
 
-    testWidgets('the reward column lines up at the row end', (WidgetTester tester) async {
+    testWidgets('the reward column lines up before the chevron space at the row end', (WidgetTester tester) async {
       await _pump(tester, _daily(reward: const QuestReward(coins: 2, xp: 125)));
       final double rowEnd = tester.getTopRight(find.byType(QuestTile)).dx;
       final double xpEnd = tester.getTopRight(find.text(AppLocalizationsEn().economyXp(125))).dx;
       final double coinEnd = tester.getTopRight(find.byType(PrismCoinIcon)).dx;
       expect(xpEnd, moreOrLessEquals(coinEnd, epsilon: 0.01));
-      expect(rowEnd - xpEnd, moreOrLessEquals(16, epsilon: 0.01));
+      expect(rowEnd - xpEnd, moreOrLessEquals(16 + 4 + 20, epsilon: 0.01));
     });
 
     testWidgets('the dark theme pumps', (WidgetTester tester) async {
@@ -338,5 +362,34 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('1/3'), findsOneWidget);
     });
+
+    for (final Locale locale in const <Locale>[Locale('en'), Locale('de'), Locale('pt', 'BR'), Locale('id')]) {
+      testWidgets('a done weekly tile fits 288 px (320 px page) at 2.4x text in ${locale.toLanguageTag()}', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: kLightTheme,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2.4)),
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 288,
+                    child: QuestTile(quest: _weekly(done: true), endsIn: '4d 2h', onTap: () {}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

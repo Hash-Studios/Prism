@@ -66,6 +66,18 @@ export function notificationDocument(payload: NotificationPayload) {
 }
 
 /**
+ * An inbox entry that a transaction writes together with the change it reports. `onNotificationCreated` claims it and
+ * pushes it once. A transaction that deletes the entry before the claim also stops the push.
+ */
+export function queuedNotificationDocument(payload: PersonalPayload) {
+  return {
+    ...notificationDocument(payload),
+    pushHandled: false,
+    ...(payload.collapseKey ? {collapseKey: payload.collapseKey} : {}),
+  };
+}
+
+/**
  * Core notification helper — used by every Cloud Function that needs to
  * send a notification. It attempts two independent operations:
  *   1. Writes a document to the `notifications` Firestore collection so the

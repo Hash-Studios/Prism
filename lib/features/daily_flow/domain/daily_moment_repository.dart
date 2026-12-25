@@ -17,8 +17,19 @@ abstract class DailyMomentRepository {
   bool get freeSpinAvailable;
   int get balance;
   Stream<int> watchBalance();
+  Future<void> refreshBalance();
   Future<DailyChestResult> openChest({required int maxCost});
   Future<SpinWheelResult> takeFreeSpin();
-  bool shownOn(String accountId, DateTime day);
+
+  /// The streak was claimed for a local day that UTC has not reached, so today's UTC chest is still to come.
+  bool get streakAheadOfChest;
+
+  /// Reviewed walls added since the user last left Prism. 0 in the first session.
+  Future<int> newWallsSinceLastVisit();
+
+  /// Whether the sheet may open on its own now: once a day, and once more on a later visit when the user closed it with
+  /// only the streak done.
+  bool get canAutoShow;
   Future<void> markShown(String accountId, DateTime day);
+  Future<void> markUnfinished(String accountId, DateTime day);
 }

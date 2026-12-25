@@ -93,14 +93,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(local.isWallFavourite('', 'wall'), isFalse);
     expect(find.byType(FolderSheet), findsNothing);
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to add this wallpaper to favourites'), findsOneWidget);
     verifyNever(() => toggle(any()));
 
     await tester.tap(find.text('Not now'));
     await tester.pump(const Duration(seconds: 3));
     await tester.longPress(find.byType(FavoriteIcon));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
     expect(local.isWallFavourite('', 'wall'), isFalse);
     verifyNever(() => toggle(any()));
     await tester.tap(find.text('Not now'));

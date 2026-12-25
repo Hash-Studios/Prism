@@ -21,10 +21,15 @@ abstract class DailyMomentState with _$DailyMomentState {
     int? coins,
     String? itemId,
     @Default(0) int chestCost,
+    @Default(0) int questsLeft,
     @Default(0) int balance,
   }) = _DailyMomentState;
   const DailyMomentState._();
   bool get hasReceipt => receipt != null || coins != null || itemId != null;
+
+  /// The chest costs more than the balance, so the step offers coins instead of a tap the server refuses.
+  bool get needsCoins =>
+      step == DailyMomentStep.chest && !busy && !error && !unavailable && !hasReceipt && balance < chestCost;
 }
 
 class DailyMomentCubit extends Cubit<DailyMomentState> {
@@ -65,6 +70,9 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
   }
 
   String? _loadedUtcDay;
+
+  /// A new UTC day brings a new chest, so the price and quests on screen are old.
+  bool get dayChanged => _loadedUtcDay != _utcDay;
   String get _utcDay => repository.now().toUtc().toIso8601String().substring(0, 10);
 
   Future<void> _load(DailyMomentStep step, {bool forceRefresh = false}) async {
@@ -85,13 +93,16 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
         }
         return;
       }
-      final String today = _utcDay;
       // Reuse the refresh already fetched on this UTC day when advancing/skipping from chest -> spin so we never
       // fire a duplicate sequential progressQuest(null) Cloud Function call.
-      if (forceRefresh || _loadedUtcDay != today) {
+      // A refresh that crosses the reset loads again, because its reply can still hold the old day.
+      bool refresh = forceRefresh || dayChanged;
+      while (refresh) {
+        final String today = _utcDay;
         await repository.refresh();
         if (!_active) return;
         _loadedUtcDay = today;
+        refresh = dayChanged;
       }
       final DailyChestStatus? chest = repository.chest;
       final bool unavailable = switch (step) {
@@ -112,6 +123,7 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
           step: step,
           unavailable: unavailable,
           chestCost: chest?.nextCost ?? 0,
+          questsLeft: chest?.questsLeft ?? 0,
           balance: repository.balance,
         ),
       );
@@ -136,12 +148,16 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
       await _load(step, forceRefresh: true);
       return;
     }
-    if (_loadedUtcDay != _utcDay) {
+    if (dayChanged) {
       await _load(step);
       return;
     }
+    if (state.needsCoins) return;
     final int maxCost = state.chestCost;
-    emit(DailyMomentState(step: step, busy: true, chestCost: maxCost, balance: repository.balance));
+    final int questsLeft = state.questsLeft;
+    emit(
+      DailyMomentState(step: step, busy: true, chestCost: maxCost, questsLeft: questsLeft, balance: repository.balance),
+    );
     try {
       int? coins;
       String? itemId;
@@ -152,12 +168,19 @@ class DailyMomentCubit extends Cubit<DailyMomentState> {
           coins = result.win.coins;
           itemId = result.win.itemId;
         } else if (result is ChestRefused) {
+          final int price = result.price ?? maxCost;
+          final bool refusedShort = result.refusal == ChestRefusal.insufficientBalance;
+          // The server saw a lower balance than this screen, so read it again before showing it.
+          if (refusedShort) await repository.refreshBalance();
+          if (!_active) return;
+          final bool opened = result.refusal == ChestRefusal.alreadyOpened;
           emit(
             DailyMomentState(
               step: step,
-              unavailable: result.refusal == ChestRefusal.alreadyOpened,
-              error: result.refusal != ChestRefusal.alreadyOpened,
-              chestCost: result.price ?? maxCost,
+              unavailable: opened,
+              error: !opened && !(refusedShort && repository.balance < price),
+              chestCost: price,
+              questsLeft: repository.chest?.questsLeft ?? questsLeft,
               balance: repository.balance,
             ),
           );

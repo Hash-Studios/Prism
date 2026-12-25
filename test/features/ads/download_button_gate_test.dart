@@ -2488,10 +2488,10 @@ void main() {
       backend.originalAuthenticated = false;
       await pump(tester, source: WallpaperSource.prism, link: '');
       await tapSave(tester);
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
       expect(backend.originalCalls, isEmpty);
       expect(enqueued, isEmpty);
-      Navigator.of(tester.element(find.text('Sign in to Prism'))).pop();
+      Navigator.of(tester.element(find.text('Sign in to save this wallpaper'))).pop();
       await settle(tester);
       expect(fakeAnalytics.events.whereType<DownloadAttemptEvent>(), isEmpty);
     });
@@ -2521,7 +2521,7 @@ void main() {
       await pump(tester, premiumContent: true);
       await tapSave(tester);
 
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
       expect(find.text('Pro wallpaper'), findsNothing);
       expect(find.text('Get Pro'), findsNothing);
       expect(find.textContaining('Watch a video'), findsNothing);
@@ -2743,6 +2743,24 @@ void main() {
       expect(backend.originalBalance, 30);
       expect(enqueued, isEmpty);
       expect(results().single.reason, 'insufficient_balance');
+    });
+
+    testWidgets('a free set still saves while a refund debt is open', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 0);
+      backend.originalBalance = 0;
+      CoinsService.instance.applyServerBalance(-20, ownerId: app_state.prismUser.id);
+      await pump(
+        tester,
+        source: WallpaperSource.prism,
+        set: watchSet(desktop: desktop),
+      );
+      await tapSave(tester);
+      await pumpUntil(tester, () => enqueued.isNotEmpty);
+
+      expect(find.text(AppLocalizationsEn().economyNotEnoughCoins), findsNothing);
+      expect(CoinsService.instance.balanceNotifier.value, -20);
+      await settle(tester);
+      await settleCleanup(tester);
     });
 
     testWidgets('a set keeps the sheet busy through preparation, save and cleanup', (tester) async {

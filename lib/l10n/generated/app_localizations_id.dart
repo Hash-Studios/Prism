@@ -832,6 +832,21 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountDeletingYourAccount => 'Menghapus akun Anda';
 
   @override
+  String get accountDeletingKeepOpen => 'Ini bisa memakan waktu beberapa menit. Biarkan Prism terbuka sampai selesai.';
+
+  @override
+  String get accountDeletingKeepUsing => 'Lanjut memakai Prism';
+
+  @override
+  String get accountDeletionRunning => 'Akun Anda masih dihapus. Biarkan Prism terbuka.';
+
+  @override
+  String get accountDeletionFailed => 'Tidak dapat menghapus akun Anda. Coba lagi.';
+
+  @override
+  String get accountDeletionDone => 'Akun Anda telah dihapus.';
+
+  @override
   String get accountDepthEffect => 'Efek Kedalaman';
 
   @override
@@ -972,7 +987,7 @@ class AppLocalizationsId extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya $priceString koin.';
+    return '$recipientName akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya $priceString koin.';
   }
 
   @override
@@ -983,6 +998,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get accountGiftsOpenAfterSevenDays => 'Fitur hadiah tersedia setelah akun Anda berusia 7 hari.';
+
+  @override
+  String accountGiftsOpenOn(String date) {
+    return 'Fitur hadiah tersedia setelah akun Anda berusia 7 hari, yaitu $date.';
+  }
 
   @override
   String get accountHapticFeedback => 'Umpan balik haptik';
@@ -997,10 +1017,26 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountHomeScreen => 'Layar utama';
 
   @override
+  String get accountHaveInvite => 'Saya punya undangan';
+
+  @override
   String get accountInviteFriends => 'Undang teman';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'Tautan undangan Anda tidak dapat dibuat.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Berlaku untuk teman yang baru di Prism. Maksimal $perDayString per hari dan $totalString secara total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Salin tautan undangan dulu, lalu ketuk di sini lagi.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -1195,7 +1231,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountNoFollowersYet => 'Belum ada pengikut';
 
   @override
-  String get accountNoPurchasesToRestore => 'Tidak ada pembelian untuk dipulihkan di akun ini.';
+  String get accountNoPurchasesToRestore =>
+      'Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.';
 
   @override
   String get accountNoResults => 'Tidak ada hasil';
@@ -2872,9 +2913,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreGenericSignInError => 'Terjadi kesalahan. Silakan coba lagi!';
 
   @override
-  String get coreGoHome => 'Ke beranda';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.';
 
@@ -2888,7 +2926,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'Pengaturan layar utama sudah tidak tersedia.';
 
   @override
-  String get coreInvalidLinkBody => 'Tautan yang Anda buka tidak valid atau sudah tidak tersedia.';
+  String get coreLinkNotWorking => 'Tautan ini tidak berfungsi';
+
+  @override
+  String get coreInvalidLinkBody => 'Mungkin sudah kedaluwarsa atau dihapus.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -2999,6 +3040,35 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Profil diperbarui';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Akun ini sudah pernah memakai undangan.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Undangan Anda menambah $coinsString koin.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralFriendLimit =>
+      'Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'Koin undangan hanya untuk akun baru.';
+
+  @override
+  String get coreReferralOwnLink => 'Ini tautan undangan Anda sendiri. Kirimkan ke teman.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3259,6 +3329,32 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Masuk agar favorit Anda tersedia di setiap perangkat';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Masuk untuk menyimpan wallpaper ini';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Masuk untuk memasang wallpaper ini';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Masuk untuk menambahkan wallpaper ini ke favorit';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Masuk untuk membagikan wallpaper ini';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Masuk untuk mengedit wallpaper ini';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Sedang masuk';
 
   @override
@@ -3410,9 +3506,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Selamat Tahun Baru';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Halaman ini tidak ada';
 
   @override
   String get coreTryAgain => 'Coba lagi';
@@ -4488,6 +4581,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyAiPromptBlocked => 'Prompt itu tidak diizinkan.';
+
+  @override
+  String get economyAiPromptBlockedNoCoins =>
+      'Prompt itu tidak diizinkan. Ubah lalu coba lagi. Tidak ada koin yang terpakai.';
 
   @override
   String economyAiPromptTooLong(int maximum) {
@@ -7224,6 +7321,37 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyYesterday => 'Kemarin';
 
   @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count koin lagi untuk wallpaper berikutnya',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Cukup untuk $count wallpaper');
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count wallpaper gratis');
+    return '$_temp0. Setelah itu, masing-masing $price koin.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count koin lagi');
+    return 'Pengembalian dana menarik koin yang sudah Anda pakai. Dapatkan $_temp0 untuk kembali ke nol.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Rangkaian, peringkat, lencana, dan riwayat koin';
+
+  @override
   String economyYouHaveCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -7669,6 +7797,37 @@ class AppLocalizationsId extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Wallpaper Anda kini punya versi desktop.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Wallpaper ditolak';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" tidak disetujui. Alasan: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Wallpaper Anda kembali';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Kami membatalkan keputusan kami tentang \"$wallTitle\". Anda tidak perlu melakukan apa pun.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Kami membatalkan keputusan kami tentang wallpaper Anda. Anda tidak perlu melakukan apa pun.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Komentar Anda disembunyikan';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Orang lain tidak dapat lagi melihat komentar Anda di \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Orang lain tidak dapat lagi melihat komentar Anda.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versi desktop tidak disetujui';
 
   @override
@@ -8038,7 +8197,56 @@ class AppLocalizationsId extends AppLocalizations {
   String get premiumPageHeadline => 'Seluruh galeri, terbuka';
 
   @override
-  String get premiumBenefitWalls => 'Semua koleksi dan wallpaper premium';
+  String get premiumActiveHeadline => 'Anda punya Prism Pro';
+
+  @override
+  String get premiumPlanWeekly => 'Paket mingguan';
+
+  @override
+  String get premiumPlanMonthly => 'Paket bulanan';
+
+  @override
+  String get premiumPlanYearly => 'Paket tahunan';
+
+  @override
+  String get premiumPlanLifetime => 'Paket seumur hidup';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return 'Diperpanjang $date';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return 'Berakhir $date. Tidak diperpanjang.';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.';
+
+  @override
+  String get premiumGuestPlansTitle => 'Paket Prism Pro';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.';
+
+  @override
+  String get premiumGuestPlansSignIn => 'Masuk untuk melanjutkan';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.';
+
+  @override
+  String get premiumBenefitWalls => 'Semua koleksi premium';
+
+  @override
+  String get premiumBenefitWallsNote => 'Wall yang dijual kreator tetap memerlukan koin';
 
   @override
   String get premiumBenefitFree => 'Unduhan gratis tanpa iklan';
@@ -9971,6 +10179,44 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'Lanjutkan mengedit wallpaper yang tersimpan';
 
   @override
+  String get wallpaperUploadResumeBatch => 'Lanjutkan kumpulan foto';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$countString foto belum dikirim');
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString foto berikutnya tetap tersimpan. Lanjutkan dari Buat.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString foto yang menunggu tidak tersimpan. Jika keluar, Anda harus memilihnya lagi.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'Kontras';
 
   @override
@@ -10091,6 +10337,15 @@ class AppLocalizationsId extends AppLocalizations {
       'Unggah hanya wallpaper orisinal berkualitas tinggi. Jangan unggah konten dari aplikasi lain.';
 
   @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'Ukuran setiap foto maksimal $mb MB.';
+  }
+
+  @override
+  String get uploadQuotaResetNote =>
+      'Unggahan gratis tersedia lagi pada hari Senin. Prism Pro tidak memiliki batas mingguan.';
+
+  @override
   String get wallpaperUploadPrepareCheckActive => 'Menyiapkan gambar dan pratinjau berukuran lebih kecil';
 
   @override
@@ -10168,6 +10423,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Dikirim untuk ditinjau';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Setiap wallpaper diperiksa oleh orang. Anda akan menerima pesan di Prism berisi keputusannya.';
 
   @override
   String get wallpaperUploadReviewCheckPending => 'Moderator akan meninjau sebelum konten tampil di Prism';
@@ -10879,6 +11138,12 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperWotdSeePast => 'Lihat Wallpaper Hari Ini sebelumnya';
+
+  @override
+  String get wallpaperWotdLoadError => 'Wallpaper Hari Ini tidak dapat dimuat';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan';
 
   @override
   String get wallpaperWotdTitle => 'Wallpaper Hari Ini';
@@ -12041,6 +12306,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get searchRequestPrompt => 'Tidak menemukannya?';
 
   @override
+  String get searchEnglishHint => 'Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.';
+
+  @override
   String get searchRequestAction => 'Minta';
 
   @override
@@ -12247,6 +12515,9 @@ class AppLocalizationsId extends AppLocalizations {
       'Tindakan ini menghapus unggahan dari peninjauan dan menghapus file yang diunggah.';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'Jatah unggahan mingguan ini akan dikembalikan.';
+
+  @override
   String get wallUploadWithdrawn => 'Unggahan ditarik';
 
   @override
@@ -12259,7 +12530,23 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallUploadOwnerChanged => 'Akun Anda berubah. Buka unggahan ini lagi.';
 
   @override
-  String get wallResubmitLimit => 'Wallpaper ini telah mencapai tiga pengiriman ulang yang ditautkan.';
+  String get wallResubmitLimit => 'Anda sudah mengirim ulang wallpaper ini 3 kali. Unggah wallpaper baru.';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Percobaan $attemptString dari $totalString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'Tidak ada percobaan tersisa';
+
+  @override
+  String get wallResubmitUploadNew => 'Unggah wallpaper baru';
 
   @override
   String get wallResubmitUnsupported => 'Pilih lagi gambar aslinya. Detail sumber AI tidak dapat digunakan kembali.';
@@ -12462,6 +12749,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportTopicOther => 'Lainnya';
 
   @override
+  String get reportPickTopic => 'Pilih apa yang salah untuk mengirim laporan Anda.';
+
+  @override
   String get reportNoteHint => 'Apa yang terjadi? Apa yang Anda harapkan?';
 
   @override
@@ -12484,6 +12774,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'Sertakan info perangkat dan log terbaru';
+
+  @override
+  String get reportDestination => 'Laporan dikirim ke Sentry, layanan yang digunakan Prism untuk melacak kesalahan.';
 
   @override
   String get reportShowDiagnostics => 'Tampilkan yang disertakan';
@@ -12526,6 +12819,9 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get accountShowAiWallpapersFootnote =>
       'Menyembunyikan wallpaper AI tidak pernah menyembunyikan unggahan dan favorit Anda.';
+
+  @override
+  String get accountContentDeviceOnly => 'Pilihan ini hanya disimpan di perangkat ini.';
 
   @override
   String get wallpaperFeedHideAi => 'Sembunyikan AI';
@@ -12577,7 +12873,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get challengeTitle => 'Tantangan mingguan';
 
   @override
-  String get challengeRules => 'Maksimal 3 karya, ditinjau sebelum ditampilkan.';
+  String get challengeRules =>
+      'Maksimal 3 karya, ditinjau sebelum ditampilkan. Karya yang ditolak atau ditarik tetap dihitung.';
 
   @override
   String challengeVotingRules(String date) {
@@ -12707,6 +13004,30 @@ class AppLocalizationsId extends AppLocalizations {
   String get dailyMomentStreakLeft => 'Runtun harian tersedia';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'Peti harian berikutnya dalam $time';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'Wallpaper Hari Ini berikutnya dalam $time';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wallpaper baru sejak kunjungan terakhir Anda',
+      one: '$count wallpaper baru sejak kunjungan terakhir Anda',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'Lihat wallpaper baru';
+
+  @override
   String get challengeShare => 'Bagikan tantangan';
 
   @override
@@ -12728,6 +13049,16 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get challengeLimit => 'Anda telah mengirim 3 wallpaper untuk tantangan ini.';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Anda sudah memakai $usedString dari $totalString karya.';
+  }
 
   @override
   String get challengeRetry => 'Coba lagi';
@@ -13256,6 +13587,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get tipSenderTooNew => 'Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism.';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism, yaitu $date.';
+  }
+
+  @override
   String get tipSenderIneligible => 'Masuk dengan akun terverifikasi untuk mengirim tip.';
 
   @override
@@ -13481,7 +13817,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'Kamu sudah punya Pro, jadi kode ini tidak diperlukan.';
 
   @override
-  String get promoErrorRateLimited => 'Terlalu banyak percobaan. Tunggu satu jam, lalu coba lagi.';
+  String get promoErrorRateLimited =>
+      'Terlalu banyak percobaan dari akun atau jaringan ini. Kodemu mungkin masih berlaku. Tunggu satu jam, lalu coba lagi.';
 
   @override
   String get promoErrorBusy => 'Banyak orang sedang menukarkan kode. Coba lagi sebentar lagi.';
@@ -15638,6 +15975,13 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'Disimpan ke perangkatmu';
+
+  @override
+  String get photoWallWillWatermark => 'Tanpa Pro, wallpaper ini akan memiliki tanda air Prism.';
+
+  @override
+  String get photoWallWatermarked =>
+      'Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.';
 
   @override
   String get photoWallStartOver => 'Pakai foto lain';

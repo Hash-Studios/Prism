@@ -114,13 +114,13 @@ void main() {
     expect(messages.accountShowSketchyWallpapers, 'Mostrar fondos de pantalla sugerentes');
   });
 
-  test('Spanish gift messages qualify both premium benefits', () async {
+  test('Spanish gift messages say what the pass opens', () async {
     final AppLocalizations messages = await loadAppLocalizations(const Locale('es'));
 
     expect(
       messages.accountGiftPassMessage('Ana', 25),
-      'Ana tendrá acceso a las colecciones prémium y a los fondos de pantalla prémium hasta mañana. '
-      'Cuesta 25 monedas.',
+      'Ana tendrá acceso a todas las colecciones prémium hasta mañana. '
+      'No incluye los fondos que venden los creadores. Cuesta 25 monedas.',
     );
     expect(
       messages.notifPushGiftReceivedBody,

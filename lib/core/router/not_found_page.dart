@@ -102,14 +102,14 @@ class _NotFoundPageState extends State<NotFoundPage> {
   @override
   Widget build(BuildContext context) {
     return PrismPage(
-      title: context.l10n.coreThisPageDoesNotExist,
+      title: context.l10n.coreLinkNotWorking,
       titleWidget: const SizedBox.shrink(),
       body: GlintState(
         kind: GlintStateKind.empty,
         glintSize: 120,
-        title: context.l10n.coreThisPageDoesNotExist,
+        title: context.l10n.coreLinkNotWorking,
         body: context.l10n.coreInvalidLinkBody,
-        actionLabel: context.l10n.coreGoHome,
+        actionLabel: context.l10n.wallpaperBrowseWallpapers,
         onAction: () {
           context.router.replaceAll(<PageRouteInfo>[const DashboardRoute()]);
         },

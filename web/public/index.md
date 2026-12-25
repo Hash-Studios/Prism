@@ -2,7 +2,7 @@
 
 Prism Wallpapers is a wallpaper discovery and personalization app for Android and iOS, built by Hash Studios. Find high-quality images and curated collections for your phone, explore visual categories and popular picks, and make your home screen feel more personal.
 
-Browse [wallpapers](/wallpapers), [desktop wallpapers](/desktop-wallpapers), [popular wallpapers](/wallpapers/popular), and [categories](/categories). Prism features curated discovery, high-resolution artwork, [AMOLED wallpapers by Prism Studio](/amoled-wallpapers), and a personal library for saved favorites.
+Browse [wallpapers by category](/wallpapers), [desktop wallpapers](/desktop-wallpapers), and [popular wallpapers](/wallpapers/popular). Prism features curated discovery, high-resolution artwork, [AMOLED wallpapers by Prism Studio](/amoled-wallpapers), and a personal library for saved favorites.
 
 ## Common questions
 

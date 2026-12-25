@@ -129,7 +129,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('offers photo, live and AI wallpapers, and shows the weekly quota to free users', (tester) async {
+    testWidgets('offers photo, live and AI wallpapers, and shows the weekly rule to free users', (tester) async {
       await pumpSheet(tester, premium: false);
 
       expect(find.text('Create'), findsOneWidget);
@@ -138,7 +138,7 @@ void main() {
       expect(find.text('A looping video, up to 15 seconds'), findsOneWidget);
       expect(find.text('AI wallpaper'), findsOneWidget);
       expect(find.text('New'), findsOneWidget);
-      expect(find.text('3 of 3 free uploads left this week'), findsOneWidget);
+      expect(find.text('Free users can upload 3 wallpapers per week.'), findsOneWidget);
       expect(find.textContaining('original, high-quality wallpapers'), findsOneWidget);
     });
 

@@ -24,6 +24,8 @@
 - A refund takes back the full pack, even when the coins are spent. The balance can go negative.
   - Coins can leave for value that cannot be taken back (tips, gifts, Drops, boosts). Stopping at 0 would let a user buy, spend, refund and keep the value.
   - Every spend checks `balance >= cost`, so a negative balance heals itself.
+  - The Rewards page and the coin price sheet say that a refund caused it. Nothing else takes a balance below zero.
+  - `resolveOriginalAccess` quotes a negative balance as 0. The app keeps the real number, so the price sheet asks for enough coins.
   - A flag needs someone to read it. There is no ops queue for coin abuse.
 - A refund before its grant writes a `revoked` tombstone, so a late grant never lands.
 - Bought coins grant no XP and no quest progress. They spend like earned coins.

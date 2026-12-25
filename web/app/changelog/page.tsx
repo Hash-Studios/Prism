@@ -74,7 +74,7 @@ export default function ChangelogPage() {
             <section
               key={r.slug}
               id={r.slug}
-              className="mt-10 scroll-mt-28 border-t border-neutral-200 pt-10 first-of-type:border-t-0 first-of-type:pt-0"
+              className="mt-10 scroll-mt-32 border-t border-neutral-200 pt-10 first-of-type:border-t-0 first-of-type:pt-0"
             >
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-semibold text-black">

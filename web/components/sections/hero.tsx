@@ -35,7 +35,7 @@ export function Hero() {
         />
       </picture>
 
-      <h1 className="mt-12 w-full max-w-xl text-center text-balance leading-[90%] text-6xl sm:text-7xl sm:leading-none font-[1000] text-black tracking-tighter">
+      <h1 className="mt-12 w-full max-w-xl text-center text-balance leading-[90%] text-5xl min-[390px]:text-6xl sm:text-7xl sm:leading-none font-[1000] text-black tracking-tighter">
         Prism your homescreen
       </h1>
 
