@@ -7368,8 +7368,8 @@ class AppLocalizationsEs extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count monedas más para tu próximo fondo',
-      one: '1 moneda más para tu próximo fondo',
+      other: '$count monedas más para tu próximo fondo estándar',
+      one: '1 moneda más para tu próximo fondo estándar',
     );
     return '$_temp0';
   }
@@ -7379,8 +7379,8 @@ class AppLocalizationsEs extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Te alcanza para $count fondos',
-      one: 'Te alcanza para 1 fondo',
+      other: 'Te alcanza para $count fondos estándar',
+      one: 'Te alcanza para 1 fondo estándar',
     );
     return '$_temp0';
   }
@@ -7390,8 +7390,8 @@ class AppLocalizationsEs extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Te quedan $count fondos gratis',
-      one: 'Te queda 1 fondo gratis',
+      other: 'Te quedan $count fondos estándar gratis',
+      one: 'Te queda 1 fondo estándar gratis',
     );
     return '$_temp0. Después, cada uno cuesta $price monedas.';
   }

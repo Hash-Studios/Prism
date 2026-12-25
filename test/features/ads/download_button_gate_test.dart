@@ -46,6 +46,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2748,6 +2749,7 @@ void main() {
     testWidgets('a free set still saves while a refund debt is open', (tester) async {
       backend.originalAssets['wall-1'] = (premium: false, coins: 0);
       backend.originalBalance = 0;
+      getIt.registerSingleton<FirestoreClient>(ServerBalanceFirestore(-20));
       CoinsService.instance.applyServerBalance(-20, ownerId: app_state.prismUser.id);
       await pump(
         tester,

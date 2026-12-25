@@ -6503,7 +6503,7 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Kemarin",
-  "economyGoalNextWallpaper": "{count, plural, other{{count} koin lagi untuk wallpaper berikutnya}}",
+  "economyGoalNextWallpaper": "{count, plural, other{{count} koin lagi untuk wallpaper standar berikutnya}}",
   "@economyGoalNextWallpaper": {
     "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
     "placeholders": {
@@ -6512,7 +6512,7 @@
       }
     }
   },
-  "economyGoalCanAfford": "{count, plural, other{Cukup untuk {count} wallpaper}}",
+  "economyGoalCanAfford": "{count, plural, other{Cukup untuk {count} wallpaper standar}}",
   "@economyGoalCanAfford": {
     "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
     "placeholders": {
@@ -6521,7 +6521,7 @@
       }
     }
   },
-  "economyGoalFreeSaves": "{count, plural, other{Sisa {count} wallpaper gratis}}. Setelah itu, masing-masing {price} koin.",
+  "economyGoalFreeSaves": "{count, plural, other{Sisa {count} wallpaper standar gratis}}. Setelah itu, masing-masing {price} koin.",
   "@economyGoalFreeSaves": {
     "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
     "placeholders": {

@@ -7420,8 +7420,8 @@ class AppLocalizationsHi extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
-      one: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
+      other: 'अगले स्टैंडर्ड वॉलपेपर के लिए $count और कॉइन चाहिए',
+      one: 'अगले स्टैंडर्ड वॉलपेपर के लिए $count और कॉइन चाहिए',
     );
     return '$_temp0';
   }
@@ -7431,8 +7431,8 @@ class AppLocalizationsHi extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count वॉलपेपर के लिए काफ़ी',
-      one: '$count वॉलपेपर के लिए काफ़ी',
+      other: '$count स्टैंडर्ड वॉलपेपर के लिए काफ़ी',
+      one: '$count स्टैंडर्ड वॉलपेपर के लिए काफ़ी',
     );
     return '$_temp0';
   }
@@ -7442,10 +7442,10 @@ class AppLocalizationsHi extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count मुफ़्त वॉलपेपर बाकी',
-      one: '$count मुफ़्त वॉलपेपर बाकी',
+      other: '$count मुफ़्त स्टैंडर्ड वॉलपेपर बाकी',
+      one: '$count मुफ़्त स्टैंडर्ड वॉलपेपर बाकी',
     );
-    return '$_temp0। उसके बाद हर वॉलपेपर $price कॉइन का है।';
+    return '$_temp0। उसके बाद हर स्टैंडर्ड वॉलपेपर $price कॉइन का है।';
   }
 
   @override

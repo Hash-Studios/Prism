@@ -7514,9 +7514,9 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Faltam $count moedas para o próximo papel de parede',
-      one: 'Falta 1 moeda para o próximo papel de parede',
-      zero: '$count moedas para o próximo papel de parede',
+      other: 'Faltam $count moedas para o próximo papel de parede padrão',
+      one: 'Falta 1 moeda para o próximo papel de parede padrão',
+      zero: '$count moedas para o próximo papel de parede padrão',
     );
     return '$_temp0';
   }
@@ -7526,9 +7526,9 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Dá para $count papéis de parede',
-      one: 'Dá para 1 papel de parede',
-      zero: 'Dá para $count papéis de parede',
+      other: 'Dá para $count papéis de parede padrão',
+      one: 'Dá para 1 papel de parede padrão',
+      zero: 'Dá para $count papéis de parede padrão',
     );
     return '$_temp0';
   }
@@ -7538,9 +7538,9 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Restam $count papéis de parede grátis',
-      one: 'Resta 1 papel de parede grátis',
-      zero: '$count papéis de parede grátis restantes',
+      other: 'Restam $count papéis de parede padrão grátis',
+      one: 'Resta 1 papel de parede padrão grátis',
+      zero: '$count papéis de parede padrão grátis restantes',
     );
     return '$_temp0. Depois, cada um custa $price moedas.';
   }
@@ -24611,9 +24611,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Faltam $count moedas para o próximo papel de parede',
-      one: 'Falta 1 moeda para o próximo papel de parede',
-      zero: '$count moedas para o próximo papel de parede',
+      other: 'Faltam $count moedas para o próximo papel de parede padrão',
+      one: 'Falta 1 moeda para o próximo papel de parede padrão',
+      zero: '$count moedas para o próximo papel de parede padrão',
     );
     return '$_temp0';
   }
@@ -24623,9 +24623,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Dá para $count papéis de parede',
-      one: 'Dá para 1 papel de parede',
-      zero: 'Dá para $count papéis de parede',
+      other: 'Dá para $count papéis de parede padrão',
+      one: 'Dá para 1 papel de parede padrão',
+      zero: 'Dá para $count papéis de parede padrão',
     );
     return '$_temp0';
   }
@@ -24635,9 +24635,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Restam $count papéis de parede grátis',
-      one: 'Resta 1 papel de parede grátis',
-      zero: '$count papéis de parede grátis restantes',
+      other: 'Restam $count papéis de parede padrão grátis',
+      one: 'Resta 1 papel de parede padrão grátis',
+      zero: '$count papéis de parede padrão grátis restantes',
     );
     return '$_temp0. Depois, cada um custa $price moedas.';
   }

@@ -6452,7 +6452,7 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Yesterday",
-  "economyGoalNextWallpaper": "{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}",
+  "economyGoalNextWallpaper": "{count, plural, one{1 more coin to your next standard wallpaper} other{{count} more coins to your next standard wallpaper}}",
   "@economyGoalNextWallpaper": {
     "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
     "placeholders": {
@@ -6461,7 +6461,7 @@
       }
     }
   },
-  "economyGoalCanAfford": "{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}",
+  "economyGoalCanAfford": "{count, plural, one{Enough for 1 standard wallpaper} other{Enough for {count} standard wallpapers}}",
   "@economyGoalCanAfford": {
     "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
     "placeholders": {
@@ -6470,7 +6470,7 @@
       }
     }
   },
-  "economyGoalFreeSaves": "{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.",
+  "economyGoalFreeSaves": "{count, plural, one{1 free standard wallpaper left} other{{count} free standard wallpapers left}}. After that, each costs {price} coins.",
   "@economyGoalFreeSaves": {
     "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
     "placeholders": {

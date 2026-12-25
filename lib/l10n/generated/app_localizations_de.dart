@@ -7370,8 +7370,8 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Noch $count Coins bis zum nächsten Hintergrundbild',
-      one: 'Noch 1 Coin bis zum nächsten Hintergrundbild',
+      other: 'Noch $count Coins bis zum nächsten Standard-Hintergrundbild',
+      one: 'Noch 1 Coin bis zum nächsten Standard-Hintergrundbild',
     );
     return '$_temp0';
   }
@@ -7381,8 +7381,8 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Reicht für $count Hintergrundbilder',
-      one: 'Reicht für 1 Hintergrundbild',
+      other: 'Reicht für $count Standard-Hintergrundbilder',
+      one: 'Reicht für 1 Standard-Hintergrundbild',
     );
     return '$_temp0';
   }
@@ -7392,8 +7392,8 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Noch $count Hintergrundbilder gratis',
-      one: 'Noch 1 Hintergrundbild gratis',
+      other: 'Noch $count Standard-Hintergrundbilder gratis',
+      one: 'Noch 1 Standard-Hintergrundbild gratis',
     );
     return '$_temp0. Danach kostet jedes $price Coins.';
   }

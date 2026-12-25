@@ -138,6 +138,7 @@ class _ShareButtonState extends State<ShareButton> {
     final bool duoReveal = widget.duoReveal;
     final createLink = widget.createLink;
     final AppLocalizations l10n = context.l10n;
+    final ShareStarter starter = currentShareStarter();
     final PendingShareSheetOpen openSheet =
         widget.openSheet ??
         (context, draft, ready, sourceContext) => showShareSheet(
@@ -146,7 +147,9 @@ class _ShareButtonState extends State<ShareButton> {
           sourceContext,
           ready: ready,
           onTargetDone: (target) {
-            if (target != ShareTargetValue.saveImage) unawaited(reportWallShare(itemId, source, l10n));
+            if (target != ShareTargetValue.saveImage) {
+              unawaited(reportWallShare(itemId, source, l10n, starter: starter));
+            }
           },
         );
     final String canonicalLink = isBundledStarter

@@ -7325,20 +7325,20 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count koin lagi untuk wallpaper berikutnya',
+      other: '$count koin lagi untuk wallpaper standar berikutnya',
     );
     return '$_temp0';
   }
 
   @override
   String economyGoalCanAfford(int count) {
-    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Cukup untuk $count wallpaper');
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Cukup untuk $count wallpaper standar');
     return '$_temp0';
   }
 
   @override
   String economyGoalFreeSaves(int count, int price) {
-    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count wallpaper gratis');
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count wallpaper standar gratis');
     return '$_temp0. Setelah itu, masing-masing $price koin.';
   }
 

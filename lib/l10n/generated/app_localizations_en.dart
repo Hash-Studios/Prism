@@ -7298,8 +7298,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count more coins to your next wallpaper',
-      one: '1 more coin to your next wallpaper',
+      other: '$count more coins to your next standard wallpaper',
+      one: '1 more coin to your next standard wallpaper',
     );
     return '$_temp0';
   }
@@ -7309,8 +7309,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Enough for $count wallpapers',
-      one: 'Enough for 1 wallpaper',
+      other: 'Enough for $count standard wallpapers',
+      one: 'Enough for 1 standard wallpaper',
     );
     return '$_temp0';
   }
@@ -7320,8 +7320,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count free wallpapers left',
-      one: '1 free wallpaper left',
+      other: '$count free standard wallpapers left',
+      one: '1 free standard wallpaper left',
     );
     return '$_temp0. After that, each costs $price coins.';
   }

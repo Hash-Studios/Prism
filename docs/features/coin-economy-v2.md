@@ -32,6 +32,7 @@ Owner decision: full scope, option A (Pro pays half, never zero). Defaults live 
 ## Rewards page
 
 - The page leads with one line about the balance (`CoinGoal`): the coins missing for the next wallpaper, or how many wallpapers the balance pays for. It uses the same price and free-save count as the Set and Download buttons.
+- The line speaks of standard wallpapers. Premium wallpapers cost more and never use a free save.
 - While the user has free saves, the line shows those and never asks for coins. Pro users see no line, because a wallpaper costs them nothing.
 - Order: balance, Today card, quests, earn, spend. Streak details, spin, Drop card, rank, creator progress, freezes, leaderboard, badges, collection and coin history are closed under More.
 - A quest row opens the place where the quest is done (`questDestination`). A new quest id in `functions/src/questCatalog.ts` needs a place there too, or its row does nothing.

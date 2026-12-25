@@ -6440,7 +6440,7 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "कल",
-  "economyGoalNextWallpaper": "{count, plural, one{अगले वॉलपेपर के लिए {count} और कॉइन चाहिए} other{अगले वॉलपेपर के लिए {count} और कॉइन चाहिए}}",
+  "economyGoalNextWallpaper": "{count, plural, one{अगले स्टैंडर्ड वॉलपेपर के लिए {count} और कॉइन चाहिए} other{अगले स्टैंडर्ड वॉलपेपर के लिए {count} और कॉइन चाहिए}}",
   "@economyGoalNextWallpaper": {
     "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
     "placeholders": {
@@ -6449,7 +6449,7 @@
       }
     }
   },
-  "economyGoalCanAfford": "{count, plural, one{{count} वॉलपेपर के लिए काफ़ी} other{{count} वॉलपेपर के लिए काफ़ी}}",
+  "economyGoalCanAfford": "{count, plural, one{{count} स्टैंडर्ड वॉलपेपर के लिए काफ़ी} other{{count} स्टैंडर्ड वॉलपेपर के लिए काफ़ी}}",
   "@economyGoalCanAfford": {
     "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
     "placeholders": {
@@ -6458,7 +6458,7 @@
       }
     }
   },
-  "economyGoalFreeSaves": "{count, plural, one{{count} मुफ़्त वॉलपेपर बाकी} other{{count} मुफ़्त वॉलपेपर बाकी}}। उसके बाद हर वॉलपेपर {price} कॉइन का है।",
+  "economyGoalFreeSaves": "{count, plural, one{{count} मुफ़्त स्टैंडर्ड वॉलपेपर बाकी} other{{count} मुफ़्त स्टैंडर्ड वॉलपेपर बाकी}}। उसके बाद हर स्टैंडर्ड वॉलपेपर {price} कॉइन का है।",
   "@economyGoalFreeSaves": {
     "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
     "placeholders": {
