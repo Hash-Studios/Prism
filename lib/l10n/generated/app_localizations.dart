@@ -1437,6 +1437,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t delete your account. Try again.'**
   String get accountDeletionFailed;
 
+  /// Error shown when the connection was lost during an account deletion, so the result is not known.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t confirm that your account was deleted. Check your connection and try again.'**
+  String get accountDeletionUnconfirmed;
+
   /// Message after the account was deleted while the user was elsewhere in the app.
   ///
   /// In en, this message translates to:

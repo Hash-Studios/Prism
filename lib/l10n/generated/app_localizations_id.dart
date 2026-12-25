@@ -844,6 +844,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountDeletionFailed => 'Tidak dapat menghapus akun Anda. Coba lagi.';
 
   @override
+  String get accountDeletionUnconfirmed =>
+      'Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.';
+
+  @override
   String get accountDeletionDone => 'Akun Anda telah dihapus.';
 
   @override

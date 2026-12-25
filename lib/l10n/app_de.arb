@@ -906,6 +906,10 @@
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
   },
+  "accountDeletionUnconfirmed": "Es konnte nicht bestätigt werden, dass dein Konto gelöscht wurde. Prüfe deine Verbindung und versuche es erneut.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
   "accountDeletionDone": "Dein Konto wurde gelöscht.",
   "@accountDeletionDone": {
     "description": "Message after the account was deleted while the user was elsewhere in the app."

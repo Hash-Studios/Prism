@@ -863,6 +863,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get accountDeletionFailed => 'Não foi possível excluir sua conta. Tente novamente.';
 
   @override
+  String get accountDeletionUnconfirmed =>
+      'Não foi possível confirmar se sua conta foi excluída. Verifique sua conexão e tente novamente.';
+
+  @override
   String get accountDeletionDone => 'Sua conta foi excluída.';
 
   @override
@@ -17907,6 +17911,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get accountDeletionFailed => 'Não foi possível excluir sua conta. Tente novamente.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Não foi possível confirmar se sua conta foi excluída. Verifique sua conexão e tente novamente.';
 
   @override
   String get accountDeletionDone => 'Sua conta foi excluída.';

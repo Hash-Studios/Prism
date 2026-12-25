@@ -845,6 +845,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountDeletionFailed => 'आपका खाता नहीं हटाया जा सका। फिर कोशिश करें।';
 
   @override
+  String get accountDeletionUnconfirmed =>
+      'यह पुष्टि नहीं हो सकी कि आपका खाता हटा दिया गया है। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
+
+  @override
   String get accountDeletionDone => 'आपका खाता हटा दिया गया।';
 
   @override

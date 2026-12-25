@@ -864,6 +864,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accountDeletionFailed => 'Dein Konto konnte nicht gelöscht werden. Versuche es erneut.';
 
   @override
+  String get accountDeletionUnconfirmed =>
+      'Es konnte nicht bestätigt werden, dass dein Konto gelöscht wurde. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
   String get accountDeletionDone => 'Dein Konto wurde gelöscht.';
 
   @override

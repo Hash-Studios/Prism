@@ -1030,6 +1030,10 @@
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
   },
+  "accountDeletionUnconfirmed": "यह पुष्टि नहीं हो सकी कि आपका खाता हटा दिया गया है। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
   "accountDeletionDone": "आपका खाता हटा दिया गया।",
   "@accountDeletionDone": {
     "description": "Message after the account was deleted while the user was elsewhere in the app."
