@@ -438,6 +438,7 @@ export async function finalizeChallenge(challengeId: string, finalizationTime?: 
     }
     tx.update(ref, {sealed: true, state: winner ? "winner_picked" : "archived", noWinner: !winner,
       rankingId, finalizedAt: stamp(now), selectedWinnerEntryId: winner?.id ?? null, winnerEntryId: winner?.id ?? null, reservedDate: winner ? dateKey(day) : null,
+      winnerNoticePending: !!winner,
       revision: settled.revision + 1});
     if (reservation && winner) tx.create(reservation, {challengeId, entryId: winner.id, state: "reserved"});
     if (winnerUser?.exists) {
@@ -477,7 +478,7 @@ export async function reservedChallengePick(day: string, premium: string[]): Pro
     if (int(challenge.data()?.revision) !== int(c.revision)) throw new Error("Challenge reservation changed; retry.");
     tx.update(reservation.ref, {state: "exhausted"});
     tx.update(challenge.ref, {state: "archived", awardEntryId: null, winnerEntryId: null, noWinner: true,
-      revision: int(challenge.data()?.revision) + 1});
+      winnerNoticePending: false, revision: int(challenge.data()?.revision) + 1});
   });
   return null;
 }
@@ -501,7 +502,8 @@ export async function commitChallengeReservation(tx: Tx, day: string, wallId: st
   const badges = winnerUser.exists ? winnerBadges((winnerUser.data() ?? {}), Date.now()) : null;
   tx.update(reservation.ref, {state: "consumed", entryId: entry.id, wallId});
   if (badges) tx.update(winnerUser.ref, {badges});
-  tx.update(challenge.ref, {state: "archived", awardEntryId: entry.id, winnerEntryId: entry.id, revision: int(challenge.data()?.revision) + 1});
+  tx.update(challenge.ref, {state: "archived", awardEntryId: entry.id, winnerEntryId: entry.id,
+    winnerNoticePending: true, revision: int(challenge.data()?.revision) + 1});
   return true;
 }
 
@@ -522,6 +524,10 @@ export async function publishedChallengeAwardNeedsRefresh(now: number): Promise<
   return !(wall && await challengeIo.ready(wall.id, await challengeIo.premium(), wall.data()));
 }
 
+const nextChallengeState = (d: Data, slot: number): ChallengeState =>
+  millis(d.closesAt) <= slot && ["scheduled", "open"].includes(d.state) ? "voting_closed" :
+    d.state === "scheduled" && millis(d.opensAt) <= slot ? "open" : d.state;
+
 export async function runChallengeLifecycle(slot: number, recoverAward: (now: number) => Promise<void>, now?: number): Promise<void> {
   if (!Number.isFinite(slot)) throw new Error("Invalid challenge scheduler slot");
   const errors: unknown[] = [];
@@ -534,9 +540,11 @@ export async function runChallengeLifecycle(slot: number, recoverAward: (now: nu
     }
   };
   await attempt("past reservations", async () => {
-    const pastReservations = await all(db.collection("challengeWotdReservations")
-      .where(admin.firestore.FieldPath.documentId(), "<", dateKey(now ?? Date.now())));
-    for (const row of pastReservations) {
+    const today = dateKey(now ?? Date.now());
+    const reserved = await all(db.collection("challengeWotdReservations")
+      .where("state", "==", "reserved"));
+    for (const row of reserved) {
+      if (row.id >= today) continue;
       await attempt(row.ref.path, () => db.runTransaction(async (tx) => {
         const current = await tx.get(row.ref);
         const r = current.data();
@@ -550,20 +558,32 @@ export async function runChallengeLifecycle(slot: number, recoverAward: (now: nu
   const week = mondayAt(slot);
   if (slot - week < SCHEDULER_TICK && (now ?? Date.now()) < week + WEEK) await attempt("open slot", () => openChallengeSlot(week));
   await attempt("challenge scan", async () => {
-    const rows = await all(challenges());
-    for (const row of rows) {
+    const [active, pendingNotice] = await Promise.all([
+      all(challenges().where("state", "in", ["scheduled", "open", "voting_closed", "winner_picked"])),
+      all(challenges().where("winnerNoticePending", "==", true)),
+    ]);
+    const rows = new Map<string, admin.firestore.QueryDocumentSnapshot>();
+    for (const row of [...active, ...pendingNotice]) rows.set(row.id, row);
+    for (const row of rows.values()) {
       await attempt(row.ref.path, async () => {
         const c = row.data();
-        await db.runTransaction(async (tx) => {
-          const current = await tx.get(row.ref);
-          const d = current.data();
-          if (!d) return;
-          const state = millis(d.closesAt) <= slot && ["scheduled", "open"].includes(d.state) ? "voting_closed" :
-            d.state === "scheduled" && millis(d.opensAt) <= slot ? "open" : d.state;
-          if (state !== d.state) tx.update(row.ref, {state, revision: int(d.revision) + 1});
-        });
-        if (millis(c.closesAt) <= slot) await finalizeChallenge(row.id, now);
-        await notifyChallengeWinner(row.id);
+        let state: ChallengeState = c.state;
+        if (nextChallengeState(c, slot) !== c.state) {
+          state = await db.runTransaction(async (tx) => {
+            const current = await tx.get(row.ref);
+            const d = current.data();
+            if (!d) return c.state;
+            const next = nextChallengeState(d, slot);
+            if (next !== d.state) tx.update(row.ref, {state: next, revision: int(d.revision) + 1});
+            return next;
+          });
+        }
+        const finalized = state === "voting_closed" && millis(c.closesAt) <= slot && !c.sealed ?
+          await finalizeChallenge(row.id, now) : false;
+        if (finalized || c.winnerNoticePending === true ||
+          (state === "winner_picked" && c.winnerNoticePending === undefined)) {
+          await notifyChallengeWinner(row.id);
+        }
       });
     }
   });
@@ -571,8 +591,20 @@ export async function runChallengeLifecycle(slot: number, recoverAward: (now: nu
   if (errors.length) throw Object.assign(new Error("Weekly challenge scheduling failed"), {errors});
 }
 export async function notifyChallengeWinner(challengeId: string): Promise<void> {
-  const c = (await challenges().doc(challengeId).get()).data();
-  if (!c?.winnerEntryId) return;
+  const challengeRef = challenges().doc(challengeId);
+  const c = (await challengeRef.get()).data();
+  const clearNoticePending = async (expectedWinner: string | null) => {
+    await db.runTransaction(async (tx) => {
+      const current = (await tx.get(challengeRef)).data();
+      if (!current || current.winnerNoticePending === false) return;
+      if ((current.winnerEntryId ?? null) !== expectedWinner) return;
+      tx.update(challengeRef, {winnerNoticePending: false});
+    });
+  };
+  if (!c?.winnerEntryId) {
+    if (c?.winnerNoticePending === true) await clearNoticePending(null);
+    return;
+  }
   const entry = (await entryRef(challengeId, c.winnerEntryId).get()).data();
   if (!entry) return;
   const uid = entry.creatorUid;
@@ -582,12 +614,17 @@ export async function notifyChallengeWinner(challengeId: string): Promise<void> 
     const user = await account(tx, uid);
     const session = await tx.get(db.doc(`usersv2/${uid}/private/session`));
     const wall = await visible(tx, entry);
-    if (existing.data()?.sent || !user || !wall) return null;
+    if (existing.data()?.sent) return "already_sent" as const;
+    if (!user || !wall) return null;
     if (existing.data()?.leaseUntil && millis(existing.data()?.leaseUntil) > Date.now()) return null;
     tx.set(marker, {uid, leaseUntil: stamp(Date.now() + 5 * 60_000), sent: false,
       inboxWritten: existing.data()?.inboxWritten === true, pushState: "sending"});
     return {user, session: session.data()};
   });
+  if (recipient === "already_sent") {
+    if (c.winnerNoticePending !== false) await clearNoticePending(c.winnerEntryId);
+    return;
+  }
   if (!recipient) return;
   const email = str(recipient.user.email);
   const key = `challenge_winner_${challengeId}_${uid}`;
@@ -604,6 +641,7 @@ export async function notifyChallengeWinner(challengeId: string): Promise<void> 
   }
   await marker.set({sent: true, uid, inboxWritten: true,
     pushState: recipient.session?.postAlerts === false ? "disabled" : "sent"});
+  if (c.winnerNoticePending !== false) await clearNoticePending(c.winnerEntryId);
 }
 
 export async function removeChallengeVotesForAccount(uid: string): Promise<void> {
