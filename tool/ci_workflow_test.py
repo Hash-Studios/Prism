@@ -51,6 +51,7 @@ class CiWorkflowTest(unittest.TestCase):
             'packages/cloud_functions/lib/cloud_functions.dart': (False, False),
             'packages/cloud_functions/README.md': (False, False),
             'android/README.md': (False, False),
+            'test/fixtures/streak_rule_cases.csv': (True, False),
             'ios/README.md': (False, False),
             'packages/cloud_functions/pubspec.yaml': (True, True),
             'pigeons/cloud_functions.dart': (True, True),
@@ -122,6 +123,10 @@ class CiWorkflowTest(unittest.TestCase):
                 self.assertIs(setup['with'].get('cache', False), False)
                 self.assertNotIn('cache-key', setup['with'])
                 self.assertNotIn('pub-cache-key', setup['with'])
+
+    def test_the_build_cache_knows_the_fixture_that_an_android_test_reads(self):
+        self.assertIn("inputs.file(rootProject.file('../test/fixtures/streak_rule_cases.csv'))",
+                      (ROOT / 'android/app/build.gradle').read_text())
 
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):

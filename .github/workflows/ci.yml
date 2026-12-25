@@ -104,6 +104,7 @@ jobs:
               - 'tool/firestore_rules_smoke.mjs'
             android:
               - 'android/**'
+              - 'test/fixtures/streak_rule_cases.csv'
               - '!**/*.md'
               - 'packages/**/android/**'
               - 'packages/**/pubspec.yaml'
