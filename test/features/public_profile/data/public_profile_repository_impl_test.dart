@@ -1236,6 +1236,158 @@ void main() {
           .length;
       expect(warningCount, 1);
     });
+
+    test(
+      'onCached emits memory-cached walls immediately and fresh response replaces removed or updated walls',
+      () async {
+        const String owner = 'walls-swr-memory-owner';
+        app_state.prismUser = profileUser(id: owner);
+        client.onQuery = (_) => <FakeDocRow>[
+          (
+            id: 'doc-1',
+            data: <String, dynamic>{
+              'id': 'w1',
+              'wallpaper_url': 'https://example.test/1.jpg',
+              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
+            },
+          ),
+          (
+            id: 'doc-2',
+            data: <String, dynamic>{
+              'id': 'w2',
+              'wallpaper_url': 'https://example.test/2.jpg',
+              'collections': <String>['Minimal'],
+              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
+            },
+          ),
+        ];
+        await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+        await repo.flushPendingSnapshotWrites();
+
+        final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+        client.delayedQuery = (_) => network.future;
+        final List<String> cachedIds = <String>[];
+        final refresh = repo.fetchWalls(
+          userId: 'creator-uid',
+          refresh: true,
+          onCached: (cached) => cachedIds.addAll(cached.items.map((w) => w.id)),
+        );
+
+        expect(cachedIds, <String>['w1', 'w2']);
+        network.complete(<FakeDocRow>[
+          (
+            id: 'doc-2',
+            data: <String, dynamic>{
+              'id': 'w2',
+              'wallpaper_url': 'https://example.test/2.jpg',
+              'collections': <String>['Pro'],
+              'createdAt': Timestamp.fromDate(DateTime.utc(2026, 11, 30)),
+            },
+          ),
+        ]);
+        final result = await refresh;
+        expect(result.isSuccess, isTrue);
+        expect(result.data!.items.map((w) => w.id), <String>['w2']);
+        expect(result.data!.items.single.collections, <String>['Pro']);
+      },
+    );
+
+    test('onCached emits disk-cached walls after restart before a slow refresh fails offline', () async {
+      const String owner = 'walls-swr-disk-owner';
+      app_state.prismUser = profileUser(id: owner);
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'doc-1',
+          data: <String, dynamic>{
+            'id': 'w1',
+            'wallpaper_url': 'https://example.test/1.jpg',
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
+          },
+        ),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      final _WatchingClient restartedClient = _WatchingClient()..delayedQuery = (_) => network.future;
+      final PublicProfileRepositoryImpl restarted = PublicProfileRepositoryImpl(restartedClient, blocks);
+      final Completer<List<String>> cachedSeen = Completer<List<String>>();
+      final refresh = restarted.fetchWalls(
+        userId: 'creator-uid',
+        refresh: true,
+        onCached: (cached) => cachedSeen.complete(cached.items.map((w) => w.id).toList()),
+      );
+
+      expect(await cachedSeen.future.timeout(const Duration(seconds: 2)), <String>['w1']);
+      network.completeError(StateError('offline'));
+      final result = await refresh;
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.items.map((w) => w.id), <String>['w1']);
+    });
+
+    test('onCached never emits walls of a blocked creator when blocks load asynchronously', () async {
+      const String owner = 'walls-swr-blocked-owner';
+      app_state.prismUser = profileUser(id: owner);
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'doc-1',
+          data: <String, dynamic>{
+            'id': 'w1',
+            'wallpaper_url': 'https://example.test/1.jpg',
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
+          },
+        ),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      final FakeUserBlockRepository pendingBlocks = FakeUserBlockRepository.pending();
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      final _WatchingClient restartedClient = _WatchingClient()..delayedQuery = (_) => network.future;
+      final PublicProfileRepositoryImpl restarted = PublicProfileRepositoryImpl(restartedClient, pendingBlocks);
+      bool sawCached = false;
+      final refresh = restarted.fetchWalls(userId: 'creator-uid', refresh: true, onCached: (_) => sawCached = true);
+      await pumpEventQueue();
+      expect(sawCached, isFalse);
+
+      pendingBlocks.completeInitial(<String>{'creator-uid'});
+      await pumpEventQueue();
+      network.complete(<FakeDocRow>[
+        (id: 'doc-1', data: <String, dynamic>{'id': 'w1', 'wallpaper_url': 'https://example.test/1.jpg'}),
+      ]);
+      final result = await refresh;
+      expect(sawCached, isFalse);
+      expect(result.data!.items, isEmpty);
+    });
+
+    test('onCached does not emit when the account changes before the disk read finishes', () async {
+      const String owner = 'walls-swr-account-a';
+      app_state.prismUser = profileUser(id: owner);
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'doc-1',
+          data: <String, dynamic>{
+            'id': 'w1',
+            'wallpaper_url': 'https://example.test/1.jpg',
+            'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12)),
+          },
+        ),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      final _WatchingClient restartedClient = _WatchingClient()..delayedQuery = (_) => network.future;
+      final PublicProfileRepositoryImpl restarted = PublicProfileRepositoryImpl(restartedClient, blocks);
+      bool sawCached = false;
+      final refresh = restarted.fetchWalls(userId: 'creator-uid', refresh: true, onCached: (_) => sawCached = true);
+      app_state.prismUser = profileUser(id: 'walls-swr-account-b');
+      CoinsService.instance.resetSession();
+      network.complete(<FakeDocRow>[]);
+      final result = await refresh;
+      expect(sawCached, isFalse);
+      expect(result.isFailure, isTrue);
+    });
   });
 
   group('fetchProfile', () {

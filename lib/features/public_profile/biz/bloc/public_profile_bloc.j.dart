@@ -136,14 +136,18 @@ class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
         isFetchingMoreWalls: false,
       ),
     );
-    await _loadAll(emit: emit, refresh: true);
+    await _loadAll(emit: emit, refresh: true, emitCached: true);
   }
 
   Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<PublicProfileState> emit) {
     return _loadAll(emit: emit, refresh: true);
   }
 
-  Future<void> _loadAll({required Emitter<PublicProfileState> emit, required bool refresh}) async {
+  Future<void> _loadAll({
+    required Emitter<PublicProfileState> emit,
+    required bool refresh,
+    bool emitCached = false,
+  }) async {
     final int generation = ++_wallGeneration;
     final String userId = state.profileId;
     if (state.profileId.isEmpty) {
@@ -154,7 +158,29 @@ class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
     emit(state.copyWith(status: LoadStatus.loading, isFetchingMoreWalls: false));
 
     final wallsResult = await _fetchPublicProfileWallsUseCase(
-      FetchPublicProfileWallsParams(userId: userId, refresh: refresh),
+      FetchPublicProfileWallsParams(
+        userId: userId,
+        refresh: refresh,
+        onCached: emitCached
+            ? (cached) {
+                if (_isClosing ||
+                    isClosed ||
+                    emit.isDone ||
+                    generation != _wallGeneration ||
+                    state.profileId != userId) {
+                  return;
+                }
+                emit(
+                  state.copyWith(
+                    status: LoadStatus.loading,
+                    walls: cached.items,
+                    hasMoreWalls: cached.hasMore,
+                    isFetchingMoreWalls: false,
+                  ),
+                );
+              }
+            : null,
+      ),
     );
     if (_isClosing || isClosed || emit.isDone || generation != _wallGeneration) return;
 

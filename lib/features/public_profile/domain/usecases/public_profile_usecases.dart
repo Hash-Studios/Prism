@@ -7,10 +7,11 @@ import 'package:Prism/features/public_profile/domain/repositories/public_profile
 import 'package:injectable/injectable.dart';
 
 class FetchPublicProfileWallsParams {
-  const FetchPublicProfileWallsParams({required this.userId, required this.refresh});
+  const FetchPublicProfileWallsParams({required this.userId, required this.refresh, this.onCached});
 
   final String userId;
   final bool refresh;
+  final void Function(({List<PublicProfileWallEntity> items, bool hasMore}))? onCached;
 }
 
 @lazySingleton
@@ -22,7 +23,7 @@ class FetchPublicProfileWallsUseCase
 
   @override
   Future<Result<({List<PublicProfileWallEntity> items, bool hasMore})>> call(FetchPublicProfileWallsParams params) {
-    return _repository.fetchWalls(userId: params.userId, refresh: params.refresh);
+    return _repository.fetchWalls(userId: params.userId, refresh: params.refresh, onCached: params.onCached);
   }
 }
 

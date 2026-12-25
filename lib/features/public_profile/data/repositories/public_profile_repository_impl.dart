@@ -593,6 +593,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   Future<Result<({List<PublicProfileWallEntity> items, bool hasMore})>> fetchWalls({
     required String userId,
     required bool refresh,
+    void Function(({List<PublicProfileWallEntity> items, bool hasMore}))? onCached,
   }) async {
     final String owner = _snapshotOwner;
     final int session = CoinsService.instance.economySession;
@@ -633,6 +634,31 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
 
     // Overlap blocked-creators load with the Firestore walls query.
     final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+    bool queryFinished = false;
+    if (refresh && onCached != null) {
+      final _CachedWalls? memoryWalls = knownBlocked is KnownBlockedCreators && !knownBlocked.blocks(uid)
+          ? _getWallsCache(wallsCacheKey)
+          : null;
+      if (memoryWalls != null && memoryWalls.items.isNotEmpty) {
+        onCached((items: memoryWalls.items, hasMore: memoryWalls.hasMore));
+      } else {
+        final Future<Map<String, Object?>?> diskFuture = _readSnapshot(owner, snapshotKey);
+        unawaited(
+          (() async {
+            final BlockedCreators resolved = knownBlocked is KnownBlockedCreators ? knownBlocked : await blockedFuture;
+            if (queryFinished || !isCurrent() || resolved is! KnownBlockedCreators || resolved.blocks(uid)) return;
+            final Map<String, Object?>? cached = await diskFuture;
+            if (queryFinished || !isCurrent() || cached == null) return;
+            final BlockedCreators latest = _userBlockRepository.blockedCreators;
+            if (latest is! KnownBlockedCreators || latest.blocks(uid)) return;
+            final List<PublicProfileWallEntity> items = PublicProfileSnapshotCodec.decodeWalls(cached)
+                .map((w) => PublicProfileSnapshotCodec.wallFromDto(w.doc, w.doc.id, firestoreDocumentId: w.documentId))
+                .toList(growable: false);
+            if (items.isNotEmpty) onCached((items: items, hasMore: cached['hasMore'] as bool? ?? false));
+          })().catchError((Object _) {}),
+        );
+      }
+    }
     String? queryError;
     List<_WallRow>? fetchedRows;
     final Future<void> queryFuture = _firestoreClient
@@ -652,7 +678,8 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
           ),
           (data, docId) => _WallRow(docId: docId, doc: WallDocDto.fromJson(data)),
         )
-        .then<void>((rows) => fetchedRows = rows, onError: (Object error) => queryError = '$error');
+        .then<void>((rows) => fetchedRows = rows, onError: (Object error) => queryError = '$error')
+        .whenComplete(() => queryFinished = true);
 
     await Future.wait<void>(<Future<void>>[blockedFuture, queryFuture]);
     final BlockedCreators blocked = await blockedFuture;
