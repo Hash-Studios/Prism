@@ -571,6 +571,7 @@ export const sendWallOfTheDayBuckets = onSchedule(
     schedule: "*/15 * * * *",
     timeZone: "UTC",
     region: REGION,
+    memory: "512MiB",
     cpu: "gcf_gen1",
     timeoutSeconds: 540,
     retryCount: 1,
