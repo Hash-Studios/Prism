@@ -6,8 +6,13 @@
 #
 # dartgo v0.1.x is for Flutter 3.47.8 only. For another Flutter version, change the release and the checksums.
 set -eu
-# dartgo prefers it to the flutter on PATH, which is the one that fvm picked.
+# The SDK of the flutter on PATH, which is the one that fvm picked. dartgo reads FLUTTER_ROOT first, and tests find the
+# Material fonts through it, as with flutter test.
 unset FLUTTER_ROOT
+if flutter=$(command -v flutter); then
+  root=$(cd "$(dirname "$flutter")/.." && pwd -P)
+  if [ -d "$root/bin/cache" ]; then export FLUTTER_ROOT="$root"; fi
+fi
 version=v0.1.4
 
 stock() {

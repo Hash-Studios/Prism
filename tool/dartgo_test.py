@@ -82,10 +82,17 @@ class DartgoTest(unittest.TestCase):
                 result, left = self.run_script(**kwargs)
                 self.assertEqual((result.stdout, result.returncode, left), ('dart \n', 4, []), result.stderr)
 
-    def test_an_ambient_flutter_root_does_not_replace_the_sdk_on_path(self):
-        with unittest.mock.patch.dict(os.environ, FLUTTER_ROOT='/other/flutter'):
-            result, _ = self.run_script('test', extra_stubs={'flutter': 'echo "root=${FLUTTER_ROOT-unset}"'})
-        self.assertEqual(result.stdout, 'root=unset\n')
+    def test_flutter_root_is_the_sdk_on_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = Path(directory).resolve() / 'sdk'
+            (sdk / 'bin/cache').mkdir(parents=True)
+            for path, body in ((sdk / 'bin/flutter', 'echo "root=$FLUTTER_ROOT"'), (Path(directory) / 'curl', 'exit 22')):
+                path.write_text(f'#!/bin/sh\n{body}\n')
+                path.chmod(0o755)
+            result = subprocess.run(['sh', str(SCRIPT), 'test'], capture_output=True, text=True, env={
+                **os.environ, 'PATH': os.pathsep.join([f'{sdk}/bin', directory, os.environ['PATH']]),
+                'XDG_CACHE_HOME': f'{directory}/cache', 'FLUTTER_ROOT': '/other/flutter'})
+            self.assertEqual(result.stdout, f'root={sdk}\n')
 
     def test_a_new_checksum_does_not_run_the_old_copy(self):
         with tempfile.TemporaryDirectory() as cache:
