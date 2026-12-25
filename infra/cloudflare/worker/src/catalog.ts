@@ -4,7 +4,10 @@
 
 import { computeWeakEtag, edgeCache, etagMatches, hashHexSync, notModifiedResponse, utf8ByteLength } from './http_cache';
 import { formatCount, renderOgCardHtml } from './og_card';
-import { buildAndroidIntentUrl, escapeAttribute, escapeHtml, screenshotCard, type ScreenshotEnv } from './page_kit';
+import {
+  buildAndroidIntentUrl, escapeAttribute, escapeHtml, FOLDER_INVITE_CODE, NOT_OPENED_SCRIPT, playStoreLink, screenshotCard,
+  type ScreenshotEnv,
+} from './page_kit';
 
 export interface CatalogEnv extends ScreenshotEnv {
   PLAY_STORE_URL: string;
@@ -88,7 +91,11 @@ const USERNAME = /^[A-Za-z0-9._-]{1,40}$/;
 const SLUG = /^[a-z0-9-]{1,40}$/;
 const PAGE_PARAM = /^[1-9]\d{0,3}$/;
 const RELATED_COUNT = 12;
+// parseEconomy in functions/src/economy.ts ignores a larger award and pays its default.
+const MAX_AWARD = 1000;
 const FIRESTORE_TIMEOUT_MS = 4000;
+// A shared link has a card to show without Firestore, so it waits less than a page that has nothing else.
+const LINK_TIMEOUT_MS = 2000;
 const PREVIEW_TIMEOUT_MS = 15000;
 // A page stays fresh for 10 minutes, then serves stale for up to a day while one request refreshes it in the
 // background. A takedown therefore reaches each edge location within about 10 minutes plus one request.
@@ -141,9 +148,10 @@ const activeOgRenders = new Map<string, Promise<Response>>();
 /**
  * The catalogue's response, or null when the path is not a catalogue page. `landing` is the old generic app landing:
  * wall and folder links still work through it while Firestore is unreachable, and /folders before the first list.
+ * A folder invite always uses it, because the folder page cannot join anyone and a private folder has no page.
  */
 export async function handleCatalogRequest(
-  request: Request, url: URL, env: CatalogEnv, ctx: ExecutionContext, landing: () => Response,
+  request: Request, url: URL, env: CatalogEnv, ctx: ExecutionContext, landing: (target: URL) => Promise<Response>,
   limitDownload: DownloadLimiter = async () => false,
   limitOgRender: DownloadLimiter = async () => false,
 ): Promise<Response | null> {
@@ -152,12 +160,18 @@ export async function handleCatalogRequest(
   if (route == null) return null;
   if (route.kind === 'redirect') return Response.redirect(route.location, 301);
   if (route.kind === 'style') return renderStyle(route.hash, request);
+  const invite = url.searchParams.get('invite') ?? '';
+  if (route.kind === 'folder' && FOLDER_INVITE_CODE.test(invite)) {
+    return withMethod(request, await landing(new URL(`${SITE}/folder/${route.id}?invite=${invite}`)));
+  }
   if (request.method === 'HEAD' && ['download', 'preview', 'desktop-image'].includes(route.kind)) {
     return new Response(null, { status: 405, headers: { 'cache-control': 'no-store', allow: 'GET' } });
   }
   // Downloads never touch the page cache: every one checks the Referer, the rate limit and the wall's current state.
   if (route.kind === 'download') return withMethod(request, await handleDownload(request, url, route, env, ctx, limitDownload));
   const acceptWebp = route.kind === 'preview' && wantsWebpPreview(request);
+  // The path alone: the landing sends a page with a query it does not know, such as view or fbclid, to the store.
+  const pathLanding = () => landing(new URL(`${SITE}${url.pathname}`));
   const key = cacheKeyOf(route, acceptWebp);
   try {
     if (route.kind === 'desktop-image') return await renderDesktopImage(route.id, route.version, env);
@@ -180,10 +194,12 @@ export async function handleCatalogRequest(
       : render(route, request, env, limitOgRender, acceptWebp));
     return withMethod(request, response);
   } catch (error) {
-    if (error instanceof NoDiscoverList) return withMethod(request, landing());
+    if (error instanceof NoDiscoverList) return withMethod(request, await pathLanding());
     if (!(error instanceof FirestoreUnavailable)) throw error;
     console.warn('[catalog] firestore_unavailable', { route: route.kind, error: `${error.message}` });
-    if (route.kind === 'wall' || route.kind === 'folder' || route.kind === 'folders') return withMethod(request, landing());
+    if (route.kind === 'wall' || route.kind === 'folder' || route.kind === 'folders') {
+      return withMethod(request, await pathLanding());
+    }
     return withMethod(request, unavailable());
   }
 }
@@ -418,16 +434,36 @@ async function render(
   }
 }
 
-// Firestore REST, read with no credentials: the rules make only the two catalogue collections public.
+/** True when /wallpaper/<id> shows the wall with its downloads. Throws when Firestore or the document is bad. */
+export async function hasLiveWallPage(id: string, env: CatalogEnv): Promise<boolean> {
+  const stored = await readDoc<unknown>(env, `webWalls/${id}`, LINK_TIMEOUT_MS);
+  return stored != null && parseWall(stored, env).state === 'live';
+}
 
-async function readDoc<T>(env: CatalogEnv, path: string): Promise<T | null> {
+/** The creator page of a username, or null without one. Throws when Firestore or the document is bad. */
+export async function creatorPagePath(username: string, env: CatalogEnv): Promise<string | null> {
+  if (!USERNAME.test(username)) return null;
+  const stored = await readDoc<unknown>(env, `webPages/creator~${username.toLowerCase()}~1`, LINK_TIMEOUT_MS);
+  return stored != null && parseListPage(stored, env).creator != null ? `/creator/${username.toLowerCase()}` : null;
+}
+
+/** The coins an invite pays each person, or null when the config does not name an amount the server would pay. */
+export async function referralCoins(env: CatalogEnv): Promise<number | null> {
+  const config = await readDoc<{ award?: { referral?: unknown } }>(env, 'economyConfig/current', LINK_TIMEOUT_MS);
+  const coins = config?.award?.referral;
+  return Number.isInteger(coins) && (coins as number) > 0 && (coins as number) <= MAX_AWARD ? coins as number : null;
+}
+
+// Firestore REST, read with no credentials: the rules let anyone read webWalls, webPages and economyConfig.
+
+async function readDoc<T>(env: CatalogEnv, path: string, timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new FirestoreUnavailable('no project id');
   const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
   const url = `${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
     + path.split('/').map(encodeURIComponent).join('/');
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(FIRESTORE_TIMEOUT_MS) });
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
     throw new FirestoreUnavailable(`${error}`);
   }
@@ -1387,14 +1423,15 @@ function documentHtml(input: PageInput): string {
   <a class="skip" href="#content">Skip to content</a>
   <header class="site-head">
     <a class="brand" href="/"><img src="${LOGO_URL}" width="28" height="28" alt="">Prism</a>
-    <nav aria-label="Main"><a href="/wallpapers">Wallpapers</a><a href="/desktop-wallpapers">Desktop</a><a class="get" href="/#download">Get the app</a></nav>
+    <nav aria-label="Main"><a href="/wallpapers">Wallpapers</a><a class="desktop" href="/desktop-wallpapers">Desktop</a><a class="get" href="/download">Get the app</a></nav>
   </header>
   <div id="content">${input.body}</div>
   <footer class="site-foot">
     <p>Prism is a wallpaper app for Android and iPhone, made by Hash Studios.</p>
-    <nav aria-label="Footer"><a href="/wallpapers">Wallpapers</a><a href="/wallpapers/popular">Popular</a><a href="/matching-sets">Matching sets</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    <nav aria-label="Footer"><a href="/wallpapers">Wallpapers</a><a href="/wallpapers/popular">Popular</a><a href="/desktop-wallpapers">Desktop</a><a href="/matching-sets">Matching sets</a><a href="/download">Get the app</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
   </footer>
-  <script>${OPEN_APP_SCRIPT}</script>${input.script ? `\n  <script>${input.script}</script>` : ''}
+  <script>${OPEN_APP_SCRIPT}</script>
+  <script>${NOT_OPENED_SCRIPT}</script>${input.script ? `\n  <script>${input.script}</script>` : ''}
 </body>
 </html>`;
 }
@@ -1410,16 +1447,18 @@ const OPEN_APP_SCRIPT = `if(/android/i.test(navigator.userAgent))document.queryS
   + `u.host=u.host.indexOf('www.')===0?u.host.slice(4):'www.'+u.host;a.href=u.href}})`;
 
 function actionsHtml(appUrl: string, label: string, env: CatalogEnv): string {
+  const playUrl = playStoreLink(appUrl, env.PLAY_STORE_URL);
   return `<div class="actions">
-      <a class="btn primary" href="${escapeAttribute(appUrl)}" data-android="${escapeAttribute(buildAndroidIntentUrl(appUrl, env.PLAY_STORE_URL))}">${escapeHtml(label)}</a>
-      ${storeButtonsHtml(env)}
+      <p class="open-note" data-open-note role="status"></p>
+      <a class="btn primary" data-open referrerpolicy="origin" href="${escapeAttribute(appUrl)}" data-android="${escapeAttribute(buildAndroidIntentUrl(appUrl, playUrl))}">${escapeHtml(label)}</a>
+      ${storeButtonsHtml(env, playUrl)}
     </div>`;
 }
 
-function storeButtonsHtml(env: CatalogEnv): string {
+function storeButtonsHtml(env: CatalogEnv, playUrl = env.PLAY_STORE_URL): string {
   return `<div class="stores">
-        <a class="btn store" href="${escapeAttribute(env.PLAY_STORE_URL)}">${PLAY_ICON}<span><small>Get it on</small>Google Play</span></a>
-        <a class="btn store" href="${escapeAttribute(env.APP_STORE_URL)}">${APPLE_ICON}<span><small>Download on the</small>App Store</span></a>
+        <a class="btn store" data-store="android" href="${escapeAttribute(playUrl)}">${PLAY_ICON}<span><small>Get it on</small>Google Play</span></a>
+        <a class="btn store" data-store="ios" href="${escapeAttribute(env.APP_STORE_URL)}">${APPLE_ICON}<span><small>Download on the</small>App Store</span></a>
       </div>`;
 }
 
@@ -1541,10 +1580,11 @@ h2{font-size:1.25rem;font-weight:700}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.1rem;text-decoration:none}
 .brand img{border-radius:8px}
 .site-head nav{display:flex;gap:4px;align-items:center}
-.site-head nav a{text-decoration:none;color:var(--muted);font-weight:600;font-size:.92rem;padding:10px 12px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+.site-head nav a{text-decoration:none;color:var(--muted);font-weight:600;font-size:.92rem;padding:10px 12px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
 .site-head nav a:hover{color:var(--text);background:rgba(255,255,255,.06)}
 .site-head nav a.get{color:var(--text);background:rgba(255,255,255,.08)}
-@media (max-width:520px){.site-head nav a.get{display:none}}
+@media (max-width:520px){.site-head{gap:8px}.site-head nav a.desktop{display:none}.site-head nav a{padding:10px}}
+@media (max-width:360px){.brand{font-size:0;gap:0}}
 #content{max-width:1200px;margin:0 auto;padding:0 var(--gutter) 48px}
 .lead{color:var(--muted);margin:12px 0 0;max-width:62ch}
 .byline{color:var(--muted);margin:8px 0 0;font-weight:600}
@@ -1559,8 +1599,12 @@ h2{font-size:1.25rem;font-weight:700}
 .btn.store{background:rgba(255,255,255,.06);border:1px solid var(--line);color:#fff;padding:8px 14px;gap:8px;line-height:1.1;text-align:start;white-space:nowrap}
 .btn.store:hover{background:rgba(255,255,255,.12)}
 .btn.store small{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
+.btn.store.primary{background:var(--accent);border-color:transparent;color:#16070c}
+.btn.store.primary small{color:inherit}
+.actions .btn:not(.primary):not(.store){background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .actions{display:flex;flex-direction:column;gap:12px;margin-top:24px}
 .actions .btn.primary{align-self:stretch}
+.open-note{margin:0;font-weight:600}.open-note:empty{margin-bottom:-12px}
 .stores{display:flex;flex-wrap:wrap;gap:12px}
 .stores .btn{flex:1 1 150px}
 @media (min-width:600px){.actions .btn.primary{align-self:flex-start;min-width:220px}.stores .btn{flex:0 0 auto}}
@@ -1683,7 +1727,7 @@ h2{font-size:1.25rem;font-weight:700}
 .missing .btn{margin-top:24px}
 .site-foot{max-width:1200px;margin:0 auto;padding:32px var(--gutter) max(32px,env(safe-area-inset-bottom));border-top:1px solid var(--line);color:var(--muted);font-size:.9rem;display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between}
 .site-foot p{margin:0}
-.site-foot nav{display:flex;gap:20px}
+.site-foot nav{display:flex;flex-wrap:wrap;gap:12px 20px}
 .site-foot a{text-decoration:none}.site-foot a:hover{color:var(--text)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
