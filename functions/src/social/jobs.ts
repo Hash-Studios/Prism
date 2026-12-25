@@ -767,7 +767,7 @@ export const socialTelegramWebhook = onRequest({region: REGION, invoker: "public
   res.sendStatus(200);
 });
 
-export const socialPublish = onSchedule({schedule: "every 5 minutes", region: REGION, memory: "512MiB",
+export const socialPublish = onSchedule({schedule: "every 5 minutes", region: REGION, memory: "512MiB", cpu: "gcf_gen1",
   timeoutSeconds: 300, secrets: [...xSecrets, ...socialTelegramSecrets, ...r2Secrets]}, async () => {
   await withLease("publish", 6 * 60_000, async () => publishDue(await liveDeps(true, true)));
 });

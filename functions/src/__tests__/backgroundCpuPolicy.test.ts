@@ -5,9 +5,9 @@ import {RESET_VALUE} from "firebase-functions/v2/options";
 import {processCreatorStatsDailyQueueScheduled} from "../creatorStatsDaily";
 import * as functions from "../index";
 
-test("creator stats queue keeps its full-CPU, one-minute schedule and at least one instance", () => {
+test("creator stats queue keeps its full-CPU, five-minute schedule and at least one instance", () => {
   const endpoint = processCreatorStatsDailyQueueScheduled.__endpoint;
-  assert.equal(endpoint.scheduleTrigger?.schedule, "every 1 minutes");
+  assert.equal(endpoint.scheduleTrigger?.schedule, "every 5 minutes");
   assert.equal(endpoint.timeoutSeconds, 540);
   assert.equal(endpoint.scheduleTrigger?.retryConfig?.retryCount, 0);
   assert.ok(endpoint.cpu == null || Object.is(endpoint.cpu, RESET_VALUE) ||
