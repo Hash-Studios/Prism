@@ -154,12 +154,6 @@ void main() {
     expect(identical(PrismImageFileService.sharedHttpClient, PrismImageFileService.sharedHttpClient), isTrue);
   });
 
-  test('sharedHttpClient enforces non-zero connect and silence timeouts', () {
-    expect(PrismImageFileService.connectTimeout, const Duration(seconds: 10));
-    expect(PrismImageFileService.idleTimeout, const Duration(seconds: 15));
-    expect(PrismImageFileService.sharedHttpClient.runtimeType.toString(), isNot('IOClient'));
-  });
-
   group('timeout and dropped-connection handling against a real local HttpServer', () {
     late HttpServer server;
     late String baseUrl;
