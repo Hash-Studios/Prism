@@ -480,7 +480,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         unawaited(CoinsService.instance.maybeAwardProfileCompletion());
       }
       if (mounted) {
-        Navigator.pop(context);
+        // The panel stays mounted while it animates out, or under a newer screen. A pop would then close another screen.
+        if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
         toasts.success(l10n.coreProfileUpdated);
       }
     } catch (e) {

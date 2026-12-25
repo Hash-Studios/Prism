@@ -406,6 +406,26 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('a save that ends while the editor animates out does not close the screen below', (tester) async {
+      final Completer<Object?> pending = Completer<Object?>();
+      claimResponse = (_) => pending.future;
+      await pumpPanel(tester);
+      await tester.enterText(usernameField(), 'claimed_name');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Edit profile'), findsOneWidget, reason: 'The exit animation still runs.');
+      pending.complete(<String, Object?>{'username': 'claimed_name'});
+      await tester.pumpAndSettle();
+      expect(app_state.prismUser.username, 'claimed_name');
+      expect(find.text('open'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('a claim completed after account switch cannot mutate the new session', (tester) async {
       final Completer<Object?> pending = Completer<Object?>();
       claimResponse = (_) => pending.future;
