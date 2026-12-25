@@ -602,6 +602,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
       if (!allowClearing && _clearingSnapshotOwners.contains(owner)) return;
       try {
         await action();
+      } on DurableJsonRecordTooLargeException {
+        // The store has room, so the other saved profiles stay.
+        rethrow;
       } on DurableJsonStoreLimitException {
         // A full store refuses every new profile. These are copies of server data, so start again.
         await _profileSnapshots.clear();
@@ -738,12 +741,14 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
           await _profileSnapshots.write(
             snapshotKey,
             PublicProfileSnapshotCodec.encodeWalls(
-              uniqueRows.entries.map(
-                (entry) => entry.value.doc.id.isEmpty
-                    ? (doc: entry.value.doc.copyWith(id: entry.key), documentId: entry.value.documentId)
-                    : entry.value,
-              ),
-              hasMore: rows.length == _wallPageSize,
+              uniqueRows.entries
+                  .take(_maxSavedWalls)
+                  .map(
+                    (entry) => entry.value.doc.id.isEmpty
+                        ? (doc: entry.value.doc.copyWith(id: entry.key), documentId: entry.value.documentId)
+                        : entry.value,
+                  ),
+              hasMore: rows.length == _wallPageSize || uniqueRows.length > _maxSavedWalls,
             ),
           );
         }).catchError((Object error, StackTrace stackTrace) {

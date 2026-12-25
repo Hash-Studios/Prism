@@ -1369,6 +1369,40 @@ void main() {
       expect(restored.data!.hasMore, isTrue);
     });
 
+    test('a page that crosses 120 walls is cut at 120 and still has more', () async {
+      for (int page = 0; page < 11; page++) {
+        client.onQuery = (_) => wallRows(
+          'p$page',
+          count: switch (page) {
+            0 => 11,
+            10 => 3,
+            _ => 12,
+          },
+        );
+        await repo.fetchWalls(userId: 'creator-uid', refresh: page == 0);
+      }
+      await repo.flushPendingSnapshotWrites();
+
+      final offline = PublicProfileRepositoryImpl(_WatchingClient()..queryError = StateError('offline'), blocks);
+      final restored = await offline.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(restored.data!.items, hasLength(120));
+      expect(restored.data!.items.last.id, 'p10-0');
+      expect(restored.data!.hasMore, isTrue);
+    });
+
+    test('a list that is too large to save does not clear the other saved profiles', () async {
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      await snapshots.write('other', const <String, Object?>{'kept': true});
+      client.onQuery = (_) => <FakeDocRow>[
+        (id: 'big', data: <String, dynamic>{'id': 'big', 'desc': 'x' * DurableJsonStore.maxRecordBytes}),
+      ];
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      expect(await snapshots.read('other'), isNotNull);
+      expect(await snapshots.read('v2::__guest::walls:creator-uid'), isNull);
+    });
+
     test('a full store starts again, so new creators are saved', () async {
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       await snapshots.writeBatch(<String, Map<String, Object?>>{

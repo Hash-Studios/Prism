@@ -324,6 +324,33 @@ void main() {
     expect(anyCollectionWalls.single['id'], 'old');
   });
 
+  for (final bool reopened in <bool>[true, false]) {
+    test(
+      'a late answer is ${reopened ? 'dropped after a newer load of' : 'saved after leaving'} the collection',
+      () async {
+        firestore.onQuery = (_) => <FakeDocRow>[(id: 'saved', data: _wall('saved'))];
+        await getCollectionWithName('a');
+        final slow = _SlowFirestoreClient();
+        await getIt.unregister<FirestoreClient>();
+        getIt.registerSingleton<FirestoreClient>(slow);
+        await getCollectionWithName('a');
+
+        await getIt.unregister<FirestoreClient>();
+        getIt.registerSingleton<FirestoreClient>(firestore);
+        firestore.onQuery = (_) => <FakeDocRow>[(id: 'newer', data: _wall('newer'))];
+        await getCollectionWithName(reopened ? 'a' : 'b');
+        slow.gate.complete(<FakeDocRow>[(id: 'late', data: _wall('late'))]);
+        await pumpEventQueue();
+
+        final saved = OfflineSnapshotCodec.decodeCollectionWalls(
+          await getIt<FeedCacheLocalDataSource>().read(source: 'collections', scope: 'walls.a'),
+        )!;
+        expect(saved.items.single['id'], reopened ? 'newer' : 'late');
+        expect(saved.lastDocId, reopened ? 'newer' : 'late');
+      },
+    );
+  }
+
   group('refreshCollectionWithName', () {
     Future<void> openCollection() async {
       firestore.onQuery = (_) => <FakeDocRow>[(id: 'd1', data: _wall('one'))];

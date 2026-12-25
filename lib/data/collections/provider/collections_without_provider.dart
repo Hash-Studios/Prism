@@ -23,6 +23,9 @@ String? _currentCollectionName;
 int _indexGeneration = 0;
 int _collectionGeneration = 0;
 int? _activeCollectionLoadGeneration;
+
+/// The newest first-page load of each collection. An older one must not save over it.
+final Map<String, int> _newestLoadByCollection = <String, int>{};
 bool _hasCollectionSnapshot = false;
 FeedCacheLocalDataSource? _fallbackCache;
 
@@ -150,6 +153,7 @@ Future<void> _loadCollectionPage({
 }) async {
   final List<Map<String, dynamic>> previousItems = List<Map<String, dynamic>>.of(anyCollectionWalls);
   final bool hasSnapshot = _hasCollectionSnapshot || previousItems.isNotEmpty;
+  if (replace) _newestLoadByCollection[name] = generation;
   final Future<List<({String docId, Map<String, dynamic> data})>> request = firestoreClient
       .query<({String docId, Map<String, dynamic> data})>(
         FirestoreQuerySpec(
@@ -171,7 +175,7 @@ Future<void> _loadCollectionPage({
     rows = hasSnapshot ? await request.timeout(_offlineQueryTimeout) : await request;
   } on TimeoutException {
     // The late answer is saved for the next open, so a slow network does not keep the old walls for good.
-    if (replace) request.then((late) => _saveLateCollectionPage(name, late)).ignore();
+    if (replace) request.then((late) => _saveLateCollectionPage(name, generation, late)).ignore();
     if (generation != _collectionGeneration || replace) return;
     rethrow;
   } catch (_) {
@@ -203,9 +207,14 @@ Future<void> _loadCollectionPage({
   }
 }
 
-Future<void> _saveLateCollectionPage(String name, List<({String docId, Map<String, dynamic> data})> rows) async {
+Future<void> _saveLateCollectionPage(
+  String name,
+  int generation,
+  List<({String docId, Map<String, dynamic> data})> rows,
+) async {
   final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
-  if (page.blocked is! KnownBlockedCreators) return;
+  // Another collection may be open by now. Only a newer load of this one makes the answer old.
+  if (page.blocked is! KnownBlockedCreators || _newestLoadByCollection[name] != generation) return;
   await _writeCollectionWalls(
     name,
     items: page.walls,
