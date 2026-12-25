@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/daily_chest.dart';
 import 'package:Prism/features/daily_flow/biz/daily_moment_cubit.dart';
 import 'package:Prism/features/daily_flow/domain/daily_moment_repository.dart';
@@ -16,7 +17,7 @@ void main() {
     expect(cubit.state.step, DailyMomentStep.streak);
     expect(cubit.state.receipt?.totalReward, 7);
     expect(repository.pendingReceipt, isNull);
-    expect(repository.calls, isEmpty);
+    expect(repository.calls, <String>['refresh']);
     await cubit.primary();
     expect(cubit.state.step, DailyMomentStep.chest);
     expect(cubit.state.chestCost, 20);
@@ -111,7 +112,7 @@ void main() {
     expect(cubit.state.unavailable, isTrue);
     repository.accountId = 'account';
     await cubit.primary();
-    expect(repository.calls, isEmpty);
+    expect(repository.calls, <String>['refresh']);
   });
 
   test('a manual moment with no pending receipt checks the daily streak first', () async {
@@ -236,4 +237,232 @@ void main() {
       expect(cubit2.state.needsCoins, isFalse);
     },
   );
+
+  group('streak chest prefetch', () {
+    StreakClaimResult brokenClaim(int previous) => StreakClaimResult.fromPayload(<String, dynamic>{
+      'claimed': true,
+      'totalReward': 3,
+      'streakCount': 1,
+      'previousStreakCount': previous,
+      'streakBroken': true,
+    });
+
+    test('a pending receipt starts one refresh and Continue makes no second one', () async {
+      final repository = FakeDailyMomentRepository()..pendingRefresh = Completer<void>();
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      expect(cubit.state.step, DailyMomentStep.streak);
+      expect(cubit.state.error, isFalse);
+      expect(repository.calls, <String>['refresh']);
+
+      repository.pendingRefresh!.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.dayChanged, isFalse);
+
+      await cubit.primary();
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(cubit.state.chestCost, 20);
+      expect(repository.calls, <String>['refresh']);
+    });
+
+    test('an in-sheet claim refreshes only after the claim ends and balance never goes down', () async {
+      final claimGate = Completer<StreakClaimResult?>();
+      final repository = _ClaimGateRepository(claimGate)
+        ..pendingReceipt = null
+        ..balance = 100;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      final Future<void> starting = cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.calls, <String>['streak']);
+      expect(cubit.state.busy, isTrue);
+
+      final receipt = StreakClaimResult.fromPayload(<String, dynamic>{
+        'claimed': true,
+        'totalReward': 7,
+        'streakCount': 3,
+      });
+      repository.balance = 107;
+      claimGate.complete(receipt);
+      await starting;
+
+      expect(cubit.state.step, DailyMomentStep.streak);
+      expect(cubit.state.receipt?.totalReward, 7);
+      expect(cubit.state.balance, 107);
+      expect(repository.calls, <String>['streak', 'refresh']);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.balance, 107);
+      await cubit.primary();
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(cubit.state.balance, 107);
+      expect(repository.calls, <String>['streak', 'refresh']);
+    });
+
+    test('Continue during an in-flight prefetch waits for that single call', () async {
+      final gate = Completer<void>();
+      final repository = FakeDailyMomentRepository()..pendingRefresh = gate;
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      expect(repository.calls, <String>['refresh']);
+
+      final Future<void> continuing = cubit.primary();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(cubit.state.busy, isTrue);
+      expect(repository.calls, <String>['refresh']);
+
+      gate.complete();
+      await continuing;
+      expect(cubit.state.busy, isFalse);
+      expect(cubit.state.chestCost, 20);
+      expect(repository.calls, <String>['refresh']);
+    });
+
+    test('a failed prefetch shows no error on the streak step and Continue retries', () async {
+      final repository = _FailFirstRefreshRepository();
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.step, DailyMomentStep.streak);
+      expect(cubit.state.error, isFalse);
+      expect(cubit.state.hasReceipt, isTrue);
+      expect(repository.calls, <String>['refresh']);
+
+      await cubit.primary();
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(cubit.state.error, isFalse);
+      expect(cubit.state.chestCost, 20);
+      expect(repository.calls, <String>['refresh', 'refresh']);
+    });
+
+    test('a UTC day change after or during prefetch forces a new refresh', () async {
+      final repository = FakeDailyMomentRepository()..clock = DateTime.utc(2026, 10, 29, 23, 59);
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.calls, <String>['refresh']);
+
+      repository
+        ..clock = DateTime.utc(2026, 10, 30)
+        ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 30);
+      await cubit.primary();
+      expect(repository.calls, <String>['refresh', 'refresh']);
+      expect(cubit.state.chestCost, 0);
+
+      final gate = Completer<void>();
+      final repo2 = FakeDailyMomentRepository()
+        ..clock = DateTime.utc(2026, 10, 29, 23, 59)
+        ..pendingRefresh = gate;
+      final cubit2 = DailyMomentCubit(repo2);
+      addTearDown(cubit2.close);
+
+      await cubit2.start();
+      expect(repo2.calls, <String>['refresh']);
+      repo2
+        ..clock = DateTime.utc(2026, 10, 30)
+        ..chest = const DailyChestStatus(opened: false, questsLeft: 0, price: 30);
+      final Future<void> continuing = cubit2.primary();
+      await Future<void>.delayed(Duration.zero);
+      expect(repo2.calls, <String>['refresh']);
+      gate.complete();
+      await continuing;
+      expect(repo2.calls, <String>['refresh', 'refresh']);
+      expect(cubit2.state.chestCost, 0);
+    });
+
+    test('closing or switching account during prefetch drops the result', () async {
+      final closeGate = Completer<void>();
+      final closeRepo = FakeDailyMomentRepository()..pendingRefresh = closeGate;
+      final closeCubit = DailyMomentCubit(closeRepo);
+      addTearDown(closeCubit.close);
+
+      await closeCubit.start();
+      expect(closeRepo.calls, <String>['refresh']);
+      closeCubit.stop();
+      closeGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(closeCubit.dayChanged, isTrue);
+
+      final switchGate = Completer<void>();
+      final switchRepo = FakeDailyMomentRepository()..pendingRefresh = switchGate;
+      final switchCubit = DailyMomentCubit(switchRepo);
+      addTearDown(switchCubit.close);
+
+      await switchCubit.start();
+      expect(switchRepo.calls, <String>['refresh']);
+      switchRepo.accountId = 'other';
+      await Future<void>.delayed(Duration.zero);
+      switchGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(switchCubit.dayChanged, isTrue);
+      expect(switchCubit.state.unavailable, isTrue);
+      expect(switchCubit.state.hasReceipt, isFalse);
+
+      final disposedGate = Completer<void>();
+      final disposedRepo = FakeDailyMomentRepository()..pendingRefresh = disposedGate;
+      final disposedCubit = DailyMomentCubit(disposedRepo);
+      await disposedCubit.start();
+      await disposedCubit.close();
+      disposedGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(disposedCubit.dayChanged, isTrue);
+    });
+
+    test('a rescue offer skips prefetch and loads on Continue', () async {
+      final repository = FakeDailyMomentRepository()..pendingReceipt = brokenClaim(7);
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.step, DailyMomentStep.streak);
+      expect(repository.calls, isEmpty);
+
+      await cubit.primary();
+      expect(cubit.state.step, DailyMomentStep.chest);
+      expect(repository.calls, <String>['refresh']);
+    });
+
+    test('a short broken streak without a rescue offer still prefetches', () async {
+      final repository = FakeDailyMomentRepository()..pendingReceipt = brokenClaim(6);
+      final cubit = DailyMomentCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.calls, <String>['refresh']);
+    });
+  });
+}
+
+class _ClaimGateRepository extends FakeDailyMomentRepository {
+  _ClaimGateRepository(this._claimGate);
+  final Completer<StreakClaimResult?> _claimGate;
+
+  @override
+  Future<StreakClaimResult?> claimStreak() {
+    calls.add('streak');
+    return _claimGate.future;
+  }
+}
+
+class _FailFirstRefreshRepository extends FakeDailyMomentRepository {
+  int _attempts = 0;
+
+  @override
+  Future<void> refresh() async {
+    calls.add('refresh');
+    _attempts++;
+    if (_attempts == 1) throw StateError('offline');
+  }
 }
