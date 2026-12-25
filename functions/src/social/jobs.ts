@@ -280,13 +280,13 @@ const istTime = (at: number) => new Intl.DateTimeFormat("en-GB", {timeZone: "Asi
   hourCycle: "h23"}).format(at);
 
 /** A dry-run preview has no Skip button, so it must not count as the preview of a post that then goes out live. */
-const previewField = (deps: SocialDeps, post: admin.firestore.DocumentData) =>
-  deps.config.dryRun && !requiresApproval(post) ? "dryPreviewSentAt" : "previewSentAt";
+const previewField = (dryRun: boolean, post: admin.firestore.DocumentData) =>
+  dryRun && !requiresApproval(post) ? "dryPreviewSentAt" : "previewSentAt";
 
 async function preview(deps: SocialDeps, ref: admin.firestore.DocumentReference,
   post: admin.firestore.DocumentData, bytes?: Buffer[]): Promise<void> {
   if (!deps.telegram) return;
-  const done = previewField(deps, post);
+  const done = previewField(deps.config.dryRun, post);
   const mark = (field: string) => transition(ref, (current) => current.contentHash === post.contentHash,
     {[field]: admin.firestore.FieldValue.serverTimestamp()});
   try {
@@ -402,11 +402,17 @@ async function alert(deps: SocialDeps, postId: string, hash: string, text: strin
   }
 }
 
+const needsUncertainAlert = (post: admin.firestore.DocumentData, hasTelegram: boolean, reply = false) => {
+  if (!hasTelegram) return false;
+  const hash = uncertaintyHash(str(post.contentHash), str(reply ? post.replyAttemptId : post.attemptId), reply);
+  return post[reply ? "replyAlertHash" : "alertHash"] !== hash;
+};
+
 async function notifyUncertain(deps: SocialDeps, ref: admin.firestore.DocumentReference,
   post: admin.firestore.DocumentData, reply = false): Promise<void> {
+  if (!needsUncertainAlert(post, deps.telegram !== null, reply)) return;
   const hash = uncertaintyHash(str(post.contentHash), str(reply ? post.replyAttemptId : post.attemptId), reply);
   const field = reply ? "replyAlertHash" : "alertHash";
-  if (post[field] === hash) return;
   if (await alert(deps, ref.id, hash,
     `${ref.id}: ${reply ? "the link reply" : "the post"} may or may not be on X. Check @PrismWallpapers, then choose.`)) {
     await ref.update({[field]: hash});
@@ -580,30 +586,77 @@ async function reconcileReply(deps: SocialDeps, x: XClient, ref: admin.firestore
 
 const ms = (value: unknown) => (value as admin.firestore.Timestamp | undefined)?.toMillis?.() ?? 0;
 
+type PublishCheck = {now: number; config: SocialConfig; hasTelegram: boolean; hasX: boolean};
+const publishCheck = (deps: SocialDeps): PublishCheck =>
+  ({now: deps.now.getTime(), config: deps.config, hasTelegram: deps.telegram !== null, hasX: deps.x !== null});
+
+const needsPreview = (post: admin.firestore.DocumentData, {now, config, hasTelegram}: PublishCheck) => {
+  const due = ms(post.scheduledAt);
+  return !post[previewField(config.dryRun, post)] && hasTelegram && now <= due + EXPIRE_AFTER_MS &&
+    (post.status === "pending_approval" || (post.status === "approved" &&
+      (config.dryRun || (now >= due - PREVIEW_LEAD_MS && now < due && config.slots[post.slot as Slot]))));
+};
+const isExpired = (post: admin.firestore.DocumentData, now: number) =>
+  ["pending_approval", "approved"].includes(post.status) && now > ms(post.scheduledAt) + EXPIRE_AFTER_MS;
+const isPostDue = (post: admin.firestore.DocumentData, {now, config}: PublishCheck) =>
+  post.status === "approved" && now >= ms(post.scheduledAt) && Boolean(config.slots[post.slot as Slot]);
+const isMainUncertain = (post: admin.firestore.DocumentData, {hasTelegram}: PublishCheck) =>
+  post.status === "uncertain" && needsUncertainAlert(post, hasTelegram);
+const isReplyUncertain = (post: admin.firestore.DocumentData, {hasTelegram}: PublishCheck) =>
+  post.status === "posted" && post.replyStatus === "uncertain" && needsUncertainAlert(post, hasTelegram, true);
+const isStalePosting = (post: admin.firestore.DocumentData, {now, hasX}: PublishCheck) =>
+  post.status === "posting" && hasX && now - ms(post.attemptAt) > STALE_POSTING_MS;
+const isReplyDue = (post: admin.firestore.DocumentData, {config, hasX}: PublishCheck) =>
+  post.status === "posted" && !config.dryRun && hasX && post.replyStatus === undefined && Boolean(str(post.replyText));
+const isStaleReply = (post: admin.firestore.DocumentData, {now, config, hasX}: PublishCheck) =>
+  post.status === "posted" && !config.dryRun && hasX && post.replyStatus === "posting" &&
+  now - ms(post.replyDispatchedAt) > STALE_POSTING_MS;
+const hasPublishAction = (post: admin.firestore.DocumentData, check: PublishCheck) =>
+  needsPreview(post, check) || isExpired(post, check.now) || isPostDue(post, check) ||
+  isMainUncertain(post, check) || isReplyUncertain(post, check) ||
+  isStalePosting(post, check) || isReplyDue(post, check) || isStaleReply(post, check);
+
+// Open work in any state, plus recent posts that may still need their reply. Old posted docs are never read again.
+const readPublishQueue = (now: number) => Promise.all([
+  db.collection(SOCIAL_POSTS).where("status", "in", ["pending_approval", "approved", "posting", "uncertain"]).get(),
+  db.collection(SOCIAL_POSTS).where("postedAt", ">=", admin.firestore.Timestamp.fromMillis(now - REPLY_WINDOW_MS)).get(),
+]);
+
+/**
+ * Cheap read-only pre-check so idle runs skip the lease writes. It builds the same deps as a real run, so a broken
+ * storage setup still fails every run and not only the first one with a post to send.
+ */
+async function hasWorkToPublish(): Promise<boolean> {
+  const [deps, [open, recent], waiting] = await Promise.all([
+    liveDeps(true, true),
+    readPublishQueue(Date.now()),
+    db.collection(SOCIAL_POSTS).where("ownerAlert", ">", "").limit(1).get(),
+  ]);
+  if (!deps.config.enabled) return false;
+  if (!waiting.empty) return true;
+  const check = publishCheck(deps);
+  const docs = [...open.docs, ...recent.docs.filter((doc) => doc.data().status === "posted")];
+  return docs.some((doc) => hasPublishAction(doc.data(), check));
+}
+
 /** One publish pass, including unfinished work from earlier days. */
 export async function publishDue(deps: SocialDeps): Promise<void> {
   if (!deps.config.enabled) return;
   const now = deps.now.getTime();
   const deadline = Date.now() + 210_000;
-  // Open work in any state, plus recent posts that may still need their reply. Old posted docs are never read again.
-  const [open, recent] = await Promise.all([
-    db.collection(SOCIAL_POSTS).where("status", "in", ["pending_approval", "approved", "posting", "uncertain"]).get(),
-    db.collection(SOCIAL_POSTS).where("postedAt", ">=", admin.firestore.Timestamp.fromMillis(now - REPLY_WINDOW_MS)).get(),
-  ]);
+  const check = publishCheck(deps);
+  const [open, recent] = await readPublishQueue(now);
   const posts = {docs: [...open.docs, ...recent.docs.filter((doc) => doc.data().status === "posted")]};
   let sentMain = false;
   for (const doc of posts.docs.sort((a, b) => ms(a.data().scheduledAt) - ms(b.data().scheduledAt))) {
     if (Date.now() >= deadline) break;
     const post = doc.data();
-    const due = ms(post.scheduledAt);
     try {
-      if (!post[previewField(deps, post)] && deps.telegram && now <= due + EXPIRE_AFTER_MS &&
-          (post.status === "pending_approval" || (post.status === "approved" &&
-            (deps.config.dryRun || (now >= due - PREVIEW_LEAD_MS && now < due && deps.config.slots[post.slot as Slot]))))) {
+      if (needsPreview(post, check)) {
         const sent = await withinBudget(deadline, () => preview(deps, doc.ref, post));
         if (!sent.done) break;
       }
-      if (["pending_approval", "approved"].includes(post.status) && now > due + EXPIRE_AFTER_MS) {
+      if (isExpired(post, now)) {
         const expired = {status: "skipped", error: "expired"};
         const same = (p: admin.firestore.DocumentData) => p.status === post.status;
         if (deps.config.slots[post.slot as Slot]) {
@@ -612,7 +665,7 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
         } else {
           await transition(doc.ref, same, expired);
         }
-      } else if (post.status === "approved" && now >= due && !sentMain && deps.config.slots[post.slot as Slot]) {
+      } else if (isPostDue(post, check) && !sentMain) {
         const blockedTags = new Set(deps.config.blockedTags.map((tag) => tag.toLowerCase()));
         if ((post.source?.ids ?? []).some((id: string) => deps.config.blockedIds.includes(id)) ||
             (post.source?.tags ?? []).some((tag: string) => blockedTags.has(tag.toLowerCase())) ||
@@ -639,16 +692,15 @@ export async function publishDue(deps: SocialDeps): Promise<void> {
           await postMain(deps, deps.x, doc.ref, post, deadline);
           sentMain = true;
         }
-      } else if (post.status === "uncertain") {
+      } else if (isMainUncertain(post, check)) {
         await notifyUncertain(deps, doc.ref, post);
-      } else if (post.status === "posted" && post.replyStatus === "uncertain") {
+      } else if (isReplyUncertain(post, check)) {
         await notifyUncertain(deps, doc.ref, post, true);
-      } else if (post.status === "posting" && deps.x && now - ms(post.attemptAt) > STALE_POSTING_MS) {
+      } else if (deps.x && isStalePosting(post, check)) {
         await reconcileMain(deps, deps.x, doc.ref, post);
-      } else if (post.status === "posted" && !deps.config.dryRun && deps.x && post.replyStatus === undefined && str(post.replyText)) {
+      } else if (deps.x && isReplyDue(post, check)) {
         await postReply(deps, deps.x, doc.ref, post);
-      } else if (post.status === "posted" && !deps.config.dryRun && deps.x && post.replyStatus === "posting" &&
-          now - ms(post.replyDispatchedAt) > STALE_POSTING_MS) {
+      } else if (deps.x && isStaleReply(post, check)) {
         await reconcileReply(deps, deps.x, doc.ref, post);
       }
     } catch {
@@ -769,6 +821,7 @@ export const socialTelegramWebhook = onRequest({region: REGION, invoker: "public
 
 export const socialPublish = onSchedule({schedule: "every 5 minutes", region: REGION, memory: "512MiB",
   timeoutSeconds: 300, secrets: [...xSecrets, ...socialTelegramSecrets, ...r2Secrets]}, async () => {
+  if (!await hasWorkToPublish()) return;
   await withLease("publish", 6 * 60_000, async () => publishDue(await liveDeps(true, true)));
 });
 
