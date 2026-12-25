@@ -270,7 +270,7 @@ with open(os.environ['CAPTURE'], 'w') as output:
 ''')
             fvm.chmod(0o755)
             result = subprocess.run(
-                ['make', '-s', 'format-check'],
+                ['make', '-s', 'format-check', 'CI='],
                 cwd=work, capture_output=True, text=True,
                 env={**os.environ, 'PATH': str(work) + os.pathsep + os.environ['PATH'],
                      'CAPTURE': str(capture), 'FLUTTER_ROOT': '/wrong/flutter'},
