@@ -1757,6 +1757,40 @@ test("runScheduledWebCatalog builds on every run while alwaysBuild exists, and w
   assert.equal((await runScheduledWebCatalog()).skipped, undefined);
 });
 
+test("runScheduledWebCatalog builds when the stored build time is not a date", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  await runScheduledWebCatalog();
+  store.set("webCatalogState/build", {...(store.get("webCatalogState/build") as Doc), startedAt: "broken"});
+
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("a failed count makes each run build the pages, and does not stop the build", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  await runScheduledWebCatalog();
+  const collection = db.collection.bind(db);
+  let failing = true;
+  t.mock.method(db, "collection", ((name: string) => {
+    const found = collection(name);
+    if (!failing || name !== "desktopCompanions") return found;
+    return Object.assign(found, {where: () => ({count: () => ({get: async () => {
+      throw new Error("count down");
+    }})})});
+  }) as typeof db.collection);
+
+  store.delete("webPages/latest~1");
+  store.set("walls/d1", liveWall({title: "Changed"}));
+  for (let run = 0; run < 2; run++) assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Changed");
+
+  failing = false;
+  assert.equal((await runScheduledWebCatalog()).skipped, undefined);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
 test("runScheduledWebCatalog throws instead of skipping when Remote Config fails", async (t) => {
   let clock = new Date(NOW);
   let failPremium = false;

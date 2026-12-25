@@ -333,13 +333,21 @@ function discoverOf(data: Doc | undefined): {trending: string[]; new: string[]} 
 }
 
 /** Moves when a companion or a creator uid comes or goes, which can leave the wall copy alone. 1 read per 1,000 documents. */
-const countsNow = () => Promise.all([
-  db.collection(DESKTOP_COMPANIONS).where("status", "==", "ready"), db.collection("walls").where("creatorUid", ">", ""),
-].map(async (query) => (await query.count().get()).data().count));
+async function countsNow(): Promise<number[] | null> {
+  try {
+    return await Promise.all([
+      db.collection(DESKTOP_COMPANIONS).where("status", "==", "ready"), db.collection("walls").where("creatorUid", ">", ""),
+    ].map(async (query) => (await query.count().get()).data().count));
+  } catch (error) {
+    // No page needs the counts, so a failure here starts a build and must not stop one.
+    logger.warn("webCatalog: could not count, so the pages are built.", {error: String(error)});
+    return null;
+  }
+}
 
 /** Everything the pages are made from. A build hashes what it read, so a change during the build differs next time. */
 function hashInputs(input: {
-  counts: number[]; premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
+  counts: number[] | null; premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
   folders: admin.firestore.QueryDocumentSnapshot[]; discoverPage: Doc | undefined;
   profiles: Map<string, PublicProfile>; synced: Array<[string, string]>;
 }): string {
@@ -632,7 +640,7 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
   const profiles = await profilesOf(profileUids);
 
   let written = 0;
-  let settled = true;
+  let settled = counts !== null;
   const ids = [...new Set([...byId.keys(), ...previous.keys()])];
   const projected = new Map<string, WebWall>();
   // One wall at a time could not finish a cold build of ~3,300 walls inside the timeout, so walls run in chunks.
@@ -784,7 +792,7 @@ export async function runScheduledWebCatalog(): Promise<{walls: number; pages: n
   const state = (await buildRef().get()).data() as BuildState | undefined;
   const age = webCatalogDeps.now().getTime() - Date.parse(state?.startedAt ?? "");
   // The owner creates webCatalogState/alwaysBuild to make every run a full build again.
-  if (!state?.inputs || state.revision !== revision() || age < 0 || age >= FULL_REBUILD_MS ||
+  if (!state?.inputs || state.revision !== revision() || !(age >= 0 && age < FULL_REBUILD_MS) ||
     (await db.collection(STATE).doc("alwaysBuild").get()).exists) return rebuildWebCatalog();
   const [counts, premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
     countsNow(),

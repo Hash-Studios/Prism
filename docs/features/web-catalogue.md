@@ -22,13 +22,14 @@
 - `buildWebCatalog` runs every 2 hours, but builds the pages only when something changed since the last build: a wall copy (`webWalls.updatedAt`), the popular list, a public folder header, the discover lists, the `/folders` page, the premium list, the public profile of a visible creator or folder owner, the number of ready desktop companions, or the number of walls with a creator uid. It also builds after each deploy and once a day.
 - So a new public folder or a renamed creator appears at the next run, up to 2 hours later. A hub page can show a withdrawn wall for the same time.
 - A gated wall with no blurred preview starts a build at each run for 6 hours after its copy changed. Later it waits for the next build, because some previews never work.
+- Only the number of desktop companions is compared, and the same for walls with a creator uid. If one comes and another goes between two runs, the count stays the same, so with no other change the pages wait for the daily build. If a count fails, the run builds the pages.
 - A hand edit of `webWalls` does not start a build, so it waits for the next one, at most about a day.
 - `buildWebCatalog` sees a withdrawn wall through its `webWalls` copy, which `onWallWebCatalog` writes and retries. If that trigger is late, the hub pages follow at the first run after the copy changes, or at the daily build.
 - A build writes only the pages whose content hash changed, and `/folders`, and deletes the pages that left the catalogue. So it does not repair a hand edit of another `webPages` document. If a build did not end, or a wall changed during it, the next build compares every stored page and also deletes pages that no manifest names. To force that, delete `webCatalogState/build` and use **Run now**.
 - To make every run a full build again, create the document `webCatalogState/alwaysBuild` (any content, no deploy). Delete it to go back.
 - When two builds overlap, the newer one takes over and the older one stops at its next write (`webCatalog: stopped, a newer build took over.`).
 - Read cost: a quiet run reads one profile per visible creator, each public folder header and about 12 more documents. A build reads all of `walls` and `webWalls`, those profiles and up to 60 items per folder. A build that compares every stored page also reads all of `webPages`. For one day after a build that changed many wall copies, quiet runs also read those copies.
-- Logs: a quiet run writes `webCatalog: skipped (no changes).` and a build writes `webCatalog: rebuilt.`. Many builds a day with `written: 0` mean that an input changes on every run.
+- Logs: a quiet run writes `webCatalog: skipped (no changes).` and a build writes `webCatalog: rebuilt.`. Many builds a day with `written: 0` mean that an input changes on every run, that a recent gated wall has no blurred preview (up to 6 hours), or that a count fails (`webCatalog: could not count`).
 
 ## Deploy order
 
