@@ -7,6 +7,7 @@ import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_wall_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_summary_entity.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 typedef PublicProfileSnapshotWall = ({WallDocDto doc, String? documentId});
 
@@ -49,10 +50,30 @@ class PublicProfileSnapshotCodec {
   static Map<String, Object?> encodeWalls(Iterable<PublicProfileSnapshotWall> items, {required bool hasMore}) {
     final List<PublicProfileSnapshotWall> walls = items.toList(growable: false);
     return <String, Object?>{
-      'itemsJson': jsonEncode(walls.map((wall) => wall.doc.toJson()).toList(growable: false)),
+      'itemsJson': jsonEncode(walls.map((wall) => _toJsonValue(wall.doc.toJson())).toList(growable: false)),
       'documentIdsJson': jsonEncode(walls.map((wall) => wall.documentId).toList(growable: false)),
       'hasMore': hasMore,
     };
+  }
+
+  static Object? _toJsonValue(Object? value) {
+    if (value == null || value is bool || value is String || value is int) return value;
+    if (value is double) return value.isFinite ? value : null;
+    if (value is DateTime) return value.toUtc().toIso8601String();
+    if (value is Timestamp) return value.toDate().toUtc().toIso8601String();
+    if (value is GeoPoint) {
+      return value.latitude.isFinite && value.longitude.isFinite
+          ? <String, double>{'latitude': value.latitude, 'longitude': value.longitude}
+          : null;
+    }
+    if (value is Enum) return value.name;
+    if (value is Iterable) return value.map(_toJsonValue).toList(growable: false);
+    if (value is Map) {
+      return <String, Object?>{
+        for (final MapEntry<Object?, Object?> entry in value.entries) entry.key.toString(): _toJsonValue(entry.value),
+      };
+    }
+    return value.toString();
   }
 
   static List<PublicProfileSnapshotWall> decodeWalls(Map<String, Object?> record) {

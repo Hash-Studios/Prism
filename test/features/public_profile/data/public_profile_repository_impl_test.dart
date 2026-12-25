@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/debug/in_memory_log_sink.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -19,6 +20,7 @@ import 'package:Prism/features/public_profile/domain/entities/user_relation_kind
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wallpaper_detail/data/repositories/wallpaper_recommendation_repository_impl.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -1158,6 +1160,81 @@ void main() {
       expect(countingBlocks.loadCalls, 1);
       expect(countingBlocks.fetchListCalls, 0);
       expect(client.querySpecs, isEmpty);
+    });
+
+    test('production-like walls with createdAt and Firestore map values persist and restore offline', () async {
+      const String owner = 'walls-prod-owner';
+      app_state.prismUser = profileUser(id: owner);
+      final DateTime created = DateTime.utc(2026, 12, 1, 9);
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'doc-prod-1',
+          data: <String, dynamic>{
+            'id': 'prod-1',
+            'wallpaper_url': 'https://example.test/prod.jpg',
+            'wallpaper_thumb': 'https://example.test/prod_thumb.webp',
+            'createdAt': Timestamp.fromDate(created),
+            'review': true,
+            'isAiGenerated': true,
+            'aiModel': 'Seedream 5 Lite',
+            'aiMetadata': <String, Object?>{
+              'prompt': 'minimal peak',
+              'generatedAt': Timestamp.fromDate(created),
+              'location': const GeoPoint(12.97, 77.59),
+              'score': double.nan,
+            },
+            'depth': <String, Object?>{'tier': 'menu', 'top': 0.12},
+            'spatial': <String, Object?>{'tier': 'great', 'map': 'https://example.test/map.png'},
+            'kind': 'live',
+            'live': <String, Object?>{'video': 'https://example.test/loop.mp4', 'durationMs': 4800, 'verified': true},
+          },
+        ),
+      ];
+
+      final fresh = await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(fresh.isSuccess, isTrue);
+      await repo.flushPendingSnapshotWrites();
+
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      final Map<String, Object?>? saved = await snapshots.read('v2::$owner::walls:creator-uid');
+      expect(saved, isNotNull);
+
+      final offlineClient = _WatchingClient()..queryError = StateError('offline after restart');
+      final restored = await PublicProfileRepositoryImpl(
+        offlineClient,
+        blocks,
+      ).fetchWalls(userId: 'creator-uid', refresh: true);
+
+      expect(restored.isSuccess, isTrue);
+      final wall = restored.data!.items.single;
+      expect(wall.id, 'prod-1');
+      expect(wall.firestoreDocumentId, 'doc-prod-1');
+      expect(wall.createdAt?.toUtc(), created);
+      expect(wall.live?.videoUrl, 'https://example.test/loop.mp4');
+      expect(wall.spatial?.mapUrl, 'https://example.test/map.png');
+    });
+
+    test('logs a warning once when saving the profile walls snapshot fails', () async {
+      const String owner = 'walls-log-once-owner';
+      app_state.prismUser = profileUser(id: owner);
+      InMemoryLogSink.instance.clear();
+      // Place a corrupt snapshot on disk so a non-refresh append decode throws inside the snapshot writer.
+      await DurableJsonStore(
+        'public_profiles',
+      ).write('v2::$owner::walls:creator-uid', <String, Object?>{'itemsJson': '{not-json', 'hasMore': false});
+      client.onQuery = (_) => <FakeDocRow>[
+        (id: 'w1', data: <String, dynamic>{'wallpaper_url': 'https://example.test/w1.jpg'}),
+      ];
+
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      await repo.flushPendingSnapshotWrites();
+      await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+      await repo.flushPendingSnapshotWrites();
+
+      final int warningCount = InMemoryLogSink.instance.records
+          .where((record) => record.message.contains('Could not save profile walls snapshot.'))
+          .length;
+      expect(warningCount, 1);
     });
   });
 

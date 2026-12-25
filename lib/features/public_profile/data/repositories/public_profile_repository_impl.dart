@@ -22,6 +22,7 @@ import 'package:Prism/features/public_profile/domain/entities/user_summary_entit
 import 'package:Prism/features/public_profile/domain/public_profile_snapshot_codec.dart';
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -50,6 +51,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   final Map<String, _CachedWalls> _wallsCache = <String, _CachedWalls>{};
   final Map<String, _CachedRelationScope> _relationSearchCache = <String, _CachedRelationScope>{};
   int? _wallSession;
+  bool _loggedWallSnapshotWriteError = false;
   static const int _profileReadDedupeMs = 30000;
   static const Duration _profileMemoryCacheTtl = Duration(minutes: 5);
   static const int _maxProfileCacheEntries = 200;
@@ -700,7 +702,11 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               hasMore: rows.length == 12,
             ),
           );
-        }).catchError((Object _) {}),
+        }).catchError((Object error, StackTrace stackTrace) {
+          if (_loggedWallSnapshotWriteError) return;
+          _loggedWallSnapshotWriteError = true;
+          logger.w('Could not save profile walls snapshot.', error: error, stackTrace: stackTrace);
+        }),
       );
 
       return Result.success((items: items, hasMore: rows.length == 12));
