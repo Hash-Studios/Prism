@@ -587,6 +587,7 @@
   "accountDeletingKeepUsing": "Seguir usando Prism",
   "accountDeletionRunning": "Tu cuenta aún se está eliminando. Mantén Prism abierto.",
   "accountDeletionFailed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo.",
+  "accountDeletionUnconfirmed": "No se pudo confirmar que tu cuenta se haya eliminado. Comprueba tu conexión e inténtalo de nuevo.",
   "accountDeletionDone": "Tu cuenta se ha eliminado.",
   "accountDepthEffect": "Efecto de profundidad",
   "accountDepthEffectClockSemanticLabel": "Efecto de profundidad, el sujeto delante del reloj",

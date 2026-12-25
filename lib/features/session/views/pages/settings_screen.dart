@@ -1330,6 +1330,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       logger.e('Delete account failed.', error: error);
       final String message = error.toString().contains('requires-recent-login')
           ? l10n.accountSignInAgainToDelete
+          : DeleteAccountService.isUnconfirmed(error)
+          ? l10n.accountDeletionUnconfirmed
           : l10n.accountDeletionFailed;
       toasts.error(message);
     }

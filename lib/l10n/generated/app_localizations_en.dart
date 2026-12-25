@@ -850,6 +850,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountDeletionFailed => 'Couldn\'t delete your account. Try again.';
 
   @override
+  String get accountDeletionUnconfirmed =>
+      'Couldn\'t confirm that your account was deleted. Check your connection and try again.';
+
+  @override
   String get accountDeletionDone => 'Your account was deleted.';
 
   @override

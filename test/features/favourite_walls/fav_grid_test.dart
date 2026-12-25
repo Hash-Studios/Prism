@@ -900,7 +900,12 @@ void main() {
         return shareRequested.future;
       });
 
-      final List<File> written = tempDir.listSync().whereType<File>().toList();
+      // The app keeps its own files in the documents folder next to the export folder.
+      final List<File> written = tempDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File file) => file.path.contains('/favourites-export-'))
+          .toList();
       expect(written, hasLength(1));
       expect(written.single.path, endsWith('.json'));
       final Map<String, Object?> decoded = jsonDecode(written.single.readAsStringSync()) as Map<String, Object?>;

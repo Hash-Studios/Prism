@@ -1132,6 +1132,10 @@
   "@accountDeletionFailed": {
     "description": "Error shown when the account could not be deleted."
   },
+  "accountDeletionUnconfirmed": "Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
   "accountDeletionDone": "Akun Anda telah dihapus.",
   "@accountDeletionDone": {
     "description": "Message after the account was deleted while the user was elsewhere in the app."
