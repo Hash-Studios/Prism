@@ -153,6 +153,12 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(warmer['if'], "github.event_name == 'push'")
         self.assertTrue(any('make get CI=true' in step.get('run', '') for step in warmer['steps']))
         self.assertEqual(self.jobs['android_cache_base']['needs'], 'flutter_cache_base')
+        self.assertEqual(self.jobs['android_cache_base']['if'],
+                         "${{ !cancelled() && github.event_name == 'push' }}")
+        for name in ('android', 'android_cache_base'):
+            build = next(step['run'] for step in self.jobs[name]['steps']
+                         if 'make native-android-check' in step.get('run', ''))
+            self.assertEqual(build.strip().splitlines()[-1], prune['run'].strip(), name)
         android_setup = next(step for step in self.jobs['android_cache_base']['steps']
                              if step.get('uses') == './.github/actions/setup-flutter')
         self.assertEqual(android_setup['if'], "steps.cached.outputs.cache-hit != 'true'")
