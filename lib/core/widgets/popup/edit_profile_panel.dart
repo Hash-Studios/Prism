@@ -27,7 +27,6 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -122,6 +121,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
 
   static String _linkField(String name) => 'links.$name';
 
+  final String _ownerId = app_state.prismUser.id;
   late final Map<String, String> _linkValues = <String, String>{
     for (final ProfileLinkKind kind in profileLinkKinds) kind.name: app_state.prismUser.links[kind.name] ?? '',
   };
@@ -297,6 +297,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   Future<void> _removeLink() {
     final String linkName = _link.name;
     final String? previousSavedLink = app_state.prismUser.links[linkName];
+    final String previousOpenedLink = _openedLinks[linkName] ?? '';
     final String previousValue = _linkValues[linkName] ?? '';
     final String? previousInvalid = _invalidLinks[linkName];
     final String previousText = linkController.text;
@@ -308,12 +309,11 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       applyOptimistic: () {
         linkController.text = '';
         _linkValues[linkName] = '';
+        _openedLinks[linkName] = '';
         _invalidLinks.remove(linkName);
         final Map<String, String> nextLinks = Map<String, String>.from(app_state.prismUser.links)..remove(linkName);
         app_state.prismUser.links = nextLinks;
-        linkEdit = _linkValues.entries.any(
-          (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
-        );
+        linkEdit = _editedLinks().isNotEmpty;
       },
       rollback: () {
         // Restore only this key so concurrent removals of other links stay intact.
@@ -327,9 +327,10 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
           if (previousInvalid != null) _invalidLinks[linkName] = previousInvalid;
           if (_link.name == linkName) linkController.text = previousText;
         }
-        linkEdit = _linkValues.entries.any(
-          (entry) => entry.value.isNotEmpty && entry.value != app_state.prismUser.links[entry.key],
-        );
+        if ((_openedLinks[linkName] ?? '').isEmpty) {
+          _openedLinks[linkName] = previousOpenedLink;
+        }
+        linkEdit = _editedLinks().isNotEmpty;
       },
     );
   }
@@ -351,8 +352,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   /// The links typed in this panel. A link that was removed and typed again counts, even with the same value.
   Map<String, String> _editedLinks() => <String, String>{
     for (final MapEntry<String, String>(key: name, :value) in _linkValues.entries)
-      if (value.isNotEmpty && (value != _openedLinks[name] || !app_state.prismUser.links.containsKey(name)))
-        name: value,
+      if (value.isNotEmpty && value != _openedLinks[name]) name: value,
   };
 
   static String _fieldsChanged(Iterable<String> updateKeys, {bool username = false}) => (<String>[
@@ -374,9 +374,10 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
 
     // Everything the save needs is read here. It can outlive the panel, so nothing after the first await may read the
     // controllers or the edit flags.
-    final String ownerId = app_state.prismUser.id;
+    final String ownerId = _ownerId;
     // A session refresh can replace the user object of the same account, so compare the id.
-    bool ownsSession() => app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
+    bool ownsSession() => ownerId.isNotEmpty && app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
+    if (!ownsSession()) return;
     final String? username = usernameEdit && usernameController.text.length >= minUsernameLength
         ? usernameController.text
         : null;
@@ -397,7 +398,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     // Text-only saves (name, bio, links) apply optimistically at 0ms, pop immediately, and sync in the background
     // with automatic rollback on failure.
     if (username == null && photo == null && cover == null) {
-      _saveText(bio: bio, name: name, links: links, ownerId: ownerId, ownsSession: ownsSession, l10n: l10n);
+      _saveText(edit: edit, bio: bio, name: name, links: links, ownerId: ownerId, ownsSession: ownsSession, l10n: l10n);
       return;
     }
 
@@ -415,6 +416,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
 
     setState(() => isLoading = true);
     try {
+      bool usernameApplied = false;
       if (username != null) {
         final String claimed = await UsernameService.instance.claim(username, ownsSession: ownsSession);
         if (!ownsSession()) return;
@@ -422,15 +424,21 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
           app_state.prismUser.username = claimed;
           await app_state.persistPrismUser();
           if (!ownsSession()) return;
+          usernameApplied = true;
+          if (mounted) {
+            usernameController.text = claimed;
+            usernameEdit = false;
+            available = null;
+          }
         }
       }
       String? photoUrl;
-      if (photo != null) {
+      if (photo != null && isLatest('profilePhoto')) {
         photoUrl = await _uploadImage(photo, minWidth: 400, ownerId: ownerId, ownsSession: ownsSession);
         if (!ownsSession()) return;
       }
       String? coverUrl;
-      if (cover != null) {
+      if (cover != null && isLatest('coverPhoto')) {
         coverUrl = await _uploadImage(cover, minWidth: 1080, ownerId: ownerId, ownsSession: ownsSession);
         if (!ownsSession()) return;
       }
@@ -452,23 +460,35 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         if (name != null && isLatest('name')) 'name': name,
         if (latestLinks.isNotEmpty) 'links': <String, String>{...linksBefore, ...latestLinks},
       };
-      fieldsChanged = _fieldsChanged(updates.keys, username: username != null);
+      fieldsChanged = _fieldsChanged(updates.keys, username: usernameApplied);
       if (updates.isNotEmpty) {
         await firestoreClient.updateDoc(FirebaseCollections.usersV2, ownerId, updates, sourceTag: 'profile.edit.save');
         if (!ownsSession()) return;
 
         // A newer save can finish while this one runs. Its values stay.
         final PrismUsersV2 current = app_state.prismUser;
-        if (updates['profilePhoto'] != null && current.profilePhoto == photoBefore) {
+        if (updates['profilePhoto'] != null && isLatest('profilePhoto') && current.profilePhoto == photoBefore) {
           current.profilePhoto = updates['profilePhoto'] as String;
         }
-        if (updates['coverPhoto'] != null && current.coverPhoto == coverBefore) {
+        if (updates['coverPhoto'] != null && isLatest('coverPhoto') && current.coverPhoto == coverBefore) {
           current.coverPhoto = updates['coverPhoto'] as String;
         }
-        if (updates['bio'] != null && current.bio == bioBefore) current.bio = updates['bio'] as String;
-        if (updates['name'] != null && current.name == nameBefore) current.name = updates['name'] as String;
-        if (updates['links'] != null && mapEquals(current.links, linksBefore)) {
-          current.links = updates['links'] as Map<String, String>;
+        if (updates['bio'] != null && isLatest('bio') && current.bio == bioBefore) {
+          current.bio = updates['bio'] as String;
+        }
+        if (updates['name'] != null && isLatest('name') && current.name == nameBefore) {
+          current.name = updates['name'] as String;
+        }
+        if (latestLinks.isNotEmpty) {
+          final Map<String, String> mergedLinks = Map<String, String>.from(current.links);
+          bool linksChanged = false;
+          latestLinks.forEach((String kind, String value) {
+            if (isLatest(_linkField(kind)) && current.links[kind] == linksBefore[kind]) {
+              mergedLinks[kind] = value;
+              linksChanged = true;
+            }
+          });
+          if (linksChanged) current.links = mergedLinks;
         }
         await app_state.persistPrismUser();
         if (!ownsSession()) return;
@@ -503,6 +523,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
   }
 
   void _saveText({
+    required int edit,
     required String? bio,
     required String? name,
     required Map<String, String>? links,
@@ -510,6 +531,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     required bool Function() ownsSession,
     required AppLocalizations l10n,
   }) {
+    bool isLatest(String field) => _latestEdit[field] == edit;
     final PrismUsersV2 user = app_state.prismUser;
     final Map<String, String>? optimisticLinks = links == null ? null : <String, String>{...user.links, ...links};
     final Map<String, dynamic> updates = <String, dynamic>{'bio': ?bio, 'name': ?name, 'links': ?optimisticLinks};
@@ -553,16 +575,16 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         );
         final PrismUsersV2 current = app_state.prismUser;
         // Roll back only keys written by this save whose current value still matches our optimistic value.
-        if (name != null && current.name == name) {
+        if (name != null && isLatest('name') && current.name == name) {
           current.name = previousName;
         }
-        if (bio != null && current.bio == bio) {
+        if (bio != null && isLatest('bio') && current.bio == bio) {
           current.bio = previousBio;
         }
-        if (optimisticLinks != null) {
+        if (links != null && links.isNotEmpty) {
           final Map<String, String> mergedLinks = Map<String, String>.from(current.links);
-          optimisticLinks.forEach((String key, String value) {
-            if (mergedLinks[key] == value) {
+          links.forEach((String key, String value) {
+            if (isLatest(_linkField(key)) && mergedLinks[key] == value) {
               final String? prev = previousLinks[key];
               if (prev == null) {
                 mergedLinks.remove(key);

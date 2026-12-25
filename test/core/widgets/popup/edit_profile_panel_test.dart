@@ -725,6 +725,387 @@ void main() {
         'github': 'https://github.com/prism',
       });
     });
+
+    testWidgets('skips uploading a photo superseded by a newer removal during username claim', (tester) async {
+      heldStage = 'claim';
+      app_state.prismUser.profilePhoto = 'https://raw.githubusercontent.com/Hash-Studios/walls/main/me_1_me.jpg';
+      await saveAndClose(tester);
+      // Reopen and remove the profile photo while the first save is still in the username claim.
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      // Finish the first save: it must not upload the superseded profile photo, only the cover.
+      await finishSave(tester);
+
+      expect(started.where((stage) => stage == 'upload'), hasLength(1));
+      expect(firestore.writes.last.data!.containsKey('profilePhoto'), isFalse);
+      expect(firestore.writes.last.data!['coverPhoto'], 'https://example.test/p.webp');
+      expect(firestore.writes.last.data!['bio'], 'New bio');
+    });
+
+    testWidgets('removing an invalid link after a background save updated another link leaves Save off', (
+      tester,
+    ) async {
+      await saveAndClose(tester);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await finishSave(tester);
+      await tester.tap(find.bySemanticsLabel('Link type, Custom link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Telegram'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'https://example.com/bad');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Remove link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      expect(saveEnabled(tester), isFalse);
+    });
+
+    testWidgets('retrying after a username claim succeeded and upload failed does not claim again', (tester) async {
+      gate = Completer<void>();
+      heldStage = 'none';
+      uploadError = StateError('offline');
+      await pumpPanel(tester);
+      final Finder photoTarget = find.bySemanticsLabel('Change photo');
+      await tester.tapAt(tester.getTopLeft(photoTarget) + Offset(tester.getSize(photoTarget).width / 2, 10));
+      await tester.pump();
+      picker.finish(<String>['assets/images/prism.png']);
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'claimed_once');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(app_state.prismUser.username, 'claimed_once');
+      expect(claims, hasLength(1));
+      expect(find.text('Edit profile'), findsOneWidget);
+      expect(saveEnabled(tester), isTrue);
+
+      uploadError = null;
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(claims, hasLength(1), reason: 'Already claimed username should not be claimed a second time on retry.');
+      expect(firestore.writes.single.data, <String, Object?>{'profilePhoto': 'https://example.test/p.webp'});
+    });
+  });
+
+  testWidgets('a slow save in flight does not overwrite bio after a newer text save fails and rolls back', (
+    tester,
+  ) async {
+    final Completer<void> slowWriteStarted = Completer<void>();
+    final Completer<void> slowWriteGate = Completer<void>();
+    int writeCount = 0;
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      final int call = ++writeCount;
+      if (call == 1) {
+        slowWriteStarted.complete();
+        await slowWriteGate.future;
+        await superCall();
+      } else {
+        throw StateError('newer save failed');
+      }
+    })..onQuery = (_) => const <FakeDocRow>[];
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'claimed_name');
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'First bio');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump();
+    expect(slowWriteStarted.isCompleted, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Newer bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.bio, 'Hello', reason: 'Failed newer save rolled back to Hello.');
+
+    slowWriteGate.complete();
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.bio, 'Hello', reason: 'Older slow save must not overwrite a newer failed edit.');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a slow save in flight merges its link update with a newer save to another link kind', (tester) async {
+    final Completer<void> slowWriteStarted = Completer<void>();
+    final Completer<void> slowWriteGate = Completer<void>();
+    int writeCount = 0;
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      final int call = ++writeCount;
+      if (call == 1) {
+        slowWriteStarted.complete();
+        await slowWriteGate.future;
+      }
+      await superCall();
+    })..onQuery = (_) => const <FakeDocRow>[];
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'claimed_name');
+    await tester.enterText(find.widgetWithText(TextField, 'https://example.com'), 'https://example.com/new');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump();
+    expect(slowWriteStarted.isCompleted, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Link type, Custom link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GitHub'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'https://github.com/prism');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    slowWriteGate.complete();
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.links, <String, String>{
+      'custom link': 'https://example.com/new',
+      'github': 'https://github.com/prism',
+    });
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a failed older text save does not roll back a newer save with the same value', (tester) async {
+    final Completer<void> firstGate = Completer<void>();
+    int writeCount = 0;
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      final int call = ++writeCount;
+      if (call == 1) {
+        await firstGate.future;
+        throw StateError('first write timed out');
+      }
+      await superCall();
+    });
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Same bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Same bio'), 'Middle bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Middle bio'), 'Same bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    firstGate.complete();
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.bio, 'Same bio');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a superseded username-only save tracks no duplicate ProfileSavedEvent', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    final Completer<Object?> firstClaim = Completer<Object?>();
+    claimResponse = (data) {
+      if (data['username'] == 'first_name') return firstClaim.future;
+      return Future<Object?>.value(<String, Object?>{'username': data['username']});
+    };
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'first_name');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'creator_01'), 'second_name');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    firstClaim.complete(<String, Object?>{'username': 'first_name'});
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.username, 'second_name');
+    expect(analytics.events.whereType<ProfileSavedEvent>(), hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('saving another link does not resurrect a link removed outside the panel', (tester) async {
+    await pumpPanel(tester);
+    // Simulate another device or session refresh removing custom link while the panel is open.
+    app_state.prismUser.links = <String, String>{};
+    await tester.tap(find.bySemanticsLabel('Link type, Custom link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GitHub'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'https://github.com/prism');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(firestore.writes.single.data!['links'], <String, String>{'github': 'https://github.com/prism'});
+  });
+
+  testWidgets('removing a link and typing the same URL again saves it', (tester) async {
+    await pumpPanel(tester);
+    await tester.tap(find.byTooltip('Remove link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.links, isEmpty);
+
+    await tester.enterText(find.byType(TextField).last, 'https://example.com');
+    await tester.pump();
+    expect(saveEnabled(tester), isTrue);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(firestore.writes.last.data!['links'], <String, String>{'custom link': 'https://example.com'});
+    expect(app_state.prismUser.links, <String, String>{'custom link': 'https://example.com'});
+  });
+
+  testWidgets('tapping Save after an account switch while the panel is open writes nothing to the new account', (
+    tester,
+  ) async {
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Stale account bio');
+    await tester.pump();
+    final PrismUsersV2 other = profileUser(id: 'other', username: 'other_name', bio: 'Other bio');
+    app_state.prismUser = other;
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(firestore.writes, isEmpty);
+    expect(other.bio, 'Other bio');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a failed text save rolls back the refreshed prismUser object after a session refresh', (tester) async {
+    final Completer<void> writeGate = Completer<void>();
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      await writeGate.future;
+      throw StateError('offline');
+    });
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Me Myself'), 'Optimistic Name');
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Optimistic bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // A session refresh replaces prismUser for the same account with the persisted optimistic fields.
+    final PrismUsersV2 refreshed = profileUser(
+      id: 'me',
+      username: 'creator_01',
+      bio: 'Optimistic bio',
+      links: const <String, String>{'custom link': 'https://example.com'},
+    )..name = 'Optimistic Name';
+    app_state.prismUser = refreshed;
+
+    writeGate.complete();
+    await tester.pumpAndSettle();
+    expect(refreshed.name, 'Me Myself');
+    expect(refreshed.bio, 'Hello');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a failed text save does not touch the new session or track analytics after sign-out', (tester) async {
+    final FakeAppAnalytics analytics = FakeAppAnalytics();
+    AnalyticsRuntime.reset();
+    AnalyticsRuntime.instance = analytics;
+    addTearDown(AnalyticsRuntime.reset);
+    final Completer<void> writeGate = Completer<void>();
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      await writeGate.future;
+      throw StateError('offline');
+    });
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Optimistic bio');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final PrismUsersV2 signedOut = profileUser(id: 'me', loggedIn: false, username: 'guest', bio: 'Optimistic bio');
+    app_state.prismUser = signedOut;
+
+    writeGate.complete();
+    await tester.pumpAndSettle();
+    expect(signedOut.bio, 'Optimistic bio');
+    expect(analytics.events.whereType<ProfileSavedEvent>(), isEmpty);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('clearing the bio by hand enables Save and saves an empty bio', (tester) async {
@@ -1252,6 +1633,23 @@ class _HeldUpdateFirestore extends FakeFirestoreClient {
     await gate.future;
     await super.updateDoc(collection, id, data, sourceTag: sourceTag);
   }
+}
+
+class _ScriptedUpdateFirestore extends FakeFirestoreClient {
+  _ScriptedUpdateFirestore(this.onUpdate);
+
+  final Future<void> Function(
+    String collection,
+    String id,
+    Map<String, dynamic> data,
+    String sourceTag,
+    Future<void> Function() superCall,
+  )
+  onUpdate;
+
+  @override
+  Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) =>
+      onUpdate(collection, id, data, sourceTag, () => super.updateDoc(collection, id, data, sourceTag: sourceTag));
 }
 
 class _HeldCompress extends Fake implements FlutterImageCompressPlatform {
