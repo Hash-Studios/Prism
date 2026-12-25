@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -96,15 +97,68 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertFalse(job['strategy']['fail-fast'])
         parts = job['strategy']['matrix']['part']
         shards = [part.removeprefix('tests ') for part in parts if part.startswith('tests ')]
+        self.assertGreaterEqual(len(shards), 2)
         self.assertEqual(shards, [f'{index + 1}/{len(shards)}' for index in range(len(shards))])
         others = [part for part in parts if not part.startswith('tests ')]
-        gated = [step for step in job['steps'] if 'if' in step]
+        steps = job['steps']
+        names = [step.get('name') for step in steps]
+        build_step = next(step for step in steps if step.get('name') == 'Install and build')
+        self.assertNotIn('if', build_step)
+        self.assertIn('npm ci', build_step['run'])
+        self.assertIn('npm run build', build_step['run'])
+        gated = [step for step in steps if 'if' in step]
         for step in gated:
+            self.assertLess(names.index('Install and build'), names.index(step['name']))
             self.assertIn(step['if'], ["startsWith(matrix.part, 'tests ')"] +
                           [f"matrix.part == '{part}'" for part in others], step['name'])
+        for part in parts:
+            expected_if = "startsWith(matrix.part, 'tests ')" if part.startswith('tests ') else f"matrix.part == '{part}'"
+            self.assertTrue(any(step['if'] == expected_if for step in gated),
+                            f'matrix part {part!r} runs no gated steps')
         commands = '\n'.join(step['run'] for step in gated if 'run' in step)
         for command in ('--test-shard="${PART#tests }" lib/__tests__/*.test.js', 'npm run lint', 'emulators:exec'):
             self.assertIn(command, commands)
+        self.assertIn('functions', self.jobs['ci']['needs'])
+        self.assertIn('needs.functions.result', self.jobs['ci']['steps'][0]['env']['RESULTS'])
+
+    def test_functions_shards_run_every_test_file_once_and_fail_on_errors(self):
+        if shutil.which('node') is None:
+            self.skipTest('node is not installed')
+        job = self.jobs['functions']
+        test_step = next(step for step in job['steps'] if step.get('name') == 'Test')
+        shard_parts = [part for part in job['strategy']['matrix']['part'] if part.startswith('tests ')]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            tests_dir = work / 'lib/__tests__'
+            tests_dir.mkdir(parents=True)
+            log = work / 'ran.log'
+            expected = [f'case_{i}' for i in range(5)]
+            for name in expected:
+                (tests_dir / f'{name}.test.js').write_text(
+                    "const fs = require('node:fs');\n"
+                    "const test = require('node:test');\n"
+                    f"test({json.dumps(name)}, () => {{ fs.appendFileSync(process.env.RAN_LOG, {json.dumps(name + chr(10))}); }});\n")
+            seen = []
+            for part in shard_parts:
+                before = len(log.read_text().splitlines()) if log.exists() else 0
+                result = subprocess.run(['bash', '-e', '-c', test_step['run']], cwd=work,
+                                        env={**os.environ, 'PART': part, 'RAN_LOG': str(log)},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                after = log.read_text().splitlines()
+                self.assertGreater(len(after), before, f'{part} ran zero tests')
+                seen.extend(after[before:])
+            self.assertEqual(sorted(seen), expected)
+            (tests_dir / 'case_0.test.js').write_text(
+                "const test = require('node:test');\n"
+                "test('boom', () => { throw new Error('expected failure'); });\n")
+            statuses = [
+                subprocess.run(['bash', '-e', '-c', test_step['run']], cwd=work,
+                               env={**os.environ, 'PART': part, 'RAN_LOG': str(log)},
+                               capture_output=True, text=True).returncode
+                for part in shard_parts
+            ]
+            self.assertEqual(sum(code != 0 for code in statuses), 1)
 
     def test_native_cache_reader_and_master_writer_use_the_same_key_and_paths(self):
         reader = next(step for step in self.jobs['android']['steps']
