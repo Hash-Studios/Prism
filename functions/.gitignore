@@ -1,6 +1,8 @@
 # Compiled JavaScript files
 lib/**/*.js
 lib/**/*.js.map
+# State of the incremental build. It lives in lib/, so deleting lib/ also forces a full build.
+*.tsbuildinfo
 
 # TypeScript v1 declaration files
 typings/
