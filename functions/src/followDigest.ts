@@ -12,6 +12,8 @@ const OFFSET_STEP = 15;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_GALLERY_WALLS = 12;
 const CHUNK_SIZE = 25;
+const DUE_USER_PAGE_SIZE = 500;
+const FOLLOWER_BATCH_SIZE = 100;
 
 function isLocalDay(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -185,17 +187,51 @@ export async function releaseDay(uid: string, day: string, previous: unknown, ma
   });
 }
 
+async function dueUserIds(offsets: number[]): Promise<string[]> {
+  const uids = new Set<string>();
+  for (const offset of offsets) {
+    let cursor: string | undefined;
+    while (true) {
+      let query = db.collection("usersv2")
+        .where("appOpenTimezoneOffsetMinutes", "==", offset)
+        .orderBy(admin.firestore.FieldPath.documentId())
+        .select()
+        .limit(DUE_USER_PAGE_SIZE);
+      if (cursor !== undefined) query = query.startAfter(cursor);
+      const snap = await query.get();
+      if (snap.empty) break;
+      for (const doc of snap.docs) uids.add(doc.id);
+      if (snap.docs.length < DUE_USER_PAGE_SIZE) break;
+      cursor = snap.docs[snap.docs.length - 1].id;
+    }
+  }
+  return [...uids];
+}
+
+async function existingFollowerIds(creator: string, uids: string[]): Promise<string[]> {
+  const followers = db.collection("profiles").doc(creator).collection("followers");
+  const existing: string[] = [];
+  for (let i = 0; i < uids.length; i += FOLLOWER_BATCH_SIZE) {
+    const batch = uids.slice(i, i + FOLLOWER_BATCH_SIZE);
+    const snaps = await db.getAll(...batch.map((uid) => followers.doc(uid)));
+    for (const snap of snaps) if (snap.exists) existing.push(snap.id);
+  }
+  return existing;
+}
+
 /** Sends the digests due at `nowMs`. Returns the number sent. */
 export async function sendDueDigests(nowMs: number): Promise<number> {
   const offsets = offsetsAtDigestTime(nowMs);
   const walls = await recentWalls(nowMs);
   if (walls.length === 0) return 0;
+  const dueUids = await dueUserIds(offsets);
   const followersByCreator = new Map<string, string[]>();
-  for (const creator of new Set(walls.map((w) => w.creatorUid))) {
-    const snap = await db.collection("profiles").doc(creator).collection("followers").get();
-    followersByCreator.set(creator, snap.docs.map((d) => d.id));
+  if (dueUids.length > 0) {
+    for (const creator of new Set(walls.map((w) => w.creatorUid))) {
+      const candidates = dueUids.filter((uid) => uid !== creator);
+      followersByCreator.set(creator, await existingFollowerIds(creator, candidates));
+    }
   }
-  // ponytail: every 15 minute run reads each follower's user doc; precompute per-offset lists if followers grow large.
   const digests = planDigests(walls, followersByCreator);
   let sent = 0;
   const failures: unknown[] = [];
