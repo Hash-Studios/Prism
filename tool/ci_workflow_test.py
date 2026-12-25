@@ -93,8 +93,19 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertFalse(matrix['fail-fast'])
         command = next(step['run'] for step in self.jobs['flutter_tests']['steps']
                        if step.get('name') == 'Run test shard')
-        total = int(re.search(r'TEST_TOTAL_SHARDS=(\d+)', command)[1])
+        tokens = command.replace('${{ matrix.shard }}', 'SHARD').split()
+        self.assertIn('TEST_SHARD_INDEX=SHARD', tokens)
+        totals = [int(match[1]) for token in tokens if (match := re.fullmatch(r'TEST_TOTAL_SHARDS=(\d+)', token))]
+        self.assertEqual(len(totals), 1, command)
+        total = totals[0]
         self.assertEqual(matrix['matrix']['shard'], list(range(total)))
+        for shard in (0, 1):
+            dry_run = command.replace('${{ matrix.shard }}', str(shard)).replace('make ', 'make -s -n ', 1)
+            completed = subprocess.run(['bash', '-e', '-c', dry_run], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertIn(f'--total-shards={total} --shard-index={shard}', completed.stdout)
+            self.assertIn(f'if [ "{shard}" = 0 ]; then', completed.stdout)
+            self.assertIn('--dart-define=dart.vm.product=true', completed.stdout)
         aggregate = self.jobs['ci']
         self.assertIn('flutter_tests', aggregate['needs'])
         step = aggregate['steps'][0]
@@ -104,6 +115,140 @@ class CiWorkflowTest(unittest.TestCase):
             completed = subprocess.run(['bash', '-e', '-c', command], capture_output=True, text=True,
                                        env={**os.environ, 'RESULTS': f'success skipped {result} skipped'})
             self.assertEqual(completed.returncode, expected, completed.stdout + completed.stderr)
+
+    def test_arm_flutter_setup_isolates_caches_and_keeps_shards_restore_only(self):
+        action = yaml_data((ROOT / '.github/actions/setup-flutter/action.yml').read_text())
+        steps = action['runs']['steps']
+        self.assertEqual(self.jobs['flutter_tests']['runs-on'], 'ubuntu-24.04-arm')
+        shard_setup = next(step for step in self.jobs['flutter_tests']['steps']
+                           if step.get('uses') == './.github/actions/setup-flutter')
+        self.assertEqual(str(shard_setup.get('with', {}).get('save-cache')).lower(), 'false')
+
+        warm = self.jobs['flutter_cache_base']
+        self.assertEqual(warm['strategy']['matrix']['runner'], ['ubuntu-latest', 'ubuntu-24.04-arm'])
+        warm_setup = next(step for step in warm['steps']
+                          if step.get('uses') == './.github/actions/setup-flutter')
+        self.assertNotEqual(str(warm_setup.get('with', {}).get('save-cache', 'true')).lower(), 'false')
+
+        guard = next((step for step in steps if step.get('name') == 'Check supported runner'), None)
+        self.assertIsNotNone(guard)
+        self.assertIn("runner.os != 'Linux'", guard['if'])
+        self.assertIn("runner.arch != 'X64'", guard['if'])
+        self.assertIn("runner.arch != 'ARM64'", guard['if'])
+
+        x64 = next(step for step in steps if step.get('uses', '').startswith('subosito/flutter-action@'))
+        by_id = {step['id']: step for step in steps if 'id' in step}
+        for write_id, read_id in (('sdk', 'sdk-restore'), ('pub', 'pub-restore')):
+            self.assertIn(write_id, by_id)
+            self.assertIn(read_id, by_id)
+            writer, reader = by_id[write_id], by_id[read_id]
+            self.assertTrue(writer['uses'].startswith('actions/cache@'))
+            self.assertTrue(reader['uses'].startswith('actions/cache/restore@'))
+            self.assertEqual(writer['with'], reader['with'])
+            self.assertNotIn('restore-keys', writer['with'])
+            self.assertIn("runner.arch == 'ARM64'", writer['if'])
+            self.assertIn("inputs.save-cache == 'true'", writer['if'])
+            self.assertIn("runner.arch == 'ARM64'", reader['if'])
+            self.assertIn("inputs.save-cache != 'true'", reader['if'])
+        self.assertNotEqual(x64['with']['cache-key'], by_id['sdk']['with']['key'])
+        self.assertIn('arm64', by_id['sdk']['with']['key'])
+        self.assertNotIn('arm64', x64['with']['cache-key'])
+
+        install = next(step for step in steps if step.get('name') == 'Install Flutter on Arm')
+        self.assertIn('steps.sdk.outputs.cache-hit', install['env']['CACHED'])
+        self.assertIn('steps.sdk-restore.outputs.cache-hit', install['env']['CACHED'])
+
+    def test_arm_flutter_install_script_handles_miss_hit_and_failed_clone(self):
+        action = yaml_data((ROOT / '.github/actions/setup-flutter/action.yml').read_text())
+        script = next(step['run'] for step in action['runs']['steps']
+                      if step.get('name') == 'Install Flutter on Arm')
+
+        def run_install(version, cached, fail_clone=False):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                home = root / 'home'
+                bins = root / 'bin'
+                home.mkdir()
+                bins.mkdir()
+                (home / 'flutter-sdk').mkdir()
+                (home / 'flutter-sdk/stale').write_text('old')
+                log = root / 'log.jsonl'
+                gh_path = root / 'github_path'
+                gh_env = root / 'github_env'
+                gh_path.write_text('')
+                gh_env.write_text('')
+                git = bins / 'git'
+                git.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+with open(os.environ['LOG'], 'a') as out:
+    out.write(json.dumps({'cmd': 'git', 'argv': sys.argv[1:]}) + '\\n')
+dest = Path(sys.argv[-1])
+dest.mkdir(parents=True, exist_ok=True)
+if os.environ['FAIL_CLONE'] == '1':
+    (dest / 'partial').write_text('broken')
+    sys.exit(128)
+(dest / 'bin/cache/downloads').mkdir(parents=True, exist_ok=True)
+(dest / 'bin/cache/downloads/tmp.zip').write_text('archive')
+flutter = dest / 'bin/flutter'
+flutter.write_text("""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['LOG'], 'a') as out:
+    out.write(json.dumps({'cmd': 'flutter', 'argv': sys.argv[1:], 'pub_cache': os.environ.get('PUB_CACHE')}) + '\\\\n')
+""")
+flutter.chmod(0o755)
+''')
+                git.chmod(0o755)
+                env = {
+                    'PATH': f'{bins}:{os.environ["PATH"]}',
+                    'HOME': str(home),
+                    'VERSION': version,
+                    'CACHED': cached,
+                    'GITHUB_PATH': str(gh_path),
+                    'GITHUB_ENV': str(gh_env),
+                    'LOG': str(log),
+                    'FAIL_CLONE': '1' if fail_clone else '0',
+                }
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
+                                        capture_output=True, text=True, env=env)
+                calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+                return (result, calls, gh_path.read_text().splitlines(), gh_env.read_text().splitlines(),
+                        (home / 'flutter-sdk/bin/cache/downloads').exists(),
+                        (home / 'flutter-sdk/stale').exists())
+
+        res, calls, paths, envs, downloads_left, stale_left = run_install('3.47.8', '')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(calls[0]['cmd'], 'git')
+        self.assertEqual(calls[0]['argv'][:6], ['clone', '--quiet', '--depth', '1', '--branch', '3.47.8'])
+        self.assertEqual(calls[1]['cmd'], 'flutter')
+        self.assertEqual(calls[1]['argv'], ['precache', '--linux', '--no-android', '--no-ios', '--no-web'])
+        self.assertTrue(calls[1]['pub_cache'].endswith('/.pub-cache'))
+        self.assertFalse(downloads_left)
+        self.assertFalse(stale_left)
+        self.assertEqual(len(paths), 1)
+        self.assertTrue(paths[0].endswith('/flutter-sdk/bin'))
+        self.assertTrue(any(line.startswith('FLUTTER_ROOT=') and line.endswith('/flutter-sdk') for line in envs))
+        self.assertTrue(any(line.startswith('PUB_CACHE=') and line.endswith('/.pub-cache') for line in envs))
+
+        res, calls, paths, envs, _, _ = run_install('3.47.8', 'true')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(paths), 1)
+        self.assertEqual(len(envs), 2)
+
+        for bad_version in ('', 'null'):
+            with self.subTest(version=bad_version):
+                res, calls, paths, envs, _, _ = run_install(bad_version, '')
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(calls, [])
+                self.assertEqual(paths, [])
+                self.assertEqual(envs, [])
+
+        res, calls, paths, envs, _, _ = run_install('9.99.9', '', fail_clone=True)
+        self.assertEqual(res.returncode, 128)
+        self.assertEqual([call['cmd'] for call in calls], ['git'])
+        self.assertEqual(paths, [])
+        self.assertEqual(envs, [])
 
     def test_every_functions_part_runs_its_steps_and_the_test_shards_cover_the_suite(self):
         job = self.jobs['functions']
@@ -450,8 +595,10 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             self.skipTest('--output-sync needs GNU make 4. Hosted CI has it.')
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            (work / 'Makefile').write_text(f"include {ROOT / 'Makefile'}\n"
-                                          'bad: ; @echo bad ran; exit 3\ngood: ; @sleep 1; echo good ran\n')
+            # Make splits an include path at spaces, so the checkout path cannot go in the file.
+            (work / 'base.mk').symlink_to(ROOT / 'Makefile')
+            (work / 'Makefile').write_text('include base.mk\n'
+                                          'bad: ; @echo bad ran; exit 3\ngood: slow ; @echo good ran\nslow: ; @sleep 1\n')
             result = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=bad',
                                      'STATIC_EXTRA=good'], cwd=work, capture_output=True, text=True,
                                     env={**os.environ, 'MAKEFLAGS': ''})

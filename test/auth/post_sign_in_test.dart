@@ -14,6 +14,9 @@ import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
+import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
+import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo_impl.dart';
 import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
@@ -1014,6 +1017,80 @@ void main() {
     expect(firebaseAuth.calls, contains('auth.signOut'));
     expect(app_state.prismUser.id, isEmpty);
     expect(app_state.prismUser.premium, isFalse);
+  });
+
+  group('interest sync reuses sign-in user read', () {
+    test('existing account with 3 or more interests skips a second read', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
+        'u1': <String, dynamic>{
+          ...profileUser().toJson(),
+          'interestCategories': <String>['Space', 'Cars', 'Art'],
+        },
+      };
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(firestore.readTags, <String>['test.find_user_doc']);
+      expect(settings.get<String>(OnboardingV2Keys.selectedInterests, defaultValue: ''), 'Space,Cars,Art');
+    });
+
+    test('existing account with no interestCategories field skips a second read and uploads guest picks', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(firestore.readTags, <String>['test.find_user_doc']);
+      expect(firestore.docs[FirebaseCollections.usersV2]!['u1']!['interestCategories'], <String>[
+        'Nature',
+        'Anime',
+        'Minimal',
+      ]);
+    });
+
+    test('brand-new account skips a second read and uploads guest picks', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Nature,Anime,Minimal');
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs.clear();
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(firestore.readTags, <String>['test.find_user_doc']);
+      expect(firestore.docs[FirebaseCollections.usersV2]!['u1']!['interestCategories'], <String>[
+        'Nature',
+        'Anime',
+        'Minimal',
+      ]);
+    });
   });
 }
 

@@ -969,16 +969,48 @@ class _DownloadButtonState extends State<DownloadButton> {
       if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
       CoinsService.instance.applyServerBalance(desktopQuote.currentBalance, ownerId: _tap.ownerId);
     } else if (needPhoneQuote) {
-      final quote = await OriginalAccessService.instance.quote(
+      if (expectsFreeOriginal(
+        url: _tap.link,
         wallpaperId: contentId,
+        wallpaperSource: _tap.wallpaperSource,
         action: OriginalAccessAction.download,
+        premiumContent: _tap.isPremiumContent,
+        owned: _tap.owned,
         desktop: _tap.desktop != null,
-        desktopVersion: _tap.desktop?.version,
-      );
-      phoneCoins = serverRequiredCoins = quote.requiredCoins;
-      serverBalance = quote.currentBalance;
-      if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
-      CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: _tap.ownerId);
+      )) {
+        try {
+          _authorizedSource = await OriginalAccessService.instance.resolve(
+            url: _tap.link,
+            wallpaperId: contentId,
+            wallpaperSource: _tap.wallpaperSource,
+            action: OriginalAccessAction.download,
+            requestId: _tap.requestId,
+            maxCoins: 0,
+            desktop: _tap.desktop != null,
+            desktopVersion: _tap.desktop?.version,
+            isActive: () => mounted && _ownerStillMatches(_tap),
+          );
+          if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+        } on OriginalAccessCancelled {
+          return CoinGateResult.cancelled;
+        } on OriginalAccessInsufficientBalance catch (error) {
+          if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+          phoneCoins = serverRequiredCoins = error.requiredCoins;
+          serverBalance = error.currentBalance;
+          CoinsService.instance.applyServerBalance(error.currentBalance, ownerId: _tap.ownerId);
+        }
+      } else {
+        final quote = await OriginalAccessService.instance.quote(
+          wallpaperId: contentId,
+          action: OriginalAccessAction.download,
+          desktop: _tap.desktop != null,
+          desktopVersion: _tap.desktop?.version,
+        );
+        phoneCoins = serverRequiredCoins = quote.requiredCoins;
+        serverBalance = quote.currentBalance;
+        if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+        CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: _tap.ownerId);
+      }
     } else if (setDesktop != null) {
       final quote = await OriginalAccessService.instance.quote(
         wallpaperId: contentId,

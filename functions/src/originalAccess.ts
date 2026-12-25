@@ -115,11 +115,18 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         (variant !== undefined && (variant !== "desktop" || batch || (action !== "set" && action !== "download")))) {
       throw new HttpsError("invalid-argument", "Invalid original access request.");
     }
-    const [premium, economy] = await Promise.all([classification(), loadEconomy()]);
-    // Sign before any debit: signing failures leave the balance and grace allowance untouched.
     const desktop = variant === "desktop";
-    const deliveries = mode === "acquire" ? await Promise.all(items.map((item) => desktop ?
-      originalAccessDelivery.signDesktop(item.assetId) : originalAccessDelivery.sign(item.assetId))) : [];
+    // Sign before any debit: signing failures leave the balance and grace allowance untouched.
+    // Signing does not need the classification, so both run together. A classification error still wins.
+    const [config, signed] = await Promise.allSettled([
+      Promise.all([classification(), loadEconomy()]),
+      Promise.all(mode === "acquire" ? items.map((item) => desktop ?
+        originalAccessDelivery.signDesktop(item.assetId) : originalAccessDelivery.sign(item.assetId)) : []),
+    ]);
+    if (config.status === "rejected") throw config.reason;
+    if (signed.status === "rejected") throw signed.reason;
+    const [premium, economy] = config.value;
+    const deliveries = signed.value;
     if (deliveries.some((delivery) => !delivery.url.startsWith("https://") || !/^[a-f0-9]{64}$/.test(delivery.objectId) ||
         !Number.isFinite(delivery.expiresAt) || delivery.expiresAt <= Date.now() ||
         delivery.expiresAt > Date.now() + 5 * 60_000)) {

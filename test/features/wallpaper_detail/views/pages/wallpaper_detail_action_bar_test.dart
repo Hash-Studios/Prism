@@ -1743,7 +1743,7 @@ void main() {
 
     testWidgets('a missing original grant never enqueues the preview URL or records an acquisition', (tester) async {
       nativeSaveSucceeds = false;
-      failureMessage = AppLocalizationsEn().economyCoinSpendFailed;
+      failureMessage = AppLocalizationsEn().economyAiDownloadFailed;
       backend.onCall = (name, parameters) async {
         backend.originalCalls.add(parameters);
         if (parameters['mode'] == 'quote') {
@@ -1765,7 +1765,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(failureToast.isCompleted, isTrue);
-      expect(backend.originalCalls.where((call) => call['mode'] != 'quote'), hasLength(1));
+      final Map<String, dynamic> call = backend.originalCalls.single;
+      expect(call['mode'], isNot('quote'));
+      expect(call['maxCoins'], 0);
       expect(requests, isEmpty);
       expect(
         downloaded.hasAcquired(link: 'https://img.test/full.jpg', id: 'prism-1', source: WallpaperSource.prism),

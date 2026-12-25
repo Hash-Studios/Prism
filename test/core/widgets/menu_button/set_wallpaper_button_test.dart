@@ -479,10 +479,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       expect(signIns, 1);
-      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [
-        ('protected-wall', 'set', 'quote'),
-        ('protected-wall', 'set', null),
-      ]);
+      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [('protected-wall', 'set', null)]);
+      expect(calls.single['maxCoins'], 0);
       expect(client.requests.map((r) => (r.target, r.source.filePath)), [(aw.WallpaperTarget.home, wallFilePath)]);
     });
 
@@ -548,10 +546,8 @@ void main() {
       expect(client.requests.last.source.filePath, preparedPath);
       expect(preparedSources, hasLength(1));
       expect(settings.get<String>(PersistenceKeys.defaultApplyTarget), 'lock');
-      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [
-        ('protected-wall', 'set', 'quote'),
-        ('protected-wall', 'set', null),
-      ]);
+      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [('protected-wall', 'set', null)]);
+      expect(calls.single['maxCoins'], 0);
     });
 
     testWidgets('Set on a local wall still requires sign-in', (tester) async {
@@ -663,10 +659,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       expect(signIns, 1);
-      expect(calls.map((call) => (call['assetId'], call['mode'])), <(Object?, Object?)>[
-        ('prepared-protected', 'quote'),
-        ('prepared-protected', null),
-      ]);
+      expect(calls.map((call) => (call['assetId'], call['mode'])), <(Object?, Object?)>[('prepared-protected', null)]);
+      expect(calls.single['maxCoins'], 0);
       expect(client.requests.single.source.filePath, preparedPath);
       final AppliedWallpaper set = store.items().singleWhere((item) => item.id != 'previous-protected-prepared');
       expect(set.fullUrl, wallFilePath);
@@ -720,10 +714,8 @@ void main() {
 
       expect(signIns, 1);
       expect(studioUrls, <String>['https://signed.test/protected-wall']);
-      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [
-        ('protected-wall', 'set', 'quote'),
-        ('protected-wall', 'set', null),
-      ]);
+      expect(calls.map((call) => (call['assetId'], call['action'], call['mode'])), [('protected-wall', 'set', null)]);
+      expect(calls.single['maxCoins'], 0);
       expect(client.requests.first.source.filePath, placedPath);
       final AppliedWallpaper placedHistory = store.items().singleWhere((item) => item.id != 'previous-wallpaper');
       expect(placedHistory.wallpaperId, 'protected-wall');
@@ -787,12 +779,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       expect(prepares, 1);
-      expect(calls.map((call) => call['assetId']), <String>[
-        'protected-wall',
-        'protected-wall',
-        'protected-lock',
-        'protected-lock',
-      ]);
+      expect(calls.map((call) => call['assetId']), <String>['protected-wall', 'protected-lock', 'protected-lock']);
       expect(
         client.requests.map((request) => (request.target, request.source.filePath)),
         <(aw.WallpaperTarget, String)>[

@@ -1,7 +1,9 @@
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/daily_flow/data/coins_daily_moment_repository.dart';
@@ -61,8 +63,37 @@ void main() {
     service.questsNotifier.value = questState(dayKey: '2020-01-01');
     await expectLater(repository.refresh(), throwsStateError);
     service.questsNotifier.value = questState();
-    await repository.refresh();
+    expect(await repository.refresh(), isFalse, reason: 'the call failed and the saved chest shows');
     expect(repository.chest?.opened, isFalse);
+  });
+
+  test("a reply without today's chest is not a finished refresh", () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    final today = DateTime.now();
+    String day = economyDayKey(today.subtract(const Duration(days: 1)));
+    backend.onCall = (name, params) async => <String, Object?>{
+      'success': true,
+      'quests': <String, Object?>{
+        'dayKey': day,
+        'items': <Object?>[
+          <String, Object?>{'id': 'set_wall', 'event': 'set_wallpaper', 'target': 1, 'progress': 0, 'claimed': false},
+        ],
+      },
+    };
+    final repository = CoinsDailyMomentRepository(coins: service);
+    expect(await repository.refresh(), isFalse, reason: 'the phone reached the new UTC day before the server');
+    expect(repository.chest, isNull);
+
+    day = economyDayKey(today);
+    expect(await repository.refresh(), isTrue);
+    expect(repository.chest?.opened, isFalse);
+  });
+
+  test('a failed balance read stays quiet for a caller that ignores the error', () async {
+    getIt.registerSingleton<FirestoreClient>(_OfflineFirestore());
+    final repository = CoinsDailyMomentRepository(coins: service);
+    await expectLater(repository.refreshBalance(), throwsStateError);
+    await repository.refreshBalance().catchError((Object _) {});
   });
 
   test('publishes settled server balances and removes its listener on cancellation', () async {
@@ -119,4 +150,15 @@ void main() {
     service.questsNotifier.value = questState(chestOpened: true);
     expect(repository.canAutoShow, isFalse, reason: 'today chest already opened');
   });
+}
+
+class _OfflineFirestore extends CoinsTestFirestore {
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) async => throw StateError('offline');
 }

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -21,11 +24,13 @@ import 'package:Prism/features/badges/domain/repositories/badge_repository.dart'
 import 'package:Prism/features/badges/views/widgets/badge_celebrate_sheet.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/coins_test_backend.dart';
+import '../../../support/fake_app_analytics.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../../../support/profile_user_fixture.dart';
 
@@ -477,5 +482,427 @@ void main() {
     expect(result, isNull);
     expect(CoinsService.instance.balanceNotifier.value, 20);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  group('one-call free wall access', () {
+    late CoinsTestBackend backend;
+    late FakeAppAnalytics fakeAnalytics;
+    late int serverCost;
+    late int serverBalance;
+    late int serverGrace;
+    late int serverDebits;
+    late bool timeoutNextAcquire;
+    late Map<String, Map<String, dynamic>> receipts;
+    late Completer<void>? holdAcquire;
+
+    setUp(() async {
+      backend = CoinsTestBackend();
+      await backend.install();
+      fakeAnalytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = fakeAnalytics;
+      serverCost = 0;
+      serverBalance = 40;
+      serverGrace = 0;
+      serverDebits = 0;
+      timeoutNextAcquire = false;
+      receipts = <String, Map<String, dynamic>>{};
+      holdAcquire = null;
+      CoinsService.instance.passesNotifier.value = Passes.empty;
+      AdConsent.instance = AdConsent(
+        requestInfoUpdate: () async {},
+        showFormIfRequired: () async {},
+        canRequestAds: () async => true,
+      );
+      backend.onCall = (name, input) async {
+        if (name != 'resolveOriginalAccess') {
+          return <String, Object>{
+            'success': true,
+            'changed': false,
+            'bypassed': true,
+            'currentBalance': serverBalance,
+            'graceDownloadsLeft': serverGrace,
+            'reason': 'grace_download',
+          };
+        }
+        backend.originalCalls.add(input);
+        final String key = '${backend.userId}:${input['assetId']}:${input['requestId']}';
+        final Map<String, dynamic>? previous = receipts[key];
+        final String action = input['action'] as String;
+        final bool canGrace = action == 'download' || action == 'set';
+        final int cost = previous != null ? 0 : (serverCost > 0 ? serverCost : (canGrace && serverGrace > 0 ? 0 : 0));
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{
+            'status': 'quoted',
+            'assetId': input['assetId'],
+            'action': action,
+            'requiredCoins': cost,
+            'currentBalance': serverBalance,
+            'basis': cost == 0 ? 'entitlement' : 'coins',
+          };
+        }
+        if (holdAcquire != null) await holdAcquire!.future;
+        if (previous != null) return previous;
+        if (input['maxCoins'] is num && cost > (input['maxCoins'] as num)) {
+          return <String, dynamic>{'status': 'price_changed', 'requiredCoins': cost, 'currentBalance': serverBalance};
+        }
+        if (serverBalance < cost) {
+          return <String, dynamic>{
+            'status': 'insufficient_balance',
+            'requiredCoins': cost,
+            'currentBalance': serverBalance,
+          };
+        }
+        serverBalance -= cost;
+        if (cost > 0) serverDebits++;
+        if (cost == 0 && serverCost == 0 && canGrace && serverGrace > 0) serverGrace--;
+        final grant = <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.test/${input['assetId']}',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'transactionId': 'tx:$key',
+          'currentBalance': serverBalance,
+          'chargedCoins': cost,
+          'basis': cost == 0 ? 'entitlement' : 'coins',
+        };
+        receipts[key] = grant;
+        if (timeoutNextAcquire) {
+          timeoutNextAcquire = false;
+          throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'timeout');
+        }
+        return grant;
+      };
+    });
+
+    tearDown(() {
+      AnalyticsRuntime.reset();
+      AdConsent.instance = AdConsent();
+      CoinsService.instance.passesNotifier.value = Passes.empty;
+      CoinsService.instance.resetSession();
+    });
+
+    Future<void> setLocalGrace(WidgetTester tester, int left) async {
+      final int previousServerGrace = serverGrace;
+      serverGrace = left;
+      await tester.runAsync(() => CoinsService.instance.spend(CoinSpendAction.wallpaperDownload));
+      serverGrace = previousServerGrace;
+    }
+
+    Future<void> pumpResolve(
+      WidgetTester tester, {
+      required OriginalAccessAction action,
+      bool premiumContent = false,
+      bool owned = false,
+      bool desktop = false,
+      void Function(String?)? onResult,
+      void Function(Object)? onError,
+    }) async {
+      await mount(
+        tester,
+        (context) => () async {
+          try {
+            final res = await resolveOriginalWithConsent(
+              context,
+              url: '',
+              wallpaperId: 'w1',
+              wallpaperSource: WallpaperSource.prism,
+              action: action,
+              label: 'Save original',
+              premiumContent: premiumContent,
+              owned: owned,
+              desktop: desktop,
+            );
+            onResult?.call(res);
+          } catch (error) {
+            onError?.call(error);
+          }
+        },
+      );
+      await tester.tap(find.text('open'));
+      for (int i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    for (final ({
+          String name,
+          OriginalAccessAction action,
+          bool pro,
+          bool pass,
+          bool premiumWall,
+          bool owned,
+          int grace,
+        })
+        scenario
+        in const [
+          (
+            name: 'Pro download',
+            action: OriginalAccessAction.download,
+            pro: true,
+            pass: false,
+            premiumWall: false,
+            owned: false,
+            grace: 0,
+          ),
+          (
+            name: 'active pass on a premium wall',
+            action: OriginalAccessAction.download,
+            pro: false,
+            pass: true,
+            premiumWall: true,
+            owned: false,
+            grace: 0,
+          ),
+          (
+            name: 'owned creator wall',
+            action: OriginalAccessAction.download,
+            pro: false,
+            pass: false,
+            premiumWall: false,
+            owned: true,
+            grace: 0,
+          ),
+          (
+            name: 'free save left on download',
+            action: OriginalAccessAction.download,
+            pro: false,
+            pass: false,
+            premiumWall: false,
+            owned: false,
+            grace: 2,
+          ),
+          (
+            name: 'free save left on set',
+            action: OriginalAccessAction.set,
+            pro: false,
+            pass: false,
+            premiumWall: false,
+            owned: false,
+            grace: 2,
+          ),
+        ]) {
+      testWidgets('${scenario.name} makes one call with maxCoins 0 and no quote', (tester) async {
+        app_state.prismUser.premium = scenario.pro;
+        if (scenario.pass) {
+          CoinsService.instance.setPassesForTest(
+            Passes(premiumPassUntil: DateTime.now().add(const Duration(hours: 2))),
+          );
+        }
+        serverGrace = scenario.grace;
+        await setLocalGrace(tester, scenario.grace);
+        String? resolved;
+        await pumpResolve(
+          tester,
+          action: scenario.action,
+          premiumContent: scenario.premiumWall,
+          owned: scenario.owned,
+          onResult: (value) => resolved = value,
+        );
+        expect(resolved, 'https://signed.test/w1');
+        expect(backend.originalCalls, hasLength(1));
+        expect(backend.originalCalls.single['mode'], isNull);
+        expect(backend.originalCalls.single['maxCoins'], 0);
+        expect(serverDebits, 0);
+      });
+    }
+
+    for (final ({String name, OriginalAccessAction action, bool desktop, bool pro, int grace}) scenario in const [
+      (name: 'paid download', action: OriginalAccessAction.download, desktop: false, pro: false, grace: 0),
+      (name: 'edit with free saves left', action: OriginalAccessAction.edit, desktop: false, pro: false, grace: 2),
+      (
+        name: 'Make it live with free saves left',
+        action: OriginalAccessAction.live,
+        desktop: false,
+        pro: false,
+        grace: 2,
+      ),
+      (name: 'desktop with Pro', action: OriginalAccessAction.download, desktop: true, pro: true, grace: 2),
+    ]) {
+      testWidgets('${scenario.name} still quotes first', (tester) async {
+        app_state.prismUser.premium = scenario.pro;
+        serverCost = scenario.pro ? 0 : 15;
+        await setLocalGrace(tester, scenario.grace);
+        await pumpResolve(tester, action: scenario.action, desktop: scenario.desktop);
+        expect(backend.originalCalls, isNotEmpty);
+        expect(backend.originalCalls.first['mode'], 'quote');
+        if (!scenario.pro) {
+          expect(backend.originalCalls, hasLength(1));
+          expect(serverDebits, 0);
+        }
+      });
+    }
+
+    testWidgets('wrong free guess opens consent once with no quote and charges only after consent', (tester) async {
+      serverGrace = 0;
+      serverCost = 15;
+      serverBalance = 40;
+      await setLocalGrace(tester, 2);
+      String? resolved;
+      await pumpResolve(tester, action: OriginalAccessAction.download, onResult: (value) => resolved = value);
+
+      expect(resolved, isNull);
+      expect(serverDebits, 0);
+      expect(backend.originalCalls, hasLength(1));
+      expect(backend.originalCalls.single['mode'], isNull);
+      expect(backend.originalCalls.single['maxCoins'], 0);
+      expect(CoinsService.instance.balanceNotifier.value, 40);
+      expect(find.text('Save original'), findsNWidgets(2));
+      expect(find.textContaining('15'), findsWidgets);
+
+      final shown = fakeAnalytics.events.whereType<CoinGateShownEvent>().single;
+      expect(shown.phase, 'confirm');
+      expect(shown.cost, 15);
+      expect(shown.balance, 40);
+
+      await tester.tap(find.text('Save original').last);
+      for (int i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(resolved, 'https://signed.test/w1');
+      expect(serverDebits, 1);
+      expect(serverBalance, 25);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls.map((c) => c['maxCoins']), <Object?>[0, 15]);
+      final choice = fakeAnalytics.events.whereType<CoinGateChoiceEvent>().single;
+      expect(choice.phase, 'confirm');
+      expect(choice.choice, CoinGateChoiceValue.spend);
+      expect(choice.cost, 15);
+      expect(choice.balance, 40);
+      expect(choice.sourceTag, 'original_access.download');
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('dismissing after a wrong free guess charges nothing', (tester) async {
+      serverGrace = 0;
+      serverCost = 15;
+      serverBalance = 40;
+      await setLocalGrace(tester, 2);
+      String? resolved = 'sentinel';
+      await pumpResolve(tester, action: OriginalAccessAction.download, onResult: (value) => resolved = value);
+      await tester.tapAt(const Offset(10, 10));
+      for (int i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(resolved, isNull);
+      expect(serverDebits, 0);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+    });
+
+    testWidgets('switching accounts during a fast-path refusal opens no sheet and leaves balance unchanged', (
+      tester,
+    ) async {
+      serverGrace = 0;
+      serverCost = 15;
+      serverBalance = 40;
+      await setLocalGrace(tester, 2);
+      CoinsService.instance.balanceNotifier.value = 99;
+      holdAcquire = Completer<void>();
+      String? resolved;
+      Object? caught;
+      await pumpResolve(
+        tester,
+        action: OriginalAccessAction.download,
+        onResult: (value) => resolved = value,
+        onError: (error) => caught = error,
+      );
+
+      app_state.prismUser = profileUser(id: 'other-user');
+      holdAcquire!.complete();
+      for (int i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(resolved, isNull);
+      expect(caught, isA<StateError>());
+      expect(serverDebits, 0);
+      expect(CoinsService.instance.balanceNotifier.value, 99);
+      expect(find.text('Save original'), findsNothing);
+    });
+
+    testWidgets('a timeout then retry on a free save reuses requestId and spends one free save', (tester) async {
+      serverGrace = 2;
+      await setLocalGrace(tester, 2);
+      timeoutNextAcquire = true;
+      Object? firstError;
+      await pumpResolve(tester, action: OriginalAccessAction.download, onError: (error) => firstError = error);
+      expect(firstError, isA<FirebaseFunctionsException>());
+      expect(serverGrace, 1);
+
+      String? resolved;
+      await pumpResolve(tester, action: OriginalAccessAction.download, onResult: (value) => resolved = value);
+      expect(resolved, 'https://signed.test/w1');
+      expect(serverGrace, 1);
+      expect(backend.originalCalls, hasLength(2));
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls[0]['requestId'], backend.originalCalls[1]['requestId']);
+    });
+
+    testWidgets('an attempt left over from more than five minutes ago does not fail an expected-free tap', (
+      tester,
+    ) async {
+      app_state.prismUser.premium = true;
+      final String key = 'originalAccess.${app_state.prismUser.id}.w1.edit';
+      await tester.runAsync(() async {
+        await getIt<SettingsLocalDataSource>().set(key, 'stale-request-1');
+        await getIt<SettingsLocalDataSource>().set('$key.until', 1);
+      });
+      String? resolved;
+      Object? caught;
+      await pumpResolve(
+        tester,
+        action: OriginalAccessAction.edit,
+        onResult: (value) => resolved = value,
+        onError: (error) => caught = error,
+      );
+
+      expect(caught, isNull);
+      expect(resolved, 'https://signed.test/w1');
+      expect(serverDebits, 0);
+      expect(backend.originalCalls.map((c) => c['requestId']), isNot(contains('stale-request-1')));
+      expect(backend.originalCalls.last['maxCoins'], 0);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('initialQuote skips calling quoteProvider', (tester) async {
+      int quoteCalls = 0;
+      OriginalAccessQuote? result;
+      await mount(
+        tester,
+        (context) => () async {
+          result = await quoteOriginalWithConsent(
+            context,
+            url: '',
+            wallpaperId: 'w1',
+            wallpaperSource: WallpaperSource.prism,
+            action: OriginalAccessAction.download,
+            label: 'Save original',
+            initialQuote: const OriginalAccessQuote(12, 30),
+            quoteProvider: () async {
+              quoteCalls++;
+              return const OriginalAccessQuote(99, 30);
+            },
+          );
+        },
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(quoteCalls, 0);
+      expect(find.textContaining('12'), findsWidgets);
+      await tester.tap(find.text('Save original').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(result?.requiredCoins, 12);
+      expect(result?.currentBalance, 30);
+      expect(quoteCalls, 0);
+      await tester.pump(const Duration(seconds: 1));
+    });
   });
 }
