@@ -2,7 +2,7 @@
 
 Flutter wallpaper app for Android and iOS in `lib/`, Firebase Cloud Functions in `functions/`, Next.js site in `web/`.
 
-The checks hold the rules. `make ci` is the full local gate, and the Makefile lists every command. Run Flutter through `fvm`. For functions: `cd functions && npm ci && npm test`.
+The checks hold the rules. `make ci` is the full local gate, and the Makefile lists every command. Run Flutter through `fvm`. Other sessions share this machine: put `python3 tool/heavy.py --` before a full test run or a native build that you start without `make`. For functions: `cd functions && npm ci && npm test`.
 
 What no check can catch:
 

@@ -80,7 +80,13 @@ ifeq ($(CI),true)
   ANALYZE_FLAGS := --no-fatal-infos
   # flutter test defaults to half the cores; the CI runner is otherwise idle.
   TEST_FLAGS := --concurrency=$(shell getconf _NPROCESSORS_ONLN)
+  HEAVY :=
 else
+  # One heavy command at a time on this machine, across all worktrees. PRISM_HEAVY=0 turns it off.
+  HEAVY := python3 tool/heavy.py --
+  # Each job holds a compiler result and a Flutter engine. The default, half the cores, fills the memory.
+  TEST_JOBS ?= 4
+  TEST_FLAGS ?= --concurrency=$(TEST_JOBS)
   FLUTTER := fvm flutter
   DART := fvm dart
   # Same as hosted CI. Info-level findings do not fail the gate.
@@ -173,7 +179,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.check_store_listings_test
+	@python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.heavy_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -234,7 +240,7 @@ build: ensure-fvm doppler-check
 	export GRADLE_OPTS="$$GRADLE_OPTS $(GRADLE_COMMON_OPTS)"; \
 	export GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)"; \
 	mkdir -p "$(GRADLE_USER_HOME_DIR_POSIX)"; \
-	$(DOPPLER_FLUTTER) --release-platform android -- $(FLUTTER) build apk --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
+	$(HEAVY) $(DOPPLER_FLUTTER) --release-platform android -- $(FLUTTER) build apk --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
 
 build-aab: ensure-fvm doppler-check
 	@if [ -n "$(ANDROID_JAVA_HOME)" ]; then \
@@ -245,7 +251,7 @@ build-aab: ensure-fvm doppler-check
 	export GRADLE_OPTS="$$GRADLE_OPTS $(GRADLE_COMMON_OPTS)"; \
 	export GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)"; \
 	mkdir -p "$(GRADLE_USER_HOME_DIR_POSIX)"; \
-	$(DOPPLER_FLUTTER) --release-platform android -- $(FLUTTER) build appbundle --release --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
+	$(HEAVY) $(DOPPLER_FLUTTER) --release-platform android -- $(FLUTTER) build appbundle --release --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
 	@if [ "$(SENTRY_UPLOAD)" = "true" ]; then \
 		DOPPLER_PROJECT=$(DOPPLER_PROJECT) SENTRY_DOPPLER_CONFIG=$(SENTRY_DOPPLER_CONFIG) DART_CMD="$(DART)" ./tool/sentry_upload.sh; \
 	fi
@@ -272,7 +278,7 @@ release-android: ensure-fvm ensure-shorebird doppler-check
 	export GRADLE_OPTS="$$GRADLE_OPTS $(GRADLE_COMMON_OPTS)"; \
 	export GRADLE_USER_HOME="$(GRADLE_USER_HOME_DIR_POSIX)"; \
 	mkdir -p "$(GRADLE_USER_HOME_DIR_POSIX)"; \
-	$(DOPPLER_FLUTTER) --release-platform android -- $(SHOREBIRD) release android --flutter-version=$(FLUTTER_PIN) --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
+	$(HEAVY) $(DOPPLER_FLUTTER) --release-platform android -- $(SHOREBIRD) release android --flutter-version=$(FLUTTER_PIN) --obfuscate --split-debug-info=build/app/outputs/symbols $(BUILD_ARGS)
 	@case " $(BUILD_ARGS) " in \
 		*" --dry-run "*|*" -n "*) echo "Dry run: skipping Sentry upload and Shorebird tag push." ;; \
 		*) if [ "$(SENTRY_UPLOAD)" = "true" ]; then \
@@ -286,7 +292,7 @@ release-ios: ensure-fvm ensure-shorebird doppler-check
 		echo "Usage: make release-ios BUILD_NUMBER=353"; \
 		exit 1; \
 	fi
-	@$(DOPPLER_FLUTTER) --release-platform ios -- $(SHOREBIRD) release ios --flutter-version=$(FLUTTER_PIN) --build-number=$(BUILD_NUMBER) --obfuscate --split-debug-info=build/ios/outputs/symbols $(IOS_BUILD_ARGS)
+	@$(HEAVY) $(DOPPLER_FLUTTER) --release-platform ios -- $(SHOREBIRD) release ios --flutter-version=$(FLUTTER_PIN) --build-number=$(BUILD_NUMBER) --obfuscate --split-debug-info=build/ios/outputs/symbols $(IOS_BUILD_ARGS)
 	@case " $(IOS_BUILD_ARGS) " in \
 		*" --dry-run "*|*" -n "*) echo "Dry run: skipping Sentry upload and Shorebird tag push." ;; \
 		*) if [ "$(SENTRY_UPLOAD)" = "true" ]; then \
@@ -401,14 +407,14 @@ ios-setup: ensure-fvm
 	@echo "iOS pods setup complete."
 
 build-ios: ensure-fvm doppler-check
-	@$(DOPPLER_FLUTTER) --release-platform ios -- $(FLUTTER) build ios $(IOS_BUILD_ARGS)
+	@$(HEAVY) $(DOPPLER_FLUTTER) --release-platform ios -- $(FLUTTER) build ios $(IOS_BUILD_ARGS)
 
 build-ipa: ensure-fvm doppler-check
 	@if [ -z "$(BUILD_NUMBER)" ]; then \
 		echo "Usage: make build-ipa BUILD_NUMBER=303"; \
 		exit 1; \
 	fi
-	@$(DOPPLER_FLUTTER) --release-platform ios -- $(FLUTTER) build ipa --release --build-number=$(BUILD_NUMBER) --obfuscate --split-debug-info=build/ios/outputs/symbols $(IOS_BUILD_ARGS)
+	@$(HEAVY) $(DOPPLER_FLUTTER) --release-platform ios -- $(FLUTTER) build ipa --release --build-number=$(BUILD_NUMBER) --obfuscate --split-debug-info=build/ios/outputs/symbols $(IOS_BUILD_ARGS)
 	@if [ "$(SENTRY_UPLOAD)" = "true" ]; then \
 		DOPPLER_PROJECT=$(DOPPLER_PROJECT) SENTRY_DOPPLER_CONFIG=$(SENTRY_DOPPLER_CONFIG) DART_CMD="$(DART)" ./tool/sentry_upload.sh; \
 	fi
@@ -464,8 +470,8 @@ ci: ci-static secrets-guard repo-assets-check store-listings-check test
 .PHONY: native-android-check native-ios-check ios-strip-test
 native-android-check: get
 	@tool/write_firebase_options_stub.sh
-	@JAVA_HOME="$(ANDROID_JAVA_HOME)" $(FLUTTER) build apk --debug --dart-define=SKIP_FIREBASE_INIT=true
-	@cd android && JAVA_HOME="$(ANDROID_JAVA_HOME)" ./gradlew :app:testDebugUnitTest :cloud_functions:testDebugUnitTest :app:lintDebug $(GRADLE_COMMON_OPTS)
+	@JAVA_HOME="$(ANDROID_JAVA_HOME)" $(HEAVY) $(FLUTTER) build apk --debug --dart-define=SKIP_FIREBASE_INIT=true
+	@cd android && JAVA_HOME="$(ANDROID_JAVA_HOME)" $(subst tool/,../tool/,$(HEAVY)) ./gradlew :app:testDebugUnitTest :cloud_functions:testDebugUnitTest :app:lintDebug $(GRADLE_COMMON_OPTS)
 
 ios-strip-test:
 	@python3 ios/scripts/test_strip_embedded_frameworks.py
@@ -481,13 +487,17 @@ native-ios-check: get ios-strip-test
 		packages/cloud_functions/native_tests/NativeSwiftCheck.swift \
 		-o "$$check_dir/cloud-functions-check" && "$$check_dir/cloud-functions-check"
 	@$(FLUTTER) build ios --config-only --debug --no-codesign --dart-define=SKIP_FIREBASE_INIT=true
-	@xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug \
+	@$(HEAVY) xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug \
 		-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILATION_CACHE_ENABLE_CACHING=YES \
 		-derivedDataPath build/ios/native-tests build-for-testing CODE_SIGNING_ALLOWED=NO FLUTTER_BUILD_MODE=debug
 
 RELEASE_TEST_COMMAND = $(FLUTTER) test --no-pub $(TEST_FLAGS) --dart-define=dart.vm.product=true --dart-define=PRISM_PERF_AUTODRIVE=true test/core/debug/performance_probe_release_test.dart test/core/platform/cloud_functions_perf_test.dart
 
+.PHONY: test-run
 test: get
+	@$(HEAVY) $(MAKE) test-run
+
+test-run:
 	@if ls test/*_test.dart >/dev/null 2>&1 || find test -name '*_test.dart' -print -quit | grep -q .; then \
 		$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND); \
 	else \
