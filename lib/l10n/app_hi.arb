@@ -6742,6 +6742,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "वॉलपेपर अस्वीकृत",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "\"{wallTitle}\" मंज़ूर नहीं हुआ। कारण: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "आपका वॉलपेपर वापस आ गया है",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "हमने \"{wallTitle}\" पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "हमने आपके वॉलपेपर पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "आपकी टिप्पणी छिपा दी गई है",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "\"{wallTitle}\" पर आपकी टिप्पणी अब दूसरों को नहीं दिखती।",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "आपकी टिप्पणी अब दूसरों को नहीं दिखती।",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "डेस्कटॉप वर्शन मंज़ूर नहीं हुआ",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -9762,6 +9812,10 @@
   "wallpaperUploadReviewCheckDone": "समीक्षा के लिए सबमिट किया गया",
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
+  },
+  "wallpaperUploadReviewPromise": "हर वॉलपेपर को एक व्यक्ति जाँचता है। फ़ैसले का संदेश आपको Prism में मिलेगा।",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
   },
   "wallpaperUploadReviewCheckPending": "Prism पर दिखने से पहले मॉडरेटर इसकी समीक्षा करेंगे",
   "@wallpaperUploadReviewCheckPending": {

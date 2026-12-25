@@ -6,6 +6,10 @@ export type NotificationCopy =
   | { kind: "wallApprovedForArtist"; wallTitle: string }
   | { kind: "desktopVersionApproved"; wallTitle: string }
   | { kind: "desktopVersionRejected"; wallTitle: string; reason: string }
+  | { kind: "wallRejected"; wallTitle: string; reason: string }
+  | { kind: "wallRestored"; wallTitle: string }
+  | { kind: "commentHidden"; wallTitle: string }
+  | { kind: "reviewQueueWaiting"; wallCount: number; oldestDays: number }
   | { kind: "wallLiveForFollowers"; artistName: string; wallTitle: string }
   | { kind: "wallsReleasedForArtist"; wallCount: number; wallTitle: string }
   | { kind: "wallsReleasedForFollowers"; artistName: string; wallCount: number }
@@ -128,6 +132,41 @@ export function renderNotificationCopy(
       args: {wallTitle: copy.wallTitle, reason: copy.reason},
       title: "Desktop version not approved",
       body: `Reason: ${copy.reason}`,
+    };
+  case "wallRejected": {
+    const reason = copy.reason ? `Reason: ${copy.reason}` : "Open Your uploads to see it.";
+    return {
+      kind: copy.kind,
+      args: {wallTitle: copy.wallTitle, reason: copy.reason},
+      title: "Wallpaper rejected",
+      body: copy.wallTitle ? `"${copy.wallTitle}" was not approved. ${reason}` : reason,
+    };
+  }
+  case "wallRestored":
+    return {
+      kind: copy.kind,
+      args: {wallTitle: copy.wallTitle},
+      title: "Your wallpaper is back",
+      body: copy.wallTitle ?
+        `We took back our decision on "${copy.wallTitle}". You do not need to do anything.` :
+        "We took back our decision on your wallpaper. You do not need to do anything.",
+    };
+  case "commentHidden":
+    return {
+      kind: copy.kind,
+      args: {wallTitle: copy.wallTitle},
+      title: "Your comment was hidden",
+      body: copy.wallTitle ?
+        `Other people can no longer see your comment on "${copy.wallTitle}".` :
+        "Other people can no longer see your comment.",
+    };
+  case "reviewQueueWaiting":
+    return {
+      kind: copy.kind,
+      args: {wallCount: copy.wallCount, oldestDays: copy.oldestDays},
+      title: copy.wallCount === 1 ? "1 wall is waiting for review" : `${copy.wallCount} walls are waiting for review`,
+      body: copy.oldestDays < 1 ? "Nothing has waited longer than a day." :
+        copy.oldestDays === 1 ? "The oldest has waited 1 day." : `The oldest has waited ${copy.oldestDays} days.`,
     };
   case "wallLiveForFollowers":
     return {
@@ -472,6 +511,9 @@ export function nativeNotificationLocalization(
   if (kind === "wallCommented") return null;
   // Installed builds lack notif_push_desktop_version_* resources, so banners stay English and the inbox localizes.
   if (kind === "desktopVersionApproved" || kind === "desktopVersionRejected") return null;
+  // Installed builds lack resources for these kinds, so banners stay English and the inbox localizes.
+  if (kind === "wallRejected" || kind === "wallRestored" || kind === "commentHidden" ||
+    kind === "reviewQueueWaiting") return null;
   // Installed builds lack notif_push_walls_released_* resources, so release banners stay English and the inbox localizes.
   if (kind === "wallsReleasedForArtist" || kind === "wallsReleasedForFollowers") return null;
   // A shared folder owner can be on a build without notif_push_folder_activity_* keys, so this copy stays English.

@@ -298,6 +298,16 @@ void main() {
       );
     });
 
+    test('a rejection opens Your uploads', () async {
+      final route = await mapper.routeForPayload(<String, dynamic>{
+        'route': '/review',
+        'push_kind': 'rejection',
+        'notification_kind': 'wall_rejected',
+      }, sourceTag: 'test');
+      expect(route, isA<ReviewRoute>());
+      expect(openedKinds(), <PushKindValue?>[PushKindValue.rejection]);
+    });
+
     test('win-back opens the feed, AI, or Wall of the Day', () async {
       final home = await mapper.routeForPayload(<String, dynamic>{
         'route': 'home',

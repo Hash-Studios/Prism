@@ -7720,6 +7720,37 @@ class AppLocalizationsDe extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Dein Hintergrundbild hat jetzt eine Desktop-Version.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Hintergrundbild abgelehnt';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '„$wallTitle“ wurde nicht freigegeben. Grund: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Dein Hintergrundbild ist zurück';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Wir haben unsere Entscheidung zu „$wallTitle“ zurückgenommen. Du musst nichts tun.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Wir haben unsere Entscheidung zu deinem Hintergrundbild zurückgenommen. Du musst nichts tun.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Dein Kommentar wurde ausgeblendet';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Andere können deinen Kommentar zu „$wallTitle“ nicht mehr sehen.';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Andere können deinen Kommentar nicht mehr sehen.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Desktop-Version nicht genehmigt';
 
   @override
@@ -10279,6 +10310,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Zur Prüfung eingereicht';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Jedes Hintergrundbild wird von einem Menschen geprüft. Du bekommst in Prism eine Nachricht mit der Entscheidung.';
 
   @override
   String get wallpaperUploadReviewCheckPending =>

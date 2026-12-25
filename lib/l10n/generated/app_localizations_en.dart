@@ -7638,6 +7638,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Your wallpaper now has a desktop version.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Wallpaper rejected';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" was not approved. Reason: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Your wallpaper is back';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'We took back our decision on \"$wallTitle\". You do not need to do anything.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'We took back our decision on your wallpaper. You do not need to do anything.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Your comment was hidden';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Other people can no longer see your comment on \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Other people can no longer see your comment.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Desktop version not approved';
 
   @override
@@ -10126,6 +10157,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Submitted for review';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'A person checks every wallpaper. You get a message in Prism with the decision.';
 
   @override
   String get wallpaperUploadReviewCheckPending => 'Moderators review it before it appears in Prism';

@@ -7721,6 +7721,37 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu fondo de pantalla ahora tiene una versión para escritorio.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Fondo rechazado';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '«$wallTitle» no se aprobó. Motivo: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Tu fondo ha vuelto';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Hemos retirado nuestra decisión sobre «$wallTitle». No tienes que hacer nada.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Hemos retirado nuestra decisión sobre tu fondo. No tienes que hacer nada.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Tu comentario se ha ocultado';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Los demás ya no pueden ver tu comentario en «$wallTitle».';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Los demás ya no pueden ver tu comentario.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versión para escritorio no aprobada';
 
   @override
@@ -10258,6 +10289,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperUploadReviewCheckDone => 'Enviado para revisión';
+
+  @override
+  String get wallpaperUploadReviewPromise =>
+      'Una persona revisa cada fondo. Recibirás un mensaje en Prism con la decisión.';
 
   @override
   String get wallpaperUploadReviewCheckPending => 'El equipo de moderación lo revisará antes de que aparezca en Prism';
