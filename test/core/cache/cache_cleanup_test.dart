@@ -159,6 +159,19 @@ void main() {
     expect(leftover.existsSync(), isFalse);
   });
 
+  test('the one-time clean-up tries again at the next start when a file could not be deleted', () async {
+    final File stuck = file(PrismFullImageCache.key, 'stuck.jpg', age: _old);
+    await Process.run('chmod', <String>['0555', stuck.parent.path]);
+    addTearDown(() => Process.run('chmod', <String>['0755', stuck.parent.path]));
+
+    await deleteUntrackedCacheFilesOnce(settings, trackedFiles: (_) async => <String>{});
+    expect(stuck.existsSync(), isTrue);
+
+    await Process.run('chmod', <String>['0755', stuck.parent.path]);
+    await deleteUntrackedCacheFilesOnce(settings, trackedFiles: (_) async => <String>{});
+    expect(stuck.existsSync(), isFalse);
+  });
+
   test('the cache size counts the four cache folders and the tinted copies', () {
     for (final String folder in <String>[...prismCacheFolders, 'prism_tint', 'prism_edit']) {
       file(folder, 'a.bin');

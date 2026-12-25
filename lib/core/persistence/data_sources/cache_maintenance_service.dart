@@ -90,7 +90,10 @@ Future<void> deleteUntrackedCacheFilesOnce(
         if (await Directory(path.join(temp, key)).exists()) key: await trackedFiles(key),
     };
     final int failed = await _deleteLeftovers(temp, keep);
-    if (failed > 0) logger.w('Could not delete $failed leftover cache file(s)', tag: 'Cache');
+    if (failed > 0) {
+      logger.w('Could not delete $failed leftover cache file(s)', tag: 'Cache');
+      return;
+    }
     await settings.set(PersistenceKeys.untrackedCacheFilesDeleted, true);
   } catch (error, stackTrace) {
     logger.w('Leftover cache cleanup failed', tag: 'Cache', error: error, stackTrace: stackTrace);
