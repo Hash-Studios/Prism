@@ -595,7 +595,9 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             self.skipTest('--output-sync needs GNU make 4. Hosted CI has it.')
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            (work / 'Makefile').write_text(f"include {ROOT / 'Makefile'}\n"
+            # Make splits an include path at spaces, so the checkout path cannot go in the file.
+            (work / 'base.mk').symlink_to(ROOT / 'Makefile')
+            (work / 'Makefile').write_text('include base.mk\n'
                                           'bad: ; @echo bad ran; exit 3\ngood: ; @sleep 1; echo good ran\n')
             result = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=bad',
                                      'STATIC_EXTRA=good'], cwd=work, capture_output=True, text=True,
