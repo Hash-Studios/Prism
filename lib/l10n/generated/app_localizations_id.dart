@@ -12174,7 +12174,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String wallpaperAutoRotateStoppedTooFew(String source) {
-    return 'Putar otomatis nonaktif: kurang dari 2 wallpaper di $source.';
+    return 'Putar otomatis nonaktif: kurang dari 2 wallpaper di $source yang bisa diputar.';
   }
 
   @override

@@ -1,3 +1,5 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
-FirebaseFunctions get appFunctions => FirebaseFunctions.instanceFor(region: 'us-central1');
+const String appFunctionsRegion = 'us-central1';
+
+FirebaseFunctions get appFunctions => FirebaseFunctions.instanceFor(region: appFunctionsRegion);
