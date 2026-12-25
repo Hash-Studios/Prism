@@ -77,6 +77,11 @@ export function queuedNotificationDocument(payload: PersonalPayload) {
   };
 }
 
+/** `unregistered` means FCM said the device token is gone. A topic or condition send never returns it. */
+export type PushOutcome = "sent" | "unregistered" | "failed";
+
+const UNREGISTERED_TOKEN_CODE = "messaging/registration-token-not-registered";
+
 /**
  * Core notification helper — used by every Cloud Function that needs to
  * send a notification. It attempts two independent operations:
@@ -87,16 +92,13 @@ export function queuedNotificationDocument(payload: PersonalPayload) {
  * The Firestore document schema matches what InAppNotif.fromSnapshot()
  * expects in the Flutter client.
  */
-export type PushOutcome = "sent" | "unregistered" | "failed";
-
-const UNREGISTERED_TOKEN_CODE = "messaging/registration-token-not-registered";
-
 export async function sendNotification(
   payload: NotificationPayload,
 ): Promise<boolean> {
   return (await sendNotificationWithOutcome(payload)) === "sent";
 }
 
+/** Same as `sendNotification`, for a caller that treats a token that is gone differently from a failed push. */
 export async function sendNotificationWithOutcome(
   payload: NotificationPayload,
 ): Promise<PushOutcome> {
@@ -134,9 +136,7 @@ export async function sendNotificationWithOutcome(
       {topic: nativeLocalizationTopic(payload.fcmTarget.topic)},
     );
     const results = await Promise.all([legacy, localized]);
-    return results.includes("sent") ? "sent" :
-      results.includes("failed") ? "failed" :
-        "unregistered";
+    return results.includes("sent") ? "sent" : "failed";
   }
   return sendPush(payload, payload.fcmTarget);
 }
@@ -204,7 +204,8 @@ async function sendPush(
   } catch (err) {
     if (kind) await recordPushOutcome(kind, "fails", new Date(), gallery);
     const code = (err as {code?: unknown} | null)?.code;
-    if (code === UNREGISTERED_TOKEN_CODE) {
+    // The Admin SDK maps every FCM 404 to this code, so on a topic it is a real failure, not an uninstalled app.
+    if ("token" in fcmTarget && code === UNREGISTERED_TOKEN_CODE) {
       logger.info("FCM push skipped: token is not registered.", {
         route: payload.data.route,
         kind,

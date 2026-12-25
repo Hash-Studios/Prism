@@ -1730,3 +1730,25 @@ test("sendNotificationWithOutcome distinguishes unregistered tokens and sendNoti
     assert.equal(error.mock.callCount(), 2);
   }
 });
+
+test("a topic send that FCM answers with not registered stays a logged failure", async (t) => {
+  t.mock.method(logger, "info", () => undefined);
+  const error = t.mock.method(logger, "error", () => undefined);
+  let failures = 2;
+  const send = t.mock.method(admin.messaging(), "send", async () => {
+    if (failures-- > 0) {
+      throw Object.assign(new Error("not found"), {code: "messaging/registration-token-not-registered"});
+    }
+    return "msg-1";
+  });
+  const topicPayload = {...personal, modifier: "all", fcmTarget: {topic: "drops"}, pushOnly: true};
+
+  assert.equal(await sendNotificationWithOutcome(topicPayload), "failed");
+  assert.equal(send.mock.callCount(), 2);
+  assert.equal(error.mock.callCount(), 2);
+
+  // One of the two topic sends is enough for a delivered push.
+  failures = 1;
+  assert.equal(await sendNotification(topicPayload), true);
+  assert.equal(await sendNotification({...topicPayload, fcmTarget: {topic: "u_abc"}}), false);
+});
