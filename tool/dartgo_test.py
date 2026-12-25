@@ -12,7 +12,6 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'tool/dartgo.sh'
@@ -166,7 +165,7 @@ class DartgoTest(unittest.TestCase):
             for scenario in ('winner_installs_during_download', 'empty_target_dir_exists'):
                 with self.subTest(scenario=scenario):
                     cache = Path(work) / f'cache-{scenario}'
-                    target = cache / 'prism' / f'dartgo-{version}' / name
+                    target = cache / 'prism' / f'dartgo-{version}-{digest}' / name
                     if scenario == 'empty_target_dir_exists':
                         target.mkdir(parents=True)
                         curl_body = f'while [ "$1" != -o ]; do shift; done; cp "{archive}" "$2"'
@@ -190,7 +189,7 @@ class DartgoTest(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
                     self.assertFalse((target / name).exists(), f'nested {name}/{name} directory created')
-                    self.assertEqual(sorted(p.name for p in (cache / 'prism' / f'dartgo-{version}').iterdir()), [name])
+                    self.assertEqual(sorted(p.name for p in (cache / 'prism' / f'dartgo-{version}-{digest}').iterdir()), [name])
 
     def test_interrupted_download_cleans_up_temp_dir_and_does_not_run_stock(self):
         shells = ['sh']
