@@ -110,6 +110,8 @@ const THUMB_WIDTH = 540;
 const THUMB_HEIGHT = 1080;
 const DESKTOP_WIDTH = 2560;
 const DESKTOP_HEIGHT = 1600;
+const PREVIEW_WALL_FIELDS = ['state', 'thumb', 'updatedAt'] as const;
+const DESKTOP_IMAGE_WALL_FIELDS = ['state', 'thumb', 'desktop', 'updatedAt'] as const;
 const DESKTOP_THUMB_WIDTH = 960;
 const DESKTOP_THUMB_HEIGHT = 600;
 /** The web renditions wallpaperPreview makes. The 2560 px desktop originals stay in the app. */
@@ -174,24 +176,33 @@ export async function handleCatalogRequest(
   const pathLanding = () => landing(new URL(`${SITE}${url.pathname}`));
   const key = cacheKeyOf(route, acceptWebp);
   try {
-    if (route.kind === 'desktop-image') return await renderDesktopImage(route.id, route.version, env);
-    if (route.kind === 'preview') {
-      // A wall that stopped being live (for example, it got a price) must not keep serving its cached image.
-      const wallDoc = await readDoc<unknown>(env, `webWalls/${route.id}`);
+    let checkedWall: WebWall | undefined;
+    if (route.kind === 'preview' || route.kind === 'desktop-image') {
+      // A wall that stopped being live (for example, it got a price) or changed version must stop serving at once.
+      const fields = route.kind === 'desktop-image' ? DESKTOP_IMAGE_WALL_FIELDS : PREVIEW_WALL_FIELDS;
+      const wallDoc = await readDoc<unknown>(env, `webWalls/${route.id}`, FIRESTORE_TIMEOUT_MS, fields);
       const wall = wallDoc == null ? null : parseWall(wallDoc, env);
-      if (wall?.state !== 'live' || !wall.thumb) {
+      const allowed = route.kind === 'desktop-image'
+        ? wall?.state === 'live' && Boolean(wall.thumb) && Boolean(wall.desktop) && route.version === wall.desktop.v
+        : wall?.state === 'live' && Boolean(wall.thumb);
+      if (!allowed || wall == null) {
         try {
           await edgeCache()?.delete(new Request(`${SITE}/__catalog/v1/${key}`));
         } catch {
           // The entry expires on its own; a failed delete must not change the response.
         }
-        const missing = new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
-        return withMethod(request, missing);
+        return withMethod(request, new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } }));
       }
+      checkedWall = wall;
     }
     const response = await cached(request, key, ctx, () => route.kind === 'not-found'
       ? renderMissing(404, 'page', env)
-      : render(route, request, env, limitOgRender, acceptWebp));
+      : render(route, request, env, limitOgRender, acceptWebp, checkedWall));
+    if (route.kind === 'desktop-image') {
+      const headers = new Headers(response.headers);
+      headers.set('cache-control', 'no-store');
+      return withMethod(request, new Response(response.body, { status: response.status, headers }));
+    }
     return withMethod(request, response);
   } catch (error) {
     if (error instanceof NoDiscoverList) return withMethod(request, await pathLanding());
@@ -338,7 +349,7 @@ async function cached(
     }
   }
   try {
-    if (key.startsWith('og/')) {
+    if (key.startsWith('og/') || key.startsWith('desktop-image/')) {
       let inflight = activeOgRenders.get(key);
       if (!inflight) {
         inflight = render().then(withEtag).then((response) => {
@@ -417,6 +428,7 @@ function renderStyle(hash: string, request: Request): Response {
 
 async function render(
   route: Route, request: Request, env: CatalogEnv, limitOgRender: DownloadLimiter, acceptWebp: boolean,
+  checkedWall?: WebWall,
 ): Promise<Response> {
   switch (route.kind) {
     case 'wall': return renderWall(route.id, route.desktop, env);
@@ -428,8 +440,8 @@ async function render(
     case 'sitemap-index': return renderSitemapIndex(env);
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
-    case 'preview': return renderPreview(route.id, acceptWebp, env);
-    case 'desktop-image': return renderDesktopImage(route.id, route.version, env);
+    case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall);
+    case 'desktop-image': return renderDesktopImage(route.id, route.version, env, checkedWall);
     default: return renderMissing(404, 'page', env);
   }
 }
@@ -456,14 +468,21 @@ export async function referralCoins(env: CatalogEnv): Promise<number | null> {
 
 // Firestore REST, read with no credentials: the rules let anyone read webWalls, webPages and economyConfig.
 
-async function readDoc<T>(env: CatalogEnv, path: string, timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<T | null> {
+async function readDoc<T>(
+  env: CatalogEnv, path: string, timeoutMs = FIRESTORE_TIMEOUT_MS, fieldPaths?: readonly string[],
+): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new FirestoreUnavailable('no project id');
   const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
-  const url = `${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
-    + path.split('/').map(encodeURIComponent).join('/');
+  const url = new URL(`${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
+    + path.split('/').map(encodeURIComponent).join('/'));
+  if (fieldPaths) {
+    for (const field of fieldPaths) {
+      url.searchParams.append('mask.fieldPaths', field);
+    }
+  }
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetch(url.toString(), { signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
     throw new FirestoreUnavailable(`${error}`);
   }
@@ -1214,9 +1233,13 @@ async function renderOgImage(
   return (await inflight).clone();
 }
 
-async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv): Promise<Response> {
-  const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`);
-  const wall = wallDoc == null ? null : parseWall(wallDoc, env);
+async function renderPreview(
+  id: string, acceptWebp: boolean, env: CatalogEnv, checkedWall?: WebWall,
+): Promise<Response> {
+  const wall = checkedWall ?? await (async () => {
+    const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`, FIRESTORE_TIMEOUT_MS, PREVIEW_WALL_FIELDS);
+    return wallDoc == null ? null : parseWall(wallDoc, env);
+  })();
   if (wall?.state !== 'live' || !wall.thumb) return new Response('Not found', { status: 404 });
   const response = await fetchRendition(id, wall, 'phone', env, acceptWebp);
   if (!response) return redirect(wall.thumb, 302);
@@ -1227,9 +1250,13 @@ async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv): 
 }
 
 /** The desktop web rendition, shown in the wall page's desktop mock. Same gate as the phone preview. */
-async function renderDesktopImage(id: string, version: string | null, env: CatalogEnv): Promise<Response> {
-  const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`);
-  const wall = wallDoc == null ? null : parseWall(wallDoc, env);
+async function renderDesktopImage(
+  id: string, version: string | null, env: CatalogEnv, checkedWall?: WebWall,
+): Promise<Response> {
+  const wall = checkedWall ?? await (async () => {
+    const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`, FIRESTORE_TIMEOUT_MS, DESKTOP_IMAGE_WALL_FIELDS);
+    return wallDoc == null ? null : parseWall(wallDoc, env);
+  })();
   if (wall?.state !== 'live' || !wall.thumb || !wall.desktop || version !== wall.desktop.v) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }

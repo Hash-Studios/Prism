@@ -1202,6 +1202,8 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(preview.status, 200);
   assert.equal(preview.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual([...new Uint8Array(await preview.arrayBuffer())], [1, 2, 3]);
+  assert.equal(h.state.reads.length, 1, 'cold miss reads webWalls once');
+  assert.deepEqual(new URL(h.state.reads[0]).searchParams.getAll('mask.fieldPaths'), ['state', 'thumb', 'updatedAt']);
   assert.equal(h.state.previewCalls.length, 1);
   const called = new URL(h.state.previewCalls[0]);
   assert.equal(called.origin + called.pathname, PREVIEW_PREFIX);
@@ -1212,6 +1214,27 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   await gated.text();
   assert.equal(gated.status, 404);
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
+});
+
+test('preview stale refresh reuses the live check read and refreshes the cache', async (t) => {
+  const clock = stubClock(t);
+  const h = setup(t);
+  const first = await h.get('/api/catalog/preview/W1.jpg');
+  await first.arrayBuffer();
+  await h.flush();
+  assert.equal(h.state.reads.length, 1);
+  assert.equal(h.state.previewCalls.length, 1);
+
+  clock.advance(700);
+  const nextThumb = 'https://img.prismwalls.com/previews/updated.img';
+  h.state.docs['webWalls/W1'].thumb = nextThumb;
+  const stale = await h.get('/api/catalog/preview/W1.jpg');
+  await stale.arrayBuffer();
+  await h.flush();
+  assert.equal(stale.status, 200);
+  assert.equal(h.state.reads.length, 2, 'stale hit reads webWalls once, not twice');
+  assert.equal(h.state.previewCalls.length, 2);
+  assert.equal(new URL(h.state.previewCalls[1]).searchParams.get('thumb'), nextThumb);
 });
 
 test('preview stops serving a cached image once the wall is no longer live', async (t) => {
