@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/coins/coin_policy.dart';
@@ -6,6 +7,7 @@ import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -15,6 +17,8 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/in_memory_local_store.dart';
@@ -1006,6 +1010,128 @@ void main() {
     expect(OriginalAccessService.isGrantFree(url, 'placewall:2027-W01', WallpaperSource.prism), isTrue);
     expect(OriginalAccessService.requiresGrant(url, 'place_2027-W01', WallpaperSource.prism), isTrue);
     expect(OriginalAccessService.isPlaceWall('placewall:2027-W01', WallpaperSource.wallhaven), isFalse);
+  });
+
+  group('warmUp', () {
+    late List<http.BaseRequest> requests;
+    late List<int> sentBytes;
+    late Future<http.Response> Function() reply;
+    late DateTime clock;
+
+    setUp(() {
+      requests = <http.BaseRequest>[];
+      sentBytes = <int>[];
+      reply = () async => http.Response('', 204);
+      clock = DateTime.utc(2026, 1, 1, 12);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'alice'
+        ..loggedIn = true;
+      PrismHttpClient.clientForTesting = MockClient.streaming((http.BaseRequest request, http.ByteStream body) async {
+        requests.add(request);
+        sentBytes.addAll(await body.toBytes());
+        final http.Response response = await reply();
+        return http.StreamedResponse(http.ByteStream.fromBytes(response.bodyBytes), response.statusCode);
+      });
+      addTearDown(() {
+        PrismHttpClient.resetForTesting();
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+    });
+
+    OriginalAccessService build([String? project = 'prism-test']) =>
+        OriginalAccessService(now: () => clock, projectId: () => project);
+
+    Future<void> open(OriginalAccessService service, [String id = 'wall-secret']) =>
+        service.warmUp(url: 'https://example.com/$id.jpg', wallpaperId: id, wallpaperSource: WallpaperSource.prism);
+
+    test('sends one bare OPTIONS request to the app region', () async {
+      await open(build());
+
+      final http.BaseRequest request = requests.single;
+      expect(request.method, 'OPTIONS');
+      expect(request.url.toString(), 'https://us-central1-prism-test.cloudfunctions.net/resolveOriginalAccess');
+      expect(request.headers, isEmpty);
+      expect(sentBytes, isEmpty);
+    });
+
+    test('sends nothing for the emulator project or without Firebase', () async {
+      await open(build('demo-prism'));
+      await open(build(null));
+
+      expect(requests, isEmpty);
+    });
+
+    test('sends nothing for guests or walls that need no grant', () async {
+      CoinsService.instance.setDropUnlocksForTest(const <String, DropUnlock>{
+        'drop-1': DropUnlock(wallId: 'drop-1', weekKey: '2026-W43', url: 'https://example.com/drop.jpg'),
+      });
+      addTearDown(() => CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{});
+      final OriginalAccessService service = build();
+      for (final (String url, String id, WallpaperSource source) in <(String, String, WallpaperSource)>[
+        ('https://example.com/starter.jpg', 'starter-prism', WallpaperSource.prism),
+        ('https://example.com/drop.jpg', 'drop-1', WallpaperSource.prism),
+        ('https://img.prismwalls.com/place/wall.png', 'placewall:2027-W01', WallpaperSource.prism),
+        ('https://images.pexels.com/photos/1.jpg', '1', WallpaperSource.pexels),
+        ('https://wallhaven.cc/w/1', 'wh1', WallpaperSource.wallhaven),
+      ]) {
+        await service.warmUp(url: url, wallpaperId: id, wallpaperSource: source);
+      }
+      // A signed-out session can keep an old id.
+      app_state.prismUser.loggedIn = false;
+      await open(service);
+
+      expect(requests, isEmpty);
+    });
+
+    test('sends at most one request every 10 minutes, also while one is open', () async {
+      final Completer<http.Response> slow = Completer<http.Response>();
+      reply = () => slow.future;
+      final OriginalAccessService service = build();
+      final Future<void> first = open(service, 'w1');
+      await open(service, 'w2');
+      slow.complete(http.Response('', 204));
+      await first;
+
+      clock = clock.add(const Duration(minutes: 9, seconds: 59));
+      await open(service, 'w3');
+      expect(requests, hasLength(1));
+
+      clock = clock.add(const Duration(seconds: 1));
+      await open(service, 'w4');
+      expect(requests, hasLength(2));
+    });
+
+    test('tries again on the next wall after an error or a server fault', () async {
+      final OriginalAccessService service = build();
+      reply = () async => throw const SocketException('offline');
+      await open(service, 'w1');
+      reply = () async => http.Response('', 503);
+      await open(service, 'w2');
+      reply = () async => http.Response('', 204);
+      await open(service, 'w3');
+      await open(service, 'w4');
+
+      expect(requests, hasLength(3));
+    });
+
+    testWidgets('closes a request that hangs, and only then allows another', (WidgetTester tester) async {
+      reply = () async {
+        await (requests.last as http.Abortable).abortTrigger;
+        throw http.RequestAbortedException();
+      };
+      final OriginalAccessService service = build();
+      unawaited(open(service, 'w1'));
+      await tester.pump(const Duration(seconds: 9));
+      unawaited(open(service, 'w2'));
+      await tester.pump();
+      expect(requests, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 1));
+      unawaited(open(service, 'w3'));
+      await tester.pump();
+      expect(requests, hasLength(2));
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 }
 
