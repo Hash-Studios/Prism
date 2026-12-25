@@ -131,6 +131,10 @@ void main() {
   });
 
   testWidgets('loads the next card into the cache entry its tile uses', (tester) async {
+    // The earlier tests drew the same card.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
     await _pumpStory(tester, share: _FakeShare());
     final String next = fixtureWrappedYear().cards[1].heroUrl;
     final int? height = tester.widget<PrismImageTile>(find.byType(PrismImageTile)).memCacheHeight;
