@@ -481,7 +481,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     _signInPending = true;
     late final bool signedIn;
     try {
-      signedIn = await requireSignedInAction(context);
+      signedIn = await requireSignedInAction(context, title: l10n.coreSignInToSaveWallpaper);
     } finally {
       _signInPending = false;
     }

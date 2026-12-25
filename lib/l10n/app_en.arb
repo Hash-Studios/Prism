@@ -1192,7 +1192,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} gets premium collections and premium walls until tomorrow. Costs {price} coins.",
+  "accountGiftPassMessage": "{recipientName} gets every premium collection until tomorrow. Walls that creators sell are not included. Costs {price} coins.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1233,6 +1233,10 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "I have an invite",
+  "@accountHaveInvite": {
+    "description": "Button that opens the invite link the person copied."
+  },
   "accountInviteFriends": "Invite friends",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1240,6 +1244,24 @@
   "accountInviteLinkCouldNotCreate": "Could not create your invite link.",
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
+  },
+  "accountInviteLimits": "Counts for friends who are new to Prism. Up to {perDay} a day and {total} in total.",
+  "@accountInviteLimits": {
+    "description": "Who an invite counts for and how many invites pay coins.",
+    "placeholders": {
+      "perDay": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "accountInvitePasteEmpty": "Copy the invite link first, then tap here again.",
+  "@accountInvitePasteEmpty": {
+    "description": "Toast when the clipboard has no Prism link."
   },
   "accountInviteRewardHeadline": "Give {coins}, get {coins}",
   "@accountInviteRewardHeadline": {
@@ -1499,9 +1521,13 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "No purchases to restore for this account.",
+  "accountNoPurchasesToRestore": "No purchases for this sign-in. If you bought Pro before, sign in with the account you used then.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
+  },
+  "accountPurchaseOnOtherSignIn": "This purchase belongs to another Prism account. Sign in with the account you bought it with.",
+  "@accountPurchaseOnOtherSignIn": {
+    "description": "Error when the store has the purchase but it belongs to a different Prism account."
   },
   "accountNoResults": "No results",
   "@accountNoResults": {
@@ -2960,12 +2986,15 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Something went wrong, please try again!",
-  "coreGoHome": "Go home",
   "coreGooglePlayServicesSignInError": "Google Play services on this device cannot sign in.",
   "coreGoogleSignInNetworkError": "Google sign-in failed. Check your connection and try again.",
   "coreHomeScreen": "home screen",
   "coreHomeScreenSetupUnavailable": "Home screen setups are no longer available.",
-  "coreInvalidLinkBody": "The link you opened is invalid or no longer available.",
+  "coreLinkNotWorking": "This link does not work",
+  "@coreLinkNotWorking": {
+    "description": "Title of the page for a link that leads nowhere."
+  },
+  "coreInvalidLinkBody": "It may have expired or been removed.",
   "coreInvitedToPrismTitle": "{name} invited you to Prism",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3032,6 +3061,40 @@
   "corePreviousWallpaperRestored": "Previous wallpaper restored",
   "coreProfileSaveFailed": "Could not save your profile. Please try again.",
   "coreProfileUpdated": "Profile updated",
+  "coreReferralAlreadyUsed": "This account has already used an invite.",
+  "@coreReferralAlreadyUsed": {
+    "description": "Toast when this account already used an invite."
+  },
+  "coreReferralClaimed": "Your invite added {coins} coins.",
+  "@coreReferralClaimed": {
+    "description": "Toast after an invite paid coins to the new account.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "coreReferralFriendDailyLimit": "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
+  "@coreReferralFriendDailyLimit": {
+    "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendJoinedLater": "Your friend joined Prism after you, so this invite adds no coins.",
+  "@coreReferralFriendJoinedLater": {
+    "description": "Toast when the inviter joined Prism after the invited person."
+  },
+  "coreReferralFriendLimit": "Your friend has used all their invites, so this one adds no coins.",
+  "@coreReferralFriendLimit": {
+    "description": "Toast when the inviter reached the total invite limit."
+  },
+  "coreReferralNewAccountsOnly": "Invite coins are for new accounts only.",
+  "@coreReferralNewAccountsOnly": {
+    "description": "Toast when the account is too old for an invite reward."
+  },
+  "coreReferralOwnLink": "This is your own invite link. Send it to a friend.",
+  "@coreReferralOwnLink": {
+    "description": "Toast when a person opens their own invite link."
+  },
   "coreReferralSaved": "Referral saved. Sign in to claim +{coins} coins.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3228,6 +3291,21 @@
   "coreSignInPromptAction": "Sign in",
   "coreSignInToReportContent": "Sign in to report content",
   "coreSignInToSyncFavourites": "Sign in to keep your favourites on every device",
+  "coreSignInToSaveWallpaper": "Sign in to save this wallpaper",
+  "coreSignInToSetWallpaper": "Sign in to set this wallpaper",
+  "coreSignInToFavouriteWallpaper": "Sign in to add this wallpaper to favourites",
+  "coreSignInToShareWallpaper": "Sign in to share this wallpaper",
+  "coreSignInToEditWallpaper": "Sign in to edit this wallpaper",
+  "coreAppleSignInNetworkError": "Apple sign-in failed. Check your connection and try again.",
+  "coreNoGoogleAccountOnPhone": "Add a Google account to this phone first, then try again.",
+  "coreAppleAccountOnAndroid": "Joined with Apple? That account opens only on iPhone and iPad. For help, write to {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Signing in",
   "coreSomethingWentWrong": "Something went wrong. Try again.",
   "coreStreakNext": "Next +{coins}",
@@ -3331,7 +3409,6 @@
   "winterAnnouncementTitle": "New: the Winter theme ❄️",
   "winterAnnouncementBody": "Cool blues and soft snow for the holidays. It is free. Tap to try it.",
   "winterNewYearGreeting": "Happy New Year",
-  "coreThisPageDoesNotExist": "This page does not exist",
   "coreTryAgain": "Try again",
   "coreUndo": "Undo",
   "coreUp": "up {coins}",
@@ -6778,6 +6855,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "Wallpaper rejected",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "\"{wallTitle}\" was not approved. Reason: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "Your wallpaper is back",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "We took back our decision on \"{wallTitle}\". You do not need to do anything.",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "We took back our decision on your wallpaper. You do not need to do anything.",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "Your comment was hidden",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "Other people can no longer see your comment on \"{wallTitle}\".",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "Other people can no longer see your comment.",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "Desktop version not approved",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -7006,9 +7133,75 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Every premium collection and wallpaper",
+  "premiumActiveHeadline": "You have Prism Pro",
+  "@premiumActiveHeadline": {
+    "description": "Headline of the Prism Premium page for a person who already has Pro."
+  },
+  "premiumPlanWeekly": "Weekly plan",
+  "@premiumPlanWeekly": {
+    "description": "Name of the weekly Pro plan."
+  },
+  "premiumPlanMonthly": "Monthly plan",
+  "@premiumPlanMonthly": {
+    "description": "Name of the monthly Pro plan."
+  },
+  "premiumPlanYearly": "Yearly plan",
+  "@premiumPlanYearly": {
+    "description": "Name of the yearly Pro plan."
+  },
+  "premiumPlanLifetime": "Lifetime plan",
+  "@premiumPlanLifetime": {
+    "description": "Name of the Pro plan that is bought once and never ends."
+  },
+  "premiumPlanRenews": "Renews {date}",
+  "@premiumPlanRenews": {
+    "description": "Date on which the Pro plan renews. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumPlanEnds": "Ends {date}. It does not renew.",
+  "@premiumPlanEnds": {
+    "description": "Date on which a Pro plan that does not renew ends. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumBilledByAppStore": "The App Store bills your Pro plan. To change or cancel it, open the App Store on your iPhone or iPad.",
+  "@premiumBilledByAppStore": {
+    "description": "Shown on Android when Pro was bought on an iPhone or iPad."
+  },
+  "premiumBilledByGooglePlay": "Google Play bills your Pro plan. To change or cancel it, open Google Play on your Android phone.",
+  "@premiumBilledByGooglePlay": {
+    "description": "Shown on an iPhone when Pro was bought on Android."
+  },
+  "premiumGuestPlansTitle": "Prism Pro plans",
+  "@premiumGuestPlansTitle": {
+    "description": "Title of the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansMessage": "Pro belongs to your Prism account, so sign in before you buy.",
+  "@premiumGuestPlansMessage": {
+    "description": "Message on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansSignIn": "Sign in to continue",
+  "@premiumGuestPlansSignIn": {
+    "description": "Button on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumTrialPlayRule": "Google Play gives a free trial only to accounts that never had a Prism subscription.",
+  "@premiumTrialPlayRule": {
+    "description": "Android only. Google Play gives the free trial only to accounts that never had a Prism subscription."
+  },
+  "premiumBenefitWalls": "Every premium collection",
   "@premiumBenefitWalls": {
-    "description": "Premium benefit row: premium collections and walls open without coins or a pass."
+    "description": "Premium benefit row: premium collections open without coins or a pass."
+  },
+  "premiumBenefitWallsNote": "Walls that creators sell still cost coins",
+  "@premiumBenefitWallsNote": {
+    "description": "Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins."
   },
   "premiumBenefitFree": "Free downloads and no ads",
   "@premiumBenefitFree": {
@@ -9801,6 +9994,10 @@
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
   },
+  "wallpaperUploadReviewPromise": "A person checks every wallpaper. You get a message in Prism with the decision.",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
+  },
   "wallpaperUploadReviewCheckPending": "Moderators review it before it appears in Prism",
   "@wallpaperUploadReviewCheckPending": {
     "description": "Pending upload check for moderator review."
@@ -10181,6 +10378,14 @@
   "wallpaperWotdSeePast": "See past walls of the day",
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
+  },
+  "wallpaperWotdLoadError": "Couldn't load the Wall of the Day",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "No Wall of the Day to show right now",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
   },
   "wallpaperWotdTitle": "Wall of the day",
   "@wallpaperWotdTitle": {
@@ -11567,6 +11772,10 @@
   "searchRequestPrompt": "Can't find it?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "English words find more. Try one, such as forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Request it",
   "@searchRequestAction": {

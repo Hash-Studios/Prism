@@ -2109,5 +2109,50 @@ void main() {
       expect(customerInfoCallbacks, 4);
       expect(fakeAnalytics.events.whereType<SubscriptionEntitlementRefreshEvent>(), hasLength(4));
     });
+
+    test('a cancelled renewal updates the plan although the access is the same, and logout clears it', () async {
+      CustomerInfo plan({required bool willRenew}) {
+        final Map<String, EntitlementInfo> entitlements = <String, EntitlementInfo>{
+          PurchaseConstants.entitlementV3ProAccess: EntitlementInfo(
+            PurchaseConstants.entitlementV3ProAccess,
+            true,
+            willRenew,
+            '2026-01-01T00:00:00Z',
+            '2026-01-01T00:00:00Z',
+            'prism_v3_pro_annual',
+            false,
+            expirationDate: '2099-01-01T00:00:00Z',
+          ),
+        };
+        return CustomerInfo(
+          EntitlementInfos(entitlements, entitlements),
+          const <String, String?>{},
+          const <String>[],
+          const <String>[],
+          const <StoreTransaction>[],
+          '',
+          'u1',
+          const <String, String?>{},
+          '',
+        );
+      }
+
+      CustomerInfo current = plan(willRenew: true);
+      final PurchasesService service = buildService(getCustomerInfo: () async => current);
+      await service.checkAndPersistPremium();
+      expect(service.activePlan.value?.willRenew, isTrue);
+
+      current = plan(willRenew: false);
+      await service.checkAndPersistPremium();
+      expect(service.activePlan.value?.willRenew, isFalse);
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('purchases_flutter'),
+        (_) async => null,
+      );
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      await service.logOut().catchError((Object _) {});
+      expect(service.activePlan.value, isNull);
+    });
   });
 }

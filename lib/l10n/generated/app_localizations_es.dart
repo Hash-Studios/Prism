@@ -1011,7 +1011,7 @@ class AppLocalizationsEs extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName tendrá acceso a las colecciones prémium y a los fondos de pantalla prémium hasta mañana. Cuesta $priceString monedas.';
+    return '$recipientName tendrá acceso a todas las colecciones prémium hasta mañana. No incluye los fondos que venden los creadores. Cuesta $priceString monedas.';
   }
 
   @override
@@ -1036,10 +1036,26 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountHomeScreen => 'Pantalla de inicio';
 
   @override
+  String get accountHaveInvite => 'Tengo una invitación';
+
+  @override
   String get accountInviteFriends => 'Invitar a amigos';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'No se pudo crear tu enlace de invitación.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Cuenta para amigos nuevos en Prism. Hasta $perDayString al día y $totalString en total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Primero copia el enlace de invitación y luego toca aquí otra vez.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -1234,7 +1250,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get accountNoFollowersYet => 'Aún no tienes seguidores';
 
   @override
-  String get accountNoPurchasesToRestore => 'No hay compras que restaurar en esta cuenta.';
+  String get accountNoPurchasesToRestore =>
+      'No hay compras con este inicio de sesión. Si ya compraste Pro, inicia sesión con la cuenta que usaste.';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'Esta compra pertenece a otra cuenta de Prism. Inicia sesión con la cuenta con la que compraste.';
 
   @override
   String get accountNoResults => 'No hay resultados';
@@ -2916,9 +2937,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreGenericSignInError => 'Se produjo un error. ¡Inténtalo de nuevo!';
 
   @override
-  String get coreGoHome => 'Ir al inicio';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'No se puede iniciar sesión con Google Play Services en este dispositivo.';
 
@@ -2933,7 +2951,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'Las configuraciones de la pantalla de inicio ya no están disponibles.';
 
   @override
-  String get coreInvalidLinkBody => 'El enlace que abriste no es válido o ya no está disponible.';
+  String get coreLinkNotWorking => 'Este enlace no funciona';
+
+  @override
+  String get coreInvalidLinkBody => 'Puede que haya caducado o se haya eliminado.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -3045,6 +3066,34 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Perfil actualizado';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Esta cuenta ya usó una invitación.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Tu invitación te dio $coinsString monedas.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Tu amigo alcanzó el límite de invitaciones de hoy. Abre Prism mañana para intentarlo de nuevo.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Tu amigo se unió a Prism después que tú, así que esta invitación no da monedas.';
+
+  @override
+  String get coreReferralFriendLimit => 'Tu amigo ya usó todas sus invitaciones, así que esta no da monedas.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'Las monedas por invitación son solo para cuentas nuevas.';
+
+  @override
+  String get coreReferralOwnLink => 'Este es tu propio enlace de invitación. Envíaselo a un amigo.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3305,6 +3354,33 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Inicia sesión para tener tus favoritos en todos tus dispositivos';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Inicia sesión para guardar este fondo';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Inicia sesión para establecer este fondo';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Inicia sesión para añadir este fondo a favoritos';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Inicia sesión para compartir este fondo';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Inicia sesión para editar este fondo';
+
+  @override
+  String get coreAppleSignInNetworkError =>
+      'No se pudo iniciar sesión con Apple. Comprueba tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Primero añade una cuenta de Google a este teléfono y vuelve a intentarlo.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return '¿Te registraste con Apple? Esa cuenta solo se abre en iPhone y iPad. Si necesitas ayuda, escribe a $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Iniciando sesión';
 
   @override
@@ -3454,9 +3530,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Feliz Año Nuevo';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Esta página no existe';
 
   @override
   String get coreTryAgain => 'Volver a intentar';
@@ -7751,6 +7824,37 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu fondo de pantalla ahora tiene una versión para escritorio.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Fondo rechazado';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '«$wallTitle» no se aprobó. Motivo: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Tu fondo ha vuelto';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Hemos retirado nuestra decisión sobre «$wallTitle». No tienes que hacer nada.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Hemos retirado nuestra decisión sobre tu fondo. No tienes que hacer nada.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Tu comentario se ha ocultado';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Los demás ya no pueden ver tu comentario en «$wallTitle».';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Los demás ya no pueden ver tu comentario.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versión para escritorio no aprobada';
 
   @override
@@ -8131,7 +8235,56 @@ class AppLocalizationsEs extends AppLocalizations {
   String get premiumPageHeadline => 'Toda la galería, desbloqueada';
 
   @override
-  String get premiumBenefitWalls => 'Todas las colecciones y fondos premium';
+  String get premiumActiveHeadline => 'Tienes Prism Pro';
+
+  @override
+  String get premiumPlanWeekly => 'Plan semanal';
+
+  @override
+  String get premiumPlanMonthly => 'Plan mensual';
+
+  @override
+  String get premiumPlanYearly => 'Plan anual';
+
+  @override
+  String get premiumPlanLifetime => 'Plan de por vida';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return 'Se renueva el $date';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return 'Termina el $date. No se renueva.';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'El App Store cobra tu plan Pro. Para cambiarlo o cancelarlo, abre el App Store en tu iPhone o iPad.';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'Google Play cobra tu plan Pro. Para cambiarlo o cancelarlo, abre Google Play en tu teléfono Android.';
+
+  @override
+  String get premiumGuestPlansTitle => 'Planes de Prism Pro';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro pertenece a tu cuenta de Prism, así que inicia sesión antes de comprar.';
+
+  @override
+  String get premiumGuestPlansSignIn => 'Inicia sesión para continuar';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play solo ofrece la prueba gratis a cuentas que nunca han tenido una suscripción a Prism.';
+
+  @override
+  String get premiumBenefitWalls => 'Todas las colecciones premium';
+
+  @override
+  String get premiumBenefitWallsNote => 'Los fondos que venden los creadores siguen costando monedas';
 
   @override
   String get premiumBenefitFree => 'Descargas gratis y sin anuncios';
@@ -10293,6 +10446,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperUploadReviewCheckDone => 'Enviado para revisión';
 
   @override
+  String get wallpaperUploadReviewPromise =>
+      'Una persona revisa cada fondo. Recibirás un mensaje en Prism con la decisión.';
+
+  @override
   String get wallpaperUploadReviewCheckPending => 'El equipo de moderación lo revisará antes de que aparezca en Prism';
 
   @override
@@ -10997,6 +11154,12 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperWotdSeePast => 'Ver fondos del día anteriores';
+
+  @override
+  String get wallpaperWotdLoadError => 'No se pudo cargar el Fondo del día';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Ahora no hay ningún Fondo del día para mostrar';
 
   @override
   String get wallpaperWotdTitle => 'Fondo del día';
@@ -12171,6 +12334,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => '¿No lo encuentras?';
+
+  @override
+  String get searchEnglishHint => 'Con palabras en inglés encontrarás más. Prueba con una, como forest.';
 
   @override
   String get searchRequestAction => 'Pídelo';

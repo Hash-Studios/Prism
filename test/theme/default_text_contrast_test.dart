@@ -75,13 +75,8 @@ void main() {
       testWidgets('not found page text reads on the page', (tester) async {
         await tester.pumpWidget(app(const NotFoundPage()));
 
-        _expectReadable(tester, find.text('This page does not exist'), reason: 'title', page: page);
-        _expectReadable(
-          tester,
-          find.text('The link you opened is invalid or no longer available.'),
-          reason: 'body',
-          page: page,
-        );
+        _expectReadable(tester, find.text('This link does not work'), reason: 'title', page: page);
+        _expectReadable(tester, find.text('It may have expired or been removed.'), reason: 'body', page: page);
       });
 
       testWidgets('startup failure text reads on the page', (tester) async {

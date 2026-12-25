@@ -79,7 +79,10 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     final VoidCallback? openFolders = wall == null || wall is LegacyFavouriteWall
         ? null
         : () async {
-            if (await requireSignedInAction(context) && context.mounted) await showFolderSheet(context, wall);
+            if (await requireSignedInAction(context, title: context.l10n.coreSignInToSaveWallpaper) &&
+                context.mounted) {
+              await showFolderSheet(context, wall);
+            }
           };
     return Semantics(
       onLongPressHint: context.l10n.foldersSaveToFolder,
@@ -117,7 +120,9 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
 
   Future<bool> onFav(FavouriteWallEntity? wall, {required bool desired}) async {
     if (wall == null) return false;
-    if (!await requireSignedInAction(context) || !mounted) return false;
+    if (!await requireSignedInAction(context, title: context.l10n.coreSignInToFavouriteWallpaper) || !mounted) {
+      return false;
+    }
     final AppLocalizations l10n = context.l10n;
     final int tapGeneration = ++_tapGeneration;
     // Flip the heart immediately at 0ms without showing a blocking loading spinner.

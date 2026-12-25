@@ -1308,7 +1308,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya {price} koin.",
+  "accountGiftPassMessage": "{recipientName} akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya {price} koin.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1349,6 +1349,7 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "Saya punya undangan",
   "accountInviteFriends": "Undang teman",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1357,6 +1358,8 @@
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
   },
+  "accountInviteLimits": "Berlaku untuk teman yang baru di Prism. Maksimal {perDay} per hari dan {total} secara total.",
+  "accountInvitePasteEmpty": "Salin tautan undangan dulu, lalu ketuk di sini lagi.",
   "accountInviteRewardHeadline": "Berikan {coins}, dapatkan {coins}",
   "@accountInviteRewardHeadline": {
     "description": "Referral reward headline.",
@@ -1615,10 +1618,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk dipulihkan di akun ini.",
+  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.",
   "accountNoResults": "Tidak ada hasil",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -3075,12 +3079,12 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Terjadi kesalahan. Silakan coba lagi!",
-  "coreGoHome": "Ke beranda",
   "coreGooglePlayServicesSignInError": "Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.",
   "coreGoogleSignInNetworkError": "Gagal masuk dengan Google. Periksa koneksi Anda, lalu coba lagi.",
   "coreHomeScreen": "layar utama",
   "coreHomeScreenSetupUnavailable": "Pengaturan layar utama sudah tidak tersedia.",
-  "coreInvalidLinkBody": "Tautan yang Anda buka tidak valid atau sudah tidak tersedia.",
+  "coreLinkNotWorking": "Tautan ini tidak berfungsi",
+  "coreInvalidLinkBody": "Mungkin sudah kedaluwarsa atau dihapus.",
   "coreInvitedToPrismTitle": "{name} mengundang Anda ke Prism",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3147,6 +3151,13 @@
   "corePreviousWallpaperRestored": "Wallpaper sebelumnya dipulihkan",
   "coreProfileSaveFailed": "Profil Anda tidak dapat disimpan. Silakan coba lagi.",
   "coreProfileUpdated": "Profil diperbarui",
+  "coreReferralAlreadyUsed": "Akun ini sudah pernah memakai undangan.",
+  "coreReferralClaimed": "Undangan Anda menambah {coins} koin.",
+  "coreReferralFriendDailyLimit": "Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.",
+  "coreReferralFriendJoinedLater": "Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.",
+  "coreReferralFriendLimit": "Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.",
+  "coreReferralNewAccountsOnly": "Koin undangan hanya untuk akun baru.",
+  "coreReferralOwnLink": "Ini tautan undangan Anda sendiri. Kirimkan ke teman.",
   "coreReferralSaved": "Referensi disimpan. Masuk untuk mengklaim +{coins} koin.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3337,6 +3348,21 @@
   "coreSignInPromptAction": "Masuk",
   "coreSignInToReportContent": "Masuk untuk melaporkan konten",
   "coreSignInToSyncFavourites": "Masuk agar favorit Anda tersedia di setiap perangkat",
+  "coreSignInToSaveWallpaper": "Masuk untuk menyimpan wallpaper ini",
+  "coreSignInToSetWallpaper": "Masuk untuk memasang wallpaper ini",
+  "coreSignInToFavouriteWallpaper": "Masuk untuk menambahkan wallpaper ini ke favorit",
+  "coreSignInToShareWallpaper": "Masuk untuk membagikan wallpaper ini",
+  "coreSignInToEditWallpaper": "Masuk untuk mengedit wallpaper ini",
+  "coreAppleSignInNetworkError": "Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.",
+  "coreNoGoogleAccountOnPhone": "Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.",
+  "coreAppleAccountOnAndroid": "Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Sedang masuk",
   "coreSomethingWentWrong": "Terjadi kesalahan. Coba lagi.",
   "coreStreakNext": "Berikutnya +{coins}",
@@ -3440,7 +3466,6 @@
   "winterAnnouncementTitle": "Baru: tema Musim Dingin ❄️",
   "winterAnnouncementBody": "Biru sejuk dan salju lembut untuk liburan. Gratis. Ketuk untuk mencoba.",
   "winterNewYearGreeting": "Selamat Tahun Baru",
-  "coreThisPageDoesNotExist": "Halaman ini tidak ada",
   "coreTryAgain": "Coba lagi",
   "coreUndo": "Urungkan",
   "coreUp": "naik {coins}",
@@ -6881,6 +6906,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "Wallpaper ditolak",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "\"{wallTitle}\" tidak disetujui. Alasan: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "Wallpaper Anda kembali",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "Kami membatalkan keputusan kami tentang \"{wallTitle}\". Anda tidak perlu melakukan apa pun.",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "Kami membatalkan keputusan kami tentang wallpaper Anda. Anda tidak perlu melakukan apa pun.",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "Komentar Anda disembunyikan",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "Orang lain tidak dapat lagi melihat komentar Anda di \"{wallTitle}\".",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "Orang lain tidak dapat lagi melihat komentar Anda.",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "Versi desktop tidak disetujui",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -7109,10 +7184,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Semua koleksi dan wallpaper premium",
+  "premiumActiveHeadline": "Anda punya Prism Pro",
+  "premiumPlanWeekly": "Paket mingguan",
+  "premiumPlanMonthly": "Paket bulanan",
+  "premiumPlanYearly": "Paket tahunan",
+  "premiumPlanLifetime": "Paket seumur hidup",
+  "premiumPlanRenews": "Diperpanjang {date}",
+  "premiumPlanEnds": "Berakhir {date}. Tidak diperpanjang.",
+  "premiumBilledByAppStore": "App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.",
+  "premiumBilledByGooglePlay": "Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.",
+  "premiumGuestPlansTitle": "Paket Prism Pro",
+  "premiumGuestPlansMessage": "Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.",
+  "premiumGuestPlansSignIn": "Masuk untuk melanjutkan",
+  "premiumTrialPlayRule": "Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.",
+  "premiumBenefitWalls": "Semua koleksi premium",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "Wall yang dijual kreator tetap memerlukan koin",
   "premiumBenefitFree": "Unduhan gratis tanpa iklan",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."
@@ -9895,6 +9984,10 @@
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
   },
+  "wallpaperUploadReviewPromise": "Setiap wallpaper diperiksa oleh orang. Anda akan menerima pesan di Prism berisi keputusannya.",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
+  },
   "wallpaperUploadReviewCheckPending": "Moderator akan meninjau sebelum konten tampil di Prism",
   "@wallpaperUploadReviewCheckPending": {
     "description": "Pending upload check for moderator review."
@@ -10057,6 +10150,14 @@
   "wallpaperWotdSeePast": "Lihat Wallpaper Hari Ini sebelumnya",
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
+  },
+  "wallpaperWotdLoadError": "Wallpaper Hari Ini tidak dapat dimuat",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
   },
   "wallpaperWotdTitle": "Wallpaper Hari Ini",
   "@wallpaperWotdTitle": {
@@ -11510,6 +11611,10 @@
   "searchRequestPrompt": "Tidak menemukannya?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Minta",
   "@searchRequestAction": {

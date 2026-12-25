@@ -21,6 +21,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = 'com.hash.prism'
@@ -30,6 +31,8 @@ PLAY_APP_SIGNING_CERT_SHA256 = '46f7ad7fc24ba1f32253a872c172c267d40e961b94143fb0
 DEFAULT_CREDENTIALS = ROOT / 'android/google-play-console.json'
 PUBLISHER_API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications'
 SCOPE = 'https://www.googleapis.com/auth/androidpublisher'
+# Play's automatic protection adds these classes. They close the app when Google Play cannot confirm the install.
+LICENCE_CHECK = 'com.pairip.licensecheck'
 
 
 class ReleaseError(Exception):
@@ -117,8 +120,23 @@ def run(cmd: list[str], *, what: str) -> str:
     return result.stdout
 
 
+def has_licence_check(apk: Path) -> bool:
+    # Dex files name classes with slashes. The binary manifest stores its strings as UTF-16 or UTF-8.
+    markers = (LICENCE_CHECK.replace('.', '/').encode(), LICENCE_CHECK.encode(), LICENCE_CHECK.encode('utf-16-le'))
+    with zipfile.ZipFile(apk) as archive:
+        for name in archive.namelist():
+            if name == 'AndroidManifest.xml' or name.endswith('.dex'):
+                content = archive.read(name)
+                if any(marker in content for marker in markers):
+                    return True
+    return False
+
+
 def check_apk(apk: Path, tag: Tag, expected_cert: str | None, tools: Tools) -> str:
-    """Returns the signing certificate SHA-256. Raises unless the APK is this release, signed by one expected key."""
+    """Returns the signing certificate SHA-256.
+
+    Raises unless the APK is this release, signed by one expected key, and opens without Google Play's licence check.
+    """
     output = run([str(tools.apksigner), 'verify', '--verbose', '--print-certs', str(apk)],
                  what='apksigner verify')
     signer_count = re.findall(r'^Number of signers: (\d+)$', output, re.MULTILINE)
@@ -138,6 +156,10 @@ def check_apk(apk: Path, tag: Tag, expected_cert: str | None, tools: Tools) -> s
         raise ReleaseError(f'APK version code is {code}, expected {tag.code}.')
     if version != tag.version:
         raise ReleaseError(f'APK version is {version!r}, expected {tag.version}.')
+    if has_licence_check(apk):
+        raise ReleaseError(f'APK contains the Google Play licence check ({LICENCE_CHECK}), so it closes on phones where '
+                           'Google Play cannot confirm the install. Do not attach it. Steps: '
+                           'docs/features/public-apk.md, "Licence check".')
     return cert
 
 

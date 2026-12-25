@@ -123,10 +123,13 @@ void main() {
   });
 
   test('a server that is down counts as a network failure, a missing code does not', () async {
-    expect(
-      ((await _resolverFor((_) async => http.Response('', 503)).resolve('a')) as ShortLinkFailed).isNetwork,
-      isTrue,
-    );
+    for (final int status in <int>[429, 500, 503]) {
+      expect(
+        ((await _resolverFor((_) async => http.Response('', status)).resolve('a')) as ShortLinkFailed).isNetwork,
+        isTrue,
+        reason: '$status',
+      );
+    }
     expect(
       ((await _resolverFor((_) async => http.Response('', 404)).resolve('a')) as ShortLinkFailed).isNetwork,
       isFalse,

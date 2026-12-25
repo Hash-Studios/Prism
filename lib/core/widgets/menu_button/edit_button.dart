@@ -98,6 +98,7 @@ class _EditButtonState extends State<EditButton> {
           url: url ?? '',
           wallpaperId: widget.wallpaperId,
           wallpaperSource: widget.wallpaperSource,
+          action: OriginalAccessAction.edit,
         ) ||
         !mounted) {
       return;

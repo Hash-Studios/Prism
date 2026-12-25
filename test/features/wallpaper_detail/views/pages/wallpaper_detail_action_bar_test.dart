@@ -1290,7 +1290,7 @@ void main() {
 
       final Finder preview = find.byType(ClockOverlay);
       expect(preview, findsOneWidget);
-      expect(find.text('Sign in to Prism'), findsNothing);
+      expect(find.text('Continue with Google'), findsNothing);
       for (final Type action in <Type>[FavouriteWallpaperButton, ShareButton, EditButton, SetWallpaperButton]) {
         expect(
           find.descendant(of: preview, matching: find.byType(action)),
@@ -1320,7 +1320,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('with the original showing, each action uses the wallpaper as it is', (tester) async {

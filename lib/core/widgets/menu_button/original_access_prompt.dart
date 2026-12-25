@@ -90,9 +90,16 @@ Future<bool> signInForOriginal(
   required String url,
   required String? wallpaperId,
   required WallpaperSource? wallpaperSource,
+  required OriginalAccessAction action,
 }) {
-  return requireSignedInAction(context);
+  return requireSignedInAction(context, title: _signInTitle(context.l10n, action));
 }
+
+String _signInTitle(AppLocalizations l10n, OriginalAccessAction action) => switch (action) {
+  OriginalAccessAction.download => l10n.coreSignInToSaveWallpaper,
+  OriginalAccessAction.set || OriginalAccessAction.live => l10n.coreSignInToSetWallpaper,
+  OriginalAccessAction.edit => l10n.coreSignInToEditWallpaper,
+};
 
 /// [isActive] stops the flow before it charges, for a caller with its own Cancel button.
 Future<OriginalAccessQuote?> quoteOriginalWithConsent(
@@ -109,7 +116,13 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   String? desktopVersion,
   bool Function()? isActive,
 }) async {
-  if (!await requireSignedInAction(context, triggerSource: 'original_access.${action.name}')) return null;
+  if (!await requireSignedInAction(
+    context,
+    triggerSource: 'original_access.${action.name}',
+    title: _signInTitle(context.l10n, action),
+  )) {
+    return null;
+  }
   final service = OriginalAccessService.instance;
   if (!OriginalAccessService.requiresGrant(url, wallpaperId, wallpaperSource, desktop: desktop)) {
     return const OriginalAccessQuote(0, 0);
@@ -263,7 +276,13 @@ Future<String?> resolveOriginalWithConsent(
   String? desktopVersion,
   bool Function()? isActive,
 }) async {
-  if (!await signInForOriginal(context, url: url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource) ||
+  if (!await signInForOriginal(
+        context,
+        url: url,
+        wallpaperId: wallpaperId,
+        wallpaperSource: wallpaperSource,
+        action: action,
+      ) ||
       !context.mounted) {
     return null;
   }

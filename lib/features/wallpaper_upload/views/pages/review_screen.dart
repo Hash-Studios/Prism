@@ -196,6 +196,12 @@ class _WallReviewState extends State<_WallReview> {
         small: true,
         padding: EdgeInsets.only(top: first ? PrismSpace.xs : PrismSpace.xl, bottom: PrismSpace.sm),
       ),
+      // A wall that reports took back to review sends no message when an admin approves it again.
+      if (!rejected && docs.any((FirestoreDocument doc) => doc.data()['heldForReview'] != true))
+        Padding(
+          padding: const EdgeInsets.only(bottom: PrismSpace.sm),
+          child: Text(context.l10n.wallpaperUploadReviewPromise, style: PrismTextStyles.body(context)),
+        ),
       if (snapshot.hasError)
         Row(
           children: <Widget>[

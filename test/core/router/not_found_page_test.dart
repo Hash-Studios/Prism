@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('not found page explains the problem and offers a way home', (tester) async {
+  testWidgets('not found page explains the problem and offers wallpapers', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -15,12 +15,11 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('This page does not exist'), findsOneWidget);
     expect(
-      find.descendant(of: find.byType(GlintState), matching: find.text('This page does not exist')),
+      find.descendant(of: find.byType(GlintState), matching: find.text('This link does not work')),
       findsOneWidget,
     );
-    expect(find.text('The link you opened is invalid or no longer available.'), findsOneWidget);
-    expect(find.text('Go home'), findsOneWidget);
+    expect(find.text('It may have expired or been removed.'), findsOneWidget);
+    expect(find.text('Browse wallpapers'), findsOneWidget);
   });
 }

@@ -22,5 +22,5 @@
 - Following does not page by cursor. Page N loads the first N pages again from Firestore.
 - Undo of Show less like this does not remove the "fewer like this" taste signal. It only shows the wall again.
 - The image prefetch ignores the low data setting for now. The Data saver setting will replace the placeholder.
-- The tabs do not keep scroll position.
+- Each tab keeps its scroll position until the app closes, the content settings change or, for For you, a fresh first page replaces the cached one. The position is an offset, not a wall. When a row above it has a different height on return, such as an inline ad that has not loaded again, the feed is off by that height.
 - The Pexels path of the feed asks for 30 photos per query. Category grids still ask for 80.

@@ -1638,7 +1638,7 @@ abstract class AppLocalizations {
   /// Gift pass sheet explanation.
   ///
   /// In en, this message translates to:
-  /// **'{recipientName} gets premium collections and premium walls until tomorrow. Costs {price} coins.'**
+  /// **'{recipientName} gets every premium collection until tomorrow. Walls that creators sell are not included. Costs {price} coins.'**
   String accountGiftPassMessage(String recipientName, int price);
 
   /// Gift pass sheet title.
@@ -1683,6 +1683,12 @@ abstract class AppLocalizations {
   /// **'Home screen'**
   String get accountHomeScreen;
 
+  /// Button that opens the invite link the person copied.
+  ///
+  /// In en, this message translates to:
+  /// **'I have an invite'**
+  String get accountHaveInvite;
+
   /// Invite friends page title.
   ///
   /// In en, this message translates to:
@@ -1694,6 +1700,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not create your invite link.'**
   String get accountInviteLinkCouldNotCreate;
+
+  /// Who an invite counts for and how many invites pay coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Counts for friends who are new to Prism. Up to {perDay} a day and {total} in total.'**
+  String accountInviteLimits(int perDay, int total);
+
+  /// Toast when the clipboard has no Prism link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the invite link first, then tap here again.'**
+  String get accountInvitePasteEmpty;
 
   /// Referral reward headline.
   ///
@@ -2052,8 +2070,14 @@ abstract class AppLocalizations {
   /// Message when restore finds no purchases.
   ///
   /// In en, this message translates to:
-  /// **'No purchases to restore for this account.'**
+  /// **'No purchases for this sign-in. If you bought Pro before, sign in with the account you used then.'**
   String get accountNoPurchasesToRestore;
+
+  /// Error when the store has the purchase but it belongs to a different Prism account.
+  ///
+  /// In en, this message translates to:
+  /// **'This purchase belongs to another Prism account. Sign in with the account you bought it with.'**
+  String get accountPurchaseOnOtherSignIn;
 
   /// Empty state title when a follower or following list has no results.
   ///
@@ -5025,12 +5049,6 @@ abstract class AppLocalizations {
   /// **'Something went wrong, please try again!'**
   String get coreGenericSignInError;
 
-  /// No description provided for @coreGoHome.
-  ///
-  /// In en, this message translates to:
-  /// **'Go home'**
-  String get coreGoHome;
-
   /// No description provided for @coreGooglePlayServicesSignInError.
   ///
   /// In en, this message translates to:
@@ -5055,10 +5073,16 @@ abstract class AppLocalizations {
   /// **'Home screen setups are no longer available.'**
   String get coreHomeScreenSetupUnavailable;
 
+  /// Title of the page for a link that leads nowhere.
+  ///
+  /// In en, this message translates to:
+  /// **'This link does not work'**
+  String get coreLinkNotWorking;
+
   /// No description provided for @coreInvalidLinkBody.
   ///
   /// In en, this message translates to:
-  /// **'The link you opened is invalid or no longer available.'**
+  /// **'It may have expired or been removed.'**
   String get coreInvalidLinkBody;
 
   /// Referral link preview title.
@@ -5270,6 +5294,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Profile updated'**
   String get coreProfileUpdated;
+
+  /// Toast when this account already used an invite.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has already used an invite.'**
+  String get coreReferralAlreadyUsed;
+
+  /// Toast after an invite paid coins to the new account.
+  ///
+  /// In en, this message translates to:
+  /// **'Your invite added {coins} coins.'**
+  String coreReferralClaimed(int coins);
+
+  /// Toast when the inviter reached the daily invite limit. The app tries again later.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend reached today\'s invite limit. Open Prism tomorrow to try again.'**
+  String get coreReferralFriendDailyLimit;
+
+  /// Toast when the inviter joined Prism after the invited person.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend joined Prism after you, so this invite adds no coins.'**
+  String get coreReferralFriendJoinedLater;
+
+  /// Toast when the inviter reached the total invite limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Your friend has used all their invites, so this one adds no coins.'**
+  String get coreReferralFriendLimit;
+
+  /// Toast when the account is too old for an invite reward.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite coins are for new accounts only.'**
+  String get coreReferralNewAccountsOnly;
+
+  /// Toast when a person opens their own invite link.
+  ///
+  /// In en, this message translates to:
+  /// **'This is your own invite link. Send it to a friend.'**
+  String get coreReferralOwnLink;
 
   /// Toast after a referral is recorded for a signed-out user.
   ///
@@ -5631,6 +5697,54 @@ abstract class AppLocalizations {
   /// **'Sign in to keep your favourites on every device'**
   String get coreSignInToSyncFavourites;
 
+  /// No description provided for @coreSignInToSaveWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to save this wallpaper'**
+  String get coreSignInToSaveWallpaper;
+
+  /// No description provided for @coreSignInToSetWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to set this wallpaper'**
+  String get coreSignInToSetWallpaper;
+
+  /// No description provided for @coreSignInToFavouriteWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to add this wallpaper to favourites'**
+  String get coreSignInToFavouriteWallpaper;
+
+  /// No description provided for @coreSignInToShareWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to share this wallpaper'**
+  String get coreSignInToShareWallpaper;
+
+  /// No description provided for @coreSignInToEditWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to edit this wallpaper'**
+  String get coreSignInToEditWallpaper;
+
+  /// No description provided for @coreAppleSignInNetworkError.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple sign-in failed. Check your connection and try again.'**
+  String get coreAppleSignInNetworkError;
+
+  /// No description provided for @coreNoGoogleAccountOnPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Google account to this phone first, then try again.'**
+  String get coreNoGoogleAccountOnPhone;
+
+  /// No description provided for @coreAppleAccountOnAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Joined with Apple? That account opens only on iPhone and iPad. For help, write to {email}.'**
+  String coreAppleAccountOnAndroid(String email);
+
   /// No description provided for @coreSigningIn.
   ///
   /// In en, this message translates to:
@@ -5894,12 +6008,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Happy New Year'**
   String get winterNewYearGreeting;
-
-  /// No description provided for @coreThisPageDoesNotExist.
-  ///
-  /// In en, this message translates to:
-  /// **'This page does not exist'**
-  String get coreThisPageDoesNotExist;
 
   /// No description provided for @coreTryAgain.
   ///
@@ -11839,6 +11947,54 @@ abstract class AppLocalizations {
   /// **'Your wallpaper now has a desktop version.'**
   String get notifPushDesktopVersionApprovedBodyUntitled;
 
+  /// Notification title when an admin rejects a wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper rejected'**
+  String get notifPushWallRejectedTitle;
+
+  /// Notification body with the reason the admin wrote.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{wallTitle}\" was not approved. Reason: {reason}'**
+  String notifPushWallRejectedBody(String wallTitle, String reason);
+
+  /// Notification title when an admin takes back a rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallpaper is back'**
+  String get notifPushWallRestoredTitle;
+
+  /// Notification body after a taken-back rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'We took back our decision on \"{wallTitle}\". You do not need to do anything.'**
+  String notifPushWallRestoredBody(String wallTitle);
+
+  /// Notification body after a taken-back rejection, when the wall has no title.
+  ///
+  /// In en, this message translates to:
+  /// **'We took back our decision on your wallpaper. You do not need to do anything.'**
+  String get notifPushWallRestoredBodyUntitled;
+
+  /// Notification title when moderation hides the user's comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Your comment was hidden'**
+  String get notifPushCommentHiddenTitle;
+
+  /// Notification body. It must not say who reported the comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people can no longer see your comment on \"{wallTitle}\".'**
+  String notifPushCommentHiddenBody(String wallTitle);
+
+  /// Notification body when the wall has no title.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people can no longer see your comment.'**
+  String get notifPushCommentHiddenBodyUntitled;
+
   /// Notification title when an admin rejects the creator's desktop version.
   ///
   /// In en, this message translates to:
@@ -12493,11 +12649,95 @@ abstract class AppLocalizations {
   /// **'The whole gallery, unlocked'**
   String get premiumPageHeadline;
 
-  /// Premium benefit row: premium collections and walls open without coins or a pass.
+  /// Headline of the Prism Premium page for a person who already has Pro.
   ///
   /// In en, this message translates to:
-  /// **'Every premium collection and wallpaper'**
+  /// **'You have Prism Pro'**
+  String get premiumActiveHeadline;
+
+  /// Name of the weekly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly plan'**
+  String get premiumPlanWeekly;
+
+  /// Name of the monthly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly plan'**
+  String get premiumPlanMonthly;
+
+  /// Name of the yearly Pro plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly plan'**
+  String get premiumPlanYearly;
+
+  /// Name of the Pro plan that is bought once and never ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Lifetime plan'**
+  String get premiumPlanLifetime;
+
+  /// Date on which the Pro plan renews. {date} is a localized date.
+  ///
+  /// In en, this message translates to:
+  /// **'Renews {date}'**
+  String premiumPlanRenews(String date);
+
+  /// Date on which a Pro plan that does not renew ends. {date} is a localized date.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends {date}. It does not renew.'**
+  String premiumPlanEnds(String date);
+
+  /// Shown on Android when Pro was bought on an iPhone or iPad.
+  ///
+  /// In en, this message translates to:
+  /// **'The App Store bills your Pro plan. To change or cancel it, open the App Store on your iPhone or iPad.'**
+  String get premiumBilledByAppStore;
+
+  /// Shown on an iPhone when Pro was bought on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play bills your Pro plan. To change or cancel it, open Google Play on your Android phone.'**
+  String get premiumBilledByGooglePlay;
+
+  /// Title of the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Pro plans'**
+  String get premiumGuestPlansTitle;
+
+  /// Message on the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro belongs to your Prism account, so sign in before you buy.'**
+  String get premiumGuestPlansMessage;
+
+  /// Button on the sheet that shows Pro prices to a signed-out person.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to continue'**
+  String get premiumGuestPlansSignIn;
+
+  /// Android only. Google Play gives the free trial only to accounts that never had a Prism subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play gives a free trial only to accounts that never had a Prism subscription.'**
+  String get premiumTrialPlayRule;
+
+  /// Premium benefit row: premium collections open without coins or a pass.
+  ///
+  /// In en, this message translates to:
+  /// **'Every premium collection'**
   String get premiumBenefitWalls;
+
+  /// Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls that creators sell still cost coins'**
+  String get premiumBenefitWallsNote;
 
   /// Premium benefit row: downloads cost no coins and inline and full-screen ads are off.
   ///
@@ -16069,6 +16309,12 @@ abstract class AppLocalizations {
   /// **'Submitted for review'**
   String get wallpaperUploadReviewCheckDone;
 
+  /// Line under In review in Your uploads. It must not promise a time.
+  ///
+  /// In en, this message translates to:
+  /// **'A person checks every wallpaper. You get a message in Prism with the decision.'**
+  String get wallpaperUploadReviewPromise;
+
   /// Pending upload check for moderator review.
   ///
   /// In en, this message translates to:
@@ -17412,6 +17658,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'See past walls of the day'**
   String get wallpaperWotdSeePast;
+
+  /// Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the Wall of the Day'**
+  String get wallpaperWotdLoadError;
+
+  /// Message when the Wall of the Day home screen shortcut finds no wall to show.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wall of the Day to show right now'**
+  String get wallpaperWotdNoneNow;
 
   /// Title and accessibility label for the daily featured wallpaper.
   ///
@@ -19188,6 +19446,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Can\'t find it?'**
   String get searchRequestPrompt;
+
+  /// Shown in Search when the app language is not English. "forest" is an example search word and stays in English.
+  ///
+  /// In en, this message translates to:
+  /// **'English words find more. Try one, such as forest.'**
+  String get searchEnglishHint;
 
   /// Button in an empty search that opens the request sheet with the query.
   ///
