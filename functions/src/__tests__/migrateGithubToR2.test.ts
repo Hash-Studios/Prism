@@ -80,7 +80,8 @@ test("durable report is private and excludes full Firestore wall data and URLs",
     const path = join(directory, "inventory.json");
     await writeInventoryReport(path, report);
     const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    // Windows has no owner-only file mode.
+    if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600);
     assert.doesNotMatch(JSON.stringify(parsed), /creator@example\.com|raw\.githubusercontent\.com/);
   } finally {
     await rm(directory, {recursive: true, force: true});
