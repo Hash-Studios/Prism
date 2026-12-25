@@ -129,13 +129,14 @@ test("computeTrending refreshes popular/current when updatedAt is 23 hours old",
   assert.deepEqual(popular?.updatedAt, admin.firestore.Timestamp.fromDate(NOW));
 });
 
-test("computeTrending refreshes popular/current when updatedAt is missing or malformed or wallIds is invalid", async (t) => {
+test("computeTrending refreshes popular/current when updatedAt is missing or malformed or wallIds is invalid or empty", async (t) => {
   const cases: Array<[string, Record<string, unknown>]> = [
     ["missing updatedAt", {wallIds: ["OLD"]}],
     ["string updatedAt", {wallIds: ["OLD"], updatedAt: NOW.toISOString()}],
     ["future updatedAt", {wallIds: ["OLD"], updatedAt: admin.firestore.Timestamp.fromMillis(NOW.getTime() + HOUR_MS)}],
     ["missing wallIds", {updatedAt: admin.firestore.Timestamp.fromDate(NOW)}],
     ["non-array wallIds", {wallIds: "OLD", updatedAt: admin.firestore.Timestamp.fromDate(NOW)}],
+    ["empty wallIds", {wallIds: [], updatedAt: admin.firestore.Timestamp.fromDate(NOW)}],
   ];
   t.mock.timers.enable({apis: ["Date"], now: NOW});
   for (const [label, seedDoc] of cases) {

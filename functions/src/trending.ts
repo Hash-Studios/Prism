@@ -76,7 +76,7 @@ async function activeBoostIds(tx: admin.firestore.Transaction, nowMs: number): P
 
 /**
  * Every 3 hours: writes `trending/current` (last 7 days, newer days count more) and refreshes `popular/current`
- * (all time) once a day (when missing, malformed or at least 23 hours old).
+ * (all time) once a day (when missing, malformed, empty or at least 23 hours old).
  * Both hold at most 100 wallpaper ids, the keys of `wallpaper_stats`. The app reads them.
  * Walls with an active boost (up to 10) stay at the front of the trending list.
  */
@@ -104,7 +104,7 @@ export const computeTrending = onSchedule(
     const popularUpdatedAt = popularData?.updatedAt;
     const popularAgeMs = popularUpdatedAt instanceof admin.firestore.Timestamp ?
       nowMs - popularUpdatedAt.toMillis() : NaN;
-    const refreshPopular = !Array.isArray(popularData?.wallIds) ||
+    const refreshPopular = !Array.isArray(popularData?.wallIds) || popularData.wallIds.length === 0 ||
       !Number.isFinite(popularAgeMs) || popularAgeMs < 0 || popularAgeMs >= POPULAR_MAX_AGE_MS;
 
     let popular: string[] | undefined;
