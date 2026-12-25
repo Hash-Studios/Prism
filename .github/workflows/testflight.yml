@@ -36,9 +36,8 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.version }}
           channel: stable
-          cache: true
-          cache-key: flutter-${{ runner.os }}-${{ steps.fvm.outputs.version }}
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          # No cache: this SDK copy is 2 GB of the repository's 10 GB, and TestFlight builds are rare.
+          cache: false
 
       - name: Install dependencies
         run: make get CI=true

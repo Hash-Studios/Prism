@@ -110,9 +110,18 @@ class CiWorkflowTest(unittest.TestCase):
         paths = next(step for step in self.jobs['android_cache_base']['steps']
                      if step.get('name') == 'Save Gradle')['with']['path'].split()
         self.assertNotIn('~/.gradle/caches', paths)
-        for name in ('ios', 'ios_cache_base'):
-            setup = next(step for step in self.jobs[name]['steps'] if 'flutter-action' in step.get('uses', ''))
-            self.assertIs(setup['with']['cache'], False)
+        macos_flutter_jobs = (
+            ('ci.yml', 'ios', self.jobs['ios']),
+            ('ci.yml', 'ios_cache_base', self.jobs['ios_cache_base']),
+            ('testflight.yml', 'build-and-upload', workflow('testflight.yml')['jobs']['build-and-upload']),
+            ('shorebird_patch.yml', 'patch', workflow('shorebird_patch.yml')['jobs']['patch']),
+        )
+        for file_name, job_name, job in macos_flutter_jobs:
+            with self.subTest(workflow=file_name, job=job_name):
+                setup = next(step for step in job['steps'] if 'flutter-action' in step.get('uses', ''))
+                self.assertIs(setup['with'].get('cache', False), False)
+                self.assertNotIn('cache-key', setup['with'])
+                self.assertNotIn('pub-cache-key', setup['with'])
 
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):
