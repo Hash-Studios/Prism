@@ -2,8 +2,6 @@ import * as admin from "firebase-admin";
 import {createHash} from "node:crypto";
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {db, REGION, str} from "./common";
-import {HttpsError} from "firebase-functions/v2/https";
-import {logger} from "firebase-functions/v2";
 import {normalizeId} from "./viewStats";
 import {prepareFundEvent} from "./creatorFund/events";
 
@@ -69,36 +67,44 @@ export async function activeOwner(tx: admin.firestore.Transaction, uid: string):
   return user.exists && user.data()?.deleted !== true && barrier.data()?.closed !== true;
 }
 
-export class IdentityCapacityError extends HttpsError {
-  constructor() {
-    super("resource-exhausted", "Creator stats global identity capacity exceeded. Contact support.");
-  }
-}
-
-async function projectHistoryEvent(path: string, project: () => Promise<void>): Promise<void> {
-  try {
-    await project();
-  } catch (error) {
-    if (!(error instanceof IdentityCapacityError)) throw error;
-    logger.error("Creator stats history skipped because identity capacity was exceeded.", {path});
-  }
-}
-
-export const MAX_IDENTITY_WALLS = 20000;
-export async function readWallIdentities(tx: admin.firestore.Transaction) {
-  const walls = await tx.get(db.collection("walls").select("id", "creatorUid", "review").limit(MAX_IDENTITY_WALLS + 1));
-  if (walls.size > MAX_IDENTITY_WALLS) {
-    throw new IdentityCapacityError();
-  }
-  const identities = new Map<string, admin.firestore.QueryDocumentSnapshot | null>();
-  for (const wall of walls.docs) {
-    let id: string;
+const IDENTITY_QUERY_CHUNK = 30;
+const RESUBMITTED_ID = /^RS[0-9A-F]{40}$/;
+export async function readWallIdentities(tx: admin.firestore.Transaction, ids: Iterable<string>) {
+  const expanded = new Set<string>();
+  for (const raw of ids) {
+    if (typeof raw !== "string" || raw.length === 0) continue;
+    expanded.add(raw);
+    let normalized = "";
     try {
-      id = normalizeId(wall.data().id);
+      normalized = normalizeId(raw);
     } catch {
       continue;
     }
-    identities.set(id, identities.has(id) ? null : wall);
+    if (RESUBMITTED_ID.test(normalized)) {
+      expanded.add(normalized);
+      expanded.add(`RS${normalized.slice(2).toLowerCase()}`);
+    }
+  }
+  const unique = [...expanded];
+  const identities = new Map<string, admin.firestore.QueryDocumentSnapshot | null>();
+  if (!unique.length) return identities;
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += IDENTITY_QUERY_CHUNK) chunks.push(unique.slice(i, i + IDENTITY_QUERY_CHUNK));
+  const pages = await Promise.all(chunks.map((chunk) =>
+    tx.get(db.collection("walls").where("id", "in", chunk).select("id", "creatorUid", "review"))));
+  const seenPaths = new Set<string>();
+  for (const page of pages) {
+    for (const wall of page.docs) {
+      if (seenPaths.has(wall.ref.path)) continue;
+      seenPaths.add(wall.ref.path);
+      let id: string;
+      try {
+        id = normalizeId(wall.data().id);
+      } catch {
+        continue;
+      }
+      identities.set(id, identities.has(id) ? null : wall);
+    }
   }
   return identities;
 }
@@ -126,7 +132,8 @@ export async function countFolderCreation(source: admin.firestore.DocumentSnapsh
     }
     const docId = str(item.wallpaperDocumentId);
     if (docId.includes("/")) return;
-    const wall = docId ? await tx.get(db.doc(`walls/${docId}`)) : canonicalWall(await readWallIdentities(tx), id);
+    const wall = docId ? await tx.get(db.doc(`walls/${docId}`)) :
+      canonicalWall(await readWallIdentities(tx, [id, str(item.id)]), id);
     let wallId: string;
     try {
       wallId = normalizeId(wall?.data()?.id);
@@ -150,6 +157,6 @@ export const onCreatorStatsFolderCreated = onDocumentCreated(
   {document: "folders/{folderId}/items/{itemId}", region: REGION, retry: true},
   async (event) => {
     const source = event.data;
-    if (source) await projectHistoryEvent(source.ref.path, () => countFolderCreation(source));
+    if (source) await countFolderCreation(source);
   },
 );

@@ -6,7 +6,7 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {db, str, US_REGION} from "./common";
 import {activeOwner, addHistory, atOrAfter, canonicalWall, count, hash, History, incarnation, METRICS,
-  readWallIdentities, IdentityCapacityError} from "./creatorStatsHistory";
+  readWallIdentities} from "./creatorStatsHistory";
 import {normalizeId} from "./viewStats";
 
 type DailyCounters = {views: number; favs: number; sets: number; downloads: number; shares: number};
@@ -150,7 +150,6 @@ function validHistory(value: History, wall: admin.firestore.QueryDocumentSnapsho
 const MAX_BATCH = 100;
 const LEASE_MS = 600_000;
 const WORK_BUDGET_MS = 240_000;
-const CAPACITY_COOLDOWN_MS = 900_000;
 
 async function acquireLease(clock: () => number): Promise<string | null> {
   const owner = randomUUID();
@@ -169,7 +168,7 @@ type Candidate = {key: string; ref: FirebaseFirestore.DocumentReference; item: D
   checkpointAfter: DailyCheckpoint;
   deltas: Partial<Record<keyof typeof metrics, number>>; wall?: admin.firestore.QueryDocumentSnapshot; historyPath?: string};
 
-type BatchResult = {processed: number; capacity: boolean; empty: boolean; rejected: number; blocked: number;
+type BatchResult = {processed: number; empty: boolean; rejected: number; blocked: number;
   oldestPendingAgeMs: number; durationMs: number};
 
 async function processBatch(owner: string, observationNow: number | undefined, clock: () => number): Promise<BatchResult> {
@@ -179,12 +178,12 @@ async function processBatch(owner: string, observationNow: number | undefined, c
     const stateSnapshot = await tx.get(processorRef());
     const state = stateSnapshot.data() as unknown as ProcessorState | undefined;
     if (state?.owner !== owner || state.leaseUntil.toMillis() <= clock()) {
-      return {processed: 0, capacity: false, empty: true, rejected: 0, blocked: 0, oldestPendingAgeMs: 0};
+      return {processed: 0, empty: true, rejected: 0, blocked: 0, oldestPendingAgeMs: 0};
     }
     const query = db.collection("creatorStatsDailyQueue").where("state", "==", "ready")
       .orderBy("firstEnqueuedAt", "asc").orderBy(FieldPath.documentId(), "asc").limit(MAX_BATCH);
     const page = await tx.get(query);
-    if (page.empty) return {processed: 0, capacity: false, empty: true, rejected: 0, blocked: 0, oldestPendingAgeMs: 0};
+    if (page.empty) return {processed: 0, empty: true, rejected: 0, blocked: 0, oldestPendingAgeMs: 0};
     const rows = page.docs as unknown as Array<admin.firestore.QueryDocumentSnapshot>;
     const candidates: Candidate[] = [];
     const poison = new Map<string, {ref: FirebaseFirestore.DocumentReference; code: string}>();
@@ -226,7 +225,7 @@ async function processBatch(owner: string, observationNow: number | undefined, c
     }
     const positive = candidates.filter((candidate) => Object.values(candidate.deltas).some((delta) => (delta ?? 0) > 0));
     if (positive.length) {
-      const identities = await readWallIdentities(tx);
+      const identities = await readWallIdentities(tx, positive.map((candidate) => candidate.item.wallId));
       for (const candidate of positive) {
         const wall = canonicalWall(identities, candidate.item.wallId);
         if (!wall?.createTime || wall.data()?.review !== true || !atOrAfter(candidate.item.sourceCreatedAt, wall.createTime)) {
@@ -301,23 +300,15 @@ async function processBatch(owner: string, observationNow: number | undefined, c
       tx.delete(candidate.ref);
     }
     for (const {ref, code} of poison.values()) tx.update(ref, {state: "blocked", failure: {code, at: timestamp(now)}});
-    return {processed: rows.length, capacity: false, empty: false,
+    return {processed: rows.length, empty: false,
       rejected: rejectedItems.size, blocked: poison.size,
       oldestPendingAgeMs: Math.max(0, clock() - Math.min(...rows.map((row) => {
         const enqueuedAt = row.data().firstEnqueuedAt;
         return enqueuedAt instanceof Timestamp ? enqueuedAt.toMillis() : clock();
       })))};
-  }, {maxAttempts: 1}).catch((error: unknown) => {
-    if (error instanceof IdentityCapacityError) {
-      return {processed: 0, capacity: true, empty: false, rejected: 0, blocked: 0, oldestPendingAgeMs: 0};
-    }
-    throw error;
-  });
+  }, {maxAttempts: 1});
   const batch = {...result, durationMs: Date.now() - started};
-  if (batch.capacity) {
-    logger.error("Creator stats daily identity capacity stop", {capacityStop: true, processed: 0,
-      rejected: 0, blocked: 0, oldestPendingAgeMs: 0, batchDurationMs: batch.durationMs});
-  } else if (!batch.empty) {
+  if (!batch.empty) {
     logger.info("Creator stats daily batch complete", {processed: batch.processed,
       rejected: batch.rejected, blocked: batch.blocked, oldestPendingAgeMs: batch.oldestPendingAgeMs,
       batchDurationMs: batch.durationMs, capacityStop: false});
@@ -325,14 +316,14 @@ async function processBatch(owner: string, observationNow: number | undefined, c
   return batch;
 }
 
-async function releaseLease(owner: string, now: number, capacity: boolean): Promise<void> {
+async function releaseLease(owner: string, now: number): Promise<void> {
   await db.runTransaction(async (tx) => {
     const stateRef = processorRef();
     const snapshot = await tx.get(stateRef);
     const state = snapshot.data() as unknown as ProcessorState | undefined;
     if (state?.owner !== owner) return;
     tx.set(stateRef, {schemaVersion: 1, owner: null, leaseUntil: timestamp(now),
-      notBefore: timestamp(capacity ? now + CAPACITY_COOLDOWN_MS : state.notBefore.toMillis())});
+      notBefore: state.notBefore});
   });
 }
 
@@ -340,7 +331,6 @@ export async function processCreatorStatsDailyQueue(now?: number, clock: () => n
   const started = clock();
   const owner = await acquireLease(clock);
   if (!owner) return;
-  let capacity = false;
   let processed = 0;
   let rejected = 0;
   let blocked = 0;
@@ -354,16 +344,12 @@ export async function processCreatorStatsDailyQueue(now?: number, clock: () => n
       blocked += batch.blocked;
       oldestPendingAgeMs = Math.max(oldestPendingAgeMs, batch.oldestPendingAgeMs);
       batchDurationMs += batch.durationMs;
-      if (batch.capacity) {
-        capacity = true;
-        break;
-      }
       if (batch.empty) break;
     }
   } finally {
-    await releaseLease(owner, clock(), capacity);
+    await releaseLease(owner, clock());
     logger.info("Creator stats daily queue invocation complete", {processed, coalesced: 0, rejected, blocked,
-      oldestPendingAgeMs, batchDurationMs, capacityStop: capacity});
+      oldestPendingAgeMs, batchDurationMs, capacityStop: false});
   }
 }
 
