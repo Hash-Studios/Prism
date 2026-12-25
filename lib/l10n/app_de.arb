@@ -9902,6 +9902,14 @@
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
   },
+  "wallpaperWotdLoadError": "Das Hintergrundbild des Tages konnte nicht geladen werden",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "Gerade gibt es kein Hintergrundbild des Tages",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
+  },
   "wallpaperWotdTitle": "Hintergrundbild des Tages",
   "@wallpaperWotdTitle": {
     "description": "Title and accessibility label for the daily featured wallpaper."
@@ -11576,6 +11584,10 @@
   "searchRequestPrompt": "Nicht gefunden?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "Mit englischen Wörtern findest du mehr. Versuche es zum Beispiel mit forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Wunsch senden",
   "@searchRequestAction": {

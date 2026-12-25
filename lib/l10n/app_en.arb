@@ -10353,6 +10353,14 @@
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
   },
+  "wallpaperWotdLoadError": "Couldn't load the Wall of the Day",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "No Wall of the Day to show right now",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
+  },
   "wallpaperWotdTitle": "Wall of the day",
   "@wallpaperWotdTitle": {
     "description": "Title and accessibility label for the daily featured wallpaper."
@@ -11734,6 +11742,10 @@
   "searchRequestPrompt": "Can't find it?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "English words find more. Try one, such as forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Request it",
   "@searchRequestAction": {

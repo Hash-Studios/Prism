@@ -11147,6 +11147,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get wallpaperWotdSeePast => 'Frühere Hintergrundbilder des Tages ansehen';
 
   @override
+  String get wallpaperWotdLoadError => 'Das Hintergrundbild des Tages konnte nicht geladen werden';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Gerade gibt es kein Hintergrundbild des Tages';
+
+  @override
   String get wallpaperWotdTitle => 'Hintergrundbild des Tages';
 
   @override
@@ -12321,6 +12327,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'Nicht gefunden?';
+
+  @override
+  String get searchEnglishHint => 'Mit englischen Wörtern findest du mehr. Versuche es zum Beispiel mit forest.';
 
   @override
   String get searchRequestAction => 'Wunsch senden';

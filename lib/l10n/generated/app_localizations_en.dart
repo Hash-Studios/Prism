@@ -10979,6 +10979,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wallpaperWotdSeePast => 'See past walls of the day';
 
   @override
+  String get wallpaperWotdLoadError => 'Couldn\'t load the Wall of the Day';
+
+  @override
+  String get wallpaperWotdNoneNow => 'No Wall of the Day to show right now';
+
+  @override
   String get wallpaperWotdTitle => 'Wall of the day';
 
   @override
@@ -12127,6 +12133,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'Can\'t find it?';
+
+  @override
+  String get searchEnglishHint => 'English words find more. Try one, such as forest.';
 
   @override
   String get searchRequestAction => 'Request it';
