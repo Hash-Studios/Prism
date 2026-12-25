@@ -143,17 +143,18 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
   }
 
   @override
-  Future<Result<void>> syncLocalInterests({required String userId}) async {
+  Future<Result<void>> syncLocalInterests({required String userId, List<String>? accountInterests}) async {
     try {
       final localInterests = PersonalizedInterestsCatalog.selectedFromLocal(_settingsLocal);
-      final accountInterests =
+      final resolvedAccountInterests =
+          accountInterests ??
           await _firestoreClient.getById<List<String>>(FirebaseCollections.usersV2, userId, (data, _) {
             final raw = data['interestCategories'];
             return raw is List ? raw.map((e) => e.toString()).toList(growable: false) : const <String>[];
           }, sourceTag: 'onboarding_v2.sync_local_interests.read') ??
           const <String>[];
-      if (accountInterests.length >= OnboardingV2Config.minInterests) {
-        await _settingsLocal.set(OnboardingV2Keys.selectedInterests, accountInterests.join(','));
+      if (resolvedAccountInterests.length >= OnboardingV2Config.minInterests) {
+        await _settingsLocal.set(OnboardingV2Keys.selectedInterests, resolvedAccountInterests.join(','));
       } else if (localInterests.isNotEmpty) {
         await _firestoreClient.updateDoc(FirebaseCollections.usersV2, userId, <String, dynamic>{
           'interestCategories': localInterests,
@@ -210,28 +211,27 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
   @override
   Future<Result<OnboardingUserStatus>> fetchUserCompletionStatus({required String userId}) async {
     try {
-      final status = await _firestoreClient.getById<OnboardingUserStatus>(FirebaseCollections.usersV2, userId, (
-        data,
-        _,
-      ) {
-        final interests = data['interestCategories'];
-        final interestCount = interests is List ? interests.length : 0;
-        final onboarding = data['onboardingV2'];
-        return OnboardingUserStatus(
-          hasInterests: interestCount >= OnboardingV2Config.minInterests,
-          hasFollows: false,
-          completed: onboarding is Map && onboarding['completed'] == true,
-        );
-      }, sourceTag: 'onboarding_v2.fetch_user_status');
-      final follows = await _firestoreClient.query<String>(
-        FirestoreQuerySpec(
-          collection: FirebaseCollections.profileFollowing(userId),
-          sourceTag: 'onboarding_v2.fetch_user_follows',
-          limit: OnboardingV2Config.minFollows,
-          cachePolicy: FirestoreCachePolicy.memoryFirst,
+      final (status, follows) = await (
+        _firestoreClient.getById<OnboardingUserStatus>(FirebaseCollections.usersV2, userId, (data, _) {
+          final interests = data['interestCategories'];
+          final interestCount = interests is List ? interests.length : 0;
+          final onboarding = data['onboardingV2'];
+          return OnboardingUserStatus(
+            hasInterests: interestCount >= OnboardingV2Config.minInterests,
+            hasFollows: false,
+            completed: onboarding is Map && onboarding['completed'] == true,
+          );
+        }, sourceTag: 'onboarding_v2.fetch_user_status'),
+        _firestoreClient.query<String>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.profileFollowing(userId),
+            sourceTag: 'onboarding_v2.fetch_user_follows',
+            limit: OnboardingV2Config.minFollows,
+            cachePolicy: FirestoreCachePolicy.memoryFirst,
+          ),
+          (_, docId) => docId,
         ),
-        (_, docId) => docId,
-      );
+      ).wait;
       final resolved = status ?? const OnboardingUserStatus(hasInterests: false, hasFollows: false);
       return Result.success(
         OnboardingUserStatus(
@@ -241,7 +241,10 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
         ),
       );
     } catch (error) {
-      return Result.error(ServerFailure('Failed to fetch user completion status: $error'));
+      final Object cause = error is ParallelWaitError<Object?, (AsyncError?, AsyncError?)>
+          ? error.errors.$1?.error ?? error.errors.$2?.error ?? error
+          : error;
+      return Result.error(ServerFailure('Failed to fetch user completion status: $cause'));
     }
   }
 
