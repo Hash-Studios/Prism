@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import crypto, {createHash} from "node:crypto";
-import test, {type TestContext} from "node:test";
+import test, {mock, type TestContext} from "node:test";
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import sharp from "sharp";
 import {db} from "../common";
-import {assertFits, DARK_STILL_TAILS, FRANCHISES, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, stillTheme, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
+import {assertFits, DARK_STILL_TAILS, FRANCHISES, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, stillTheme, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenLimiterDeps, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
 import {alertMissing, applyPress, contentHash, defaultBuilders, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, publishDue, scheduledAt, socialPrepare, socialTelegramWebhook, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
 import {parsePress, socialBotToken, socialOwnerChatId, telegramClient, type Telegram, webhookSecret} from "../social/telegram";
 import {R2Storage} from "../r2Storage";
 import {oauthHeader, xClient, xWeightedLength, XError, type XClient, type XOwnPost} from "../social/x";
 import {postDay, studioImageUrl} from "../studio/telegram";
 import {installFakeDb, type Doc} from "./fakeDb";
+
+// All tests in this file share one Wallhaven limiter (45 calls a minute), so a later test used to wait up to 60 s for
+// real. Skip that wait. The limiter has its own test below, with its own clock.
+mock.method(wallhavenLimiterDeps, "sleep", async () => undefined);
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
