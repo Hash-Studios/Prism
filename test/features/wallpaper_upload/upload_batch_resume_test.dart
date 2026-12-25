@@ -408,7 +408,11 @@ void main() {
       }))!;
       copies = batch.current.parent;
       addTearDown(() {
-        if (copies.existsSync()) copies.deleteSync(recursive: true);
+        try {
+          copies.deleteSync(recursive: true);
+        } on FileSystemException {
+          // The closed screen deletes the same folder, sometimes at the same moment.
+        }
       });
       router = _FlowRouter(
         edit: () => EditWallScreen(image: batch.current, batch: batch),
