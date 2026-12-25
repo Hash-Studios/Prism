@@ -6452,6 +6452,49 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Yesterday",
+  "economyGoalNextWallpaper": "{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}",
+  "@economyGoalNextWallpaper": {
+    "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalCanAfford": "{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}",
+  "@economyGoalCanAfford": {
+    "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalFreeSaves": "{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.",
+  "@economyGoalFreeSaves": {
+    "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "economyRefundDebt": "A refund took back coins you had already spent. Get {count, plural, one{1 more coin} other{{count} more coins}} to be back at zero.",
+  "@economyRefundDebt": {
+    "description": "Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyMoreRewards": "Streak, rank, badges and coin history",
+  "@economyMoreRewards": {
+    "description": "Under More on the Rewards page: what the closed section holds."
+  },
   "economyYouHaveCoins": "You have {count} coins",
   "@economyYouHaveCoins": {
     "placeholders": {

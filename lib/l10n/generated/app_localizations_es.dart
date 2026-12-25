@@ -7364,6 +7364,48 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyYesterday => 'Ayer';
 
   @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count monedas más para tu próximo fondo',
+      one: '1 moneda más para tu próximo fondo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Te alcanza para $count fondos',
+      one: 'Te alcanza para 1 fondo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Te quedan $count fondos gratis',
+      one: 'Te queda 1 fondo gratis',
+    );
+    return '$_temp0. Después, cada uno cuesta $price monedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count monedas más', one: '1 moneda más');
+    return 'Un reembolso retiró monedas que ya habías gastado. Consigue $_temp0 para volver a cero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Racha, rango, insignias e historial de monedas';
+
+  @override
   String economyYouHaveCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);

@@ -137,7 +137,10 @@ class _CostAndBalance extends StatelessWidget {
         ValueListenableBuilder<int>(
           valueListenable: CoinsService.instance.balanceNotifier,
           builder: (context, balance, _) => Text(
-            context.l10n.economyYouHaveCoins(balance),
+            <String>[
+              context.l10n.economyYouHaveCoins(balance),
+              if (balance < 0) context.l10n.economyRefundDebt(-balance),
+            ].join('\n'),
             style: PrismTextStyles.caption(context),
             textAlign: TextAlign.center,
           ),

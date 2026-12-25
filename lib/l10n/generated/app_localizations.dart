@@ -11353,6 +11353,36 @@ abstract class AppLocalizations {
   /// **'Yesterday'**
   String get economyYesterday;
 
+  /// Leads the Rewards page. count is the coins still missing for one wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}'**
+  String economyGoalNextWallpaper(int count);
+
+  /// Leads the Rewards page. count is how many wallpapers the balance pays for.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}'**
+  String economyGoalCanAfford(int count);
+
+  /// Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.'**
+  String economyGoalFreeSaves(int count, int price);
+
+  /// Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.
+  ///
+  /// In en, this message translates to:
+  /// **'A refund took back coins you had already spent. Get {count, plural, one{1 more coin} other{{count} more coins}} to be back at zero.'**
+  String economyRefundDebt(int count);
+
+  /// Under More on the Rewards page: what the closed section holds.
+  ///
+  /// In en, this message translates to:
+  /// **'Streak, rank, badges and coin history'**
+  String get economyMoreRewards;
+
   /// No description provided for @economyYouHaveCoins.
   ///
   /// In en, this message translates to:

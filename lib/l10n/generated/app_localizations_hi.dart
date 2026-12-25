@@ -7416,6 +7416,48 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyYesterday => 'कल';
 
   @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
+      one: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count वॉलपेपर के लिए काफ़ी',
+      one: '$count वॉलपेपर के लिए काफ़ी',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count मुफ़्त वॉलपेपर बाकी',
+      one: '$count मुफ़्त वॉलपेपर बाकी',
+    );
+    return '$_temp0। उसके बाद हर वॉलपेपर $price कॉइन का है।';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count और कॉइन', one: '$count और कॉइन');
+    return 'रिफ़ंड ने वे कॉइन वापस ले लिए जो आप खर्च कर चुके थे। शून्य पर लौटने के लिए $_temp0 पाएँ।';
+  }
+
+  @override
+  String get economyMoreRewards => 'स्ट्रीक, रैंक, बैज और कॉइन हिस्ट्री';
+
+  @override
   String economyYouHaveCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);

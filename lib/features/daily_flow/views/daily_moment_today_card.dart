@@ -32,7 +32,6 @@ class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with Widget
     super.initState();
     final CoinsService coins = CoinsService.instance;
     _listenable = Listenable.merge(<Listenable>[
-      coins.balanceNotifier,
       coins.questsNotifier,
       coins.spinWheelNotifier,
       coins.lastClaimNotifier,
@@ -110,7 +109,6 @@ class _DailyMomentTodayCardState extends State<DailyMomentTodayCard> with Widget
                 style: PrismTextStyles.cardTitle(context),
               ),
               const SizedBox(height: PrismSpace.xs),
-              Text(context.l10n.dailyMomentBalance(repository.balance), style: PrismTextStyles.body(context)),
               if (streak) Text(context.l10n.dailyMomentStreakLeft, style: PrismTextStyles.caption(context)),
               if (chest) Text(context.l10n.dailyMomentChestLeft, style: PrismTextStyles.caption(context)),
               if (spin) Text(context.l10n.dailyMomentSpinLeft, style: PrismTextStyles.caption(context)),
