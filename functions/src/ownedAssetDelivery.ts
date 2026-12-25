@@ -271,8 +271,13 @@ export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: Fireb
 }
 export async function verifyStoredUpload(asset: StoredUpload, expectedSize?: number, verifyBytes = false,
   tx?: FirebaseFirestore.Transaction): Promise<void> {
-  await verifyStoredUploadRegistry(asset, tx);
-  await verifyStoredUploadObject(asset, expectedSize);
+  if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
+  // Run together to save a wait. A registry error still wins, so callers see the same error as before.
+  const [registry, object] = await Promise.allSettled([
+    verifyStoredUploadRegistry(asset, tx), verifyStoredUploadObject(asset, expectedSize),
+  ]);
+  if (registry.status === "rejected") throw registry.reason;
+  if (object.status === "rejected") throw object.reason;
   if (verifyBytes && hash(await new R2Storage().get("private", asset.object)) !== asset.sha256) {
     throw new R2IntegrityError("Retained upload content mismatch");
   }
