@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test, {type TestContext} from "node:test";
 import * as admin from "firebase-admin";
 import {DEFAULT_ECONOMY, resetEconomyCache} from "../economy";
-import {db} from "../common";
 import {originalAccessDelivery, resetClassificationCache, resolveOriginalAccess} from "../originalAccess";
 import {R2Storage, r2ObjectId} from "../r2Storage";
 import {installFakeDb, type Doc} from "./fakeDb";
@@ -115,103 +114,4 @@ test("desktop delivery does not bypass a creator wall's unlock gate", async (t) 
   assert.equal("requiredCoins" in result && result.requiredCoins, 40);
   assert.equal(store.get("usersv2/user")?.coins, 100);
   assert.equal([...store.keys()].some((key) => key.startsWith("coinTransactions/ctx_original_")), false);
-});
-
-test("signDesktop reads wall and companion together and desktop tx batches into two getAll rounds", async (t) => {
-  const {store} = setup(t, {size: 1234, sha256: DESKTOP_SHA});
-  t.mock.method(R2Storage.prototype, "presignGet", (object: string) => `https://private.test/${object}`);
-  const started: string[] = [];
-  let releaseWall!: () => void;
-  let releaseCompanion!: () => void;
-  const wallGate = new Promise<void>((resolve) => {
-    releaseWall = resolve;
-  });
-  const companionGate = new Promise<void>((resolve) => {
-    releaseCompanion = resolve;
-  });
-  const origCollection = db.collection.bind(db);
-  const colMock = t.mock.method(db, "collection", (name: string) => {
-    const col = origCollection(name);
-    if (name === "walls") {
-      return {
-        ...col,
-        where: (...args: Parameters<typeof col.where>) => {
-          const q = col.where(...args);
-          return {
-            ...q,
-            limit: (n: number) => {
-              const limited = q.limit(n);
-              return {
-                ...limited,
-                get: async () => {
-                  started.push("walls");
-                  await wallGate;
-                  return limited.get();
-                },
-              };
-            },
-          };
-        },
-      };
-    }
-    if (name === "desktopCompanions") {
-      return {
-        ...col,
-        doc: (id: string) => {
-          const docRef = col.doc(id);
-          return {
-            ...docRef,
-            get: async () => {
-              started.push("desktopCompanions");
-              await companionGate;
-              return docRef.get();
-            },
-          };
-        },
-      };
-    }
-    return col;
-  });
-  const signPromise = originalAccessDelivery.signDesktop("asset");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(started.sort(), ["desktopCompanions", "walls"]);
-  releaseWall();
-  releaseCompanion();
-  const delivered = await signPromise;
-  assert.equal(delivered.objectId, DESKTOP_SHA);
-  colMock.mock.restore();
-
-  const getAllSizes: number[] = [];
-  let txGetCalls = 0;
-  const origTx = db.runTransaction.bind(db);
-  t.mock.method(db, "runTransaction", (cb: (tx: FirebaseFirestore.Transaction) => Promise<unknown>) =>
-    origTx(async (tx) => {
-      const origGetAll = tx.getAll.bind(tx);
-      const origGet = tx.get.bind(tx);
-      const wrapped = {
-        ...tx,
-        getAll: (...refs: Parameters<typeof tx.getAll>) => {
-          getAllSizes.push(refs.length);
-          return origGetAll(...refs);
-        },
-        get: (...args: Parameters<typeof tx.get>) => {
-          txGetCalls++;
-          return origGet(...args);
-        },
-      } as unknown as FirebaseFirestore.Transaction;
-      return cb(wrapped);
-    }));
-  const acquired = await resolveOriginalAccess.run(request());
-  assert.equal(acquired.status, "granted");
-  assert.deepEqual(getAllSizes, [5, 3]);
-  assert.equal(txGetCalls, 1);
-
-  store.set("desktopCompanions/asset", {...store.get("desktopCompanions/asset"), status: "deleting"});
-  t.mock.method(originalAccessDelivery, "signDesktop", async () => ({
-    url: "https://private.test/desktop", objectId: DESKTOP_SHA, expiresAt: Date.now() + 60_000,
-  }));
-  const balanceBefore = store.get("usersv2/user")?.coins;
-  await assert.rejects(() => resolveOriginalAccess.run(request({requestId: "desktop_stale_1"})),
-    {code: "failed-precondition"});
-  assert.equal(store.get("usersv2/user")?.coins, balanceBefore);
 });

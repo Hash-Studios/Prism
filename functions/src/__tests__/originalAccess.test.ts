@@ -5,8 +5,7 @@ import {classification, resetClassificationCache, resolveOriginalAccess, origina
 import {refundableDelta} from "../coinsCallables";
 import {resetEconomyCache, DEFAULT_ECONOMY} from "../economy";
 import {installFakeDb} from "./fakeDb";
-import {db} from "../common";
-import {R2Storage, r2ObjectId} from "../r2Storage";
+import {r2ObjectId} from "../r2Storage";
 const OBJECT_ID = r2ObjectId({uid: "owner", repo: "walls", path: "original/path", sha: "c".repeat(40),
   sourceKind: "owned"}, "b".repeat(64));
 
@@ -104,22 +103,6 @@ test("pair insufficient balance, changed price, missing asset and second signer 
   assert.deepEqual([...store.entries()], before);
   store.delete("ownedAssets/second");
   await assert.rejects(() => resolveOriginalAccess.run(pairRequest({mode: "quote"})), {code: "failed-precondition"});
-});
-
-test("a pair reports the first wall's refusal before a broken second wall", async (t) => {
-  const store = setupPair(t);
-  store.delete("ownedAssets/second");
-  const before = structuredClone([...store.entries()]);
-  const firstWall = store.get("walls/document-not-asset");
-  store.set("walls/document-not-asset", {...firstWall, is_streak_exclusive: true});
-  await assert.rejects(() => resolveOriginalAccess.run(pairRequest()), {code: "permission-denied"});
-  store.set("walls/document-not-asset", {...firstWall, creatorPrice: 50, creatorUid: "someone"});
-  const locked = await resolveOriginalAccess.run(pairRequest());
-  assert.equal(locked.status, "creator_locked");
-  store.set("walls/document-not-asset", firstWall as Record<string, unknown>);
-  await assert.rejects(() => resolveOriginalAccess.run(pairRequest()),
-    {code: "failed-precondition", message: "Protected original is unavailable or has changed."});
-  assert.deepEqual([...store.entries()], before);
 });
 
 test("pair validates shape and actions strictly", async (t) => {
@@ -546,83 +529,6 @@ test("classification, economy and signing start together and classification fail
       assert.equal(store.get("usersv2/user")?.coins, 100);
       assert.equal(store.get("usersv2/user/private/economy")?.graceDownloadsUsed, 100);
       assert.equal([...store.keys()].some((key) => key.startsWith("coinTransactions/")), false);
-    });
-  }
-});
-
-test("one-wall and two-wall set batch transaction reads into two getAll rounds", async (t) => {
-  for (const scenario of ["single", "pair"] as const) {
-    await t.test(scenario, async (subtest) => {
-      const previousEnv = {...process.env};
-      subtest.after(() => {
-        process.env = previousEnv;
-      });
-      Object.assign(process.env, {R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access",
-        R2_SECRET_ACCESS_KEY: "secret", R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview",
-        R2_PREVIEW_BASE_URL: "https://images.example.com", GH_REPO_WALLS: "walls"});
-      resetEconomyCache();
-      resetClassificationCache();
-      subtest.mock.method(admin.remoteConfig(), "getTemplate", async () => ({parameters: {
-        premiumCollections: {defaultValue: {value: "[\"premium\"]"}},
-      }}));
-      const sha = "c".repeat(40);
-      const thumbDigest = "d".repeat(64);
-      const thumbId = r2ObjectId({uid: "owner", repo: "walls", path: "thumb_path", sha, sourceKind: "owned"},
-        thumbDigest);
-      const original = {bucket: "private", object: `private-originals/${OBJECT_ID}`, objectId: OBJECT_ID,
-        sha256: "b".repeat(64), uid: "owner", repo: "walls", path: "original/path", sha, sourceKind: "owned" as const};
-      const thumb = {bucket: "private", object: `private-originals/${thumbId}`, objectId: thumbId,
-        sha256: thumbDigest, uid: "owner", repo: "walls", path: "thumb_path", sha, sourceKind: "owned" as const,
-        previewObjectId: thumbId};
-      const wall = {id: "asset", review: true, originalProtected: true, originalObjectId: OBJECT_ID,
-        collections: ["nature"], wallpaper_url: "",
-        wallpaper_thumb: `https://images.example.com/previews/${thumbId}.img`, wallpaper_path: "",
-        wallpaper_sha: "", thumb_path: "", thumb_sha: ""};
-      const seed = {
-        "walls/document-not-asset": wall,
-        "ownedAssets/asset": {status: "ready", canonicalPath: "walls/document-not-asset", incarnation: 1,
-          incarnationNanos: 1_000_000, original, thumb},
-        ...(scenario === "pair" ? {
-          "walls/second": {...wall, id: "second"},
-          "ownedAssets/second": {status: "ready", canonicalPath: "walls/second", incarnation: 1,
-            incarnationNanos: 1_000_000, original, thumb},
-        } : {}),
-        [`r2ObjectRegistry/${OBJECT_ID}`]: {status: "active", ...original, uploadId: "imported"},
-        [`r2ObjectRegistry/${thumbId}`]: {status: "active", ...thumb, uploadId: "imported"},
-        "usersv2/user": {coins: 100},
-        "usersv2/user/private/economy": {graceDownloadsUsed: 100},
-      };
-      const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0, readRounds: 0};
-      installFakeDb(subtest, seed, observed);
-      subtest.mock.method(R2Storage.prototype, "head", async () => ({size: 100, sha256: "b".repeat(64),
-        objectId: OBJECT_ID, uid: "owner", repo: "walls", path: "original/path", gitSha: sha, uploadId: "imported"}));
-      subtest.mock.method(R2Storage.prototype, "presignGet", (object: string) => `https://private.test/${object}`);
-      const getAllSizes: number[] = [];
-      let txGetCalls = 0;
-      const origTx = db.runTransaction.bind(db);
-      subtest.mock.method(db, "runTransaction", (cb: (tx: FirebaseFirestore.Transaction) => Promise<unknown>) =>
-        origTx(async (tx) => {
-          const origGetAll = tx.getAll.bind(tx);
-          const origGet = tx.get.bind(tx);
-          const wrapped = {
-            ...tx,
-            getAll: (...refs: Parameters<typeof tx.getAll>) => {
-              getAllSizes.push(refs.length);
-              return origGetAll(...refs);
-            },
-            get: (...args: Parameters<typeof tx.get>) => {
-              txGetCalls++;
-              return origGet(...args);
-            },
-          } as unknown as FirebaseFirestore.Transaction;
-          return cb(wrapped);
-        }));
-      const result = await resolveOriginalAccess.run(scenario === "pair" ? pairRequest() : request());
-      assert.equal(result.status, "granted");
-      assert.deepEqual(getAllSizes, scenario === "pair" ? [5, 4] : [4, 3]);
-      assert.equal(txGetCalls, scenario === "pair" ? 2 : 1);
-      assert.equal(observed.reads, scenario === "pair" ? 11 : 8);
-      assert.ok(observed.readRounds <= 5, `expected <= 5 read rounds, got ${observed.readRounds}`);
     });
   }
 });

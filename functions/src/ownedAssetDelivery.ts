@@ -259,30 +259,25 @@ export async function promoteStagedUpload(input: PromoteStagedUploadInput): Prom
     ...(previewObjectId ? {previewObjectId} : {}),
   };
 }
-export function checkStoredUploadRegistry(asset: StoredUpload, registry: admin.firestore.DocumentData | undefined): void {
+export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: FirebaseFirestore.Transaction): Promise<void> {
   if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
+  const registryRef = db.collection("r2ObjectRegistry").doc(asset.objectId);
+  const registry = (tx ? (await tx.get(registryRef)).data() : (await registryRef.get()).data());
   if (!registry || registry.status !== "active" || registry.bucket !== asset.bucket || registry.object !== asset.object ||
     registry.objectId !== asset.objectId || registry.sha256 !== asset.sha256 ||
     registry.uid !== asset.uid || registry.repo !== asset.repo || registry.path !== asset.path || registry.sha !== asset.sha ||
     registry.sourceKind !== (asset.sourceKind ?? "github") || registry.uploadId !== (asset.uploadId ?? "imported") ||
     registry.previewObjectId !== asset.previewObjectId) throw new R2IntegrityError("Retained upload registry mismatch");
 }
-export async function verifyStoredUploadRegistry(asset: StoredUpload, tx?: FirebaseFirestore.Transaction): Promise<void> {
-  if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
-  const registryRef = db.collection("r2ObjectRegistry").doc(asset.objectId);
-  const registry = (tx ? (await tx.get(registryRef)).data() : (await registryRef.get()).data());
-  checkStoredUploadRegistry(asset, registry);
-}
 export async function verifyStoredUpload(asset: StoredUpload, expectedSize?: number, verifyBytes = false,
   tx?: FirebaseFirestore.Transaction): Promise<void> {
-  // No storage request for an identity that is not a stored upload, as before the two checks ran together.
   if (!stored(asset)) throw new R2IntegrityError("Retained upload identity is invalid");
-  const [registryResult, objectResult] = await Promise.allSettled([
-    verifyStoredUploadRegistry(asset, tx),
-    verifyStoredUploadObject(asset, expectedSize),
+  // Run together to save a wait. A registry error still wins, so callers see the same error as before.
+  const [registry, object] = await Promise.allSettled([
+    verifyStoredUploadRegistry(asset, tx), verifyStoredUploadObject(asset, expectedSize),
   ]);
-  if (registryResult.status === "rejected") throw registryResult.reason;
-  if (objectResult.status === "rejected") throw objectResult.reason;
+  if (registry.status === "rejected") throw registry.reason;
+  if (object.status === "rejected") throw object.reason;
   if (verifyBytes && hash(await new R2Storage().get("private", asset.object)) !== asset.sha256) {
     throw new R2IntegrityError("Retained upload content mismatch");
   }

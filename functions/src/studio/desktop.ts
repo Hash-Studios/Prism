@@ -368,10 +368,12 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
   }
 }
 
-export function checkDesktopCompanion(shareId: string, wall: admin.firestore.DocumentData | undefined,
-  manifest: admin.firestore.DocumentData | undefined):
-  {original: DesktopObject; wide: DesktopObject; variant: DesktopVariant} {
+/** The ready companion of a wall, checked against the version its wall doc names. */
+export async function readyDesktopCompanion(shareId: string, wall: admin.firestore.DocumentData | undefined,
+  tx?: admin.firestore.Transaction): Promise<{original: DesktopObject; wide: DesktopObject; variant: DesktopVariant}> {
   const variant = parseDesktopVariant(wall?.desktopVariant);
+  const ref = db.collection(DESKTOP_COMPANIONS).doc(shareId);
+  const manifest = (tx ? await tx.get(ref) : await ref.get()).data();
   const valid = (value: unknown, size: {width: number; height: number}): value is DesktopObject => {
     const item = value as Partial<DesktopObject> | undefined;
     return typeof item?.sha256 === "string" && /^[a-f0-9]{64}$/.test(item.sha256) &&
@@ -384,14 +386,6 @@ export function checkDesktopCompanion(shareId: string, wall: admin.firestore.Doc
     throw new Error("Desktop companion unavailable");
   }
   return {original: manifest.original, wide: manifest.wide, variant};
-}
-
-/** The ready companion of a wall, checked against the version its wall doc names. */
-export async function readyDesktopCompanion(shareId: string, wall: admin.firestore.DocumentData | undefined,
-  tx?: admin.firestore.Transaction): Promise<{original: DesktopObject; wide: DesktopObject; variant: DesktopVariant}> {
-  const ref = db.collection(DESKTOP_COMPANIONS).doc(shareId);
-  const manifest = (tx ? await tx.get(ref) : await ref.get()).data();
-  return checkDesktopCompanion(shareId, wall, manifest);
 }
 
 /** Removes the objects and the manifest of a deleted wall's companion. */

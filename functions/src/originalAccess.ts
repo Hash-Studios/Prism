@@ -5,10 +5,9 @@ import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
 import {creatorPriceOf, unlockGrants, unlockRef} from "./creatorWalls";
 import {loadEconomy, type EconomyConfig} from "./economy";
 import {parseCollectionList} from "./wallEligibility";
-import {checkStoredUploadRegistry, ownedThumbnailUrl, signOriginalDelivery, stored, type StoredUpload}
-  from "./ownedAssetDelivery";
+import {ownedThumbnailUrl, signOriginalDelivery, stored, verifyStoredUploadRegistry} from "./ownedAssetDelivery";
 import {R2Storage, r2Secrets} from "./r2Storage";
-import {checkDesktopCompanion, DESKTOP_COMPANIONS} from "./studio/desktop";
+import {readyDesktopCompanion} from "./studio/desktop";
 
 type Action = "download" | "set" | "edit" | "live";
 type Delivery = {url: string; expiresAt: number; objectId: string};
@@ -42,12 +41,9 @@ export const originalAccessDelivery = {
   /** The 2560x1600 desktop companion. Its objectId is the original's SHA-256, which the manifest pins. */
   signDesktop: async (assetId: string): Promise<Delivery> => {
     try {
-      const [walls, companionSnap] = await Promise.all([
-        db.collection("walls").where("id", "==", assetId).limit(2).get(),
-        db.collection(DESKTOP_COMPANIONS).doc(assetId).get(),
-      ]);
+      const walls = await db.collection("walls").where("id", "==", assetId).limit(2).get();
       if (walls.size !== 1) throw new Error("Desktop companion unavailable");
-      const {original} = checkDesktopCompanion(assetId, walls.docs[0].data(), companionSnap.data());
+      const {original} = await readyDesktopCompanion(assetId, walls.docs[0].data());
       const metadata = await new R2Storage().head("private", original.object);
       if (!metadata || metadata.sha256 !== original.sha256 || metadata.size !== original.bytes) {
         throw new Error("Desktop companion storage mismatch");
@@ -121,19 +117,16 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
     }
     const desktop = variant === "desktop";
     // Sign before any debit: signing failures leave the balance and grace allowance untouched.
-    const [premiumResult, economyResult, deliveriesResult] = await Promise.allSettled([
-      classification(),
-      loadEconomy(),
-      mode === "acquire" ? Promise.all(items.map((item) => desktop ?
-        originalAccessDelivery.signDesktop(item.assetId) : originalAccessDelivery.sign(item.assetId))) :
-        Promise.resolve([] as Delivery[]),
+    // Signing does not need the classification, so both run together. A classification error still wins.
+    const [config, signed] = await Promise.allSettled([
+      Promise.all([classification(), loadEconomy()]),
+      Promise.all(mode === "acquire" ? items.map((item) => desktop ?
+        originalAccessDelivery.signDesktop(item.assetId) : originalAccessDelivery.sign(item.assetId)) : []),
     ]);
-    if (premiumResult.status === "rejected") throw premiumResult.reason;
-    if (economyResult.status === "rejected") throw economyResult.reason;
-    if (deliveriesResult.status === "rejected") throw deliveriesResult.reason;
-    const premium = premiumResult.value;
-    const economy = economyResult.value;
-    const deliveries = deliveriesResult.value;
+    if (config.status === "rejected") throw config.reason;
+    if (signed.status === "rejected") throw signed.reason;
+    const [premium, economy] = config.value;
+    const deliveries = signed.value;
     if (deliveries.some((delivery) => !delivery.url.startsWith("https://") || !/^[a-f0-9]{64}$/.test(delivery.objectId) ||
         !Number.isFinite(delivery.expiresAt) || delivery.expiresAt <= Date.now() ||
         delivery.expiresAt > Date.now() + 5 * 60_000)) {
@@ -143,114 +136,56 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
     const receiptRef = db.collection("coinTransactions").doc(transactionId);
     const userRef = db.collection("usersv2").doc(uid);
     const privateRef = userRef.collection("private").doc("economy");
-    const manifestRefs = items.map((item) => db.collection("ownedAssets").doc(item.assetId));
-    const companionRefs = desktop ? items.map((item) => db.collection(DESKTOP_COMPANIONS).doc(item.assetId)) : [];
-    const wallQueries = items.map((item) => db.collection("walls").where("id", "==", item.assetId).limit(2));
     return db.runTransaction(async (tx) => {
-      const [docSnaps, ...wallSnaps] = await Promise.all([
-        tx.getAll(userRef, privateRef, receiptRef, ...manifestRefs, ...companionRefs),
-        ...wallQueries.map((query) => tx.get(query)),
-      ]);
-      const [user, privateSnap, receiptSnap] = docSnaps;
-      const manifestSnaps = docSnaps.slice(3, 3 + items.length);
-      const companionSnaps = desktop ? docSnaps.slice(3 + items.length) : [];
+      const [user, privateSnap, receiptSnap] = await tx.getAll(userRef, privateRef, receiptRef);
       const data = user.data() ?? {};
       const privateData = privateSnap.data() ?? {};
       const currentBalance = Math.max(0, int(data.coins));
       let graceUsed = Math.max(0, int(privateData.graceDownloadsUsed));
-      const prepared: {
-        assetId: string;
-        originalAction: Action;
-        delivery: Delivery | undefined;
-        wallSnap: admin.firestore.QueryDocumentSnapshot;
-        wall: admin.firestore.DocumentData;
-        original: StoredUpload;
-        thumb: StoredUpload;
-        objectId: string;
-        companionSnap?: admin.firestore.DocumentSnapshot;
-      }[] = [];
-      // The old code finished the first wall before it read the second, so a refusal of the first wall must win.
-      let secondRefusal: unknown;
-      for (let index = 0; index < items.length; index++) {
-        try {
-          const {assetId, action: originalAction} = items[index];
-          const delivery = deliveries[index];
-          if (delivery && delivery.expiresAt <= Date.now() + 1_000) {
-            throw new HttpsError("unavailable", "Original delivery expired. Retry with the same requestId.");
-          }
-          const walls = wallSnaps[index];
-          const manifest = manifestSnaps[index];
-          const wallSnap = walls.docs[0];
-          const wall = wallSnap?.data();
-          const owned = manifest.data();
-          const original = owned?.original;
-          const objectId = original?.objectId;
-          // A hold sets review to false. An admin approval sets it back to true and leaves heldForReview on the wall.
-          if (walls.size !== 1 || wall?.review !== true || wall.originalProtected !== true ||
-              typeof objectId !== "string" || !/^[a-f0-9]{64}$/.test(objectId) || wall.originalObjectId !== objectId ||
-              owned?.status !== "ready" || (delivery && !desktop && objectId !== delivery.objectId) ||
-              !wallSnap.createTime || owned.canonicalPath !== wallSnap.ref.path ||
-              owned.incarnation !== wallSnap.createTime.toMillis() ||
-              owned.incarnationNanos !== wallSnap.createTime.nanoseconds || wall.wallpaper_url !== "" ||
-              !stored(original) || !stored(owned.thumb) ||
-              original.previewObjectId !== undefined || !owned.thumb.previewObjectId ||
-              original.objectId === owned.thumb.objectId || original.object === owned.thumb.object ||
-              wall.wallpaper_thumb !== ownedThumbnailUrl(owned.thumb) ||
-              wall.wallpaper_path !== "" || wall.wallpaper_sha !== "" ||
-              wall.thumb_path !== "" || wall.thumb_sha !== "") {
-            throw new HttpsError("failed-precondition", "Protected original is unavailable or has changed.");
-          }
-          prepared.push({
-            assetId,
-            originalAction,
-            delivery,
-            wallSnap,
-            wall,
-            original,
-            thumb: owned.thumb,
-            objectId,
-            ...(desktop ? {companionSnap: companionSnaps[index]} : {}),
-          });
-        } catch (error) {
-          if (index === 0) throw error;
-          secondRefusal = error;
-          break;
-        }
-      }
-      const unlockRefs = prepared.map((item) => unlockRef(uid, item.wallSnap.id));
-      const registryRefs = new Map<string, admin.firestore.DocumentReference>();
-      for (const item of prepared) {
-        registryRefs.set(item.original.objectId, db.collection("r2ObjectRegistry").doc(item.original.objectId));
-        registryRefs.set(item.thumb.objectId, db.collection("r2ObjectRegistry").doc(item.thumb.objectId));
-      }
-      const registryEntries = [...registryRefs.entries()];
-      let unlockSnaps: admin.firestore.DocumentSnapshot[];
-      const registryData = new Map<string, admin.firestore.DocumentData | undefined>();
-      try {
-        const round2Snaps = await tx.getAll(...unlockRefs, ...registryEntries.map(([, ref]) => ref));
-        unlockSnaps = round2Snaps.slice(0, unlockRefs.length);
-        registryEntries.forEach(([objectId], idx) => {
-          registryData.set(objectId, round2Snaps[unlockRefs.length + idx].data());
-        });
-      } catch {
-        throw new HttpsError("failed-precondition", "Protected original storage identity is unavailable or has changed.");
-      }
       const checked: {assetId: string; originalAction: Action; objectId: string; variant?: "desktop";
         isPremium: boolean; basis: string; cost: number}[] = [];
-      for (let index = 0; index < prepared.length; index++) {
-        const {assetId, originalAction, delivery, wallSnap, wall, original, thumb, objectId, companionSnap} = prepared[index];
+      for (let index = 0; index < items.length; index++) {
+        const {assetId, action: originalAction} = items[index];
+        const delivery = deliveries[index];
+        const [walls, manifest] = await Promise.all([tx.get(db.collection("walls").where("id", "==", assetId).limit(2)),
+          tx.get(db.collection("ownedAssets").doc(assetId))]);
+        if (delivery && delivery.expiresAt <= Date.now() + 1_000) {
+          throw new HttpsError("unavailable", "Original delivery expired. Retry with the same requestId.");
+        }
+        const wallSnap = walls.docs[0];
+        const wall = wallSnap?.data();
+        const owned = manifest.data();
+        const original = owned?.original;
+        const objectId = original?.objectId;
+        // A hold sets review to false. An admin approval sets it back to true and leaves heldForReview on the wall.
+        if (walls.size !== 1 || wall?.review !== true || wall.originalProtected !== true ||
+            typeof objectId !== "string" || !/^[a-f0-9]{64}$/.test(objectId) || wall.originalObjectId !== objectId ||
+            owned?.status !== "ready" || (delivery && !desktop && objectId !== delivery.objectId) ||
+            !wallSnap.createTime || owned.canonicalPath !== wallSnap.ref.path ||
+            owned.incarnation !== wallSnap.createTime.toMillis() ||
+            owned.incarnationNanos !== wallSnap.createTime.nanoseconds || wall.wallpaper_url !== "" ||
+            !stored(original) || !stored(owned.thumb) ||
+            original.previewObjectId !== undefined || !owned.thumb.previewObjectId ||
+            original.objectId === owned.thumb.objectId || original.object === owned.thumb.object ||
+            wall.wallpaper_thumb !== ownedThumbnailUrl(owned.thumb) ||
+            wall.wallpaper_path !== "" || wall.wallpaper_sha !== "" ||
+            wall.thumb_path !== "" || wall.thumb_sha !== "") {
+          throw new HttpsError("failed-precondition", "Protected original is unavailable or has changed.");
+        }
         let marker: admin.firestore.DocumentData | undefined;
         try {
-          checkStoredUploadRegistry(original, registryData.get(original.objectId));
-          checkStoredUploadRegistry(thumb, registryData.get(thumb.objectId));
-          marker = unlockSnaps[index].data();
+          const [markerSnap] = await Promise.all([
+            tx.get(unlockRef(uid, wallSnap.id)),
+            Promise.all([verifyStoredUploadRegistry(original, tx), verifyStoredUploadRegistry(owned.thumb, tx)]),
+          ]);
+          marker = markerSnap.data();
         } catch {
           throw new HttpsError("failed-precondition", "Protected original storage identity is unavailable or has changed.");
         }
         let grantedObjectId = objectId;
         if (desktop) {
           try {
-            grantedObjectId = checkDesktopCompanion(assetId, wall, companionSnap?.data()).original.sha256;
+            grantedObjectId = (await readyDesktopCompanion(assetId, wall, tx)).original.sha256;
           } catch {
             throw new HttpsError("failed-precondition", "Desktop companion is unavailable or has changed.");
           }
@@ -289,7 +224,6 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         checked.push({assetId, originalAction, objectId: grantedObjectId, ...(desktop ? {variant: "desktop" as const} : {}),
           isPremium, basis, cost});
       }
-      if (secondRefusal) throw secondRefusal;
       const cost = checked.reduce((total, item) => total + item.cost, 0);
       const basis = checked.every((item) => item.basis === checked[0].basis) ? checked[0].basis : "mixed";
       const first = checked[0];
