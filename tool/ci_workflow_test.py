@@ -280,6 +280,62 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(commands, [])
         self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
 
+    def test_gradle_reset_respects_gradle_user_home_passes_java_home_and_clears_active_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            wrapper = work / 'android/gradle/wrapper'
+            wrapper.mkdir(parents=True)
+            (wrapper / 'gradle-wrapper.properties').write_text(
+                'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.7.0-rc-1-bin.zip\n')
+            capture = work / 'gradlew.json'
+            gradlew = work / 'android/gradlew'
+            gradlew.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+Path(os.environ['CAPTURE']).write_text(json.dumps({
+    'argv': sys.argv[1:],
+    'JAVA_HOME': os.environ.get('JAVA_HOME'),
+    'GRADLE_USER_HOME': os.environ.get('GRADLE_USER_HOME'),
+}))
+''')
+            gradlew.chmod(0o755)
+            fake_home = work / 'home'
+            shared_sentinel = fake_home / '.gradle/daemon/keep'
+            shared_sentinel.parent.mkdir(parents=True)
+            shared_sentinel.touch()
+            custom_gradle = work / 'custom-gradle'
+            for rel in ('caches/9.7.0-rc-1/transforms/entry', 'caches/9.7.0-rc-1/modules-2/keep',
+                        'daemon/entry', 'workers/entry'):
+                path = custom_gradle / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            env = {**os.environ, 'HOME': str(fake_home), 'GRADLE_USER_HOME': str(custom_gradle),
+                   'CAPTURE': str(capture)}
+            env.pop('JAVA_HOME', None)
+            result = subprocess.run(
+                ['make', '-s', 'gradle-reset', 'ANDROID_JAVA_HOME=/fake/jdk21'],
+                cwd=work, capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            recorded = json.loads(capture.read_text())
+            self.assertEqual(recorded, {
+                'argv': ['--stop'],
+                'JAVA_HOME': '/fake/jdk21',
+                'GRADLE_USER_HOME': str(custom_gradle),
+            })
+            self.assertFalse((custom_gradle / 'caches/9.7.0-rc-1/transforms').exists())
+            self.assertFalse((custom_gradle / 'daemon').exists())
+            self.assertFalse((custom_gradle / 'workers').exists())
+            self.assertTrue((custom_gradle / 'caches/9.7.0-rc-1/modules-2/keep').exists())
+            self.assertTrue(shared_sentinel.exists())
+
+            (wrapper / 'gradle-wrapper.properties').write_text('distributionUrl=https\\://example.invalid/custom.zip\n')
+            bad = subprocess.run(
+                ['make', '-s', 'gradle-reset', 'ANDROID_JAVA_HOME=/fake/jdk21'],
+                cwd=work, capture_output=True, text=True, env=env)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('Could not parse Gradle version', bad.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
