@@ -72,8 +72,20 @@ class CiWorkflowTest(unittest.TestCase):
         mixed['flutter'] = 'true'
         self.assertFalse(scheduled(self.jobs['notification_contract'], mixed))
         gate = next(step for step in self.jobs['flutter']['steps'] if step.get('name') == 'Run static CI gate')
-        self.assertRegex(gate['run'], r"STATIC_EXTRA=\$\{\{ \(needs\.changes\.outputs\.notification_contract == 'true' .*"
-                                      r"&& 'notification-contract-fixture-test' \|\| '' \}\}")
+        match = re.search(r'STATIC_EXTRA=\$\{\{\s*(.+?)\s*\}\}', gate['run'])
+        self.assertIsNotNone(match)
+        for contract, wf, expected in (
+            ('false', 'false', ''),
+            ('true', 'false', 'notification-contract-fixture-test'),
+            ('false', 'true', 'notification-contract-fixture-test'),
+            ('true', 'true', 'notification-contract-fixture-test'),
+        ):
+            with self.subTest(notification_contract=contract, workflow=wf):
+                script = (f"const needs = {{changes: {{outputs: {{notification_contract: {json.dumps(contract)}, "
+                          f"workflow: {json.dumps(wf)}}}}}}};\n"
+                          f"process.stdout.write(String({match.group(1)}));")
+                result = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout, expected)
 
     def test_every_shard_is_aggregated_and_a_failed_or_cancelled_shard_blocks_ci(self):
         matrix = self.jobs['flutter_tests']['strategy']
@@ -235,17 +247,36 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
                         'test/core/platform/cloud_functions_perf_test.dart'])
 
     def test_the_static_gate_runs_writers_first_and_stays_the_same_set_locally_and_in_ci(self):
-        def prerequisites(target):
-            database = subprocess.run(['make', '-npq', 'CI=true', target], cwd=ROOT, capture_output=True, text=True).stdout
+        def prerequisites(target, extra=None, env=None):
+            command = ['make', '-npq', 'CI=true', target]
+            if extra is not None:
+                command.append(f'STATIC_EXTRA={extra}')
+            run_env = {**os.environ, 'MAKEFLAGS': '', 'STATIC_EXTRA': ''} if env is None else env
+            database = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=run_env).stdout
             return re.search(rf'^{target}:(.*)$', database, re.M)[1].split()
 
         writers = prerequisites('ci-static-parallel')
         readers = prerequisites('ci-static-readers')
         self.assertEqual(prerequisites('ci-static'), writers + readers)
+        self.assertEqual(prerequisites('ci-static-readers', extra=''), readers)
+        self.assertEqual(prerequisites('ci-static-readers', extra='notification-contract-fixture-test'),
+                         readers + ['notification-contract-fixture-test'])
         self.assertEqual(writers, ['get', 'l10n-gen-check', 'analytics-schema-check'])
+        self.assertEqual(prerequisites('l10n-check'), ['l10n-gen-check', 'l10n-audit-check'])
+        self.assertEqual(prerequisites('find-unused-test'), ['ensure-fvm'])
         job = workflow('ci.yml')['jobs']['flutter']
         command = next(step['run'] for step in job['steps'] if step.get('name') == 'Run static CI gate')
         self.assertIn('make ci-static-parallel', command)
+
+    def test_guard_test_clears_outer_makeflags_so_static_extra_does_not_leak_into_unit_tests(self):
+        makefile = (ROOT / 'Makefile').read_text()
+        guard_recipe = makefile.split('\nguard-test:\n', 1)[1].split('\n\n', 1)[0]
+        self.assertRegex(guard_recipe, r'MAKEFLAGS=\s+STATIC_EXTRA=\s+python3 -m unittest')
+        database = subprocess.run(
+            ['make', '-npq', 'CI=true', 'ci-static-readers'], cwd=ROOT, capture_output=True, text=True,
+            env={**os.environ, 'MAKEFLAGS': '-- STATIC_EXTRA=notification-contract-fixture-test'}).stdout
+        self.assertIn('notification-contract-fixture-test',
+                      re.search(r'^ci-static-readers:(.*)$', database, re.M)[1].split())
 
     def test_the_parallel_gate_fails_when_one_check_fails_and_still_runs_the_others(self):
         make = next((name for name in ('gmake', 'make') if shutil.which(name) and b'GNU Make 3' not in
@@ -259,9 +290,14 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
             result = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=bad',
                                      'STATIC_EXTRA=good'], cwd=work, capture_output=True, text=True,
                                     env={**os.environ, 'MAKEFLAGS': ''})
+            empty = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=good',
+                                    'STATIC_EXTRA='], cwd=work, capture_output=True, text=True,
+                                   env={**os.environ, 'MAKEFLAGS': ''})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('bad ran', result.stdout)
         self.assertIn('good ran', result.stdout)
+        self.assertEqual(empty.returncode, 0, empty.stdout + empty.stderr)
+        self.assertIn('good ran', empty.stdout)
 
     def test_failed_shard_fails_make_and_does_not_run_product_mode_checks(self):
         result, commands = self.run_make('test-shard', 0, fail=True)
