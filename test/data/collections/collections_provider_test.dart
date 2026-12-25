@@ -51,6 +51,19 @@ class _PendingBlockRepository extends FakeUserBlockRepository {
   }
 }
 
+/// The block list changes while the walls are being filtered with the old one.
+class _BlockedWhileFiltering extends FakeUserBlockRepository {
+  _BlockedWhileFiltering(this.next) : super.pending();
+
+  final Set<String> next;
+
+  @override
+  Future<BlockedCreators> loadBlockedCreators() async {
+    completeInitial(next);
+    return KnownBlockedCreators(const <String>{});
+  }
+}
+
 class _GatedCache extends FakeFeedCacheLocalDataSource {
   String? gatedScope;
   final Completer<void> readStarted = Completer<void>();
@@ -350,6 +363,91 @@ void main() {
       },
     );
   }
+
+  group('a late collection answer', () {
+    Future<void> useFirestore(FirestoreClient client) async {
+      await getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(client);
+    }
+
+    Future<_SlowFirestoreClient> loadSlowly(Future<void> Function() load) async {
+      final slow = _SlowFirestoreClient();
+      await useFirestore(slow);
+      await load();
+      await useFirestore(firestore);
+      return slow;
+    }
+
+    Future<void> answer(_SlowFirestoreClient slow, String id) async {
+      slow.gate.complete(<FakeDocRow>[(id: id, data: _wall(id))]);
+      await pumpEventQueue();
+    }
+
+    Future<List<Object?>> savedIds() async => OfflineSnapshotCodec.decodeCollectionWalls(
+      await getIt<FeedCacheLocalDataSource>().read(source: 'collections', scope: 'walls.a'),
+    )!.items.map((wall) => wall['id']).toList();
+
+    setUp(() async {
+      firestore.onQuery = (_) => List<FakeDocRow>.generate(24, (i) => (id: 'old-$i', data: _wall('old-$i')));
+      await getCollectionWithName('a');
+    });
+
+    test('is saved when the newer load of the collection failed', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      firestore.queryError = StateError('offline');
+      await refreshCollectionWithName();
+      await answer(slow, 'late');
+
+      expect(await savedIds(), <String>['late']);
+    });
+
+    test('does not replace the longer list that a next page saved', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      firestore.onQuery = (_) => <FakeDocRow>[(id: 'next', data: _wall('next'))];
+      await seeMoreCollectionWithName();
+      await answer(slow, 'late');
+
+      expect(await savedIds(), hasLength(25));
+    });
+
+    test('does not replace the late answer of a newer load', () async {
+      final older = await loadSlowly(() => getCollectionWithName('a'));
+      final newer = await loadSlowly(refreshCollectionWithName);
+      await answer(newer, 'newer');
+      await answer(older, 'older');
+
+      expect(await savedIds(), <String>['newer']);
+    });
+
+    test('is not saved when the block list changes while it is filtered', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      await getIt.unregister<UserBlockRepository>();
+      getIt.registerSingleton<UserBlockRepository>(_BlockedWhileFiltering(<String>{'late'}));
+      await answer(slow, 'late');
+
+      expect(await savedIds(), hasLength(24));
+    });
+  });
+
+  test('a late index answer is saved when the list was only opened again from its saved copy', () async {
+    firestore.onQuery = (_) => <FakeDocRow>[
+      (id: 'old', data: <String, dynamic>{'name': 'old'}),
+    ];
+    await getCollections();
+    final slow = _SlowFirestoreClient();
+    await getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(slow);
+    await getCollections(forceRefresh: true);
+    await getCollections();
+    slow.gate.complete(<FakeDocRow>[
+      (id: 'new', data: <String, dynamic>{'name': 'new'}),
+    ]);
+    await pumpEventQueue();
+
+    final snapshot = await getIt<FeedCacheLocalDataSource>().read(source: 'collections', scope: 'index');
+    expect(OfflineSnapshotCodec.decodeCollectionIndex(snapshot).single['name'], 'new');
+    expect(collections.single['name'], 'new');
+  });
 
   group('refreshCollectionWithName', () {
     Future<void> openCollection() async {

@@ -762,12 +762,22 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     }
 
     if (isCurrent()) {
+      // A refresh dropped the cursor. The next page must follow these walls, not load the first page again.
+      void continueAfter(List<PublicProfileWallEntity> walls) {
+        final String? lastDocId = walls.lastOrNull?.firestoreDocumentId;
+        if (refresh && lastDocId != null) _wallCursorByUid[cursorKey] = lastDocId;
+      }
+
       final _CachedWalls? memoryWalls = _getWallsCache(wallsCacheKey);
       if (memoryWalls != null) {
+        continueAfter(memoryWalls.items);
         return Result.success((items: memoryWalls.items, hasMore: memoryWalls.hasMore));
       }
       final saved = await _readSavedWalls(owner, snapshotKey);
-      if (saved != null && isCurrent()) return Result.success(saved);
+      if (saved != null && isCurrent()) {
+        continueAfter(saved.items);
+        return Result.success(saved);
+      }
     }
     return Result.error(ServerFailure('Unable to fetch profile walls: $queryError'));
   }

@@ -21,11 +21,12 @@ bool collectionHasMore = true;
 String? _lastCollectionCursorDocId;
 String? _currentCollectionName;
 int _indexGeneration = 0;
+int _savedIndexGeneration = 0;
 int _collectionGeneration = 0;
 int? _activeCollectionLoadGeneration;
 
-/// The newest first-page load of each collection. An older one must not save over it.
-final Map<String, int> _newestLoadByCollection = <String, int>{};
+/// The newest load that saved each collection. The late answer of an older one must not save over it.
+final Map<String, int> _savedLoadByCollection = <String, int>{};
 bool _hasCollectionSnapshot = false;
 FeedCacheLocalDataSource? _fallbackCache;
 
@@ -57,17 +58,13 @@ Future<void> getCollections({bool forceRefresh = false}) async {
             _offlineQueryTimeout,
             onTimeout: () {
               // The late answer is saved for the next open, so a slow network does not keep the old list for good.
-              request.then((late) async {
-                if (generation == _indexGeneration) await _writeCollectionIndex(collections = late);
-              }).ignore();
+              request.then((late) => _saveCollectionIndex(generation, late)).ignore();
               throw TimeoutException('collections');
             },
           )
         : await request;
-    if (generation != _indexGeneration) return;
-    collections = fresh;
     try {
-      await _writeCollectionIndex(fresh);
+      await _saveCollectionIndex(generation, fresh);
     } catch (_) {}
   } catch (_) {
     if (generation != _indexGeneration) return;
@@ -153,7 +150,6 @@ Future<void> _loadCollectionPage({
 }) async {
   final List<Map<String, dynamic>> previousItems = List<Map<String, dynamic>>.of(anyCollectionWalls);
   final bool hasSnapshot = _hasCollectionSnapshot || previousItems.isNotEmpty;
-  if (replace) _newestLoadByCollection[name] = generation;
   final Future<List<({String docId, Map<String, dynamic> data})>> request = firestoreClient
       .query<({String docId, Map<String, dynamic> data})>(
         FirestoreQuerySpec(
@@ -193,18 +189,17 @@ Future<void> _loadCollectionPage({
   _lastCollectionCursorDocId = lastDocId;
   collectionHasMore = hasMore;
   _hasCollectionSnapshot = true;
-  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
-  if (filteredPage.blocked is KnownBlockedCreators && blocks?.blockedCreators == filteredPage.blocked) {
-    try {
-      await _writeCollectionWalls(
-        name,
-        items: items,
-        lastDocId: lastDocId,
-        hasMore: hasMore,
-        preserveLastItemsCount: pageItems.length,
-      );
-    } catch (_) {}
-  }
+  try {
+    await _writeCollectionWalls(
+      name,
+      generation: generation,
+      blocked: filteredPage.blocked,
+      items: items,
+      lastDocId: lastDocId,
+      hasMore: hasMore,
+      preserveLastItemsCount: pageItems.length,
+    );
+  } catch (_) {}
 }
 
 Future<void> _saveLateCollectionPage(
@@ -213,10 +208,13 @@ Future<void> _saveLateCollectionPage(
   List<({String docId, Map<String, dynamic> data})> rows,
 ) async {
   final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
-  // Another collection may be open by now. Only a newer load of this one makes the answer old.
-  if (page.blocked is! KnownBlockedCreators || _newestLoadByCollection[name] != generation) return;
+  // Another collection may be open by now, and a newer load may have failed. Only newer saved walls make this one old.
+  // A next page has the generation of its first page, so an equal generation is newer too.
+  if ((_savedLoadByCollection[name] ?? 0) >= generation) return;
   await _writeCollectionWalls(
     name,
+    generation: generation,
+    blocked: page.blocked,
     items: page.walls,
     lastDocId: rows.isEmpty ? null : rows.last.docId,
     hasMore: rows.length == _pageSize,
@@ -234,7 +232,10 @@ Future<({List<Map<String, dynamic>> items, bool isFresh})?> _readCollectionIndex
   }
 }
 
-Future<void> _writeCollectionIndex(List<Map<String, dynamic>> items) async {
+Future<void> _saveCollectionIndex(int generation, List<Map<String, dynamic>> items) async {
+  if (generation < _savedIndexGeneration) return;
+  _savedIndexGeneration = generation;
+  collections = items;
   await _feedCacheLocal.write(
     source: 'collections',
     scope: 'index',
@@ -269,13 +270,19 @@ Future<({List<Map<String, dynamic>> walls, BlockedCreators blocked})> _filterBlo
   );
 }
 
+/// Saves nothing when the block list is unknown or changed after [items] were filtered with [blocked].
 Future<void> _writeCollectionWalls(
   String name, {
+  required int generation,
+  required BlockedCreators blocked,
   required List<Map<String, dynamic>> items,
   required String? lastDocId,
   required bool hasMore,
   required int preserveLastItemsCount,
 }) async {
+  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
+  if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
+  _savedLoadByCollection[name] = generation;
   final Map<String, Map<String, dynamic>> unique = <String, Map<String, dynamic>>{
     for (final Map<String, dynamic> wall in items)
       (wall['id']?.toString().trim().isNotEmpty == true ? wall['id'].toString() : wall['wallpaper_url'].toString()):

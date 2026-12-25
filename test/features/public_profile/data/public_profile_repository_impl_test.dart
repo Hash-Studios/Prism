@@ -1390,6 +1390,29 @@ void main() {
       expect(restored.data!.hasMore, isTrue);
     });
 
+    for (final bool restarted in <bool>[true, false]) {
+      test('load more continues after the ${restarted ? 'saved' : 'remembered'} walls of a failed refresh', () async {
+        client.onQuery = (_) => wallRows('first');
+        await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+        client.onQuery = (_) => wallRows('second');
+        await repo.fetchWalls(userId: 'creator-uid', refresh: false);
+        await repo.flushPendingSnapshotWrites();
+
+        final PublicProfileRepositoryImpl subject = restarted ? PublicProfileRepositoryImpl(client, blocks) : repo;
+        client.queryError = StateError('offline');
+        final shown = await subject.fetchWalls(userId: 'creator-uid', refresh: true);
+        // A failed next page must not move the cursor either.
+        await subject.fetchWalls(userId: 'creator-uid', refresh: false);
+        client.queryError = null;
+        client.onQuery = (_) => wallRows('next');
+        await subject.fetchWalls(userId: 'creator-uid', refresh: false);
+
+        expect(shown.data!.hasMore, isTrue);
+        expect(shown.data!.items.last.id, restarted ? 'second-11' : 'first-11');
+        expect(client.querySpecs.last.startAfterDocId, shown.data!.items.last.id);
+      });
+    }
+
     test('a list that is too large to save does not clear the other saved profiles', () async {
       final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
       await snapshots.write('other', const <String, Object?>{'kept': true});
@@ -1415,6 +1438,23 @@ void main() {
         await repo.flushPendingSnapshotWrites();
       }
 
+      expect(await snapshots.read('v2::__guest::walls:creator-uid'), isNotNull);
+    });
+
+    test('a store that is full by size starts again', () async {
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      await snapshots.write('other', const <String, Object?>{});
+      final File record = storeDirectory.listSync(recursive: true).whereType<File>().single;
+      final RandomAccessFile handle = await File('${record.parent.path}/full.json').open(mode: FileMode.write);
+      await handle.truncate(DurableJsonStore.maxStoreBytes);
+      await handle.close();
+      client.onQuery = (_) => wallRows('w', count: 1);
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      expect(await snapshots.readAll(), isEmpty);
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
       expect(await snapshots.read('v2::__guest::walls:creator-uid'), isNotNull);
     });
 
