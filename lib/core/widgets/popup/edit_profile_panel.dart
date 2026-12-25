@@ -175,6 +175,11 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
     return (prevSaved: flight.saved, saved: saved, shown: flight.shown);
   }
 
+  /// Whether a failed [edit] must put [field] back: nothing newer took it over, or the newer edit has shown nothing yet.
+  /// Call it after [_settleFlight].
+  static bool _mustRestore(String ownerId, String field, int edit) =>
+      _latestOf(field) == edit || !_inFlight.containsKey((ownerId, field));
+
   static String _linkField(String name) => 'links.$name';
 
   final String _ownerId = app_state.prismUser.id;
@@ -287,7 +292,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
         if (ownsSession()) {
           final PrismUsersV2 user = app_state.prismUser;
           final String? current = _readField(user, field);
-          final bool restoreUser = _latestOf(field) == edit && (current == after || current == flight.shown);
+          final bool restoreUser = _mustRestore(ownerId, field, edit) && (current == after || current == flight.shown);
           void restore() {
             if (restoreUser) {
               _writeField(user, field, flight.saved);
@@ -668,13 +673,14 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
       _enterFlight(ownerId, field, before[field]);
     }
     // A session refresh can replace the user object, so each call reads it again.
-    void applyIf(bool Function(String field, String? current) match, Map<String, String?> to) {
+    void applyIf(bool Function(String field, String? current) match, Map<String, String?> to, {bool restore = false}) {
       final PrismUsersV2 user = app_state.prismUser;
       bool changed = false;
       for (final String field in values.keys) {
         final String? current = _readField(user, field);
         final String? next = to[field];
-        if (_latestOf(field) == edit && match(field, current)) {
+        final bool owns = restore ? _mustRestore(ownerId, field, edit) : _latestOf(field) == edit;
+        if (owns && match(field, current)) {
           if (current != next) {
             _writeField(user, field, next);
             changed = true;
@@ -703,6 +709,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
             (String field, ({String? prevSaved, String? saved, String? shown}) s) =>
                 MapEntry<String, String?>(field, s.saved),
           ),
+          restore: true,
         );
       }
       rethrow;

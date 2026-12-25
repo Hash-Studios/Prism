@@ -1024,6 +1024,30 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('a failed text save is put back when a newer save of the field has not written yet', (tester) async {
+    final Completer<void> write = Completer<void>();
+    final Completer<Object?> claim = Completer<Object?>();
+    claimResponse = (_) => claim.future;
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(
+      _ScriptedUpdateFirestore((collection, id, data, sourceTag, superCall) => write.future),
+    );
+    await pumpPanel(tester);
+    await editAndSave(tester, 'Hello', 'First bio');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'First bio'), 'Second bio');
+    await editAndSave(tester, 'creator_01', 'claimed_name');
+    write.completeError(StateError('offline'));
+    await tester.pump();
+    expect(app_state.prismUser.bio, 'Hello');
+    claim.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.bio, 'Hello');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('a failed newer username claim keeps the name an older claim got', (tester) async {
     final Completer<Object?> first = Completer<Object?>();
     claimResponse = (data) async =>
