@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {getRemoteConfig} from "firebase-admin/remote-config";
-import {createHash, randomUUID} from "node:crypto";
+import {createHash} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
@@ -23,16 +23,12 @@ import {isWotdEligible, parseCollectionList} from "./wallEligibility";
 export const WEB_WALLS = "webWalls";
 export const WEB_PAGES = "webPages";
 const STATE = "webCatalogState";
-const BUILD_STATE_DOC = "build";
-const BUILD_STATE_VERSION = 1;
-// Below 24h so a daily run at the same 2-hour slot does not drift past one cycle on slight scheduler jitter.
-const FULL_REBUILD_INTERVAL_MS = 23 * 60 * 60 * 1000;
-// Sharded so Studio batches and backfills writing hundreds of walls at once do not contend on one doc.
-const DIRTY_SHARDS = 8;
+// Heals what a quiet run cannot see. Below 24h so scheduler jitter does not move it to the next 2-hour slot.
+const FULL_REBUILD_MS = 23 * 60 * 60 * 1000;
+// A wall copy is stamped before its transaction commits, and Firestore allows a transaction 270 seconds.
+const SYNC_LAG_MS = 10 * 60 * 1000;
 const PROFILE_FIELDS = ["username", "name", "bio", "profilePhoto"];
-// Above this many creators (or byte budget), fall back to full rebuilds instead of bloating the state doc.
-const MAX_TRACKED_PROFILES = 2000;
-const MAX_TRACKED_PROFILE_BYTES = 200_000;
+const FOLDER_FIELDS = ["name", "ownerId", "sections", "itemCount", "updatedAt", "discoveryHidden"];
 export const PAGE_SIZE = 24;
 const FOLDER_WALLS = 60;
 const CREATOR_FOLDERS = 12;
@@ -310,115 +306,39 @@ async function profilesOf(uids: string[]): Promise<Map<string, PublicProfile>> {
   return found;
 }
 
-function dirtyShardRef(shareId: string) {
-  const shard = createHash("sha256").update(shareId).digest()[0] % DIRTY_SHARDS;
-  return db.collection(STATE).doc(`dirty~${shard}`);
-}
-
-function dirtyShardRefs() {
-  return Array.from({length: DIRTY_SHARDS}, (_, i) => db.collection(STATE).doc(`dirty~${i}`));
-}
-
-async function readDirtyRevs(): Promise<Record<string, string>> {
-  const snaps = await db.getAll(...dirtyShardRefs());
-  return Object.fromEntries(snaps.map((snap, i) => [String(i), str(snap.data()?.rev)]));
-}
-
-function sameRevs(a: Record<string, string>, b: Record<string, string>): boolean {
-  for (let i = 0; i < DIRTY_SHARDS; i++) {
-    const key = String(i);
-    if (a[key] !== b[key]) return false;
-  }
-  return true;
-}
-
+/** Exists only while the pages match what the last build read. */
 interface BuildState {
-  version: number;
   startedAt: string;
-  lastFullBuildAt: string;
-  cleanRevs: Record<string, string>;
+  revision: string;
+  // ponytail: one document holds every visible creator, good to about 30,000. Split it before that.
   profileUids: string[];
-  inputsHash: string;
+  inputs: string;
 }
 
-function isBuildState(data: Doc | undefined): data is BuildState {
-  if (!data || data.version !== BUILD_STATE_VERSION) return false;
-  if (typeof data.startedAt !== "string" || typeof data.lastFullBuildAt !== "string") return false;
-  if (!Number.isFinite(Date.parse(data.lastFullBuildAt))) return false;
-  if (typeof data.inputsHash !== "string" || !data.inputsHash) return false;
-  if (!Array.isArray(data.profileUids) ||
-    !data.profileUids.every((uid) => typeof uid === "string" && uid && !uid.includes("/"))) return false;
-  if (!data.cleanRevs || typeof data.cleanRevs !== "object" || Array.isArray(data.cleanRevs)) return false;
-  return Array.from({length: DIRTY_SHARDS}, (_, i) => typeof (data.cleanRevs as Doc)[String(i)] === "string")
-    .every(Boolean);
-}
+const buildRef = () => db.collection(STATE).doc("build");
+/** Cloud Run names each deploy, so new code or configuration rebuilds the pages once. */
+const revision = () => process.env.K_REVISION ?? "";
+const syncedSince = (startedAt: string) => new Date(Date.parse(startedAt) - SYNC_LAG_MS).toISOString();
 
-function canTrackProfiles(uids: string[]): boolean {
-  return uids.length <= MAX_TRACKED_PROFILES && Buffer.byteLength(JSON.stringify(uids)) <= MAX_TRACKED_PROFILE_BYTES;
-}
-
-function hashText(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex").slice(0, 20);
-}
-
-function popularIdsOf(data: Doc | undefined): string[] {
-  return Array.isArray(data?.wallIds) ? (data.wallIds as unknown[]).map(str) : [];
-}
-
-function discoverListIds(list: unknown): string[] {
-  return Array.isArray(list) ? list.map((entry) => str((entry as {id?: unknown})?.id)).filter(Boolean) : [];
-}
+const popularIdsOf = (data: Doc | undefined): string[] => Array.isArray(data?.wallIds) ? data.wallIds.map(str) : [];
 
 function discoverOf(data: Doc | undefined): {trending: string[]; new: string[]} {
-  return {trending: discoverListIds(data?.trending), new: discoverListIds(data?.new)};
+  const ids = (list: unknown) => Array.isArray(list) ? list.map((entry) => str(entry?.id)).filter(Boolean) : [];
+  return {trending: ids(data?.trending), new: ids(data?.new)};
 }
 
-function discoverPageKey(doc: Doc | undefined): Record<string, unknown> | null {
-  return doc ? {...doc, updatedAt: ""} : null;
-}
-
-function folderHeaderSnapshot(
-  doc: admin.firestore.QueryDocumentSnapshot,
-  items?: admin.firestore.QueryDocumentSnapshot[],
-): Record<string, unknown> {
-  const data = doc.data();
-  const updatedAt = isoOf(data.updatedAt);
-  return {
-    id: doc.id,
-    name: str(data.name),
-    ownerId: str(data.ownerId),
-    sections: publicFolderSections(data.sections),
-    itemCount: typeof data.itemCount === "number" && Number.isFinite(data.itemCount) ? data.itemCount : null,
-    updatedAt,
-    createTime: isoOf(doc.createTime),
-    discoveryHidden: data.discoveryHidden === true,
-    generation: str(data.generation),
-    ...(items ? {
-      items: items.map((item) => ({
-        id: str(item.data().id),
-        sectionId: isSectionId(item.data().sectionId) ? str(item.data().sectionId) : "",
-        addedAt: isoOf(item.data().addedAt),
-      })),
-    } : {}),
-  };
-}
-
-function computeInputsHash(input: {
-  premium: string[];
-  popularIds: string[];
-  discover: {trending: string[]; new: string[]};
-  folderSnapshots: Record<string, unknown>[];
-  discoverPage: Record<string, unknown> | null;
-  profileUids: string[];
-  profiles: Map<string, PublicProfile>;
+/** Everything the pages are made from. A build hashes what it read, so a change during the build differs next time. */
+function hashInputs(input: {
+  premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
+  folders: admin.firestore.QueryDocumentSnapshot[]; discoverPage: Doc | undefined;
+  profiles: Map<string, PublicProfile>; synced: Array<[string, string]>;
 }): string {
-  return hashText({
-    premium: [...new Set(input.premium)].sort(),
-    popularIds: input.popularIds,
-    discover: input.discover,
-    folders: [...input.folderSnapshots].sort((a, b) => str(a.id).localeCompare(str(b.id))),
-    discoverPage: input.discoverPage,
-    profiles: input.profileUids.map((uid) => [uid, input.profiles.get(uid) ?? null]),
+  return hashOf({
+    ...input,
+    folders: input.folders.map((doc) => [doc.id, ...FOLDER_FIELDS.map((field) => doc.data()[field])]),
+    discoverPage: input.discoverPage && {...input.discoverPage, updatedAt: ""},
+    profiles: Object.fromEntries(input.profiles),
+    synced: Object.fromEntries(input.synced),
   });
 }
 
@@ -450,11 +370,7 @@ export async function syncWebWall(shareId: string): Promise<void> {
     const next = rows.size > 1 ?
       {state: "hidden" as const, updatedAt: webCatalogDeps.now().toISOString()} :
       await projectWall(wall, premium, profile, previous, webCatalogDeps.now(), tx);
-    if (!sameWall(previous, next)) {
-      tx.set(ref, next);
-      // Sharded atomic marker: same transaction guarantees no lost mark on crash or retry, without hot-spotting one doc.
-      tx.set(dirtyShardRef(shareId), {rev: randomUUID()});
-    }
+    if (!sameWall(previous, next)) tx.set(ref, next);
   });
 }
 
@@ -624,7 +540,7 @@ export function buildPages(
   return pages;
 }
 
-const hashOf = (doc: PageDoc) => createHash("sha256").update(stableJson(doc)).digest("hex").slice(0, 20);
+const hashOf = (doc: unknown) => createHash("sha256").update(stableJson(doc)).digest("hex").slice(0, 20);
 
 async function inChunks<T>(values: T[], run: (value: T) => Promise<unknown>, size = WRITE_CHUNK): Promise<void> {
   for (let i = 0; i < values.length; i += size) await Promise.all(values.slice(i, i + size).map(run));
@@ -654,13 +570,12 @@ export function sectionGroups(shown: Array<{card: WebCard; sectionId?: string}>,
  * Rebuilds the whole catalogue. It re-projects every wall too, so a missed trigger or a renamed creator heals here.
  * Docs are written only when they change, and a page that no longer exists is deleted.
  */
-export async function rebuildWebCatalog(
-  snapshotDirtyRevs?: Record<string, string>,
-): Promise<{walls: number; pages: number; written: number}> {
+export async function rebuildWebCatalog(): Promise<{walls: number; pages: number; written: number}> {
   const now = webCatalogDeps.now();
-  const startedAt = now.toISOString();
-  const dirtyRevs = snapshotDirtyRevs ?? await readDirtyRevs();
   const premium = await webCatalogDeps.premium();
+  // A build that fails halfway leaves no state, so the next run is a full build that compares every stored page.
+  const lastBuildEnded = (await buildRef().get()).exists;
+  await buildRef().delete();
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
     db.collection(WEB_WALLS).get(),
@@ -685,6 +600,7 @@ export async function rebuildWebCatalog(
   const profiles = await profilesOf(profileUids);
 
   let written = 0;
+  let settled = true;
   const ids = [...new Set([...byId.keys(), ...previous.keys()])];
   const projected = new Map<string, WebWall>();
   // One wall at a time could not finish a cold build of ~3,300 walls inside the timeout, so walls run in chunks.
@@ -718,16 +634,16 @@ export async function rebuildWebCatalog(
       return {wall: next, written: true};
     });
     projected.set(id, current.wall);
+    // The wall or its creator changed after the reads above, so the creator pages may miss it.
+    if (!sameWall(current.wall, candidate)) settled = false;
     if (current.written) written++;
   }, WALL_CHUNK);
   // Pages keep the same wall order on every run, so their hashes only change when the walls do.
   const walls = new Map(ids.map((id) => [id, projected.get(id) as WebWall]));
 
-  const folderItemsById = new Map<string, admin.firestore.QueryDocumentSnapshot[]>();
   const folders = await Promise.all(folderDocs.docs.map(async (doc) => {
     const data = doc.data();
     const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
-    folderItemsById.set(doc.id, items.docs);
     return {
       id: doc.id,
       name: cleanText(data.name, 50),
@@ -773,22 +689,18 @@ export async function rebuildWebCatalog(
     hashes[key] = hashOf(doc);
     // Incremental hide operations patch webPages/folders without touching this manifest. Compare that page
     // against the desired document on every build so a later unhide can restore identical content.
-    if (oldHashes[key] !== hashes[key] || key === DISCOVER_WEB_PAGE) writes.push([key, doc]);
+    if (!lastBuildEnded || oldHashes[key] !== hashes[key] || key === DISCOVER_WEB_PAGE) writes.push([key, doc]);
   }
-  let discoverySkipped = false;
   await inChunks(writes, async ([key, doc]) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      let skipped = false;
       await db.runTransaction(async (tx) => {
-        skipped = !(await discoverySnapshotCurrent(tx));
-        if (skipped) return;
+        if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (current.exists && stableJson({...current.data(), updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
         tx.set(ref, {...doc, updatedAt: now.toISOString()});
         written++;
       });
-      if (skipped) discoverySkipped = true;
       return;
     }
     const current = (await ref.get()).data();
@@ -802,16 +714,13 @@ export async function rebuildWebCatalog(
     ...(!pages.has(DISCOVER_WEB_PAGE) ? [DISCOVER_WEB_PAGE] : [])])], async (key) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      let skipped = false;
       await db.runTransaction(async (tx) => {
-        skipped = !(await discoverySnapshotCurrent(tx));
-        if (skipped) return;
+        if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (!current.exists) return;
         tx.delete(ref);
         written++;
       });
-      if (skipped) discoverySkipped = true;
       return;
     }
     if (!(await ref.get()).exists) return;
@@ -821,82 +730,41 @@ export async function rebuildWebCatalog(
   if (stableJson(oldHashes) !== stableJson(hashes)) {
     await db.collection(STATE).doc("pages").set({hashes, builtAt: now.toISOString()});
   }
-  if (!discoverySkipped) {
-    const buildRef = db.collection(STATE).doc(BUILD_STATE_DOC);
-    if (!canTrackProfiles(profileUids)) {
-      await db.runTransaction(async (tx) => {
-        const current = (await tx.get(buildRef)).data();
-        if (isBuildState(current) && current.startedAt > startedAt) return;
-        if (current) tx.delete(buildRef);
-      });
-    } else {
-      const folderSnapshots = folderDocs.docs.map((doc) =>
-        folderHeaderSnapshot(doc, isoOf(doc.data().updatedAt) ? undefined : folderItemsById.get(doc.id)));
-      const inputsHash = computeInputsHash({
-        premium,
-        popularIds,
-        discover,
-        folderSnapshots,
-        discoverPage: discoverPageKey(pages.get(DISCOVER_WEB_PAGE)),
-        profileUids,
-        profiles,
-      });
-      const nextState: BuildState = {
-        version: BUILD_STATE_VERSION,
-        startedAt,
-        lastFullBuildAt: startedAt,
-        cleanRevs: dirtyRevs,
-        profileUids,
-        inputsHash,
-      };
-      await db.runTransaction(async (tx) => {
-        const current = (await tx.get(buildRef)).data();
-        if (isBuildState(current) && current.startedAt > startedAt) return;
-        if (current && stableJson(current) === stableJson(nextState)) return;
-        tx.set(buildRef, nextState);
-      });
-    }
-  }
+  const startedAt = now.toISOString();
+  const since = syncedSince(startedAt);
+  const state: BuildState = {startedAt, revision: revision(), profileUids, inputs: hashInputs({
+    premium, popularIds, discover, folders: folderDocs.docs, discoverPage: pages.get(DISCOVER_WEB_PAGE), profiles,
+    synced: [...walls].filter(([, wall]) => wall.updatedAt >= since).map(([id, wall]) => [id, wall.updatedAt]),
+  })};
+  await db.runTransaction(async (tx) => {
+    // State here means another build ran at the same time, and either one may have written the older pages last.
+    if (!settled || (await tx.get(buildRef())).exists) tx.delete(buildRef());
+    else tx.set(buildRef(), state);
+  });
   logger.info("webCatalog: rebuilt.", {walls: walls.size, pages: pages.size, written});
   return {walls: walls.size, pages: pages.size, written};
 }
 
-/** Runs a full rebuild when dirty, state is missing, or the daily healing window elapsed. */
+/** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
 export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
-  const now = webCatalogDeps.now();
-  const buildSnap = await db.collection(STATE).doc(BUILD_STATE_DOC).get();
-  const state = buildSnap.data();
-  if (!isBuildState(state) || !canTrackProfiles(state.profileUids) ||
-    now.getTime() - Date.parse(state.lastFullBuildAt) >= FULL_REBUILD_INTERVAL_MS) {
-    return rebuildWebCatalog();
-  }
-  const [dirtyRevs, premium, popularDoc, folderDocs, discoverDoc, discoverPageDoc] = await Promise.all([
-    readDirtyRevs(),
+  const state = (await buildRef().get()).data() as BuildState | undefined;
+  if (!state || state.revision !== revision() ||
+    webCatalogDeps.now().getTime() - Date.parse(state.startedAt) >= FULL_REBUILD_MS) return rebuildWebCatalog();
+  const [premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
     webCatalogDeps.premium(),
     db.collection("popular").doc("current").get(),
     db.collection("publicFolders").get(),
     db.collection(FOLDER_TRENDING).doc(FOLDER_TRENDING_DOC).get(),
     db.collection(WEB_PAGES).doc(DISCOVER_WEB_PAGE).get(),
-  ]);
-  if (!sameRevs(state.cleanRevs, dirtyRevs)) return rebuildWebCatalog(dirtyRevs);
-  const [folderSnapshots, profiles] = await Promise.all([
-    Promise.all(folderDocs.docs.map(async (doc) => {
-      if (isoOf(doc.data().updatedAt)) return folderHeaderSnapshot(doc);
-      const items = await doc.ref.collection("items").orderBy("addedAt", "desc").limit(FOLDER_WALLS).get();
-      return folderHeaderSnapshot(doc, items.docs);
-    })),
     profilesOf(state.profileUids),
+    db.collection(WEB_WALLS).where("updatedAt", ">=", syncedSince(state.startedAt)).select("updatedAt").get(),
   ]);
-  const inputsHash = computeInputsHash({
-    premium,
-    popularIds: popularIdsOf(popularDoc.data()),
-    discover: discoverOf(discoverDoc.data()),
-    folderSnapshots,
-    discoverPage: discoverPageDoc.exists ? discoverPageKey(discoverPageDoc.data()) : null,
-    profileUids: state.profileUids,
-    profiles,
+  const inputs = hashInputs({
+    premium, popularIds: popularIdsOf(popularDoc.data()), discover: discoverOf(discoverDoc.data()),
+    folders: folderDocs.docs, discoverPage: discoverPage.data(), profiles,
+    synced: synced.docs.map((doc) => [doc.id, str(doc.data().updatedAt)]),
   });
-  if (state.inputsHash !== inputsHash) return rebuildWebCatalog(dirtyRevs);
+  if (inputs !== state.inputs) return rebuildWebCatalog();
   logger.info("webCatalog: skipped (no changes).");
   return {walls: 0, pages: 0, written: 0, skipped: true};
 }

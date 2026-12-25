@@ -19,10 +19,12 @@
 
 ## Limits
 
-- A new public folder, a creator rename/username/bio/photo change (or profile deletion), or an updated `popular/current`, `folderTrending/current`, `webPages/folders` or Remote Config `premiumCollections` appears at the next 2-hour run.
-- Rare out-of-band writes to `webWalls`, status-only `desktopCompanions` flips without touching `walls`, and partial `publicFolders` item writes whose header update never retried heal at the daily full rebuild, up to 24 hours later.
-- A hub page can show a withdrawn wall until the next build (at most 2 hours).
-- Read cost: `buildWebCatalog` still runs every 2 hours (`20 */2 * * *`). Quiet runs check `webCatalogState/build`, 8 sharded dirty markers (`webCatalogState/dirty~0..7`), `popular/current`, `folderTrending/current`, `webPages/folders`, `publicFolders` headers, and the `username`/`name`/`bio`/`profilePhoto` fields of visible creator and folder-owner profiles stored in `build.profileUids` (about 306 reads at 293 visible creators and 1 public folder). Above 2,000 tracked profiles (or 200 KB of UIDs), it omits `build` and falls back to full rebuilds. A dirty run or the daily healing run (every 23 hours) scans all `walls` and `webWalls` (about 7,200 reads) plus visible profiles and up to 60 items per folder.
+- `buildWebCatalog` runs every 2 hours, but builds the pages only when something changed since the last build: a wall copy (`webWalls.updatedAt`), the popular list, a public folder header, the discover lists, the `/folders` page, the premium list, or the public profile of a visible creator or folder owner. It also builds after each deploy and once a day.
+- So a new public folder or a renamed creator appears at the next run, up to 2 hours later. A hub page can show a withdrawn wall for the same time.
+- Only the daily build repairs these: a hand edit of `webWalls` or `webPages`, a gated wall whose blurred preview failed twice, a `desktopCompanions` change with no change to its wall, and the first profile of a creator uid that was added to an approved wall later.
+- To force a build, delete `webCatalogState/build` and use **Run now**.
+- Read cost: a quiet run reads one profile per visible creator, each public folder header and about 6 more documents. A build reads all of `walls` and `webWalls`, those profiles and up to 60 items per folder. For one day after a build that changed many wall copies, quiet runs also read those copies.
+- Logs: a quiet run writes `webCatalog: skipped (no changes).` and a build writes `webCatalog: rebuilt.`. Many builds a day with `written: 0` mean that an input changes on every run.
 
 ## Deploy order
 
