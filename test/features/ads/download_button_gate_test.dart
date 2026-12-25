@@ -3393,4 +3393,212 @@ void main() {
       expect(File(watchFile).existsSync(), isFalse);
     });
   });
+
+  group('one-call free wall download', () {
+    const WallDesktopVariant desktop = WallDesktopVariant(
+      version: 'a1b2c3d4e5f60718',
+      thumbnailUrl: 'https://img.prismwalls.com/previews/desktop-x.jpg',
+      width: 2560,
+      height: 1600,
+    );
+
+    tearDown(() {
+      CoinsService.instance.passesNotifier.value = Passes.empty;
+    });
+
+    for (final ({String name, bool pro, bool pass, bool premiumWall, bool owned, int grace}) scenario in const [
+      (name: 'Pro', pro: true, pass: false, premiumWall: false, owned: false, grace: 0),
+      (name: 'active pass on a premium wall', pro: false, pass: true, premiumWall: true, owned: false, grace: 0),
+      (name: 'owned creator wall', pro: false, pass: false, premiumWall: false, owned: true, grace: 0),
+      (name: 'free save left', pro: false, pass: false, premiumWall: false, owned: false, grace: 2),
+    ]) {
+      testWidgets('${scenario.name} downloads with one resolve call using maxCoins 0 and no quote', (tester) async {
+        backend.originalAssets['wall-1'] = (premium: scenario.premiumWall, coins: scenario.owned ? 0 : 20);
+        backend.originalPro = scenario.pro;
+        backend.originalPass = scenario.pass;
+        backend.originalGrace = scenario.grace;
+        app_state.prismUser.premium = scenario.pro;
+        if (scenario.pass) {
+          CoinsService.instance.setPassesForTest(
+            Passes(premiumPassUntil: DateTime.now().add(const Duration(hours: 2))),
+          );
+        }
+        if (scenario.grace > 0) await tester.runAsync(() => useGraceDownloads(scenario.grace));
+
+        await pump(tester, source: WallpaperSource.prism, premiumContent: scenario.premiumWall, owned: scenario.owned);
+        await tapSave(tester);
+
+        expect(enqueued, hasLength(1));
+        expect(backend.originalDebits, 0);
+        expect(backend.originalCalls, hasLength(1));
+        expect(backend.originalCalls.single['mode'], isNull);
+        expect(backend.originalCalls.single['maxCoins'], 0);
+        expect(spendCalls, isEmpty);
+      });
+    }
+
+    testWidgets('wrong free guess opens consent once with the right numbers, analytics, and charges only after tap', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 0;
+      backend.originalBalance = 80;
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+
+      expect(enqueued, isEmpty);
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls, hasLength(1));
+      expect(backend.originalCalls.single['mode'], isNull);
+      expect(backend.originalCalls.single['maxCoins'], 0);
+      expect(find.text('Download · 20'), findsOneWidget);
+      final shown = fakeAnalytics.events.whereType<CoinGateShownEvent>().single;
+      expect(shown.phase, 'nudge');
+      expect(shown.cost, 20);
+      expect(shown.balance, 80);
+
+      await tester.tap(find.text('Download').last);
+      await settle(tester);
+
+      expect(enqueued, hasLength(1));
+      expect(backend.originalDebits, 1);
+      expect(backend.originalBalance, 60);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls.map((c) => c['maxCoins']), <Object?>[0, 20]);
+      final choice = fakeAnalytics.events.whereType<CoinGateChoiceEvent>().single;
+      expect(choice.phase, 'nudge');
+      expect(choice.choice, CoinGateChoiceValue.spend);
+      expect(choice.cost, 20);
+      expect(choice.balance, 80);
+    });
+
+    testWidgets('wrong free guess with insufficient balance shows low-balance sheet with same phase and no debit', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 0;
+      backend.originalBalance = 5;
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(enqueued, isEmpty);
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      final shown = fakeAnalytics.events.whereType<CoinGateShownEvent>().single;
+      expect(shown.phase, 'nudge');
+      expect(shown.cost, 20);
+      expect(shown.balance, 5);
+    });
+
+    testWidgets('phone plus desktop set with free saves left still quotes both first', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 1;
+      await tester.runAsync(() => useGraceDownloads(1));
+      final DownloadSet set = DownloadSet(
+        key: 'watch-apple_46',
+        prepare: (_) async => <String, String>{},
+        desktop: desktop,
+      );
+
+      await pump(tester, source: WallpaperSource.prism, set: set);
+      await tapSave(tester);
+
+      final List<Map<String, dynamic>> firstTwo = backend.originalCalls.take(2).toList();
+      expect(firstTwo, hasLength(2));
+      expect(firstTwo.every((c) => c['mode'] == 'quote'), isTrue);
+      expect(firstTwo.map((c) => c['variant']), unorderedEquals(<Object?>[null, 'desktop']));
+    });
+
+    testWidgets('leaving the page before a fast-path refusal arrives opens no sheet and leaves balance unchanged', (
+      tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      backend.onCall = (name, parameters) async {
+        if (name == 'resolveOriginalAccess') {
+          backend.originalCalls.add(parameters);
+          await gate.future;
+          return <String, dynamic>{'status': 'price_changed', 'requiredCoins': 20, 'currentBalance': 50};
+        }
+        return <String, Object>{
+          'success': true,
+          'changed': false,
+          'bypassed': true,
+          'currentBalance': 100,
+          'graceDownloadsLeft': 2,
+          'reason': 'grace_download',
+        };
+      };
+      await tester.runAsync(() => useGraceDownloads(2));
+      CoinsService.instance.balanceNotifier.value = 99;
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tester.tap(find.byType(PrimaryActionPill));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      gate.complete();
+      await settle(tester);
+
+      expect(backend.originalCalls, hasLength(1));
+      expect(backend.originalCalls.single['maxCoins'], 0);
+      expect(CoinsService.instance.balanceNotifier.value, 99);
+      expect(find.text('Download · 20'), findsNothing);
+    });
+
+    testWidgets('timeout then retry on a free save reuses requestId and spends one free save', (tester) async {
+      int serverGrace = 2;
+      bool timeoutOnce = true;
+      final Map<String, Map<String, dynamic>> receipts = <String, Map<String, dynamic>>{};
+      backend.onCall = (name, parameters) async {
+        if (name != 'resolveOriginalAccess') {
+          return <String, Object>{
+            'success': true,
+            'changed': false,
+            'bypassed': true,
+            'currentBalance': 100,
+            'graceDownloadsLeft': serverGrace,
+            'reason': 'grace_download',
+          };
+        }
+        backend.originalCalls.add(parameters);
+        final String key = '${parameters['assetId']}:${parameters['requestId']}';
+        final Map<String, dynamic>? previous = receipts[key];
+        if (previous != null) return previous;
+        serverGrace--;
+        final grant = <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.test/wall-1',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'transactionId': 'tx:$key',
+          'currentBalance': 100,
+          'chargedCoins': 0,
+          'basis': 'grace',
+        };
+        receipts[key] = grant;
+        if (timeoutOnce) {
+          timeoutOnce = false;
+          throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'timeout');
+        }
+        return grant;
+      };
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+      expect(enqueued, isEmpty);
+      expect(serverGrace, 1);
+
+      await tapSave(tester);
+      expect(enqueued, hasLength(1));
+      expect(serverGrace, 1);
+      expect(backend.originalCalls, hasLength(2));
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls[0]['requestId'], backend.originalCalls[1]['requestId']);
+    });
+  });
 }
