@@ -493,9 +493,12 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       action: CoinSpendAction.premiumFilter,
       sourceTag: 'coins.filter.insufficient_balance_nudge',
       onGetCoins: () => tappedGetCoins = true,
-      message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
+      message: (missing) => <String>[
+        context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
+        if (prompt.adUnavailable) context.l10n.economyAdUnavailable,
+      ].join(' '),
       options: [
-        CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
+        if (prompt.canWatchAd) CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );

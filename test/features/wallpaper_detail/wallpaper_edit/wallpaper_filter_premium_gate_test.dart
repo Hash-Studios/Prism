@@ -17,6 +17,7 @@ import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/features/ads/biz/bloc/ads_bloc.j.dart';
+import 'package:Prism/features/ads/biz/coin_gate.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/ads/data/repositories/ads_repository_impl.dart';
 import 'package:Prism/features/ads/domain/repositories/ads_repository.dart';
@@ -1047,6 +1048,56 @@ void main() {
     expect(Directory(editedFile.parent.path).existsSync(), isFalse);
     expect(tester.widget<IconButton>(resetButton).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('hides the watch-ad option on the filter coin sheet during a no-fill cooldown', (tester) async {
+    final Directory directory = Directory.systemTemp.createTempSync('wallpaper_filter_no_fill_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final File source = File('${directory.path}/source.png');
+    source.writeAsBytesSync((await tester.runAsync(_smallPng))!);
+
+    app_state.prismUser.coins = 0;
+    CoinsService.instance.balanceNotifier.value = 0;
+    CoinGate.lastNoFillAt = DateTime.now();
+    addTearDown(() => CoinGate.lastNoFillAt = null);
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _toastChannel,
+      (_) async => true,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _pathProviderChannel,
+      (_) async => directory.path,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(_functionsChannel, (
+      message,
+    ) async {
+      final List<Object?> arguments = _codec.decodeMessage(message)! as List<Object?>;
+      final Map<Object?, Object?> call = arguments.single! as Map<Object?, Object?>;
+      if (call['functionName'] == 'spendCoins') {
+        return _codec.encodeMessage(<Object?>[
+          <String, Object?>{
+            'success': false,
+            'changed': false,
+            'insufficientBalance': true,
+            'previousBalance': 0,
+            'currentBalance': 0,
+            'delta': 0,
+          },
+        ]);
+      }
+      fail('Unexpected callable: ${call['functionName']}');
+    });
+
+    await tester.pumpWidget(_screenHost(source.path));
+    await _waitForEditorReady(tester);
+    await _tapInvert(tester);
+    await tester.tap(_iconButton('Download'));
+    await _waitForText(tester, 'See Prism Pro');
+    expect(find.textContaining('No ad is available right now.'), findsOneWidget);
+    expect(find.textContaining('Watch a video'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
     await tester.pump(const Duration(seconds: 1));
   });
 }

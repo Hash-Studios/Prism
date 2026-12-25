@@ -14,6 +14,8 @@ class FakeCoinGatePort implements CoinGatePort {
   @override
   bool isPremium;
   @override
+  bool isPageOnTop = true;
+  @override
   String userId = 'user-1';
 
   final List<String> log = <String>[];
@@ -58,6 +60,19 @@ class FakeCoinGatePort implements CoinGatePort {
         reason: adFailure == null ? 'ad_not_completed' : 'ad_${adFailure!.name}',
       );
     return award(CoinEarnAction.rewardedAd, sourceTag: placement);
+  }
+
+  /// The late confirmation of a pending ad: true credits [awardAmount], false ends the wait with nothing.
+  bool pendingRewardArrives = false;
+  Future<void> Function()? duringPendingWait;
+
+  @override
+  Future<CoinMutationResult> awaitPendingReward(CoinMutationResult pending, {required bool Function() isActive}) async {
+    log.add('await:${pending.unknownOutcomeTransactionId}');
+    await duringPendingWait?.call();
+    if (!pendingRewardArrives || !isActive()) return pending;
+    awardChanges = true;
+    return award(CoinEarnAction.rewardedAd, sourceTag: 'late');
   }
 
   @override

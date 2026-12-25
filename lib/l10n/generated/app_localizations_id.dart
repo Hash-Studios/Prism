@@ -52,6 +52,25 @@ class AppLocalizationsId extends AppLocalizations {
       'Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.';
 
   @override
+  String get economyAdConfirming => 'Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count gratis', one: 'Sisa 1 gratis');
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count koin', one: '1 koin');
+    return 'Harga $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Belum ada folder';
 
   @override
@@ -842,6 +861,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'Tidak dapat menghapus akun Anda. Coba lagi.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.';
 
   @override
   String get accountDeletionDone => 'Akun Anda telah dihapus.';
@@ -5554,6 +5577,7 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.',
       'limit': ' Batas harian tercapai. Kembali lagi besok.',
+      'noFill': ' Belum ada iklan saat ini. Coba lagi beberapa menit lagi.',
       'other': '',
     });
     return 'Anda membutuhkan $missingString koin lagi untuk menyimpan wallpaper ini.$_temp0$_temp1';

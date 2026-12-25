@@ -1268,8 +1268,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           }
         }());
         toasts.success(wallpaperSavedMessage(l10n));
-        if (mounted) await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
-        if (ownsSession()) unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved));
+        final bool guided = mounted && await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
+        if (ownsSession()) {
+          unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: !guided));
+        }
       } else if (isPhotosPermissionDenied(result.errorCode)) {
         unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'permission_denied')));
         if (mounted) showPhotosPermissionDenied(context);

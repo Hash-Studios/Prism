@@ -51,6 +51,30 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAdVerificationPending => 'आपके विज्ञापन इनाम की पुष्टि बाकी है। पुष्टि होने पर सिक्के दिखेंगे।';
 
   @override
+  String get economyAdConfirming => 'आपके विज्ञापन इनाम की पुष्टि हो रही है। कॉइन आते ही यह अपने आप आगे बढ़ेगा।';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'आपके विज्ञापन इनाम की पुष्टि अभी बाकी है। कॉइन आने पर पूरा करने के लिए फिर से टैप करें।';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count मुफ़्त बाकी',
+      one: '$count मुफ़्त बाकी',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count कॉइन', one: '$count कॉइन');
+    return 'कीमत $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'अभी कोई फ़ोल्डर नहीं';
 
   @override
@@ -843,6 +867,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'आपका खाता नहीं हटाया जा सका। फिर कोशिश करें।';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'यह पुष्टि नहीं हो सकी कि आपका खाता हटा दिया गया है। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
 
   @override
   String get accountDeletionDone => 'आपका खाता हटा दिया गया।';
@@ -5586,6 +5614,7 @@ class AppLocalizationsHi extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' विज्ञापन बंद हैं। इसे सेटिंग > गोपनीयता में बदलें।',
       'limit': ' आज की सीमा पूरी हुई। कल फिर कोशिश करें।',
+      'noFill': ' अभी कोई विज्ञापन नहीं है। कुछ मिनट बाद फिर कोशिश करें।',
       'other': '',
     });
     return 'इस वॉलपेपर को सेव करने के लिए आपको $missingString और कॉइन चाहिए।$_temp0$_temp1';

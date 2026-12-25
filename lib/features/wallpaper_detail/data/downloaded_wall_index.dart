@@ -8,6 +8,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/logger/logger.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
@@ -27,6 +28,9 @@ class DownloadedWallIndex {
   _ParsedDownloadedWallIndex? _cachedIndex;
 
   static const String _key = 'downloaded_walls_v1';
+
+  /// Bumps when the saved-downloads index changes, so button prices drop once an original is saved.
+  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
   static final RegExp _copySuffix = RegExp(r' \(\d+\)$');
   static final RegExp _historicalTintSuffix = RegExp(r'_tint-[0-9a-f]{6}(?: \(\d+\))?$', caseSensitive: false);
   static final RegExp _wallhavenName = RegExp(r'^wallhaven-([a-z0-9]+)(?:\.(?:jpeg|jpg|png|webp|gif))?$');
@@ -153,6 +157,7 @@ class DownloadedWallIndex {
       await _settingsLocal.set(_key, encoded);
       _cachedRaw = encoded;
       _cachedIndex = _parseMap(index);
+      changes.value++;
     } catch (error, stackTrace) {
       logger.w('Unable to remember downloaded wallpaper', error: error, stackTrace: stackTrace);
     }
@@ -162,6 +167,14 @@ class DownloadedWallIndex {
 
   bool hasAcquired({required String link, required String id, required WallpaperSource source}) =>
       _ensureIndex().acquiredTuples.contains((_currentOwner, link, id, source));
+
+  /// The index says this account saved the original of the wall. The file can be gone, so check it before use.
+  bool hasOriginal({required String id, required WallpaperSource source}) {
+    final _ParsedDownloadedWallIndex index = _ensureIndex();
+    final Set<String>? names = index.originalBaseNamesByOwnerAndIdentity[(_currentOwner, id, source)];
+    if (names == null || names.isEmpty) return false;
+    return names.any((name) => !_hasAmbiguousBasename(name, index: index));
+  }
 
   /// Legacy recovery evidence only. Index metadata must also resolve to a current, decodable native image.
   Future<bool> hasVerifiedLegacyNativeFile(String link) async {
@@ -198,6 +211,7 @@ class DownloadedWallIndex {
       await _settingsLocal.set(_key, '{}');
       _cachedRaw = '{}';
       _cachedIndex = _ParsedDownloadedWallIndex.empty;
+      changes.value++;
     } catch (error, stackTrace) {
       logger.w('Unable to clear the downloaded wallpaper index', error: error, stackTrace: stackTrace);
     }
@@ -219,6 +233,7 @@ class DownloadedWallIndex {
       await _settingsLocal.set(_key, encoded);
       _cachedRaw = encoded;
       _cachedIndex = _parseMap(index);
+      changes.value++;
     } catch (error, stackTrace) {
       logger.w(
         'Unable to clear downloaded wallpaper acquisitions for an account',
@@ -260,6 +275,7 @@ class DownloadedWallIndex {
       await _settingsLocal.set(_key, encoded);
       _cachedRaw = encoded;
       _cachedIndex = _parseMap(index);
+      changes.value++;
     } catch (error, stackTrace) {
       logger.w('Unable to forget deleted wallpapers', error: error, stackTrace: stackTrace);
     }

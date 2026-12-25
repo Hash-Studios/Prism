@@ -3398,6 +3398,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       return label == null || compact || expand ? button : PressScale(child: button);
     }
 
+    final bool premiumContent = isPremiumFeedItem(entity, app_state.premiumCollections);
+    // A priced creator wall shows Set and Edit only once it is unlocked, so they are already paid for.
+    final bool ownedWall = creatorWall?.isCreatorPriced ?? false;
     Widget setButton({required String label}) => Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3420,6 +3423,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             notes: wallpaperResolutionNotes(context.l10n, entity.wallpaperCore, _screenPixels(context)),
             onMatchAccent: _matchAccentAction(context, state),
             onSet: () => _onWallpaperSet(entity),
+            isPremiumContent: premiumContent,
+            owned: ownedWall,
           ),
         ),
         if (DailyMomentConfig.enabled &&
@@ -3563,6 +3568,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       // The editor can save its source as it is, so it gets the lossless copy.
                       prepareSource: variant?.prepare ?? localSource,
                       prepareAuthorized: variant?.prepareAuthorized,
+                      isPremiumContent: premiumContent,
+                      owned: ownedWall,
                       onEditTapped: () => _didEdit = true,
                     ),
                   ),

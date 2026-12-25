@@ -52,6 +52,31 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu recompensa está pendiente de verificación. Las monedas aparecerán cuando se confirme.';
 
   @override
+  String get economyAdConfirming =>
+      'Estamos confirmando tu recompensa. Esto continuará solo cuando lleguen las monedas.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Quedan $count gratis',
+      one: 'Queda 1 gratis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count monedas', one: '1 moneda');
+    return 'Cuesta $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Aún no hay carpetas';
 
   @override
@@ -856,6 +881,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'No se pudo eliminar tu cuenta. Inténtalo de nuevo.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'No se pudo confirmar que tu cuenta se haya eliminado. Comprueba tu conexión e inténtalo de nuevo.';
 
   @override
   String get accountDeletionDone => 'Tu cuenta se ha eliminado.';
@@ -5584,6 +5613,7 @@ class AppLocalizationsEs extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.',
       'limit': ' Has alcanzado el límite diario. Vuelve mañana.',
+      'noFill': ' Ahora no hay anuncios. Inténtalo en unos minutos.',
       'other': '',
     });
     return 'Necesitas $missingString monedas más para guardar este fondo de pantalla.$_temp0$_temp1';

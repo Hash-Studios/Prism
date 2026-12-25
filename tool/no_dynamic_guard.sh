@@ -12,32 +12,36 @@ EXCLUDED_PATHS_REGEX='^lib/core/firestore/|\.g\.dart$|\.freezed\.dart$|\.gr\.dar
 
 violations=0
 
-check_pattern() {
-  local pattern="$1"
-  local title="$2"
-  local matches
-  matches="$(search "$pattern" lib test)"
-  if [[ -z "$matches" ]]; then
-    return
-  fi
+patterns=(
+  ': dynamic($|[^A-Za-z0-9_])'
+  'List<dynamic>'
+  'Map<dynamic, dynamic>'
+  ' as dynamic($|[^A-Za-z0-9_])'
+)
+titles=(
+  ': dynamic'
+  'List<dynamic>'
+  'Map<dynamic, dynamic>'
+  'as dynamic'
+)
 
-  while IFS= read -r line; do
-    local file
-    file="$(echo "$line" | cut -d: -f1)"
-    if [[ ! "$file" =~ $EXCLUDED_PATHS_REGEX ]]; then
+matches="$(search "$(any_of "${patterns[@]}")" lib test)"
+while IFS= read -r line; do
+  file="${line%%:*}"
+  if [[ -z "$line" || "$file" =~ $EXCLUDED_PATHS_REGEX ]]; then
+    continue
+  fi
+  text="${line#*:*:}"
+  for i in "${!patterns[@]}"; do
+    if [[ "$text" =~ ${patterns[$i]} ]]; then
       if [[ $violations -eq 0 ]]; then
         echo "No-dynamic guard violations:"
       fi
-      echo "  [$title] $line"
+      echo "  [${titles[$i]}] $line"
       violations=$((violations + 1))
     fi
-  done <<< "$matches"
-}
-
-check_pattern ': dynamic($|[^A-Za-z0-9_])' ': dynamic'
-check_pattern 'List<dynamic>' 'List<dynamic>'
-check_pattern 'Map<dynamic, dynamic>' 'Map<dynamic, dynamic>'
-check_pattern ' as dynamic($|[^A-Za-z0-9_])' 'as dynamic'
+  done
+done <<< "$matches"
 
 if [[ $violations -gt 0 ]]; then
   echo "Total no-dynamic guard violations: $violations"
