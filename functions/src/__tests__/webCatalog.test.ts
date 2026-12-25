@@ -1522,8 +1522,8 @@ test("runScheduledWebCatalog stays dirty when a rebuild fails mid-way", async (t
   assert.equal((await runScheduledWebCatalog()).skipped, true);
 });
 
-/** Holds the build that starts next just before its first write, after it read everything. */
-function holdNextBuild(t: TestContext) {
+/** Holds the build that starts next at one of its transactions. The first claims the build, the second is its first write. */
+function holdNextBuild(t: TestContext, step = 2) {
   let release!: () => void;
   let reached!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -1535,8 +1535,7 @@ function holdNextBuild(t: TestContext) {
   const runTransaction = db.runTransaction.bind(db);
   let calls = 0;
   t.mock.method(db, "runTransaction", (async (run: Parameters<typeof db.runTransaction>[0]) => {
-    // The first transaction claims the build.
-    if (++calls === 2) {
+    if (++calls === step) {
       reached();
       await gate;
     }
@@ -1593,6 +1592,77 @@ test("an older build cannot bring back the page of a folder that was made privat
   older.release();
   await olderRun;
   assert.deepEqual(folderPages(), []);
+});
+
+test("a build that waits for the premium list cannot publish a wall that a newer build gated", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached!: () => void;
+  const held = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let calls = 0;
+  t.mock.method(webCatalogDeps, "premium", async () => {
+    if (++calls > 1) return ["community"];
+    reached();
+    await gate;
+    return ["abstract"];
+  });
+  const olderRun = runScheduledWebCatalog();
+  await held;
+  await runScheduledWebCatalog();
+  assert.equal(store.get("webWalls/W1")?.state, "gated");
+
+  release();
+  await olderRun;
+  assert.equal(store.get("webWalls/W1")?.state, "gated");
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("an older build writes nothing after a newer build ended, whichever write it had reached", async (t) => {
+  const folder = {ownerId: "u1", name: "Faves", itemCount: 1};
+  let ended = false;
+  let step = 2;
+  for (; !ended; step++) {
+    await t.test(`held at transaction ${step}`, async (st) => {
+      stubDeps(st);
+      const writes = {reads: 0, writes: 0, outsideWrites: 0};
+      const store = installFakeDb(st, {
+        "walls/d1": liveWall(), "walls/d2": liveWall({id: "W2"}), "profiles/u1": samProfile,
+        "popular/current": {wallIds: ["W1"]}, "publicFolders/F1": folder, "publicFolders/F1/items/i1": {id: "W1"},
+        "publicFolders/F2": {...folder, itemCount: 8}, "publicFolders/F2/items/i1": {id: "W2"},
+        "folderTrending/current": {trending: [{id: "F2"}], new: []},
+      }, writes);
+      await runScheduledWebCatalog();
+
+      // The older build writes a wall copy and pages, deletes the folder page, then writes the manifest and state.
+      const thumb = (name: string) => ({id: "W2", wallpaper_thumb: `https://img.prismwalls.com/previews/${name}.img`});
+      store.set("walls/d2", liveWall(thumb("older")));
+      store.delete("publicFolders/F1");
+      const older = holdNextBuild(st, step);
+      const olderRun = runScheduledWebCatalog();
+      ended = await Promise.race([older.held.then(() => false), olderRun.then(() => true)]);
+      if (!ended) {
+        store.set("walls/d2", liveWall(thumb("newer")));
+        store.set("publicFolders/F1", folder);
+        store.set("popular/current", {wallIds: ["W2", "W1"]});
+        await runScheduledWebCatalog();
+        const newer = JSON.stringify([...store]);
+        assert.equal(store.has("webPages/folder~F1"), true);
+        older.release();
+        await olderRun;
+        assert.equal(JSON.stringify([...store]), newer);
+      }
+      // A write outside a transaction cannot check the owner.
+      assert.equal(writes.outsideWrites, 0);
+    });
+  }
+  // One wall copy, at least one page, the /folders page, the deleted folder page, and the manifest with the state.
+  assert.ok(step > 7, `held only ${step - 3} transactions`);
 });
 
 test("a build after one that did not end deletes stored pages that no manifest names", async (t) => {

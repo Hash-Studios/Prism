@@ -584,8 +584,6 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
 }
 
 async function build(): Promise<{walls: number; pages: number; written: number}> {
-  const now = webCatalogDeps.now();
-  const premium = await webCatalogDeps.premium();
   const owner = randomUUID();
   // After a build that did not end, this one compares every stored page.
   const lastBuildEnded = await db.runTransaction(async (tx) => {
@@ -599,6 +597,9 @@ async function build(): Promise<{walls: number; pages: number; written: number}>
       if ((await tx.get(buildRef())).data()?.owner !== owner) throw new Superseded();
       return run(tx);
     });
+  // Read every input after the claim. A build that read one before could take over from a newer build with old data.
+  const now = webCatalogDeps.now();
+  const premium = await webCatalogDeps.premium();
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
     db.collection(WEB_WALLS).get(),
