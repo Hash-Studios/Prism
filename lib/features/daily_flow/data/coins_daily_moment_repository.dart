@@ -60,7 +60,8 @@ class CoinsDailyMomentRepository implements DailyMomentRepository {
     _coins.refreshSpinWheelStatus();
     // Without today's quests the chest looks used up, so a failed call must not pass for a finished day.
     if (!ok && chest == null) throw StateError('Daily quests could not be loaded.');
-    return ok;
+    // A dropped older reply, or one for the day before a UTC reset, also succeeds but brings no chest for today.
+    return ok && chest != null;
   }
 
   @override

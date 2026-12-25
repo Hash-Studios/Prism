@@ -1,5 +1,6 @@
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -63,6 +64,28 @@ void main() {
     await expectLater(repository.refresh(), throwsStateError);
     service.questsNotifier.value = questState();
     expect(await repository.refresh(), isFalse, reason: 'the call failed and the saved chest shows');
+    expect(repository.chest?.opened, isFalse);
+  });
+
+  test("a reply without today's chest is not a finished refresh", () async {
+    addTearDown(() => service.questsNotifier.value = null);
+    final today = DateTime.now();
+    String day = economyDayKey(today.subtract(const Duration(days: 1)));
+    backend.onCall = (name, params) async => <String, Object?>{
+      'success': true,
+      'quests': <String, Object?>{
+        'dayKey': day,
+        'items': <Object?>[
+          <String, Object?>{'id': 'set_wall', 'event': 'set_wallpaper', 'target': 1, 'progress': 0, 'claimed': false},
+        ],
+      },
+    };
+    final repository = CoinsDailyMomentRepository(coins: service);
+    expect(await repository.refresh(), isFalse, reason: 'the phone reached the new UTC day before the server');
+    expect(repository.chest, isNull);
+
+    day = economyDayKey(today);
+    expect(await repository.refresh(), isTrue);
     expect(repository.chest?.opened, isFalse);
   });
 
