@@ -25,6 +25,27 @@ class _ThrowingFeedCache extends FakeFeedCacheLocalDataSource {
   }) => Future<void>.error(StateError('cache unavailable'));
 }
 
+/// Each write waits for its gate. An error in the gate makes that write fail.
+class _GatedWriteCache extends FakeFeedCacheLocalDataSource {
+  final List<Completer<void>> writes = <Completer<void>>[];
+  bool gated = true;
+
+  @override
+  Future<void> write({
+    required String source,
+    required String scope,
+    required Object? payload,
+    required int ttlHours,
+  }) async {
+    if (gated) {
+      final Completer<void> gate = Completer<void>();
+      writes.add(gate);
+      await gate.future;
+    }
+    await super.write(source: source, scope: scope, payload: payload, ttlHours: ttlHours);
+  }
+}
+
 class _HangingFirestoreClient extends FakeFirestoreClient {
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) =>
@@ -412,6 +433,51 @@ void main() {
       await answer(slow, 'late');
 
       expect(await savedIds(), <String>['late']);
+    });
+
+    Future<_GatedWriteCache> useGatedWrites() async {
+      final cache = _GatedWriteCache();
+      await getIt.unregister<FeedCacheLocalDataSource>();
+      getIt.registerSingleton<FeedCacheLocalDataSource>(cache);
+      return cache;
+    }
+
+    test('is saved when two newer saves overlapped and both failed', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      final cache = await useGatedWrites();
+      final first = refreshCollectionWithName();
+      await pumpEventQueue();
+      final second = refreshCollectionWithName();
+      await pumpEventQueue();
+      expect(cache.writes, hasLength(2));
+      for (final write in cache.writes) {
+        write.completeError(StateError('disk'));
+        await pumpEventQueue();
+      }
+      await Future.wait(<Future<void>>[first, second]);
+      cache.gated = false;
+      await answer(slow, 'late');
+
+      expect(await savedIds(), <String>['late']);
+    });
+
+    test('does not replace a next page that was saved while another late answer failed to save', () async {
+      final older = await loadSlowly(() => getCollectionWithName('a'));
+      final newer = await loadSlowly(refreshCollectionWithName);
+      final cache = await useGatedWrites();
+      await answer(newer, 'newer');
+      firestore.onQuery = (_) => <FakeDocRow>[(id: 'next', data: _wall('next'))];
+      final nextPage = seeMoreCollectionWithName();
+      await pumpEventQueue();
+      expect(cache.writes, hasLength(2));
+      cache.writes.first.completeError(StateError('disk'));
+      await pumpEventQueue();
+      cache.writes.last.complete();
+      await nextPage;
+      cache.gated = false;
+      await answer(older, 'older');
+
+      expect(await savedIds(), hasLength(25));
     });
 
     test('does not replace the longer list that a next page saved', () async {

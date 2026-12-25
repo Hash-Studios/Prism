@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -27,6 +28,9 @@ int? _activeCollectionLoadGeneration;
 
 /// The newest load that saved each collection. The late answer of an older one must not save over it.
 final Map<String, int> _savedLoadByCollection = <String, int>{};
+
+/// The load that saves each collection now. It counts as saved until its write fails.
+final Map<String, int> _savingLoadByCollection = <String, int>{};
 bool _hasCollectionSnapshot = false;
 FeedCacheLocalDataSource? _fallbackCache;
 
@@ -210,7 +214,7 @@ Future<void> _saveLateCollectionPage(
   final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
   // Another collection may be open by now, and a newer load may have failed. Only newer saved walls make this one old.
   // A next page has the generation of its first page, so an equal generation is newer too.
-  if ((_savedLoadByCollection[name] ?? 0) >= generation) return;
+  if (math.max(_savedLoadByCollection[name] ?? 0, _savingLoadByCollection[name] ?? 0) >= generation) return;
   await _writeCollectionWalls(
     name,
     generation: generation,
@@ -282,8 +286,7 @@ Future<void> _writeCollectionWalls(
 }) async {
   final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
   if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
-  final int? savedBefore = _savedLoadByCollection[name];
-  _savedLoadByCollection[name] = generation;
+  _savingLoadByCollection[name] = generation;
   final Map<String, Map<String, dynamic>> unique = <String, Map<String, dynamic>>{
     for (final Map<String, dynamic> wall in items)
       (wall['id']?.toString().trim().isNotEmpty == true ? wall['id'].toString() : wall['wallpaper_url'].toString()):
@@ -303,9 +306,9 @@ Future<void> _writeCollectionWalls(
         ),
       ),
     );
-  } catch (_) {
-    // Nothing was saved, so an older late answer may still be saved.
-    if (_savedLoadByCollection[name] == generation) _savedLoadByCollection[name] = savedBefore ?? 0;
-    rethrow;
+    _savedLoadByCollection[name] = math.max(_savedLoadByCollection[name] ?? 0, generation);
+  } finally {
+    // After a failed write nothing was saved, so an older late answer may still be saved.
+    if (_savingLoadByCollection[name] == generation) _savingLoadByCollection.remove(name);
   }
 }

@@ -1371,6 +1371,25 @@ void main() {
       expect(restored.data!.items.map((w) => w.id), List<String>.generate(12, (i) => 'first-$i'));
     });
 
+    test('a first page that load more fetched without a cursor is not put after the saved walls', () async {
+      client.onQuery = (_) => wallRows('old');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+      // The refresh drops the cursor and then fails, because the block list is unknown.
+      final unknownBlocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      final subject = PublicProfileRepositoryImpl(client, unknownBlocks);
+      expect((await subject.fetchWalls(userId: 'creator-uid', refresh: true)).isFailure, isTrue);
+      unknownBlocks.completeInitial(<String>{});
+      client.onQuery = (_) => wallRows('new');
+      await subject.fetchWalls(userId: 'creator-uid', refresh: false);
+      expect(client.querySpecs.last.startAfterDocId, isNull);
+      await subject.flushPendingSnapshotWrites();
+
+      final offline = PublicProfileRepositoryImpl(_WatchingClient()..queryError = StateError('offline'), blocks);
+      final restored = await offline.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(restored.data!.items.map((w) => w.id), List<String>.generate(12, (i) => 'old-$i'));
+    });
+
     test('the saved list stops growing after 120 walls and still has more', () async {
       for (int page = 0; page < 12; page++) {
         client.onQuery = (_) => wallRows('p$page');

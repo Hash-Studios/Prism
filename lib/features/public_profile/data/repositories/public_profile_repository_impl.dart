@@ -732,10 +732,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
             } catch (_) {}
             // Without the pages before it, a later page must not become the start of the saved list.
             if (previous.isEmpty || previous.length >= _maxSavedWalls) return;
-            // When the page before this one was not saved, this page would leave a gap. Old copies can lack the ids.
-            if (startAfterDocId != null &&
-                previous.last.documentId != null &&
-                !previous.any((wall) => wall.documentId == startAfterDocId)) {
+            // When the page before this one was not saved, this page would leave a gap. Without a cursor this is the
+            // first page, which must not go after the saved walls. Old copies can lack the ids.
+            if (previous.last.documentId != null && !previous.any((wall) => wall.documentId == startAfterDocId)) {
               return;
             }
           }
