@@ -210,6 +210,11 @@ async function dueUserIds(offsets: number[]): Promise<string[]> {
 
 async function existingFollowerIds(creator: string, uids: string[]): Promise<string[]> {
   const followers = db.collection("profiles").doc(creator).collection("followers");
+  // A lookup is billed even when the record is missing, so a creator with fewer followers than due users is read whole.
+  if ((await followers.count().get()).data().count < uids.length) {
+    const due = new Set(uids);
+    return (await followers.select().get()).docs.map((doc) => doc.id).filter((uid) => due.has(uid));
+  }
   const existing: string[] = [];
   for (let i = 0; i < uids.length; i += FOLLOWER_BATCH_SIZE) {
     const batch = uids.slice(i, i + FOLLOWER_BATCH_SIZE);

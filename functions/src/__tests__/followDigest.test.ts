@@ -414,6 +414,8 @@ test("sendDueDigests pages due users and batches follower getAll calls without e
       store.set(`profiles/A/followers/${uid}`, {followerUid: uid});
     }
   }
+  // More followers than due users, so the lookups are the cheaper read.
+  for (let i = 0; i < dueCount; i++) store.set(`profiles/A/followers/x${i}`, {followerUid: `x${i}`});
   const batchSizes: number[] = [];
   const originalGetAll = db.getAll.bind(db);
   t.mock.method(db, "getAll", async (...refs: Parameters<typeof db.getAll>) => {
@@ -448,4 +450,41 @@ test("sendDueDigests queries every offset when two offsets are due and skips cre
   assert.equal(await sendDueDigests(dualNow), 2);
   assert.deepEqual(lookedUp.sort(), ["profiles/A/followers/uMinus", "profiles/A/followers/uPlus"]);
   assert.deepEqual(messages.map((m) => m.token).sort(), ["tok_uMinus", "tok_uPlus"]);
+});
+
+test("sendDueDigests reads a small creator's followers whole instead of looking up every due user", async (t) => {
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0};
+  const seed: Record<string, Doc> = {
+    "walls/a1": approvedWall("a1", "A", "Asha"),
+    "profiles/A/followers/d000": {followerUid: "d000"},
+    "profiles/A/followers/elsewhere": {followerUid: "elsewhere"},
+    ...dueUserDocs("elsewhere", 0),
+  };
+  for (let i = 0; i < 200; i++) Object.assign(seed, dueUserDocs(`d${String(i).padStart(3, "0")}`, 330));
+  store = installFakeDb(t, seed, observed);
+  const messages = mockEnv(t);
+
+  assert.equal(await sendDueDigests(NOW), 1);
+  assert.deepEqual(messages.map((m) => m.token), ["tok_d000"]);
+  // 200 due users, 1 wall, 1 count, 2 followers and the late checks of one recipient. A lookup per due user adds 200.
+  assert.ok(observed.outsideReads < 220, `expected no lookup per due user, got ${observed.outsideReads} reads`);
+});
+
+test("sendDueDigests claims nothing when a follower read fails, and the retry sends once", async (t) => {
+  const messages = mockEnv(t);
+  seedDay({"profiles/B/followers/u1": {}, "walls/b1": approvedWall("b1", "B", "Ben")});
+  const originalGetAll = db.getAll.bind(db);
+  let calls = 0;
+  t.mock.method(db, "getAll", async (...refs: Parameters<typeof db.getAll>) => {
+    calls += 1;
+    if (calls === 2) throw new Error("follower lookup failed");
+    return originalGetAll(...refs);
+  });
+
+  await assert.rejects(sendDueDigests(NOW), /follower lookup failed/);
+  assert.equal(messages.length, 0);
+  assert.equal(store.has("usersv2/u1/private/followDigest"), false);
+
+  assert.equal(await sendDueDigests(NOW), 1);
+  assert.equal(messages.length, 1);
 });
