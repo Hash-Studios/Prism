@@ -1571,7 +1571,7 @@ test("an older build cannot overwrite the pages of a newer build that already en
 test("an older build cannot bring back the page of a folder that was made private", async (t) => {
   stubDeps(t);
   const store = installFakeDb(t, {
-    "walls/d1": liveWall(), "profiles/u1": samProfile, "popular/current": {wallIds: []},
+    "walls/d1": liveWall(), "walls/d2": liveWall({id: "W2"}), "profiles/u1": samProfile,
     "publicFolders/F1": {ownerId: "u1", name: "Faves", itemCount: 1}, "publicFolders/F1/items/i1": {id: "W1"},
   });
   const folderPages = () => [...store.keys()].filter((key) => key.startsWith("webPages/folder~F1"));
@@ -1580,7 +1580,8 @@ test("an older build cannot bring back the page of a folder that was made privat
 
   // The older build follows one that did not end, so it compares and could write every page.
   store.delete("webCatalogState/build");
-  store.set("popular/current", {wallIds: ["W1"]});
+  // Its first write is the copy of W2, so it is held before it compares the pages.
+  store.set("walls/d2", liveWall({id: "W2", title: "Changed"}));
   const older = holdNextBuild(t);
   const olderRun = runScheduledWebCatalog();
   await older.held;
