@@ -45,7 +45,7 @@ void main(List<String> args) {
   final bool jsonMode = args.contains('--json');
   final bool failOnFindings = args.contains('--fail-on-findings');
 
-  final String projectRoot = Directory.current.path;
+  final String projectRoot = _posix(Directory.current.path);
   final String libDir = '$projectRoot/lib';
 
   if (!File('$projectRoot/pubspec.yaml').existsSync()) {
@@ -127,9 +127,12 @@ void main(List<String> args) {
 Map<String, Set<String>> _buildImportGraph(String libDir) {
   final Map<String, Set<String>> graph = <String, Set<String>>{};
 
-  final List<File> dartFiles = Directory(
-    libDir,
-  ).listSync(recursive: true).whereType<File>().where((File f) => f.path.endsWith('.dart')).toList();
+  final List<File> dartFiles = Directory(libDir)
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((File f) => f.path.endsWith('.dart'))
+      .map((File f) => File(_posix(f.path)))
+      .toList();
 
   // Register every file in the graph (so BFS can visit them).
   for (final File f in dartFiles) {
@@ -186,7 +189,7 @@ String? _resolveUri(String uri, String fileDir, String libDir) {
   }
   // Relative path
   try {
-    return Uri.directory(fileDir).resolve(uri).toFilePath();
+    return _posix(Uri.directory(fileDir).resolve(uri).toFilePath());
   } catch (_) {
     return null;
   }
@@ -246,6 +249,7 @@ Map<String, List<String>> _findUnusedPublicSymbols(Set<String> reachable, Set<St
     } catch (_) {}
   }
 
+  final _WordIndex index = _WordIndex(contents);
   final Map<String, List<String>> result = <String, List<String>>{};
 
   for (final String file in reachable) {
@@ -256,7 +260,7 @@ Map<String, List<String>> _findUnusedPublicSymbols(Set<String> reachable, Set<St
     final List<_Decl> decls = _extractDecls(content);
     final List<String> unused = <String>[
       for (final _Decl decl in decls)
-        if (!decl.name.startsWith('_') && !_isReferenced(decl, file, decls, contents)) decl.name,
+        if (!decl.name.startsWith('_') && !_isReferenced(decl, file, decls, content, index)) decl.name,
     ];
 
     if (unused.isNotEmpty) result[file] = unused;
@@ -267,14 +271,14 @@ Map<String, List<String>> _findUnusedPublicSymbols(Set<String> reachable, Set<St
 
 /// A symbol counts as used when another file mentions its name, when its own file mentions it
 /// outside its declaration, or (for an extension) when one of its members is called as `.member`.
-bool _isReferenced(_Decl decl, String file, List<_Decl> decls, Map<String, String> contents) {
-  final String content = contents[file]!;
+bool _isReferenced(_Decl decl, String file, List<_Decl> decls, String content, _WordIndex index) {
   final String source = content.substring(decl.start, decl.end);
-  final List<RegExp> patterns = <RegExp>[
-    RegExp('\\b${RegExp.escape(decl.name)}\\b'),
+  final List<String> words = <String>[
+    decl.name,
     if (decl.isExtension)
-      for (final String member in _extensionMembers(source)) RegExp('\\.${RegExp.escape(member)}\\b'),
+      for (final String member in _extensionMembers(source)) '.$member',
   ];
+  if (words.any((String word) => index.isInAnotherFile(word, file))) return true;
 
   // Blank the declaration itself and the private helpers it creates: a widget's `_FooState`
   // mentions `Foo`, which does not make `Foo` used.
@@ -285,13 +289,33 @@ bool _isReferenced(_Decl decl, String file, List<_Decl> decls, Map<String, Strin
     }
   }
 
-  for (final RegExp re in patterns) {
-    if (re.hasMatch(own)) return true;
-    for (final MapEntry<String, String> other in contents.entries) {
-      if (other.key != file && re.hasMatch(other.value)) return true;
-    }
+  return words.any(
+    (String word) => RegExp('${word.startsWith('.') ? r'\.' : r'\b'}${word.replaceFirst('.', '')}\\b').hasMatch(own),
+  );
+}
+
+/// Which files mention each word, so a lookup does not search every file again. A word after a dot is also stored as
+/// `.word`, for extension members.
+class _WordIndex {
+  _WordIndex(Map<String, String> contents) {
+    contents.forEach((String file, String content) {
+      for (final Match m in _wordRe.allMatches(content)) {
+        final String word = m.group(0)!;
+        _add(word, file);
+        if (m.start > 0 && content.codeUnitAt(m.start - 1) == 0x2E) _add('.$word', file);
+      }
+    });
   }
-  return false;
+
+  static final RegExp _wordRe = RegExp(r'\w+');
+
+  /// The only file that mentions a word, or null when several do.
+  final Map<String, String?> _onlyFile = <String, String?>{};
+
+  void _add(String word, String file) =>
+      _onlyFile.update(word, (String? only) => only == file ? file : null, ifAbsent: () => file);
+
+  bool isInAnotherFile(String word, String file) => _onlyFile.containsKey(word) && _onlyFile[word] != file;
 }
 
 /// A top-level declaration and the source range of its signature and body.
@@ -681,6 +705,9 @@ String _statCard(String label, String value, {bool warn = false}) =>
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/// Windows paths use `\`. The import graph, the report and the allowlist all use `/`.
+String _posix(String path) => Platform.isWindows ? path.replaceAll(r'\', '/') : path;
 
 String _rel(String absolutePath, String projectRoot) {
   if (absolutePath.startsWith(projectRoot)) {
