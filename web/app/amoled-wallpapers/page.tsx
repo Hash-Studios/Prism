@@ -15,7 +15,7 @@ const link = "font-semibold text-white underline decoration-white/30 underline-o
 export default function AmoledWallpapersPage() {
   return (
     <>
-      <Header />
+      <Header surface="black" />
 
       <main className="min-h-screen bg-black pb-24 pt-32 text-white">
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">

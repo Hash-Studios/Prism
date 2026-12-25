@@ -43,7 +43,7 @@ Not used: the Play promo images (marketing art, AI art, a collage with old UI an
 2. Check `https://prismwalls.com/sitemap.xml` lists `/sitemap-pages.xml`, and that file lists both routes.
 3. Recheck the six walls: `curl -s https://prismwalls.com/api/v1/wallpapers/<id>` shows `"state":"live"`. If one is gone, remove it from `lib/amoled-walls.ts`, update the description in `lib/seo-pages.ts`, and deploy with approval. Until then its card has a broken image.
 4. Search Console and Bing Webmaster Tools: inspect both URLs and request indexing. The owner does this.
-5. Mixpanel Live View: open `/open-source-android-wallpaper-app?utm_source=qa`, click "Download the APK", then the APK button. Expect `web_landing_viewed`, `web_download_clicked`, `web_landing_viewed` on `/download` with `entry_path` of the landing page, and `web_apk_clicked` with `apk_version`. With GPC on, expect no events.
+5. Mixpanel Live View (the APK clicks need `APK_DOWNLOAD_AVAILABLE` set to true in `lib/site-config.ts`): open `/open-source-android-wallpaper-app?utm_source=qa`, click "Download the APK", then the APK button. Expect `web_landing_viewed`, `web_download_clicked`, `web_landing_viewed` on `/download` with `entry_path` of the landing page, and `web_apk_clicked` with `apk_version`. With GPC on, expect no events.
 
 ## Open points
 
