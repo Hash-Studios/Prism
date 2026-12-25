@@ -12,6 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'tool/dartgo.sh'
@@ -29,11 +30,11 @@ def host_archive_name():
     return mapping.get((system, machine))
 
 
-def make_archive(directory, name, exit_code=7):
+def make_archive(directory, name, exit_code=7, body=None):
     staging = Path(directory) / 'pkg' / name
     staging.mkdir(parents=True)
     binary = staging / 'dartgo'
-    binary.write_text(f'#!/bin/sh\necho "dartgo $*"\nexit {exit_code}\n')
+    binary.write_text('#!/bin/sh\n' + (body or f'echo "dartgo $*"\nexit {exit_code}') + '\n')
     binary.chmod(0o755)
     archive = Path(directory) / f'{name}.tar.gz'
     with tarfile.open(archive, 'w:gz') as tar:
@@ -42,7 +43,7 @@ def make_archive(directory, name, exit_code=7):
     return archive, digest
 
 
-@unittest.skipIf(os.name == 'nt', 'dartgo has no Windows release')
+@unittest.skipUnless(host_archive_name(), 'dartgo has no release for this system')
 class DartgoTest(unittest.TestCase):
     def run_script(self, *args, curl='exit 22', system=None, extra_stubs=None,
                    script_text=None, cache_subdir='cache', shell='sh'):
@@ -80,6 +81,44 @@ class DartgoTest(unittest.TestCase):
             with self.subTest(**kwargs):
                 result, left = self.run_script(**kwargs)
                 self.assertEqual((result.stdout, result.returncode, left), ('dart \n', 4, []), result.stderr)
+
+    def test_an_ambient_flutter_root_does_not_replace_the_sdk_on_path(self):
+        with unittest.mock.patch.dict(os.environ, FLUTTER_ROOT='/other/flutter'):
+            result, _ = self.run_script('test', extra_stubs={'flutter': 'echo "root=${FLUTTER_ROOT-unset}"'})
+        self.assertEqual(result.stdout, 'root=unset\n')
+
+    def test_a_new_checksum_does_not_run_the_old_copy(self):
+        with tempfile.TemporaryDirectory() as cache:
+            outputs = []
+            for code in (5, 6):
+                with tempfile.TemporaryDirectory() as directory:
+                    archive, digest = make_archive(directory, host_archive_name(), exit_code=code)
+                    script = Path(directory) / 'dartgo.sh'
+                    script.write_text(re.sub(r'(?<=sum=)\w+', digest, SCRIPT.read_text()))
+                    curl = Path(directory) / 'curl'
+                    curl.write_text(f'#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "{archive}" "$2"\n')
+                    curl.chmod(0o755)
+                    outputs.append(subprocess.run(['sh', str(script)], capture_output=True, env={
+                        **os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
+                        'XDG_CACHE_HOME': cache}).returncode)
+            self.assertEqual(outputs, [5, 6])
+
+    def test_two_test_runs_in_one_checkout_take_turns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            body = 'mkdir busy || exit 9; touch started; sleep 1; rmdir busy; exit 5'
+            archive, digest = make_archive(directory, host_archive_name(), body=body)
+            script = work / 'dartgo.sh'
+            script.write_text(re.sub(r'(?<=sum=)\w+', digest, SCRIPT.read_text()))
+            curl = work / 'curl'
+            curl.write_text(f'#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "{archive}" "$2"\n')
+            curl.chmod(0o755)
+            env = {**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'], 'XDG_CACHE_HOME': f'{directory}/c'}
+            runs = [subprocess.Popen(['sh', str(script), 'test'], cwd=work, env=env, stderr=subprocess.PIPE, text=True)
+                    for _ in range(2)]
+            errors = ''.join(run.communicate(timeout=30)[1] for run in runs)
+            self.assertEqual([run.returncode for run in runs], [5, 5], errors)
+            self.assertIn('waiting for another test run', errors)
 
     def test_a_download_with_another_checksum_does_not_run(self):
         result, left = self.run_script('test', curl='for last; do :; done; while [ "$1" != -o ]; do shift; done; echo x > "$2"')

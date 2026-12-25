@@ -84,8 +84,8 @@ ifeq ($(CI),true)
 else
   FLUTTER := fvm flutter
   DART := fvm dart
-  # A faster flutter test and dart format. Clear ambient FLUTTER_ROOT so dartgo uses fvm's SDK on PATH.
-  DARTGO := env -u FLUTTER_ROOT fvm exec sh tool/dartgo.sh
+  # A faster flutter test and dart format.
+  DARTGO := fvm exec sh tool/dartgo.sh
   # The default, half the cores, fills the memory next to other sessions.
   TEST_FLAGS ?= --concurrency=4
   # Same as hosted CI. Info-level findings do not fail the gate.

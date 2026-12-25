@@ -255,31 +255,6 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(commands[2][0], 'flutter')
         self.assertIn('--dart-define=dart.vm.product=true', commands[2])
 
-    def test_local_dartgo_unsets_ambient_flutter_root(self):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
-            capture = work / 'fvm.json'
-            fvm = work / 'fvm'
-            fvm.write_text('''#!/usr/bin/env python3
-import json, os, sys
-if sys.argv[1:] == ['--version']:
-    sys.exit(0)
-with open(os.environ['CAPTURE'], 'w') as output:
-    json.dump({'args': sys.argv[1:], 'flutter_root': os.environ.get('FLUTTER_ROOT')}, output)
-''')
-            fvm.chmod(0o755)
-            result = subprocess.run(
-                ['make', '-s', 'format-check', 'CI='],
-                cwd=work, capture_output=True, text=True,
-                env={**os.environ, 'PATH': str(work) + os.pathsep + os.environ['PATH'],
-                     'CAPTURE': str(capture), 'FLUTTER_ROOT': '/wrong/flutter'},
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            recorded = json.loads(capture.read_text())
-            self.assertEqual(recorded['args'][:3], ['exec', 'sh', 'tool/dartgo.sh'])
-            self.assertIsNone(recorded['flutter_root'])
-
     def test_dry_run_does_not_start_flutter_processes(self):
         result, commands = self.run_make('test', dry_run=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

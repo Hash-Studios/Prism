@@ -6,6 +6,8 @@
 #
 # dartgo v0.1.x is for Flutter 3.47.8 only. For another Flutter version, change the release and the checksums.
 set -eu
+# dartgo prefers it to the flutter on PATH, which is the one that fvm picked.
+unset FLUTTER_ROOT
 version=v0.1.4
 
 stock() {
@@ -21,7 +23,8 @@ case "$(uname -s)-$(uname -m)" in
   *) stock "no release for this system" "$@" ;;
 esac
 
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/prism/dartgo-$version"
+# With the checksum in the path, a new pin never runs an old copy.
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/prism/dartgo-$version-$sum"
 if [ ! -x "$dir/$name/dartgo" ]; then
   mkdir -p "$dir"
   tmp=$(mktemp -d "$dir/download.XXXXXX")
@@ -50,4 +53,18 @@ if [ ! -x "$dir/$name/dartgo" ]; then
   mv -f "$tmp/$name/dartgo" "$dir/$name/dartgo"
   rm -rf "$tmp"
 fi
-exec "$dir/$name/dartgo" "$@"
+[ "${1:-}" = test ] || exec "$dir/$name/dartgo" "$@"
+# Each dartgo test run empties .dart_tool/dartgo_test, so a second run in the same checkout would break the first one.
+# dartgo inherits the lock, and the system drops it when dartgo ends.
+exec python3 -c '
+import fcntl, os, sys
+os.makedirs(".dart_tool", exist_ok=True)
+lock = os.open(".dart_tool/dartgo.lock", os.O_CREAT | os.O_RDWR)
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("dartgo.sh: waiting for another test run in this checkout", file=sys.stderr, flush=True)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+os.set_inheritable(lock, True)
+os.execv(sys.argv[1], sys.argv[1:])
+' "$dir/$name/dartgo" "$@"
