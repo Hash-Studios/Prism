@@ -27,6 +27,7 @@ import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
+import 'package:Prism/features/favourite_walls/views/export_favourites.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
@@ -39,6 +40,8 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/main.dart' as app_main;
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -882,6 +885,47 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
     }
 
+    for (final (String code, bool confirmed) in <(String, bool)>[
+      ('unavailable', false),
+      ('deadline-exceeded', false),
+      ('unknown', false),
+      ('internal', true),
+      ('failed-precondition', true),
+    ]) {
+      testWidgets('a deletion that ends with $code ${confirmed ? 'failed' : 'could not be confirmed'}', (tester) async {
+        final server = await startSlowDeletion(tester);
+
+        server.completeError(FirebaseFunctionsException(code: code, message: code));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, <String>[
+          if (confirmed)
+            "Couldn't delete your account. Try again."
+          else
+            "Couldn't confirm that your account was deleted. Check your connection and try again.",
+        ]);
+        expect(find.text('Deleting your account'), findsNothing);
+      });
+    }
+
+    testWidgets('a lost connection during the Google or Apple check is a failure, not an unknown result', (
+      tester,
+    ) async {
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () async => throw FirebaseAuthException(code: 'network-request-failed'),
+        deleteOnServer: () async => fail('the server must not be called'),
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('the progress sheet says how long it takes and can be left after 20 seconds', (tester) async {
       final server = await startSlowDeletion(tester);
 
@@ -1235,6 +1279,37 @@ void main() {
   });
 
   group('privacy and data', () {
+    for (final switched in <bool>[false, true]) {
+      testWidgets('a failed export ${switched ? 'is silent after the account changed' : 'says so'}', (tester) async {
+        const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+        final path = Completer<String>();
+        messenger.setMockMethodCallHandler(pathChannel, (call) => path.future);
+        addTearDown(() => messenger.setMockMethodCallHandler(pathChannel, null));
+        late BuildContext context;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (builderContext) {
+                context = builderContext;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        );
+
+        final Future<void> export = exportFavourites(context, [prismFav('a')]);
+        if (switched) when(() => sessionRepository.currentUser).thenReturn(testUser()..id = 'user-2');
+        path.completeError(PlatformException(code: 'disk-full'));
+        await tester.pump();
+        await export;
+
+        expect(messages, <String>[if (!switched) "Couldn't export favourites. Try again."]);
+        await tester.pump(const Duration(seconds: 1));
+      });
+    }
+
     for (final (empty, guest) in <(bool, bool)>[(false, false), (true, false), (false, true)]) {
       testWidgets('Export favourites ${empty ? 'says when there are none' : 'shares the file from Settings'}'
           '${guest ? ' for a guest without a sign-in' : ''}', (tester) async {

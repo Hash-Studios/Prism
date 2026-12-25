@@ -900,7 +900,7 @@ void main() {
         return shareRequested.future;
       });
 
-      final List<File> written = tempDir.listSync().whereType<File>().toList();
+      final List<File> written = tempDir.listSync(recursive: true).whereType<File>().toList();
       expect(written, hasLength(1));
       expect(written.single.path, endsWith('.json'));
       final Map<String, Object?> decoded = jsonDecode(written.single.readAsStringSync()) as Map<String, Object?>;

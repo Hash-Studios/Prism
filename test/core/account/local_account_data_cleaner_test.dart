@@ -152,6 +152,8 @@ void main() {
       ..registerSingleton<GuestFavouritesStore>(guest)
       ..registerSingleton<FeedCacheLocalDataSource>(feed);
 
+    app_state.prismUser = profileUser(id: 'user-1');
+    await LocalAccountDataCleaner.clearSharedForUser('user-1');
     app_state.prismUser = profileUser(id: 'owner-b', loggedIn: true);
     await LocalAccountDataCleaner().clearForUser('user-1');
     app_state.prismUser = profileUser(id: '', loggedIn: false);
@@ -218,7 +220,8 @@ void main() {
       ),
     );
 
-    await LocalAccountDataCleaner(ownsSession: false).clearForUser('user-1');
+    await LocalAccountDataCleaner.clearSharedForUser('user-1');
+    await LocalAccountDataCleaner().clearForUser('user-1');
 
     verifyNever(guest.clear);
     expect(history.items(), hasLength(1));

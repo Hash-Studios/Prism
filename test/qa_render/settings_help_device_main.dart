@@ -20,6 +20,7 @@ import 'package:Prism/features/session/data/report_problem_service.dart' show Re
 import 'package:Prism/features/session/views/widgets/report_problem_sheet.dart';
 import 'package:Prism/main.dart' as prism;
 import 'package:auto_route/auto_route.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -72,7 +73,7 @@ final _Auth _auth = _Auth();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   FirebaseAuthPlatform.instance = _auth;
-  _fakeDeletion(succeeds: false);
+  _fakeDeletion(StateError('QA: the server refused'));
   unawaited(prism.main());
   Timer.periodic(const Duration(seconds: 1), (Timer timer) {
     final BuildContext? context = PaywallOrchestrator.instance.navigatorContext?.call();
@@ -85,12 +86,13 @@ void main() {
 
 BuildContext get _root => PaywallOrchestrator.instance.navigatorContext!()!;
 
-void _fakeDeletion({required bool succeeds}) {
+/// A null [error] is a deletion that works.
+void _fakeDeletion(Object? error) {
   DeleteAccountService.instance = DeleteAccountService(
     reauthenticate: () async {},
     deleteOnServer: () async {
       await Future<void>.delayed(_serverAnswersAfter);
-      if (!succeeds) throw StateError('QA: the server did not answer');
+      if (error != null) throw error;
     },
     signOut: () async {
       _auth.user = null;
@@ -134,9 +136,9 @@ void _signIn() {
   );
 }
 
-void _openSettings({required bool deletionSucceeds}) {
+void _openSettings({Object? deletionError}) {
   _signIn();
-  _fakeDeletion(succeeds: deletionSucceeds);
+  _fakeDeletion(deletionError);
   unawaited(_root.router.root.push(const SettingsRoute()));
 }
 
@@ -169,8 +171,17 @@ class _MenuState extends State<_Menu> {
             color: Colors.transparent,
             child: Column(
               children: <Widget>[
-                _button('QA settings, delete fails', () => _openSettings(deletionSucceeds: false)),
-                _button('QA settings, delete works', () => _openSettings(deletionSucceeds: true)),
+                _button(
+                  'QA settings, delete fails',
+                  () => _openSettings(deletionError: StateError('QA: the server refused')),
+                ),
+                _button(
+                  'QA settings, answer lost',
+                  () => _openSettings(
+                    deletionError: FirebaseFunctionsException(code: 'unavailable', message: 'QA: offline'),
+                  ),
+                ),
+                _button('QA settings, delete works', _openSettings),
                 _button(
                   'QA report',
                   () => unawaited(showReportProblemSheet(_root, source: 'qa', trigger: ReportTrigger.settings)),
