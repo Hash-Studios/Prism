@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:injectable/injectable.dart';
@@ -33,6 +36,22 @@ abstract class ConnectivityService {
   Future<bool> hasConnection();
 
   Stream<bool> get onConnectionChange;
+}
+
+/// True when [error] came from a lost connection. A failed functions call gives a different code on each platform, and the
+/// server uses `unavailable` too, so the code alone cannot tell. This asks the network instead.
+Future<bool> isOfflineFailure(Object? error) async {
+  if (error is SocketException || error is OfflineAssetUnavailableException) return true;
+  if (!getIt.isRegistered<ConnectivityService>()) return false;
+  try {
+    final ConnectivityService service = getIt<ConnectivityService>();
+    // A cached "online" can be older than the failure.
+    return !await (service is InternetConnectivityService
+        ? service.checkConnection(force: true)
+        : service.hasConnection());
+  } catch (_) {
+    return false;
+  }
 }
 
 @LazySingleton(as: ConnectivityService)

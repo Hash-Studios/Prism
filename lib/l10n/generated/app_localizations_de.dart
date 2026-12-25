@@ -52,6 +52,31 @@ class AppLocalizationsDe extends AppLocalizations {
       'Deine Anzeigenbelohnung wird geprüft. Nach der Bestätigung erscheinen die Münzen.';
 
   @override
+  String get economyAdConfirming =>
+      'Deine Anzeigenbelohnung wird bestätigt. Sobald die Coins da sind, geht es von selbst weiter.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gratis übrig',
+      one: '1 gratis übrig',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count Coins', one: '1 Coin');
+    return 'Kostet $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Noch keine Ordner';
 
   @override
@@ -862,6 +887,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'Dein Konto konnte nicht gelöscht werden. Versuche es erneut.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Es konnte nicht bestätigt werden, dass dein Konto gelöscht wurde. Prüfe deine Verbindung und versuche es erneut.';
 
   @override
   String get accountDeletionDone => 'Dein Konto wurde gelöscht.';
@@ -3700,6 +3729,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.';
 
   @override
+  String get coreIosWallpaperNextStep => 'In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'In Fotos gespeichert.';
 
   @override
@@ -5590,6 +5622,7 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.',
       'limit': ' Tageslimit erreicht. Morgen geht\'s weiter.',
+      'noFill': ' Gerade gibt es keine Werbung. Versuch es in ein paar Minuten noch einmal.',
       'other': '',
     });
     return 'Du brauchst noch $missingString Coins, um dieses Hintergrundbild zu speichern.$_temp0$_temp1';
@@ -7364,6 +7397,48 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get economyYesterday => 'Gestern';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Noch $count Coins bis zum nächsten Standard-Hintergrundbild',
+      one: 'Noch 1 Coin bis zum nächsten Standard-Hintergrundbild',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Reicht für $count Standard-Hintergrundbilder',
+      one: 'Reicht für 1 Standard-Hintergrundbild',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Noch $count Standard-Hintergrundbilder gratis',
+      one: 'Noch 1 Standard-Hintergrundbild gratis',
+    );
+    return '$_temp0. Danach kostet jedes $price Coins.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'fehlen $count Coins', one: 'fehlt 1 Coin');
+    return 'Eine Rückerstattung hat Coins zurückgeholt, die du schon ausgegeben hattest. Dir $_temp0 bis null.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Serie, Rang, Abzeichen und Coin-Verlauf';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -10004,6 +10079,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get wallpaperSave => 'Speichern';
 
   @override
+  String get wallpaperStreakExclusive => 'Exklusiv für Serien. Du kannst dieses Bild nicht speichern oder festlegen.';
+
+  @override
   String get wallpaperSaveToPhotos => 'In Fotos speichern';
 
   @override
@@ -12240,6 +12318,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'Automatischer Wechsel ist aus, weil der Ordner $folder gelöscht wurde.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'Automatischer Wechsel ist aus: weniger als 2 Hintergrundbilder in $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'Automatischer Wechsel ist aus, weil dein Hintergrundbild nicht geändert werden konnte. Schalte ihn ein, um es erneut zu versuchen.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16498,6 +16585,9 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get liveWallSaveVideoFailed =>
       'Das Video konnte nicht gesichert werden. Erlaube den Zugriff auf Fotos in den Einstellungen und versuche es erneut.';
+
+  @override
+  String get liveWallSetStill => 'Standbild festlegen';
 
   @override
   String get liveWallSetPoster => 'Standbild als Hintergrundbild festlegen';

@@ -32,6 +32,15 @@ class UiRulesGuardTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('a.dart:1: banned-ListTile: use PrismRow', err)
 
+    def test_every_line_rule_still_finds_its_own_match(self):
+        samples = {**{f'banned-{name}': f'{name}(x);' for name in ui_rules_guard.BANNED}, 'curves-ease-in': 'Curves.easeIn;',
+                   'font-weight-thin': 'FontWeight.w300;', 'raw-colour': 'Color(0xFF000000);'}
+        self.assertEqual(samples.keys(), ui_rules_guard.LINE_RULES.keys())
+        self.assertEqual(samples.keys(), ui_rules_guard.KEYWORDS.keys())
+        for rule, source in samples.items():
+            with self.subTest(rule=rule):
+                self.assertIn(f'a.dart:2: {rule}:', run(f'// first line\n{source}\n')[1])
+
     def test_baselined_hit_passes_but_one_more_fails(self):
         base = {'banned-ListTile': {'lib/features/a/views/a.dart': 1}}
         self.assertEqual(run('final w = ListTile(title: x);\n', base)[0], 0)

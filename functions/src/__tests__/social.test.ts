@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import crypto, {createHash} from "node:crypto";
-import test, {type TestContext} from "node:test";
+import test, {mock, type TestContext} from "node:test";
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import sharp from "sharp";
 import {db} from "../common";
-import {assertFits, DARK_STILL_TAILS, FRANCHISES, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, stillTheme, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
-import {alertMissing, applyPress, contentHash, defaultBuilders, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, publishDue, scheduledAt, socialPrepare, socialTelegramWebhook, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
+import {assertFits, DARK_STILL_TAILS, FRANCHISES, GRID_DETAIL_BUDGET, GRID_LINES, gridContent, gridVisionDecision, PANORAMA_LINES, panoramaPanels, rotate, SET_DEADLINE_MS, SET_DETAIL_BUDGET, SET_MIN, SET_SIZE, setContent, setThemes, STILL_TAILS, stillCaption, stillContent, stillTheme, THEMES, themedStillCaption, themedStillContent, wallhavenCandidates, wallhavenDetails, wallhavenLimiterDeps, wallhavenThemeCandidates, THEME_PAGES, artStyle, YOUTH_TAG, type WallhavenWall} from "../social/content";
+import {alertMissing, applyPress, contentHash, defaultBuilders, EXPIRE_AFTER_MS, handleTelegramUpdate, JITTER_MS, loadSocialConfig, measurePosts, normalizePostText, prepareDay, prepareFor, PREVIEW_LEAD_MS, publishDue, scheduledAt, socialPrepare, socialPublish, socialTelegramWebhook, STALE_POSTING_MS, uncertaintyHash, type SocialConfig, type SocialDeps} from "../social/jobs";
 import {parsePress, socialBotToken, socialOwnerChatId, telegramClient, type Telegram, webhookSecret} from "../social/telegram";
 import {R2Storage} from "../r2Storage";
-import {oauthHeader, xClient, xWeightedLength, XError, type XClient, type XOwnPost} from "../social/x";
+import {oauthHeader, xAccessSecret, xAccessToken, xApiKey, xApiSecret, xClient, xWeightedLength, XError, type XClient, type XOwnPost} from "../social/x";
 import {postDay, studioImageUrl} from "../studio/telegram";
 import {installFakeDb, type Doc} from "./fakeDb";
+
+// All tests in this file share one Wallhaven limiter (45 calls a minute), so a later test used to wait up to 60 s for
+// real. Skip that wait. The limiter has its own test below, with its own clock.
+mock.method(wallhavenLimiterDeps, "sleep", async () => undefined);
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -2288,4 +2292,310 @@ test("the image of a wall is signed by its id field, not its document id", async
   });
   await assert.rejects(studioImageUrl("DOC1", {id: "7ZBP", originalProtected: true}));
   assert.deepEqual(manifests, ["7ZBP"]);
+});
+
+function setupPublish(t: TestContext, seed: Record<string, Doc>, ownPosts: XOwnPost[] = [],
+  onXCreate?: () => Promise<void>) {
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0, readRounds: 0};
+  const store = installFakeDb(t, seed, observed);
+  t.mock.method(logger, "error", () => undefined);
+  t.mock.method(logger, "warn", () => undefined);
+  const env = {...process.env};
+  t.after(() => {
+    process.env = env;
+  });
+  Object.assign(process.env, {
+    R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access", R2_SECRET_ACCESS_KEY: "secret",
+    R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview", R2_PREVIEW_BASE_URL: "https://images.example.com",
+  });
+  t.mock.method(socialBotToken, "value", () => BOT_TOKEN);
+  t.mock.method(socialOwnerChatId, "value", () => "42");
+  t.mock.method(xApiKey, "value", () => "k");
+  t.mock.method(xApiSecret, "value", () => "s");
+  t.mock.method(xAccessToken, "value", () => "t");
+  t.mock.method(xAccessSecret, "value", () => "ts");
+  t.mock.method(R2Storage.prototype, "get", async () => BYTES);
+  const xCalls: string[] = [];
+  const tgCalls: string[] = [];
+  let tweetSeq = 0;
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+    const u = String(url);
+    if (u.startsWith("https://api.telegram.org/")) {
+      tgCalls.push(u.split("/").pop() ?? "");
+      return new Response(JSON.stringify({ok: true, result: true}), {status: 200});
+    }
+    if (u.includes("/2/media/upload")) {
+      xCalls.push("upload");
+      return new Response(JSON.stringify({data: {id: "M1"}}), {status: 200});
+    }
+    if (u.includes("/2/media/metadata")) {
+      xCalls.push("meta");
+      return new Response("", {status: 200});
+    }
+    if (u.includes("/2/users/me")) {
+      xCalls.push("me");
+      return new Response(JSON.stringify({data: {id: "ME"}}), {status: 200});
+    }
+    if (u.includes("/tweets?")) {
+      xCalls.push("own");
+      return new Response(JSON.stringify({data: ownPosts.map((p) => ({
+        id: p.id, text: p.text, created_at: p.createdAt,
+        referenced_tweets: p.replyTo ? [{type: "replied_to", id: p.replyTo}] : undefined,
+        attachments: p.mediaIds ? {media_keys: p.mediaIds} : undefined,
+      }))}), {status: 200});
+    }
+    if (u.includes("/2/tweets")) {
+      xCalls.push("create");
+      if (onXCreate) await onXCreate();
+      return new Response(JSON.stringify({data: {id: `T${++tweetSeq}`}}), {status: 200});
+    }
+    throw new Error(`unexpected fetch: ${u}`);
+  });
+  t.mock.timers.enable({apis: ["Date"], now: NOW.getTime()});
+  return {store, observed, xCalls, tgCalls, run: () => socialPublish.run({scheduleTime: NOW.toISOString()})};
+}
+
+test("socialPublish skips lease writes when nothing can act", async (t) => {
+  const future = (min: number) => ts(NOW.getTime() + min * MIN);
+  const postedAt = ts(NOW.getTime() - MIN);
+  const cases: Array<[string, Record<string, Doc>]> = [
+    ["future approved posts only", {
+      "socialConfig/current": {...config()},
+      "socialPosts/2026-11-12_noon": postDoc({slot: "noon", scheduledAt: future(180)}),
+      "socialPosts/2026-11-12_set": postDoc({slot: "set", scheduledAt: future(300)}),
+      "socialPosts/2026-11-12_eve": postDoc({slot: "eve", scheduledAt: future(420)}),
+    }],
+    ["pending approval already previewed", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "pending_approval", approval: {required: true}, scheduledAt: future(180), previewSentAt: NOW}),
+    }],
+    ["approved in preview window already previewed", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + PREVIEW_LEAD_MS - MIN), previewSentAt: NOW}),
+    }],
+    ["approved in dry run already dry previewed", {
+      "socialConfig/current": {...config({dryRun: true})},
+      [PATH]: postDoc({scheduledAt: future(180), dryPreviewSentAt: NOW}),
+    }],
+    ["approved in preview window with slot off", {
+      "socialConfig/current": {...config({slots: {am: false, noon: true, set: true, eve: true, night: true}})},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + PREVIEW_LEAD_MS - MIN)}),
+    }],
+    ["uncertain main already alerted", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "uncertain", attemptId: "A",
+        alertHash: uncertaintyHash(String(postDoc().contentHash), "A")}),
+    }],
+    ["uncertain reply already alerted", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, replyStatus: "uncertain", replyAttemptId: "R",
+        replyAlertHash: uncertaintyHash(String(postDoc().contentHash), "R", true)}),
+    }],
+    ["posting not stale yet", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posting", attemptId: "A", attemptAt: ts(NOW.getTime() - STALE_POSTING_MS)}),
+    }],
+    ["reply posting not stale yet", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, replyStatus: "posting", replyAttemptId: "R",
+        replyDispatchedAt: ts(NOW.getTime() - STALE_POSTING_MS)}),
+    }],
+    ["posted with reply in dry run", {
+      "socialConfig/current": {...config({dryRun: true})},
+      [PATH]: postDoc({status: "posted", postedAt, replyText: "link"}),
+    }],
+    ["posted with reply already sent", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, replyText: "link", replyStatus: "posted", replyId: "R1"}),
+    }],
+  ];
+  for (const [name, seed] of cases) {
+    await t.test(name, async (t) => {
+      const {observed, xCalls, tgCalls, run} = setupPublish(t, seed);
+      await run();
+      assert.equal(observed.writes, 0);
+      assert.equal(observed.reads, 0);
+      assert.equal(observed.outsideWrites, 0);
+      assert.equal(observed.readRounds, 1);
+      assert.deepEqual(xCalls, []);
+      assert.deepEqual(tgCalls, []);
+    });
+  }
+});
+
+test("socialPublish takes the lease for each due condition and acts as before", async (t) => {
+  const postedAt = ts(NOW.getTime() - MIN);
+  const cases: Array<[string, Record<string, Doc>, (ctx: ReturnType<typeof setupPublish>) => void]> = [
+    ["live preview", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + PREVIEW_LEAD_MS)}),
+    }, ({store, tgCalls}) => {
+      assert.ok(store.get(PATH)?.previewSentAt);
+      assert.deepEqual(tgCalls, ["sendPhoto", "sendMessage"]);
+    }],
+    ["pending approval preview", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "pending_approval", approval: {required: true}, scheduledAt: ts(NOW.getTime() + 180 * MIN)}),
+    }, ({store, tgCalls}) => {
+      assert.ok(store.get(PATH)?.previewSentAt);
+      assert.deepEqual(tgCalls, ["sendPhoto", "sendMessage"]);
+    }],
+    ["dry run preview", {
+      "socialConfig/current": {...config({dryRun: true})},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 180 * MIN)}),
+    }, ({store, tgCalls}) => {
+      assert.ok(store.get(PATH)?.dryPreviewSentAt);
+      assert.deepEqual(tgCalls, ["sendPhoto"]);
+    }],
+    ["live preview after dry preview", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 30 * MIN), dryPreviewSentAt: NOW}),
+    }, ({store, tgCalls}) => {
+      assert.ok(store.get(PATH)?.previewSentAt);
+      assert.deepEqual(tgCalls, ["sendPhoto", "sendMessage"]);
+    }],
+    ["expired post", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() - EXPIRE_AFTER_MS - 1)}),
+    }, ({store, tgCalls}) => {
+      assert.equal(store.get(PATH)?.status, "skipped");
+      assert.equal(store.get(PATH)?.error, "expired");
+      assert.deepEqual(tgCalls, ["sendMessage"]);
+    }],
+    ["expired post with slot off", {
+      "socialConfig/current": {...config({slots: {am: false, noon: true, set: true, eve: true, night: true}})},
+      [PATH]: postDoc({scheduledAt: ts(NOW.getTime() - EXPIRE_AFTER_MS - 1)}),
+    }, ({store, tgCalls}) => {
+      assert.equal(store.get(PATH)?.status, "skipped");
+      assert.equal(store.get(PATH)?.error, "expired");
+      assert.deepEqual(tgCalls, []);
+    }],
+    ["due live post", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({replyText: ""}),
+    }, ({store, xCalls}) => {
+      assert.equal(store.get(PATH)?.status, "posted");
+      assert.equal(store.get(PATH)?.tweetId, "T1");
+      assert.deepEqual(xCalls, ["upload", "meta", "create"]);
+    }],
+    ["due dry run post", {
+      "socialConfig/current": {...config({dryRun: true})},
+      [PATH]: postDoc({replyText: ""}),
+    }, ({store, xCalls}) => {
+      assert.equal(store.get(PATH)?.status, "dry_run");
+      assert.deepEqual(xCalls, []);
+    }],
+    ["uncertain main alert", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "uncertain", attemptId: "A"}),
+    }, ({store, tgCalls}) => {
+      assert.equal(store.get(PATH)?.alertHash, uncertaintyHash(String(postDoc().contentHash), "A"));
+      assert.deepEqual(tgCalls, ["sendMessage"]);
+    }],
+    ["uncertain reply alert", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, replyStatus: "uncertain", replyAttemptId: "R"}),
+    }, ({store, tgCalls}) => {
+      assert.equal(store.get(PATH)?.replyAlertHash, uncertaintyHash(String(postDoc().contentHash), "R", true));
+      assert.deepEqual(tgCalls, ["sendMessage"]);
+    }],
+    ["stale posting reconcile", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posting", attemptId: "A", attemptAt: ts(NOW.getTime() - STALE_POSTING_MS - 1)}),
+    }, ({store}) => {
+      assert.equal(store.get(PATH)?.status, "approved");
+      assert.equal(store.get(PATH)?.attemptId, undefined);
+    }],
+    ["due reply", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, tweetId: "TW", replyText: "reply"}),
+    }, ({store, xCalls}) => {
+      assert.equal(store.get(PATH)?.replyStatus, "posted");
+      assert.deepEqual(xCalls, ["create"]);
+    }],
+    ["stale reply reconcile", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "posted", postedAt, tweetId: "TW", replyText: "reply",
+        replyStatus: "posting", replyAttemptId: "R", replyDispatchedAt: ts(NOW.getTime() - STALE_POSTING_MS - 1)}),
+    }, ({store, xCalls}) => {
+      assert.equal(store.get(PATH)?.replyStatus, "posted");
+      assert.equal(store.get(PATH)?.replyId, "REP1");
+      assert.deepEqual(xCalls, ["me", "own"]);
+    }],
+    ["waiting ownerAlert", {
+      "socialConfig/current": {...config()},
+      [PATH]: postDoc({status: "failed", ownerAlert: "failed"}),
+    }, ({store, tgCalls}) => {
+      assert.equal(store.get(PATH)?.ownerAlert, undefined);
+      assert.deepEqual(tgCalls, ["sendMessage"]);
+    }],
+  ];
+  const ownPosts: XOwnPost[] = [{
+    id: "REP1", text: "reply", createdAt: new Date(NOW.getTime() - STALE_POSTING_MS).toISOString(),
+    mediaCount: 0, replyTo: "TW",
+  }];
+  for (const [name, seed, check] of cases) {
+    await t.test(name, async (t) => {
+      const ctx = setupPublish(t, seed, ownPosts);
+      await ctx.run();
+      assert.ok(ctx.observed.writes >= 2, "took and released lease");
+      check(ctx);
+    });
+  }
+});
+
+test("socialPublish with a disabled config does nothing and skips lease writes", async (t) => {
+  const {store, observed, xCalls, tgCalls, run} = setupPublish(t, {
+    "socialConfig/current": {...config({enabled: false})},
+    [PATH]: postDoc({ownerAlert: "waiting"}),
+  });
+  await run();
+  assert.equal(observed.writes, 0);
+  assert.equal(observed.reads, 0);
+  assert.equal(observed.readRounds, 1);
+  assert.equal(store.get(PATH)?.status, "approved");
+  assert.equal(store.get(PATH)?.ownerAlert, "waiting");
+  assert.deepEqual(xCalls, []);
+  assert.deepEqual(tgCalls, []);
+});
+
+test("an idle socialPublish run still fails when storage is not configured or a read fails", async (t) => {
+  const seed = {"socialConfig/current": {...config()}, [PATH]: postDoc({scheduledAt: ts(NOW.getTime() + 180 * MIN)})};
+  await t.test("storage", async (t) => {
+    const {observed, run} = setupPublish(t, seed);
+    delete process.env.R2_ACCOUNT_ID;
+    await assert.rejects(async () => run(), /R2 storage configuration is incomplete/);
+    assert.equal(observed.writes, 0);
+  });
+  await t.test("read", async (t) => {
+    const {run} = setupPublish(t, seed);
+    const collection = db.collection.bind(db);
+    const failed = {get: async () => {
+      throw new Error("firestore down");
+    }};
+    t.mock.method(db, "collection", (name: string) =>
+      name === "socialPosts" ? {where: () => ({...failed, limit: () => failed})} : collection(name));
+    await assert.rejects(async () => run(), /firestore down/);
+  });
+});
+
+test("two concurrent socialPublish runs post and preview only once", async (t) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const {store, xCalls, tgCalls, run} = setupPublish(t, {
+    "socialConfig/current": {...config()},
+    [PATH]: postDoc({replyText: ""}),
+    // The post itself is also guarded by its own transaction. Only the lease stops a second preview.
+    "socialPosts/2026-11-12_noon": postDoc({slot: "noon", scheduledAt: ts(NOW.getTime() + 30 * MIN)}),
+  }, [], () => hold);
+  const first = run();
+  const second = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await Promise.all([first, second]);
+  assert.equal(xCalls.filter((c) => c === "create").length, 1);
+  assert.equal(store.get(PATH)?.status, "posted");
+  assert.deepEqual(tgCalls, ["sendPhoto", "sendMessage"]);
 });

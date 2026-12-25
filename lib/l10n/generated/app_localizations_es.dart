@@ -52,6 +52,31 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu recompensa está pendiente de verificación. Las monedas aparecerán cuando se confirme.';
 
   @override
+  String get economyAdConfirming =>
+      'Estamos confirmando tu recompensa. Esto continuará solo cuando lleguen las monedas.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Quedan $count gratis',
+      one: 'Queda 1 gratis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count monedas', one: '1 moneda');
+    return 'Cuesta $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Aún no hay carpetas';
 
   @override
@@ -856,6 +881,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'No se pudo eliminar tu cuenta. Inténtalo de nuevo.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'No se pudo confirmar que tu cuenta se haya eliminado. Comprueba tu conexión e inténtalo de nuevo.';
 
   @override
   String get accountDeletionDone => 'Tu cuenta se ha eliminado.';
@@ -3686,6 +3715,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'No se pudo configurar el fondo de pantalla. Inténtalo de nuevo.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para aplicarlo, ábrelo en Fotos, toca Compartir y luego Usar como fondo de pantalla.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Guardado en Fotos.';
 
   @override
@@ -5584,6 +5617,7 @@ class AppLocalizationsEs extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.',
       'limit': ' Has alcanzado el límite diario. Vuelve mañana.',
+      'noFill': ' Ahora no hay anuncios. Inténtalo en unos minutos.',
       'other': '',
     });
     return 'Necesitas $missingString monedas más para guardar este fondo de pantalla.$_temp0$_temp1';
@@ -7362,6 +7396,48 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyYesterday => 'Ayer';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count monedas más para tu próximo fondo estándar',
+      one: '1 moneda más para tu próximo fondo estándar',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Te alcanza para $count fondos estándar',
+      one: 'Te alcanza para 1 fondo estándar',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Te quedan $count fondos estándar gratis',
+      one: 'Te queda 1 fondo estándar gratis',
+    );
+    return '$_temp0. Después, cada uno cuesta $price monedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count monedas más', one: '1 moneda más');
+    return 'Un reembolso retiró monedas que ya habías gastado. Consigue $_temp0 para volver a cero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Racha, rango, insignias e historial de monedas';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -9983,6 +10059,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperSave => 'Guardar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de rachas. No puedes guardarlo ni aplicarlo.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Guardar en Fotos';
 
   @override
@@ -12206,6 +12285,15 @@ class AppLocalizationsEs extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'La rotación automática está desactivada porque se eliminó la carpeta $folder.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'La rotación automática está desactivada: hay menos de 2 fondos de pantalla en $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'La rotación automática está desactivada porque no pudo cambiar tu fondo de pantalla. Actívala para intentarlo de nuevo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16446,6 +16534,9 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get liveWallSaveVideoFailed =>
       'No se pudo guardar el video. Permite el acceso a Fotos en Ajustes y vuelve a intentarlo.';
+
+  @override
+  String get liveWallSetStill => 'Aplicar imagen fija';
 
   @override
   String get liveWallSetPoster => 'Establecer el póster como fondo de pantalla';

@@ -235,6 +235,34 @@ void main() {
       expect(bloc.state.phase, LivePhotoPhase.picking);
     });
 
+    test('a consent flow that ends with no wall reports why', () async {
+      bool allowed = true;
+      Future<String?> stageAfter(LivePhotoEvent? event, {bool losesAccess = false}) async {
+        allowed = true;
+        analytics.events.clear();
+        final Completer<String?> source = Completer<String?>();
+        final LivePhotoBloc bloc = build(resolveSource: () => source.future, canExport: (_) => allowed);
+        requestExport(bloc);
+        await settle();
+        if (event != null) bloc.add(event);
+        await settle();
+        if (losesAccess) allowed = false;
+        source.complete(null);
+        await settle();
+        expect(bloc.state.phase, LivePhotoPhase.picking);
+        expect(bloc.state.cancelling, isFalse);
+        return analytics.events.whereType<LivePhotoExportCancelledEvent>().single.stage;
+      }
+
+      expect(await stageAfter(null), 'resolve_source');
+      expect(await stageAfter(null, losesAccess: true), 'access_revoked');
+      expect(await stageAfter(const LivePhotoEvent.cancelRequested()), 'user_cancelled');
+      expect(
+        await stageAfter(const LivePhotoEvent.accessChanged(isPro: false, unlockedStyles: <String, DateTime>{})),
+        'access_revoked',
+      );
+    });
+
     test('losing a paid style during export cancels the native work', () async {
       final LivePhotoBloc bloc = build();
       requestExport(bloc);

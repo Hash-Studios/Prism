@@ -52,6 +52,37 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count grátis',
+      one: 'Resta 1 grátis',
+      zero: '$count grátis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count moedas',
+      one: '1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Custa $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Nenhuma pasta ainda';
 
   @override
@@ -861,6 +892,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get accountDeletionFailed => 'Não foi possível excluir sua conta. Tente novamente.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Não foi possível confirmar se sua conta foi excluída. Verifique sua conexão e tente novamente.';
 
   @override
   String get accountDeletionDone => 'Sua conta foi excluída.';
@@ -3716,6 +3751,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreWallpaperSaveFailed => 'Não foi possível definir o papel de parede. Tente novamente.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
 
   @override
@@ -5644,6 +5683,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Os anúncios estão desativados. Mude isso em Configurações > Privacidade.',
       'limit': ' Limite diário atingido. Volte amanhã.',
+      'noFill': ' Nenhum anúncio agora. Tente de novo em alguns minutos.',
       'other': '',
     });
     return 'Você precisa de mais $missingString moedas para salvar este papel de parede.$_temp0$_temp1';
@@ -7508,6 +7548,57 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyYesterday => 'Ontem';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Faltam $count moedas para o próximo papel de parede padrão',
+      one: 'Falta 1 moeda para o próximo papel de parede padrão',
+      zero: '$count moedas para o próximo papel de parede padrão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dá para $count papéis de parede padrão',
+      one: 'Dá para 1 papel de parede padrão',
+      zero: 'Dá para $count papéis de parede padrão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count papéis de parede padrão grátis',
+      one: 'Resta 1 papel de parede padrão grátis',
+      zero: '$count papéis de parede padrão grátis restantes',
+    );
+    return '$_temp0. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mais $count moedas',
+      one: 'mais 1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Um reembolso retirou moedas que você já tinha gastado. Consiga $_temp0 para voltar a zero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Sequência, nível, selos e histórico de moedas';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -10168,6 +10259,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperSave => 'Salvar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de sequência. Você não pode salvar nem definir este.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Salvar em fotos';
 
   @override
@@ -12400,6 +12494,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'A rotação automática está desativada porque a pasta $folder foi excluída.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -16623,6 +16726,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get liveWallSaveVideoFailed =>
       'Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.';
+
+  @override
+  String get liveWallSetStill => 'Definir imagem fixa';
 
   @override
   String get liveWallSetPoster => 'Definir o pôster como papel de parede';
@@ -17098,6 +17204,37 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.';
 
   @override
+  String get economyAdConfirming => 'Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.';
+
+  @override
+  String get economyAdConfirmingSlow =>
+      'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
+
+  @override
+  String economyFreeSavesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count grátis',
+      one: 'Resta 1 grátis',
+      zero: '$count grátis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyCostsCoins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count moedas',
+      one: '1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Custa $_temp0';
+  }
+
+  @override
   String get foldersLibraryEmptyTitle => 'Nenhuma pasta ainda';
 
   @override
@@ -17907,6 +18044,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get accountDeletionFailed => 'Não foi possível excluir sua conta. Tente novamente.';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'Não foi possível confirmar se sua conta foi excluída. Verifique sua conexão e tente novamente.';
 
   @override
   String get accountDeletionDone => 'Sua conta foi excluída.';
@@ -20762,6 +20903,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get coreWallpaperSaveFailed => 'Não foi possível definir o papel de parede. Tente novamente.';
 
   @override
+  String get coreIosWallpaperNextStep =>
+      'Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.';
+
+  @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
 
   @override
@@ -22690,6 +22835,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp1 = intl.Intl.selectLogic(adState, {
       'disabled': ' Os anúncios estão desativados. Mude isso em Configurações > Privacidade.',
       'limit': ' Limite diário atingido. Volte amanhã.',
+      'noFill': ' Nenhum anúncio agora. Tente de novo em alguns minutos.',
       'other': '',
     });
     return 'Você precisa de mais $missingString moedas para salvar este papel de parede.$_temp0$_temp1';
@@ -24554,6 +24700,57 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyYesterday => 'Ontem';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Faltam $count moedas para o próximo papel de parede padrão',
+      one: 'Falta 1 moeda para o próximo papel de parede padrão',
+      zero: '$count moedas para o próximo papel de parede padrão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dá para $count papéis de parede padrão',
+      one: 'Dá para 1 papel de parede padrão',
+      zero: 'Dá para $count papéis de parede padrão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count papéis de parede padrão grátis',
+      one: 'Resta 1 papel de parede padrão grátis',
+      zero: '$count papéis de parede padrão grátis restantes',
+    );
+    return '$_temp0. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mais $count moedas',
+      one: 'mais 1 moeda',
+      zero: '$count moedas',
+    );
+    return 'Um reembolso retirou moedas que você já tinha gastado. Consiga $_temp0 para voltar a zero.';
+  }
+
+  @override
+  String get economyMoreRewards => 'Sequência, nível, selos e histórico de moedas';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -27214,6 +27411,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperSave => 'Salvar';
 
   @override
+  String get wallpaperStreakExclusive => 'Exclusivo de sequência. Você não pode salvar nem definir este.';
+
+  @override
   String get wallpaperSaveToPhotos => 'Salvar em fotos';
 
   @override
@@ -29446,6 +29646,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String wallpaperAutoRotateStoppedFolderDeleted(String folder) {
     return 'A rotação automática está desativada porque a pasta $folder foi excluída.';
   }
+
+  @override
+  String wallpaperAutoRotateStoppedTooFew(String source) {
+    return 'A rotação automática está desativada: há menos de 2 papéis de parede em $source.';
+  }
+
+  @override
+  String get wallpaperAutoRotateStoppedError =>
+      'A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.';
 
   @override
   String wallpaperAutoRotateStoppedFolderEmpty(String folder) {
@@ -33669,6 +33878,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get liveWallSaveVideoFailed =>
       'Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.';
+
+  @override
+  String get liveWallSetStill => 'Definir imagem fixa';
 
   @override
   String get liveWallSetPoster => 'Definir o pôster como papel de parede';

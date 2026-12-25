@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Tu recompensa está pendiente de verificación. Las monedas aparecerán cuando se confirme.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Estamos confirmando tu recompensa. Esto continuará solo cuando lleguen las monedas.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{Queda 1 gratis} other{Quedan {count} gratis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Cuesta {count, plural, one{1 moneda} other{{count} monedas}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Aún no hay carpetas",
   "foldersLibraryEmptyBody": "Mantén pulsado el corazón de un fondo de pantalla para guardarlo en una carpeta.",
   "foldersLoadAllError": "No se pudieron cargar tus carpetas",
@@ -587,6 +609,7 @@
   "accountDeletingKeepUsing": "Seguir usando Prism",
   "accountDeletionRunning": "Tu cuenta aún se está eliminando. Mantén Prism abierto.",
   "accountDeletionFailed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo.",
+  "accountDeletionUnconfirmed": "No se pudo confirmar que tu cuenta se haya eliminado. Comprueba tu conexión e inténtalo de nuevo.",
   "accountDeletionDone": "Tu cuenta se ha eliminado.",
   "accountDepthEffect": "Efecto de profundidad",
   "accountDepthEffectClockSemanticLabel": "Efecto de profundidad, el sujeto delante del reloj",
@@ -1421,6 +1444,8 @@
   "coreWallpaperPreviewDescription": "Mira este increíble fondo de pantalla de Prism.",
   "coreWallpaperPreviewTitle": "Fondo de pantalla en Prism",
   "coreWallpaperSaveFailed": "No se pudo configurar el fondo de pantalla. Inténtalo de nuevo.",
+  "coreIosWallpaperNextStep": "Para aplicarlo, ábrelo en Fotos, toca Compartir y luego Usar como fondo de pantalla.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Guardado en Fotos.",
   "coreWallpaperSavedToast": "Se añadió la recompensa del anuncio.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -1896,7 +1921,7 @@
   "economyDownloadAgain": "Descargar de nuevo",
   "economyDownloadAgainCost": "Descargar de nuevo (-{cost} monedas)",
   "economyDownloadAlreadyInDownloads": "Ya está en Descargas",
-  "economyDownloadCoinsNeeded": "Necesitas {missing} monedas más para guardar este fondo de pantalla.{watch, select, true{ Cada anuncio te da {reward}.} other{}}{adState, select, disabled{ Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.} limit{ Has alcanzado el límite diario. Vuelve mañana.} other{}}",
+  "economyDownloadCoinsNeeded": "Necesitas {missing} monedas más para guardar este fondo de pantalla.{watch, select, true{ Cada anuncio te da {reward}.} other{}}{adState, select, disabled{ Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.} limit{ Has alcanzado el límite diario. Vuelve mañana.} noFill{ Ahora no hay anuncios. Inténtalo en unos minutos.} other{}}",
   "economyDownloadCost": "{label} · {cost}",
   "economyDownloadCostSemantics": "{label}. Cuesta {cost} monedas",
   "economyDownloadFailedLabel": "No se pudo descargar",
@@ -2253,6 +2278,11 @@
   "economyXpToRank": "{xp} XP para llegar a {rank}",
   "economyXpUnit": "XP",
   "economyYesterday": "Ayer",
+  "economyGoalNextWallpaper": "{count, plural, one{1 moneda más para tu próximo fondo estándar} other{{count} monedas más para tu próximo fondo estándar}}",
+  "economyGoalCanAfford": "{count, plural, one{Te alcanza para 1 fondo estándar} other{Te alcanza para {count} fondos estándar}}",
+  "economyGoalFreeSaves": "{count, plural, one{Te queda 1 fondo estándar gratis} other{Te quedan {count} fondos estándar gratis}}. Después, cada uno cuesta {price} monedas.",
+  "economyRefundDebt": "Un reembolso retiró monedas que ya habías gastado. Consigue {count, plural, one{1 moneda más} other{{count} monedas más}} para volver a cero.",
+  "economyMoreRewards": "Racha, rango, insignias e historial de monedas",
   "economyYouHaveCoins": "Tienes {count} monedas",
   "errorGeneric": "Algo salió mal. Inténtalo de nuevo.",
   "errorNetwork": "Comprueba tu conexión e inténtalo de nuevo.",
@@ -2972,6 +3002,8 @@
   "wallpaperReport": "Denunciar",
   "wallpaperReset": "Restablecer",
   "wallpaperSave": "Guardar",
+  "wallpaperStreakExclusive": "Exclusivo de rachas. No puedes guardarlo ni aplicarlo.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Guardar en Fotos",
   "wallpaperSavedOnDevice": "Guardado en este dispositivo",
   "wallpaperSearchTag": "Buscar {tag}",
@@ -3383,6 +3415,10 @@
   "wallpaperAutoRotateConfirmFolderBody": "Tu fondo de pantalla cambiará a uno de esta carpeta, según el horario de abajo.",
   "wallpaperAutoRotateConfirmFolderAction": "Rotar esta carpeta",
   "wallpaperAutoRotateStoppedFolderDeleted": "La rotación automática está desactivada porque se eliminó la carpeta {folder}.",
+  "wallpaperAutoRotateStoppedTooFew": "La rotación automática está desactivada: hay menos de 2 fondos de pantalla en {source}.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because its source ran short. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "La rotación automática está desactivada porque no pudo cambiar tu fondo de pantalla. Actívala para intentarlo de nuevo.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "La rotación automática está desactivada porque la carpeta {folder} tiene menos de 2 fondos de pantalla.",
   "foldersRotateThisFolder": "Rotar esta carpeta",
   "foldersRotating": "Rotando",
@@ -4882,6 +4918,8 @@
   "liveWallSaveVideo": "Guardar video en Fotos",
   "liveWallSaveVideoDone": "Video guardado en Fotos.",
   "liveWallSaveVideoFailed": "No se pudo guardar el video. Permite el acceso a Fotos en Ajustes y vuelve a intentarlo.",
+  "liveWallSetStill": "Aplicar imagen fija",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Establecer el póster como fondo de pantalla",
   "adminLiveChecking": "Revisando el video",
   "adminLiveFailed": "El video no pasó la revisión del servidor",

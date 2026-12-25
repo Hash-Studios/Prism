@@ -455,7 +455,7 @@ duo-check:
 	@node --test tool/generate_duo_reveal.test.mjs tool/generate_duo_web_copy.test.mjs
 
 .PHONY: ci-static test-shard
-ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
+ci-static: get format-check l10n-check guard-test env-guard secrets-guard version-guard analytics-schema-check duo-check analyze no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-test find-unused-ci cloudflare-worker-check
 
 # Local CI remains complete. Hosted CI runs these three parts in separate jobs.
 # Keep secrets-guard explicit for doppler_guard.sh. Make runs it only once.
@@ -506,15 +506,19 @@ cloudflare-worker-check:
 	@sh ./tool/cloudflare-worker-check.sh
 
 find-unused: ensure-fvm ## Find unreachable files and unused public symbols
-	@$(DART) run tool/find_unused_code.dart
+	@$(DART) tool/find_unused_code.dart
 
 find-unused-html: ensure-fvm ## Find unused code + open HTML visual report
-	@$(DART) run tool/find_unused_code.dart --html
+	@$(DART) tool/find_unused_code.dart --html
+
+.PHONY: find-unused-test
+find-unused-test: ensure-fvm
+	@$(FLUTTER) test --no-pub tool/find_unused_code_test.dart
 
 find-unused-ci: ensure-fvm ## Fail if find-unused diverges from allowlist
 	@report=$$(mktemp) && trap 'rm -f "$$report"' EXIT && \
-		$(DART) run tool/find_unused_code.dart --json > "$$report" && \
-		$(DART) run tool/validate_find_unused_allowlist.dart "$$report" tool/find_unused_allowlist.json
+		$(DART) tool/find_unused_code.dart --json > "$$report" && \
+		$(DART) tool/validate_find_unused_allowlist.dart "$$report" tool/find_unused_allowlist.json
 
 .PHONY: test-coverage test-functions-coverage test-coverage-tool
 test-coverage: ensure-fvm
