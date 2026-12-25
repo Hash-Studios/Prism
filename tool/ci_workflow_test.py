@@ -105,6 +105,15 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(size_reader['with'], reader['with'])
         self.assertNotIn('app_size_base', self.jobs)
 
+    def test_caches_stay_small_enough_to_survive_until_the_next_run(self):
+        # GitHub evicts caches above 10 GB. All of ~/.gradle/caches was 4 GB and was gone within an hour.
+        paths = next(step for step in self.jobs['android_cache_base']['steps']
+                     if step.get('name') == 'Save Gradle')['with']['path'].split()
+        self.assertNotIn('~/.gradle/caches', paths)
+        for name in ('ios', 'ios_cache_base'):
+            setup = next(step for step in self.jobs[name]['steps'] if 'flutter-action' in step.get('uses', ''))
+            self.assertIs(setup['with']['cache'], False)
+
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):
             job = {'if': f"needs.changes.outputs.fluttre {operator} 'true'"}
