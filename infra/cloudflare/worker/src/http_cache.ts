@@ -1,5 +1,11 @@
 // Shared HTTP caching helpers: weak ETags, RFC 9110 If-None-Match matching, 304 responses, and edge cache access.
 
+/**
+ * Firestore REST in the US, where the database is (nam5). The default host answers from the place nearest to the
+ * visitor, which costs up to 0.8 s more for one read in India. CATALOG_FIRESTORE_ORIGIN sets another host.
+ */
+export const FIRESTORE_ORIGIN = 'https://firestore.us.rep.googleapis.com';
+
 const TEXT_ENCODER = new TextEncoder();
 const ETAG_TOKEN_REGEX = /(?:W\/)?"(?:[^"\\]|\\.)*"/g;
 const NOT_MODIFIED_HEADERS = [

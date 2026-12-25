@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker from '../src/index.ts';
 
-const FIRESTORE_PREFIX = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
-const BATCH_GET_URL = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents:batchGet';
+const FIRESTORE_PREFIX = 'https://firestore.us.rep.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
+const BATCH_GET_URL = 'https://firestore.us.rep.googleapis.com/v1/projects/prism-test/databases/(default)/documents:batchGet';
 const DOCUMENT_ROOT = 'projects/prism-test/databases/(default)/documents/';
 
 function encode(value) {
