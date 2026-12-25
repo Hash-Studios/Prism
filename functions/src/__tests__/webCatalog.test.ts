@@ -940,9 +940,9 @@ test("rebuildWebCatalog writes the catalogue once, then writes nothing on a seco
   writes.outsideWrites = 0;
   const second = await rebuildWebCatalog();
   assert.equal(second.written, 0);
-  // Only the build state is written: cleared at the start and set at the end.
-  assert.equal(writes.writes, writesAfterFirst + 1);
-  assert.equal(writes.outsideWrites, 1);
+  // Only the build state is written, both times in a transaction: claimed at the start and set at the end.
+  assert.equal(writes.writes, writesAfterFirst + 2);
+  assert.equal(writes.outsideWrites, 0);
 });
 
 test("rebuild migrates old projections to Vision labels and clears derived copy when labels disappear", async (t) => {
@@ -960,7 +960,7 @@ test("rebuild migrates old projections to Vision labels and clears derived copy 
   assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Blue triangle wallpaper");
   const writesAfterMigration = writes.writes;
   assert.equal((await rebuildWebCatalog()).written, 0);
-  assert.equal(writes.writes, writesAfterMigration + 1);
+  assert.equal(writes.writes, writesAfterMigration + 2);
 
   store.set("walls/d1", liveWall({title: "", tags: [], visionLabels: []}));
   await rebuildWebCatalog();
@@ -1397,10 +1397,10 @@ test("runScheduledWebCatalog rebuilds again when a wall is approved between the 
   stubDeps(t, () => clock);
   const store = installFakeDb(t, {"walls/d1": liveWall({review: false}), "profiles/u1": samProfile});
   const runTransaction = db.runTransaction.bind(db);
-  let approved = false;
+  let calls = 0;
   t.mock.method(db, "runTransaction", (async (run: Parameters<typeof db.runTransaction>[0]) => {
-    if (!approved) {
-      approved = true;
+    // The first transaction claims the build, before the reads.
+    if (++calls === 2) {
       store.set("walls/d1", liveWall());
     }
     return runTransaction(run);
@@ -1522,71 +1522,87 @@ test("runScheduledWebCatalog stays dirty when a rebuild fails mid-way", async (t
   assert.equal((await runScheduledWebCatalog()).skipped, true);
 });
 
-test("runScheduledWebCatalog rebuilds after two builds at once, so the older pages do not stay", async (t) => {
-  let releaseOldBlur!: () => void;
-  let oldEntered!: () => void;
-  const oldBlurStarted = new Promise<void>((resolve) => {
-    oldEntered = resolve;
+/** Holds the build that starts next just before its first write, after it read everything. */
+function holdNextBuild(t: TestContext) {
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  const oldBlurGate = new Promise<void>((resolve) => {
-    releaseOldBlur = resolve;
-  });
-  let pause = false;
-  let clock = new Date(NOW);
-  t.mock.method(webCatalogDeps, "premium", async () => ["abstract"]);
-  t.mock.method(webCatalogDeps, "blur", async () => {
-    if (pause) {
-      pause = false;
-      oldEntered();
-      await oldBlurGate;
-    }
-    return BLUR;
-  });
-  t.mock.method(webCatalogDeps, "now", () => clock);
-  const store = installFakeDb(t, {
-    "walls/d1": liveWall({id: "G1", collections: ["abstract"]}),
-    "walls/d2": liveWall({id: "W2", title: "v1"}),
-  });
-
-  await runScheduledWebCatalog();
-  clock = new Date(Date.parse(NOW) + 10_000);
-  store.set("walls/d2", liveWall({id: "W2", title: "v2"}));
-  await syncWebWall("W2");
-  store.set("webWalls/G1", {...(store.get("webWalls/G1") as Doc), blurKey: "stale"});
-  pause = true;
-  const olderRun = runScheduledWebCatalog();
-  await oldBlurStarted;
-
-  clock = new Date(Date.parse(NOW) + 20_000);
-  store.set("walls/d2", liveWall({id: "W2", title: "v3"}));
-  await syncWebWall("W2");
-  // Hold the newer build after it wrote its pages, so the older one overwrites them and the newer one still ends last.
-  const titles = () => (store.get("webPages/latest~1")?.items as WebCard[]).map((card) => card.title);
-  let releaseNewer!: () => void;
-  const newerGate = new Promise<void>((resolve) => {
-    releaseNewer = resolve;
+  const held = new Promise<void>((resolve) => {
+    reached = resolve;
   });
   const runTransaction = db.runTransaction.bind(db);
-  const newerHeld = new Promise<void>((held) => {
-    t.mock.method(db, "runTransaction", (async (run: Parameters<typeof db.runTransaction>[0]) => {
-      if (titles()[0] === "v3") {
-        held();
-        t.mock.method(db, "runTransaction", runTransaction);
-        await newerGate;
-      }
-      return runTransaction(run);
-    }) as typeof db.runTransaction);
+  let calls = 0;
+  t.mock.method(db, "runTransaction", (async (run: Parameters<typeof db.runTransaction>[0]) => {
+    // The first transaction claims the build.
+    if (++calls === 2) {
+      reached();
+      await gate;
+    }
+    return runTransaction(run);
+  }) as typeof db.runTransaction);
+  return {held, release};
+}
+
+test("an older build cannot overwrite the pages of a newer build that already ended", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(), "walls/d2": liveWall({id: "W2"}), "profiles/u1": samProfile,
+    "popular/current": {wallIds: ["W1"]},
   });
-  const newerRun = runScheduledWebCatalog();
-  await newerHeld;
-  releaseOldBlur();
-  await olderRun;
-  releaseNewer();
-  assert.equal((await newerRun).skipped, undefined);
-  assert.deepEqual(titles(), ["v2"]);
-  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  const popular = () => (store.get("webPages/popular~1")?.items as WebCard[]).map((card) => card.id);
+  await runScheduledWebCatalog();
+
+  store.set("popular/current", {wallIds: ["W2"]});
+  const older = holdNextBuild(t);
+  const olderRun = runScheduledWebCatalog();
+  await older.held;
+  store.set("popular/current", {wallIds: ["W2", "W1"]});
   assert.equal((await runScheduledWebCatalog()).skipped, undefined);
-  assert.deepEqual(titles(), ["v3"]);
+  assert.deepEqual(popular(), ["W2", "W1"]);
+
+  older.release();
+  assert.equal((await olderRun).written, 0);
+  assert.deepEqual(popular(), ["W2", "W1"]);
+  assert.equal((await runScheduledWebCatalog()).skipped, true);
+});
+
+test("an older build cannot bring back the page of a folder that was made private", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(), "profiles/u1": samProfile, "popular/current": {wallIds: []},
+    "publicFolders/F1": {ownerId: "u1", name: "Faves", itemCount: 1}, "publicFolders/F1/items/i1": {id: "W1"},
+  });
+  const folderPages = () => [...store.keys()].filter((key) => key.startsWith("webPages/folder~F1"));
+  await runScheduledWebCatalog();
+  assert.equal(folderPages().length, 1);
+
+  // The older build follows one that did not end, so it compares and could write every page.
+  store.delete("webCatalogState/build");
+  store.set("popular/current", {wallIds: ["W1"]});
+  const older = holdNextBuild(t);
+  const olderRun = runScheduledWebCatalog();
+  await older.held;
+  store.delete("publicFolders/F1");
+  store.delete("publicFolders/F1/items/i1");
+  await runScheduledWebCatalog();
+  assert.deepEqual(folderPages(), []);
+
+  older.release();
+  await olderRun;
+  assert.deepEqual(folderPages(), []);
+});
+
+test("a build after one that did not end deletes stored pages that no manifest names", async (t) => {
+  stubDeps(t);
+  const store = installFakeDb(t, {
+    "walls/d1": liveWall(), "profiles/u1": samProfile, "webCatalogState/build": {owner: "stopped"},
+    "webPages/folder~GONE": {kind: "folder", updatedAt: NOW},
+  });
+  await runScheduledWebCatalog();
+  assert.equal(store.has("webPages/folder~GONE"), false);
+  assert.equal(store.has("webPages/latest~1"), true);
   assert.equal((await runScheduledWebCatalog()).skipped, true);
 });
 

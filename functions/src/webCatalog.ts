@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {getRemoteConfig} from "firebase-admin/remote-config";
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
@@ -306,8 +306,9 @@ async function profilesOf(uids: string[]): Promise<Map<string, PublicProfile>> {
   return found;
 }
 
-/** Exists only while the pages match what the last build read. */
+/** Holds only `owner` from the start of a build until it ends, so a build that fails leaves no `inputs`. */
 interface BuildState {
+  owner: string;
   startedAt: string;
   revision: string;
   // ponytail: one document holds every visible creator, good to about 30,000. Split it before that.
@@ -316,6 +317,8 @@ interface BuildState {
 }
 
 const buildRef = () => db.collection(STATE).doc("build");
+/** A newer build took over. The older one must not write any more, because its reads can be out of date. */
+class Superseded extends Error {}
 /** Cloud Run names each deploy, so new code or configuration rebuilds the pages once. */
 const revision = () => process.env.K_REVISION ?? "";
 const syncedSince = (startedAt: string) => new Date(Date.parse(startedAt) - SYNC_LAG_MS).toISOString();
@@ -571,11 +574,31 @@ export function sectionGroups(shown: Array<{card: WebCard; sectionId?: string}>,
  * Docs are written only when they change, and a page that no longer exists is deleted.
  */
 export async function rebuildWebCatalog(): Promise<{walls: number; pages: number; written: number}> {
+  try {
+    return await build();
+  } catch (error) {
+    if (!(error instanceof Superseded)) throw error;
+    logger.info("webCatalog: stopped, a newer build took over.");
+    return {walls: 0, pages: 0, written: 0};
+  }
+}
+
+async function build(): Promise<{walls: number; pages: number; written: number}> {
   const now = webCatalogDeps.now();
   const premium = await webCatalogDeps.premium();
-  // A build that fails halfway leaves no state, so the next run is a full build that compares every stored page.
-  const lastBuildEnded = (await buildRef().get()).exists;
-  await buildRef().delete();
+  const owner = randomUUID();
+  // After a build that did not end, this one compares every stored page.
+  const lastBuildEnded = await db.runTransaction(async (tx) => {
+    const ended = Boolean((await tx.get(buildRef())).data()?.inputs);
+    tx.set(buildRef(), {owner});
+    return ended;
+  });
+  // Every write goes through here, so an older build cannot put its pages over those of a newer one.
+  const whileOwner = <T>(run: (tx: admin.firestore.Transaction) => Promise<T>): Promise<T> =>
+    db.runTransaction(async (tx) => {
+      if ((await tx.get(buildRef())).data()?.owner !== owner) throw new Superseded();
+      return run(tx);
+    });
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
     db.collection(WEB_WALLS).get(),
@@ -616,7 +639,7 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
       return;
     }
     const ref = db.collection(WEB_WALLS).doc(id);
-    const current = await db.runTransaction(async (tx) => {
+    const current = await whileOwner(async (tx) => {
       const [latestRows, previousSnap] = await Promise.all([
         tx.get(db.collection("walls").where("id", "==", id).limit(2)), tx.get(ref),
       ]);
@@ -694,7 +717,7 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
   await inChunks(writes, async ([key, doc]) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      await db.runTransaction(async (tx) => {
+      await whileOwner(async (tx) => {
         if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (current.exists && stableJson({...current.data(), updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
@@ -705,16 +728,18 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     }
     const current = (await ref.get()).data();
     if (current && stableJson({...current, updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
-    await ref.set({...doc, updatedAt: now.toISOString()});
+    await whileOwner(async (tx) => tx.set(ref, {...doc, updatedAt: now.toISOString()}));
     written++;
   });
   // A prior build may have removed this key from the manifest after its deletion guard saw a racing snapshot.
   // Keep retrying the concrete /folders document until a stable snapshot can safely delete it.
-  await inChunks([...new Set([...Object.keys(oldHashes).filter((key) => !(key in hashes)),
+  // A build that did not end may have stored pages that no manifest names, so look at the stored pages then.
+  const storedKeys = lastBuildEnded ? [] : (await db.collection(WEB_PAGES).select().get()).docs.map((doc) => doc.id);
+  await inChunks([...new Set([...[...Object.keys(oldHashes), ...storedKeys].filter((key) => !(key in hashes)),
     ...(!pages.has(DISCOVER_WEB_PAGE) ? [DISCOVER_WEB_PAGE] : [])])], async (key) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      await db.runTransaction(async (tx) => {
+      await whileOwner(async (tx) => {
         if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (!current.exists) return;
@@ -724,22 +749,20 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
       return;
     }
     if (!(await ref.get()).exists) return;
-    await ref.delete();
+    await whileOwner(async (tx) => tx.delete(ref));
     written++;
   });
-  if (stableJson(oldHashes) !== stableJson(hashes)) {
-    await db.collection(STATE).doc("pages").set({hashes, builtAt: now.toISOString()});
-  }
   const startedAt = now.toISOString();
   const since = syncedSince(startedAt);
-  const state: BuildState = {startedAt, revision: revision(), profileUids, inputs: hashInputs({
+  const state: BuildState = {owner, startedAt, revision: revision(), profileUids, inputs: hashInputs({
     premium, popularIds, discover, folders: folderDocs.docs, discoverPage: pages.get(DISCOVER_WEB_PAGE), profiles,
     synced: [...walls].filter(([, wall]) => wall.updatedAt >= since).map(([id, wall]) => [id, wall.updatedAt]),
   })};
-  await db.runTransaction(async (tx) => {
-    // State here means another build ran at the same time, and either one may have written the older pages last.
-    if (!settled || (await tx.get(buildRef())).exists) tx.delete(buildRef());
-    else tx.set(buildRef(), state);
+  await whileOwner(async (tx) => {
+    if (stableJson(oldHashes) !== stableJson(hashes)) {
+      tx.set(db.collection(STATE).doc("pages"), {hashes, builtAt: now.toISOString()});
+    }
+    if (settled) tx.set(buildRef(), state);
   });
   logger.info("webCatalog: rebuilt.", {walls: walls.size, pages: pages.size, written});
   return {walls: walls.size, pages: pages.size, written};
@@ -748,7 +771,7 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
 /** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
 export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
   const state = (await buildRef().get()).data() as BuildState | undefined;
-  if (!state || state.revision !== revision() ||
+  if (!state?.inputs || state.revision !== revision() ||
     webCatalogDeps.now().getTime() - Date.parse(state.startedAt) >= FULL_REBUILD_MS) return rebuildWebCatalog();
   const [premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
     webCatalogDeps.premium(),
