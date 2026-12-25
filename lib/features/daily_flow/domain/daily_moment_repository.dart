@@ -12,7 +12,10 @@ abstract class DailyMomentRepository {
   StreakClaimResult? get pendingReceipt;
   void consumeReceipt();
   Future<StreakClaimResult?> claimStreak();
-  Future<void> refresh();
+
+  /// Syncs the chest and quests. True only when the server replied and today's chest is known. A failed call returns
+  /// false while today's saved chest still shows, and throws without one.
+  Future<bool> refresh();
   DailyChestStatus? get chest;
   bool get freeSpinAvailable;
   int get balance;

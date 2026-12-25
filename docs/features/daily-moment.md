@@ -11,6 +11,7 @@
 
 - A design review compared chained legacy pages with one shared sheet. The shared sheet owns the step, primary button, dismissal and continuation. This avoids a navigation stack per reward.
 - Order: streak, chest, then an available free spin. Startup keeps its existing streak claim.
+- The sheet loads the chest in the background while the user looks at a paid streak, so Continue does not wait for a cold server. It skips this when the streak can be bought back, and a failure stays silent until Continue loads again. If the balance moves during that call, the app reads the balance again.
 - The Pro spin can complete the chest bonus, so opening the chest first can forgo that multiplier. The flow keeps the requested order and never promises a doubled chest before the bonus is complete.
 - Streak eligibility uses the locked local day. Chest, quests and spin use UTC.
 - Closing the sheet does not consume an unclaimed reward.
