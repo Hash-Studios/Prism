@@ -223,7 +223,10 @@ jobs:
           restore-keys: |
             gradle-native-v2-${{ runner.os }}-
       - run: tool/write_firebase_options_stub.sh
-      - run: make native-android-check CI=true
+      # The build downloads Android engine tools again. Drop them before the SDK cache is saved.
+      - run: |
+          make native-android-check CI=true
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
 
   ios:
     name: iOS native verify
@@ -442,7 +445,8 @@ jobs:
   android_cache_base:
     name: Android dependency cache (master)
     needs: flutter_cache_base
-    if: github.event_name == 'push'
+    # Waits for the SDK cache, but still runs if that job fails.
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -478,6 +482,7 @@ jobs:
         run: |
           make native-android-check CI=true
           ./android/gradlew --stop
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
       - name: Save Gradle
         if: steps.cached.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
