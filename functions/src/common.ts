@@ -13,7 +13,11 @@ export const REGION = "asia-south1";
  * (nam5). From asia-south1 a query through the default host takes up to four trips across the ocean, and one through
  * the US host takes one. The US host has no real-time listeners, and no function uses them.
  */
-export function firestoreHost(source = process.env.EVENTARC_CLOUD_EVENT_SOURCE): string | undefined {
+export function firestoreHost(
+  source = process.env.EVENTARC_CLOUD_EVENT_SOURCE,
+  emulatorHost = process.env.FIRESTORE_EMULATOR_HOST,
+): string | undefined {
+  if (emulatorHost) return undefined;
   return source?.includes(`/locations/${REGION}/`) ? "firestore.us.rep.googleapis.com" : undefined;
 }
 
