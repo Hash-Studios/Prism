@@ -297,6 +297,27 @@ void main() {
       expect(settings.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: true), isFalse);
     });
 
+    for (final bool throws in <bool>[false, true]) {
+      test('history saved during a sign-out that ${throws ? 'throws' : 'returns false'} is cleared too', () async {
+        final service = DeleteAccountService(
+          reauthenticate: () async {},
+          deleteOnServer: () async {},
+          signOut: () async {
+            await recordHistory('late-wall');
+            if (throws) throw StateError('sign-out failed');
+            return false;
+          },
+        );
+
+        expect(await service.deleteAccount(), isTrue);
+
+        expect(recentlyViewed.items(), isEmpty);
+        expect(syncedHistory.items(), isEmpty);
+        expect(history.items(), isEmpty);
+        expect(session.readCurrentUser().id, isEmpty);
+      });
+    }
+
     test('an account that signs in while the guest favourites are cleared keeps its data', () async {
       when(guestFavourites.clear).thenAnswer((_) => signInOther());
 

@@ -107,6 +107,8 @@ class DeleteAccountService {
     final bool ownsSession = LocalAccountDataCleaner.isSignedIn(userId);
     // Sign out from Google SDK so silent re-auth doesn't recreate the account.
     if (ownsSession) await _cleanUp('Signing out', _signOut);
+    // Does nothing after a sign-out. When the sign-out failed, the deleted account can have saved history meanwhile.
+    await _cleanUp('Clearing the shared stores again', () => _clearSharedData(userId));
     await _cleanUp('Clearing this device', () => _clearLocalData(userId, ownsSession: ownsSession));
 
     logger.i('[DeleteAccount] Done', tag: 'DeleteAccount');
