@@ -1362,12 +1362,14 @@ test("runScheduledWebCatalog sees a wall copy that commits after the build with 
   stubDeps(t, () => clock);
   const store = installFakeDb(t, {"walls/d1": liveWall(), "profiles/u1": samProfile});
   await runScheduledWebCatalog();
+  clock = new Date(Date.parse(NOW) + 24 * 3600_000);
+  await runScheduledWebCatalog();
 
   store.set("walls/d1", liveWall({title: "Late commit"}));
-  clock = new Date(Date.parse(NOW) - 4 * 60_000);
+  clock = new Date(Date.parse(NOW) + 24 * 3600_000 - 4 * 60_000);
   await syncWebWall("W1");
 
-  clock = new Date(Date.parse(NOW) + 2 * 3600_000);
+  clock = new Date(Date.parse(NOW) + 26 * 3600_000);
   assert.equal((await runScheduledWebCatalog()).skipped, undefined);
   assert.equal((store.get("webPages/latest~1")?.items as WebCard[])[0].title, "Late commit");
 });
@@ -1558,13 +1560,29 @@ test("runScheduledWebCatalog rebuilds after two builds at once, so the older pag
   clock = new Date(Date.parse(NOW) + 20_000);
   store.set("walls/d2", liveWall({id: "W2", title: "v3"}));
   await syncWebWall("W2");
-  const newerRun = await runScheduledWebCatalog();
-  assert.equal(newerRun.skipped, undefined);
-
+  // Hold the newer build after it wrote its pages, so the older one overwrites them and the newer one still ends last.
+  const titles = () => (store.get("webPages/latest~1")?.items as WebCard[]).map((card) => card.title);
+  let releaseNewer!: () => void;
+  const newerGate = new Promise<void>((resolve) => {
+    releaseNewer = resolve;
+  });
+  const runTransaction = db.runTransaction.bind(db);
+  const newerHeld = new Promise<void>((held) => {
+    t.mock.method(db, "runTransaction", (async (run: Parameters<typeof db.runTransaction>[0]) => {
+      if (titles()[0] === "v3") {
+        held();
+        t.mock.method(db, "runTransaction", runTransaction);
+        await newerGate;
+      }
+      return runTransaction(run);
+    }) as typeof db.runTransaction);
+  });
+  const newerRun = runScheduledWebCatalog();
+  await newerHeld;
   releaseOldBlur();
   await olderRun;
-
-  const titles = () => (store.get("webPages/latest~1")?.items as WebCard[]).map((card) => card.title);
+  releaseNewer();
+  assert.equal((await newerRun).skipped, undefined);
   assert.deepEqual(titles(), ["v2"]);
   clock = new Date(Date.parse(NOW) + 2 * 3600_000);
   assert.equal((await runScheduledWebCatalog()).skipped, undefined);
