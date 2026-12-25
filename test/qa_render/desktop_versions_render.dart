@@ -76,6 +76,9 @@ class _QaHttpOverrides extends HttpOverrides {
 
 class _QaHttpClient extends Fake implements HttpClient {
   @override
+  set connectionTimeout(Duration? value) {}
+
+  @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async => _QaRequest(url);
 
   @override
