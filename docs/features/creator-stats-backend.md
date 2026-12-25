@@ -4,7 +4,7 @@
 
 - Ownership is `walls.creatorUid == request.auth.uid` and `review == true`. Email is not ownership proof.
 - Lifetime counters live in `wallpaper_stats/{normalizedId}`, shared by case and whitespace aliases. A transactional `walls` lookup must prove that one current wall stores the ID. Else counters are `null`.
-- The lookup matches exact spellings: the normalized ID, the `RS` plus lower-case hex of a resubmitted wall and, in `getCreatorStats`, the creator's own stored spelling. So a client copy of an ID in another case gets `null` and does not block the real wall. An exact copy blocks both. The creator fund still scans every wall and drops both.
+- The lookup matches exact spellings: the normalized ID, the `RS` plus lower-case hex of a resubmitted wall and, in `getCreatorStats`, the creator's own stored spelling. So a client copy of an ID in another case gets `null` and does not block the real wall. An exact copy blocks both. If one creator owns both spellings, `getCreatorStats` shows `null` counters for both. The creator fund still scans every wall and drops both.
 - Rejected: an asynchronous identity index. A foreign alias can commit while the index trigger is delayed, so a backfilled index does not prove uniqueness.
 - Daily counters expire after 14 days. A durable batched queue projects them into weekly history. Per-event projection cost was too high. Queue, checkpoints and history have no TTL.
 - Never return partial totals. A capacity limit returns `resource-exhausted`.
