@@ -20,4 +20,4 @@ runs:
     # the 40 MB of engine tools it needs.
     - name: Drop unused SDK parts
       shell: bash
-      run: rm -rf "$FLUTTER_ROOT"/bin/cache/artifacts/engine/android-* "$FLUTTER_ROOT"/bin/cache/flutter_web_sdk "$FLUTTER_ROOT"/bin/cache/downloads
+      run: rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads

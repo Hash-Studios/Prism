@@ -434,6 +434,7 @@ jobs:
 
   android_cache_base:
     name: Android dependency cache (master)
+    needs: flutter_cache_base
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45

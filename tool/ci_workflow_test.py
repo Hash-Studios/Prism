@@ -105,6 +105,70 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(size_reader['with'], reader['with'])
         self.assertNotIn('app_size_base', self.jobs)
 
+    def test_lite_flutter_sdk_action_prunes_safely_and_shares_keys_with_workflows(self):
+        action = yaml_data((ROOT / '.github/actions/setup-flutter/action.yml').read_text())
+        self.assertEqual(action['runs']['using'], 'composite')
+        steps = action['runs']['steps']
+        for step in steps:
+            if 'run' in step:
+                self.assertIn('shell', step, step.get('name'))
+        setup = next(step for step in steps if step.get('uses', '').startswith('subosito/flutter-action@'))
+        self.assertTrue(setup['with']['cache'])
+        self.assertEqual(setup['with']['cache-key'], 'flutter-lite-v1-${{ runner.os }}-${{ steps.fvm.outputs.version }}')
+        self.assertEqual(setup['with']['pub-cache-key'], "flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}")
+
+        prune = next(step for step in steps if step.get('name') == 'Drop unused SDK parts')
+        unset = subprocess.run(['bash', '-eo', 'pipefail', '-c', prune['run']], capture_output=True, text=True,
+                               env={key: value for key, value in os.environ.items() if key != 'FLUTTER_ROOT'})
+        self.assertNotEqual(unset.returncode, 0)
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = Path(directory)
+            for rel in ('bin/cache/artifacts/engine/android-arm64-profile/gen_snapshot',
+                        'bin/cache/artifacts/engine/common/flutter_patched_sdk',
+                        'bin/cache/flutter_web_sdk/kernel',
+                        'bin/cache/downloads/archive.zip',
+                        'bin/cache/dart-sdk/bin/dart'):
+                path = sdk / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('x')
+            pruned = subprocess.run(['bash', '-eo', 'pipefail', '-c', prune['run']], capture_output=True, text=True,
+                                    env={**os.environ, 'FLUTTER_ROOT': str(sdk)})
+            self.assertEqual(pruned.returncode, 0, pruned.stdout + pruned.stderr)
+            self.assertFalse((sdk / 'bin/cache/artifacts/engine/android-arm64-profile').exists())
+            self.assertFalse((sdk / 'bin/cache/flutter_web_sdk').exists())
+            self.assertFalse((sdk / 'bin/cache/downloads').exists())
+            self.assertTrue((sdk / 'bin/cache/artifacts/engine/common/flutter_patched_sdk').exists())
+            self.assertTrue((sdk / 'bin/cache/dart-sdk/bin/dart').exists())
+
+        for name in ('flutter', 'flutter_tests', 'notification_contract', 'android',
+                     'flutter_cache_base', 'android_cache_base'):
+            self.assertTrue(any(step.get('uses') == './.github/actions/setup-flutter'
+                                for step in self.jobs[name]['steps']), name)
+        for name in ('ios', 'ios_cache_base'):
+            step = next(step for step in self.jobs[name]['steps']
+                        if step.get('uses', '').startswith('subosito/flutter-action@'))
+            self.assertTrue(step['with']['cache-key'].startswith('flutter-${{ runner.os }}-'), name)
+
+        warmer = self.jobs['flutter_cache_base']
+        self.assertEqual(warmer['if'], "github.event_name == 'push'")
+        self.assertTrue(any('make get CI=true' in step.get('run', '') for step in warmer['steps']))
+        self.assertEqual(self.jobs['android_cache_base']['needs'], 'flutter_cache_base')
+        android_setup = next(step for step in self.jobs['android_cache_base']['steps']
+                             if step.get('uses') == './.github/actions/setup-flutter')
+        self.assertEqual(android_setup['if'], "steps.cached.outputs.cache-hit != 'true'")
+
+        triggers = self.ci.get('on', self.ci.get('true'))
+        self.assertIn('.github/actions/**', triggers['push']['paths'])
+        self.assertTrue(scheduled(self.jobs['flutter'], self.outputs('.github/actions/setup-flutter/action.yml')))
+        self.assertTrue(scheduled(self.jobs['android'], self.outputs('.github/actions/setup-flutter/action.yml')))
+
+        app_size_steps = workflow('app_size.yml')['jobs']['app_size']['steps']
+        for step_name, output_name in (('Setup base Flutter', 'base_fvm'), ('Setup head Flutter', 'head_fvm')):
+            step = next(step for step in app_size_steps if step.get('name') == step_name)
+            self.assertEqual(step['with']['cache-key'],
+                             f'flutter-lite-v1-${{{{ runner.os }}}}-${{{{ steps.{output_name}.outputs.version }}}}')
+            self.assertEqual(step['with']['pub-cache-key'], setup['with']['pub-cache-key'])
+
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):
             job = {'if': f"needs.changes.outputs.fluttre {operator} 'true'"}

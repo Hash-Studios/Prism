@@ -150,6 +150,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/build_size_apk.sh" build/size/base
           ./android/gradlew --stop || true
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
 
       # PR-scoped only: reuse the baseline on subsequent pushes.
       - name: Cache base APK for this PR
@@ -178,6 +179,7 @@ jobs:
       - name: Build head APK
         run: |
           "$RUNNER_TEMP/build_size_apk.sh" build/size/head
+          rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-* "${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk "${FLUTTER_ROOT:?}"/bin/cache/downloads
 
       - name: Compare app size and enforce thresholds
         run: |
