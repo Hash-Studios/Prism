@@ -912,6 +912,30 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "Das kann einige Minuten dauern. Lass Prism geöffnet, bis der Vorgang abgeschlossen ist.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Prism weiter nutzen",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Dein Konto wird noch gelöscht. Lass Prism geöffnet.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Dein Konto konnte nicht gelöscht werden. Versuche es erneut.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Es konnte nicht bestätigt werden, dass dein Konto gelöscht wurde. Prüfe deine Verbindung und versuche es erneut.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
+  "accountDeletionDone": "Dein Konto wurde gelöscht.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Tiefeneffekt",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -1107,6 +1131,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Geschenke sind verfügbar, sobald dein Konto 7 Tage alt ist. Bei dir ist das am {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Haptisches Feedback",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3869,6 +3895,8 @@
   "economyAiPaymentCheckFailed": "Zahlung konnte nicht geprüft werden. Deine Coins werden zurückerstattet.",
   "economyAiPreparingShare": "Teilen wird vorbereitet",
   "economyAiPromptBlocked": "Diese Beschreibung ist nicht zulässig.",
+  "economyAiPromptBlockedNoCoins": "Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Die Beschreibung ist zu lang (maximal {maximum} Zeichen).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -6277,6 +6305,11 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Gestern",
+  "economyGoalNextWallpaper": "{count, plural, one{Noch 1 Coin bis zum nächsten Hintergrundbild} other{Noch {count} Coins bis zum nächsten Hintergrundbild}}",
+  "economyGoalCanAfford": "{count, plural, one{Reicht für 1 Hintergrundbild} other{Reicht für {count} Hintergrundbilder}}",
+  "economyGoalFreeSaves": "{count, plural, one{Noch 1 Hintergrundbild gratis} other{Noch {count} Hintergrundbilder gratis}}. Danach kostet jedes {price} Coins.",
+  "economyRefundDebt": "Eine Rückerstattung hat Coins zurückgeholt, die du schon ausgegeben hattest. Dir {count, plural, one{fehlt 1 Coin} other{fehlen {count} Coins}} bis null.",
+  "economyMoreRewards": "Serie, Rang, Abzeichen und Coin-Verlauf",
   "economyYouHaveCoins": "Du hast {count} Coins",
   "@economyYouHaveCoins": {
     "placeholders": {
@@ -9499,6 +9532,40 @@
   "@wallpaperUploadContinueDraft": {
     "description": "Subtitle for resuming a saved wallpaper upload."
   },
+  "wallpaperUploadResumeBatch": "Stapel fortsetzen",
+  "@wallpaperUploadResumeBatch": {
+    "description": "Create sheet row that reopens a batch of photos picked together."
+  },
+  "wallpaperUploadBatchWaiting": "{count, plural, one{{count} Foto noch nicht gesendet} other{{count} Fotos noch nicht gesendet}}",
+  "@wallpaperUploadBatchWaiting": {
+    "description": "How many photos of a saved batch were not submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchKept": "{count, plural, one{Das nächste Foto bleibt gespeichert. Setze es über „Erstellen“ fort.} other{Die nächsten {count} Fotos bleiben gespeichert. Setze sie über „Erstellen“ fort.}}",
+  "@wallpaperUploadBatchKept": {
+    "description": "Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchLost": "{count, plural, one{{count} wartendes Foto ist nicht gespeichert. Wenn du gehst, musst du es neu auswählen.} other{{count} wartende Fotos sind nicht gespeichert. Wenn du gehst, musst du sie neu auswählen.}}",
+  "@wallpaperUploadBatchLost": {
+    "description": "Exit warning: the waiting photos of the batch could not be saved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "wallpaperUploadContrast": "Kontrast",
   "@wallpaperUploadContrast": {
     "description": "Label for the contrast adjustment slider."
@@ -9652,6 +9719,19 @@
   "wallpaperUploadOriginalContentGuideline": "Lade nur eigene, hochwertige Hintergrundbilder hoch. Lade keine Inhalte aus anderen Apps hoch.",
   "@wallpaperUploadOriginalContentGuideline": {
     "description": "Guideline shown before a user submits a wallpaper upload."
+  },
+  "uploadPhotoSizeLimit": "Jedes Foto darf bis zu {mb} MB groß sein.",
+  "@uploadPhotoSizeLimit": {
+    "description": "Largest photo file the upload accepts, shown before the user picks one.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "uploadQuotaResetNote": "Kostenlose Uploads gibt es wieder am Montag. Prism Pro hat kein Wochenlimit.",
+  "@uploadQuotaResetNote": {
+    "description": "Shown when no free uploads are left this week."
   },
   "wallpaperUploadPrepareCheckActive": "Bild und kleinere Vorschau werden vorbereitet",
   "@wallpaperUploadPrepareCheckActive": {
@@ -11891,11 +11971,37 @@
   "wallUploadWithdraw": "Upload zurückziehen",
   "wallUploadWithdrawTitle": "Diesen Upload zurückziehen?",
   "wallUploadWithdrawBody": "Der Upload wird aus der Prüfung entfernt und seine hochgeladenen Dateien werden gelöscht.",
+  "wallUploadWithdrawSlotBack": "Du bekommst diesen wöchentlichen Upload zurück.",
+  "@wallUploadWithdrawSlotBack": {
+    "description": "Added to the withdraw question when the weekly free upload is returned."
+  },
   "wallUploadWithdrawn": "Upload zurückgezogen",
   "wallUploadDeleteHistory": "Aus dem Verlauf löschen",
   "wallMetadataInvalid": "Prüfe den Text und die Tags und versuche es erneut.",
   "wallUploadOwnerChanged": "Dein Konto hat sich geändert. Öffne diesen Upload erneut.",
-  "wallResubmitLimit": "Für dieses Hintergrundbild wurden bereits drei verknüpfte erneute Einreichungen erreicht.",
+  "wallResubmitLimit": "Du hast dieses Hintergrundbild schon 3 Mal erneut eingereicht. Lade stattdessen ein neues hoch.",
+  "wallResubmitAttempt": "Versuch {attempt} von {total}",
+  "@wallResubmitAttempt": {
+    "description": "Which resubmission of a rejected wallpaper this is.",
+    "placeholders": {
+      "attempt": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallResubmitNoneLeft": "Keine Versuche mehr",
+  "@wallResubmitNoneLeft": {
+    "description": "Title when a rejected wallpaper cannot be resubmitted again."
+  },
+  "wallResubmitUploadNew": "Neues Hintergrundbild hochladen",
+  "@wallResubmitUploadNew": {
+    "description": "Button that opens the upload sheet after the last resubmission."
+  },
   "wallResubmitUnsupported": "Wähle das Originalbild erneut aus. Angaben zur KI-Quelle können nicht wiederverwendet werden.",
   "wallResubmitUnavailable": "Dieser abgelehnte Upload konnte nicht geladen werden. Versuche es erneut.",
   "wallMetadataEditDetails": "Details bearbeiten",
@@ -11979,6 +12085,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Wähle aus, was schiefgelaufen ist, um deinen Bericht zu senden.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "Was ist passiert? Was hast du erwartet?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -12010,6 +12120,10 @@
   "reportIncludeDiagnostics": "Geräteinfos und aktuelle Protokolle einschließen",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Berichte gehen an Sentry, den Dienst, mit dem Prism Fehler erfasst.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Zeigen, was enthalten ist",
   "@reportShowDiagnostics": {
@@ -12059,6 +12173,10 @@
   "accountShowAiWallpapers": "KI-generierte Hintergrundbilder anzeigen",
   "accountShowAiWallpapersSubtitle": "Ausschalten, um nur von Menschen gemachte Walls zu sehen",
   "accountShowAiWallpapersFootnote": "Wenn du KI-Hintergrundbilder ausblendest, bleiben deine eigenen Uploads und Favoriten sichtbar.",
+  "accountContentDeviceOnly": "Diese Auswahl wird nur auf diesem Gerät gespeichert.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
+  },
   "wallpaperFeedHideAi": "KI ausblenden",
   "wallpaperAiGenerated": "KI-generiert",
   "wallpaperAiMadeWith": "Erstellt mit {model}",
@@ -12094,8 +12212,12 @@
   "dailyMomentChestLeft": "Tägliche Truhe verfügbar",
   "dailyMomentSpinLeft": "Gratisdreh verfügbar",
   "dailyMomentStreakLeft": "Tägliche Serie verfügbar",
+  "dailyMomentNextChest": "Nächste tägliche Truhe in {time}",
+  "dailyMomentNextWotd": "Nächstes Hintergrundbild des Tages in {time}",
+  "dailyMomentNewWalls": "{count, plural, one{1 neues Hintergrundbild seit deinem letzten Besuch} other{{count} neue Hintergrundbilder seit deinem letzten Besuch}}",
+  "dailyMomentSeeNewWalls": "Neue Hintergrundbilder ansehen",
   "challengeTitle": "Wochen-Challenge",
-  "challengeRules": "Bis zu 3 Beiträge, die vor der Anzeige geprüft werden.",
+  "challengeRules": "Bis zu 3 Beiträge, die vor der Anzeige geprüft werden. Abgelehnte oder zurückgezogene Beiträge zählen mit.",
   "challengeVotingRules": "Stimme bis {date} für andere ab.",
   "@challengeVotingRules": {
     "placeholders": {
@@ -12146,6 +12268,20 @@
   "challengeVoteError": "Deine Stimme konnte nicht gespeichert werden. Versuche es erneut.",
   "challengeSignIn": "Melde dich zum Mitmachen oder Abstimmen an.",
   "challengeLimit": "Du hast 3 Wallpaper für diese Challenge eingereicht.",
+  "challengePlacesUsed": "Du hast {used} von {total} Beiträgen genutzt.",
+  "@challengePlacesUsed": {
+    "description": "How many of the allowed challenge entries this user has used.",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "challengeRetry": "Erneut versuchen",
   "challengeOwnEntry": "Du kannst nicht für deinen eigenen Beitrag stimmen.",
   "challengeDailyLimit": "Dein tägliches Abstimmungslimit ist erreicht.",
@@ -12717,6 +12853,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "Du kannst 7 Tage nach deinem Beitritt zu Prism Trinkgeld senden. Bei dir ist das am {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Melde dich mit einem verifizierten Konto an, um Trinkgeld zu senden.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13028,7 +13166,7 @@
   "promoErrorNewUsersOnly": "Dieser Code ist nur für neue Konten.",
   "promoErrorPremiumNotOnIos": "Pro-Codes funktionieren nicht auf dem iPhone oder iPad. Verwende stattdessen einen App-Store-Code.",
   "promoErrorAlreadyPremium": "Du hast bereits Pro, daher wird dieser Code nicht benötigt.",
-  "promoErrorRateLimited": "Zu viele Versuche. Warte eine Stunde und versuche es dann erneut.",
+  "promoErrorRateLimited": "Zu viele Versuche von diesem Konto oder Netzwerk. Dein Code kann trotzdem gültig sein. Warte eine Stunde und versuche es dann erneut.",
   "promoErrorBusy": "Gerade lösen sehr viele Leute Codes ein. Versuche es gleich noch einmal.",
   "promoErrorSignedOut": "Melde dich an, um einen Code einzulösen.",
   "promoErrorNetwork": "Prism ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
@@ -15167,6 +15305,10 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Auf deinem Gerät gespeichert",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "photoWallWatermarked": "Dieses Hintergrundbild hat ein Prism-Wasserzeichen. Foto-Hintergrundbilder, die du mit Pro erstellst, haben keins.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Anderes Foto verwenden",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "Dieses Foto kann nicht verwendet werden. Wähle ein anderes Foto.",

@@ -40,16 +40,40 @@ class LocalAccountDataCleaner {
 
   final List<LocalClearStep> _steps;
 
+  /// Clears the data stored under [userId].
   Future<void> clearForUser(String userId) async {
-    WallpaperService.invalidatePendingHistoryWrites();
     for (final LocalClearStep step in _steps) {
-      try {
-        await step.run(userId);
-      } catch (error, stackTrace) {
-        logger.w('Clearing ${step.name} after account deletion failed.', error: error, stackTrace: stackTrace);
-      }
+      await _run(step, userId);
     }
   }
+
+  /// Clears the stores that name no owner. They belong to whoever uses the app now, so call this before the sign-out.
+  /// It stops as soon as [userId] is no longer signed in.
+  static Future<void> clearSharedForUser(String userId) async {
+    if (!isSignedIn(userId)) return;
+    WallpaperService.invalidatePendingHistoryWrites();
+    for (final LocalClearStep step in _sharedSteps()) {
+      if (!isSignedIn(userId)) return;
+      await _run(step, userId);
+    }
+  }
+
+  static bool isSignedIn(String userId) => app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
+
+  static Future<void> _run(LocalClearStep step, String userId) async {
+    try {
+      await step.run(userId);
+    } catch (error, stackTrace) {
+      logger.w('Clearing ${step.name} after account deletion failed.', error: error, stackTrace: stackTrace);
+    }
+  }
+
+  static List<LocalClearStep> _sharedSteps() => <LocalClearStep>[
+    (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
+    (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
+    (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
+    (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
+  ];
 
   /// Leaves the widget alone when another account signed in before the deleted account's cleanup ran.
   @visibleForTesting
@@ -80,11 +104,7 @@ class LocalAccountDataCleaner {
     (name: 'iOS widget streak', run: clearWidgetStreakForUser),
     (name: 'native favourites paths', run: NativeAssetPathsStore.clearForUser),
     (name: 'Android favourites mirror', run: _clearAndroidFavouritesForUser),
-    (name: 'guest favourites', run: (_) => getIt<GuestFavouritesStore>().clear()),
     (name: 'downloaded wallpaper index', run: (String userId) => getIt<DownloadedWallIndex>().clearOwner(userId)),
-    (name: 'wallpaper history', run: (_) => getIt<WallpaperHistoryStore>().clear()),
-    (name: 'recently viewed', run: (_) => getIt<RecentlyViewedStore>().clear()),
-    (name: 'synced history copy', run: (_) => getIt<SyncedHistoryStore>().clearLocal()),
     (name: 'feed cache', run: (_) => getIt<FeedCacheLocalDataSource>().clearAllFeedCaches()),
     (
       name: 'user blocks',

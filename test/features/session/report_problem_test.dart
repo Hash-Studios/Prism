@@ -327,6 +327,54 @@ void main() {
       expect(sendButton(tester).onPressed, isNotNull);
     });
 
+    testWidgets('a hint asks for a topic until one is picked, also after a note is typed', (tester) async {
+      const hint = 'Pick what went wrong to send your report.';
+      await openSheet(tester, service());
+      expect(find.text(hint), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'The wall will not set');
+      await tester.pump();
+      expect(find.text(hint), findsOneWidget);
+
+      await tester.tap(find.text('Slow'));
+      await tester.pump();
+      // Hidden text keeps its space, so it stays in the tree but takes no taps.
+      expect(find.text(hint).hitTestable(), findsNothing);
+    });
+
+    testWidgets('logs are off until the topic is a crash, and the form names where reports go', (tester) async {
+      bool logsOn() => tester.widget<Switch>(find.byType(Switch)).value;
+      await openSheet(tester, service());
+
+      expect(find.text('Reports go to Sentry, the service Prism uses to track errors.'), findsOneWidget);
+      expect(logsOn(), isFalse);
+      await tester.tap(find.text('Crash/freeze'));
+      await tester.pump();
+      expect(logsOn(), isTrue);
+      await tester.tap(find.text('Slow'));
+      await tester.pump();
+      expect(logsOn(), isFalse);
+    });
+
+    testWidgets('the logs switch keeps the choice the user made when the topic changes', (tester) async {
+      bool logsOn() => tester.widget<Switch>(find.byType(Switch)).value;
+      await openSheet(tester, service());
+
+      await tester.tap(find.text('Crash/freeze'));
+      await tester.pump();
+      await tester.ensureVisible(find.byType(Switch));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(logsOn(), isFalse);
+
+      await tester.ensureVisible(find.text('Slow'));
+      await tester.tap(find.text('Slow'));
+      await tester.pump();
+      await tester.tap(find.text('Crash/freeze'));
+      await tester.pump();
+      expect(logsOn(), isFalse);
+    });
+
     testWidgets('while sending, Send shows a spinner and cannot be tapped again', (tester) async {
       final pending = Completer<SentryId>();
       await openSheet(tester, service(capture: () => pending.future));
@@ -480,7 +528,7 @@ void main() {
     testWidgets("offline, the sheet stays open with Couldn't send, and Share instead shares the file", (tester) async {
       await openSheet(tester, service(capture: () async => throw const SocketException('Network is unreachable')));
 
-      await tester.tap(find.text('Other'));
+      await tester.tap(find.text('Crash/freeze'));
       await tester.enterText(find.byType(TextField), 'Mail me at jane@example.com');
       await tapSend(tester);
       await tester.pumpAndSettle();
@@ -494,14 +542,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(shared, hasLength(1));
-      expect(shared.single, startsWith('Topic: other\nNote: Mail me at [email removed]\n\nPrism problem report'));
+      expect(
+        shared.single,
+        startsWith('Topic: crash_freeze\nNote: Mail me at [email removed]\n\nPrism problem report'),
+      );
       expect(shared.single, contains('visible line'));
       expect(find.text('Report a problem'), findsNothing);
     });
 
-    testWidgets('Share as file without a topic shares the old report', (tester) async {
+    testWidgets('Share as file without a topic shares the logs once they are turned on', (tester) async {
       await openSheet(tester, service());
 
+      await tester.ensureVisible(find.byType(Switch));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Share as file'));
       await tester.tap(find.text('Share as file'));
       await tester.pumpAndSettle();
@@ -513,7 +567,12 @@ void main() {
     testWidgets('share is unavailable when report building fails and the user has no other content', (tester) async {
       await openSheet(tester, service(readDevice: () async => throw StateError('device info unavailable')));
 
-      expect(find.text("Couldn't build the report. Try again."), findsOneWidget);
+      expect(
+        find.text(
+          "Couldn't build the report. Try again.\nReports go to Sentry, the service Prism uses to track errors.",
+        ),
+        findsOneWidget,
+      );
       expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Share as file')).onPressed, isNull);
     });
 
@@ -522,9 +581,6 @@ void main() {
     ) async {
       await openSheet(tester, service());
 
-      await tester.ensureVisible(find.byType(Switch));
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
       expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Share as file')).onPressed, isNull);
 
       await tester.enterText(find.byType(TextField), 'The screen freezes');
@@ -546,6 +602,8 @@ void main() {
       final pending = Completer<void>();
       await openSheet(tester, service(share: () => pending.future));
 
+      await tester.tap(find.text('Crash/freeze'));
+      await tester.pump();
       await tester.ensureVisible(find.text('Share as file'));
       await tester.tap(find.text('Share as file'));
       await tester.pump();
@@ -568,13 +626,13 @@ void main() {
     testWidgets('turning logs off leaves them out of the shared file, and the preview shows them', (tester) async {
       await openSheet(tester, service());
 
+      await tester.tap(find.text('Crash/freeze'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text("Show what's included"));
       await tester.tap(find.text("Show what's included"));
       await tester.pumpAndSettle();
       expect(find.textContaining('visible line', findRichText: true), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Crash/freeze'));
-      await tester.tap(find.text('Crash/freeze'));
       await tester.ensureVisible(find.byType(Switch));
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();

@@ -1437,6 +1437,42 @@ abstract class AppLocalizations {
   /// **'Deleting your account'**
   String get accountDeletingYourAccount;
 
+  /// Text on the sheet shown while an account is deleted. Says how long it can take.
+  ///
+  /// In en, this message translates to:
+  /// **'This can take a few minutes. Keep Prism open until it finishes.'**
+  String get accountDeletingKeepOpen;
+
+  /// Button that closes the sheet while the account deletion keeps running.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep using Prism'**
+  String get accountDeletingKeepUsing;
+
+  /// Message when the user taps Delete account while the deletion is already running.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is still being deleted. Keep Prism open.'**
+  String get accountDeletionRunning;
+
+  /// Error shown when the account could not be deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete your account. Try again.'**
+  String get accountDeletionFailed;
+
+  /// Error shown when the connection was lost during an account deletion, so the result is not known.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t confirm that your account was deleted. Check your connection and try again.'**
+  String get accountDeletionUnconfirmed;
+
+  /// Message after the account was deleted while the user was elsewhere in the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account was deleted.'**
+  String get accountDeletionDone;
+
   /// Depth Effect feature label.
   ///
   /// In en, this message translates to:
@@ -1658,6 +1694,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gifts open when your account is 7 days old.'**
   String get accountGiftsOpenAfterSevenDays;
+
+  /// Line above the disabled Send gift button on a new account. The date has a time.
+  ///
+  /// In en, this message translates to:
+  /// **'Gifts open when your account is 7 days old. For you, that is {date}.'**
+  String accountGiftsOpenOn(String date);
 
   /// Settings row for haptic feedback.
   ///
@@ -7935,6 +7977,12 @@ abstract class AppLocalizations {
   /// **'That prompt is not allowed.'**
   String get economyAiPromptBlocked;
 
+  /// Toast when the app refuses an AI prompt before it takes any coins.
+  ///
+  /// In en, this message translates to:
+  /// **'That prompt is not allowed. Change it and try again. No coins were used.'**
+  String get economyAiPromptBlockedNoCoins;
+
   /// No description provided for @economyAiPromptTooLong.
   ///
   /// In en, this message translates to:
@@ -11340,6 +11388,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Yesterday'**
   String get economyYesterday;
+
+  /// Leads the Rewards page. count is the coins still missing for one wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}'**
+  String economyGoalNextWallpaper(int count);
+
+  /// Leads the Rewards page. count is how many wallpapers the balance pays for.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}'**
+  String economyGoalCanAfford(int count);
+
+  /// Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.'**
+  String economyGoalFreeSaves(int count, int price);
+
+  /// Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.
+  ///
+  /// In en, this message translates to:
+  /// **'A refund took back coins you had already spent. Get {count, plural, one{1 more coin} other{{count} more coins}} to be back at zero.'**
+  String economyRefundDebt(int count);
+
+  /// Under More on the Rewards page: what the closed section holds.
+  ///
+  /// In en, this message translates to:
+  /// **'Streak, rank, badges and coin history'**
+  String get economyMoreRewards;
 
   /// No description provided for @economyYouHaveCoins.
   ///
@@ -15991,6 +16069,30 @@ abstract class AppLocalizations {
   /// **'Continue editing your saved wallpaper'**
   String get wallpaperUploadContinueDraft;
 
+  /// Create sheet row that reopens a batch of photos picked together.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume your batch'**
+  String get wallpaperUploadResumeBatch;
+
+  /// How many photos of a saved batch were not submitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} photo not sent yet} other{{count} photos not sent yet}}'**
+  String wallpaperUploadBatchWaiting(int count);
+
+  /// Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{The next photo stays saved. Resume it from Create.} other{The next {count} photos stay saved. Resume them from Create.}}'**
+  String wallpaperUploadBatchKept(int count);
+
+  /// Exit warning: the waiting photos of the batch could not be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} waiting photo is not saved. If you leave, you have to pick it again.} other{{count} waiting photos are not saved. If you leave, you have to pick them again.}}'**
+  String wallpaperUploadBatchLost(int count);
+
   /// Label for the contrast adjustment slider.
   ///
   /// In en, this message translates to:
@@ -16188,6 +16290,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only upload original, high-quality wallpapers. Do not upload content from other apps.'**
   String get wallpaperUploadOriginalContentGuideline;
+
+  /// Largest photo file the upload accepts, shown before the user picks one.
+  ///
+  /// In en, this message translates to:
+  /// **'Each photo can be up to {mb} MB.'**
+  String uploadPhotoSizeLimit(int mb);
+
+  /// Shown when no free uploads are left this week.
+  ///
+  /// In en, this message translates to:
+  /// **'Free uploads come back on Monday. Prism Pro has no weekly limit.'**
+  String get uploadQuotaResetNote;
 
   /// Active upload check while image files are prepared.
   ///
@@ -19789,6 +19903,12 @@ abstract class AppLocalizations {
   /// **'This removes the upload from review and deletes its uploaded files.'**
   String get wallUploadWithdrawBody;
 
+  /// Added to the withdraw question when the weekly free upload is returned.
+  ///
+  /// In en, this message translates to:
+  /// **'You get this weekly upload back.'**
+  String get wallUploadWithdrawSlotBack;
+
   /// No description provided for @wallUploadWithdrawn.
   ///
   /// In en, this message translates to:
@@ -19816,8 +19936,26 @@ abstract class AppLocalizations {
   /// No description provided for @wallResubmitLimit.
   ///
   /// In en, this message translates to:
-  /// **'This wallpaper has reached its three linked resubmissions.'**
+  /// **'You already sent this wallpaper again 3 times. Upload a new wallpaper instead.'**
   String get wallResubmitLimit;
+
+  /// Which resubmission of a rejected wallpaper this is.
+  ///
+  /// In en, this message translates to:
+  /// **'Attempt {attempt} of {total}'**
+  String wallResubmitAttempt(int attempt, int total);
+
+  /// Title when a rejected wallpaper cannot be resubmitted again.
+  ///
+  /// In en, this message translates to:
+  /// **'No attempts left'**
+  String get wallResubmitNoneLeft;
+
+  /// Button that opens the upload sheet after the last resubmission.
+  ///
+  /// In en, this message translates to:
+  /// **'Upload a new wallpaper'**
+  String get wallResubmitUploadNew;
 
   /// No description provided for @wallResubmitUnsupported.
   ///
@@ -20185,6 +20323,12 @@ abstract class AppLocalizations {
   /// **'Other'**
   String get reportTopicOther;
 
+  /// Hint under the report topic chips until one is picked. Send stays off until then.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick what went wrong to send your report.'**
+  String get reportPickTopic;
+
   /// Hint text of the note field in the report sheet.
   ///
   /// In en, this message translates to:
@@ -20232,6 +20376,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Include device info & recent logs'**
   String get reportIncludeDiagnostics;
+
+  /// Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports go to Sentry, the service Prism uses to track errors.'**
+  String get reportDestination;
 
   /// Button to expand the list of included diagnostics.
   ///
@@ -20310,6 +20460,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hiding AI wallpapers never hides your own uploads or favourites.'**
   String get accountShowAiWallpapersFootnote;
+
+  /// Footnote under the content switches in Settings. The switches do not follow the account to another device.
+  ///
+  /// In en, this message translates to:
+  /// **'These choices are saved on this device only.'**
+  String get accountContentDeviceOnly;
 
   /// Chip in the Tune your feed sheet that hides AI-generated walls. Same setting as the Settings switch.
   ///
@@ -20404,7 +20560,7 @@ abstract class AppLocalizations {
   /// No description provided for @challengeRules.
   ///
   /// In en, this message translates to:
-  /// **'Up to 3 entries, each reviewed before appearing.'**
+  /// **'Up to 3 entries, each reviewed before appearing. Rejected or withdrawn entries still count.'**
   String get challengeRules;
 
   /// No description provided for @challengeVotingRules.
@@ -20623,6 +20779,30 @@ abstract class AppLocalizations {
   /// **'Daily streak available'**
   String get dailyMomentStreakLeft;
 
+  /// Shown when the day's rewards are done. time is a short duration, like 4h 30m.
+  ///
+  /// In en, this message translates to:
+  /// **'Next daily chest in {time}'**
+  String dailyMomentNextChest(String time);
+
+  /// Shown when the day's rewards are done. time is a short duration, like 4h 30m.
+  ///
+  /// In en, this message translates to:
+  /// **'Next Wall of the Day in {time}'**
+  String dailyMomentNextWotd(String time);
+
+  /// Shown when the day's rewards are done. Wallpapers added since the user last left Prism.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{{count} new walls since your last visit} one{1 new wall since your last visit} other{{count} new walls since your last visit}}'**
+  String dailyMomentNewWalls(int count);
+
+  /// Button under the new walls count. Opens the Latest tab on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'See new walls'**
+  String get dailyMomentSeeNewWalls;
+
   /// No description provided for @challengeShare.
   ///
   /// In en, this message translates to:
@@ -20664,6 +20844,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You have entered 3 wallpapers in this challenge.'**
   String get challengeLimit;
+
+  /// How many of the allowed challenge entries this user has used.
+  ///
+  /// In en, this message translates to:
+  /// **'You have used {used} of {total} entries.'**
+  String challengePlacesUsed(int used, int total);
 
   /// No description provided for @challengeRetry.
   ///
@@ -21571,6 +21757,12 @@ abstract class AppLocalizations {
   /// **'You can send tips 7 days after you join Prism.'**
   String get tipSenderTooNew;
 
+  /// Line above the disabled Tip button on a new account. The date has a time.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send tips 7 days after you join Prism. For you, that is {date}.'**
+  String tipOpensOn(String date);
+
   /// Toast for guest or unverified accounts
   ///
   /// In en, this message translates to:
@@ -21916,7 +22108,7 @@ abstract class AppLocalizations {
   /// No description provided for @promoErrorRateLimited.
   ///
   /// In en, this message translates to:
-  /// **'Too many tries. Wait an hour, then try again.'**
+  /// **'Too many tries from this account or network. Your code may still work. Wait an hour, then try again.'**
   String get promoErrorRateLimited;
 
   /// No description provided for @promoErrorBusy.
@@ -25026,6 +25218,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved to your device'**
   String get photoWallSaved;
+
+  /// Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later.
+  ///
+  /// In en, this message translates to:
+  /// **'Without Pro, this wallpaper gets a Prism watermark.'**
+  String get photoWallWillWatermark;
+
+  /// Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.'**
+  String get photoWallWatermarked;
 
   /// Result button that returns to the picker.
   ///

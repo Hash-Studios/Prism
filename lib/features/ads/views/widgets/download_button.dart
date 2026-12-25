@@ -1005,7 +1005,8 @@ class _DownloadButtonState extends State<DownloadButton> {
             : (_) async {
                 if (!_ownerStillMatches(_tap)) throw StateError('Download account changed');
                 final balance = CoinsService.instance.balanceNotifier.value;
-                if (setDesktop != null && balance < (serverRequiredCoins ?? 0)) {
+                final int required = serverRequiredCoins ?? 0;
+                if (setDesktop != null && required > 0 && balance < required) {
                   serverBalance = balance;
                   return CoinMutationResult(
                     success: false,

@@ -85,7 +85,7 @@ class CoinGatePrompt {
   final bool noFill;
 
   /// Coins the user still lacks. Zero when the balance covers the cost.
-  int get missing => (cost - balance).clamp(0, cost);
+  int get missing => canSpend ? 0 : cost - balance;
 
   /// Whether the prompt may offer a rewarded ad: consent is given, the daily limit is not reached and the last request
   /// did not just find no ad.

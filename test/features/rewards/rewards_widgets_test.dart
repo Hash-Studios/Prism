@@ -635,6 +635,119 @@ void main() {
     });
   }
 
+  testWidgets('the balance card leads with the next wallpaper, and drops it for free saves, Pro and a debt', (
+    tester,
+  ) async {
+    final AppLocalizationsEn l10n = AppLocalizationsEn();
+    addTearDown(EconomyConfig.resetForTest);
+    svc.balanceNotifier.value = 3;
+    await _pump(tester, kLightTheme, const BalanceCard());
+    expect(
+      find.text(l10n.economyGoalFreeSaves(CoinPolicy.graceDownloads, CoinPolicy.wallpaperDownload)),
+      findsOneWidget,
+    );
+    expect(find.textContaining('more coins'), findsNothing);
+    expect(find.text('What you can do with them'), findsNothing);
+    expect(find.text('See Pro'), findsNothing);
+
+    EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
+      'award': <String, dynamic>{'graceDownloads': 0},
+      'spend': <String, dynamic>{'wallpaperDownload': 12},
+    });
+    await tester.pump();
+    expect(
+      find.text('9 more coins to your next wallpaper'),
+      findsOneWidget,
+      reason: 'the server price, not a constant',
+    );
+    expect(tester.widget<WavyLinearProgressIndicator>(find.byType(WavyLinearProgressIndicator)).value, 3 / 12);
+
+    svc.balanceNotifier.value = 25;
+    await tester.pump();
+    expect(find.text('Enough for 2 wallpapers'), findsOneWidget);
+
+    svc.balanceNotifier.value = -20;
+    await tester.pump();
+    expect(find.text('-20'), findsOneWidget);
+    expect(find.text(l10n.economyRefundDebt(20)), findsOneWidget);
+    expect(find.byType(WavyLinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('the balance card updates when private economy loads with the same balance', (tester) async {
+    final CoinsTestBackend backend = CoinsTestBackend();
+    await backend.install();
+    final CoinsTestFirestore firestore = CoinsTestFirestore()
+      ..userData = <String, dynamic>{'coins': 3}
+      ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{
+        'rev': 1,
+        'graceDownloadsUsed': CoinPolicy.graceDownloads,
+      };
+    getIt.registerSingleton<FirestoreClient>(firestore);
+    app_state.prismUser.coins = 3;
+    svc.balanceNotifier.value = 3;
+
+    await _pump(tester, kLightTheme, const BalanceCard());
+    expect(
+      find.text(AppLocalizationsEn().economyGoalFreeSaves(CoinPolicy.graceDownloads, CoinPolicy.wallpaperDownload)),
+      findsOneWidget,
+    );
+
+    await svc.refreshBalance();
+    await tester.pump();
+    expect(find.text('7 more coins to your next wallpaper'), findsOneWidget);
+  });
+
+  testWidgets('Earn coins from FreezeCard inside More scrolls up to the earn section', (tester) async {
+    DailyMomentConfig.enabledOverride = true;
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'rewards-more-scroll-up'
+      ..loggedIn = true;
+    svc.balanceNotifier.value = 20;
+    final _MockShopBloc shop = _MockShopBloc();
+    whenListen(shop, const Stream<StreakShopState>.empty(), initialState: const StreakShopState());
+    getIt.registerFactory<StreakShopBloc>(() => shop);
+    final _MockBadgesBloc badges = _MockBadgesBloc();
+    whenListen(badges, const Stream<BadgesState>.empty(), initialState: const BadgesState());
+    getIt.registerFactory<BadgesBloc>(() => badges);
+    _registerEconomyBlocs();
+    getIt.registerSingleton<FirestoreClient>(CoinsTestFirestore());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: kLightTheme,
+        builder: favouriteTestBuilder,
+        home: const RewardsPage(showBack: false),
+      ),
+    );
+    await tester.pump();
+
+    final Finder scrollable = find.byType(Scrollable).first;
+    final Finder more = find.byKey(const ValueKey<String>('rewards-more'));
+    await tester.scrollUntilVisible(more, 200, scrollable: scrollable);
+    await tester.tap(more);
+    await tester.pump();
+
+    final Finder getOne = find.textContaining('Get one');
+    await tester.scrollUntilVisible(getOne, 200, scrollable: scrollable);
+    await tester.pump();
+    // Earn coins is now above the viewport and evicted from cache.
+    expect(find.text('Earn coins'), findsNothing);
+
+    await tester.tap(getOne);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Earn coins'));
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Earn coins'), findsOneWidget);
+  });
+
   testWidgets('freeze button sits at the right edge of the card at normal width', (tester) async {
     await _pump(tester, ThemeData.dark(), FreezeCard(onEarnCoins: () {}));
     final double cardRight = tester.getTopRight(find.byType(FreezeCard)).dx;

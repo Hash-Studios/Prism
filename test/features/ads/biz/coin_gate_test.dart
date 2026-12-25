@@ -378,6 +378,11 @@ void main() {
     expect(port.errors, <String>['Unable to credit coins right now.']);
   });
 
+  test('the missing coins include a debt', () {
+    int missing(int balance) => CoinGatePrompt(phase: CoinGatePhase.insufficient, cost: 10, balance: balance).missing;
+    expect(<int>[missing(-20), missing(3), missing(10), missing(40)], <int>[30, 7, 0, 0]);
+  });
+
   test('ad reward that is still short returns to the low-balance prompt with the coins still missing', () async {
     port.balance = 0;
     port.awardAmount = 2;

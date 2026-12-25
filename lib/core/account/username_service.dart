@@ -17,7 +17,12 @@ class UsernameService {
   static UsernameService instance = UsernameService();
   final Future<Object?> Function(Map<String, Object?> data) _request;
 
-  Future<String> claim(String username, {bool initial = false}) async {
+  /// [ownsSession] turns false when another account takes over. The result is then not that account's event.
+  Future<String> claim(String username, {bool initial = false, bool Function()? ownsSession}) async {
+    void track(UsernameClaimResultEvent event) {
+      if (ownsSession?.call() ?? true) unawaited(analytics.track(event));
+    }
+
     try {
       final Object? response = await _request(<String, Object?>{'username': username, if (initial) 'initial': true});
       if (response is! Map) throw StateError('Invalid username response.');
@@ -25,16 +30,14 @@ class UsernameService {
       if (claimed is! String || !RegExp(r'^\w{3,30}$').hasMatch(claimed)) {
         throw StateError('Invalid canonical username.');
       }
-      unawaited(analytics.track(UsernameClaimResultEvent(result: BinaryResultValue.success, initial: initial)));
+      track(UsernameClaimResultEvent(result: BinaryResultValue.success, initial: initial));
       return claimed;
     } catch (error) {
-      unawaited(
-        analytics.track(
-          UsernameClaimResultEvent(
-            result: BinaryResultValue.failure,
-            initial: initial,
-            errorCode: analyticsErrorCode(error),
-          ),
+      track(
+        UsernameClaimResultEvent(
+          result: BinaryResultValue.failure,
+          initial: initial,
+          errorCode: analyticsErrorCode(error),
         ),
       );
       rethrow;

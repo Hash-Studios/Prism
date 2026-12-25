@@ -1022,6 +1022,30 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "This can take a few minutes. Keep Prism open until it finishes.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Keep using Prism",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Your account is still being deleted. Keep Prism open.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Couldn't delete your account. Try again.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Couldn't confirm that your account was deleted. Check your connection and try again.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
+  "accountDeletionDone": "Your account was deleted.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Depth Effect",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -1217,6 +1241,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Gifts open when your account is 7 days old. For you, that is {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Haptic feedback",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -4038,6 +4064,8 @@
   "economyAiPaymentCheckFailed": "Payment check failed. Your coins will be returned.",
   "economyAiPreparingShare": "Preparing share",
   "economyAiPromptBlocked": "That prompt is not allowed.",
+  "economyAiPromptBlockedNoCoins": "That prompt is not allowed. Change it and try again. No coins were used.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Description is too long (max {maximum} characters).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -6452,6 +6480,49 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Yesterday",
+  "economyGoalNextWallpaper": "{count, plural, one{1 more coin to your next wallpaper} other{{count} more coins to your next wallpaper}}",
+  "@economyGoalNextWallpaper": {
+    "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalCanAfford": "{count, plural, one{Enough for 1 wallpaper} other{Enough for {count} wallpapers}}",
+  "@economyGoalCanAfford": {
+    "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalFreeSaves": "{count, plural, one{1 free wallpaper left} other{{count} free wallpapers left}}. After that, each costs {price} coins.",
+  "@economyGoalFreeSaves": {
+    "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "economyRefundDebt": "A refund took back coins you had already spent. Get {count, plural, one{1 more coin} other{{count} more coins}} to be back at zero.",
+  "@economyRefundDebt": {
+    "description": "Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyMoreRewards": "Streak, rank, badges and coin history",
+  "@economyMoreRewards": {
+    "description": "Under More on the Rewards page: what the closed section holds."
+  },
   "economyYouHaveCoins": "You have {count} coins",
   "@economyYouHaveCoins": {
     "placeholders": {
@@ -9732,6 +9803,40 @@
   "@wallpaperUploadContinueDraft": {
     "description": "Subtitle for resuming a saved wallpaper upload."
   },
+  "wallpaperUploadResumeBatch": "Resume your batch",
+  "@wallpaperUploadResumeBatch": {
+    "description": "Create sheet row that reopens a batch of photos picked together."
+  },
+  "wallpaperUploadBatchWaiting": "{count, plural, one{{count} photo not sent yet} other{{count} photos not sent yet}}",
+  "@wallpaperUploadBatchWaiting": {
+    "description": "How many photos of a saved batch were not submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchKept": "{count, plural, one{The next photo stays saved. Resume it from Create.} other{The next {count} photos stay saved. Resume them from Create.}}",
+  "@wallpaperUploadBatchKept": {
+    "description": "Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchLost": "{count, plural, one{{count} waiting photo is not saved. If you leave, you have to pick it again.} other{{count} waiting photos are not saved. If you leave, you have to pick them again.}}",
+  "@wallpaperUploadBatchLost": {
+    "description": "Exit warning: the waiting photos of the batch could not be saved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "wallpaperUploadContrast": "Contrast",
   "@wallpaperUploadContrast": {
     "description": "Label for the contrast adjustment slider."
@@ -9885,6 +9990,19 @@
   "wallpaperUploadOriginalContentGuideline": "Only upload original, high-quality wallpapers. Do not upload content from other apps.",
   "@wallpaperUploadOriginalContentGuideline": {
     "description": "Guideline shown before a user submits a wallpaper upload."
+  },
+  "uploadPhotoSizeLimit": "Each photo can be up to {mb} MB.",
+  "@uploadPhotoSizeLimit": {
+    "description": "Largest photo file the upload accepts, shown before the user picks one.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "uploadQuotaResetNote": "Free uploads come back on Monday. Prism Pro has no weekly limit.",
+  "@uploadQuotaResetNote": {
+    "description": "Shown when no free uploads are left this week."
   },
   "wallpaperUploadPrepareCheckActive": "Preparing your image and a smaller preview",
   "@wallpaperUploadPrepareCheckActive": {
@@ -12049,11 +12167,37 @@
   "wallUploadWithdraw": "Withdraw upload",
   "wallUploadWithdrawTitle": "Withdraw this upload?",
   "wallUploadWithdrawBody": "This removes the upload from review and deletes its uploaded files.",
+  "wallUploadWithdrawSlotBack": "You get this weekly upload back.",
+  "@wallUploadWithdrawSlotBack": {
+    "description": "Added to the withdraw question when the weekly free upload is returned."
+  },
   "wallUploadWithdrawn": "Upload withdrawn",
   "wallUploadDeleteHistory": "Delete from history",
   "wallMetadataInvalid": "Check the text and tags, then try again.",
   "wallUploadOwnerChanged": "Your account changed. Open this upload again.",
-  "wallResubmitLimit": "This wallpaper has reached its three linked resubmissions.",
+  "wallResubmitLimit": "You already sent this wallpaper again 3 times. Upload a new wallpaper instead.",
+  "wallResubmitAttempt": "Attempt {attempt} of {total}",
+  "@wallResubmitAttempt": {
+    "description": "Which resubmission of a rejected wallpaper this is.",
+    "placeholders": {
+      "attempt": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallResubmitNoneLeft": "No attempts left",
+  "@wallResubmitNoneLeft": {
+    "description": "Title when a rejected wallpaper cannot be resubmitted again."
+  },
+  "wallResubmitUploadNew": "Upload a new wallpaper",
+  "@wallResubmitUploadNew": {
+    "description": "Button that opens the upload sheet after the last resubmission."
+  },
   "wallResubmitUnsupported": "Choose the original image again. AI source details cannot be reused.",
   "wallResubmitUnavailable": "Unable to load this rejected upload. Try again.",
   "wallMetadataEditDetails": "Edit details",
@@ -12220,6 +12364,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Pick what went wrong to send your report.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "What happened? What did you expect?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -12251,6 +12399,10 @@
   "reportIncludeDiagnostics": "Include device info & recent logs",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Reports go to Sentry, the service Prism uses to track errors.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Show what's included",
   "@reportShowDiagnostics": {
@@ -12308,6 +12460,10 @@
   "accountShowAiWallpapersFootnote": "Hiding AI wallpapers never hides your own uploads or favourites.",
   "@accountShowAiWallpapersFootnote": {
     "description": "Footnote under the AI-generated wallpapers switch. Says what still shows when the switch is off."
+  },
+  "accountContentDeviceOnly": "These choices are saved on this device only.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
   },
   "wallpaperFeedHideAi": "Hide AI",
   "@wallpaperFeedHideAi": {
@@ -12380,7 +12536,7 @@
     }
   },
   "challengeTitle": "Weekly challenge",
-  "challengeRules": "Up to 3 entries, each reviewed before appearing.",
+  "challengeRules": "Up to 3 entries, each reviewed before appearing. Rejected or withdrawn entries still count.",
   "challengeVotingRules": "Vote for other creators until {date}.",
   "@challengeVotingRules": {
     "placeholders": {
@@ -12516,6 +12672,37 @@
   "@dailyMomentStreakLeft": {
     "description": "Daily moment: StreakLeft."
   },
+  "dailyMomentNextChest": "Next daily chest in {time}",
+  "@dailyMomentNextChest": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNextWotd": "Next Wall of the Day in {time}",
+  "@dailyMomentNextWotd": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNewWalls": "{count, plural, =0{{count} new walls since your last visit} one{1 new wall since your last visit} other{{count} new walls since your last visit}}",
+  "@dailyMomentNewWalls": {
+    "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dailyMomentSeeNewWalls": "See new walls",
+  "@dailyMomentSeeNewWalls": {
+    "description": "Button under the new walls count. Opens the Latest tab on Home."
+  },
   "challengeShare": "Share challenge",
   "challengeRemove": "Remove challenge",
   "challengeContext": "Challenge · {theme}",
@@ -12530,6 +12717,20 @@
   "challengeVoteError": "Your vote could not be saved. Try again.",
   "challengeSignIn": "Sign in to enter or vote.",
   "challengeLimit": "You have entered 3 wallpapers in this challenge.",
+  "challengePlacesUsed": "You have used {used} of {total} entries.",
+  "@challengePlacesUsed": {
+    "description": "How many of the allowed challenge entries this user has used.",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "challengeRetry": "Try again",
   "challengeOwnEntry": "You cannot vote for your own entry.",
   "challengeDailyLimit": "Your daily voting limit is reached.",
@@ -13264,6 +13465,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "You can send tips 7 days after you join Prism. For you, that is {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Sign in with a verified account to send tips.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13575,7 +13778,7 @@
   "promoErrorNewUsersOnly": "This code is for new accounts only.",
   "promoErrorPremiumNotOnIos": "Pro codes don't work on iPhone or iPad. Use an App Store code instead.",
   "promoErrorAlreadyPremium": "You already have Pro, so this code isn't needed.",
-  "promoErrorRateLimited": "Too many tries. Wait an hour, then try again.",
+  "promoErrorRateLimited": "Too many tries from this account or network. Your code may still work. Wait an hour, then try again.",
   "promoErrorBusy": "Lots of people are redeeming right now. Try again in a moment.",
   "promoErrorSignedOut": "Sign in to redeem a code.",
   "promoErrorNetwork": "Can't reach Prism. Check your connection and try again.",
@@ -16106,6 +16309,10 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Saved to your device",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Without Pro, this wallpaper gets a Prism watermark.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "photoWallWatermarked": "This wallpaper has a Prism watermark. Photo wallpapers you make with Pro have none.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Use another photo",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "This photo can't be used. Choose another photo.",

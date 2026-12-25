@@ -625,6 +625,105 @@ void main() {
     expect(calls[1].containsKey('assetId'), isFalse);
   });
 
+  test('a quote keeps a debt that the server reports as 0', () async {
+    addTearDown(() => CoinsService.instance.balanceNotifier.value = 0);
+    int quoted = 0;
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      call: (_) async => {'status': 'quoted', 'requiredCoins': 10, 'currentBalance': quoted},
+    );
+    Future<int> balance() async =>
+        (await service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set)).currentBalance;
+
+    CoinsService.instance.balanceNotifier.value = -20;
+    expect(await balance(), -20);
+    expect((await service.quotePair(['home', 'lock'])).currentBalance, -20);
+    quoted = 4;
+    expect(await balance(), 4, reason: 'coins on the server mean the debt is paid');
+    quoted = 0;
+    CoinsService.instance.balanceNotifier.value = 7;
+    expect(await balance(), 0);
+  });
+
+  test('a free grant keeps a negative balance, a paid grant updates to 0, and insufficient keeps debt', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'alice'
+      ..loggedIn = true
+      ..coins = -20;
+    CoinsService.instance.balanceNotifier.value = -20;
+    addTearDown(() async {
+      CoinsService.instance.balanceNotifier.value = 0;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await getIt.reset();
+    });
+    final grant = {
+      'url': 'https://signed.example/original',
+      'expiresAt': now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+    };
+    int chargedCoins = 0;
+    String status = 'granted';
+    final service = OriginalAccessService(
+      owner: () => 'alice',
+      now: () => now,
+      call: (input) async {
+        if (status == 'insufficient_balance') {
+          return {'status': 'insufficient_balance', 'requiredCoins': 10, 'currentBalance': 0};
+        }
+        return {
+          'status': 'granted',
+          'currentBalance': 0,
+          'chargedCoins': chargedCoins,
+          if (input.containsKey('assets'))
+            'grants': [
+              for (final id in ['home', 'lock']) {'assetId': id, ...grant},
+            ]
+          else
+            ...grant,
+        };
+      },
+    );
+
+    await service.resolve(
+      url: '',
+      wallpaperId: 'wall',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      maxCoins: 0,
+    );
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+    await service.resolvePair(['home', 'lock'], maxCoins: 0);
+    expect(CoinsService.instance.balanceNotifier.value, -20);
+
+    status = 'insufficient_balance';
+    await expectLater(
+      service.resolve(
+        url: '',
+        wallpaperId: 'wall2',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.download,
+        maxCoins: 10,
+      ),
+      throwsA(isA<OriginalAccessInsufficientBalance>().having((e) => e.currentBalance, 'currentBalance', -20)),
+    );
+    await expectLater(
+      service.resolvePair(['home2', 'lock2'], maxCoins: 10),
+      throwsA(isA<OriginalAccessInsufficientBalance>().having((e) => e.currentBalance, 'currentBalance', -20)),
+    );
+
+    status = 'granted';
+    chargedCoins = 10;
+    await service.resolve(
+      url: '',
+      wallpaperId: 'wall3',
+      wallpaperSource: WallpaperSource.prism,
+      action: OriginalAccessAction.download,
+      maxCoins: 10,
+    );
+    expect(CoinsService.instance.balanceNotifier.value, 0);
+  });
+
   test('a Prism Place wall needs no grant, and only the placewall: id prefix counts', () {
     const String url = 'https://img.prismwalls.com/place/2027-W01/wall.png';
     expect(OriginalAccessService.requiresGrant(url, 'placewall:2027-W01', WallpaperSource.prism), isFalse);

@@ -27,6 +27,7 @@ import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
+import 'package:Prism/features/favourite_walls/views/export_favourites.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
@@ -37,7 +38,10 @@ import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.da
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/main.dart' as app_main;
+import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +58,7 @@ import '../../support/in_memory_local_store.dart';
 import '../../support/test_firebase_auth.dart';
 import '../../support/wait_for_real_io.dart';
 import '../creator_directory/creator_directory_test_support.dart';
+import '../favourite_walls/support/fav_fixtures.dart';
 
 class _MockCacheMaintenanceService extends Mock implements CacheMaintenanceService {}
 
@@ -691,7 +696,13 @@ void main() {
     );
 
     expect(switchOf(tester, 'Show AI-generated wallpapers').value, isTrue);
-    expect(find.text('Hiding AI wallpapers never hides your own uploads or favourites.'), findsOneWidget);
+    expect(
+      find.text(
+        'Hiding AI wallpapers never hides your own uploads or favourites.\n'
+        'These choices are saved on this device only.',
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Show AI-generated wallpapers'));
     await tester.pump();
@@ -827,8 +838,250 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(messages, <String>['Something went wrong. Try again.']);
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
       expect(find.text('Deleting your account'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    Future<Completer<void>> startSlowDeletion(WidgetTester tester, {List<String>? calls}) async {
+      final server = Completer<void>();
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () async {},
+        deleteOnServer: () {
+          calls?.add('server');
+          return server.future;
+        },
+        signOut: () async {
+          signInAs(loggedIn: false);
+          return true;
+        },
+        clearLocalData: (_) async {},
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      return server;
+    }
+
+    Future<void> leaveSheet(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(PrismButton, 'Keep using Prism'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    Future<void> pushPage(WidgetTester tester) async {
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator).first)
+            .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Another page')))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    for (final (String code, bool confirmed) in <(String, bool)>[
+      ('unavailable', false),
+      ('deadline-exceeded', false),
+      ('unknown', false),
+      ('internal', true),
+      ('failed-precondition', true),
+    ]) {
+      testWidgets('a deletion that ends with $code ${confirmed ? 'failed' : 'could not be confirmed'}', (tester) async {
+        final server = await startSlowDeletion(tester);
+
+        server.completeError(FirebaseFunctionsException(code: code, message: code));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, <String>[
+          if (confirmed)
+            "Couldn't delete your account. Try again."
+          else
+            "Couldn't confirm that your account was deleted. Check your connection and try again.",
+        ]);
+        expect(find.text('Deleting your account'), findsNothing);
+      });
+    }
+
+    testWidgets('a lost connection during the Google or Apple check is a failure, not an unknown result', (
+      tester,
+    ) async {
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () async => throw FirebaseAuthException(code: 'network-request-failed'),
+        deleteOnServer: () async => fail('the server must not be called'),
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the progress sheet says how long it takes and can be left after 20 seconds', (tester) async {
+      final server = await startSlowDeletion(tester);
+
+      expect(find.text('This can take a few minutes. Keep Prism open until it finishes.'), findsOneWidget);
+      expect(find.text('Keep using Prism'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Deleting your account'), findsOneWidget);
+
+      await leaveSheet(tester);
+
+      expect(find.text('Deleting your account'), findsNothing);
+      expect(messages, isEmpty);
+      server.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a deletion that fails after the sheet was left says so and closes no other page', (tester) async {
+      final server = await startSlowDeletion(tester);
+      await leaveSheet(tester);
+      await pushPage(tester);
+
+      server.completeError(StateError('server down'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+      expect(find.text('Another page'), findsOneWidget);
+    });
+
+    testWidgets('a deletion that finishes after the sheet was left says so and restarts the app', (tester) async {
+      final server = await startSlowDeletion(tester);
+      await leaveSheet(tester);
+
+      server.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>['Your account was deleted.']);
+      expect(find.text('Sign in to Prism'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the deleted message waits for the restarted app and shows as an in-app toast', (tester) async {
+      final original = toasts.overlayResolver;
+      addTearDown(() => toasts.overlayResolver = original);
+      final server = await startSlowDeletion(tester);
+      await leaveSheet(tester);
+      var routerReady = false;
+      toasts.overlayResolver = () => routerReady ? tester.state<OverlayState>(find.byType(Overlay).first) : null;
+
+      server.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(messages, isEmpty);
+      routerReady = true;
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Your account was deleted.'), findsOneWidget);
+      expect(messages, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a deletion that finishes after another account signed in says so and keeps the page', (tester) async {
+      final server = await startSlowDeletion(tester);
+      await leaveSheet(tester);
+      await pushPage(tester);
+      when(() => sessionRepository.currentUser).thenReturn(testUser()..id = 'user-2');
+      TestFirebaseAuth.instance.uid = 'user-2';
+
+      server.complete();
+      await tester.idle();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>['Your account was deleted.']);
+      expect(find.text('Another page'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a page on top of the progress sheet stays when the deletion fails', (tester) async {
+      final server = await startSlowDeletion(tester);
+      await pushPage(tester);
+
+      server.completeError(StateError('server down'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Another page'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Deleting your account'), findsNothing);
+      expect(find.text('Appearance'), findsOneWidget);
+    });
+
+    testWidgets('a Google or Apple prompt closed after the sheet was left reports that nothing was deleted', (
+      tester,
+    ) async {
+      final prompt = Completer<void>();
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () => prompt.future,
+        deleteOnServer: () async {},
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await leaveSheet(tester);
+
+      prompt.completeError(const GoogleSignInException(code: GoogleSignInExceptionCode.canceled));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+    });
+
+    testWidgets('a session that changes during the prompt reports that nothing was deleted', (tester) async {
+      final calls = <String>[];
+      DeleteAccountService.instance = DeleteAccountService(
+        reauthenticate: () async => TestFirebaseAuth.instance.uid = null,
+        deleteOnServer: () async => calls.add('server'),
+      );
+      await pumpSettings(tester);
+      await openDeleteDialog(tester);
+      await tester.tap(find.widgetWithText(PrismButton, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(calls, isEmpty);
+      expect(messages, <String>["Couldn't delete your account. Try again."]);
+      expect(find.text('Deleting your account'), findsNothing);
+    });
+
+    testWidgets('Delete account during a deletion says it is running and starts no second one', (tester) async {
+      final calls = <String>[];
+      final server = await startSlowDeletion(tester, calls: calls);
+      await leaveSheet(tester);
+
+      await tester.tap(find.widgetWithText(PrismRow, 'Delete account'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(messages, <String>['Your account is still being deleted. Keep Prism open.']);
+      expect(find.text('Delete your account?'), findsNothing);
+      expect(calls, <String>['server']);
+      server.complete();
+      await tester.pump();
       await tester.pump(const Duration(seconds: 1));
     });
 
@@ -1026,6 +1279,148 @@ void main() {
   });
 
   group('privacy and data', () {
+    for (final switched in <bool>[false, true]) {
+      testWidgets('a failed export ${switched ? 'is silent after the account changed' : 'says so'}', (tester) async {
+        const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+        final path = Completer<String>();
+        messenger.setMockMethodCallHandler(pathChannel, (call) => path.future);
+        addTearDown(() => messenger.setMockMethodCallHandler(pathChannel, null));
+        late BuildContext context;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (builderContext) {
+                context = builderContext;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        );
+
+        final Future<void> export = exportFavourites(context, [prismFav('a')]);
+        if (switched) when(() => sessionRepository.currentUser).thenReturn(testUser()..id = 'user-2');
+        path.completeError(PlatformException(code: 'disk-full'));
+        await tester.pump();
+        await export;
+
+        expect(messages, <String>[if (!switched) "Couldn't export favourites. Try again."]);
+        await tester.pump(const Duration(seconds: 1));
+      });
+    }
+
+    for (final (empty, guest) in <(bool, bool)>[(false, false), (true, false), (false, true)]) {
+      testWidgets('Export favourites ${empty ? 'says when there are none' : 'shares the file from Settings'}'
+          '${guest ? ' for a guest without a sign-in' : ''}', (tester) async {
+        final String userId = guest ? '' : 'user-1';
+        when(() => sessionRepository.currentUser).thenReturn(testUser(loggedIn: !guest)..id = userId);
+        const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+        const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+        final dir = Directory.systemTemp.createTempSync('settings_export_test');
+        final shared = <MethodCall>[];
+        messenger.setMockMethodCallHandler(shareChannel, (call) async {
+          shared.add(call);
+          return 'shared';
+        });
+        messenger.setMockMethodCallHandler(pathChannel, (call) async => dir.path);
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(shareChannel, null);
+          messenger.setMockMethodCallHandler(pathChannel, null);
+          dir.deleteSync(recursive: true);
+        });
+        final bloc = _MockFavouriteWallsBloc();
+        when(() => bloc.state).thenReturn(
+          FavouriteWallsState.initial().copyWith(
+            status: LoadStatus.success,
+            userId: userId,
+            items: empty ? const [] : [prismFav('a'), pexelsFav('b')],
+          ),
+        );
+        useTallSurface(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BlocProvider<FavouriteWallsBloc>.value(value: bloc, child: const SettingsScreen()),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Export favourites'));
+        if (empty) {
+          await tester.tap(find.text('Export favourites'));
+          await tester.pump();
+          await tester.pump();
+          expect(messages, <String>['No favourites to export yet.']);
+          expect(shared, isEmpty);
+          await tester.pump(const Duration(seconds: 1));
+          return;
+        }
+        await tester.tap(find.text('Export favourites'));
+        for (var i = 0; i < 100 && shared.isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump();
+        }
+        expect(find.text('Continue with Google'), findsNothing);
+        expect(
+          ((shared.single.arguments as Map)['paths'] as List).single,
+          allOf(startsWith(dir.path), endsWith('.json')),
+        );
+        expect(messages, isEmpty);
+        await tester.pump();
+      });
+    }
+
+    group('an export while favourites load', () {
+      late StreamController<FavouriteWallsState> states;
+      final loading = FavouriteWallsState.initial().copyWith(status: LoadStatus.loading, userId: 'user-1');
+
+      Future<void> pumpAndExport(WidgetTester tester, {int taps = 1}) async {
+        states = StreamController<FavouriteWallsState>.broadcast();
+        addTearDown(states.close);
+        final bloc = _MockFavouriteWallsBloc();
+        whenListen(bloc, states.stream, initialState: loading);
+        useTallSurface(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BlocProvider<FavouriteWallsBloc>.value(value: bloc, child: const SettingsScreen()),
+          ),
+        );
+        await tester.pump();
+        await tester.ensureVisible(find.text('Export favourites'));
+        for (var i = 0; i < taps; i++) {
+          await tester.tap(find.text('Export favourites'));
+        }
+        await tester.pump();
+      }
+
+      testWidgets('waits for the list and reports a failed load once after a double tap', (tester) async {
+        await pumpAndExport(tester, taps: 2);
+        expect(messages, isEmpty);
+
+        states.add(loading.copyWith(status: LoadStatus.failure));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, <String>["Couldn't export favourites. Try again."]);
+      });
+
+      testWidgets('stops without a sign-in prompt when the user signs out', (tester) async {
+        await pumpAndExport(tester);
+
+        when(() => sessionRepository.currentUser).thenReturn(testUser(loggedIn: false)..id = '');
+        states.add(loading.copyWith(status: LoadStatus.success, items: [prismFav('a')]));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(messages, isEmpty);
+        expect(find.text('Continue with Google'), findsNothing);
+      });
+    });
+
     testWidgets('lists the policy, terms, learned taste and delete account', (tester) async {
       await pumpSettings(tester);
 
@@ -1608,6 +2003,18 @@ void main() {
       expect(find.text('Restore purchases'), findsOneWidget);
       expect(find.text('Log out'), findsOneWidget);
       expect(find.text('Delete account'), findsOneWidget);
+    });
+
+    testWidgets('Log out and Delete account end the Account group near the top', (tester) async {
+      await pumpSettings(tester);
+
+      final Finder account = find.ancestor(of: find.text('Review status'), matching: find.byType(PrismGroup));
+      expect(find.descendant(of: account, matching: find.text('Log out')), findsOneWidget);
+      expect(find.descendant(of: account, matching: find.text('Delete account')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Delete account')).dy,
+        lessThan(tester.getTopLeft(find.text('Appearance')).dy),
+      );
     });
 
     testWidgets('a guest sees a sign-in card and no account actions', (tester) async {

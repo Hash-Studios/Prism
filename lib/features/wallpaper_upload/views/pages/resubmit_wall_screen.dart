@@ -7,10 +7,12 @@ import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
 import 'package:Prism/features/wallpaper_upload/biz/resubmission_cubit.dart';
 import 'package:Prism/features/wallpaper_upload/biz/resubmission_seed.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
 import 'package:Prism/features/wallpaper_upload/data/resubmission_repository.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/rejection_feedback.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/submission_metadata_form.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -41,13 +43,23 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
   SubmissionMetadata? metadata;
   bool picking = false;
   bool _trackedLoadResult = false;
+  int? _used;
 
   @override
   void initState() {
     super.initState();
     unawaited(analytics.track(ResubmitWallActionEvent(action: 'opened', wallDocId: widget.rejectedDocId)));
     if (widget.cubit == null) cubit.load(widget.rejectedDocId);
+    unawaited(_loadAttempts());
   }
+
+  Future<void> _loadAttempts() async {
+    final UploadLimits? limits = await UploadLimits.load(rejectedDocId: widget.rejectedDocId);
+    if (mounted && limits != null) setState(() => _used = limits.resubmissionsUsed);
+  }
+
+  void _uploadNew() =>
+      showPrismSheet<void>(context, routeName: 'upload_bottom_panel', builder: (_) => const UploadBottomPanel());
 
   @override
   void dispose() {
@@ -76,13 +88,13 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
     }
   }
 
-  void _continue(ResubmissionPreparation preparation) {
+  Future<void> _continue(ResubmissionPreparation preparation) async {
     if (app_state.prismUser.id != cubit.uid || preparation.original == null) return;
     if (formKey.currentState?.flush() == false) return;
     FocusScope.of(context).unfocus();
     final seed = preparation.seed;
     unawaited(analytics.track(ResubmitWallActionEvent(action: 'continued', wallDocId: seed.rejectedDocId)));
-    context.router.push(
+    await context.router.push(
       UploadWallRoute(
         image: preparation.original!,
         resubmission: ResubmissionSeed(
@@ -92,6 +104,7 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
         ),
       ),
     );
+    if (mounted) unawaited(_loadAttempts());
   }
 
   @override
@@ -116,6 +129,18 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
           );
         }
       }
+      if (_used case final int used when used >= maxResubmissions) {
+        return PrismPage(
+          title: context.l10n.wallResubmitTitle,
+          body: GlintState(
+            kind: GlintStateKind.empty,
+            title: context.l10n.wallResubmitNoneLeft,
+            body: context.l10n.wallResubmitLimit,
+            actionLabel: context.l10n.wallResubmitUploadNew,
+            onAction: _uploadNew,
+          ),
+        );
+      }
       return PrismPage(
         title: context.l10n.wallResubmitTitle,
         bottomBar: preparation?.original == null
@@ -132,6 +157,7 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
                   _trackedLoadResult = false;
                   unawaited(analytics.track(ResubmitWallActionEvent(action: 'retry', wallDocId: widget.rejectedDocId)));
                   cubit.load(widget.rejectedDocId);
+                  unawaited(_loadAttempts());
                 },
               )
             : SingleChildScrollView(
@@ -139,6 +165,13 @@ class _ResubmitWallScreenState extends State<ResubmitWallScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    if (_used case final int used) ...<Widget>[
+                      Text(
+                        context.l10n.wallResubmitAttempt(used + 1, maxResubmissions),
+                        style: PrismTextStyles.rowTitle(context),
+                      ),
+                      const SizedBox(height: PrismSpace.sm),
+                    ],
                     RejectionFeedback(reason: preparation.seed.previousReason),
                     const SizedBox(height: PrismSpace.md),
                     Text(

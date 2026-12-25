@@ -37,6 +37,7 @@ import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/data/upload/wallpaper/wallfirestore.dart' as wallstore;
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
+import 'package:Prism/features/ai_wallpaper/domain/ai_prompt_rules.dart';
 import 'package:Prism/features/ai_wallpaper/domain/ai_rollout.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_duo_composition.dart';
@@ -590,6 +591,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     return online;
   }
 
+  /// Says no before any coins move when the worker would refuse one of [texts].
+  bool _refuseBlockedPrompt(List<String> texts, {required bool isDuo}) {
+    if (!texts.any((String text) => isAiPromptBlocked(text, isDuo: isDuo))) return false;
+    unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'unsafe_prompt')));
+    toasts.error(context.l10n.economyAiPromptBlockedNoCoins);
+    return true;
+  }
+
   Future<void> _generate() async {
     if (!_canStartGeneration()) return;
 
@@ -618,6 +627,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       toasts.error(context.l10n.economyAiPromptTooLong(_maxPromptChars));
       return;
     }
+    if (_refuseBlockedPrompt(<String>[prompt, ?duo?.revealedPrompt], isDuo: duo != null)) return;
     final AiStylePreset style = _selectedStyle;
     final AiQualityTier qualityTier = _selectedQualityTier;
     final String targetSize = duo != null
@@ -674,6 +684,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       toasts.error(context.l10n.economyAiVariationUnavailable);
       return;
     }
+    if (_refuseBlockedPrompt(<String>[prompt], isDuo: latest.isDuoReveal)) return;
     final AiStylePreset style = _selectedStyle;
     final AiQualityTier qualityTier = latest.qualityTier;
     await _runGeneration(

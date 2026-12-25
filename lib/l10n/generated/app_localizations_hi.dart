@@ -857,6 +857,25 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountDeletingYourAccount => 'आपका खाता हटाया जा रहा है';
 
   @override
+  String get accountDeletingKeepOpen => 'इसमें कुछ मिनट लग सकते हैं। पूरा होने तक Prism खुला रखें।';
+
+  @override
+  String get accountDeletingKeepUsing => 'Prism का इस्तेमाल जारी रखें';
+
+  @override
+  String get accountDeletionRunning => 'आपका खाता अभी हटाया जा रहा है। Prism खुला रखें।';
+
+  @override
+  String get accountDeletionFailed => 'आपका खाता नहीं हटाया जा सका। फिर कोशिश करें।';
+
+  @override
+  String get accountDeletionUnconfirmed =>
+      'यह पुष्टि नहीं हो सकी कि आपका खाता हटा दिया गया है। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
+
+  @override
+  String get accountDeletionDone => 'आपका खाता हटा दिया गया।';
+
+  @override
   String get accountDepthEffect => 'डेप्थ इफ़ेक्ट';
 
   @override
@@ -1008,6 +1027,11 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get accountGiftsOpenAfterSevenDays => 'खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं।';
+
+  @override
+  String accountGiftsOpenOn(String date) {
+    return 'खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं। आपके लिए यह समय है: $date।';
+  }
 
   @override
   String get accountHapticFeedback => 'हैप्टिक फ़ीडबैक';
@@ -4604,6 +4628,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAiPromptBlocked => 'यह विवरण स्वीकार्य नहीं है।';
 
   @override
+  String get economyAiPromptBlockedNoCoins =>
+      'यह विवरण स्वीकार्य नहीं है। इसे बदलकर फिर कोशिश करें। कोई कॉइन खर्च नहीं हुआ।';
+
+  @override
   String economyAiPromptTooLong(int maximum) {
     final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String maximumString = maximumNumberFormat.format(maximum);
@@ -7419,6 +7447,48 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyYesterday => 'कल';
+
+  @override
+  String economyGoalNextWallpaper(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
+      one: 'अगले वॉलपेपर के लिए $count और कॉइन चाहिए',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalCanAfford(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count वॉलपेपर के लिए काफ़ी',
+      one: '$count वॉलपेपर के लिए काफ़ी',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String economyGoalFreeSaves(int count, int price) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count मुफ़्त वॉलपेपर बाकी',
+      one: '$count मुफ़्त वॉलपेपर बाकी',
+    );
+    return '$_temp0। उसके बाद हर वॉलपेपर $price कॉइन का है।';
+  }
+
+  @override
+  String economyRefundDebt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count और कॉइन', one: '$count और कॉइन');
+    return 'रिफ़ंड ने वे कॉइन वापस ले लिए जो आप खर्च कर चुके थे। शून्य पर लौटने के लिए $_temp0 पाएँ।';
+  }
+
+  @override
+  String get economyMoreRewards => 'स्ट्रीक, रैंक, बैज और कॉइन हिस्ट्री';
 
   @override
   String economyYouHaveCoins(int count) {
@@ -10256,6 +10326,51 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperUploadContinueDraft => 'सेव किए गए वॉलपेपर का संपादन जारी रखें';
 
   @override
+  String get wallpaperUploadResumeBatch => 'अपना बैच फिर शुरू करें';
+
+  @override
+  String wallpaperUploadBatchWaiting(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString फ़ोटो अभी नहीं भेजी गईं',
+      one: '$countString फ़ोटो अभी नहीं भेजी गई',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchKept(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'अगली $countString फ़ोटो सेव रहेंगी। उन्हें “बनाएं” से फिर शुरू करें।',
+      one: 'अगली फ़ोटो सेव रहेगी। उसे “बनाएं” से फिर शुरू करें।',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wallpaperUploadBatchLost(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString बाकी फ़ोटो सेव नहीं हैं। बाहर निकलने पर उन्हें फिर से चुनना होगा।',
+      one: '$countString बाकी फ़ोटो सेव नहीं है। बाहर निकलने पर उसे फिर से चुनना होगा।',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get wallpaperUploadContrast => 'कंट्रास्ट';
 
   @override
@@ -10373,6 +10488,14 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get wallpaperUploadOriginalContentGuideline =>
       'केवल अपने बनाए हुए, उच्च गुणवत्ता वाले वॉलपेपर अपलोड करें। दूसरे ऐप्स की सामग्री अपलोड न करें।';
+
+  @override
+  String uploadPhotoSizeLimit(int mb) {
+    return 'हर फ़ोटो ज़्यादा से ज़्यादा $mb MB की हो सकती है।';
+  }
+
+  @override
+  String get uploadQuotaResetNote => 'मुफ़्त अपलोड सोमवार को फिर मिलेंगे। Prism Pro में कोई साप्ताहिक सीमा नहीं है।';
 
   @override
   String get wallpaperUploadPrepareCheckActive => 'आपकी तस्वीर और उसका छोटा प्रीव्यू तैयार हो रहा है';
@@ -12538,6 +12661,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallUploadWithdrawBody => 'इससे अपलोड समीक्षा से हट जाएगा और उसकी अपलोड की गई फ़ाइलें मिट जाएंगी।';
 
   @override
+  String get wallUploadWithdrawSlotBack => 'यह साप्ताहिक अपलोड आपको वापस मिल जाएगा।';
+
+  @override
   String get wallUploadWithdrawn => 'अपलोड वापस लिया गया';
 
   @override
@@ -12550,7 +12676,23 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallUploadOwnerChanged => 'आपका खाता बदल गया है। यह अपलोड फिर से खोलें।';
 
   @override
-  String get wallResubmitLimit => 'इस वॉलपेपर के लिए तीन जुड़े हुए पुनः सबमिशन पूरे हो गए हैं।';
+  String get wallResubmitLimit => 'आप यह वॉलपेपर पहले ही 3 बार फिर से भेज चुके हैं। इसकी जगह नया वॉलपेपर अपलोड करें।';
+
+  @override
+  String wallResubmitAttempt(int attempt, int total) {
+    final intl.NumberFormat attemptNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String attemptString = attemptNumberFormat.format(attempt);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$totalString में से कोशिश $attemptString';
+  }
+
+  @override
+  String get wallResubmitNoneLeft => 'कोई कोशिश बाकी नहीं';
+
+  @override
+  String get wallResubmitUploadNew => 'नया वॉलपेपर अपलोड करें';
 
   @override
   String get wallResubmitUnsupported => 'मूल चित्र फिर से चुनें। AI स्रोत की जानकारी दोबारा इस्तेमाल नहीं की जा सकती।';
@@ -12751,6 +12893,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get reportTopicOther => 'अन्य';
 
   @override
+  String get reportPickTopic => 'रिपोर्ट भेजने के लिए चुनें कि क्या गड़बड़ हुई।';
+
+  @override
   String get reportNoteHint => 'क्या हुआ? आपको क्या उम्मीद थी?';
 
   @override
@@ -12773,6 +12918,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get reportIncludeDiagnostics => 'डिवाइस जानकारी और हाल के लॉग शामिल करें';
+
+  @override
+  String get reportDestination =>
+      'रिपोर्ट Sentry को जाती हैं। Prism गड़बड़ियाँ ट्रैक करने के लिए इसी सेवा का इस्तेमाल करता है।';
 
   @override
   String get reportShowDiagnostics => 'क्या शामिल है, दिखाएं';
@@ -12815,6 +12964,9 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get accountShowAiWallpapersFootnote => 'AI वॉलपेपर छिपाने पर भी आपके अपलोड और पसंदीदा कभी नहीं छिपते।';
+
+  @override
+  String get accountContentDeviceOnly => 'ये विकल्प सिर्फ़ इसी डिवाइस पर सेव होते हैं।';
 
   @override
   String get wallpaperFeedHideAi => 'AI छिपाएँ';
@@ -12878,7 +13030,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String get challengeTitle => 'साप्ताहिक चुनौती';
 
   @override
-  String get challengeRules => 'अधिकतम 3 प्रविष्टियाँ, दिखाने से पहले समीक्षा होगी।';
+  String get challengeRules =>
+      'अधिकतम 3 प्रविष्टियाँ, दिखाने से पहले समीक्षा होगी। अस्वीकार की गई या वापस ली गई प्रविष्टियाँ भी गिनी जाती हैं।';
 
   @override
   String challengeVotingRules(String date) {
@@ -13015,6 +13168,31 @@ class AppLocalizationsHi extends AppLocalizations {
   String get dailyMomentStreakLeft => 'रोज़ की स्ट्रीक उपलब्ध है';
 
   @override
+  String dailyMomentNextChest(String time) {
+    return 'अगला रोज़ का संदूक $time में';
+  }
+
+  @override
+  String dailyMomentNextWotd(String time) {
+    return 'दिन का अगला वॉलपेपर $time में';
+  }
+
+  @override
+  String dailyMomentNewWalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'आपकी पिछली विज़िट के बाद $count नए वॉलपेपर',
+      one: 'आपकी पिछली विज़िट के बाद $count नया वॉलपेपर',
+      zero: 'आपकी पिछली विज़िट के बाद $count नए वॉलपेपर',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dailyMomentSeeNewWalls => 'नए वॉलपेपर देखें';
+
+  @override
   String get challengeShare => 'चुनौती साझा करें';
 
   @override
@@ -13036,6 +13214,16 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get challengeLimit => 'आपने इस चुनौती में 3 वॉलपेपर जमा किए हैं।';
+
+  @override
+  String challengePlacesUsed(int used, int total) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'आपने $totalString में से $usedString प्रविष्टियाँ इस्तेमाल की हैं।';
+  }
 
   @override
   String get challengeRetry => 'फिर कोशिश करें';
@@ -13562,6 +13750,11 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tipSenderTooNew => 'Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं।';
 
   @override
+  String tipOpensOn(String date) {
+    return 'Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं। आपके लिए यह समय है: $date।';
+  }
+
+  @override
   String get tipSenderIneligible => 'टिप भेजने के लिए सत्यापित खाते से साइन इन करें।';
 
   @override
@@ -13787,7 +13980,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String get promoErrorAlreadyPremium => 'आपके पास पहले से Pro है, इसलिए यह कोड ज़रूरी नहीं है।';
 
   @override
-  String get promoErrorRateLimited => 'बहुत ज़्यादा कोशिशें हो गईं। एक घंटा रुकें, फिर कोशिश करें।';
+  String get promoErrorRateLimited =>
+      'इस खाते या नेटवर्क से बहुत ज़्यादा कोशिशें हो गईं। आपका कोड अब भी चल सकता है। एक घंटा रुकें, फिर कोशिश करें।';
 
   @override
   String get promoErrorBusy => 'इस समय बहुत लोग कोड रिडीम कर रहे हैं। थोड़ी देर बाद फिर कोशिश करें।';
@@ -15934,6 +16128,13 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get photoWallSaved => 'आपके डिवाइस में सहेजा गया';
+
+  @override
+  String get photoWallWillWatermark => 'Pro के बिना, इस वॉलपेपर पर Prism का वॉटरमार्क होगा।';
+
+  @override
+  String get photoWallWatermarked =>
+      'इस वॉलपेपर पर Prism का वॉटरमार्क है। Pro के साथ बनाए गए फ़ोटो वॉलपेपर पर यह नहीं होता।';
 
   @override
   String get photoWallStartOver => 'कोई और फ़ोटो इस्तेमाल करें';

@@ -53,8 +53,14 @@ class FakeDailyMomentRepository implements DailyMomentRepository {
   Stream<int> watchBalance() => _balances.stream;
   final List<String> calls = <String>[];
   Completer<DailyChestResult>? pendingChest;
+  Completer<void>? pendingRefresh;
+  Completer<void>? pendingBalanceRefresh;
   @override
-  Future<void> refresh() async => calls.add('refresh');
+  Future<void> refresh() async {
+    calls.add('refresh');
+    if (pendingRefresh != null) await pendingRefresh!.future;
+  }
+
   @override
   Future<DailyChestResult> openChest({required int maxCost}) async {
     calls.add('chest:$maxCost');
@@ -75,9 +81,36 @@ class FakeDailyMomentRepository implements DailyMomentRepository {
   }
 
   final Map<String, String> shown = <String, String>{};
+  final List<String> shownAccounts = <String>[];
+  int shownCount = 0;
   String _day(DateTime day) => '${day.year}-${day.month}-${day.day}';
   @override
-  bool shownOn(String accountId, DateTime day) => shown[accountId] == _day(day);
+  bool get canAutoShow => shown[accountId] != _day(clock);
+  final List<String> unfinished = <String>[];
   @override
-  Future<void> markShown(String accountId, DateTime day) async => shown[accountId] = _day(day);
+  Future<void> markUnfinished(String accountId, DateTime day) async => unfinished.add(accountId);
+  @override
+  bool streakAheadOfChest = false;
+  int newWalls = 0;
+  bool failNewWalls = false;
+  @override
+  Future<int> newWallsSinceLastVisit() async {
+    if (failNewWalls) throw StateError('offline');
+    return newWalls;
+  }
+
+  /// The balance the server holds. [refreshBalance] adopts it.
+  int? serverBalance;
+  @override
+  Future<void> refreshBalance() async {
+    if (pendingBalanceRefresh != null) await pendingBalanceRefresh!.future;
+    if (serverBalance case final value?) balance = value;
+  }
+
+  @override
+  Future<void> markShown(String accountId, DateTime day) async {
+    shownCount++;
+    shownAccounts.add(accountId);
+    shown[accountId] = _day(day);
+  }
 }

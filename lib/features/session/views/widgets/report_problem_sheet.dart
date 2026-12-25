@@ -107,10 +107,13 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
   String? _report;
   ReportTopic? _topic;
   late Uint8List? _screenshot = widget.screenshot;
-  bool _includeDiagnostics = true;
+  bool? _diagnosticsChoice;
   bool _showDiagnostics = false;
   bool _sharing = false;
   bool _pickingScreenshot = false;
+
+  /// Logs matter most for a crash, so only that topic turns them on.
+  bool get _includeDiagnostics => _diagnosticsChoice ?? _topic == ReportTopic.crashFreeze;
 
   @override
   void initState() {
@@ -317,7 +320,15 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
               ),
           ],
         ),
-        const SizedBox(height: PrismSpace.md),
+        const SizedBox(height: PrismSpace.xs),
+        Visibility(
+          visible: _topic == null,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: Text(l10n.reportPickTopic, style: PrismTextStyles.caption(context)),
+        ),
+        const SizedBox(height: PrismSpace.sm),
         PrismTextField(
           controller: _note,
           focusNode: _noteFocus,
@@ -341,8 +352,10 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
           icon: Icons.description_outlined,
           title: l10n.reportIncludeDiagnostics,
           value: _includeDiagnostics && report != null,
-          onChanged: report == null ? null : (bool value) => setState(() => _includeDiagnostics = value),
-          subtitle: report == null ? l10n.accountCouldNotBuildReport : null,
+          onChanged: report == null ? null : (bool value) => setState(() => _diagnosticsChoice = value),
+          subtitle: report == null
+              ? '${l10n.accountCouldNotBuildReport}\n${l10n.reportDestination}'
+              : l10n.reportDestination,
         ),
         if (report != null && _includeDiagnostics) ...<Widget>[
           Align(

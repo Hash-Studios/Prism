@@ -3037,6 +3037,24 @@ void main() {
       expect(results().single.reason, 'insufficient_balance');
     });
 
+    testWidgets('a free set still saves while a refund debt is open', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 0);
+      backend.originalBalance = 0;
+      CoinsService.instance.applyServerBalance(-20, ownerId: app_state.prismUser.id);
+      await pump(
+        tester,
+        source: WallpaperSource.prism,
+        set: watchSet(desktop: desktop),
+      );
+      await tapSave(tester);
+      await pumpUntil(tester, () => enqueued.isNotEmpty);
+
+      expect(find.text(AppLocalizationsEn().economyNotEnoughCoins), findsNothing);
+      expect(CoinsService.instance.balanceNotifier.value, -20);
+      await settle(tester);
+      await settleCleanup(tester);
+    });
+
     testWidgets('a set keeps the sheet busy through preparation, save and cleanup', (tester) async {
       final List<bool> busy = <bool>[];
       final Completer<Map<String, String>> preparedFiles = Completer<Map<String, String>>();
