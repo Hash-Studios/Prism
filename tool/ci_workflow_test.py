@@ -251,6 +251,28 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(commands[:2], [['pub', 'get'], ['test', '--no-pub', '--concurrency=2']])
         self.assertIn('--dart-define=dart.vm.product=true', commands[2])
 
+    def test_local_test_keeps_quoted_flags_whole(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'test').mkdir()
+            (work / 'test/a_test.dart').touch()
+            (work / 'tool').symlink_to(ROOT / 'tool', target_is_directory=True)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            flutter = work / 'flutter'
+            flutter.write_text('#!/bin/sh\nfor a; do printf "[%s]" "$a"; done; echo\n')
+            flutter.chmod(0o755)
+            # Local make checks that fvm exists. The CI runner has none.
+            (work / 'fvm').symlink_to(flutter)
+            env = {**os.environ, 'PRISM_HEAVY_LOCK': str(work / 'lock'), 'PRISM_HEAVY_MIN_FREE': '0',
+                   'PATH': str(work) + os.pathsep + os.environ['PATH']}
+            env.pop('CI', None)
+            result = subprocess.run(['make', '-s', 'test', f'FLUTTER={flutter}',
+                                     "TEST_FLAGS=--name='foo bar'"], cwd=work, env=env, capture_output=True, text=True)
+            runs = [line for line in result.stdout.splitlines() if '[test]' in line]
+            self.assertEqual(len(runs), 2, result.stdout + result.stderr)
+            for run in runs:
+                self.assertIn('[--name=foo bar]', run)
+
     def test_dry_run_does_not_start_flutter_processes(self):
         result, commands = self.run_make('test', dry_run=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

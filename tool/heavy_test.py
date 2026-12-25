@@ -149,6 +149,31 @@ class HeavyTest(unittest.TestCase):
         first.terminate()
         first.communicate(timeout=10)
 
+    def test_a_signal_stops_the_whole_command_before_the_lock_is_free(self):
+        # The shell dies at once. Its child ignores SIGTERM, so only the group kill ends it.
+        stubborn = ('import os,pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+                    'd=pathlib.Path(sys.argv[1]); (d/"child.pid").write_text(str(os.getpid())); '
+                    '(d/"held").touch(); time.sleep(60)')
+        first = subprocess.Popen([sys.executable, str(HEAVY), '--', '/bin/sh', '-c', '"$0" -c "$1" "$2"; true',
+                                  sys.executable, stubborn, str(self.dir)],
+                                 env=self.env, stderr=subprocess.PIPE, text=True)
+        self.wait_for('held')
+        first.send_signal(signal.SIGTERM)
+        first.communicate(timeout=30)
+        self.assertEqual(first.returncode, 128 + signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.dir / 'child.pid').read_text()), 0)
+
+    def test_a_stale_marker_still_takes_the_free_lock(self):
+        marker = str((self.dir / 'lock').resolve())
+        first = self.start(self.HOLD, PRISM_HEAVY_HELD=marker)
+        self.wait_for('held')
+        second = self.start(self.TOUCH)
+        self.assertIn('waiting for pid', second.stderr.readline())
+        for process in (first, second):
+            process.terminate()
+            process.communicate(timeout=20)
+
     def test_empty_lock_env_falls_back_to_default_location(self):
         process = self.start(self.TOUCH, PRISM_HEAVY_LOCK='', HOME=str(self.dir))
         _, stderr = process.communicate(timeout=10)

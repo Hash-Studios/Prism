@@ -20,6 +20,7 @@ import sys
 import time
 
 MEMORY_WAIT_SECONDS = 600
+STOP_SECONDS = 10
 HELD_ENV = 'PRISM_HEAVY_HELD'
 
 
@@ -41,15 +42,18 @@ def free_memory_percent():
     return int(match[1]) if match else None
 
 
-def wait_for_lock(lock):
+def wait_for_lock(lock, held):
+    """Returns False when a parent command holds the lock."""
     import fcntl  # Not on Windows, where main() does not call this.
     waited = 0
     while True:
         try:
             # The system drops this lock when the process ends, so a crash cannot leave a stale one.
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
+            return True
         except BlockingIOError:
+            if held:
+                return False
             if waited % 60 == 0:
                 lock.seek(0)
                 say(f'waiting for {lock.read().strip() or "another command"} ({waited} s)')
@@ -73,6 +77,15 @@ def wait_for_memory():
     return False
 
 
+def signal_group(group, number):
+    """Returns whether the process group still exists."""
+    try:
+        os.killpg(group, number)
+        return True
+    except (ProcessLookupError, PermissionError):  # macOS gives PermissionError when only zombies are left.
+        return False
+
+
 def run(command, env=None):
     if os.name == 'nt':
         resolved = shutil.which(command[0])
@@ -80,15 +93,26 @@ def run(command, env=None):
             command = [resolved, *command[1:]]
         return subprocess.run(command, env=env).returncode
     # Python opens files as non-inheritable, so a Gradle daemon that outlives the command does not keep the lock.
-    child = subprocess.Popen(command, env=env)
+    child, received = None, []
+
     def forward(number, _frame):
-        try:
-            child.send_signal(number)
-        except ProcessLookupError:
-            pass
+        received.append(number)
+        if child:
+            signal_group(child.pid, number)
+
     for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(name, forward)
+    # A session of its own, so that a signal reaches everything the command started, and not only a shell in between.
+    child = subprocess.Popen(command, env=env, start_new_session=True)
+    for number in received:
+        signal_group(child.pid, number)
     status = child.wait()
+    if received:
+        # Keep the lock until the rest of the command is gone too.
+        deadline = time.monotonic() + STOP_SECONDS
+        while signal_group(child.pid, 0) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        signal_group(child.pid, signal.SIGKILL)
     return 128 - status if status < 0 else status
 
 
@@ -103,12 +127,12 @@ def main():
     path = lock_path()
     lock_id = str(path.resolve())
     held = [entry for entry in os.environ.get(HELD_ENV, '').split(os.pathsep) if entry]
-    if lock_id in held:
-        sys.exit(run(command))
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(path, 'a+') as lock:
-            wait_for_lock(lock)
+            # A process that outlived its queued parent still has the marker, but then the lock is free to take.
+            if not wait_for_lock(lock, lock_id in held):
+                sys.exit(run(command))
             lock.truncate(0)
             lock.write(f'pid {os.getpid()} in {os.getcwd()}: {" ".join(command)[:200]}\n')
             lock.flush()

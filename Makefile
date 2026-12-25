@@ -495,7 +495,7 @@ RELEASE_TEST_COMMAND = $(FLUTTER) test --no-pub $(TEST_FLAGS) --dart-define=dart
 
 test: get
 	@if ls test/*_test.dart >/dev/null 2>&1 || find test -name '*_test.dart' -print -quit | grep -q .; then \
-		$(if $(HEAVY),$(HEAVY) "$(SHELL)" -c '$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND)',$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND)); \
+		$(if $(HEAVY),$(HEAVY) "$(SHELL)" -c '$(subst ','\'',$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND))',$(FLUTTER) test --no-pub $(TEST_FLAGS) && $(RELEASE_TEST_COMMAND)); \
 	else \
 		echo "No test files found, skipping."; \
 	fi
