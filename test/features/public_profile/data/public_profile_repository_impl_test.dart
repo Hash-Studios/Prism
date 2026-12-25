@@ -1390,6 +1390,30 @@ void main() {
       expect(restored.data!.items.map((w) => w.id), List<String>.generate(12, (i) => 'old-$i'));
     });
 
+    test('a first page without a cursor is not put after legacy saved walls lacking document ids', () async {
+      client.onQuery = (_) => wallRows('old');
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+      final DurableJsonStore snapshots = DurableJsonStore('public_profiles');
+      const String key = 'v2::__guest::walls:creator-uid';
+      final Map<String, Object?> legacy = Map<String, Object?>.of((await snapshots.read(key))!)
+        ..remove('documentIdsJson');
+      await snapshots.write(key, legacy);
+
+      final unknownBlocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      final subject = PublicProfileRepositoryImpl(client, unknownBlocks);
+      expect((await subject.fetchWalls(userId: 'creator-uid', refresh: true)).isFailure, isTrue);
+      unknownBlocks.completeInitial(<String>{});
+      client.onQuery = (_) => wallRows('new');
+      await subject.fetchWalls(userId: 'creator-uid', refresh: false);
+      expect(client.querySpecs.last.startAfterDocId, isNull);
+      await subject.flushPendingSnapshotWrites();
+
+      final offline = PublicProfileRepositoryImpl(_WatchingClient()..queryError = StateError('offline'), blocks);
+      final restored = await offline.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(restored.data!.items.map((w) => w.id), List<String>.generate(12, (i) => 'old-$i'));
+    });
+
     test('the saved list stops growing after 120 walls and still has more', () async {
       for (int page = 0; page < 12; page++) {
         client.onQuery = (_) => wallRows('p$page');
@@ -1526,6 +1550,24 @@ void main() {
       final result = await refresh;
       expect(sawCached, isFalse);
       expect(result.data!.items, isEmpty);
+    });
+
+    test('hides and does not save walls when the creator is blocked while the query is in flight', () async {
+      const String owner = 'walls-blocked-inflight-owner';
+      app_state.prismUser = profileUser(id: owner);
+      final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
+      client.delayedQuery = (_) => network.future;
+
+      final pending = repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await pumpEventQueue();
+      blocks.completeInitial(<String>{'creator-uid'});
+      network.complete(wallRows('blocked', count: 2));
+
+      final result = await pending;
+      await repo.flushPendingSnapshotWrites();
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.items, isEmpty);
+      expect(await DurableJsonStore('public_profiles').read('v2::$owner::walls:creator-uid'), isNull);
     });
 
     test('onCached does not emit when the account changes before the disk read finishes', () async {

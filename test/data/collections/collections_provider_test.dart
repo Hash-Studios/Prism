@@ -51,6 +51,18 @@ class _PendingBlockRepository extends FakeUserBlockRepository {
   }
 }
 
+class _BlockedWhileFiltering extends FakeUserBlockRepository {
+  _BlockedWhileFiltering(this.next) : super.pending();
+
+  final Set<String> next;
+
+  @override
+  Future<BlockedCreators> loadBlockedCreators() async {
+    completeInitial(next);
+    return KnownBlockedCreators(const <String>{});
+  }
+}
+
 class _GatedCache extends FakeFeedCacheLocalDataSource {
   String? gatedScope;
   final Completer<void> readStarted = Completer<void>();
@@ -274,6 +286,30 @@ void main() {
       expect(collections.map((row) => row['name']), <String>['remote']);
       expect(firestore.querySpecs.last.limit, 100);
     });
+
+    test('ignores background fetch and save errors after showing a fresh saved list', () async {
+      final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
+      cache.snapshots['collections/index'] = FeedSnapshot(
+        payload: OfflineSnapshotCodec.encodeCollectionIndex(<Map<String, dynamic>>[
+          <String, dynamic>{'name': 'cached-fresh'},
+        ]),
+        cachedAtUtc: DateTime.now().toUtc(),
+        ttlHours: 24,
+      );
+      await getIt.unregister<FeedCacheLocalDataSource>();
+      getIt.registerSingleton<FeedCacheLocalDataSource>(cache);
+      final remote = _SlowFirestoreClient();
+      await getIt.unregister<FirestoreClient>();
+      getIt.registerSingleton<FirestoreClient>(remote);
+
+      await getCollections();
+      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
+      remote.gate.completeError(StateError('offline'));
+      await pumpEventQueue();
+      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
+      final saved = OfflineSnapshotCodec.decodeCollectionIndex(cache.snapshots['collections/index']);
+      expect(saved.map((row) => row['name']), <String>['cached-fresh']);
+    });
   });
 
   test('the list and an open collection are saved when their documents have dates', () async {
@@ -370,6 +406,28 @@ void main() {
       await answer(older, 'older');
 
       expect(await savedIds(), <String>['newer']);
+    });
+
+    test('does not replace the longer list that a next page saved', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      firestore.onQuery = (_) => <FakeDocRow>[(id: 'next', data: _wall('next'))];
+      await seeMoreCollectionWithName();
+      await answer(slow, 'late');
+
+      final saved = OfflineSnapshotCodec.decodeCollectionWalls(
+        await getIt<FeedCacheLocalDataSource>().read(source: 'collections', scope: 'walls.a'),
+      )!;
+      expect(saved.items, hasLength(25));
+      expect(saved.lastDocId, 'next');
+    });
+
+    test('is not saved when the block list changes while it is filtered', () async {
+      final slow = await loadSlowly(() => getCollectionWithName('a'));
+      await getIt.unregister<UserBlockRepository>();
+      getIt.registerSingleton<UserBlockRepository>(_BlockedWhileFiltering(<String>{'late'}));
+      await answer(slow, 'late');
+
+      expect(await savedIds(), hasLength(24));
     });
   });
 
@@ -631,6 +689,12 @@ void main() {
       await refreshCollectionWithName();
 
       expect(anyCollectionWalls.map((wall) => wall['id']), <String>['one']);
+    });
+
+    test('rethrows a query timeout on a first open with no saved walls', () async {
+      firestore.queryError = TimeoutException('network');
+
+      await expectLater(getCollectionWithName('space'), throwsA(isA<TimeoutException>()));
     });
 
     test('restores a saved collection before a new offline open', () async {

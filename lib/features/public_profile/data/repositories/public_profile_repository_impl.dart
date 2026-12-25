@@ -701,7 +701,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         .whenComplete(() => queryFinished = true);
 
     await Future.wait<void>(<Future<void>>[blockedFuture, queryFuture]);
-    final BlockedCreators blocked = await blockedFuture;
+    final BlockedCreators blocked = _userBlockRepository.blockedCreators;
     if (blocked is UnknownBlockedCreators) {
       return Result.error(const ServerFailure('Unable to load blocked creators.'));
     }
@@ -734,7 +734,8 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
             if (previous.isEmpty || previous.length >= _maxSavedWalls) return;
             // When the page before this one was not saved, this page would leave a gap. Without a cursor this is the
             // first page, which must not go after the saved walls. Old copies can lack the ids.
-            if (previous.last.documentId != null && !previous.any((wall) => wall.documentId == startAfterDocId)) {
+            if (startAfterDocId == null ||
+                (previous.last.documentId != null && !previous.any((wall) => wall.documentId == startAfterDocId))) {
               return;
             }
           }

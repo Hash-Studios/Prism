@@ -121,7 +121,7 @@ Future<void> seeMoreCollectionWithName() async {
     collectionHasMore = false;
     return;
   }
-  final int generation = _collectionGeneration;
+  final int generation = ++_collectionGeneration;
   await _runCollectionLoad(
     generation,
     () => _loadCollectionPage(
@@ -169,12 +169,16 @@ Future<void> _loadCollectionPage({
       );
   late final List<({String docId, Map<String, dynamic> data})> rows;
   try {
-    rows = hasSnapshot ? await request.timeout(_offlineQueryTimeout) : await request;
-  } on TimeoutException {
-    // The late answer is saved for the next open, so a slow network does not keep the old walls for good.
-    if (replace) request.then((late) => _saveLateCollectionPage(name, generation, late)).ignore();
-    if (generation != _collectionGeneration || replace) return;
-    rethrow;
+    rows = hasSnapshot
+        ? await request.timeout(
+            _offlineQueryTimeout,
+            onTimeout: () {
+              // The late answer is saved for the next open, so a slow network does not keep the old walls for good.
+              if (replace) request.then((late) => _saveLateCollectionPage(name, generation, late)).ignore();
+              throw TimeoutException('collection walls');
+            },
+          )
+        : await request;
   } catch (_) {
     if (generation != _collectionGeneration || (hasSnapshot && replace)) return;
     rethrow;
@@ -190,18 +194,16 @@ Future<void> _loadCollectionPage({
   _lastCollectionCursorDocId = lastDocId;
   collectionHasMore = hasMore;
   _hasCollectionSnapshot = true;
-  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
-  if (filteredPage.blocked is KnownBlockedCreators && blocks?.blockedCreators == filteredPage.blocked) {
-    try {
-      await _writeCollectionWalls(
-        name,
-        items: items,
-        lastDocId: lastDocId,
-        hasMore: hasMore,
-        preserveLastItemsCount: pageItems.length,
-      );
-    } catch (_) {}
-  }
+  try {
+    await _writeCollectionWalls(
+      name,
+      blocked: filteredPage.blocked,
+      items: items,
+      lastDocId: lastDocId,
+      hasMore: hasMore,
+      preserveLastItemsCount: pageItems.length,
+    );
+  } catch (_) {}
 }
 
 Future<void> _saveLateCollectionPage(
@@ -211,9 +213,10 @@ Future<void> _saveLateCollectionPage(
 ) async {
   final page = await _filterBlockedWalls(rows.map((row) => row.data).toList(growable: false));
   // Any newer load makes this answer old. That load, or the next open, saves the walls.
-  if (page.blocked is! KnownBlockedCreators || generation != _collectionGeneration) return;
+  if (generation != _collectionGeneration) return;
   await _writeCollectionWalls(
     name,
+    blocked: page.blocked,
     items: page.walls,
     lastDocId: rows.isEmpty ? null : rows.last.docId,
     hasMore: rows.length == _pageSize,
@@ -268,11 +271,14 @@ Future<({List<Map<String, dynamic>> walls, BlockedCreators blocked})> _filterBlo
 
 Future<void> _writeCollectionWalls(
   String name, {
+  required BlockedCreators blocked,
   required List<Map<String, dynamic>> items,
   required String? lastDocId,
   required bool hasMore,
   required int preserveLastItemsCount,
 }) async {
+  final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
+  if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
   final Map<String, Map<String, dynamic>> unique = <String, Map<String, dynamic>>{
     for (final Map<String, dynamic> wall in items)
       (wall['id']?.toString().trim().isNotEmpty == true ? wall['id'].toString() : wall['wallpaper_url'].toString()):
