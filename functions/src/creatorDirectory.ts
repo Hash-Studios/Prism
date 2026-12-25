@@ -235,18 +235,22 @@ async function projectedDocs(collection: string, uids: string[], fields: string[
 }
 
 /**
- * Rebuilds `creatorDirectory`. Reads every public approved wall, 7 days of wall stats, the newest 20k follow edges,
- * and three docs per candidate, then rechecks those docs when publishing. Writes one doc per listed creator.
+ * Rebuilds `creatorDirectory`. Reads every public approved wall, 7 days of wall stats, follow edges from the last
+ * 7 days (up to 20k), three docs per candidate, and each listed creator's followers when two or more are listed,
+ * then rechecks those docs when publishing. Writes one doc per listed creator.
  */
 export async function rebuildCreatorDirectory(nowMs = Date.now()): Promise<{listed: number; removed: number}> {
+  const days = trendingDays(nowMs);
+  const recentSince = admin.firestore.Timestamp.fromMillis(nowMs - days.length * DAY_MS);
   const premium = await creatorDirectoryDeps.premium();
   const [wallSnap, dailySnap, edgeSnap, existing] = await Promise.all([
     db.collection("walls").where("review", "==", true).select(
       "id", "creatorUid", "wallpaper_thumb", "category", "createdAt", "review", "originalProtected",
       "creatorPrice", "is_streak_exclusive", "dropReserved", "dropWeek", "collections",
     ).limit(MAX_WALLS).get(),
-    db.collection(WALLPAPER_STATS_DAILY).where("day", "in", trendingDays(nowMs)).select("wallId", "day", "favs", "sets").limit(MAX_DAILY_DOCS).get(),
-    db.collectionGroup("following").orderBy("createdAt", "desc").select("createdAt").limit(MAX_FOLLOW_EDGES).get(),
+    db.collection(WALLPAPER_STATS_DAILY).where("day", "in", days).select("wallId", "day", "favs", "sets").limit(MAX_DAILY_DOCS).get(),
+    db.collectionGroup("following").where("createdAt", ">", recentSince)
+      .orderBy("createdAt", "desc").select("createdAt").limit(MAX_FOLLOW_EDGES).get(),
     db.collection(CREATOR_DIRECTORY).select().get(),
   ]);
   if (wallSnap.size >= MAX_WALLS) logger.warn("rebuildCreatorDirectory: walls hit the read cap.", {cap: MAX_WALLS});
@@ -272,7 +276,31 @@ export async function rebuildCreatorDirectory(nowMs = Date.now()): Promise<{list
       user.creatorDirectoryOptOut !== true && barrier?.closed !== true && !disabled.has(candidate.uid))
     .sort((a, b) => b.candidate.score - a.candidate.score ||
       num(b.profile?.followerCount) - num(a.profile?.followerCount) || (a.candidate.uid < b.candidate.uid ? -1 : 1));
-  const similar = similarCreators(listed.map(({candidate}) => candidate), edges);
+  const similarEdges: FollowEdge[] = [];
+  if (listed.length >= 2 && listed.length <= MAX_FOLLOW_EDGES) {
+    const followerCap = Math.floor(MAX_FOLLOW_EDGES / listed.length);
+    for (let i = 0; i < listed.length; i += CHUNK) {
+      const batch = listed.slice(i, i + CHUNK).map(({candidate}) => candidate.uid);
+      const snaps = await Promise.all(batch.map((uid) =>
+        db.collection(PROFILES).doc(uid).collection("followers")
+          .orderBy("createdAt", "desc").select("createdAt").limit(followerCap).get()));
+      snaps.forEach((snap, j) => {
+        const targetUid = batch[j];
+        if (snap.size >= followerCap) {
+          logger.warn("rebuildCreatorDirectory: follower edges hit the read cap.", {uid: targetUid, cap: followerCap});
+        }
+        for (const doc of snap.docs) {
+          const created = doc.data().createdAt;
+          similarEdges.push({
+            followerUid: doc.id,
+            targetUid,
+            createdMs: created instanceof admin.firestore.Timestamp ? created.toMillis() : 0,
+          });
+        }
+      });
+    }
+  }
+  const similar = similarCreators(listed.map(({candidate}) => candidate), similarEdges);
 
   const updatedAt = admin.firestore.Timestamp.fromMillis(nowMs);
   const keep = new Set(listed.map(({candidate}) => candidate.uid));

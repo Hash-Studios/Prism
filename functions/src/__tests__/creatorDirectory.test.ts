@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
+import {db} from "../common";
 import {syncPublicProfile} from "../profiles";
 import test, {type TestContext} from "node:test";
 import * as admin from "firebase-admin";
@@ -400,4 +401,163 @@ test("followed-by suppresses blocks in either direction for every returned relat
     assert.deepEqual(await followedBy("v", "c", NOW + 1), {count: 0, people: []}, path);
     store.delete(path);
   }
+});
+
+test("rebuildCreatorDirectory does not read follow edges older than 7 days", async (t) => {
+  stubSeams(t);
+  const oldEdges: Seed = {};
+  for (let i = 0; i < 25; i++) {
+    oldEdges[`profiles/u${i}/following/other`] = {targetUid: "other", createdAt: ts(NOW - 8 * DAY)};
+  }
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0};
+  const store = installFakeDb(t, seedOf(
+    walls("A", "alice", [10, 11, 12]), creator("alice"),
+    walls("B", "bob", [10, 11, 12]), creator("bob"),
+    oldEdges,
+    // Exact 7-day boundary: planCandidates ignores ago === 7, so it must not be read.
+    {"profiles/boundary/following/bob": {targetUid: "bob", createdAt: ts(NOW - 7 * DAY)}},
+    // Just inside 7 days: must be read and lift bob above alice.
+    {"profiles/recent/following/bob": {targetUid: "bob", createdAt: ts(NOW - 7 * DAY + 1)}},
+  ), observed);
+
+  await rebuildCreatorDirectory(NOW);
+  assert.equal(store.get("creatorDirectory/bob")?.rank, 1);
+  assert.equal(store.get("creatorDirectory/alice")?.rank, 2);
+  // 6 walls + 1 empty daily + 1 recent follow + 1 empty directory + 6 candidate docs + 2 empty follower scans = 17.
+  assert.equal(observed.outsideReads, 17);
+});
+
+test("rebuildCreatorDirectory skips follower reads when 0 or 1 creators are listed", async (t) => {
+  stubSeams(t);
+  const followerQueries: string[] = [];
+  const spyOnFollowers = () => {
+    const orig = db.collection.bind(db);
+    t.mock.method(db, "collection", (name: string) => {
+      const col = orig(name);
+      if (name !== "profiles") return col;
+      const origDoc = col.doc.bind(col);
+      return {
+        ...col,
+        doc: (id: string) => {
+          const docRef = origDoc(id);
+          const origSub = docRef.collection.bind(docRef);
+          return {
+            ...docRef,
+            collection: (sub: string) => {
+              if (sub === "followers") followerQueries.push(`${id}/${sub}`);
+              return origSub(sub);
+            },
+          };
+        },
+      };
+    });
+  };
+
+  installFakeDb(t, {"profiles/x/followers/f1": {followerUid: "f1", createdAt: ts(NOW)}});
+  spyOnFollowers();
+  assert.deepEqual(await rebuildCreatorDirectory(NOW), {listed: 0, removed: 0});
+  assert.deepEqual(followerQueries, []);
+
+  installFakeDb(t, seedOf(
+    walls("A", "alice", [10, 11, 12]), creator("alice"),
+    {"profiles/alice/followers/f1": {followerUid: "f1", createdAt: ts(NOW)}},
+  ));
+  spyOnFollowers();
+  assert.deepEqual(await rebuildCreatorDirectory(NOW), {listed: 1, removed: 0});
+  assert.deepEqual(followerQueries, []);
+});
+
+test("rebuildCreatorDirectory computes similar creators from mirrored followers including old edges", async (t) => {
+  stubSeams(t);
+  const mirrored = (followerUid: string, targetUid: string, ageDays: number): Seed => ({
+    [`profiles/${followerUid}/following/${targetUid}`]: {targetUid, createdAt: ts(NOW - ageDays * DAY), notify: false},
+    [`profiles/${targetUid}/followers/${followerUid}`]: {followerUid, createdAt: ts(NOW - ageDays * DAY), notify: false},
+  });
+  const seed = seedOf(
+    walls("A", "a", [10, 11, 12]), creator("a"),
+    walls("B", "b", [10, 11, 12]), creator("b"),
+    walls("C", "c", [10, 11, 12]), creator("c"),
+    walls("D", "d", [10, 11, 12]), creator("d"),
+    mirrored("u1", "a", 30), mirrored("u1", "c", 45),
+    mirrored("u2", "a", 20), mirrored("u2", "c", 2),
+    mirrored("u3", "a", 15), mirrored("u3", "d", 100),
+    mirrored("u1", "unlisted", 1), mirrored("u2", "unlisted", 1),
+  );
+  // Override category on c and d so co-follow ranking clearly beats shared Nature category with b.
+  for (const id of ["C1", "C2", "C3"]) seed[`walls/${id}`] = {...seed[`walls/${id}`], category: "Space"};
+  for (const id of ["D1", "D2", "D3"]) seed[`walls/${id}`] = {...seed[`walls/${id}`], category: "Abstract"};
+
+  const store = installFakeDb(t, seed);
+  await rebuildCreatorDirectory(NOW);
+
+  const entries = ["a", "b", "c", "d"].map((uid) => ({
+    uid,
+    categories: (store.get(`creatorDirectory/${uid}`)?.categories as string[]) ?? [],
+  }));
+  const allEdges: FollowEdge[] = [
+    {followerUid: "u1", targetUid: "a", createdMs: NOW - 30 * DAY},
+    {followerUid: "u1", targetUid: "c", createdMs: NOW - 45 * DAY},
+    {followerUid: "u2", targetUid: "a", createdMs: NOW - 20 * DAY},
+    {followerUid: "u2", targetUid: "c", createdMs: NOW - 2 * DAY},
+    {followerUid: "u3", targetUid: "a", createdMs: NOW - 15 * DAY},
+    {followerUid: "u3", targetUid: "d", createdMs: NOW - 100 * DAY},
+    {followerUid: "u1", targetUid: "unlisted", createdMs: NOW - DAY},
+    {followerUid: "u2", targetUid: "unlisted", createdMs: NOW - DAY},
+  ];
+  const expected = similarCreators(entries, allEdges);
+  for (const uid of ["a", "b", "c", "d"]) {
+    assert.deepEqual(store.get(`creatorDirectory/${uid}`)?.similar, expected.get(uid), uid);
+  }
+  assert.deepEqual(store.get("creatorDirectory/a")?.similar, ["c", "d", "b"]);
+});
+
+test("rebuildCreatorDirectory caps each listed creator follower query at floor(20000 / listed)", async (t) => {
+  stubSeams(t);
+  const limits: Array<{uid: string; limit: number | undefined; order: string | undefined}> = [];
+  installFakeDb(t, seedOf(
+    walls("A", "a", [10, 11, 12]), creator("a"),
+    walls("B", "b", [10, 11, 12]), creator("b"),
+    walls("C", "c", [10, 11, 12]), creator("c"),
+  ));
+  const orig = db.collection.bind(db);
+  t.mock.method(db, "collection", (name: string) => {
+    const col = orig(name);
+    if (name !== "profiles") return col;
+    const origDoc = col.doc.bind(col);
+    return {
+      ...col,
+      doc: (id: string) => {
+        const docRef = origDoc(id);
+        const origSub = docRef.collection.bind(docRef);
+        return {
+          ...docRef,
+          collection: (sub: string) => {
+            const subCol = origSub(sub);
+            if (sub !== "followers") return subCol;
+            const rec = {uid: id, limit: undefined as number | undefined, order: undefined as string | undefined};
+            limits.push(rec);
+            const wrap = (q: admin.firestore.Query): admin.firestore.Query => ({
+              ...q,
+              orderBy: (field: string | admin.firestore.FieldPath, dir?: "asc" | "desc") => {
+                rec.order = `${String(field)}:${dir ?? "asc"}`;
+                return wrap(q.orderBy(field, dir));
+              },
+              select: (...fields: Array<string | admin.firestore.FieldPath>) => wrap(q.select(...fields)),
+              limit: (n: number) => {
+                rec.limit = n;
+                return wrap(q.limit(n));
+              },
+            } as admin.firestore.Query);
+            return wrap(subCol);
+          },
+        };
+      },
+    };
+  });
+
+  await rebuildCreatorDirectory(NOW);
+  assert.deepEqual(
+    limits.sort((x, y) => x.uid.localeCompare(y.uid)),
+    ["a", "b", "c"].map((uid) => ({uid, limit: Math.floor(20_000 / 3), order: "createdAt:desc"})),
+  );
 });
