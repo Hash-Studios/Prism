@@ -362,7 +362,7 @@ void main() {
 
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Newer bio');
+      await tester.enterText(find.widgetWithText(TextField, 'First bio'), 'Newer bio');
       await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -798,9 +798,7 @@ void main() {
     });
   });
 
-  testWidgets('a slow save in flight does not overwrite bio after a newer text save fails and rolls back', (
-    tester,
-  ) async {
+  testWidgets('the app and the server agree when a newer text save fails during a slow save', (tester) async {
     final Completer<void> slowWriteStarted = Completer<void>();
     final Completer<void> slowWriteGate = Completer<void>();
     int writeCount = 0;
@@ -837,15 +835,15 @@ void main() {
 
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'Newer bio');
+    await tester.enterText(find.widgetWithText(TextField, 'First bio'), 'Newer bio');
     await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(app_state.prismUser.bio, 'Hello', reason: 'Failed newer save rolled back to Hello.');
 
     slowWriteGate.complete();
     await tester.pumpAndSettle();
-    expect(app_state.prismUser.bio, 'Hello', reason: 'Older slow save must not overwrite a newer failed edit.');
+    expect(scripted.docs[FirebaseCollections.usersV2]!['me']!['bio'], 'First bio');
+    expect(app_state.prismUser.bio, 'First bio');
     await tester.pump(const Duration(seconds: 5));
   });
 
@@ -945,6 +943,125 @@ void main() {
     firstGate.complete();
     await tester.pumpAndSettle();
     expect(app_state.prismUser.bio, 'Same bio');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  Future<void> editAndSave(WidgetTester tester, String from, String to) async {
+    await tester.enterText(find.widgetWithText(TextField, from), to);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+  }
+
+  testWidgets('two overlapping text saves that both fail restore the bio the server holds', (tester) async {
+    final List<Completer<void>> gates = <Completer<void>>[];
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(
+      _ScriptedUpdateFirestore((collection, id, data, sourceTag, superCall) {
+        gates.add(Completer<void>());
+        return gates.last.future;
+      }),
+    );
+    await pumpPanel(tester);
+    await editAndSave(tester, 'Hello', 'First bio');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await editAndSave(tester, 'First bio', 'Second bio');
+    await tester.pumpAndSettle();
+    gates.first.completeError(StateError('offline'));
+    await tester.pump();
+    expect(app_state.prismUser.bio, 'Second bio');
+    gates.last.completeError(StateError('offline'));
+    await tester.pump();
+    expect(app_state.prismUser.bio, 'Hello');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a failed newer username claim keeps the name an older claim got', (tester) async {
+    final Completer<Object?> first = Completer<Object?>();
+    claimResponse = (data) async =>
+        data['username'] == 'first_name' ? await first.future : throw StateError('already-exists');
+    await pumpPanel(tester);
+    await editAndSave(tester, 'creator_01', 'first_name');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await editAndSave(tester, 'creator_01', 'second_name');
+    await tester.pumpAndSettle();
+    first.complete(<String, Object?>{'username': 'first_name'});
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.username, 'first_name');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a failed newer bio gives the field back to the save that still runs', (tester) async {
+    final Completer<Object?> claim = Completer<Object?>();
+    claimResponse = (_) => claim.future;
+    bool fail = true;
+    final _ScriptedUpdateFirestore scripted = _ScriptedUpdateFirestore((
+      collection,
+      id,
+      data,
+      sourceTag,
+      superCall,
+    ) async {
+      if (fail) throw StateError('offline');
+      await superCall();
+    });
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(scripted);
+    await pumpPanel(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Hello'), 'First bio');
+    await editAndSave(tester, 'creator_01', 'claimed_name');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await editAndSave(tester, 'Hello', 'Newer bio');
+    await tester.pumpAndSettle();
+    expect(app_state.prismUser.bio, 'Hello');
+    fail = false;
+    claim.complete(<String, Object?>{'username': 'claimed_name'});
+    await tester.pumpAndSettle();
+    expect(scripted.writes.single.data, <String, Object?>{'bio': 'First bio'});
+    expect(app_state.prismUser.bio, 'First bio');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('typing the old link back replaces a link that changed meanwhile', (tester) async {
+    await pumpPanel(tester);
+    app_state.prismUser.links = <String, String>{'custom link': 'https://example.com/other'};
+    await tester.enterText(find.byType(TextField).last, 'https://example.com/x');
+    await tester.enterText(find.byType(TextField).last, 'https://example.com');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(firestore.writes.single.data!['links'], <String, String>{'custom link': 'https://example.com'});
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a save that ends under another screen leaves both open and nothing to discard', (tester) async {
+    final Completer<Object?> claim = Completer<Object?>();
+    claimResponse = (_) => claim.future;
+    await pumpPanel(tester);
+    await editAndSave(tester, 'creator_01', 'claimed_name');
+    final NavigatorState navigator = tester.state(find.byType(Navigator).first);
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('cover')))));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    claim.complete(<String, Object?>{'username': 'claimed_name'});
+    await tester.pumpAndSettle();
+    expect(find.text('cover'), findsOneWidget);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(saveEnabled(tester), isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsNothing);
+    expect(find.text('open'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
   });
 
