@@ -168,6 +168,8 @@ class SetWallpaperFlow {
     VoidCallback? onMatchAccent,
     Future<String> Function(String source)? prepareAuthorized,
     Color? previewTint,
+    bool premiumContent = false,
+    bool owned = false,
   }) async {
     if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !context.mounted) {
       return null;
@@ -223,6 +225,8 @@ class SetWallpaperFlow {
           action: OriginalAccessAction.set,
           requestId: requestId,
           label: l10n.coreSetWallpaper,
+          premiumContent: premiumContent,
+          owned: owned,
         );
         if (!context.mounted || !_isSignedInOwner(owner)) return null;
         authorizedOriginalUrl = authorized;
@@ -1050,6 +1054,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         requestId: tap.requestId,
         notes: <String>[...tap.notes, if (price != null && price.cost > 0) l10n.economyCostsCoins(price.cost)],
         onMatchAccent: tap.onMatchAccent,
+        premiumContent: tap.isPremiumContent,
+        owned: tap.owned,
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },

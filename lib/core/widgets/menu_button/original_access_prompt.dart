@@ -24,7 +24,7 @@ import 'package:flutter/material.dart';
 typedef OriginalTapPrice = ({int cost, int? freeLeft});
 
 /// The price to show on a Set or Edit button before the tap, or null when the tap is free. It only informs: the server
-/// prices the tap by the same rules (`functions/src/originalAccess.ts`). Edit never uses a free save.
+/// prices the tap by the same rules (`functions/src/originalAccess.ts`). Edit and Make it live never use a free save.
 OriginalTapPrice? originalTapPrice({
   required String? url,
   required String? wallpaperId,
@@ -47,9 +47,40 @@ OriginalTapPrice? originalTapPrice({
   }
   final int cost = (premiumContent ? CoinSpendAction.premiumWallpaperDownload : CoinSpendAction.wallpaperDownload)
       .cost();
-  final int freeLeft = action == OriginalAccessAction.edit || premiumContent ? 0 : coins.graceDownloadsLeft;
+  final int freeLeft = action == OriginalAccessAction.edit || action == OriginalAccessAction.live || premiumContent
+      ? 0
+      : coins.graceDownloadsLeft;
   if (freeLeft > 0) return (cost: 0, freeLeft: freeLeft);
   return cost > 0 ? (cost: cost, freeLeft: null) : null;
+}
+
+/// True when [originalTapPrice] expects this single-wall grant to cost 0 coins.
+/// Always false for desktop companions, empty ids, signed-out users and walls that do not require a grant.
+bool expectsFreeOriginal({
+  required String? url,
+  required String? wallpaperId,
+  required WallpaperSource? wallpaperSource,
+  required OriginalAccessAction action,
+  bool premiumContent = false,
+  bool owned = false,
+  bool desktop = false,
+}) {
+  final String id = wallpaperId?.trim() ?? '';
+  if (id.isEmpty ||
+      desktop ||
+      !app_state.prismUser.loggedIn ||
+      !OriginalAccessService.requiresGrant(url ?? '', id, wallpaperSource)) {
+    return false;
+  }
+  final OriginalTapPrice? price = originalTapPrice(
+    url: url,
+    wallpaperId: id,
+    wallpaperSource: wallpaperSource,
+    action: action,
+    premiumContent: premiumContent,
+    owned: owned,
+  );
+  return price == null || price.cost == 0;
 }
 
 /// Rebuilds a price when the server prices, free saves, passes, Drop unlocks, Downloads index, balance or session change.
@@ -111,6 +142,7 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   required String label,
   String? requestId,
   Future<OriginalAccessQuote> Function()? quoteProvider,
+  OriginalAccessQuote? initialQuote,
   VoidCallback? onGetCoins,
   bool desktop = false,
   String? desktopVersion,
@@ -133,10 +165,13 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   int agreedCoins = 0;
   // True when the page was on top as the ad started. A page opened over it later stops the action.
   bool adStartedOnTop = false;
+  OriginalAccessQuote? readyQuote = initialQuote;
   while (context.mounted && active()) {
     final quote =
+        readyQuote ??
         await (quoteProvider?.call() ??
             service.quote(wallpaperId: wallpaperId!, action: action, desktop: desktop, desktopVersion: desktopVersion));
+    readyQuote = null;
     if (!context.mounted || !active()) return null;
     CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: owner);
     if (adStartedOnTop && !isPageOnTop(context)) return null;
@@ -274,6 +309,8 @@ Future<String?> resolveOriginalWithConsent(
   String? requestId,
   bool desktop = false,
   String? desktopVersion,
+  bool premiumContent = false,
+  bool owned = false,
   bool Function()? isActive,
 }) async {
   if (!await signInForOriginal(
@@ -288,6 +325,38 @@ Future<String?> resolveOriginalWithConsent(
   }
   final owner = app_state.prismUser.id;
   bool active() => _isSignedInOwner(owner) && (isActive?.call() ?? true);
+  OriginalAccessQuote? pendingQuote;
+  if (context.mounted &&
+      active() &&
+      expectsFreeOriginal(
+        url: url,
+        wallpaperId: wallpaperId,
+        wallpaperSource: wallpaperSource,
+        action: action,
+        premiumContent: premiumContent,
+        owned: owned,
+        desktop: desktop,
+      )) {
+    try {
+      final resolved = await OriginalAccessService.instance.resolve(
+        url: url,
+        wallpaperId: wallpaperId,
+        wallpaperSource: wallpaperSource,
+        action: action,
+        requestId: requestId,
+        maxCoins: 0,
+        desktop: desktop,
+        desktopVersion: desktopVersion,
+        isActive: () => context.mounted && active(),
+      );
+      return context.mounted && active() ? resolved : null;
+    } on OriginalAccessCancelled {
+      return null;
+    } on OriginalAccessInsufficientBalance catch (error) {
+      if (!context.mounted || !active()) return null;
+      pendingQuote = OriginalAccessQuote(error.requiredCoins, error.currentBalance);
+    }
+  }
   while (context.mounted && active()) {
     final quote = await quoteOriginalWithConsent(
       context,
@@ -297,10 +366,12 @@ Future<String?> resolveOriginalWithConsent(
       action: action,
       label: label,
       requestId: requestId,
+      initialQuote: pendingQuote,
       desktop: desktop,
       desktopVersion: desktopVersion,
       isActive: isActive,
     );
+    pendingQuote = null;
     if (quote == null || !context.mounted || !active()) return null;
     try {
       final resolved = await OriginalAccessService.instance.resolve(

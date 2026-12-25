@@ -8,6 +8,7 @@
   - Set charges nothing for Pro, an unlocked creator wall, an unlocked Drop wall, a wall whose original is saved on the phone, and Wallhaven, Pexels and local images. Download still charges for Wallhaven and Pexels images.
 - Edit and Make it live cost the same coins, but they never use a free save.
 - The Set, Download and Edit buttons show this before the tap: the free saves left, then the coins. A paid Set repeats the price on the Set screen. `originalTapPrice` works it out on the phone only to show it. The server still decides.
+- When `originalTapPrice` expects a single-wall tap to be free, the app calls `resolveOriginalAccess` directly with `maxCoins: 0` instead of quoting first. If the server refuses with `price_changed`, the consent sheet opens from that refusal with no extra quote call. Two-wall sets, desktop grants and phone plus desktop sets still quote first.
 - iOS does not let apps change the wallpaper. The app saves to Photos and shows a short guide once per session. The button reads **Save to Photos**, and the toast of each later save repeats the steps, then the Depth Effect or Spatial Scene tip. A later save of an AI wallpaper does not repeat them yet.
 - The Set button names the saved default target under its label, because that tap skips the Set screen. The free saves left win over the target.
 - A failed Set or Download asks the network before it says "offline". iOS reports a lost connection as `unknown`, Android as `unavailable`, and the server uses `unavailable` too.
