@@ -165,21 +165,24 @@ jobs:
     name: Flutter tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.flutter == 'true' || needs.changes.outputs.workflow == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Free for public repositories, like the x64 runner, but its 4 cores are real ones. The tests keep them all busy.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
+        with:
+          save-cache: 'false'
       - run: tool/write_firebase_options_stub.sh
       - name: Run test shard
         # A half-hour zone, not UTC, so a test that assumes UTC fails here as it does on a developer machine.
         env:
           TZ: Asia/Kolkata
-        run: make test-shard CI=true TEST_TOTAL_SHARDS=2 TEST_SHARD_INDEX=${{ matrix.shard }}
+        run: make test-shard CI=true TEST_TOTAL_SHARDS=6 TEST_SHARD_INDEX=${{ matrix.shard }}
 
   notification_contract:
     name: Notification-channel contract
@@ -437,10 +440,14 @@ jobs:
           key: ${{ steps.cached.outputs.cache-primary-key }}
 
   flutter_cache_base:
-    name: Flutter SDK cache (master)
+    name: Flutter SDK cache (master, ${{ matrix.runner }})
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
