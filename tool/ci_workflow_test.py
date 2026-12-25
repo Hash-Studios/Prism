@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -70,9 +71,9 @@ class CiWorkflowTest(unittest.TestCase):
         mixed = self.outputs('functions/src/notifications.ts')
         mixed['flutter'] = 'true'
         self.assertFalse(scheduled(self.jobs['notification_contract'], mixed))
-        fixture = next(step for step in self.jobs['flutter']['steps']
-                       if step.get('name') == 'Exercise missing-channel regression fixture')
-        self.assertIn('notification-contract-fixture-test', fixture['run'])
+        gate = next(step for step in self.jobs['flutter']['steps'] if step.get('name') == 'Run static CI gate')
+        self.assertRegex(gate['run'], r"STATIC_EXTRA=\$\{\{ \(needs\.changes\.outputs\.notification_contract == 'true' .*"
+                                      r"&& 'notification-contract-fixture-test' \|\| '' \}\}")
 
     def test_every_shard_is_aggregated_and_a_failed_or_cancelled_shard_blocks_ci(self):
         matrix = self.jobs['flutter_tests']['strategy']
@@ -232,6 +233,35 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
                         '--dart-define=dart.vm.product=true', '--dart-define=PRISM_PERF_AUTODRIVE=true',
                         'test/core/debug/performance_probe_release_test.dart',
                         'test/core/platform/cloud_functions_perf_test.dart'])
+
+    def test_the_static_gate_runs_writers_first_and_stays_the_same_set_locally_and_in_ci(self):
+        def prerequisites(target):
+            database = subprocess.run(['make', '-npq', 'CI=true', target], cwd=ROOT, capture_output=True, text=True).stdout
+            return re.search(rf'^{target}:(.*)$', database, re.M)[1].split()
+
+        writers = prerequisites('ci-static-parallel')
+        readers = prerequisites('ci-static-readers')
+        self.assertEqual(prerequisites('ci-static'), writers + readers)
+        self.assertEqual(writers, ['get', 'l10n-gen-check', 'analytics-schema-check'])
+        job = workflow('ci.yml')['jobs']['flutter']
+        command = next(step['run'] for step in job['steps'] if step.get('name') == 'Run static CI gate')
+        self.assertIn('make ci-static-parallel', command)
+
+    def test_the_parallel_gate_fails_when_one_check_fails_and_still_runs_the_others(self):
+        make = next((name for name in ('gmake', 'make') if shutil.which(name) and b'GNU Make 3' not in
+                     subprocess.run([name, '--version'], capture_output=True).stdout), None)
+        if make is None:
+            self.skipTest('--output-sync needs GNU make 4. Hosted CI has it.')
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'Makefile').write_text(f"include {ROOT / 'Makefile'}\n"
+                                          'bad: ; @echo bad ran; exit 3\ngood: ; @sleep 1; echo good ran\n')
+            result = subprocess.run([make, 'ci-static-parallel', 'CI=true', 'STATIC_WRITERS=', 'STATIC_READERS=bad',
+                                     'STATIC_EXTRA=good'], cwd=work, capture_output=True, text=True,
+                                    env={**os.environ, 'MAKEFLAGS': ''})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('bad ran', result.stdout)
+        self.assertIn('good ran', result.stdout)
 
     def test_failed_shard_fails_make_and_does_not_run_product_mode_checks(self):
         result, commands = self.run_make('test-shard', 0, fail=True)
