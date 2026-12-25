@@ -16,6 +16,7 @@
 - Each census can lock up to 20,001 wall documents until commit.
 - Capacity overflow in the processor keeps the batch and sets a 15-minute cooldown.
 - Production event volume, latency, lock contention and billing are not measured. Local emulator runs are not production proof.
+- The daily queue runs every 5 minutes. Most runs find nothing to do: on 2026-12-25, 1,167 one-minute runs served 296 source writes.
 - Pending queue items do not count as Monday activity. A creator can miss a week if projection lags. No catch-up policy exists. A rerun for the original schedule time can deliver it.
 - The Monday scan can need partitioning for very large walls collections.
 - Legacy folder triggers have no durable queue. Recovery after a capacity overflow depends on a later source event.

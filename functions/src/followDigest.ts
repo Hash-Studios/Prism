@@ -233,7 +233,7 @@ export async function sendDueDigests(nowMs: number): Promise<number> {
 }
 
 export const sendFollowDigests = onSchedule(
-  {schedule: "*/15 * * * *", timeZone: "UTC", region: REGION, retryCount: 1, timeoutSeconds: 540},
+  {schedule: "*/15 * * * *", timeZone: "UTC", region: REGION, retryCount: 1, timeoutSeconds: 540, cpu: "gcf_gen1"},
   async (event) => {
     const ms = Date.parse(event.scheduleTime);
     await sendDueDigests(Number.isFinite(ms) ? ms : Date.now());

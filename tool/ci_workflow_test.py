@@ -51,6 +51,7 @@ class CiWorkflowTest(unittest.TestCase):
             'packages/cloud_functions/lib/cloud_functions.dart': (False, False),
             'packages/cloud_functions/README.md': (False, False),
             'android/README.md': (False, False),
+            'test/fixtures/streak_rule_cases.csv': (True, False),
             'ios/README.md': (False, False),
             'packages/cloud_functions/pubspec.yaml': (True, True),
             'pigeons/cloud_functions.dart': (True, True),
@@ -144,10 +145,6 @@ class CiWorkflowTest(unittest.TestCase):
                      'flutter_cache_base', 'android_cache_base'):
             self.assertTrue(any(step.get('uses') == './.github/actions/setup-flutter'
                                 for step in self.jobs[name]['steps']), name)
-        for name in ('ios', 'ios_cache_base'):
-            step = next(step for step in self.jobs[name]['steps']
-                        if step.get('uses', '').startswith('subosito/flutter-action@'))
-            self.assertTrue(step['with']['cache-key'].startswith('flutter-${{ runner.os }}-'), name)
 
         warmer = self.jobs['flutter_cache_base']
         self.assertEqual(warmer['if'], "github.event_name == 'push'")
@@ -174,6 +171,28 @@ class CiWorkflowTest(unittest.TestCase):
             self.assertEqual(step['with']['cache-key'],
                              f'flutter-lite-v1-${{{{ runner.os }}}}-${{{{ steps.{output_name}.outputs.version }}}}')
             self.assertEqual(step['with']['pub-cache-key'], setup['with']['pub-cache-key'])
+
+    def test_caches_stay_small_enough_to_survive_until_the_next_run(self):
+        # GitHub evicts caches above 10 GB. All of ~/.gradle/caches was 4 GB and was gone within an hour.
+        paths = next(step for step in self.jobs['android_cache_base']['steps']
+                     if step.get('name') == 'Save Gradle')['with']['path'].split()
+        self.assertNotIn('~/.gradle/caches', paths)
+        macos_flutter_jobs = (
+            ('ci.yml', 'ios', self.jobs['ios']),
+            ('ci.yml', 'ios_cache_base', self.jobs['ios_cache_base']),
+            ('testflight.yml', 'build-and-upload', workflow('testflight.yml')['jobs']['build-and-upload']),
+            ('shorebird_patch.yml', 'patch', workflow('shorebird_patch.yml')['jobs']['patch']),
+        )
+        for file_name, job_name, job in macos_flutter_jobs:
+            with self.subTest(workflow=file_name, job=job_name):
+                setup = next(step for step in job['steps'] if 'flutter-action' in step.get('uses', ''))
+                self.assertIs(setup['with'].get('cache', False), False)
+                self.assertNotIn('cache-key', setup['with'])
+                self.assertNotIn('pub-cache-key', setup['with'])
+
+    def test_the_build_cache_knows_the_fixture_that_an_android_test_reads(self):
+        self.assertIn("inputs.file(rootProject.file('../test/fixtures/streak_rule_cases.csv'))",
+                      (ROOT / 'android/app/build.gradle').read_text())
 
     def test_unknown_change_outputs_fail_instead_of_silently_skipping_jobs(self):
         for operator in ('==', '!='):
@@ -326,6 +345,62 @@ if os.environ.get('FAIL_SUITE') == '1' and 'test' in sys.argv:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(commands, [])
         self.assertIn('--dart-define=dart.vm.product=true', result.stdout)
+
+    def test_gradle_reset_respects_gradle_user_home_passes_java_home_and_clears_active_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'Makefile').symlink_to(ROOT / 'Makefile')
+            wrapper = work / 'android/gradle/wrapper'
+            wrapper.mkdir(parents=True)
+            (wrapper / 'gradle-wrapper.properties').write_text(
+                'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.7.0-rc-1-bin.zip\n')
+            capture = work / 'gradlew.json'
+            gradlew = work / 'android/gradlew'
+            gradlew.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+Path(os.environ['CAPTURE']).write_text(json.dumps({
+    'argv': sys.argv[1:],
+    'JAVA_HOME': os.environ.get('JAVA_HOME'),
+    'GRADLE_USER_HOME': os.environ.get('GRADLE_USER_HOME'),
+}))
+''')
+            gradlew.chmod(0o755)
+            fake_home = work / 'home'
+            shared_sentinel = fake_home / '.gradle/daemon/keep'
+            shared_sentinel.parent.mkdir(parents=True)
+            shared_sentinel.touch()
+            custom_gradle = work / 'custom-gradle'
+            for rel in ('caches/9.7.0-rc-1/transforms/entry', 'caches/9.7.0-rc-1/modules-2/keep',
+                        'daemon/entry', 'workers/entry'):
+                path = custom_gradle / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            env = {**os.environ, 'HOME': str(fake_home), 'GRADLE_USER_HOME': str(custom_gradle),
+                   'CAPTURE': str(capture)}
+            env.pop('JAVA_HOME', None)
+            result = subprocess.run(
+                ['make', '-s', 'gradle-reset', 'ANDROID_JAVA_HOME=/fake/jdk21'],
+                cwd=work, capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            recorded = json.loads(capture.read_text())
+            self.assertEqual(recorded, {
+                'argv': ['--stop'],
+                'JAVA_HOME': '/fake/jdk21',
+                'GRADLE_USER_HOME': str(custom_gradle),
+            })
+            self.assertFalse((custom_gradle / 'caches/9.7.0-rc-1/transforms').exists())
+            self.assertFalse((custom_gradle / 'daemon').exists())
+            self.assertFalse((custom_gradle / 'workers').exists())
+            self.assertTrue((custom_gradle / 'caches/9.7.0-rc-1/modules-2/keep').exists())
+            self.assertTrue(shared_sentinel.exists())
+
+            (wrapper / 'gradle-wrapper.properties').write_text('distributionUrl=https\\://example.invalid/custom.zip\n')
+            bad = subprocess.run(
+                ['make', '-s', 'gradle-reset', 'ANDROID_JAVA_HOME=/fake/jdk21'],
+                cwd=work, capture_output=True, text=True, env=env)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('Could not parse Gradle version', bad.stderr)
 
 
 if __name__ == '__main__':
