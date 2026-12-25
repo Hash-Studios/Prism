@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -83,9 +84,15 @@ void main() {
   });
 
   test('a failed decode leaves the cache, so the next try decodes again', () async {
-    final CoverImage image = CoverImage(MemoryImage(Uint8List.fromList(<int>[1, 2, 3])), width: 20, height: 20);
+    final Directory dir = Directory.systemTemp.createTempSync('cover_image_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File file = File('${dir.path}/image.png')..writeAsBytesSync(<int>[1, 2, 3]);
+    final CoverImage image = CoverImage(FileImage(file), width: 20, height: 20);
     await expectLater(_decodedSize(image), throwsA(anything));
     await Future<void>.delayed(Duration.zero);
     expect(cache.containsKey(await image.obtainKey(ImageConfiguration.empty)), isFalse);
+
+    file.writeAsBytesSync(await _png(400, 300));
+    expect(await _decodedSize(image), (27, 20));
   });
 }
