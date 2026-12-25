@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { amoledWalls, previewPath } from "../../lib/amoled-walls";
 import { topicPages } from "../../lib/seo-pages";
+import { APK_DOWNLOAD_AVAILABLE } from "../../lib/site-config";
 
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.hash.prism";
 const APP_STORE_URL = "https://apps.apple.com/app/id6670200846";
@@ -103,7 +104,7 @@ test.describe("without JavaScript", () => {
     await expect(page.getByRole("link", { name: "Other ways to install" })).toHaveAttribute("href", "/download");
   });
 
-  test("open-source page links the store, the source and the APK page", async ({ page }) => {
+  test("open-source page links the stores and the source, and the APK page when it is on", async ({ page }) => {
     await stubNetwork(page);
     await page.goto(OPEN_SOURCE);
     await expect(page.locator("h1")).toHaveText("An open-source wallpaper app for Android");
@@ -111,11 +112,12 @@ test.describe("without JavaScript", () => {
     await expect(main.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
     await expect(main.getByRole("link", { name: "App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(main.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", GITHUB_URL);
-    await expect(main.getByRole("link", { name: "Download the APK" })).toHaveAttribute("href", "/download");
+    await expect(main.locator('a[href="/download"]')).toHaveCount(APK_DOWNLOAD_AVAILABLE ? 1 : 0);
     await expect(main.getByRole("link", { name: "BSD 3-Clause" })).toHaveAttribute(
       "href", `${GITHUB_URL}/blob/master/LICENSE.txt`);
     await expect(main).toContainText("Google Play and the App Store");
-    await expect(main).toContainText("Google Play, the App Store, or the APK");
+    await expect(main).toContainText(
+      APK_DOWNLOAD_AVAILABLE ? "Google Play, the App Store, or the APK" : "Google Play or the App Store");
     await expect(main).toContainText("It does not cover the wallpapers in the app.");
     await expect(main).toContainText("Prism Pro is a subscription.");
     const android = main.getByAltText("Prism's set-wallpaper sheet with Home screen, Lock screen and Both");
@@ -202,17 +204,20 @@ test("store, download and APK clicks keep the entry page and send no private dat
   await page.locator("main").getByRole("link", { name: "App Store" }).click();
   await (await appStorePopup).close();
   await expect.poll(() => sent.filter((item) => item.event === "web_store_clicked")).toHaveLength(2);
-  await page.locator("main").getByRole("link", { name: "Download the APK" }).click();
+  await page.locator('a[href="/download"]').first().click();
   await page.waitForURL("**/download");
-  await expect(page.getByRole("link", { name: /^Download APK/ })).toHaveAttribute("href", APK_URL);
-  await page.getByRole("link", { name: /^Download APK/ }).click();
-  await expect.poll(() => sent.some((item) => item.event === "web_apk_clicked")).toBe(true);
+  await expect.poll(() => sent.some((item) => item.properties.path === "/download")).toBe(true);
+  if (APK_DOWNLOAD_AVAILABLE) {
+    await expect(page.getByRole("link", { name: /^Download APK/ })).toHaveAttribute("href", APK_URL);
+    await page.getByRole("link", { name: /^Download APK/ }).click();
+    await expect.poll(() => sent.some((item) => item.event === "web_apk_clicked")).toBe(true);
+  }
 
   // next dev runs effects twice, so each page view can be sent twice. Clicks are sent once.
   const named = (event: string) => sent.filter((item) => item.event === event).map((item) => item.properties);
   expect(named("web_store_clicked")).toHaveLength(2);
   expect(named("web_download_clicked")).toHaveLength(1);
-  expect(named("web_apk_clicked")).toHaveLength(1);
+  expect(named("web_apk_clicked")).toHaveLength(APK_DOWNLOAD_AVAILABLE ? 1 : 0);
   const landing = named("web_landing_viewed")[0];
   const downloadPage = named("web_landing_viewed").at(-1);
   const [playStore, appStore] = named("web_store_clicked");
@@ -223,9 +228,11 @@ test("store, download and APK clicks keep the entry page and send no private dat
   expect(appStore).toMatchObject({ path: OPEN_SOURCE, store: "app_store" });
   expect(download).toMatchObject({ path: OPEN_SOURCE, entry_path: OPEN_SOURCE });
   expect(downloadPage).toMatchObject({ path: "/download", entry_path: OPEN_SOURCE, utm_source: "search_test" });
-  expect(apk).toMatchObject({
-    path: "/download", entry_path: OPEN_SOURCE, utm_source: "search_test", target: "apk_file", apk_version: "3.24.0",
-  });
+  if (APK_DOWNLOAD_AVAILABLE) {
+    expect(apk).toMatchObject({
+      path: "/download", entry_path: OPEN_SOURCE, utm_source: "search_test", target: "apk_file", apk_version: "3.24.0",
+    });
+  }
   for (const item of sent) {
     expect(item.body).not.toMatch(/jane|example\.com|email|github\.com|\.apk|referrer|current_url/);
   }

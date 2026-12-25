@@ -134,6 +134,20 @@ void main() {
 
     expect(opened, <Uri>[initial]);
   });
+
+  test('hasLaunchLink sees a cold-start initial link before the router builds and ignores root routes', () {
+    final LaunchLinkBuffer buffer = LaunchLinkBuffer();
+
+    expect(buffer.hasLaunchLink(defaultRouteName: '/'), isFalse);
+    expect(buffer.hasLaunchLink(defaultRouteName: ''), isFalse);
+    expect(buffer.hasLaunchLink(defaultRouteName: 'https://prismwalls.com'), isFalse);
+    expect(buffer.hasLaunchLink(defaultRouteName: 'https://prismwalls.com/'), isFalse);
+    expect(buffer.hasLaunchLink(defaultRouteName: 'https://prismwalls.com/wallpaper/OTHER'), isTrue);
+    expect(buffer.hasLaunchLink(defaultRouteName: 'prism://settings'), isTrue);
+
+    buffer.markLinkReceived();
+    expect(buffer.hasLaunchLink(defaultRouteName: '/'), isTrue);
+  });
 }
 
 class _LaunchApp extends StatefulWidget {

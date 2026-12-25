@@ -1082,7 +1082,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} erhält 24 Stunden lang Premium-Sammlungen und Premium-Hintergrundbilder. Kostet {price} Coins.",
+  "accountGiftPassMessage": "{recipientName} erhält 24 Stunden lang alle Premium-Sammlungen. Von Creators verkaufte Walls sind nicht enthalten. Kostet {price} Coins.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1123,6 +1123,7 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "Ich habe eine Einladung",
   "accountInviteFriends": "Freunde einladen",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1131,6 +1132,8 @@
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
   },
+  "accountInviteLimits": "Zählt für Freunde, die neu bei Prism sind. Bis zu {perDay} pro Tag und {total} insgesamt.",
+  "accountInvitePasteEmpty": "Kopiere zuerst den Einladungslink und tippe dann noch einmal hier.",
   "accountInviteRewardHeadline": "Verschenke {coins}, erhalte {coins}",
   "@accountInviteRewardHeadline": {
     "description": "Referral reward headline.",
@@ -1389,10 +1392,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "Für dieses Konto gibt es keine Käufe zum Wiederherstellen.",
+  "accountNoPurchasesToRestore": "Keine Käufe für diese Anmeldung. Wenn du Pro schon gekauft hast, melde dich mit dem Konto von damals an.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "Dieser Kauf gehört zu einem anderen Prism-Konto. Melde dich mit dem Konto an, mit dem du gekauft hast.",
   "accountNoResults": "Keine Ergebnisse",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -2849,12 +2853,12 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Etwas ist schiefgelaufen. Bitte versuch es erneut!",
-  "coreGoHome": "Zur Startseite",
   "coreGooglePlayServicesSignInError": "Du kannst dich mit Google Play-Diensten auf diesem Gerät nicht anmelden.",
   "coreGoogleSignInNetworkError": "Die Google-Anmeldung ist fehlgeschlagen. Prüfe deine Verbindung und versuch es erneut.",
   "coreHomeScreen": "Startbildschirm",
   "coreHomeScreenSetupUnavailable": "Einrichtungen für den Startbildschirm sind nicht mehr verfügbar.",
-  "coreInvalidLinkBody": "Der geöffnete Link ist ungültig oder nicht mehr verfügbar.",
+  "coreLinkNotWorking": "Dieser Link funktioniert nicht",
+  "coreInvalidLinkBody": "Er ist möglicherweise abgelaufen oder wurde entfernt.",
   "coreInvitedToPrismTitle": "{name} hat dich zu Prism eingeladen",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -2921,6 +2925,13 @@
   "corePreviousWallpaperRestored": "Vorheriges Hintergrundbild wiederhergestellt",
   "coreProfileSaveFailed": "Dein Profil konnte nicht gespeichert werden. Bitte versuch es erneut.",
   "coreProfileUpdated": "Profil aktualisiert",
+  "coreReferralAlreadyUsed": "Dieses Konto hat bereits eine Einladung verwendet.",
+  "coreReferralClaimed": "Deine Einladung hat dir {coins} Coins gebracht.",
+  "coreReferralFriendDailyLimit": "Dein Freund hat das heutige Einladungslimit erreicht. Öffne Prism morgen, um es erneut zu versuchen.",
+  "coreReferralFriendJoinedLater": "Dein Freund ist nach dir zu Prism gekommen. Diese Einladung bringt keine Coins.",
+  "coreReferralFriendLimit": "Dein Freund hat alle Einladungen aufgebraucht. Diese bringt keine Coins.",
+  "coreReferralNewAccountsOnly": "Einladungs-Coins gibt es nur für neue Konten.",
+  "coreReferralOwnLink": "Das ist dein eigener Einladungslink. Schick ihn einem Freund.",
   "coreReferralSaved": "Empfehlung gespeichert. Melde dich an, um +{coins} Coins zu erhalten.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3111,6 +3122,21 @@
   "coreSignInPromptAction": "Anmelden",
   "coreSignInToReportContent": "Melde dich an, um Inhalte zu melden",
   "coreSignInToSyncFavourites": "Melde dich an, damit deine Favoriten auf allen Geräten verfügbar sind",
+  "coreSignInToSaveWallpaper": "Melde dich an, um dieses Hintergrundbild zu speichern",
+  "coreSignInToSetWallpaper": "Melde dich an, um dieses Hintergrundbild festzulegen",
+  "coreSignInToFavouriteWallpaper": "Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen",
+  "coreSignInToShareWallpaper": "Melde dich an, um dieses Hintergrundbild zu teilen",
+  "coreSignInToEditWallpaper": "Melde dich an, um dieses Hintergrundbild zu bearbeiten",
+  "coreAppleSignInNetworkError": "Die Apple-Anmeldung ist fehlgeschlagen. Prüfe deine Verbindung und versuch es erneut.",
+  "coreNoGoogleAccountOnPhone": "Füge diesem Smartphone zuerst ein Google-Konto hinzu und versuch es dann erneut.",
+  "coreAppleAccountOnAndroid": "Mit Apple registriert? Dieses Konto lässt sich nur auf iPhone und iPad öffnen. Hilfe bekommst du unter {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Anmeldung läuft",
   "coreSomethingWentWrong": "Etwas ist schiefgelaufen. Versuch es erneut.",
   "coreStreakNext": "Als Nächstes +{coins}",
@@ -3214,7 +3240,6 @@
   "winterAnnouncementTitle": "Neu: das Winter-Theme ❄️",
   "winterAnnouncementBody": "Kühles Blau und sanfter Schnee für die Feiertage. Es ist kostenlos. Tippen zum Ausprobieren.",
   "winterNewYearGreeting": "Frohes neues Jahr",
-  "coreThisPageDoesNotExist": "Diese Seite gibt es nicht",
   "coreTryAgain": "Erneut versuchen",
   "coreUndo": "Rückgängig",
   "coreUp": "+{coins}",
@@ -6653,6 +6678,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "Hintergrundbild abgelehnt",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "„{wallTitle}“ wurde nicht freigegeben. Grund: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "Dein Hintergrundbild ist zurück",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "Wir haben unsere Entscheidung zu „{wallTitle}“ zurückgenommen. Du musst nichts tun.",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "Wir haben unsere Entscheidung zu deinem Hintergrundbild zurückgenommen. Du musst nichts tun.",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "Dein Kommentar wurde ausgeblendet",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "Andere können deinen Kommentar zu „{wallTitle}“ nicht mehr sehen.",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "Andere können deinen Kommentar nicht mehr sehen.",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "Desktop-Version nicht genehmigt",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -6881,10 +6956,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Alle Premium-Sammlungen und -Hintergrundbilder",
+  "premiumActiveHeadline": "Du hast Prism Pro",
+  "premiumPlanWeekly": "Wochenabo",
+  "premiumPlanMonthly": "Monatsabo",
+  "premiumPlanYearly": "Jahresabo",
+  "premiumPlanLifetime": "Einmalkauf, für immer",
+  "premiumPlanRenews": "Verlängert sich am {date}",
+  "premiumPlanEnds": "Endet am {date}. Keine Verlängerung.",
+  "premiumBilledByAppStore": "Dein Pro-Abo wird über den App Store abgerechnet. Zum Ändern oder Kündigen öffne den App Store auf deinem iPhone oder iPad.",
+  "premiumBilledByGooglePlay": "Dein Pro-Abo wird über Google Play abgerechnet. Zum Ändern oder Kündigen öffne Google Play auf deinem Android-Gerät.",
+  "premiumGuestPlansTitle": "Prism Pro-Abos",
+  "premiumGuestPlansMessage": "Pro gehört zu deinem Prism-Konto. Melde dich deshalb vor dem Kauf an.",
+  "premiumGuestPlansSignIn": "Anmelden und fortfahren",
+  "premiumTrialPlayRule": "Google Play bietet eine kostenlose Testphase nur Konten, die noch nie ein Prism-Abo hatten.",
+  "premiumBenefitWalls": "Alle Premium-Sammlungen",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "Von Creators verkaufte Walls kosten weiterhin Coins",
   "premiumBenefitFree": "Kostenlose Downloads und keine Werbung",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."
@@ -9668,6 +9757,10 @@
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
   },
+  "wallpaperUploadReviewPromise": "Jedes Hintergrundbild wird von einem Menschen geprüft. Du bekommst in Prism eine Nachricht mit der Entscheidung.",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
+  },
   "wallpaperUploadReviewCheckPending": "Moderatoren prüfen das Hintergrundbild, bevor es auf Prism erscheint",
   "@wallpaperUploadReviewCheckPending": {
     "description": "Pending upload check for moderator review."
@@ -9830,6 +9923,14 @@
   "wallpaperWotdSeePast": "Frühere Hintergrundbilder des Tages ansehen",
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
+  },
+  "wallpaperWotdLoadError": "Das Hintergrundbild des Tages konnte nicht geladen werden",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "Gerade gibt es kein Hintergrundbild des Tages",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
   },
   "wallpaperWotdTitle": "Hintergrundbild des Tages",
   "@wallpaperWotdTitle": {
@@ -11505,6 +11606,10 @@
   "searchRequestPrompt": "Nicht gefunden?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "Mit englischen Wörtern findest du mehr. Versuche es zum Beispiel mit forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Wunsch senden",
   "@searchRequestAction": {

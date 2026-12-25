@@ -991,7 +991,7 @@ class AppLocalizationsId extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya $priceString koin.';
+    return '$recipientName akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya $priceString koin.';
   }
 
   @override
@@ -1016,10 +1016,26 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountHomeScreen => 'Layar utama';
 
   @override
+  String get accountHaveInvite => 'Saya punya undangan';
+
+  @override
   String get accountInviteFriends => 'Undang teman';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'Tautan undangan Anda tidak dapat dibuat.';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'Berlaku untuk teman yang baru di Prism. Maksimal $perDayString per hari dan $totalString secara total.';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'Salin tautan undangan dulu, lalu ketuk di sini lagi.';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -1214,7 +1230,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get accountNoFollowersYet => 'Belum ada pengikut';
 
   @override
-  String get accountNoPurchasesToRestore => 'Tidak ada pembelian untuk dipulihkan di akun ini.';
+  String get accountNoPurchasesToRestore =>
+      'Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.';
 
   @override
   String get accountNoResults => 'Tidak ada hasil';
@@ -2891,9 +2912,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreGenericSignInError => 'Terjadi kesalahan. Silakan coba lagi!';
 
   @override
-  String get coreGoHome => 'Ke beranda';
-
-  @override
   String get coreGooglePlayServicesSignInError =>
       'Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.';
 
@@ -2907,7 +2925,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'Pengaturan layar utama sudah tidak tersedia.';
 
   @override
-  String get coreInvalidLinkBody => 'Tautan yang Anda buka tidak valid atau sudah tidak tersedia.';
+  String get coreLinkNotWorking => 'Tautan ini tidak berfungsi';
+
+  @override
+  String get coreInvalidLinkBody => 'Mungkin sudah kedaluwarsa atau dihapus.';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -3018,6 +3039,35 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'Profil diperbarui';
+
+  @override
+  String get coreReferralAlreadyUsed => 'Akun ini sudah pernah memakai undangan.';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'Undangan Anda menambah $coinsString koin.';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralFriendLimit =>
+      'Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'Koin undangan hanya untuk akun baru.';
+
+  @override
+  String get coreReferralOwnLink => 'Ini tautan undangan Anda sendiri. Kirimkan ke teman.';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3278,6 +3328,32 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'Masuk agar favorit Anda tersedia di setiap perangkat';
 
   @override
+  String get coreSignInToSaveWallpaper => 'Masuk untuk menyimpan wallpaper ini';
+
+  @override
+  String get coreSignInToSetWallpaper => 'Masuk untuk memasang wallpaper ini';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'Masuk untuk menambahkan wallpaper ini ke favorit';
+
+  @override
+  String get coreSignInToShareWallpaper => 'Masuk untuk membagikan wallpaper ini';
+
+  @override
+  String get coreSignInToEditWallpaper => 'Masuk untuk mengedit wallpaper ini';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke $email.';
+  }
+
+  @override
   String get coreSigningIn => 'Sedang masuk';
 
   @override
@@ -3429,9 +3505,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'Selamat Tahun Baru';
-
-  @override
-  String get coreThisPageDoesNotExist => 'Halaman ini tidak ada';
 
   @override
   String get coreTryAgain => 'Coba lagi';
@@ -7689,6 +7762,37 @@ class AppLocalizationsId extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'Wallpaper Anda kini punya versi desktop.';
 
   @override
+  String get notifPushWallRejectedTitle => 'Wallpaper ditolak';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" tidak disetujui. Alasan: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'Wallpaper Anda kembali';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'Kami membatalkan keputusan kami tentang \"$wallTitle\". Anda tidak perlu melakukan apa pun.';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'Kami membatalkan keputusan kami tentang wallpaper Anda. Anda tidak perlu melakukan apa pun.';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'Komentar Anda disembunyikan';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return 'Orang lain tidak dapat lagi melihat komentar Anda di \"$wallTitle\".';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'Orang lain tidak dapat lagi melihat komentar Anda.';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'Versi desktop tidak disetujui';
 
   @override
@@ -8058,7 +8162,56 @@ class AppLocalizationsId extends AppLocalizations {
   String get premiumPageHeadline => 'Seluruh galeri, terbuka';
 
   @override
-  String get premiumBenefitWalls => 'Semua koleksi dan wallpaper premium';
+  String get premiumActiveHeadline => 'Anda punya Prism Pro';
+
+  @override
+  String get premiumPlanWeekly => 'Paket mingguan';
+
+  @override
+  String get premiumPlanMonthly => 'Paket bulanan';
+
+  @override
+  String get premiumPlanYearly => 'Paket tahunan';
+
+  @override
+  String get premiumPlanLifetime => 'Paket seumur hidup';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return 'Diperpanjang $date';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return 'Berakhir $date. Tidak diperpanjang.';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.';
+
+  @override
+  String get premiumGuestPlansTitle => 'Paket Prism Pro';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.';
+
+  @override
+  String get premiumGuestPlansSignIn => 'Masuk untuk melanjutkan';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.';
+
+  @override
+  String get premiumBenefitWalls => 'Semua koleksi premium';
+
+  @override
+  String get premiumBenefitWallsNote => 'Wall yang dijual kreator tetap memerlukan koin';
 
   @override
   String get premiumBenefitFree => 'Unduhan gratis tanpa iklan';
@@ -10190,6 +10343,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperUploadReviewCheckDone => 'Dikirim untuk ditinjau';
 
   @override
+  String get wallpaperUploadReviewPromise =>
+      'Setiap wallpaper diperiksa oleh orang. Anda akan menerima pesan di Prism berisi keputusannya.';
+
+  @override
   String get wallpaperUploadReviewCheckPending => 'Moderator akan meninjau sebelum konten tampil di Prism';
 
   @override
@@ -10899,6 +11056,12 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperWotdSeePast => 'Lihat Wallpaper Hari Ini sebelumnya';
+
+  @override
+  String get wallpaperWotdLoadError => 'Wallpaper Hari Ini tidak dapat dimuat';
+
+  @override
+  String get wallpaperWotdNoneNow => 'Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan';
 
   @override
   String get wallpaperWotdTitle => 'Wallpaper Hari Ini';
@@ -12059,6 +12222,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'Tidak menemukannya?';
+
+  @override
+  String get searchEnglishHint => 'Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.';
 
   @override
   String get searchRequestAction => 'Minta';

@@ -10,7 +10,7 @@ export {onWallVariantWritten} from "./wallVariants";
 export {onCreatorWallWritten, onCreatorFavouriteCreated} from "./creatorProgress";
 export {onFollowCreated} from "./onFollowCreated";
 export {onUidFollowCreated} from "./onUidFollowCreated";
-export {onWallSubmitted} from "./onWallSubmitted";
+export {onWallSubmitted, sendReviewQueueSummary} from "./onWallSubmitted";
 export {onRejectedLiveWallDeleted} from "./wallLive";
 export {getWallMetadataForEdit, editWallMetadata, listWallMetadataEdits, revertWallMetadata} from "./wallMetadata";
 export {submitWallResubmission, getWallResubmissionContext, undoWallRejection, rejectWallForReview} from "./wallResubmissions";

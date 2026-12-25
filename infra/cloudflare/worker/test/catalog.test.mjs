@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AiQuotaCoordinator } from '../src/ai.ts';
 import worker from '../src/index.ts';
+import { NOT_OPENED_SCRIPT, playStoreLink } from '../src/page_kit.ts';
 
 const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36';
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
@@ -681,7 +682,7 @@ test('the emitted script preserves the Android intent fallback and desktop canon
   for (const host of ['prismwalls.com', 'www.prismwalls.com']) {
     assert.deepEqual(runOpenAppScript(html, { userAgent: ANDROID_UA, platform: 'Linux armv8l', maxTouchPoints: 5 }, host), [
       'intent://prismwalls.com/wallpaper/W1#Intent;scheme=https;package=com.hash.prism;'
-        + 'S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.hash.prism;end',
+        + 'S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.hash.prism%26referrer%3Dprism_path%253D%25252Fwallpaper%25252FW1;end',
     ]);
     for (const device of [
       { userAgent: DESKTOP_UA, platform: 'Linux x86_64', maxTouchPoints: 0 },
@@ -813,7 +814,7 @@ test('wall and desktop cache entries expire after the stale window when Firestor
 
   clock.advance(2);
   for (const [path, oldTitle, expectedStatus] of [
-    ['/wallpaper/W1', 'Sunset Ridge', 200], ['/wallpaper/DW1?view=desktop', 'Desk Dawn', 302],
+    ['/wallpaper/W1', 'Sunset Ridge', 200], ['/wallpaper/DW1?view=desktop', 'Desk Dawn', 200],
   ]) {
     const expired = await h.get(path);
     const body = await expired.text();
@@ -1743,4 +1744,241 @@ test('agent endpoints cache in edge cache, emit ETags/304, and send Firestore ma
   const cats304 = await h.get('/api/v1/categories', DESKTOP_UA, { 'if-none-match': catsEtag });
   assert.equal(cats304.status, 304);
   assert.equal(h.state.reads.length, readsAfterCats);
+});
+
+const PLAY = 'https://play.google.com/store/apps/details?id=com.hash.prism';
+const INVITE = 'ABCDEFGHJK';
+
+/** The app path in every Google Play link of a page, read the way the app reads it: decode once, then once more. */
+function installPaths(html) {
+  const direct = [...html.matchAll(/href="(https:\/\/play\.google\.com[^"]*)"/g)].map((match) => match[1]);
+  const fallbacks = [...html.matchAll(/S\.browser_fallback_url=([^;]+);end/g)].map((match) => decodeURIComponent(match[1]));
+  assert.ok(direct.length > 0, 'the page has a Google Play link');
+  return [...new Set([...direct, ...fallbacks].map((href) => {
+    const referrer = new URL(href.replaceAll('&amp;', '&')).searchParams.get('referrer');
+    return referrer == null ? null : decodeURIComponent(referrer.replace(/^prism_path=/, ''));
+  }))];
+}
+
+async function storeLink(h, code, type, path, preview = {}) {
+  await h.env.LINKS_KV.put(code, JSON.stringify({ code, type, canonical_url: `https://prismwalls.com${path}`, preview, version: 2 }));
+}
+
+test('Google Play links carry the page to open after the install', async (t) => {
+  const h = setup(t);
+  const longThumb = encodeURIComponent(`https://img.prismwalls.com/previews/${'a'.repeat(64)}.img`);
+  await storeLink(h, 'WaLLshare', 'share', `/share?id=W1&source=prism&provider=Prism&thumb=${longThumb}`);
+  await storeLink(h, 'WaLLhaven', 'share', '/share?id=abc123&source=wallhaven&provider=Wallhaven');
+  await storeLink(h, 'InviteAA', 'refer', '/refer/uid-1');
+  for (const [path, expected] of [
+    ['/l/WaLLshare', '/wallpaper/W1'],
+    ['/l/WaLLhaven', '/wallpaper/abc123?source=wallhaven'],
+    ['/l/InviteAA', '/refer/uid-1'],
+    ['/user/nopage', '/user/nopage'],
+    ['/user/nopage?fbclid=x1', '/user/nopage'],
+    [`/refer/uid-1?fbclid=${'x'.repeat(500)}`, '/refer/uid-1'],
+    [`/folder/F1?invite=${INVITE}`, `/folder/F1?invite=${INVITE}`],
+    ['/wallpaper/W1', '/wallpaper/W1'],
+    ['/folder/F1', '/folder/F1'],
+    ['/creator/sam', '/user/sam'],
+  ]) {
+    assert.deepEqual(installPaths(await (await h.get(path, ANDROID_UA)).text()), [expected], path);
+  }
+});
+
+test('the install path stops at 512 bytes and is never cut', () => {
+  const referrer = (path) => new URL(playStoreLink(`https://prismwalls.com${path}`, PLAY)).searchParams.get('referrer');
+  const longest = `/user/${'a'.repeat(512 - 'prism_path='.length - '%2Fuser%2F'.length)}`;
+  assert.equal(referrer(longest).length, 512);
+  assert.equal(decodeURIComponent(referrer(longest).slice('prism_path='.length)), longest);
+  assert.equal(playStoreLink(`https://prismwalls.com${longest}a`, PLAY), PLAY);
+});
+
+test('a folder invite opened on the web keeps the invite, for public and private folders', async (t) => {
+  const h = setup(t);
+  for (const id of ['F1', 'privateFolder']) {
+    for (const query of [`invite=${INVITE}`, `invite=${INVITE}&fbclid=x1`]) {
+      const response = await h.get(`/folder/${id}?${query}`, ANDROID_UA);
+      const body = await response.text();
+      assert.equal(response.status, 200, `${id}?${query}`);
+      assert.ok(body.includes('An invite to a folder on Prism'));
+      assert.ok(body.includes(`href="intent://prismwalls.com/folder/${id}?invite=${INVITE}#Intent`), `${id}?${query}`);
+    }
+  }
+  assert.ok((await (await h.get('/folder/F1?invite=bad')).text()).includes('Calm'), 'a bad code still shows the folder');
+});
+
+test('a computer that opens a wall share gets the wall page, and only when that page has the wall', async (t) => {
+  const h = setup(t);
+  await storeLink(h, 'WaLLshare', 'share', '/share?id=W1&source=prism');
+  for (const path of ['/l/WaLLshare', '/share?id=W1&source=prism']) {
+    const laptop = await h.get(path, DESKTOP_UA);
+    assert.equal(laptop.status, 302, path);
+    assert.equal(laptop.headers.get('location'), '/wallpaper/W1?view=desktop');
+    assert.equal(laptop.headers.get('cache-control'), 'no-store');
+    for (const ua of [ANDROID_UA, IPHONE_UA, 'facebookexternalhit/1.1']) {
+      assert.equal((await h.get(path, ua)).status, 200, `${path} ${ua}`);
+    }
+  }
+  for (const id of ['G1', 'H1', 'D1', 'missing']) {
+    assert.equal((await h.get(`/share?id=${id}&source=prism`, DESKTOP_UA)).status, 200, id);
+  }
+  assert.equal((await h.get('/share?id=W1&source=wallhaven', DESKTOP_UA)).status, 200);
+  h.state.firestoreStatus = 503;
+  const outage = await h.get('/l/WaLLshare', DESKTOP_UA);
+  assert.equal(outage.status, 200);
+  assert.ok((await outage.text()).includes('Get it on Google Play'));
+});
+
+test('a link never leads to a public page that cannot show the wall or the creator', async (t) => {
+  const h = setup(t);
+  h.state.docs['webWalls/BAD'] = { state: 'live' };
+  h.state.docs['webWalls/NOTHUMB'] = { state: 'live', updatedAt: 'x', title: 'No thumb' };
+  h.state.docs['webPages/creator~bad~1'] = { creator: { username: 'bad' } };
+  for (const path of ['/share?id=BAD', '/share?id=NOTHUMB', '/user/bad']) {
+    assert.equal((await h.get(path, DESKTOP_UA)).status, 200, path);
+  }
+});
+
+test('a Firestore outage shows the card for a page link with extra query keys, not the store', async (t) => {
+  const h = setup(t, { firestoreStatus: 503 });
+  for (const path of ['/wallpaper/W1?view=desktop', '/wallpaper/W1?fbclid=x1', '/folder/F1?fbclid=x1', '/folders?fbclid=x1']) {
+    const response = await h.get(path, ANDROID_UA);
+    assert.equal(response.status, 200, path);
+    assert.ok((await response.text()).includes(`href="intent://prismwalls.com${path.split('?')[0]}#Intent`), path);
+  }
+});
+
+test('a link gives up on a slow Firestore after two seconds and shows the card', async (t) => {
+  const h = setup(t);
+  const waits = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => { waits.push(ms); return new AbortController().signal; });
+  for (const [path, ua] of [['/share?id=W1', DESKTOP_UA], ['/user/nopage', ANDROID_UA], ['/refer/uid-1', 'WhatsApp/2.23']]) {
+    await h.get(path, ua);
+  }
+  assert.deepEqual(waits, [2000, 2000, 2000]);
+});
+
+test('a shared profile leads to the creator page, or to a card with a round photo', async (t) => {
+  const h = setup(t);
+  const photo = 'https://lh3.googleusercontent.com/a/photo';
+  await storeLink(h, 'Prof1eAA', 'user', '/user/Sam', { image_source_url: photo });
+  await storeLink(h, 'NoPageAA', 'user', '/user/nopage', { image_source_url: photo });
+  for (const path of ['/user/sam', '/l/Prof1eAA']) {
+    for (const ua of [ANDROID_UA, IPHONE_UA, DESKTOP_UA]) {
+      const response = await h.get(path, ua);
+      assert.equal(response.status, 302, `${path} ${ua}`);
+      assert.equal(response.headers.get('location'), '/creator/sam');
+    }
+  }
+  assert.equal((await h.get('/l/Prof1eAA', 'WhatsApp/2.23')).status, 200);
+  const card = await h.get('/l/NoPageAA', ANDROID_UA);
+  assert.equal(card.status, 200);
+  assert.ok((await card.text()).includes(`<img class="hero avatar" src="${photo}"`));
+  assert.equal((await h.get('/user/someone%40example.com', ANDROID_UA)).status, 200);
+});
+
+test('the invite page and preview state the reward from the economy config, and never guess it', async (t) => {
+  const h = setup(t);
+  await storeLink(h, 'InviteAA', 'refer', '/refer/uid-1', { title: 'Maya invited you to Prism', description: 'Old text.' });
+  const read = async (ua) => (await h.get('/l/InviteAA', ua)).text();
+  for (const award of [undefined, {}, { referral: 0 }, { referral: 'many' }, { referral: 1001 }]) {
+    h.state.docs['economyConfig/current'] = award ? { award } : {};
+    const body = await read(ANDROID_UA);
+    assert.ok(body.includes('Old text.'), JSON.stringify(award));
+    assert.doesNotMatch(body, /coins/);
+  }
+  h.state.docs['economyConfig/current'] = { award: { referral: 70 } };
+  for (const ua of [ANDROID_UA, IPHONE_UA, DESKTOP_UA, 'WhatsApp/2.23']) {
+    const body = await read(ua);
+    assert.ok(body.includes('property="og:description" content="New to Prism? Join from this invite and you both get 70 coins."'), ua);
+  }
+  const iphone = await read(IPHONE_UA);
+  assert.ok(iphone.includes('After you install Prism, come back here and tap Open in Prism, so your invite counts.'));
+  assert.equal(iphone.match(/og\/invite-\d\.jpg/g).length, 3, 'no photo shows the invite gallery');
+});
+
+/** Runs the emitted script against the few DOM calls it makes. */
+function runNotOpened({ userAgent, host = 'prismwalls.com', referrer = '' }) {
+  const listeners = {};
+  const windowListeners = {};
+  const timers = [];
+  const order = ['open', 'store'];
+  let primary = 'open';
+  const open = { classList: { remove: () => { primary = null; } }, addEventListener: (name, run) => { listeners[name] = run; },
+    parentNode: { insertBefore: () => order.reverse() } };
+  const store = { classList: { add: () => { primary = 'store'; } }, closest: () => null };
+  const note = { textContent: '', scrollIntoView() {} };
+  const document = { referrer, visibilityState: 'visible',
+    querySelector: (selector) => selector === '[data-open]' ? open : selector === '[data-open-note]' ? note : store,
+    addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener() {} };
+  const window = { addEventListener: (name, run) => { windowListeners[name] = run; }, removeEventListener() {} };
+  vm.runInNewContext(NOT_OPENED_SCRIPT, { URL, document, window, navigator: { userAgent, platform: '', maxTouchPoints: 5 },
+    location: { host }, setTimeout: (run) => timers.push(run) });
+  return { listeners, windowListeners, timers, document, result: () => ({ note: note.textContent, first: order[0], primary }) };
+}
+
+test('iPhone: the App Store leads only when the tap came back from the other Prism host', () => {
+  const quiet = { note: '', first: 'open', primary: 'open' };
+  for (const [host, referrer, bounced] of [
+    ['www.prismwalls.com', 'https://prismwalls.com/', true],
+    ['prismwalls.com', 'https://www.prismwalls.com/', true],
+    ['prismwalls.com', '', false],
+    ['prismwalls.com', 'https://prismwalls.com/wallpapers', false],
+    ['prismwalls.com', 'https://www.example.com/', false],
+  ]) {
+    assert.deepEqual(runNotOpened({ userAgent: IPHONE_UA, host, referrer }).result(), bounced
+      ? { note: 'Prism did not open. Get it from the App Store first.', first: 'store', primary: 'store' } : quiet, `${host} ${referrer}`);
+  }
+  assert.deepEqual(runNotOpened({ userAgent: DESKTOP_UA, host: 'www.prismwalls.com', referrer: 'https://prismwalls.com/' }).result(), quiet);
+});
+
+test('Android: Google Play leads only when the page is still on screen after the tap', () => {
+  const ignored = runNotOpened({ userAgent: ANDROID_UA });
+  assert.equal(ignored.result().note, '');
+  ignored.listeners.click();
+  ignored.timers[0]();
+  assert.match(ignored.result().note, /^Prism did not open\. .*Google Play\.$/);
+  assert.equal(ignored.result().first, 'store');
+
+  const opened = runNotOpened({ userAgent: ANDROID_UA });
+  opened.listeners.click();
+  opened.document.visibilityState = 'hidden';
+  opened.listeners.visibilitychange();
+  opened.document.visibilityState = 'visible';
+  opened.timers[0]();
+  assert.equal(opened.result().note, '', 'the app opened and the person came back');
+
+  const asked = runNotOpened({ userAgent: ANDROID_UA });
+  asked.listeners.click();
+  asked.windowListeners.blur();
+  asked.timers[0]();
+  assert.equal(asked.result().note, '', 'the browser still asks whether to open the app');
+});
+
+test('the open link sends the referrer that the iPhone check reads, and no marker', async (t) => {
+  const h = setup(t);
+  for (const path of ['/share?id=W1', '/wallpaper/W1']) {
+    const body = await (await h.get(path, IPHONE_UA)).text();
+    assert.match(body, /<a class="btn primary" data-open referrerpolicy="origin" href="[^"#]+"/, path);
+    assert.ok(body.includes(`<script>${NOT_OPENED_SCRIPT}</script>`), path);
+    assert.ok(!body.includes('opened=1'), path);
+  }
+});
+
+test('the "did not open" note stays in the accessibility tree while it is empty, so a screen reader announces it', async (t) => {
+  const h = setup(t);
+  const landing = await (await h.get('/refer/uid-1', ANDROID_UA)).text();
+  const page = await (await h.get('/wallpapers', ANDROID_UA)).text();
+  const css = await (await h.get(page.match(/href="(\/api\/catalog\/style\.[^"]+)"/)[1])).text();
+  for (const style of [landing, css]) assert.doesNotMatch(style, /\.open-note:empty\s*\{[^}]*display/);
+});
+
+test('Get the app goes to /download from the header and the footer, on phones too', async (t) => {
+  const h = setup(t);
+  const body = await (await h.get('/wallpapers', ANDROID_UA)).text();
+  assert.equal(body.match(/href="\/download">Get the app</g).length, 2);
+  assert.ok(!body.includes('#download'));
+  const css = await (await h.get(body.match(/href="(\/api\/catalog\/style\.[^"]+)"/)[1])).text();
+  assert.doesNotMatch(css, /a\.get\{display:none\}/);
 });

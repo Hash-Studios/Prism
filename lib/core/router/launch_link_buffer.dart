@@ -11,10 +11,35 @@ class LaunchLinkBuffer with WidgetsBindingObserver {
   bool _drained = false;
   bool _initialLinkHandled = false;
 
+  /// True when a tapped link has already been seen or is waiting in [defaultRouteName] before the router builds.
+  bool hasLaunchLink({String? defaultRouteName}) {
+    if (_initialLinkHandled) return true;
+    final String raw = (defaultRouteName ?? '').trim();
+    if (raw.isEmpty) return false;
+    final Uri? uri = Uri.tryParse(raw);
+    return uri == null || isLaunchLink(uri);
+  }
+
+  /// True when [link] is a deep link rather than the default root launcher route.
+  static bool isLaunchLink(Uri link) {
+    if (link.query.isNotEmpty) return true;
+    if (link.path == '/') return false;
+    if (link.path.isEmpty) {
+      final String scheme = link.scheme.toLowerCase();
+      return scheme.isNotEmpty && scheme != 'http' && scheme != 'https';
+    }
+    return true;
+  }
+
   void install() => WidgetsBinding.instance.addObserver(this);
 
+  /// Records that a link arrived through the router after [drain].
+  void markLinkReceived() {
+    _initialLinkHandled = true;
+  }
+
   bool claimInitialLink(Uri link) {
-    if (link.path == '/' && link.query.isEmpty) return false;
+    if (!isLaunchLink(link)) return false;
     if (_initialLinkHandled) return false;
     _initialLinkHandled = true;
     return true;

@@ -12,6 +12,11 @@ import worker from '../src/index.ts';
 import { formatCount, renderOgCardHtml } from '../src/og_card.ts';
 import { iosUniversalLinkUrl } from '../src/page_kit.ts';
 
+// Landings read public Firestore documents. No test in this file may reach the real database.
+const networkFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => `${input?.url ?? input}`.startsWith('https://firestore.googleapis.com/')
+  ? Promise.resolve(new Response('', { status: 503 })) : networkFetch(input, init);
+
 globalThis.crypto ??= webcrypto;
 
 const projectId = 'prism-test-project';
@@ -237,8 +242,8 @@ test('share landing page renders on Android with an intent link and no instant r
   assert.match(body, /wall-1 - Prism/);
   assert.match(body, /Open in Prism/);
   assert.match(body, /intent:\/\/prismwalls\.com\/share\?[^"]*#Intent;scheme=https;package=com\.hash\.prism;S\.browser_fallback_url=/);
-  assert.match(body, /Get it on Google Play/);
-  assert.doesNotMatch(body, /App Store/);
+  assert.match(body, />Get it on Google Play</);
+  assert.doesNotMatch(body, />Download on the App Store</);
   assert.doesNotMatch(body, /http-equiv="refresh"/);
   assert.doesNotMatch(body, /location\.replace/);
   assert.match(body, /property="og:image"/);
@@ -2469,11 +2474,15 @@ test('a missing or malformed short link shows the unavailable page with a store 
   const missingBody = await missing.text();
   assert.match(missingBody, /PRISM/);
   assert.match(missingBody, /This link is no longer available/);
-  assert.match(missingBody, /href="https:\/\/apps\.apple\.com\/app\/id6670200846"[^>]*>Open Prism</);
+  assert.match(missingBody, /<a class="btn primary" href="\/wallpapers">Browse wallpapers<\/a>/);
+  assert.match(missingBody, /href="https:\/\/apps\.apple\.com\/app\/id6670200846"[^>]*>Download on the App Store</);
+  assert.doesNotMatch(missingBody, /Open Prism|Google Play/);
 
   const malformed = await getShare(ANDROID_UA, '/l/x', env);
   assert.equal(malformed.status, 400);
-  assert.match(await malformed.text(), /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.hash\.prism"[^>]*>Open Prism</);
+  const malformedBody = await malformed.text();
+  assert.match(malformedBody, /<a class="btn primary" href="\/wallpapers">Browse wallpapers<\/a>/);
+  assert.match(malformedBody, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.hash\.prism"[^>]*>Get it on Google Play</);
 });
 
 function postLink(env, body, headers = {}, ctx = { waitUntil() {} }) {
@@ -4574,7 +4583,7 @@ test('desktop short-link redirects require a safe Prism wall id and do not write
     { code: 'AbCdEfGm', type: 'share', path: '/share?id=wall-1_x&source=prism', expected: '/wallpaper/wall-1_x?view=desktop' },
     { code: 'AbCdEfGn', type: 'share', path: '/share?id=wall%2Fone&source=prism', expected: null },
     { code: 'AbCdEfGo', type: 'share', path: '/share?id=abc123&source=wallhaven', expected: null },
-    { code: 'AbCdEfGp', type: 'user', path: '/user/maya', expected: null },
+    { code: 'AbCdEfGp', type: 'setup', path: '/setup/desk', expected: null },
   ];
   const links = new MemoryKv(cases.map(({ code, type, path }) => storedLink(code, type, path, {
     title: `${code} - Prism`, description: 'Desktop test', image_source_url: '', provider: 'Prism', wall_id: 'W1',

@@ -62,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var launchThemeChannel: MethodChannel? = null
     private var wallpaperCropChannel: MethodChannel? = null
     private var sharedInboxChannel: MethodChannel? = null
+    private var installReferrerChannel: MethodChannel? = null
     private var tiltChannel: EventChannel? = null
     private var tiltStream: PrismTiltStream? = null
     private var engine: FlutterEngine? = null
@@ -185,6 +186,12 @@ class MainActivity : FlutterFragmentActivity() {
         sharedInboxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/shared_inbox").also {
             SharedInbox.register(this, it)
         }
+        val installReferrer = PrismInstallReferrer(applicationContext)
+        installReferrerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/install_referrer").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "read") installReferrer.read(result) else result.notImplemented()
+            }
+        }
         wallpaperCropChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/wallpaper_crop").apply {
             setMethodCallHandler { call, result ->
                 val path = call.arguments as? String
@@ -237,6 +244,8 @@ class MainActivity : FlutterFragmentActivity() {
         wallpaperCropChannel = null
         sharedInboxChannel?.setMethodCallHandler(null)
         sharedInboxChannel = null
+        installReferrerChannel?.setMethodCallHandler(null)
+        installReferrerChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

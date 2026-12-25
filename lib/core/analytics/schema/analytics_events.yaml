@@ -456,6 +456,7 @@ enums:
       - app_links
       - push
       - in_app
+      - install_referrer
   - name: widget_kind
     dart_type: WidgetKindValue
     values:
@@ -750,6 +751,7 @@ enums:
     values:
       - opened
       - failed
+      - other_store
   - name: coin_gate_choice_value
     dart_type: CoinGateChoiceValue
     values:

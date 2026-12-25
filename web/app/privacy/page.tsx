@@ -390,6 +390,13 @@ export default function PrivacyPage() {
                 third-party providers (e.g. Apple purchase history) is outside our control and
                 subject to their own retention policies.
               </p>
+              <p>
+                The steps are on the{" "}
+                <a href="/delete-account" className="text-accent underline">
+                  delete your account
+                </a>{" "}
+                page.
+              </p>
             </SubSection>
 
             <SubSection heading="Revoking Consent">

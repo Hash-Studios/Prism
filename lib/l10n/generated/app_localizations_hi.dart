@@ -997,7 +997,7 @@ class AppLocalizationsHi extends AppLocalizations {
     final intl.NumberFormat priceNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String priceString = priceNumberFormat.format(price);
 
-    return '$recipientName को कल तक Premium कलेक्शन और Premium वॉलपेपर मिलेंगे। कीमत $priceString कॉइन है।';
+    return '$recipientName को कल तक सभी Premium कलेक्शन मिलेंगे। क्रिएटर जो वॉल बेचते हैं, वे शामिल नहीं हैं। कीमत $priceString कॉइन है।';
   }
 
   @override
@@ -1022,10 +1022,26 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountHomeScreen => 'होम स्क्रीन';
 
   @override
+  String get accountHaveInvite => 'मेरे पास निमंत्रण है';
+
+  @override
   String get accountInviteFriends => 'दोस्तों को आमंत्रित करें';
 
   @override
   String get accountInviteLinkCouldNotCreate => 'आपका आमंत्रण लिंक नहीं बन सका।';
+
+  @override
+  String accountInviteLimits(int perDay, int total) {
+    final intl.NumberFormat perDayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String perDayString = perDayNumberFormat.format(perDay);
+    final intl.NumberFormat totalNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return 'यह Prism पर नए दोस्तों के लिए है। एक दिन में ज़्यादा से ज़्यादा $perDayString और कुल $totalString।';
+  }
+
+  @override
+  String get accountInvitePasteEmpty => 'पहले निमंत्रण लिंक कॉपी करें, फिर यहाँ दोबारा टैप करें।';
 
   @override
   String accountInviteRewardHeadline(int coins) {
@@ -1220,7 +1236,12 @@ class AppLocalizationsHi extends AppLocalizations {
   String get accountNoFollowersYet => 'अभी कोई फ़ॉलोअर नहीं है';
 
   @override
-  String get accountNoPurchasesToRestore => 'इस अकाउंट के लिए वापस पाने योग्य कोई खरीदारी नहीं है।';
+  String get accountNoPurchasesToRestore =>
+      'इस साइन-इन के लिए कोई खरीदारी नहीं मिली। अगर आपने पहले Pro खरीदा था, तो उसी खाते से साइन इन करें।';
+
+  @override
+  String get accountPurchaseOnOtherSignIn =>
+      'यह खरीदारी किसी दूसरे Prism खाते की है। उसी खाते से साइन इन करें जिससे आपने खरीदा था।';
 
   @override
   String get accountNoResults => 'कोई नतीजा नहीं';
@@ -2897,9 +2918,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreGenericSignInError => 'कुछ गड़बड़ हुई। कृपया फिर से कोशिश करें!';
 
   @override
-  String get coreGoHome => 'होम पर जाएँ';
-
-  @override
   String get coreGooglePlayServicesSignInError => 'इस डिवाइस पर Google Play services से साइन इन नहीं हो सकता।';
 
   @override
@@ -2912,7 +2930,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreHomeScreenSetupUnavailable => 'होम स्क्रीन सेटअप अब उपलब्ध नहीं हैं।';
 
   @override
-  String get coreInvalidLinkBody => 'आपने जो लिंक खोला है, वह अमान्य है या अब उपलब्ध नहीं है।';
+  String get coreLinkNotWorking => 'यह लिंक काम नहीं कर रहा है';
+
+  @override
+  String get coreInvalidLinkBody => 'हो सकता है कि इसकी समय सीमा खत्म हो गई हो या इसे हटा दिया गया हो।';
 
   @override
   String coreInvitedToPrismTitle(String name) {
@@ -3022,6 +3043,35 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreProfileUpdated => 'प्रोफ़ाइल अपडेट की गई';
+
+  @override
+  String get coreReferralAlreadyUsed => 'यह अकाउंट पहले ही एक निमंत्रण इस्तेमाल कर चुका है।';
+
+  @override
+  String coreReferralClaimed(int coins) {
+    final intl.NumberFormat coinsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String coinsString = coinsNumberFormat.format(coins);
+
+    return 'आपके निमंत्रण से $coinsString कॉइन मिले।';
+  }
+
+  @override
+  String get coreReferralFriendDailyLimit =>
+      'आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। फिर से कोशिश करने के लिए कल Prism खोलें।';
+
+  @override
+  String get coreReferralFriendJoinedLater =>
+      'आपके दोस्त आपके बाद Prism से जुड़े, इसलिए इस निमंत्रण से कॉइन नहीं मिलेंगे।';
+
+  @override
+  String get coreReferralFriendLimit =>
+      'आपके दोस्त के सभी निमंत्रण इस्तेमाल हो चुके हैं, इसलिए इससे कॉइन नहीं मिलेंगे।';
+
+  @override
+  String get coreReferralNewAccountsOnly => 'निमंत्रण के कॉइन सिर्फ़ नए अकाउंट के लिए हैं।';
+
+  @override
+  String get coreReferralOwnLink => 'यह आपका अपना निमंत्रण लिंक है। इसे किसी दोस्त को भेजें।';
 
   @override
   String coreReferralSaved(int coins) {
@@ -3296,6 +3346,32 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreSignInToSyncFavourites => 'हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें';
 
   @override
+  String get coreSignInToSaveWallpaper => 'यह वॉलपेपर सेव करने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToSetWallpaper => 'यह वॉलपेपर लगाने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToFavouriteWallpaper => 'यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToShareWallpaper => 'यह वॉलपेपर शेयर करने के लिए साइन इन करें';
+
+  @override
+  String get coreSignInToEditWallpaper => 'यह वॉलपेपर एडिट करने के लिए साइन इन करें';
+
+  @override
+  String get coreAppleSignInNetworkError => 'Apple से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
+
+  @override
+  String get coreNoGoogleAccountOnPhone => 'पहले इस फ़ोन में Google खाता जोड़ें, फिर कोशिश करें।';
+
+  @override
+  String coreAppleAccountOnAndroid(String email) {
+    return 'Apple से जुड़े थे? वह खाता सिर्फ़ iPhone और iPad पर खुलता है। मदद के लिए $email पर लिखें।';
+  }
+
+  @override
   String get coreSigningIn => 'साइन इन हो रहा है';
 
   @override
@@ -3447,9 +3523,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get winterNewYearGreeting => 'नया साल मुबारक';
-
-  @override
-  String get coreThisPageDoesNotExist => 'यह पेज मौजूद नहीं है';
 
   @override
   String get coreTryAgain => 'फिर कोशिश करें';
@@ -7792,6 +7865,37 @@ class AppLocalizationsHi extends AppLocalizations {
   String get notifPushDesktopVersionApprovedBodyUntitled => 'आपके वॉलपेपर का अब एक डेस्कटॉप वर्शन है।';
 
   @override
+  String get notifPushWallRejectedTitle => 'वॉलपेपर अस्वीकृत';
+
+  @override
+  String notifPushWallRejectedBody(String wallTitle, String reason) {
+    return '\"$wallTitle\" मंज़ूर नहीं हुआ। कारण: $reason';
+  }
+
+  @override
+  String get notifPushWallRestoredTitle => 'आपका वॉलपेपर वापस आ गया है';
+
+  @override
+  String notifPushWallRestoredBody(String wallTitle) {
+    return 'हमने \"$wallTitle\" पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।';
+  }
+
+  @override
+  String get notifPushWallRestoredBodyUntitled =>
+      'हमने आपके वॉलपेपर पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।';
+
+  @override
+  String get notifPushCommentHiddenTitle => 'आपकी टिप्पणी छिपा दी गई है';
+
+  @override
+  String notifPushCommentHiddenBody(String wallTitle) {
+    return '\"$wallTitle\" पर आपकी टिप्पणी अब दूसरों को नहीं दिखती।';
+  }
+
+  @override
+  String get notifPushCommentHiddenBodyUntitled => 'आपकी टिप्पणी अब दूसरों को नहीं दिखती।';
+
+  @override
   String get notifPushDesktopVersionRejectedTitle => 'डेस्कटॉप वर्शन मंज़ूर नहीं हुआ';
 
   @override
@@ -8166,7 +8270,56 @@ class AppLocalizationsHi extends AppLocalizations {
   String get premiumPageHeadline => 'पूरी गैलरी, अनलॉक';
 
   @override
-  String get premiumBenefitWalls => 'सभी प्रीमियम कलेक्शन और वॉलपेपर';
+  String get premiumActiveHeadline => 'आपके पास Prism Pro है';
+
+  @override
+  String get premiumPlanWeekly => 'साप्ताहिक प्लान';
+
+  @override
+  String get premiumPlanMonthly => 'मासिक प्लान';
+
+  @override
+  String get premiumPlanYearly => 'सालाना प्लान';
+
+  @override
+  String get premiumPlanLifetime => 'लाइफ़टाइम प्लान';
+
+  @override
+  String premiumPlanRenews(String date) {
+    return '$date को रिन्यू होगा';
+  }
+
+  @override
+  String premiumPlanEnds(String date) {
+    return '$date को खत्म होगा। यह रिन्यू नहीं होगा।';
+  }
+
+  @override
+  String get premiumBilledByAppStore =>
+      'आपके Pro प्लान का शुल्क App Store लेता है। इसे बदलने या रद्द करने के लिए, अपने iPhone या iPad पर App Store खोलें।';
+
+  @override
+  String get premiumBilledByGooglePlay =>
+      'आपके Pro प्लान का शुल्क Google Play लेता है। इसे बदलने या रद्द करने के लिए, अपने Android फ़ोन पर Google Play खोलें।';
+
+  @override
+  String get premiumGuestPlansTitle => 'Prism Pro प्लान';
+
+  @override
+  String get premiumGuestPlansMessage => 'Pro आपके Prism खाते से जुड़ा होता है, इसलिए खरीदने से पहले साइन इन करें।';
+
+  @override
+  String get premiumGuestPlansSignIn => 'जारी रखने के लिए साइन इन करें';
+
+  @override
+  String get premiumTrialPlayRule =>
+      'Google Play मुफ़्त ट्रायल सिर्फ़ उन खातों को देता है जिनके पास कभी Prism सब्सक्रिप्शन नहीं था।';
+
+  @override
+  String get premiumBenefitWalls => 'सभी प्रीमियम कलेक्शन';
+
+  @override
+  String get premiumBenefitWallsNote => 'क्रिएटर जो वॉल बेचते हैं, उनके लिए फिर भी कॉइन लगते हैं';
 
   @override
   String get premiumBenefitFree => 'मुफ़्त डाउनलोड और कोई विज्ञापन नहीं';
@@ -10294,6 +10447,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperUploadReviewCheckDone => 'समीक्षा के लिए सबमिट किया गया';
 
   @override
+  String get wallpaperUploadReviewPromise =>
+      'हर वॉलपेपर को एक व्यक्ति जाँचता है। फ़ैसले का संदेश आपको Prism में मिलेगा।';
+
+  @override
   String get wallpaperUploadReviewCheckPending => 'Prism पर दिखने से पहले मॉडरेटर इसकी समीक्षा करेंगे';
 
   @override
@@ -10991,6 +11148,12 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperWotdSeePast => 'पिछले चुने गए वॉलपेपर देखें';
+
+  @override
+  String get wallpaperWotdLoadError => 'आज का वॉलपेपर लोड नहीं हो सका';
+
+  @override
+  String get wallpaperWotdNoneNow => 'अभी दिखाने के लिए आज का कोई वॉलपेपर नहीं है';
 
   @override
   String get wallpaperWotdTitle => 'आज का वॉलपेपर';
@@ -12150,6 +12313,9 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get searchRequestPrompt => 'नहीं मिला?';
+
+  @override
+  String get searchEnglishHint => 'अंग्रेज़ी शब्दों से ज़्यादा वॉलपेपर मिलते हैं। कोई शब्द आज़माएँ, जैसे forest।';
 
   @override
   String get searchRequestAction => 'अनुरोध करें';

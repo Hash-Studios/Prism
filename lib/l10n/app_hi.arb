@@ -1206,7 +1206,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} को कल तक Premium कलेक्शन और Premium वॉलपेपर मिलेंगे। कीमत {price} कॉइन है।",
+  "accountGiftPassMessage": "{recipientName} को कल तक सभी Premium कलेक्शन मिलेंगे। क्रिएटर जो वॉल बेचते हैं, वे शामिल नहीं हैं। कीमत {price} कॉइन है।",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1247,6 +1247,10 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "मेरे पास निमंत्रण है",
+  "@accountHaveInvite": {
+    "description": "Button that opens the invite link the person copied."
+  },
   "accountInviteFriends": "दोस्तों को आमंत्रित करें",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1254,6 +1258,24 @@
   "accountInviteLinkCouldNotCreate": "आपका आमंत्रण लिंक नहीं बन सका।",
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
+  },
+  "accountInviteLimits": "यह Prism पर नए दोस्तों के लिए है। एक दिन में ज़्यादा से ज़्यादा {perDay} और कुल {total}।",
+  "@accountInviteLimits": {
+    "description": "Who an invite counts for and how many invites pay coins.",
+    "placeholders": {
+      "perDay": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "accountInvitePasteEmpty": "पहले निमंत्रण लिंक कॉपी करें, फिर यहाँ दोबारा टैप करें।",
+  "@accountInvitePasteEmpty": {
+    "description": "Toast when the clipboard has no Prism link."
   },
   "accountInviteRewardHeadline": "{coins} दें, {coins} पाएँ",
   "@accountInviteRewardHeadline": {
@@ -1513,9 +1535,13 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "इस अकाउंट के लिए वापस पाने योग्य कोई खरीदारी नहीं है।",
+  "accountNoPurchasesToRestore": "इस साइन-इन के लिए कोई खरीदारी नहीं मिली। अगर आपने पहले Pro खरीदा था, तो उसी खाते से साइन इन करें।",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
+  },
+  "accountPurchaseOnOtherSignIn": "यह खरीदारी किसी दूसरे Prism खाते की है। उसी खाते से साइन इन करें जिससे आपने खरीदा था।",
+  "@accountPurchaseOnOtherSignIn": {
+    "description": "Error when the store has the purchase but it belongs to a different Prism account."
   },
   "accountNoResults": "कोई नतीजा नहीं",
   "@accountNoResults": {
@@ -2974,12 +3000,15 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "कुछ गड़बड़ हुई। कृपया फिर से कोशिश करें!",
-  "coreGoHome": "होम पर जाएँ",
   "coreGooglePlayServicesSignInError": "इस डिवाइस पर Google Play services से साइन इन नहीं हो सकता।",
   "coreGoogleSignInNetworkError": "Google से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
   "coreHomeScreen": "होम स्क्रीन",
   "coreHomeScreenSetupUnavailable": "होम स्क्रीन सेटअप अब उपलब्ध नहीं हैं।",
-  "coreInvalidLinkBody": "आपने जो लिंक खोला है, वह अमान्य है या अब उपलब्ध नहीं है।",
+  "coreLinkNotWorking": "यह लिंक काम नहीं कर रहा है",
+  "@coreLinkNotWorking": {
+    "description": "Title of the page for a link that leads nowhere."
+  },
+  "coreInvalidLinkBody": "हो सकता है कि इसकी समय सीमा खत्म हो गई हो या इसे हटा दिया गया हो।",
   "coreInvitedToPrismTitle": "{name} ने आपको Prism पर आमंत्रित किया है",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3046,6 +3075,40 @@
   "corePreviousWallpaperRestored": "पिछला वॉलपेपर बहाल किया गया",
   "coreProfileSaveFailed": "आपकी प्रोफ़ाइल सेव नहीं हो सकी। कृपया फिर कोशिश करें।",
   "coreProfileUpdated": "प्रोफ़ाइल अपडेट की गई",
+  "coreReferralAlreadyUsed": "यह अकाउंट पहले ही एक निमंत्रण इस्तेमाल कर चुका है।",
+  "@coreReferralAlreadyUsed": {
+    "description": "Toast when this account already used an invite."
+  },
+  "coreReferralClaimed": "आपके निमंत्रण से {coins} कॉइन मिले।",
+  "@coreReferralClaimed": {
+    "description": "Toast after an invite paid coins to the new account.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "coreReferralFriendDailyLimit": "आपके दोस्त की आज की निमंत्रण सीमा पूरी हो गई है। फिर से कोशिश करने के लिए कल Prism खोलें।",
+  "@coreReferralFriendDailyLimit": {
+    "description": "Toast when the inviter reached the daily invite limit. The app tries again later."
+  },
+  "coreReferralFriendJoinedLater": "आपके दोस्त आपके बाद Prism से जुड़े, इसलिए इस निमंत्रण से कॉइन नहीं मिलेंगे।",
+  "@coreReferralFriendJoinedLater": {
+    "description": "Toast when the inviter joined Prism after the invited person."
+  },
+  "coreReferralFriendLimit": "आपके दोस्त के सभी निमंत्रण इस्तेमाल हो चुके हैं, इसलिए इससे कॉइन नहीं मिलेंगे।",
+  "@coreReferralFriendLimit": {
+    "description": "Toast when the inviter reached the total invite limit."
+  },
+  "coreReferralNewAccountsOnly": "निमंत्रण के कॉइन सिर्फ़ नए अकाउंट के लिए हैं।",
+  "@coreReferralNewAccountsOnly": {
+    "description": "Toast when the account is too old for an invite reward."
+  },
+  "coreReferralOwnLink": "यह आपका अपना निमंत्रण लिंक है। इसे किसी दोस्त को भेजें।",
+  "@coreReferralOwnLink": {
+    "description": "Toast when a person opens their own invite link."
+  },
   "coreReferralSaved": "रेफ़रल सेव हुआ। +{coins} कॉइन पाने के लिए साइन इन करें।",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3242,6 +3305,21 @@
   "coreSignInPromptAction": "साइन इन करें",
   "coreSignInToReportContent": "कंटेंट की रिपोर्ट करने के लिए साइन इन करें",
   "coreSignInToSyncFavourites": "हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें",
+  "coreSignInToSaveWallpaper": "यह वॉलपेपर सेव करने के लिए साइन इन करें",
+  "coreSignInToSetWallpaper": "यह वॉलपेपर लगाने के लिए साइन इन करें",
+  "coreSignInToFavouriteWallpaper": "यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें",
+  "coreSignInToShareWallpaper": "यह वॉलपेपर शेयर करने के लिए साइन इन करें",
+  "coreSignInToEditWallpaper": "यह वॉलपेपर एडिट करने के लिए साइन इन करें",
+  "coreAppleSignInNetworkError": "Apple से साइन इन नहीं हुआ। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
+  "coreNoGoogleAccountOnPhone": "पहले इस फ़ोन में Google खाता जोड़ें, फिर कोशिश करें।",
+  "coreAppleAccountOnAndroid": "Apple से जुड़े थे? वह खाता सिर्फ़ iPhone और iPad पर खुलता है। मदद के लिए {email} पर लिखें।",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "साइन इन हो रहा है",
   "coreSomethingWentWrong": "कुछ गड़बड़ हुई। फिर कोशिश करें।",
   "coreStreakNext": "अगला इनाम +{coins}",
@@ -3345,7 +3423,6 @@
   "winterAnnouncementTitle": "नया: विंटर थीम ❄️",
   "winterAnnouncementBody": "छुट्टियों के लिए ठंडे नीले रंग और हल्की बर्फ़। यह मुफ़्त है। आज़माने के लिए टैप करें।",
   "winterNewYearGreeting": "नया साल मुबारक",
-  "coreThisPageDoesNotExist": "यह पेज मौजूद नहीं है",
   "coreTryAgain": "फिर कोशिश करें",
   "coreUndo": "वापस लें",
   "coreUp": "{coins} ज़्यादा",
@@ -6764,6 +6841,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "वॉलपेपर अस्वीकृत",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "\"{wallTitle}\" मंज़ूर नहीं हुआ। कारण: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "आपका वॉलपेपर वापस आ गया है",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "हमने \"{wallTitle}\" पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "हमने आपके वॉलपेपर पर अपना फ़ैसला वापस ले लिया है। आपको कुछ करने की ज़रूरत नहीं है।",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "आपकी टिप्पणी छिपा दी गई है",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "\"{wallTitle}\" पर आपकी टिप्पणी अब दूसरों को नहीं दिखती।",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "आपकी टिप्पणी अब दूसरों को नहीं दिखती।",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "डेस्कटॉप वर्शन मंज़ूर नहीं हुआ",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -6992,9 +7119,75 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "सभी प्रीमियम कलेक्शन और वॉलपेपर",
+  "premiumActiveHeadline": "आपके पास Prism Pro है",
+  "@premiumActiveHeadline": {
+    "description": "Headline of the Prism Premium page for a person who already has Pro."
+  },
+  "premiumPlanWeekly": "साप्ताहिक प्लान",
+  "@premiumPlanWeekly": {
+    "description": "Name of the weekly Pro plan."
+  },
+  "premiumPlanMonthly": "मासिक प्लान",
+  "@premiumPlanMonthly": {
+    "description": "Name of the monthly Pro plan."
+  },
+  "premiumPlanYearly": "सालाना प्लान",
+  "@premiumPlanYearly": {
+    "description": "Name of the yearly Pro plan."
+  },
+  "premiumPlanLifetime": "लाइफ़टाइम प्लान",
+  "@premiumPlanLifetime": {
+    "description": "Name of the Pro plan that is bought once and never ends."
+  },
+  "premiumPlanRenews": "{date} को रिन्यू होगा",
+  "@premiumPlanRenews": {
+    "description": "Date on which the Pro plan renews. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumPlanEnds": "{date} को खत्म होगा। यह रिन्यू नहीं होगा।",
+  "@premiumPlanEnds": {
+    "description": "Date on which a Pro plan that does not renew ends. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "premiumBilledByAppStore": "आपके Pro प्लान का शुल्क App Store लेता है। इसे बदलने या रद्द करने के लिए, अपने iPhone या iPad पर App Store खोलें।",
+  "@premiumBilledByAppStore": {
+    "description": "Shown on Android when Pro was bought on an iPhone or iPad."
+  },
+  "premiumBilledByGooglePlay": "आपके Pro प्लान का शुल्क Google Play लेता है। इसे बदलने या रद्द करने के लिए, अपने Android फ़ोन पर Google Play खोलें।",
+  "@premiumBilledByGooglePlay": {
+    "description": "Shown on an iPhone when Pro was bought on Android."
+  },
+  "premiumGuestPlansTitle": "Prism Pro प्लान",
+  "@premiumGuestPlansTitle": {
+    "description": "Title of the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansMessage": "Pro आपके Prism खाते से जुड़ा होता है, इसलिए खरीदने से पहले साइन इन करें।",
+  "@premiumGuestPlansMessage": {
+    "description": "Message on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumGuestPlansSignIn": "जारी रखने के लिए साइन इन करें",
+  "@premiumGuestPlansSignIn": {
+    "description": "Button on the sheet that shows Pro prices to a signed-out person."
+  },
+  "premiumTrialPlayRule": "Google Play मुफ़्त ट्रायल सिर्फ़ उन खातों को देता है जिनके पास कभी Prism सब्सक्रिप्शन नहीं था।",
+  "@premiumTrialPlayRule": {
+    "description": "Android only. Google Play gives the free trial only to accounts that never had a Prism subscription."
+  },
+  "premiumBenefitWalls": "सभी प्रीमियम कलेक्शन",
   "@premiumBenefitWalls": {
-    "description": "Premium benefit row: premium collections and walls open without coins or a pass."
+    "description": "Premium benefit row: premium collections open without coins or a pass."
+  },
+  "premiumBenefitWallsNote": "क्रिएटर जो वॉल बेचते हैं, उनके लिए फिर भी कॉइन लगते हैं",
+  "@premiumBenefitWallsNote": {
+    "description": "Note under the premium collections benefit. Pro does not unlock walls that creators sell for coins."
   },
   "premiumBenefitFree": "मुफ़्त डाउनलोड और कोई विज्ञापन नहीं",
   "@premiumBenefitFree": {
@@ -9785,6 +9978,10 @@
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
   },
+  "wallpaperUploadReviewPromise": "हर वॉलपेपर को एक व्यक्ति जाँचता है। फ़ैसले का संदेश आपको Prism में मिलेगा।",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
+  },
   "wallpaperUploadReviewCheckPending": "Prism पर दिखने से पहले मॉडरेटर इसकी समीक्षा करेंगे",
   "@wallpaperUploadReviewCheckPending": {
     "description": "Pending upload check for moderator review."
@@ -9947,6 +10144,14 @@
   "wallpaperWotdSeePast": "पिछले चुने गए वॉलपेपर देखें",
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
+  },
+  "wallpaperWotdLoadError": "आज का वॉलपेपर लोड नहीं हो सका",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "अभी दिखाने के लिए आज का कोई वॉलपेपर नहीं है",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
   },
   "wallpaperWotdTitle": "आज का वॉलपेपर",
   "@wallpaperWotdTitle": {
@@ -11680,6 +11885,10 @@
   "searchRequestPrompt": "नहीं मिला?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "अंग्रेज़ी शब्दों से ज़्यादा वॉलपेपर मिलते हैं। कोई शब्द आज़माएँ, जैसे forest।",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "अनुरोध करें",
   "@searchRequestAction": {

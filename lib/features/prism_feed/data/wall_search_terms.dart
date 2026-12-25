@@ -15,11 +15,11 @@ const Set<String> _stopwords = <String>{
   'with',
 };
 
-final RegExp _separators = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
+final RegExp searchWordSeparators = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
 
 List<String> searchTermsOf(String text) {
   final List<String> terms = <String>[];
-  for (final String word in text.toLowerCase().split(_separators)) {
+  for (final String word in text.toLowerCase().split(searchWordSeparators)) {
     if (word.length < 2 || _stopwords.contains(word)) continue;
     final String term = _singular(word);
     if (!terms.contains(term)) terms.add(term);
