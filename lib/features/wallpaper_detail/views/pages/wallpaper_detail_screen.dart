@@ -3079,7 +3079,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final placeholder = color ?? cs.onSurface.withValues(alpha: 0.08);
     final hint = color == null ? null : context.l10n.wallpaperCopyAccentHexHint;
     final BlendMode? blendMode = color == null ? null : BlendMode.hue;
-    final int swatchDecodeSide = (_swatchTarget * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Semantics(
       button: onTap != null,
       selected: isSelected,
@@ -3107,7 +3106,11 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             child: ClipOval(
               child: localFile != null
                   ? Image(
-                      image: CoverImage(FileImage(localFile), width: swatchDecodeSide, height: swatchDecodeSide),
+                      image: CoverImage.forSize(
+                        FileImage(localFile),
+                        const Size.square(_swatchTarget),
+                        MediaQuery.devicePixelRatioOf(context),
+                      ),
                       fit: BoxFit.cover,
                       color: color,
                       colorBlendMode: blendMode,

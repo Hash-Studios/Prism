@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,7 +9,6 @@ import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_e
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
 import 'package:Prism/features/watch_set/domain/entities/watch_format.dart';
 import 'package:Prism/logger/logger.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 /// The folder in the temporary directory that holds watch images until they are saved.
@@ -46,60 +44,9 @@ Future<String> renderWatchImage({
   return output.path;
 }
 
-double _watchDecodeScale({
-  required int sourceWidth,
-  required int sourceHeight,
-  required CropSpec crop,
-  required WatchFormat format,
-}) {
-  final CropSpec scaled = crop.scaledTo(sourceWidth: sourceWidth, sourceHeight: sourceHeight);
-  return math.min(1.0, math.max(format.width / scaled.outputWidth, format.height / scaled.outputHeight));
-}
-
-/// Computes the smallest decode target that keeps at least one source pixel per output pixel for [crop] rendered at
-/// [format]. Matches stored orientation against [crop]'s upright aspect so EXIF 90/270-degree photos keep full crop
-/// sharpness without over-decoding wide panoramas. Returns null when the source should decode at native size.
-@visibleForTesting
-({int? width, int? height})? watchDecodeTarget({
-  required int storedWidth,
-  required int storedHeight,
-  required CropSpec crop,
-  required WatchFormat format,
-}) {
-  final bool turned =
-      storedWidth != storedHeight &&
-      crop.sourceWidth != crop.sourceHeight &&
-      (storedWidth > storedHeight) != (crop.sourceWidth > crop.sourceHeight);
-  final int uprightWidth = turned ? storedHeight : storedWidth;
-  final int uprightHeight = turned ? storedWidth : storedHeight;
-  final double scale = _watchDecodeScale(
-    sourceWidth: uprightWidth,
-    sourceHeight: uprightHeight,
-    crop: crop,
-    format: format,
-  );
-  if (scale >= 1.0) return null;
-  final int targetWidth = math.max(1, (storedWidth * scale).ceil());
-  final int targetHeight = math.max(1, (storedHeight * scale).ceil());
-  final bool useWidth = targetWidth / storedWidth >= targetHeight / storedHeight;
-  return (width: useWidth ? targetWidth : null, height: useWidth ? null : targetHeight);
-}
-
 Future<Uint8List> _render(String path, CropSpec crop, WatchFormat format) async {
-  final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromFilePath(path);
-  ui.ImageDescriptor? descriptor;
-  ui.Codec? codec;
+  final ui.Codec codec = await ui.instantiateImageCodecFromBuffer(await ui.ImmutableBuffer.fromFilePath(path));
   try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final ({int? width, int? height})? target = watchDecodeTarget(
-      storedWidth: descriptor.width,
-      storedHeight: descriptor.height,
-      crop: crop,
-      format: format,
-    );
-    codec = target == null
-        ? await descriptor.instantiateCodec()
-        : await descriptor.instantiateCodec(targetWidth: target.width, targetHeight: target.height);
     final ui.Image image = (await codec.getNextFrame()).image;
     try {
       return (await renderEdited(
@@ -114,9 +61,7 @@ Future<Uint8List> _render(String path, CropSpec crop, WatchFormat format) async 
       image.dispose();
     }
   } finally {
-    codec?.dispose();
-    descriptor?.dispose();
-    buffer.dispose();
+    codec.dispose();
   }
 }
 

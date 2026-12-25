@@ -58,20 +58,12 @@ class DesktopSidePreview extends StatelessWidget {
               child: Center(child: Icon(Icons.desktop_windows_outlined, color: cs.onSurfaceVariant)),
             )
           : LayoutBuilder(
-              builder: (context, constraints) {
-                final double dpr = MediaQuery.devicePixelRatioOf(context);
-                final int? targetW = constraints.hasBoundedWidth ? (constraints.maxWidth * dpr).ceil() : null;
-                final int? targetH = constraints.hasBoundedHeight ? (constraints.maxHeight * dpr).ceil() : null;
-                final ImageProvider provider = targetW != null && targetH != null && targetW > 0 && targetH > 0
-                    ? CoverImage(desktopImage!, width: targetW, height: targetH)
-                    : desktopImage!;
-                return Image(
-                  image: provider,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => ColoredBox(color: cs.surfaceContainerHighest),
-                );
-              },
+              builder: (context, constraints) => Image(
+                image: CoverImage.forSize(desktopImage!, constraints.biggest, MediaQuery.devicePixelRatioOf(context)),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => ColoredBox(color: cs.surfaceContainerHighest),
+              ),
             ),
     );
     final Widget desktop = width != null && height != null

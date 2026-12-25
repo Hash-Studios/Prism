@@ -4,8 +4,8 @@ import 'dart:ui' as ui;
 
 typedef ImageDimensions = ({int width, int height});
 
-/// Reads the upright pixel dimensions of [bytes] by decoding a probe frame capped at 256 px on the long side.
-/// Returns null when the bytes cannot be decoded as an image.
+/// The upright pixel size of [bytes], or null when they do not decode as an image. The header already has the size with
+/// the EXIF rotation applied; the small decode only proves that the file is not damaged.
 Future<ImageDimensions?> measureUprightImageSize(Uint8List bytes) async {
   ui.ImmutableBuffer? buffer;
   ui.ImageDescriptor? descriptor;
@@ -13,19 +13,15 @@ Future<ImageDimensions?> measureUprightImageSize(Uint8List bytes) async {
   try {
     buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final int storedWidth = descriptor.width;
-    final int storedHeight = descriptor.height;
-    if (storedWidth <= 0 || storedHeight <= 0) return null;
-    final int target = math.min(256, math.max(storedWidth, storedHeight));
-    final bool wide = storedWidth >= storedHeight;
-    codec = await descriptor.instantiateCodec(targetWidth: wide ? target : null, targetHeight: wide ? null : target);
-    final ui.Image small = (await codec.getNextFrame()).image;
-    try {
-      final bool turned = small.width != small.height && (storedWidth > storedHeight) != (small.width > small.height);
-      return turned ? (width: storedHeight, height: storedWidth) : (width: storedWidth, height: storedHeight);
-    } finally {
-      small.dispose();
-    }
+    final ImageDimensions size = (width: descriptor.width, height: descriptor.height);
+    final double scale = math.min(1, 256 / math.max(size.width, size.height));
+    // Both sides are passed: from one side, the engine rounds the short side of a very long image down to 0 and fails.
+    codec = await descriptor.instantiateCodec(
+      targetWidth: math.max(1, (size.width * scale).round()),
+      targetHeight: math.max(1, (size.height * scale).round()),
+    );
+    (await codec.getNextFrame()).image.dispose();
+    return size;
   } on Object {
     return null;
   } finally {

@@ -111,21 +111,15 @@ class EditProfileHeader extends StatelessWidget {
                       decoration: BoxDecoration(color: cs.surface, shape: BoxShape.circle),
                       child: avatarFile != null
                           ? ClipOval(
-                              child: Builder(
-                                builder: (context) {
-                                  final int avatarDecode = (_avatarSize * MediaQuery.devicePixelRatioOf(context))
-                                      .ceil();
-                                  return Image(
-                                    image: CoverImage(
-                                      FileImage(avatarFile!),
-                                      width: avatarDecode,
-                                      height: avatarDecode,
-                                    ),
-                                    width: _avatarSize,
-                                    height: _avatarSize,
-                                    fit: BoxFit.cover,
-                                  );
-                                },
+                              child: Image(
+                                image: CoverImage.forSize(
+                                  FileImage(avatarFile!),
+                                  const Size.square(_avatarSize),
+                                  MediaQuery.devicePixelRatioOf(context),
+                                ),
+                                width: _avatarSize,
+                                height: _avatarSize,
+                                fit: BoxFit.cover,
                               ),
                             )
                           : PrismAvatar(url: avatarUrl, name: name, size: _avatarSize),

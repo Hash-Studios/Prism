@@ -448,10 +448,10 @@ class _ScreenshotCard extends StatelessWidget {
                             child: Icon(Icons.add_photo_alternate_outlined, color: cs.onSurfaceVariant),
                           )
                         : Image(
-                            image: CoverImage(
+                            image: CoverImage.forSize(
                               MemoryImage(bytes),
-                              width: (72 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-                              height: (144 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                              const Size(72, 144),
+                              MediaQuery.devicePixelRatioOf(context),
                             ),
                             key: const Key('report_problem_screenshot'),
                             fit: BoxFit.cover,
