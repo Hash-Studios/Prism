@@ -131,9 +131,9 @@ A indexes  ->  wait READY  ->  B rules  ->  C functions  ->  D worker (flag per 
 
 ## Callables kept awake
 
-`keepCallablesAwake` sends each callable in `AWAKE_CALLABLES` one `OPTIONS` request every 10 minutes. Cloud Run stops an idle container after about 15 minutes, and a start takes about 3 s. The request never runs the handler. This is not `minInstances`: idle time between requests is not billed.
+`keepCallablesAwake` sends each callable in `AWAKE_CALLABLES` one `OPTIONS` request every 10 minutes. Cloud Run stops an idle container after about 15 minutes, and a start takes about 3 s. The request never runs the handler. This is not `minInstances`: idle time between requests is not billed, though each listed callable still holds one live vCPU in `us-central1` against the regional quota.
 
-- Add a callable to the list when someone waits for it and it is often cold. A test checks that each name is a callable in `us-central1`.
+- Add a callable to the list when someone waits for it and it is often cold. A test checks that each name is a callable in `us-central1` with concurrency above 1 and answers `OPTIONS` with 204.
 - To stop it: `gcloud scheduler jobs pause firebase-schedule-keepCallablesAwake-us-central1 --location us-central1 --project prism-wallpapers`.
 
 ## Move a function to another region

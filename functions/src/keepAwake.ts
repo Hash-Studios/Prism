@@ -25,15 +25,31 @@ export const AWAKE_CALLABLES = [
   "syncSubscription",
 ] as const;
 
+const PROJECT_ID_RE = /^[a-z0-9-]+$/i;
+
+export function resolveProjectId(env: NodeJS.ProcessEnv = process.env): string {
+  const direct = env.GCLOUD_PROJECT?.trim() || env.GOOGLE_CLOUD_PROJECT?.trim() || "";
+  if (direct) return direct;
+  try {
+    const parsed = JSON.parse(env.FIREBASE_CONFIG ?? "{}") as {projectId?: unknown};
+    return typeof parsed.projectId === "string" ? parsed.projectId.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Sends each callable a CORS preflight. It reaches the container, and the handler never runs. Returns the failed names. */
 export async function wakeCallables(projectId: string, names: readonly string[] = AWAKE_CALLABLES): Promise<string[]> {
+  const id = projectId.trim();
+  if (!PROJECT_ID_RE.test(id)) return [...names];
   const awake = await Promise.all(names.map(async (name) => {
     try {
-      const response = await fetch(`https://${US_REGION}-${projectId}.cloudfunctions.net/${name}`, {
+      const response = await fetch(`https://${US_REGION}-${id}.cloudfunctions.net/${name}`, {
         method: "OPTIONS",
         headers: {"Origin": "https://prismwalls.com", "Access-Control-Request-Method": "POST"},
         signal: AbortSignal.timeout(20_000),
       });
+      await response.body?.cancel();
       return response.ok;
     } catch {
       return false;
@@ -45,7 +61,13 @@ export async function wakeCallables(projectId: string, names: readonly string[] 
 export const keepCallablesAwake = onSchedule(
   {schedule: "*/10 * * * *", region: US_REGION, timeZone: "UTC", retryCount: 0, timeoutSeconds: 60, cpu: "gcf_gen1"},
   async () => {
-    const failed = await wakeCallables(process.env.GCLOUD_PROJECT ?? "");
+    if (process.env.FUNCTIONS_EMULATOR === "true") return;
+    const projectId = resolveProjectId();
+    if (!projectId) {
+      logger.warn("keepCallablesAwake: missing project id");
+      return;
+    }
+    const failed = await wakeCallables(projectId);
     if (failed.length) logger.warn("keepCallablesAwake: no answer", {failed});
   },
 );
