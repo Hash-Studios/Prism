@@ -57,26 +57,29 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
             cacheWidth: width,
             cacheHeight: height,
             filterQuality: widget.filterQuality,
-            errorBuilder: (_, _, _) => _error(cs),
+            // Clear cache or the cache limit can delete the file after the lookup.
+            errorBuilder: (_, _, _) => _network(cs, width, height),
           );
         }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return ColoredBox(color: cs.surfaceContainerHighest);
         }
-        return CachedNetworkImage(
-          imageUrl: widget.url,
-          cacheManager: PrismFullImageCache.instance,
-          fit: BoxFit.cover,
-          memCacheWidth: width,
-          memCacheHeight: height,
-          filterQuality: widget.filterQuality,
-          fadeInDuration: Duration.zero,
-          fadeOutDuration: Duration.zero,
-          errorWidget: (_, _, _) => _error(cs),
-        );
+        return _network(cs, width, height);
       },
     );
   }
+
+  Widget _network(ColorScheme scheme, int width, int height) => CachedNetworkImage(
+    imageUrl: widget.url,
+    cacheManager: PrismFullImageCache.instance,
+    fit: BoxFit.cover,
+    memCacheWidth: width,
+    memCacheHeight: height,
+    filterQuality: widget.filterQuality,
+    fadeInDuration: Duration.zero,
+    fadeOutDuration: Duration.zero,
+    errorWidget: (_, _, _) => _error(scheme),
+  );
 
   Widget _error(ColorScheme scheme) => ColoredBox(
     color: scheme.surfaceContainerHighest,

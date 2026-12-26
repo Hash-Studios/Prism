@@ -26,6 +26,7 @@ void main() {
   late _MockImageCache imageCache;
   late _MockImageCache thumbnailCache;
   late _MockImageCache fullImageCache;
+  late _MockImageCache liveVideoCache;
   late _MockAppIconsLocal icons;
   late bool failDocumentsProvider;
   late _MockDirectory documents;
@@ -51,17 +52,20 @@ void main() {
     imageCache = _MockImageCache();
     thumbnailCache = _MockImageCache();
     fullImageCache = _MockImageCache();
+    liveVideoCache = _MockImageCache();
     icons = _MockAppIconsLocal();
     offlineAssets = OfflineAssetStore(directory: Directory('${root.path}/offline'));
     when(() => imageCache.emptyCache()).thenAnswer((_) async {});
     when(() => thumbnailCache.emptyCache()).thenAnswer((_) async {});
     when(() => fullImageCache.emptyCache()).thenAnswer((_) async {});
+    when(() => liveVideoCache.emptyCache()).thenAnswer((_) async {});
     when(() => icons.clear()).thenAnswer((_) async {});
     service = CacheMaintenanceService(
       icons,
       imageCache: imageCache,
       thumbnailCache: thumbnailCache,
       fullImageCache: fullImageCache,
+      liveVideoCache: liveVideoCache,
       offlineAssetStore: offlineAssets,
     );
   });
@@ -137,10 +141,11 @@ void main() {
     expect(editing.readAsStringSync(), 'keep these bytes');
   });
 
-  test('clearing cache also empties the full-size wallpaper cache', () async {
+  test('clearing cache also empties the full-size wallpaper and live video caches', () async {
     await service.clearTransientCache();
 
     verify(() => fullImageCache.emptyCache()).called(1);
+    verify(() => liveVideoCache.emptyCache()).called(1);
   });
 
   test('clearing transient cache preserves feed, notification, and draft files', () async {
